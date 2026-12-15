@@ -1,0 +1,1737 @@
+extern crate std;
+
+use crate::storage::{
+    address_strkey_bytes, compute_intent_digest, compute_policy_digest, BoundIntent, ContractError,
+    DataKey, Grant, PolicyBackend, Rules, StoredGrant, ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER,
+    LEDGERS_PER_DAY, MAINNET_DISK_READ_BYTES_80, MAINNET_DISK_READ_ENTRIES_80,
+    MAINNET_ENTRY_BYTES_80, MAINNET_EVENTS_BYTES_80, MAINNET_INSTRUCTIONS_80, MAINNET_KEY_BYTES_80,
+    MAINNET_MEM_BYTES_80, MAINNET_WRITE_BYTES_80, MAINNET_WRITE_ENTRIES_80, OUTCOME_ABSENT,
+    OUTCOME_HELD, OUTCOME_VOID, ROUTE_CCTP_IN, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT,
+    SEPOLIA_CHAIN_ID, TTL_EXTEND_TO_LEDGERS, TTL_THRESHOLD_LEDGERS,
+};
+use crate::{
+    exec_activate, exec_approve, exec_approve_funding, exec_budget, exec_constructor,
+    exec_delegate, exec_expire, exec_outcome, exec_policy, exec_reserve, exec_void,
+};
+use soroban_sdk::{Address, Bytes, BytesN, Env, Vec};
+use std::collections::{BTreeMap, BTreeSet};
+use std::string::{String, ToString};
+use std::vec::Vec as StdVec;
+
+const NOW_TS: u64 = 1_797_595_200; // 2026-12-18T12:00:00Z
+const DAY_INDEX: u64 = NOW_TS / 86_400;
+const STELLAR_TESTNET_PASSPHRASE: &[u8] = b"Test SDF Network ; September 2015";
+const ASSET_USDC: &[u8] =
+    b"stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+const DEST_ASSET_USDC: &[u8] = b"eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
+
+const E01A_TREASURY: &str = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
+const E01A_ADMIN: &str = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+const E01A_OPERATOR: &str = "GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H";
+
+const B32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+fn crc16_xmodem(data: &[u8]) -> u16 {
+    let mut crc: u16 = 0;
+    for &b in data {
+        crc ^= (b as u16) << 8;
+        for _ in 0..8 {
+            if (crc & 0x8000) != 0 {
+                crc = (crc << 1) ^ 0x1021;
+            } else {
+                crc <<= 1;
+            }
+        }
+    }
+    crc
+}
+
+fn encode_strkey(version_byte: u8, payload: &[u8; 32]) -> String {
+    let mut raw = [0u8; 35];
+    raw[0] = version_byte;
+    raw[1..33].copy_from_slice(payload);
+    let crc = crc16_xmodem(&raw[..33]).to_le_bytes();
+    raw[33] = crc[0];
+    raw[34] = crc[1];
+
+    let mut out = String::with_capacity(56);
+    let mut acc: u32 = 0;
+    let mut bits: u32 = 0;
+    for &b in &raw {
+        acc = (acc << 8) | (b as u32);
+        bits += 8;
+        while bits >= 5 {
+            bits -= 5;
+            let idx = ((acc >> bits) & 0x1f) as usize;
+            out.push(B32_ALPHABET[idx] as char);
+        }
+    }
+    out
+}
+
+fn make_account(env: &Env, tag: u8) -> Address {
+    let mut pk = [tag; 32];
+    pk[0] = tag;
+    pk[31] = tag.wrapping_mul(17).wrapping_add(3);
+    let strkey = encode_strkey(6 << 3, &pk);
+    Address::from_str(env, &strkey)
+}
+
+fn make_contract_addr(env: &Env, tag: u8) -> Address {
+    let mut hash = [tag; 32];
+    hash[0] = tag;
+    hash[31] = tag.wrapping_mul(29).wrapping_add(7);
+    let strkey = encode_strkey(2 << 3, &hash);
+    Address::from_str(env, &strkey)
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+enum SimKey {
+    Policy(u32),
+    PolicyHash(u32),
+    Revoked(u32),
+    Grant([u8; 32]),
+    Approval([u8; 32], String),
+    Hold([u8; 32]),
+    Nonce([u8; 32]),
+    Outcome([u8; 32]),
+    Used(StdVec<u8>, u64),
+    Held(StdVec<u8>),
+    Lifetime(StdVec<u8>),
+    Funding([u8; 32], String),
+    FundUsed([u8; 32]),
+}
+
+impl SimKey {
+    fn from_data_key(key: &DataKey) -> Self {
+        match key {
+            DataKey::Policy(v) => Self::Policy(*v),
+            DataKey::PolicyHash(v) => Self::PolicyHash(*v),
+            DataKey::Revoked(v) => Self::Revoked(*v),
+            DataKey::Grant(id) => Self::Grant(id.to_array()),
+            DataKey::Approval(k) => {
+                Self::Approval(k.digest.to_array(), k.admin.to_string().to_string())
+            }
+            DataKey::Hold(d) => Self::Hold(d.to_array()),
+            DataKey::Nonce(n) => Self::Nonce(n.to_array()),
+            DataKey::Outcome(d) => Self::Outcome(d.to_array()),
+            DataKey::Used(k) => Self::Used(bytes_to_vec(&k.asset), k.day),
+            DataKey::Held(a) => Self::Held(bytes_to_vec(a)),
+            DataKey::Lifetime(a) => Self::Lifetime(bytes_to_vec(a)),
+            DataKey::Funding(k) => {
+                Self::Funding(k.digest.to_array(), k.admin.to_string().to_string())
+            }
+            DataKey::FundUsed(d) => Self::FundUsed(d.to_array()),
+            DataKey::Admins
+            | DataKey::Operators
+            | DataKey::Epoch
+            | DataKey::Rails
+            | DataKey::Current
+            | DataKey::Paused => panic!("instance keys are not stored in persistent storage"),
+        }
+    }
+}
+
+#[derive(Clone)]
+enum SimVal {
+    Rules(Rules),
+    Bytes32(BytesN<32>),
+    Bool(bool),
+    Grant(StoredGrant),
+    U64(u64),
+    U32(u32),
+    I128(i128),
+    Intent(BoundIntent),
+}
+
+#[derive(Clone)]
+struct PersistentEntry {
+    val: SimVal,
+    live_until: u32,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum EventRecord {
+    Initialized {
+        epoch: [u8; 32],
+    },
+    Activated {
+        version: u32,
+        digest: [u8; 32],
+    },
+    Delegated {
+        grant_id: [u8; 32],
+    },
+    Approved {
+        digest: [u8; 32],
+        admin: String,
+        until: u64,
+    },
+    FundingApproved {
+        digest: [u8; 32],
+        admin: String,
+        until: u64,
+    },
+    Held {
+        digest: [u8; 32],
+        gross: i128,
+    },
+    Voided {
+        digest: [u8; 32],
+    },
+    Released {
+        digest: [u8; 32],
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
+struct ResourceMeter {
+    instructions: u64,
+    mem_bytes: u64,
+    disk_read_entries: u32,
+    write_entries: u32,
+    disk_read_bytes: u32,
+    write_bytes: u32,
+    events_bytes: u32,
+}
+
+impl Default for ResourceMeter {
+    fn default() -> Self {
+        Self {
+            instructions: 150_000,
+            mem_bytes: 256 * 1024,
+            disk_read_entries: 1,
+            write_entries: 1,
+            disk_read_bytes: 512,
+            write_bytes: 256,
+            events_bytes: 0,
+        }
+    }
+}
+
+fn bytes_to_vec(b: &Bytes) -> StdVec<u8> {
+    let mut out = StdVec::with_capacity(b.len() as usize);
+    for byte in b.iter() {
+        out.push(byte);
+    }
+    out
+}
+
+struct SimBackend {
+    env: Env,
+    treasury: Address,
+    timestamp: u64,
+    ledger_seq: u32,
+    network_id: BytesN<32>,
+    mock_all_auths: bool,
+    authorized: BTreeSet<String>,
+    admins: Option<Vec<Address>>,
+    operators: Option<Vec<Address>>,
+    rails: Option<Vec<Address>>,
+    epoch: Option<BytesN<32>>,
+    current_version: u32,
+    paused: bool,
+    instance_live_until: u32,
+    persistent: BTreeMap<SimKey, PersistentEntry>,
+    archived: BTreeMap<SimKey, PersistentEntry>,
+    events: StdVec<(&'static str, &'static str, EventRecord)>,
+    meter: ResourceMeter,
+    last_meter: ResourceMeter,
+    injected_overhead: Option<ResourceMeter>,
+}
+
+impl SimBackend {
+    fn new(env: Env, treasury: Address) -> Self {
+        let net_hash = env
+            .crypto()
+            .sha256(&Bytes::from_slice(&env, STELLAR_TESTNET_PASSPHRASE))
+            .to_bytes();
+        Self {
+            env,
+            treasury,
+            timestamp: NOW_TS,
+            ledger_seq: 100,
+            network_id: net_hash,
+            mock_all_auths: true,
+            authorized: BTreeSet::new(),
+            admins: None,
+            operators: None,
+            rails: None,
+            epoch: None,
+            current_version: 0,
+            paused: false,
+            instance_live_until: 100 + TTL_EXTEND_TO_LEDGERS,
+            persistent: BTreeMap::new(),
+            archived: BTreeMap::new(),
+            events: StdVec::new(),
+            meter: ResourceMeter::default(),
+            last_meter: ResourceMeter::default(),
+            injected_overhead: None,
+        }
+    }
+
+    fn reset_call_meter(&mut self) {
+        self.meter = self.injected_overhead.unwrap_or_default();
+    }
+
+    fn finish_call_meter(&mut self) {
+        self.last_meter = self.meter;
+    }
+
+    fn advance_ledgers(&mut self, delta: u32) {
+        self.ledger_seq = self.ledger_seq.saturating_add(delta);
+        let keys_to_archive: StdVec<SimKey> = self
+            .persistent
+            .iter()
+            .filter_map(|(k, v)| {
+                if self.ledger_seq > v.live_until {
+                    Some(k.clone())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for k in keys_to_archive {
+            if let Some(entry) = self.persistent.remove(&k) {
+                self.archived.insert(k, entry);
+            }
+        }
+    }
+
+    fn restore_persistent_key(&mut self, key: &DataKey) -> bool {
+        let sk = SimKey::from_data_key(key);
+        if let Some(mut entry) = self.archived.remove(&sk) {
+            entry.live_until = self.ledger_seq + TTL_EXTEND_TO_LEDGERS;
+            self.persistent.insert(sk, entry);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn get_persistent_ttl(&self, key: &DataKey) -> Option<u32> {
+        let sk = SimKey::from_data_key(key);
+        self.persistent
+            .get(&sk)
+            .map(|e| e.live_until.saturating_sub(self.ledger_seq))
+    }
+
+    fn is_archived(&self, key: &DataKey) -> bool {
+        let sk = SimKey::from_data_key(key);
+        self.archived.contains_key(&sk)
+    }
+
+    fn extend_sim_entry(&mut self, key: &SimKey) {
+        if let Some(entry) = self.persistent.get_mut(key) {
+            let remaining = entry.live_until.saturating_sub(self.ledger_seq);
+            if remaining <= TTL_THRESHOLD_LEDGERS {
+                entry.live_until = self.ledger_seq + TTL_EXTEND_TO_LEDGERS;
+            }
+        }
+    }
+
+    fn set_sim_entry(&mut self, key: SimKey, val: SimVal) {
+        self.meter.write_entries = self.meter.write_entries.saturating_add(1);
+        self.meter.write_bytes = self.meter.write_bytes.saturating_add(128);
+        self.meter.instructions = self.meter.instructions.saturating_add(50_000);
+        self.archived.remove(&key);
+        self.persistent.insert(
+            key,
+            PersistentEntry {
+                val,
+                live_until: self.ledger_seq + TTL_EXTEND_TO_LEDGERS,
+            },
+        );
+    }
+
+    fn check_not_archived(&self, key: &SimKey) -> Result<(), ContractError> {
+        if self.archived.contains_key(key) {
+            return Err(ContractError::State);
+        }
+        Ok(())
+    }
+
+    fn has_sim_entry(&mut self, key: SimKey) -> Result<bool, ContractError> {
+        self.check_not_archived(&key)?;
+        self.meter.disk_read_entries = self.meter.disk_read_entries.saturating_add(1);
+        self.meter.disk_read_bytes = self.meter.disk_read_bytes.saturating_add(96);
+        let exists = self.persistent.contains_key(&key);
+        if exists {
+            self.extend_sim_entry(&key);
+        }
+        Ok(exists)
+    }
+
+    fn peek_sim_entry(&self, key: &SimKey) -> Result<Option<SimVal>, ContractError> {
+        self.check_not_archived(key)?;
+        Ok(self.persistent.get(key).map(|e| e.val.clone()))
+    }
+
+    fn get_sim_entry(&mut self, key: SimKey) -> Result<Option<SimVal>, ContractError> {
+        self.check_not_archived(&key)?;
+        self.meter.disk_read_entries = self.meter.disk_read_entries.saturating_add(1);
+        self.meter.disk_read_bytes = self.meter.disk_read_bytes.saturating_add(128);
+        let out = self.persistent.get(&key).map(|e| e.val.clone());
+        if out.is_some() {
+            self.extend_sim_entry(&key);
+        }
+        Ok(out)
+    }
+}
+
+impl PolicyBackend for SimBackend {
+    fn env(&self) -> &Env {
+        &self.env
+    }
+
+    fn current_contract_address(&self) -> Address {
+        self.treasury.clone()
+    }
+
+    fn ledger_timestamp(&self) -> u64 {
+        self.timestamp
+    }
+
+    fn network_id(&self) -> BytesN<32> {
+        self.network_id.clone()
+    }
+
+    fn require_auth(&mut self, addr: &Address) -> Result<(), ContractError> {
+        if self.mock_all_auths {
+            return Ok(());
+        }
+        if self.authorized.contains(&addr.to_string().to_string()) {
+            Ok(())
+        } else {
+            Err(ContractError::Auth)
+        }
+    }
+
+    fn check_resource_bounds(
+        &self,
+        key_bytes_estimate: u32,
+        entry_bytes_estimate: u32,
+    ) -> Result<(), ContractError> {
+        if key_bytes_estimate > MAINNET_KEY_BYTES_80
+            || entry_bytes_estimate > MAINNET_ENTRY_BYTES_80
+            || self.meter.instructions > MAINNET_INSTRUCTIONS_80
+            || self.meter.mem_bytes > MAINNET_MEM_BYTES_80
+            || self.meter.disk_read_entries > MAINNET_DISK_READ_ENTRIES_80
+            || self.meter.write_entries > MAINNET_WRITE_ENTRIES_80
+            || self.meter.disk_read_bytes > MAINNET_DISK_READ_BYTES_80
+            || self.meter.write_bytes > MAINNET_WRITE_BYTES_80
+            || self.meter.events_bytes > MAINNET_EVENTS_BYTES_80
+        {
+            return Err(ContractError::Resource);
+        }
+        Ok(())
+    }
+
+    fn extend_instance_ttl(&mut self) {
+        let remaining = self.instance_live_until.saturating_sub(self.ledger_seq);
+        if remaining <= TTL_THRESHOLD_LEDGERS {
+            self.instance_live_until = self.ledger_seq + TTL_EXTEND_TO_LEDGERS;
+        }
+    }
+
+    fn get_admins(&self) -> Result<Vec<Address>, ContractError> {
+        Ok(self.admins.clone().unwrap_or_else(|| Vec::new(&self.env)))
+    }
+
+    fn set_admins(&mut self, admins: &Vec<Address>) -> Result<(), ContractError> {
+        self.admins = Some(admins.clone());
+        Ok(())
+    }
+
+    fn get_operators(&self) -> Result<Vec<Address>, ContractError> {
+        Ok(self
+            .operators
+            .clone()
+            .unwrap_or_else(|| Vec::new(&self.env)))
+    }
+
+    fn set_operators(&mut self, operators: &Vec<Address>) -> Result<(), ContractError> {
+        self.operators = Some(operators.clone());
+        Ok(())
+    }
+
+    fn get_rails(&self) -> Result<Vec<Address>, ContractError> {
+        Ok(self.rails.clone().unwrap_or_else(|| Vec::new(&self.env)))
+    }
+
+    fn set_rails(&mut self, rails: &Vec<Address>) -> Result<(), ContractError> {
+        self.rails = Some(rails.clone());
+        Ok(())
+    }
+
+    fn get_epoch(&self) -> Result<BytesN<32>, ContractError> {
+        Ok(self
+            .epoch
+            .clone()
+            .unwrap_or_else(|| BytesN::from_array(&self.env, &[0u8; 32])))
+    }
+
+    fn set_epoch(&mut self, epoch: &BytesN<32>) -> Result<(), ContractError> {
+        self.epoch = Some(epoch.clone());
+        Ok(())
+    }
+
+    fn get_current_version(&self) -> Result<u32, ContractError> {
+        Ok(self.current_version)
+    }
+
+    fn set_current_version(&mut self, version: u32) -> Result<(), ContractError> {
+        self.current_version = version;
+        Ok(())
+    }
+
+    fn is_paused(&self) -> Result<bool, ContractError> {
+        Ok(self.paused)
+    }
+
+    fn set_paused(&mut self, paused: bool) -> Result<(), ContractError> {
+        self.paused = paused;
+        Ok(())
+    }
+
+    fn has_policy(&mut self, version: u32) -> Result<bool, ContractError> {
+        self.has_sim_entry(SimKey::Policy(version))
+    }
+
+    fn set_policy(&mut self, version: u32, rules: &Rules) -> Result<(), ContractError> {
+        self.set_sim_entry(SimKey::Policy(version), SimVal::Rules(rules.clone()));
+        Ok(())
+    }
+
+    fn get_policy(&mut self, version: u32) -> Result<Option<Rules>, ContractError> {
+        match self.get_sim_entry(SimKey::Policy(version))? {
+            Some(SimVal::Rules(r)) => Ok(Some(r)),
+            Some(_) => Err(ContractError::State),
+            None => Ok(None),
+        }
+    }
+
+    fn peek_policy(&self, version: u32) -> Result<Option<Rules>, ContractError> {
+        match self.peek_sim_entry(&SimKey::Policy(version))? {
+            Some(SimVal::Rules(r)) => Ok(Some(r)),
+            Some(_) => Err(ContractError::State),
+            None => Ok(None),
+        }
+    }
+
+    fn set_policy_hash(&mut self, version: u32, hash: &BytesN<32>) -> Result<(), ContractError> {
+        self.set_sim_entry(SimKey::PolicyHash(version), SimVal::Bytes32(hash.clone()));
+        Ok(())
+    }
+
+    fn get_policy_hash(&mut self, version: u32) -> Result<Option<BytesN<32>>, ContractError> {
+        match self.get_sim_entry(SimKey::PolicyHash(version))? {
+            Some(SimVal::Bytes32(b)) => Ok(Some(b)),
+            Some(_) => Err(ContractError::State),
+            None => Ok(None),
+        }
+    }
+
+    fn set_revoked(&mut self, version: u32, revoked: bool) -> Result<(), ContractError> {
+        self.set_sim_entry(SimKey::Revoked(version), SimVal::Bool(revoked));
+        Ok(())
+    }
+
+    fn is_revoked(&mut self, version: u32) -> Result<bool, ContractError> {
+        match self.get_sim_entry(SimKey::Revoked(version))? {
+            Some(SimVal::Bool(b)) => Ok(b),
+            Some(_) => Err(ContractError::State),
+            None => Ok(false),
+        }
+    }
+
+    fn has_grant(&mut self, grant_id: &BytesN<32>) -> Result<bool, ContractError> {
+        self.has_sim_entry(SimKey::Grant(grant_id.to_array()))
+    }
+
+    fn set_grant(
+        &mut self,
+        grant_id: &BytesN<32>,
+        stored: &StoredGrant,
+    ) -> Result<(), ContractError> {
+        self.set_sim_entry(
+            SimKey::Grant(grant_id.to_array()),
+            SimVal::Grant(stored.clone()),
+        );
+        Ok(())
+    }
+
+    fn get_grant(&mut self, grant_id: &BytesN<32>) -> Result<Option<StoredGrant>, ContractError> {
+        match self.get_sim_entry(SimKey::Grant(grant_id.to_array()))? {
+            Some(SimVal::Grant(g)) => Ok(Some(g)),
+            Some(_) => Err(ContractError::State),
+            None => Ok(None),
+        }
+    }
+
+    fn has_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+    ) -> Result<bool, ContractError> {
+        self.has_sim_entry(SimKey::Approval(
+            digest.to_array(),
+            admin.to_string().to_string(),
+        ))
+    }
+
+    fn set_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+        until: u64,
+    ) -> Result<(), ContractError> {
+        self.set_sim_entry(
+            SimKey::Approval(digest.to_array(), admin.to_string().to_string()),
+            SimVal::U64(until),
+        );
+        Ok(())
+    }
+
+    fn get_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+    ) -> Result<Option<u64>, ContractError> {
+        match self.get_sim_entry(SimKey::Approval(
+            digest.to_array(),
+            admin.to_string().to_string(),
+        ))? {
+            Some(SimVal::U64(u)) => Ok(Some(u)),
+            Some(_) => Err(ContractError::State),
+            None => Ok(None),
+        }
+    }
+
+    fn set_hold(&mut self, digest: &BytesN<32>, intent: &BoundIntent) -> Result<(), ContractError> {
+        self.set_sim_entry(
+            SimKey::Hold(digest.to_array()),
+            SimVal::Intent(intent.clone()),
+        );
+        Ok(())
+    }
+
+    fn get_hold(&mut self, digest: &BytesN<32>) -> Result<Option<BoundIntent>, ContractError> {
+        match self.get_sim_entry(SimKey::Hold(digest.to_array()))? {
+            Some(SimVal::Intent(i)) => Ok(Some(i)),
+            Some(_) => Err(ContractError::State),
+            None => Ok(None),
+        }
+    }
+
+    fn remove_hold(&mut self, digest: &BytesN<32>) -> Result<(), ContractError> {
+        self.meter.write_entries = self.meter.write_entries.saturating_add(1);
+        self.persistent.remove(&SimKey::Hold(digest.to_array()));
+        Ok(())
+    }
+
+    fn has_nonce(&mut self, nonce: &BytesN<32>) -> Result<bool, ContractError> {
+        self.has_sim_entry(SimKey::Nonce(nonce.to_array()))
+    }
+
+    fn set_nonce(&mut self, nonce: &BytesN<32>, digest: &BytesN<32>) -> Result<(), ContractError> {
+        self.set_sim_entry(
+            SimKey::Nonce(nonce.to_array()),
+            SimVal::Bytes32(digest.clone()),
+        );
+        Ok(())
+    }
+
+    fn extend_nonce_ttl(&mut self, nonce: &BytesN<32>) -> Result<(), ContractError> {
+        let sk = SimKey::Nonce(nonce.to_array());
+        self.check_not_archived(&sk)?;
+        if let Some(entry) = self.persistent.get_mut(&sk) {
+            entry.live_until = self.ledger_seq + TTL_EXTEND_TO_LEDGERS;
+        }
+        Ok(())
+    }
+
+    fn get_outcome(&mut self, digest: &BytesN<32>) -> Result<u32, ContractError> {
+        match self.get_sim_entry(SimKey::Outcome(digest.to_array()))? {
+            Some(SimVal::U32(s)) => Ok(s),
+            Some(_) => Err(ContractError::State),
+            None => Ok(OUTCOME_ABSENT),
+        }
+    }
+
+    fn peek_outcome(&self, digest: &BytesN<32>) -> Result<u32, ContractError> {
+        match self.peek_sim_entry(&SimKey::Outcome(digest.to_array()))? {
+            Some(SimVal::U32(s)) => Ok(s),
+            Some(_) => Err(ContractError::State),
+            None => Ok(OUTCOME_ABSENT),
+        }
+    }
+
+    fn set_outcome(&mut self, digest: &BytesN<32>, status: u32) -> Result<(), ContractError> {
+        self.set_sim_entry(SimKey::Outcome(digest.to_array()), SimVal::U32(status));
+        Ok(())
+    }
+
+    fn get_used(&mut self, asset: &Bytes, day: u64) -> Result<i128, ContractError> {
+        match self.get_sim_entry(SimKey::Used(bytes_to_vec(asset), day))? {
+            Some(SimVal::I128(v)) => Ok(v),
+            Some(_) => Err(ContractError::State),
+            None => Ok(0),
+        }
+    }
+
+    fn peek_used(&self, asset: &Bytes, day: u64) -> Result<i128, ContractError> {
+        match self.peek_sim_entry(&SimKey::Used(bytes_to_vec(asset), day))? {
+            Some(SimVal::I128(v)) => Ok(v),
+            Some(_) => Err(ContractError::State),
+            None => Ok(0),
+        }
+    }
+
+    fn get_held(&mut self, asset: &Bytes) -> Result<i128, ContractError> {
+        match self.get_sim_entry(SimKey::Held(bytes_to_vec(asset)))? {
+            Some(SimVal::I128(v)) => Ok(v),
+            Some(_) => Err(ContractError::State),
+            None => Ok(0),
+        }
+    }
+
+    fn peek_held(&self, asset: &Bytes) -> Result<i128, ContractError> {
+        match self.peek_sim_entry(&SimKey::Held(bytes_to_vec(asset)))? {
+            Some(SimVal::I128(v)) => Ok(v),
+            Some(_) => Err(ContractError::State),
+            None => Ok(0),
+        }
+    }
+
+    fn set_held(&mut self, asset: &Bytes, value: i128) -> Result<(), ContractError> {
+        self.set_sim_entry(SimKey::Held(bytes_to_vec(asset)), SimVal::I128(value));
+        Ok(())
+    }
+
+    fn get_lifetime(&mut self, asset: &Bytes) -> Result<i128, ContractError> {
+        match self.get_sim_entry(SimKey::Lifetime(bytes_to_vec(asset)))? {
+            Some(SimVal::I128(v)) => Ok(v),
+            Some(_) => Err(ContractError::State),
+            None => Ok(0),
+        }
+    }
+
+    fn peek_lifetime(&self, asset: &Bytes) -> Result<i128, ContractError> {
+        match self.peek_sim_entry(&SimKey::Lifetime(bytes_to_vec(asset)))? {
+            Some(SimVal::I128(v)) => Ok(v),
+            Some(_) => Err(ContractError::State),
+            None => Ok(0),
+        }
+    }
+
+    fn has_funding_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+    ) -> Result<bool, ContractError> {
+        self.has_sim_entry(SimKey::Funding(
+            digest.to_array(),
+            admin.to_string().to_string(),
+        ))
+    }
+
+    fn set_funding_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+        until: u64,
+    ) -> Result<(), ContractError> {
+        self.set_sim_entry(
+            SimKey::Funding(digest.to_array(), admin.to_string().to_string()),
+            SimVal::U64(until),
+        );
+        Ok(())
+    }
+
+    fn has_funding_used(&mut self, digest: &BytesN<32>) -> Result<bool, ContractError> {
+        self.has_sim_entry(SimKey::FundUsed(digest.to_array()))
+    }
+
+    fn set_funding_used(&mut self, digest: &BytesN<32>, used: bool) -> Result<(), ContractError> {
+        self.set_sim_entry(SimKey::FundUsed(digest.to_array()), SimVal::Bool(used));
+        Ok(())
+    }
+
+    fn emit_initialized(&mut self, epoch: BytesN<32>) {
+        self.meter.events_bytes = self.meter.events_bytes.saturating_add(64);
+        self.events.push((
+            "orb1",
+            "Initialized",
+            EventRecord::Initialized {
+                epoch: epoch.to_array(),
+            },
+        ));
+    }
+
+    fn emit_activated(&mut self, version: u32, digest: BytesN<32>) {
+        self.meter.events_bytes = self.meter.events_bytes.saturating_add(64);
+        self.events.push((
+            "orb1",
+            "Activated",
+            EventRecord::Activated {
+                version,
+                digest: digest.to_array(),
+            },
+        ));
+    }
+
+    fn emit_delegated(&mut self, grant_id: BytesN<32>) {
+        self.meter.events_bytes = self.meter.events_bytes.saturating_add(64);
+        self.events.push((
+            "orb1",
+            "Delegated",
+            EventRecord::Delegated {
+                grant_id: grant_id.to_array(),
+            },
+        ));
+    }
+
+    fn emit_approved(&mut self, digest: BytesN<32>, admin: Address, until: u64) {
+        self.meter.events_bytes = self.meter.events_bytes.saturating_add(128);
+        self.events.push((
+            "orb1",
+            "Approved",
+            EventRecord::Approved {
+                digest: digest.to_array(),
+                admin: admin.to_string().to_string(),
+                until,
+            },
+        ));
+    }
+
+    fn emit_funding_approved(&mut self, digest: BytesN<32>, admin: Address, until: u64) {
+        self.meter.events_bytes = self.meter.events_bytes.saturating_add(128);
+        self.events.push((
+            "orb1",
+            "FundingApproved",
+            EventRecord::FundingApproved {
+                digest: digest.to_array(),
+                admin: admin.to_string().to_string(),
+                until,
+            },
+        ));
+    }
+
+    fn emit_held(&mut self, digest: BytesN<32>, gross: i128) {
+        self.meter.events_bytes = self.meter.events_bytes.saturating_add(80);
+        self.events.push((
+            "orb1",
+            "Held",
+            EventRecord::Held {
+                digest: digest.to_array(),
+                gross,
+            },
+        ));
+    }
+
+    fn emit_voided(&mut self, digest: BytesN<32>) {
+        self.meter.events_bytes = self.meter.events_bytes.saturating_add(64);
+        self.events.push((
+            "orb1",
+            "Voided",
+            EventRecord::Voided {
+                digest: digest.to_array(),
+            },
+        ));
+    }
+
+    fn emit_released(&mut self, digest: BytesN<32>) {
+        self.meter.events_bytes = self.meter.events_bytes.saturating_add(64);
+        self.events.push((
+            "orb1",
+            "Released",
+            EventRecord::Released {
+                digest: digest.to_array(),
+            },
+        ));
+    }
+}
+
+struct Fixture {
+    env: Env,
+    backend: SimBackend,
+    treasury: Address,
+    admin1: Address,
+    admin2: Address,
+    operator1: Address,
+    operator2: Address,
+    agent: Address,
+    epoch: BytesN<32>,
+    asset: Bytes,
+    dest_asset: Bytes,
+    ben1: [u8; 20],
+    ben2: [u8; 20],
+    handler: [u8; 20],
+}
+
+fn call_activate(
+    b: &mut SimBackend,
+    admin: Address,
+    version: u32,
+    rules: Rules,
+) -> Result<(), ContractError> {
+    b.reset_call_meter();
+    let res = exec_activate(b, admin, version, rules);
+    b.finish_call_meter();
+    res
+}
+
+fn call_delegate(b: &mut SimBackend, admin: Address, grant: Grant) -> Result<(), ContractError> {
+    b.reset_call_meter();
+    let res = exec_delegate(b, admin, grant);
+    b.finish_call_meter();
+    res
+}
+
+fn call_approve(
+    b: &mut SimBackend,
+    admin: Address,
+    intent: BoundIntent,
+    until: u64,
+) -> Result<(), ContractError> {
+    b.reset_call_meter();
+    let res = exec_approve(b, admin, intent, until);
+    b.finish_call_meter();
+    res
+}
+
+fn call_approve_funding(
+    b: &mut SimBackend,
+    admin: Address,
+    digest: BytesN<32>,
+    until: u64,
+) -> Result<(), ContractError> {
+    b.reset_call_meter();
+    let res = exec_approve_funding(b, admin, digest, until);
+    b.finish_call_meter();
+    res
+}
+
+fn call_reserve(
+    b: &mut SimBackend,
+    operator: Address,
+    intent: BoundIntent,
+) -> Result<(), ContractError> {
+    b.reset_call_meter();
+    let res = exec_reserve(b, operator, intent);
+    b.finish_call_meter();
+    res
+}
+
+fn call_void(b: &mut SimBackend, admin: Address, digest: BytesN<32>) -> Result<(), ContractError> {
+    b.reset_call_meter();
+    let res = exec_void(b, admin, digest);
+    b.finish_call_meter();
+    res
+}
+
+fn call_expire(b: &mut SimBackend, digest: BytesN<32>) -> Result<(), ContractError> {
+    b.reset_call_meter();
+    let res = exec_expire(b, digest);
+    b.finish_call_meter();
+    res
+}
+
+fn setup_fixture(threshold: u32, per_intent: i128, daily: i128, exposure: i128) -> Fixture {
+    let env = Env::default();
+    let treasury = make_contract_addr(&env, 1);
+    let mut admin1 = make_account(&env, 10);
+    let mut admin2 = make_account(&env, 11);
+    if address_strkey_bytes(&admin1) > address_strkey_bytes(&admin2) {
+        core::mem::swap(&mut admin1, &mut admin2);
+    }
+    let operator1 = make_account(&env, 20);
+    let operator2 = make_account(&env, 21);
+    let agent = make_account(&env, 30);
+    let rail = make_contract_addr(&env, 40);
+    let epoch = BytesN::from_array(&env, &[0x11; 32]);
+
+    let mut backend = SimBackend::new(env.clone(), treasury.clone());
+    let admins = Vec::from_array(&env, [admin1.clone(), admin2.clone()]);
+    let operators = Vec::from_array(&env, [operator1.clone(), operator2.clone()]);
+    let rails = Vec::from_array(&env, [rail]);
+
+    backend.reset_call_meter();
+    exec_constructor(&mut backend, admins, operators, epoch.clone(), rails).unwrap();
+    backend.finish_call_meter();
+
+    let asset = Bytes::from_slice(&env, ASSET_USDC);
+    let dest_asset = Bytes::from_slice(&env, DEST_ASSET_USDC);
+    let ben1 = [0x12u8; 20];
+    let ben2 = [0x22u8; 20];
+    let handler = [0x34u8; 20];
+
+    let rules = Rules {
+        start: NOW_TS - 60,
+        end: NOW_TS + 86_400,
+        asset: asset.clone(),
+        routes: Vec::from_array(&env, [ROUTE_CCTP_OUT, ROUTE_OFT_OUT, ROUTE_ITS_OUT]),
+        beneficiaries: Vec::from_array(
+            &env,
+            [
+                Bytes::from_array(&env, &ben1),
+                Bytes::from_array(&env, &ben2),
+            ],
+        ),
+        actions: Vec::from_array(&env, [ACTION_TRANSFER, ACTION_REFERENCE_DEPOSIT]),
+        per_intent,
+        daily,
+        exposure,
+        fee_cap: 1_000_000,
+        native_cap: 5_000_000,
+        minimum: 990_000,
+        threshold,
+        approvers: Vec::from_array(&env, [admin1.clone(), admin2.clone()]),
+    };
+
+    call_activate(&mut backend, admin1.clone(), 1, rules).unwrap();
+
+    Fixture {
+        env,
+        backend,
+        treasury,
+        admin1,
+        admin2,
+        operator1,
+        operator2,
+        agent,
+        epoch,
+        asset,
+        dest_asset,
+        ben1,
+        ben2,
+        handler,
+    }
+}
+
+fn make_intent(f: &Fixture, nonce_byte: u8, gross: i128, deadline: u64) -> BoundIntent {
+    let rules = exec_policy(&f.backend, 1).unwrap();
+    let policy_hash = compute_policy_digest(&f.env, &f.epoch, &f.treasury, 1, &rules);
+    BoundIntent {
+        epoch: f.epoch.clone(),
+        org: BytesN::from_array(
+            &f.env,
+            &[0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 1],
+        ),
+        treasury: f.treasury.clone(),
+        network_hash: f.backend.network_id(),
+        version: 1,
+        policy_hash,
+        proposer: f.operator1.clone(),
+        grant_id: BytesN::from_array(&f.env, &[0u8; 32]),
+        route: ROUTE_CCTP_OUT,
+        chain_id: SEPOLIA_CHAIN_ID,
+        source_asset: f.asset.clone(),
+        destination_asset: f.dest_asset.clone(),
+        gross,
+        beneficiary: BytesN::from_array(&f.env, &f.ben1),
+        action: ACTION_REFERENCE_DEPOSIT,
+        handler: BytesN::from_array(&f.env, &f.handler),
+        minimum: (gross / 10) - 6_000,
+        fee_cap: 60_000,
+        native_cap: 5_000_000,
+        quote_hash: BytesN::from_array(&f.env, &[0x33; 32]),
+        nonce: BytesN::from_array(&f.env, &[nonce_byte; 32]),
+        deadline,
+    }
+}
+
+#[test]
+fn e01_b1_constructor_validation_auth_and_events() {
+    let env = Env::default();
+    let admin = make_account(&env, 1);
+    let operator = make_account(&env, 2);
+    let rail = make_contract_addr(&env, 3);
+    let epoch = BytesN::from_array(&env, &[0xaa; 32]);
+
+    // Missing first-admin authorization fails closed with Auth
+    let mut unauth_backend = SimBackend::new(env.clone(), make_contract_addr(&env, 99));
+    unauth_backend.mock_all_auths = false;
+    assert_eq!(
+        exec_constructor(
+            &mut unauth_backend,
+            Vec::from_array(&env, [admin.clone()]),
+            Vec::from_array(&env, [operator.clone()]),
+            epoch.clone(),
+            Vec::from_array(&env, [rail.clone()]),
+        ),
+        Err(ContractError::Auth)
+    );
+
+    // Authorized constructor succeeds and emits ("orb1", "Initialized") with epoch
+    let mut backend = SimBackend::new(env.clone(), make_contract_addr(&env, 99));
+    exec_constructor(
+        &mut backend,
+        Vec::from_array(&env, [admin.clone()]),
+        Vec::from_array(&env, [operator.clone()]),
+        epoch.clone(),
+        Vec::from_array(&env, [rail.clone()]),
+    )
+    .unwrap();
+    assert_eq!(backend.events.len(), 1);
+    assert_eq!(
+        backend.events[0],
+        (
+            "orb1",
+            "Initialized",
+            EventRecord::Initialized { epoch: [0xaa; 32] }
+        )
+    );
+
+    // Reject empty / overlapping / duplicate sets
+    let mut bad = SimBackend::new(env.clone(), make_contract_addr(&env, 100));
+    assert_eq!(
+        exec_constructor(
+            &mut bad,
+            Vec::new(&env),
+            Vec::from_array(&env, [operator.clone()]),
+            epoch.clone(),
+            Vec::from_array(&env, [rail.clone()]),
+        ),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(
+        exec_constructor(
+            &mut bad,
+            Vec::from_array(&env, [admin.clone()]),
+            Vec::from_array(&env, [admin.clone()]),
+            epoch.clone(),
+            Vec::from_array(&env, [rail.clone()]),
+        ),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(
+        exec_constructor(
+            &mut bad,
+            Vec::from_array(&env, [admin.clone(), admin.clone()]),
+            Vec::from_array(&env, [operator.clone()]),
+            epoch.clone(),
+            Vec::from_array(&env, [rail.clone()]),
+        ),
+        Err(ContractError::Auth)
+    );
+
+    // >8 admins or >4 rails rejected
+    let nine_admins = Vec::from_array(
+        &env,
+        [
+            make_account(&env, 51),
+            make_account(&env, 52),
+            make_account(&env, 53),
+            make_account(&env, 54),
+            make_account(&env, 55),
+            make_account(&env, 56),
+            make_account(&env, 57),
+            make_account(&env, 58),
+            make_account(&env, 59),
+        ],
+    );
+    assert_eq!(
+        exec_constructor(
+            &mut bad,
+            nine_admins,
+            Vec::from_array(&env, [operator]),
+            epoch,
+            Vec::from_array(&env, [rail]),
+        ),
+        Err(ContractError::Auth)
+    );
+}
+
+#[test]
+fn e01_b1_policy_activation_delegation_and_funding_approval() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let stored_v1 = exec_policy(&f.backend, 1).unwrap();
+    assert_eq!(stored_v1.per_intent, 30_000_000);
+
+    // Verify Activated event payload
+    assert_eq!(f.backend.events.len(), 2);
+    assert_eq!(f.backend.events[1].0, "orb1");
+    assert_eq!(f.backend.events[1].1, "Activated");
+
+    // Non-admin cannot activate
+    assert_eq!(
+        call_activate(&mut f.backend, f.operator1.clone(), 2, stored_v1.clone()),
+        Err(ContractError::Auth)
+    );
+    // Non-monotonic versions rejected
+    assert_eq!(
+        call_activate(&mut f.backend, f.admin1.clone(), 1, stored_v1.clone()),
+        Err(ContractError::Version)
+    );
+    assert_eq!(
+        call_activate(&mut f.backend, f.admin1.clone(), 3, stored_v1.clone()),
+        Err(ContractError::Version)
+    );
+
+    // Invalid rules rejected (per_intent > daily, threshold == 0, unsorted approvers)
+    let mut bad_rules = stored_v1.clone();
+    bad_rules.per_intent = 50_000_000;
+    assert_eq!(
+        call_activate(&mut f.backend, f.admin1.clone(), 2, bad_rules),
+        Err(ContractError::Budget)
+    );
+    let mut bad_threshold = stored_v1.clone();
+    bad_threshold.threshold = 0;
+    assert_eq!(
+        call_activate(&mut f.backend, f.admin1.clone(), 2, bad_threshold),
+        Err(ContractError::Approval)
+    );
+    let mut unsorted_approvers = stored_v1.clone();
+    unsorted_approvers.approvers = Vec::from_array(&f.env, [f.admin2.clone(), f.admin1.clone()]);
+    assert_eq!(
+        call_activate(&mut f.backend, f.admin1.clone(), 2, unsorted_approvers),
+        Err(ContractError::Approval)
+    );
+
+    // Version 2 monotonic activation succeeds
+    call_activate(&mut f.backend, f.admin2.clone(), 2, stored_v1.clone()).unwrap();
+    assert_eq!(exec_policy(&f.backend, 2).unwrap(), stored_v1);
+
+    // Delegation grant validation & storage
+    let g_id = BytesN::from_array(&f.env, &[0x77; 32]);
+    let grant = Grant {
+        id: g_id.clone(),
+        agent: f.agent.clone(),
+        route: ROUTE_CCTP_OUT,
+        asset: f.asset.clone(),
+        cap: 20_000_000,
+        until: NOW_TS + 120,
+    };
+    let mut inbound_grant = grant.clone();
+    inbound_grant.route = ROUTE_CCTP_IN;
+    assert_eq!(
+        call_delegate(&mut f.backend, f.admin1.clone(), inbound_grant),
+        Err(ContractError::Route)
+    );
+    let mut admin_grant = grant.clone();
+    admin_grant.agent = f.admin1.clone();
+    assert_eq!(
+        call_delegate(&mut f.backend, f.admin1.clone(), admin_grant),
+        Err(ContractError::Auth)
+    );
+    call_delegate(&mut f.backend, f.admin1.clone(), grant.clone()).unwrap();
+    assert_eq!(
+        call_delegate(&mut f.backend, f.admin1.clone(), grant),
+        Err(ContractError::Replay)
+    );
+    let last_ev = f.backend.events.last().unwrap();
+    assert_eq!(
+        last_ev,
+        &(
+            "orb1",
+            "Delegated",
+            EventRecord::Delegated {
+                grant_id: [0x77; 32]
+            }
+        )
+    );
+
+    // Funding approval (ORBITRA/FUND/1): cannot replay, creates zero reservation/debit
+    let fund_digest = BytesN::from_array(&f.env, &[0x88; 32]);
+    assert_eq!(
+        call_approve_funding(
+            &mut f.backend,
+            f.operator1.clone(),
+            fund_digest.clone(),
+            NOW_TS + 120
+        ),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(
+        call_approve_funding(
+            &mut f.backend,
+            f.admin1.clone(),
+            fund_digest.clone(),
+            NOW_TS
+        ),
+        Err(ContractError::Expired)
+    );
+    call_approve_funding(
+        &mut f.backend,
+        f.admin1.clone(),
+        fund_digest.clone(),
+        NOW_TS + 120,
+    )
+    .unwrap();
+    assert_eq!(
+        call_approve_funding(
+            &mut f.backend,
+            f.admin2.clone(),
+            fund_digest.clone(),
+            NOW_TS + 120
+        ),
+        Err(ContractError::Replay)
+    );
+    assert_eq!(
+        exec_budget(&f.backend, f.asset.clone(), DAY_INDEX).unwrap(),
+        (0, 0, 0)
+    );
+    assert_eq!(
+        exec_outcome(&f.backend, fund_digest).unwrap(),
+        OUTCOME_ABSENT
+    );
+}
+
+#[test]
+fn t_002_two_reservations_of_two_against_cap_three_yield_one_hold() {
+    // 2.0000000 = 20_000_000; daily cap 3.0000000 = 30_000_000; exposure = 60_000_000
+    let mut f = setup_fixture(1, 20_000_000, 30_000_000, 60_000_000);
+
+    let deadline = NOW_TS + 120;
+    let intent_1 = make_intent(&f, 1, 20_000_000, deadline);
+    let intent_2 = make_intent(&f, 2, 20_000_000, deadline);
+    let digest_1 = compute_intent_digest(&f.env, &intent_1).unwrap();
+    let digest_2 = compute_intent_digest(&f.env, &intent_2).unwrap();
+
+    call_approve(&mut f.backend, f.admin1.clone(), intent_1.clone(), deadline).unwrap();
+    call_approve(&mut f.backend, f.admin1.clone(), intent_2.clone(), deadline).unwrap();
+
+    // First reservation of 2 succeeds
+    call_reserve(&mut f.backend, f.operator1.clone(), intent_1.clone()).unwrap();
+    assert_eq!(
+        exec_outcome(&f.backend, digest_1.clone()).unwrap(),
+        OUTCOME_HELD
+    );
+    assert_eq!(
+        exec_budget(&f.backend, f.asset.clone(), DAY_INDEX).unwrap(),
+        (0, 20_000_000, 0)
+    );
+
+    // Second reservation of 2 against daily cap 3 rejected with Budget
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), intent_2.clone()),
+        Err(ContractError::Budget)
+    );
+    assert_eq!(
+        exec_outcome(&f.backend, digest_2.clone()).unwrap(),
+        OUTCOME_ABSENT
+    );
+    assert_eq!(
+        exec_budget(&f.backend, f.asset.clone(), DAY_INDEX).unwrap(),
+        (0, 20_000_000, 0)
+    );
+
+    // Voiding first hold releases Held back to 0 without deleting Nonce tombstone
+    call_void(&mut f.backend, f.admin1.clone(), digest_1.clone()).unwrap();
+    assert_eq!(
+        exec_outcome(&f.backend, digest_1.clone()).unwrap(),
+        OUTCOME_VOID
+    );
+    assert_eq!(
+        exec_budget(&f.backend, f.asset.clone(), DAY_INDEX).unwrap(),
+        (0, 0, 0)
+    );
+    assert!(f
+        .backend
+        .persistent
+        .contains_key(&SimKey::Nonce(intent_1.nonce.to_array())));
+
+    // Replaying intent_1 after void is STILL rejected with Replay
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), intent_1.clone()),
+        Err(ContractError::Replay)
+    );
+    assert_eq!(
+        call_approve(&mut f.backend, f.admin1.clone(), intent_1, deadline),
+        Err(ContractError::Replay)
+    );
+
+    // Now intent_2 can reserve against released daily capacity
+    call_reserve(&mut f.backend, f.operator1.clone(), intent_2.clone()).unwrap();
+    assert_eq!(
+        exec_outcome(&f.backend, digest_2.clone()).unwrap(),
+        OUTCOME_HELD
+    );
+    assert_eq!(
+        exec_budget(&f.backend, f.asset.clone(), DAY_INDEX).unwrap(),
+        (0, 20_000_000, 0)
+    );
+
+    // Expire cannot run at or before deadline
+    assert_eq!(
+        call_expire(&mut f.backend, digest_2.clone()),
+        Err(ContractError::State)
+    );
+
+    // Advance clock past deadline -> permissionless expire releases hold
+    f.backend.timestamp = deadline + 1;
+    call_expire(&mut f.backend, digest_2.clone()).unwrap();
+    assert_eq!(
+        exec_outcome(&f.backend, digest_2.clone()).unwrap(),
+        OUTCOME_VOID
+    );
+    assert_eq!(
+        exec_budget(&f.backend, f.asset.clone(), DAY_INDEX).unwrap(),
+        (0, 0, 0)
+    );
+    assert_eq!(f.backend.events.last().unwrap().1, "Released");
+
+    // Replaying intent_2 after expire is STILL rejected with Replay (and mismatched until -> State)
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), intent_2.clone()),
+        Err(ContractError::Replay)
+    );
+    assert_eq!(
+        call_approve(&mut f.backend, f.admin1.clone(), intent_2, deadline),
+        Err(ContractError::Replay)
+    );
+}
+
+#[test]
+fn t_003_alter_chain_action_signer_or_recipient_rejects_without_consuming_approval() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+
+    let deadline = NOW_TS + 120;
+    let valid_intent = make_intent(&f, 10, 10_000_000, deadline);
+    let valid_digest = compute_intent_digest(&f.env, &valid_intent).unwrap();
+
+    call_approve(
+        &mut f.backend,
+        f.admin1.clone(),
+        valid_intent.clone(),
+        deadline,
+    )
+    .unwrap();
+
+    // 1. Alter chain_id
+    let mut bad_chain = valid_intent.clone();
+    bad_chain.chain_id = 1;
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), bad_chain),
+        Err(ContractError::Route)
+    );
+
+    // 2. Alter action (1 -> 0)
+    let mut bad_action = valid_intent.clone();
+    bad_action.action = ACTION_TRANSFER;
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), bad_action),
+        Err(ContractError::Route)
+    );
+
+    // 3. Alter proposer/signer (operator1 -> operator2, both valid operators)
+    let mut bad_signer = valid_intent.clone();
+    bad_signer.proposer = f.operator2.clone();
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), bad_signer),
+        Err(ContractError::Approval)
+    );
+
+    // 4. Alter beneficiary/recipient (ben1 -> ben2, both allowlisted)
+    let mut bad_recipient = valid_intent.clone();
+    bad_recipient.beneficiary = BytesN::from_array(&f.env, &f.ben2);
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), bad_recipient),
+        Err(ContractError::Approval)
+    );
+
+    // Zero debit and no hold created by any altered submission
+    assert_eq!(
+        exec_budget(&f.backend, f.asset.clone(), DAY_INDEX).unwrap(),
+        (0, 0, 0)
+    );
+    assert_eq!(
+        exec_outcome(&f.backend, valid_digest.clone()).unwrap(),
+        OUTCOME_ABSENT
+    );
+
+    // Original approved intent STILL reserves cleanly (approval was NOT consumed)
+    call_reserve(&mut f.backend, f.operator1.clone(), valid_intent).unwrap();
+    assert_eq!(
+        exec_outcome(&f.backend, valid_digest).unwrap(),
+        OUTCOME_HELD
+    );
+    assert_eq!(
+        exec_budget(&f.backend, f.asset.clone(), DAY_INDEX).unwrap(),
+        (0, 10_000_000, 0)
+    );
+}
+
+#[test]
+fn e01_b2_threshold_two_and_delegated_agent_proposal() {
+    let mut f = setup_fixture(2, 30_000_000, 40_000_000, 60_000_000);
+
+    let deadline = NOW_TS + 120;
+    let g_id = BytesN::from_array(&f.env, &[0x55; 32]);
+    let grant = Grant {
+        id: g_id.clone(),
+        agent: f.agent.clone(),
+        route: ROUTE_OFT_OUT,
+        asset: f.asset.clone(),
+        cap: 15_000_000,
+        until: deadline,
+    };
+    call_delegate(&mut f.backend, f.admin1.clone(), grant).unwrap();
+
+    let mut intent = make_intent(&f, 20, 10_000_000, deadline);
+    intent.proposer = f.agent.clone();
+    intent.grant_id = g_id;
+    intent.route = ROUTE_OFT_OUT;
+    intent.action = ACTION_TRANSFER;
+    intent.handler = BytesN::from_array(&f.env, &[0u8; 20]);
+    intent.fee_cap = 0;
+    intent.minimum = 1_000_000;
+
+    // 1 of 2 approvals is insufficient
+    call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline).unwrap();
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), intent.clone()),
+        Err(ContractError::Approval)
+    );
+    // Duplicate approval by admin1 rejected
+    assert_eq!(
+        call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline),
+        Err(ContractError::Replay)
+    );
+    // 2nd distinct admin approves -> threshold met -> reserve succeeds
+    call_approve(&mut f.backend, f.admin2.clone(), intent.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), intent).unwrap();
+    assert_eq!(
+        exec_budget(&f.backend, f.asset.clone(), DAY_INDEX).unwrap(),
+        (0, 10_000_000, 0)
+    );
+
+    // Self-approval (admin == proposer) rejected
+    let mut self_intent = make_intent(&f, 21, 10_000_000, deadline);
+    self_intent.proposer = f.admin1.clone();
+    assert_eq!(
+        call_approve(&mut f.backend, f.admin1.clone(), self_intent, deadline),
+        Err(ContractError::Auth)
+    );
+
+    // Midnight boundary rejected in reserve
+    let midnight_intent = make_intent(&f, 22, 10_000_000, (DAY_INDEX + 1) * 86_400 + 1);
+    call_approve(
+        &mut f.backend,
+        f.admin1.clone(),
+        midnight_intent.clone(),
+        (DAY_INDEX + 1) * 86_400 + 1,
+    )
+    .unwrap();
+    call_approve(
+        &mut f.backend,
+        f.admin2.clone(),
+        midnight_intent.clone(),
+        (DAY_INDEX + 1) * 86_400 + 1,
+    )
+    .unwrap();
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), midnight_intent),
+        Err(ContractError::Expired)
+    );
+}
+
+#[test]
+fn t_033_storage_durability_archived_nonce_replay_and_resource_bounds() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+
+    let deadline = NOW_TS + 120;
+    let intent = make_intent(&f, 33, 10_000_000, deadline);
+    let digest = compute_intent_digest(&f.env, &intent).unwrap();
+
+    call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), intent.clone()).unwrap();
+
+    // Every metered resource stays well below 80% of Soroban mainnet limits
+    assert!(f.backend.last_meter.instructions <= MAINNET_INSTRUCTIONS_80);
+    assert!(f.backend.last_meter.mem_bytes <= MAINNET_MEM_BYTES_80);
+    assert!(f.backend.last_meter.disk_read_entries <= MAINNET_DISK_READ_ENTRIES_80);
+    assert!(f.backend.last_meter.write_entries <= MAINNET_WRITE_ENTRIES_80);
+    assert!(f.backend.last_meter.disk_read_bytes <= MAINNET_DISK_READ_BYTES_80);
+    assert!(f.backend.last_meter.write_bytes <= MAINNET_WRITE_BYTES_80);
+    assert!(f.backend.last_meter.events_bytes <= MAINNET_EVENTS_BYTES_80);
+
+    // Persistent TTL extended to 90 days (1_555_200 ledgers)
+    assert_eq!(
+        f.backend
+            .get_persistent_ttl(&DataKey::Nonce(intent.nonce.clone())),
+        Some(TTL_EXTEND_TO_LEDGERS)
+    );
+    assert_eq!(
+        f.backend
+            .get_persistent_ttl(&DataKey::Outcome(digest.clone())),
+        Some(TTL_EXTEND_TO_LEDGERS)
+    );
+    assert_eq!(
+        f.backend
+            .instance_live_until
+            .saturating_sub(f.backend.ledger_seq),
+        TTL_EXTEND_TO_LEDGERS
+    );
+
+    // Advance 85 days (within 90d TTL, inside 30d threshold): void keeps Nonce tombstone & bumps to 90d
+    f.backend.advance_ledgers(85 * LEDGERS_PER_DAY);
+    assert_eq!(
+        f.backend
+            .get_persistent_ttl(&DataKey::Nonce(intent.nonce.clone())),
+        Some(5 * LEDGERS_PER_DAY)
+    );
+    call_void(&mut f.backend, f.admin1.clone(), digest.clone()).unwrap();
+    assert_eq!(
+        f.backend
+            .get_persistent_ttl(&DataKey::Nonce(intent.nonce.clone())),
+        Some(TTL_EXTEND_TO_LEDGERS)
+    );
+
+    // Advance another 95 days -> Nonce + Outcome become archived on persistent storage
+    f.backend.advance_ledgers(95 * LEDGERS_PER_DAY);
+    f.backend.timestamp += (180 * 86_400) as u64;
+    let nonce_key = DataKey::Nonce(intent.nonce.clone());
+    assert!(f.backend.is_archived(&nonce_key));
+
+    // Accessing an archived nonce WITHOUT restoring fails closed (never treated as unused!)
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), intent.clone()),
+        Err(ContractError::State)
+    );
+
+    // Restore archived Nonce + Policy(1) + PolicyHash(1) + Revoked(1) + Outcome -> Replay MUST reject!
+    assert!(f.backend.restore_persistent_key(&nonce_key));
+    assert!(f.backend.restore_persistent_key(&DataKey::Policy(1)));
+    assert!(f.backend.restore_persistent_key(&DataKey::PolicyHash(1)));
+    assert!(f.backend.restore_persistent_key(&DataKey::Revoked(1)));
+    assert!(f.backend.restore_persistent_key(&DataKey::Outcome(digest)));
+
+    assert_eq!(
+        call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline),
+        Err(ContractError::Replay)
+    );
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), intent),
+        Err(ContractError::Replay)
+    );
+
+    // Fail-closed simulation when invocation exceeds 80% resource ceiling
+    f.backend.injected_overhead = Some(ResourceMeter {
+        instructions: MAINNET_INSTRUCTIONS_80 + 1,
+        ..ResourceMeter::default()
+    });
+    let blocked_intent = make_intent(&f, 99, 10_000_000, NOW_TS + 120 + (180 * 86_400));
+    assert_eq!(
+        call_approve(
+            &mut f.backend,
+            f.admin1.clone(),
+            blocked_intent.clone(),
+            blocked_intent.deadline
+        ),
+        Err(ContractError::Resource)
+    );
+    f.backend.injected_overhead = None;
+}
+
+#[test]
+fn e01_b_host_crypto_sha256_matches_e01_a_preimage_bytes() {
+    let env = Env::default();
+    let treasury = Address::from_str(&env, E01A_TREASURY);
+    let admin = Address::from_str(&env, E01A_ADMIN);
+    let operator = Address::from_str(&env, E01A_OPERATOR);
+
+    let net_hash = env
+        .crypto()
+        .sha256(&Bytes::from_slice(&env, STELLAR_TESTNET_PASSPHRASE))
+        .to_bytes();
+
+    let intent = BoundIntent {
+        epoch: BytesN::from_array(&env, &[0x11; 32]),
+        org: BytesN::from_array(
+            &env,
+            &[0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 1],
+        ),
+        treasury: treasury.clone(),
+        network_hash: net_hash.clone(),
+        version: 1,
+        policy_hash: BytesN::from_array(&env, &[0x22; 32]),
+        proposer: operator.clone(),
+        grant_id: BytesN::from_array(&env, &[0u8; 32]),
+        route: ROUTE_CCTP_OUT,
+        chain_id: SEPOLIA_CHAIN_ID,
+        source_asset: Bytes::from_slice(&env, ASSET_USDC),
+        destination_asset: Bytes::from_slice(&env, DEST_ASSET_USDC),
+        gross: 10_000_000,
+        beneficiary: BytesN::from_array(&env, &[0x12; 20]),
+        action: ACTION_REFERENCE_DEPOSIT,
+        handler: BytesN::from_array(&env, &[0x34; 20]),
+        minimum: 994_000,
+        fee_cap: 60_000,
+        native_cap: 5_000_000,
+        quote_hash: BytesN::from_array(&env, &[0x33; 32]),
+        nonce: BytesN::from_array(&env, &[0x44; 32]),
+        deadline: 1_797_595_320,
+    };
+
+    let host_digest = compute_intent_digest(&env, &intent).unwrap();
+
+    // Independent manual ORBITRA/INTENT/1\0 byte preimage passed directly to Soroban Host SHA-256
+    let mut preimage = Bytes::new(&env);
+    preimage.extend_from_slice(b"ORBITRA/INTENT/1\0");
+    preimage.extend_from_array(&[0x11; 32]);
+    preimage.extend_from_array(&[0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 1]);
+    preimage.extend_from_array(&(E01A_TREASURY.len() as u32).to_be_bytes());
+    preimage.extend_from_slice(E01A_TREASURY.as_bytes());
+    preimage.extend_from_array(&net_hash.to_array());
+    preimage.extend_from_array(&1u32.to_be_bytes());
+    preimage.extend_from_array(&[0x22; 32]);
+    preimage.extend_from_array(&(E01A_OPERATOR.len() as u32).to_be_bytes());
+    preimage.extend_from_slice(E01A_OPERATOR.as_bytes());
+    preimage.extend_from_array(&[0u8; 32]);
+    preimage.extend_from_array(&1u32.to_be_bytes());
+    preimage.extend_from_array(&SEPOLIA_CHAIN_ID.to_be_bytes());
+    preimage.extend_from_array(&(ASSET_USDC.len() as u32).to_be_bytes());
+    preimage.extend_from_slice(ASSET_USDC);
+    preimage.extend_from_array(&(DEST_ASSET_USDC.len() as u32).to_be_bytes());
+    preimage.extend_from_slice(DEST_ASSET_USDC);
+    preimage.extend_from_array(&10_000_000i128.to_be_bytes());
+    preimage.extend_from_array(&[0x12; 20]);
+    preimage.extend_from_array(&1u32.to_be_bytes());
+    preimage.extend_from_array(&[0x34; 20]);
+    preimage.extend_from_array(&994_000i128.to_be_bytes());
+    preimage.extend_from_array(&60_000i128.to_be_bytes());
+    preimage.extend_from_array(&5_000_000i128.to_be_bytes());
+    preimage.extend_from_array(&[0x33; 32]);
+    preimage.extend_from_array(&[0x44; 32]);
+    preimage.extend_from_array(&1_797_595_320u64.to_be_bytes());
+
+    let expected = env.crypto().sha256(&preimage).to_bytes();
+    assert_eq!(host_digest, expected);
+
+    // Policy digest domain separation via Soroban Host SHA-256
+    let rules = Rules {
+        start: NOW_TS - 60,
+        end: NOW_TS + 86_400,
+        asset: Bytes::from_slice(&env, ASSET_USDC),
+        routes: Vec::from_array(&env, [ROUTE_CCTP_OUT]),
+        beneficiaries: Vec::from_array(&env, [Bytes::from_array(&env, &[0x12; 20])]),
+        actions: Vec::from_array(&env, [ACTION_REFERENCE_DEPOSIT]),
+        per_intent: 30_000_000,
+        daily: 40_000_000,
+        exposure: 60_000_000,
+        fee_cap: 1_000_000,
+        native_cap: 5_000_000,
+        minimum: 990_000,
+        threshold: 1,
+        approvers: Vec::from_array(&env, [admin]),
+    };
+    let p_digest_v1 = compute_policy_digest(
+        &env,
+        &BytesN::from_array(&env, &[0x11; 32]),
+        &treasury,
+        1,
+        &rules,
+    );
+    let p_digest_v2 = compute_policy_digest(
+        &env,
+        &BytesN::from_array(&env, &[0x11; 32]),
+        &treasury,
+        2,
+        &rules,
+    );
+    assert_ne!(p_digest_v1, p_digest_v2);
+    assert_ne!(p_digest_v1, host_digest);
+}
