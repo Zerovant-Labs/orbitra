@@ -1,4 +1,5 @@
 pub mod message;
+pub mod prepare;
 
 use message::{
     compute_fee_cap_message_units, decode_stellar_strkey, hex_encode_prefixed,
@@ -327,3 +328,7 @@ impl MintV1 for CircleRail {
 #[cfg(test)]
 #[path = "../../../tests/e03/E03-A.rs"]
 mod e03_a_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e03/E03-P.rs"]
+mod e03_p_tests;
