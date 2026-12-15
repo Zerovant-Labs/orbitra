@@ -1,0 +1,24 @@
+{
+  "caseId": "E05-A",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "825ba753ccbb3b3ce4054c066e8afb1f6bc34116",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-017",
+    "e05_a_tests::t_017_rejects_stale_wrong_case_chain_mismatched_token_spoofed_manager_and_untrusted_route",
+    "e05_a_tests::derive_its_salt_and_interchain_token_id_match_pinned_specs",
+    "e05_a_tests::quote_window_120s_limits_and_native_fee_ceiling_enforced",
+    "e05_a_tests::its_rail_local_capabilities_and_fail_closed_stubs",
+    "e05_a_tests::frozen_addresses_hub_payload_and_dedup_key_match_vectors"
+  ],
+  "actual": "cargo fmt --check -p orbitra-rail-axelar, cargo clippy --locked -p orbitra-rail-axelar --all-targets -- -D warnings, cargo test --locked -p orbitra-rail-axelar (5 passed, 0 failed, 0 ignored), and bash scripts/verify-worker.sh E05 (5 in orbitra-rail-axelar + 1 baseline in orbitra-soroban-axelar, 0 failed) passed in ORBITRA_MODE=LOCAL. Verified SHA-256('ORBITRA/ITS/1' || epoch) salt derivation, exact case-sensitive chain validation (stellar-2026-q1-2 -> ethereum-sepolia), rejection of stale/wrong-case chains, mismatched token ID, spoofed manager type != 0, untrusted addresses, 6-decimal bounds [1, 1_000_000], quoteSeconds=120, and disabled Unverified ItsRail capabilities.",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE",
+  "observedAt": "2026-12-15T22:36:23Z",
+  "outputDigest": "0xf4a5d9fec22eb8cbdfbc63335edf46187c2ec7e312c614047f1734216e4289ef",
+  "limitations": "ORBITRA_MODE=LOCAL only; its-stellar-sepolia-orbax-v1 remains disabled (available=false, UNVERIFIED) pending B03 provider provenance, E05-P Soroban adapter/registration checks, and E05-B live testnet transfer observation."
+}
