@@ -1,0 +1,72 @@
+{
+  "baselineSha": "4050009023fcae7bceb8311869be69bfc8948318",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "observedAt": "2026-12-15T19:54:51.907330+00:00",
+  "result": "FOUNDATION_SHIPPED",
+  "workers": 8,
+  "scope": "LOCAL_FIXTURE_ONLY",
+  "refsBeforeThisEvidenceCommit": {
+    "refs/heads/control/handoff": "d15556581c2f1f37e530e6f94bcb412b63594be6",
+    "refs/heads/integration/v2": "4050009023fcae7bceb8311869be69bfc8948318",
+    "refs/heads/main": "4050009023fcae7bceb8311869be69bfc8948318",
+    "refs/heads/work/e01-policy": "4050009023fcae7bceb8311869be69bfc8948318",
+    "refs/heads/work/e02-settlement": "4050009023fcae7bceb8311869be69bfc8948318",
+    "refs/heads/work/e03-cctp": "4050009023fcae7bceb8311869be69bfc8948318",
+    "refs/heads/work/e04-layerzero": "4050009023fcae7bceb8311869be69bfc8948318",
+    "refs/heads/work/e05-axelar": "4050009023fcae7bceb8311869be69bfc8948318",
+    "refs/heads/work/e06-backend": "4050009023fcae7bceb8311869be69bfc8948318",
+    "refs/heads/work/e07-agent-sdk": "4050009023fcae7bceb8311869be69bfc8948318",
+    "refs/heads/work/e08-web-docs": "4050009023fcae7bceb8311869be69bfc8948318"
+  },
+  "protections": {
+    "main": {
+      "requiredCheck": "orbitra-accept",
+      "appId": 15368,
+      "codeOwnerReview": true,
+      "maintainers": [
+        "integral-830"
+      ],
+      "forcePushAllowed": false
+    },
+    "integration/v2": {
+      "requiredCheck": "orbitra-accept",
+      "appId": 15368,
+      "codeOwnerReview": true,
+      "maintainers": [
+        "integral-830"
+      ],
+      "forcePushAllowed": false
+    }
+  },
+  "historyProtection": "https://github.com/Zerovant-Labs/orbitra/rules/29618997",
+  "checks": {
+    "editorialPR": {
+      "url": "https://github.com/Zerovant-Labs/orbitra/actions/runs/49631079531",
+      "terminal": "SUCCESS",
+      "heavy": "SKIPPED"
+    },
+    "criticalDraftPR": {
+      "url": "https://github.com/Zerovant-Labs/orbitra/actions/runs/49631083852",
+      "terminal": "FAILURE",
+      "heavy": "SKIPPED"
+    },
+    "criticalReadyPR": {
+      "url": "https://github.com/Zerovant-Labs/orbitra/actions/runs/49631306117",
+      "terminal": "SUCCESS",
+      "heavy": [
+        "critical-ci"
+      ]
+    }
+  },
+  "workerHandoffSignatureChecks": {
+    "E01": "PASSED",
+    "E02": "PASSED",
+    "E03": "PASSED",
+    "E04": "PASSED",
+    "E05": "PASSED",
+    "E06": "PASSED",
+    "E07": "PASSED",
+    "E08": "PASSED"
+  },
+  "remaining": "B01\u2013B04, full G0 and full G1 acceptance including the target-host executor acknowledgements"
+}
