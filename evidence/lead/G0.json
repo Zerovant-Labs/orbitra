@@ -1,0 +1,12 @@
+{
+  "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "observedAt": "2026-12-15T19:44:38.087966+00:00",
+  "result": "BLOCKED",
+  "evidenceHashes": {
+    "H0.md": "425ee58864ac78cd38b4ca02c154f03bb4bb4443f5a88602a33490ed5a11d103",
+    "checkouts.json": "d7332e7e7cee09138dd2d7b3437c691f75cd4f6cba7cbf952af9d252865b3e80"
+  },
+  "signer": "SHA256:D2O61WgL7W+UedkhcZIz5K/GU6X2LDB6TlaHbXiqtNQ",
+  "approvalRef": "Founder decision in Host A approval prompt: Approve foundation and local worker release with B01\u2013B04 gated"
+}

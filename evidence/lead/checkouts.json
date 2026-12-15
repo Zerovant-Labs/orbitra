@@ -1,0 +1,50 @@
+{
+  "E01": {
+    "result": "PASSED",
+    "branch": "work/e01-policy",
+    "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+    "logSha256": "1287a03b6bcd3fb11f45f5d43a16a838f07a96fccd7422f1f70ac73b55554309"
+  },
+  "E02": {
+    "result": "PASSED",
+    "branch": "work/e02-settlement",
+    "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+    "logSha256": "4d21013923236b28887f3e5fc938953b82f16809d50c6a8fbbc6f30439460291"
+  },
+  "E03": {
+    "result": "PASSED",
+    "branch": "work/e03-cctp",
+    "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+    "logSha256": "8e42ed72fc54a3e8a0bd9c99d8ddb3b275ea50b641ced9c17be388c2b5981d88"
+  },
+  "E04": {
+    "result": "PASSED",
+    "branch": "work/e04-layerzero",
+    "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+    "logSha256": "f3de5f4da01a6e37cda961b0d226aee01e33ccb205d7be0a51b4a27734096847"
+  },
+  "E05": {
+    "result": "PASSED",
+    "branch": "work/e05-axelar",
+    "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+    "logSha256": "7e19df6d0af29f163ac59bfbb745ca390dfb15c18a931dfad48ced8041d41ea6"
+  },
+  "E06": {
+    "result": "PASSED",
+    "branch": "work/e06-backend",
+    "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+    "logSha256": "7f1eca9dc8ca5602324b817846ec162446ddffd6b865c6ec96ba08561b46f905"
+  },
+  "E07": {
+    "result": "PASSED",
+    "branch": "work/e07-agent-sdk",
+    "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+    "logSha256": "19221b48e1c94688988ca730ea24a54173df8163db5c86e38539ec04cb2de78f"
+  },
+  "E08": {
+    "result": "PASSED",
+    "branch": "work/e08-web-docs",
+    "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+    "logSha256": "e789f48147e906477824147336e1e6cc50c63404ad85fe152ef219abca1d32a2"
+  }
+}

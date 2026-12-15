@@ -1,0 +1,185 @@
+{
+  "project": "Orbitra",
+  "version": "R2.1",
+  "repo": "https://github.com/Zerovant-Labs/orbitra.git",
+  "integration": "integration/v2",
+  "baselineSha": "4050009023fcae7bceb8311869be69bfc8948318",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "branches": {
+    "E01": "work/e01-policy",
+    "E02": "work/e02-settlement",
+    "E03": "work/e03-cctp",
+    "E04": "work/e04-layerzero",
+    "E05": "work/e05-axelar",
+    "E06": "work/e06-backend",
+    "E07": "work/e07-agent-sdk",
+    "E08": "work/e08-web-docs"
+  },
+  "toolVersions": {
+    "rust": "1.100.1",
+    "node": "22.22.0",
+    "pnpm": "10.32.1",
+    "python": "3.14",
+    "postgres": "17",
+    "stellarCli": "30.0.1",
+    "foundry": "1.5.1",
+    "solc": "0.8.30",
+    "compose": "5.6.0"
+  },
+  "commands": {
+    "bootstrap": "bash scripts/bootstrap.sh",
+    "optionalContractTools": "bash scripts/install-contract-tools.sh",
+    "workerChecks": {
+      "E01": "bash scripts/verify-worker.sh E01",
+      "E02": "bash scripts/verify-worker.sh E02",
+      "E03": "bash scripts/verify-worker.sh E03",
+      "E04": "bash scripts/verify-worker.sh E04",
+      "E05": "bash scripts/verify-worker.sh E05",
+      "E06": "bash scripts/verify-worker.sh E06",
+      "E07": "bash scripts/verify-worker.sh E07",
+      "E08": "bash scripts/verify-worker.sh E08"
+    },
+    "doctor": {
+      "E01": "bash scripts/doctor.sh E01",
+      "E02": "bash scripts/doctor.sh E02",
+      "E03": "bash scripts/doctor.sh E03",
+      "E04": "bash scripts/doctor.sh E04",
+      "E05": "bash scripts/doctor.sh E05",
+      "E06": "bash scripts/doctor.sh E06",
+      "E07": "bash scripts/doctor.sh E07",
+      "E08": "bash scripts/doctor.sh E08"
+    }
+  },
+  "ownershipDigest": "30885eef1e9cd14baab63e8adc3b7c2c180a2d30f9e28c49e8ecc114bcb98b52",
+  "ownership": "planning/architecture/ownership.yaml",
+  "milestones": "planning/execution/milestones.yaml",
+  "assignmentLinks": {
+    "E01": "planning/execution/assignments/E01.md",
+    "E02": "planning/execution/assignments/E02.md",
+    "E03": "planning/execution/assignments/E03.md",
+    "E04": "planning/execution/assignments/E04.md",
+    "E05": "planning/execution/assignments/E05.md",
+    "E06": "planning/execution/assignments/E06.md",
+    "E07": "planning/execution/assignments/E07.md",
+    "E08": "planning/execution/assignments/E08.md"
+  },
+  "networkManifestDigest": "255e12dd0c834bde9f0eca371ea1c38b2e7043b7209d9d490465caea0e546b71",
+  "nonsecretSetup": {
+    "mode": "LOCAL",
+    "slots": {
+      "E01": 1,
+      "E02": 2,
+      "E03": 3,
+      "E04": 4,
+      "E05": 5,
+      "E06": 6,
+      "E07": 7,
+      "E08": 8
+    },
+    "wallet": "None",
+    "rpc": "None",
+    "networkAssets": "None",
+    "database": "E06 uses a disposable PostgreSQL 17 instance"
+  },
+  "blockers": [
+    "B01 Circle artifact provenance",
+    "B02 LayerZero delivery service and fee authority",
+    "B03 Axelar deployment metadata and refund handling",
+    "B04 final dependency and license review"
+  ],
+  "operatorChannel": "Use the authenticated channel with the founder and Host A.",
+  "results": {
+    "E01": {
+      "result": "PASSED",
+      "branch": "work/e01-policy",
+      "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+      "logSha256": "1287a03b6bcd3fb11f45f5d43a16a838f07a96fccd7422f1f70ac73b55554309"
+    },
+    "E02": {
+      "result": "PASSED",
+      "branch": "work/e02-settlement",
+      "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+      "logSha256": "4d21013923236b28887f3e5fc938953b82f16809d50c6a8fbbc6f30439460291"
+    },
+    "E03": {
+      "result": "PASSED",
+      "branch": "work/e03-cctp",
+      "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+      "logSha256": "8e42ed72fc54a3e8a0bd9c99d8ddb3b275ea50b641ced9c17be388c2b5981d88"
+    },
+    "E04": {
+      "result": "PASSED",
+      "branch": "work/e04-layerzero",
+      "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+      "logSha256": "f3de5f4da01a6e37cda961b0d226aee01e33ccb205d7be0a51b4a27734096847"
+    },
+    "E05": {
+      "result": "PASSED",
+      "branch": "work/e05-axelar",
+      "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+      "logSha256": "7e19df6d0af29f163ac59bfbb745ca390dfb15c18a931dfad48ced8041d41ea6"
+    },
+    "E06": {
+      "result": "PASSED",
+      "branch": "work/e06-backend",
+      "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+      "logSha256": "7f1eca9dc8ca5602324b817846ec162446ddffd6b865c6ec96ba08561b46f905"
+    },
+    "E07": {
+      "result": "PASSED",
+      "branch": "work/e07-agent-sdk",
+      "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+      "logSha256": "19221b48e1c94688988ca730ea24a54173df8163db5c86e38539ec04cb2de78f"
+    },
+    "E08": {
+      "result": "PASSED",
+      "branch": "work/e08-web-docs",
+      "sha": "4050009023fcae7bceb8311869be69bfc8948318",
+      "logSha256": "e789f48147e906477824147336e1e6cc50c63404ad85fe152ef219abca1d32a2"
+    }
+  },
+  "acknowledgements": {
+    "E01": {
+      "status": "PENDING_ON_TARGET_HOST"
+    },
+    "E02": {
+      "status": "PENDING_ON_TARGET_HOST"
+    },
+    "E03": {
+      "status": "PENDING_ON_TARGET_HOST"
+    },
+    "E04": {
+      "status": "PENDING_ON_TARGET_HOST"
+    },
+    "E05": {
+      "status": "PENDING_ON_TARGET_HOST"
+    },
+    "E06": {
+      "status": "PENDING_ON_TARGET_HOST"
+    },
+    "E07": {
+      "status": "PENDING_ON_TARGET_HOST"
+    },
+    "E08": {
+      "status": "PENDING_ON_TARGET_HOST"
+    }
+  },
+  "gateRecords": [
+    "evidence/lead/G0.json",
+    "evidence/lead/G1.json"
+  ],
+  "issuedAt": "2026-12-15T19:44:38.087966+00:00",
+  "authorizer": "Founder decision in Host A approval prompt: Approve foundation and local worker release with B01\u2013B04 gated",
+  "releasedWorkers": [
+    "E01",
+    "E02",
+    "E03",
+    "E04",
+    "E05",
+    "E06",
+    "E07",
+    "E08"
+  ],
+  "releaseScope": "LOCAL_FIXTURE_ONLY",
+  "signingFingerprint": "SHA256:D2O61WgL7W+UedkhcZIz5K/GU6X2LDB6TlaHbXiqtNQ"
+}
