@@ -1,0 +1,196 @@
+- name: Rust
+  pin: 1.100.1
+  source: https://github.com/rust-lang/rust/releases/tag/1.100.1
+  licenseCandidate: MIT OR Apache-2.0
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: axum
+  pin: 0.8.9
+  source: https://docs.rs/axum/0.8.9/axum/
+  licenseCandidate: MIT
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: sqlx
+  pin: 0.9.0
+  source: https://docs.rs/sqlx/0.9.0/sqlx/
+  licenseCandidate: MIT OR Apache-2.0
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: PostgreSQL
+  pin: '17.12'
+  source: https://www.postgresql.org/docs/release/17.12/
+  licenseCandidate: PostgreSQL
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: soroban-sdk
+  pin: 25.1.1
+  source: https://github.com/stellar/rs-soroban-sdk/releases/tag/v25.1.1
+  licenseCandidate: Apache-2.0
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: stellar-cli
+  pin: 30.0.1
+  source: https://github.com/stellar/stellar-cli/releases
+  licenseCandidate: Apache-2.0
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: '@stellar/stellar-sdk'
+  pin: 17.5.0
+  source: https://github.com/stellar/js-stellar-sdk/releases
+  licenseCandidate: Apache-2.0
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: Varial extension
+  pin: 5.54.0
+  source: https://github.com/stellar/freighter/releases
+  licenseCandidate: external installation
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: stellar-interchain-token-service
+  pin: 2.1.1
+  source: https://docs.axelar.dev/its/integrations/stellar/intro
+  licenseCandidate: verify upstream
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: stellar-axelar-std
+  pin: 2.0.1
+  source: https://docs.axelar.dev/its/integrations/stellar/intro
+  licenseCandidate: verify upstream
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: stellar-axelar-gateway
+  pin: 2.0.1
+  source: https://docs.axelar.dev/gmp/integrations/stellar/intro
+  licenseCandidate: verify upstream
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: stellar-axelar-gas-service
+  pin: 2.0.1
+  source: https://docs.axelar.dev/gmp/integrations/stellar/intro
+  licenseCandidate: verify upstream
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: circlefin/stellar-cctp
+  pin: 45746f2c803198bc6cd586475eb3c925f12bb488
+  source: https://github.com/circlefin/stellar-cctp/commit/45746f2c803198bc6cd586475eb3c925f12bb488
+  licenseCandidate: Apache-2.0
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: LayerZero Stellar
+  pin: BLOCKED B02
+  source: https://github.com/LayerZero-Labs/monorepo-external/tree/main/apps/oft-app/contracts/stellar/oft-core
+  licenseCandidate: verify redistribution
+  access: '2026-12-15'
+  status: BLOCKED
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: Node
+  pin: 22.22.0
+  source: https://nodejs.org/en/blog/release/v22.22.0
+  licenseCandidate: MIT plus notices
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: pnpm
+  pin: 10.32.1
+  source: https://github.com/pnpm/pnpm/releases/tag/v10.32.1
+  licenseCandidate: MIT
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: next
+  pin: 16.5.1
+  source: https://github.com/vercel/next.js/releases/tag/v16.5.1
+  licenseCandidate: MIT
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: react and react-dom
+  pin: 19.2.4
+  source: https://github.com/facebook/react/releases/tag/v19.2.4
+  licenseCandidate: MIT
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: typescript
+  pin: 5.9.3
+  source: https://github.com/microsoft/TypeScript/releases/tag/v5.9.3
+  licenseCandidate: Apache-2.0
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: Playwright
+  pin: 1.56.1
+  source: https://github.com/microsoft/playwright/releases/tag/v1.56.1
+  licenseCandidate: Apache-2.0
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: openapi-typescript
+  pin: 7.10.1
+  source: https://openapi-ts.dev/introduction
+  licenseCandidate: MIT
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: Foundry
+  pin: 1.5.1
+  source: https://github.com/foundry-rs/foundry/releases/tag/v1.5.1
+  licenseCandidate: MIT OR Apache-2.0
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: solc
+  pin: 0.8.30
+  source: https://github.com/ethereum/solidity/releases/tag/v0.8.30
+  licenseCandidate: GPL-3.0 compiler only
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: OpenZeppelin Contracts
+  pin: 5.4.0
+  source: https://github.com/OpenZeppelin/openzeppelin-contracts/releases/tag/v5.4.0
+  licenseCandidate: MIT
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: Caddy
+  pin: 2.10.2
+  source: https://github.com/caddyserver/caddy/releases/tag/v2.10.2
+  licenseCandidate: Apache-2.0
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: Docker
+  pin: 29.6.1
+  source: https://docs.docker.com/compose/how-tos/startup-order/
+  licenseCandidate: operator prerequisite
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: git
+  pin: 2.56.1
+  source: https://git-scm.com/docs/git-worktree
+  licenseCandidate: GPL tool only
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: gh
+  pin: 2.107.0
+  source: https://cli.github.com/manual/gh_repo_create
+  licenseCandidate: MIT
+  access: '2026-12-15'
+  status: CANDIDATE
+  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution

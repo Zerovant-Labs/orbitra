@@ -1,0 +1,115 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+properties:
+  caseId:
+    type: string
+    minLength: 1
+    maxLength: 128
+  level:
+    type: string
+    enum:
+    - LOCAL
+    - SIMULATED
+    - TESTNET
+  result:
+    type: string
+    enum:
+    - PASSED
+    - FAILED
+    - BLOCKED
+  commit:
+    type: string
+    minLength: 1
+    maxLength: 40
+    pattern: ^[0-9a-f]{40}$
+  specDigest:
+    type: string
+    minLength: 1
+    maxLength: 64
+    pattern: ^[0-9a-f]{64}$
+  configDigest:
+    type: string
+    minLength: 1
+    maxLength: 64
+    pattern: ^[0-9a-f]{64}$
+  contractHashes:
+    type: array
+    items:
+      type: string
+      minLength: 1
+      maxLength: 66
+      pattern: ^0x[a-f0-9]{64}$
+  networks:
+    type: array
+    items:
+      type: string
+      enum:
+      - stellar:testnet
+      - eip155:11155111
+  txHashes:
+    type: array
+    items:
+      type: string
+      minLength: 1
+      maxLength: 66
+      pattern: ^0x[a-f0-9]{64}$
+  tests:
+    type: array
+    minItems: 1
+    items:
+      type: string
+      minLength: 1
+      maxLength: 128
+  actual:
+    type: string
+    minLength: 1
+    maxLength: 4096
+  operatorApproval:
+    type: string
+    minLength: 1
+    maxLength: 128
+  observedAt:
+    type: string
+    minLength: 1
+    maxLength: 20
+    format: date-time
+    pattern: Z$
+  outputDigest:
+    type: string
+    minLength: 1
+    maxLength: 66
+    pattern: ^0x[a-f0-9]{64}$
+  limitations:
+    type: string
+    minLength: 1
+    maxLength: 1024
+required:
+- caseId
+- level
+- result
+- commit
+- specDigest
+- configDigest
+- contractHashes
+- networks
+- txHashes
+- tests
+- actual
+- operatorApproval
+- observedAt
+- outputDigest
+- limitations
+additionalProperties: false
+allOf:
+- if:
+    properties:
+      level:
+        const: TESTNET
+      result:
+        const: PASSED
+  then:
+    properties:
+      networks:
+        minItems: 1
+      contractHashes:
+        minItems: 1

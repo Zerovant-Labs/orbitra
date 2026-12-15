@@ -1,0 +1,450 @@
+- id: INV-001
+  scope: Exact money and intent
+  predicate: reject INVALID_AMOUNT, canonical vector stable
+  authoritativeInput: 1.0000001 Stellar USDC or overflow against verified manifest, chain evidence or owned local fixtures
+  enforcement: crates/domain/src/lib.rs
+  exceptions: none
+  tests:
+  - T-001
+  error: INVALID_AMOUNT
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-002
+  scope: Policy and limits
+  predicate: only one held, no duplicate daily usage
+  authoritativeInput: two reservations of 2 with cap 3 against verified manifest, chain evidence or owned local fixtures
+  enforcement: contracts/stellar/treasury-policy/src/lib.rs
+  exceptions: none
+  tests:
+  - T-002
+  - L01-T-002
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-003
+  scope: Bound approval
+  predicate: reject before debit, approval not consumed
+  authoritativeInput: alter chain, action, signer or recipient after approval against verified manifest, chain evidence
+    or owned local fixtures
+  enforcement: contracts/stellar/treasury-policy/src/lib.rs
+  exceptions: none
+  tests:
+  - T-003
+  - L05-T-003
+  error: FORBIDDEN
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-004
+  scope: Pause and expiration
+  predicate: block stale dispatch, retain in-flight and recovery
+  authoritativeInput: pause, revoke grant, replace version or cross UTC midnight against verified manifest, chain evidence
+    or owned local fixtures
+  enforcement: contracts/stellar/treasury-policy/src/dispatch.rs
+  exceptions: none
+  tests:
+  - T-004
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-005
+  scope: Authorized source
+  predicate: one debit, no new nonce during ambiguity
+  authoritativeInput: repeat finalized digest or lose broadcast response against verified manifest, chain evidence or
+    owned local fixtures
+  enforcement: contracts/stellar/treasury-policy/src/dispatch.rs
+  exceptions: none
+  tests:
+  - T-005
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-006
+  scope: Evidence reducer
+  predicate: one state transition per fact, no unsupported completion
+  authoritativeInput: duplicate, reordered or missing provider events against verified manifest, chain evidence or owned
+    local fixtures
+  enforcement: crates/settlement/src/lib.rs
+  exceptions: none
+  tests:
+  - T-006
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-007
+  scope: Financial conservation
+  predicate: balanced postings by asset and no double counting
+  authoritativeInput: apply opening, held, fee and receipt twice against verified manifest, chain evidence or owned local
+    fixtures
+  enforcement: crates/settlement/src/lib.rs
+  exceptions: none
+  tests:
+  - T-007
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-008
+  scope: Segregated vault
+  predicate: reject atomically with no funded claim
+  authoritativeInput: bad sender, recipient, attestation or amount against verified manifest, chain evidence or owned
+    local fixtures
+  enforcement: contracts/external/settlement/OrbitraVault.sol
+  exceptions: none
+  tests:
+  - T-008
+  - L01-T-008
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-009
+  scope: Business settlement
+  predicate: one credit bound to finalized destination evidence
+  authoritativeInput: real reference deposit and replay against verified manifest, chain evidence or owned local fixtures
+  enforcement: crates/settlement/src/recovery.rs
+  exceptions: none
+  tests:
+  - T-009
+  - L03-T-009
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-010
+  scope: Conditional recovery
+  predicate: only beneficiary paid once, no double use
+  authoritativeInput: controlled rejection then concurrent retry and reclaim against verified manifest, chain evidence
+    or owned local fixtures
+  enforcement: crates/settlement/src/recovery.rs
+  exceptions: none
+  tests:
+  - T-010
+  - L04-T-010
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-011
+  scope: USDC conversion
+  predicate: 123456 message units before fees, no rounding
+  authoritativeInput: quoted amount 1234560 Stellar units against verified manifest, chain evidence or owned local fixtures
+  enforcement: crates/rail-cctp/src/lib.rs
+  exceptions: none
+  tests:
+  - T-011
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-012
+  scope: Forwarding
+  predicate: fail preflight with no burn
+  authoritativeInput: incorrect forwarder caller or stale fee against verified manifest, chain evidence or owned local
+    fixtures
+  enforcement: contracts/stellar/rail-cctp/src/lib.rs
+  exceptions: none
+  tests:
+  - T-012
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-013
+  scope: CCTP settlement
+  predicate: match finalized USDC deltas, fee and nonce
+  authoritativeInput: live funding and two outbound intents against verified manifest, chain evidence or owned local
+    fixtures
+  enforcement: crates/rail-cctp/src/observe.rs
+  exceptions: none
+  tests:
+  - T-013
+  - L02-T-013
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-014
+  scope: OFT capability
+  predicate: route disabled and no packet
+  authoritativeInput: unknown peer, dead DVN, dust or bad fee against verified manifest, chain evidence or owned local
+    fixtures
+  enforcement: crates/rail-layerzero/src/lib.rs
+  exceptions: none
+  tests:
+  - T-014
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-015
+  scope: OFT backing
+  predicate: deny and maintain exact locked backing
+  authoritativeInput: arbitrary mint request against verified manifest, chain evidence or owned local fixtures
+  enforcement: contracts/stellar/rail-layerzero/src/lib.rs
+  exceptions: none
+  tests:
+  - T-015
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-016
+  scope: OFT transfer
+  predicate: final remote mint equals lock after scaling
+  authoritativeInput: send one ORBLZ with live GUID against verified manifest, chain evidence or owned local fixtures
+  enforcement: crates/rail-layerzero/src/observe.rs
+  exceptions: none
+  tests:
+  - T-016
+  - L06-T-016
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-017
+  scope: ITS capability
+  predicate: reject without fallback
+  authoritativeInput: stale chain, token ID or untrusted route against verified manifest, chain evidence or owned local
+    fixtures
+  enforcement: crates/rail-axelar/src/lib.rs
+  exceptions: none
+  tests:
+  - T-017
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-018
+  scope: ITS manager
+  predicate: disable deployment until reviewed
+  authoritativeInput: unexpected minter or wrong registered contract against verified manifest, chain evidence or owned
+    local fixtures
+  enforcement: contracts/stellar/rail-axelar/src/lib.rs
+  exceptions: none
+  tests:
+  - T-018
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-019
+  scope: ITS transfer
+  predicate: final matched burn and destination mint
+  authoritativeInput: send one ORBAX against verified manifest, chain evidence or owned local fixtures
+  enforcement: crates/rail-axelar/src/observe.rs
+  exceptions: none
+  tests:
+  - T-019
+  - L07-T-019
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-020
+  scope: Session and role isolation
+  predicate: 401, 403 or opaque 404 and zero writes
+  authoritativeInput: wrong org, expired proof or replay against verified manifest, chain evidence or owned local fixtures
+  enforcement: migrations/0001_foundation.sql
+  exceptions: none
+  tests:
+  - T-020
+  error: FORBIDDEN
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-021
+  scope: Database integrity
+  predicate: schema installs, composite FK rejects insert
+  authoritativeInput: fresh migrations and foreign tenant insert against verified manifest, chain evidence or owned local
+    fixtures
+  enforcement: migrations/0001_foundation.sql
+  exceptions: none
+  tests:
+  - T-021
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-022
+  scope: Durable observations
+  predicate: same checkpoint, postings and evidence after restart
+  authoritativeInput: kill between observation and apply, replay outbox against verified manifest, chain evidence or
+    owned local fixtures
+  enforcement: crates/indexer/src/main.rs
+  exceptions: none
+  tests:
+  - T-022
+  - L08-T-022
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-023
+  scope: API contract
+  predicate: 409 and stable cursor snapshot
+  authoritativeInput: duplicate key with different body and page replay against verified manifest, chain evidence or
+    owned local fixtures
+  enforcement: crates/indexer/src/main.rs
+  exceptions: none
+  tests:
+  - T-023
+  - API-01
+  - API-02
+  - API-03
+  - API-04
+  - API-05
+  - API-06
+  - API-07
+  - API-08
+  - API-09
+  - API-10
+  - API-11
+  - API-12
+  - API-13
+  - API-14
+  - API-15
+  - API-16
+  - API-17
+  - API-18
+  - API-19
+  - API-20
+  - API-21
+  - API-22
+  - API-23
+  - API-24
+  - API-25
+  - API-26
+  - API-27
+  - API-28
+  - API-29
+  - API-30
+  - API-31
+  - API-32
+  - API-33
+  - API-34
+  - API-35
+  - API-36
+  - API-37
+  - API-38
+  - API-39
+  - API-40
+  - API-41
+  - API-42
+  - API-43
+  - API-44
+  - API-45
+  - API-46
+  - API-47
+  - API-48
+  - API-49
+  - API-50
+  - API-51
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-024
+  scope: Reports and export
+  predicate: consistent authorized as-of cut
+  authoritativeInput: two-page export while new facts arrive against verified manifest, chain evidence or owned local
+    fixtures
+  enforcement: crates/api/src/reports.rs
+  exceptions: none
+  tests:
+  - T-024
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-025
+  scope: Operational recovery
+  predicate: not ready, redact, restore verified backup
+  authoritativeInput: gap, corrupt backup or secret-bearing error against verified manifest, chain evidence or owned
+    local fixtures
+  enforcement: crates/api/src/reports.rs
+  exceptions: none
+  tests:
+  - T-025
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-026
+  scope: Bounded planner
+  predicate: no executable intent or signature
+  authoritativeInput: target met or stale quote against verified manifest, chain evidence or owned local fixtures
+  enforcement: packages/sdk/src/index.ts
+  exceptions: none
+  tests:
+  - T-026
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-027
+  scope: Scoped delegation
+  predicate: deny, immutable audit record
+  authoritativeInput: revoked agent tries approval against verified manifest, chain evidence or owned local fixtures
+  enforcement: crates/agent/src/grants.rs
+  exceptions: none
+  tests:
+  - T-027
+  error: FORBIDDEN
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-028
+  scope: SDK compatibility
+  predicate: identical string amounts and outcome
+  authoritativeInput: TS and Rust read same final receipt against verified manifest, chain evidence or owned local fixtures
+  enforcement: examples/typescript/quickstart.ts
+  exceptions: none
+  tests:
+  - T-028
+  - L08-T-028
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-029
+  scope: Public truth
+  predicate: show unavailable and omit proof links
+  authoritativeInput: no release evidence against verified manifest, chain evidence or owned local fixtures
+  enforcement: apps/web/app/layout.tsx
+  exceptions: none
+  tests:
+  - T-029
+  - BROWSER-UI-01
+  - BROWSER-UI-02
+  - BROWSER-UI-03
+  - BROWSER-UI-04
+  - BROWSER-UI-05
+  - BROWSER-UI-06
+  - BROWSER-UI-07
+  - BROWSER-UI-08
+  - BROWSER-UI-09
+  - BROWSER-UI-10
+  - BROWSER-UI-11
+  - BROWSER-UI-12
+  - BROWSER-UI-13
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-030
+  scope: Workflow coverage
+  predicate: suppress actions and explain next safe step
+  authoritativeInput: role changes and missing wallet against verified manifest, chain evidence or owned local fixtures
+  enforcement: apps/web/src/client.ts
+  exceptions: none
+  tests:
+  - T-030
+  - BROWSER-UI-14
+  - BROWSER-UI-15
+  - BROWSER-UI-16
+  - BROWSER-UI-17
+  - BROWSER-UI-18
+  - BROWSER-UI-19
+  - BROWSER-UI-20
+  - BROWSER-UI-21
+  - BROWSER-UI-23
+  - BROWSER-UI-26
+  - BROWSER-UI-27
+  - BROWSER-UI-28
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-031
+  scope: Wallet confirmation
+  predicate: discard unsigned state, observe unknowns
+  authoritativeInput: switch chain during preparation or reject signature against verified manifest, chain evidence or
+    owned local fixtures
+  enforcement: apps/web/src/wallet.ts
+  exceptions: none
+  tests:
+  - T-031
+  - BROWSER-UI-22
+  - BROWSER-UI-24
+  - BROWSER-UI-25
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-032
+  scope: Accessible docs and demo
+  predicate: all examples work and actual proof resolves
+  authoritativeInput: keyboard mobile walkthrough and clean clone against verified manifest, chain evidence or owned
+    local fixtures
+  enforcement: apps/web/app/robots.ts
+  exceptions: none
+  tests:
+  - T-032
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-033
+  scope: Storage durability
+  predicate: reject replay, deny unsafe simulation
+  authoritativeInput: restore archived nonce and simulate excess resource against verified manifest, chain evidence or
+    owned local fixtures
+  enforcement: contracts/stellar/treasury-policy/src/lib.rs
+  exceptions: none
+  tests:
+  - T-033
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.
+- id: INV-034
+  scope: Release integrity
+  predicate: block affected release until matched proof
+  authoritativeInput: drifted manifest or unreviewed critical change against verified manifest, chain evidence or owned
+    local fixtures
+  enforcement: crates/api/src/reports.rs
+  exceptions: none
+  tests:
+  - T-034
+  error: STATE_CONFLICT or release rejection
+  failure: No new financial effect. Capture discrepancy and fail acceptance.

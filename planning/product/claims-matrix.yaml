@@ -1,0 +1,306 @@
+- id: CL-001
+  assertion: Exact money and intent
+  requirement: ORB-REQ-001
+  proof: T-001
+  owner: E01
+  display: /app/transfers/new
+  implementation: crates/domain/src/lib.rs
+  evidence: evidence/e01/E01-A.json
+  untilVerified: Capability under verification.
+- id: CL-002
+  assertion: Policy and limits
+  requirement: ORB-REQ-002
+  proof: T-002
+  owner: E01
+  display: /app/policies
+  implementation: contracts/stellar/treasury-policy/src/lib.rs
+  evidence: evidence/e01/E01-B.json
+  untilVerified: Capability under verification.
+- id: CL-003
+  assertion: Bound approval
+  requirement: ORB-REQ-003
+  proof: T-003
+  owner: E01
+  display: /app/approvals
+  implementation: contracts/stellar/treasury-policy/src/lib.rs
+  evidence: evidence/e01/E01-B.json
+  untilVerified: Capability under verification.
+- id: CL-004
+  assertion: Pause and expiration
+  requirement: ORB-REQ-004
+  proof: T-004
+  owner: E01
+  display: /app/policies
+  implementation: contracts/stellar/treasury-policy/src/dispatch.rs
+  evidence: evidence/e01/E01-C.json
+  untilVerified: Capability under verification.
+- id: CL-005
+  assertion: Authorized source
+  requirement: ORB-REQ-005
+  proof: T-005
+  owner: E01
+  display: /app/transfers/[intentId]
+  implementation: contracts/stellar/treasury-policy/src/dispatch.rs
+  evidence: evidence/e01/E01-C.json
+  untilVerified: Capability under verification.
+- id: CL-006
+  assertion: Evidence reducer
+  requirement: ORB-REQ-006
+  proof: T-006
+  owner: E02
+  display: /app/ledger
+  implementation: crates/settlement/src/lib.rs
+  evidence: evidence/e02/E02-A.json
+  untilVerified: Capability under verification.
+- id: CL-007
+  assertion: Financial conservation
+  requirement: ORB-REQ-007
+  proof: T-007
+  owner: E02
+  display: /app/ledger
+  implementation: crates/settlement/src/lib.rs
+  evidence: evidence/e02/E02-A.json
+  untilVerified: Capability under verification.
+- id: CL-008
+  assertion: Segregated vault
+  requirement: ORB-REQ-008
+  proof: T-008
+  owner: E02
+  display: /app/recovery
+  implementation: contracts/external/settlement/OrbitraVault.sol
+  evidence: evidence/e02/E02-B.json
+  untilVerified: Capability under verification.
+- id: CL-009
+  assertion: Business settlement
+  requirement: ORB-REQ-009
+  proof: T-009
+  owner: E02
+  display: /app/transfers/[intentId]
+  implementation: crates/settlement/src/recovery.rs
+  evidence: evidence/e02/E02-C.json
+  untilVerified: Capability under verification.
+- id: CL-010
+  assertion: Conditional recovery
+  requirement: ORB-REQ-010
+  proof: T-010
+  owner: E02
+  display: /app/recovery
+  implementation: crates/settlement/src/recovery.rs
+  evidence: evidence/e02/E02-C.json
+  untilVerified: Capability under verification.
+- id: CL-011
+  assertion: USDC conversion
+  requirement: ORB-REQ-011
+  proof: T-011
+  owner: E03
+  display: /integrations
+  implementation: crates/rail-cctp/src/lib.rs
+  evidence: evidence/e03/E03-A.json
+  untilVerified: Capability under verification.
+- id: CL-012
+  assertion: Forwarding
+  requirement: ORB-REQ-012
+  proof: T-012
+  owner: E03
+  display: /app/transfers/new
+  implementation: contracts/stellar/rail-cctp/src/lib.rs
+  evidence: evidence/e03/E03-P.json
+  untilVerified: Capability under verification.
+- id: CL-013
+  assertion: CCTP settlement
+  requirement: ORB-REQ-013
+  proof: T-013
+  owner: E03
+  display: /demo
+  implementation: crates/rail-cctp/src/observe.rs
+  evidence: evidence/e03/E03-B.json
+  untilVerified: Capability under verification.
+- id: CL-014
+  assertion: OFT capability
+  requirement: ORB-REQ-014
+  proof: T-014
+  owner: E04
+  display: /integrations
+  implementation: crates/rail-layerzero/src/lib.rs
+  evidence: evidence/e04/E04-A.json
+  untilVerified: Capability under verification.
+- id: CL-015
+  assertion: OFT backing
+  requirement: ORB-REQ-015
+  proof: T-015
+  owner: E04
+  display: /integrations
+  implementation: contracts/stellar/rail-layerzero/src/lib.rs
+  evidence: evidence/e04/E04-P.json
+  untilVerified: Capability under verification.
+- id: CL-016
+  assertion: OFT transfer
+  requirement: ORB-REQ-016
+  proof: T-016
+  owner: E04
+  display: /demo
+  implementation: crates/rail-layerzero/src/observe.rs
+  evidence: evidence/e04/E04-B.json
+  untilVerified: Capability under verification.
+- id: CL-017
+  assertion: ITS capability
+  requirement: ORB-REQ-017
+  proof: T-017
+  owner: E05
+  display: /integrations
+  implementation: crates/rail-axelar/src/lib.rs
+  evidence: evidence/e05/E05-A.json
+  untilVerified: Capability under verification.
+- id: CL-018
+  assertion: ITS manager
+  requirement: ORB-REQ-018
+  proof: T-018
+  owner: E05
+  display: /integrations
+  implementation: contracts/stellar/rail-axelar/src/lib.rs
+  evidence: evidence/e05/E05-P.json
+  untilVerified: Capability under verification.
+- id: CL-019
+  assertion: ITS transfer
+  requirement: ORB-REQ-019
+  proof: T-019
+  owner: E05
+  display: /demo
+  implementation: crates/rail-axelar/src/observe.rs
+  evidence: evidence/e05/E05-B.json
+  untilVerified: Capability under verification.
+- id: CL-020
+  assertion: Session and role isolation
+  requirement: ORB-REQ-020
+  proof: T-020
+  owner: E06
+  display: /app/onboarding
+  implementation: migrations/0001_foundation.sql
+  evidence: evidence/e06/E06-A.json
+  untilVerified: Capability under verification.
+- id: CL-021
+  assertion: Database integrity
+  requirement: ORB-REQ-021
+  proof: T-021
+  owner: E06
+  display: /docs
+  implementation: migrations/0001_foundation.sql
+  evidence: evidence/e06/E06-A.json
+  untilVerified: Capability under verification.
+- id: CL-022
+  assertion: Durable observations
+  requirement: ORB-REQ-022
+  proof: T-022
+  owner: E06
+  display: /app/audit
+  implementation: crates/indexer/src/main.rs
+  evidence: evidence/e06/E06-B.json
+  untilVerified: Capability under verification.
+- id: CL-023
+  assertion: API contract
+  requirement: ORB-REQ-023
+  proof: T-023
+  owner: E06
+  display: /developers
+  implementation: crates/indexer/src/main.rs
+  evidence: evidence/e06/E06-B.json
+  untilVerified: Capability under verification.
+- id: CL-024
+  assertion: Reports and export
+  requirement: ORB-REQ-024
+  proof: T-024
+  owner: E06
+  display: /app/ledger
+  implementation: crates/api/src/reports.rs
+  evidence: evidence/e06/E06-C.json
+  untilVerified: Capability under verification.
+- id: CL-025
+  assertion: Operational recovery
+  requirement: ORB-REQ-025
+  proof: T-025
+  owner: E06
+  display: /status
+  implementation: crates/api/src/reports.rs
+  evidence: evidence/e06/E06-C.json
+  untilVerified: Capability under verification.
+- id: CL-026
+  assertion: Bounded planner
+  requirement: ORB-REQ-026
+  proof: T-026
+  owner: E07
+  display: /app/agents
+  implementation: packages/sdk/src/index.ts
+  evidence: evidence/e07/E07-A.json
+  untilVerified: Capability under verification.
+- id: CL-027
+  assertion: Scoped delegation
+  requirement: ORB-REQ-027
+  proof: T-027
+  owner: E07
+  display: /app/agents
+  implementation: crates/agent/src/grants.rs
+  evidence: evidence/e07/E07-B.json
+  untilVerified: Capability under verification.
+- id: CL-028
+  assertion: SDK compatibility
+  requirement: ORB-REQ-028
+  proof: T-028
+  owner: E07
+  display: /developers
+  implementation: examples/typescript/quickstart.ts
+  evidence: evidence/e07/E07-C.json
+  untilVerified: Capability under verification.
+- id: CL-029
+  assertion: Public truth
+  requirement: ORB-REQ-029
+  proof: T-029
+  owner: E08
+  display: /
+  implementation: apps/web/app/layout.tsx
+  evidence: evidence/e08/E08-A.json
+  untilVerified: Capability under verification.
+- id: CL-030
+  assertion: Workflow coverage
+  requirement: ORB-REQ-030
+  proof: T-030
+  owner: E08
+  display: /app
+  implementation: apps/web/src/client.ts
+  evidence: evidence/e08/E08-B.json
+  untilVerified: Capability under verification.
+- id: CL-031
+  assertion: Wallet confirmation
+  requirement: ORB-REQ-031
+  proof: T-031
+  owner: E08
+  display: /app/transfers/new
+  implementation: apps/web/src/wallet.ts
+  evidence: evidence/e08/E08-C.json
+  untilVerified: Capability under verification.
+- id: CL-032
+  assertion: Accessible docs and demo
+  requirement: ORB-REQ-032
+  proof: T-032
+  owner: E08
+  display: /docs
+  implementation: apps/web/app/robots.ts
+  evidence: evidence/e08/E08-D.json
+  untilVerified: Capability under verification.
+- id: CL-033
+  assertion: Storage durability
+  requirement: ORB-REQ-033
+  proof: T-033
+  owner: E01
+  display: /security
+  implementation: contracts/stellar/treasury-policy/src/lib.rs
+  evidence: evidence/e01/E01-B.json
+  untilVerified: Capability under verification.
+- id: CL-034
+  assertion: Release integrity
+  requirement: ORB-REQ-034
+  proof: T-034
+  owner: E06
+  display: /security
+  implementation: crates/api/src/reports.rs
+  evidence: evidence/e06/E06-C.json
+  untilVerified: Capability under verification.

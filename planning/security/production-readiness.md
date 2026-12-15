@@ -1,0 +1,4 @@
+# Independent mainnet gate
+H artifacts reject mainnet IDs at construction and runtime. Production requires a separate repository release profile, environment account, ledger genesis allowlist, legal and regulatory evaluation, privacy and custody disclosures, signed incident policies and founder authorization. Commission independent contract, wallet and infrastructure reviews and close all critical/high findings with retest. Throttle route caps and authorize canary funds separately. Review every provider and threat model.
+
+Require 30 days of ≥99.9% read availability, p95 read latency below 500ms at 100 requests/s, zero unexplained ledger differences, tested 5-minute RPO and 60-minute RTO, two independent restore exercises, operator rotation drill, dual control for administrative changes and independently verified claim continuity. Any unmet condition blocks real funds.

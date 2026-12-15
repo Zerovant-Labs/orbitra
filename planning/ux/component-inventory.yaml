@@ -1,0 +1,48 @@
+- id: C01
+  name: Shell
+  content: brand, header, main and footer
+  accessibility: skip link, active aria-current and mobile menu
+- id: C02
+  name: Heading
+  content: title, context and testnet badge
+  accessibility: one h1 with description
+- id: C03
+  name: Panel
+  content: section title with text or list
+  accessibility: named region
+- id: C04
+  name: Data
+  content: amount, asset, fee and table
+  accessibility: column headers, labeled mobile rows, copy raw amount
+- id: C05
+  name: Form
+  content: input, select, filter and error
+  accessibility: visible label, native keyboard, linked description
+- id: C06
+  name: Status
+  content: chip, freshness and quote timer
+  accessibility: text plus icon, polite live updates at expiry only
+- id: C07
+  name: Action
+  content: primary, secondary and destructive button
+  accessibility: explicit confirmation, restore focus on close
+- id: C08
+  name: Wallet
+  content: network review and signing dialog
+  accessibility: trap focus, Escape cancels unsigned operation
+- id: C09
+  name: Timeline
+  content: ordered event evidence with explorer links
+  accessibility: state text, UTC and chain in each accessible name
+- id: C10
+  name: Feedback
+  content: skeleton, empty, alert and toast
+  accessibility: retain context, announce only change
+- id: C11
+  name: Code
+  content: snippet and copy button
+  accessibility: scrollable, announce copied
+- id: C12
+  name: Chart
+  content: asset-only horizontal comparison bars
+  accessibility: include values and equivalent table, never combine currencies

@@ -1,0 +1,310 @@
+mergeOwner: L0
+sharedReadOnly:
+- AGENTS.md
+- planning/**
+- spec/**
+- config/**
+- scripts/**
+- .github/**
+- crates/rail-common/**
+- packages/generated-types/**
+- evidence/lead/**
+- infra/release/**
+- '**/Cargo.toml'
+- '**/package.json'
+- '**/tsconfig.json'
+- '**/Cargo.lock'
+- '**/pnpm-lock.yaml'
+- '**/foundry.toml'
+- '**/Dockerfile'
+- Cargo.toml
+- Cargo.lock
+- pnpm-lock.yaml
+- pnpm-workspace.yaml
+- package.json
+- rust-toolchain.toml
+- foundry.toml
+- compose.yaml
+- .env.example
+- .gitignore
+- LICENSE
+- NOTICE
+- README.md
+- CHANGELOG.md
+- CONTRIBUTING.md
+- SECURITY.md
+domains:
+  E01:
+  - crates/domain/**
+  - contracts/stellar/treasury-policy/**
+  - contracts/external/authorization/**
+  - tests/e01/**
+  - evidence/e01/**
+  E02:
+  - crates/settlement/**
+  - contracts/stellar/settlement-vault/**
+  - contracts/external/settlement/**
+  - tests/e02/**
+  - evidence/e02/**
+  E03:
+  - crates/rail-cctp/**
+  - contracts/stellar/rail-cctp/**
+  - contracts/external/rail-cctp/**
+  - tests/e03/**
+  - evidence/e03/**
+  E04:
+  - crates/rail-layerzero/**
+  - contracts/stellar/rail-layerzero/**
+  - contracts/external/rail-layerzero/**
+  - tests/e04/**
+  - evidence/e04/**
+  E05:
+  - crates/rail-axelar/**
+  - contracts/stellar/rail-axelar/**
+  - contracts/external/rail-axelar/**
+  - tests/e05/**
+  - evidence/e05/**
+  E06:
+  - crates/api/**
+  - crates/indexer/**
+  - migrations/**
+  - infra/backend/**
+  - tests/e06/**
+  - evidence/e06/**
+  E07:
+  - crates/agent/**
+  - crates/sdk/**
+  - packages/sdk/**
+  - examples/**
+  - tests/e07/**
+  - evidence/e07/**
+  E08:
+  - apps/web/**
+  - docs/**
+  - infra/web/**
+  - tests/e08/**
+  - evidence/e08/**
+writeAllowlist:
+  E01-A:
+  - crates/domain/src/lib.rs
+  - crates/domain/src/money.rs
+  - crates/domain/src/intent.rs
+  - tests/e01/E01-A.rs
+  - evidence/e01/E01-A.json
+  - evidence/e01/E01-A.md
+  E01-B:
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - tests/e01/E01-B.rs
+  - evidence/e01/E01-B.json
+  - evidence/e01/E01-B.md
+  E01-C:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - tests/e01/E01-C.rs
+  - evidence/e01/E01-C.json
+  - evidence/e01/E01-C.md
+  E02-A:
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/ledger.rs
+  - tests/e02/E02-A.rs
+  - evidence/e02/E02-A.json
+  - evidence/e02/E02-A.md
+  E02-B:
+  - contracts/external/settlement/OrbitraVault.sol
+  - contracts/external/settlement/ReferenceDeposit.sol
+  - tests/e02/E02-B.rs
+  - evidence/e02/E02-B.json
+  - evidence/e02/E02-B.md
+  - tests/e02/E02-B.t.sol
+  E02-C:
+  - crates/settlement/src/recovery.rs
+  - crates/settlement/src/reconcile.rs
+  - tests/e02/E02-C.rs
+  - evidence/e02/E02-C.json
+  - evidence/e02/E02-C.md
+  E03-A:
+  - crates/rail-cctp/src/lib.rs
+  - crates/rail-cctp/src/message.rs
+  - tests/e03/E03-A.rs
+  - evidence/e03/E03-A.json
+  - evidence/e03/E03-A.md
+  E03-P:
+  - contracts/stellar/rail-cctp/src/lib.rs
+  - crates/rail-cctp/src/prepare.rs
+  - tests/e03/E03-P.rs
+  - evidence/e03/E03-P.json
+  - evidence/e03/E03-P.md
+  E03-B:
+  - crates/rail-cctp/src/observe.rs
+  - tests/e03/E03-B.rs
+  - evidence/e03/E03-B.json
+  - evidence/e03/E03-B.md
+  E04-A:
+  - crates/rail-layerzero/src/lib.rs
+  - crates/rail-layerzero/src/packet.rs
+  - tests/e04/E04-A.rs
+  - evidence/e04/E04-A.json
+  - evidence/e04/E04-A.md
+  E04-P:
+  - contracts/stellar/rail-layerzero/src/lib.rs
+  - contracts/external/rail-layerzero/OrbitraTestOFT.sol
+  - tests/e04/E04-P.rs
+  - evidence/e04/E04-P.json
+  - evidence/e04/E04-P.md
+  - tests/e04/E04-P.t.sol
+  E04-B:
+  - crates/rail-layerzero/src/observe.rs
+  - tests/e04/E04-B.rs
+  - evidence/e04/E04-B.json
+  - evidence/e04/E04-B.md
+  E05-A:
+  - crates/rail-axelar/src/lib.rs
+  - crates/rail-axelar/src/command.rs
+  - tests/e05/E05-A.rs
+  - evidence/e05/E05-A.json
+  - evidence/e05/E05-A.md
+  E05-P:
+  - contracts/stellar/rail-axelar/src/lib.rs
+  - crates/rail-axelar/src/registration.rs
+  - tests/e05/E05-P.rs
+  - evidence/e05/E05-P.json
+  - evidence/e05/E05-P.md
+  E05-B:
+  - crates/rail-axelar/src/observe.rs
+  - tests/e05/E05-B.rs
+  - evidence/e05/E05-B.json
+  - evidence/e05/E05-B.md
+  E06-A:
+  - migrations/0001_foundation.sql
+  - migrations/0002_projection.sql
+  - crates/api/src/main.rs
+  - crates/api/src/auth.rs
+  - tests/e06/E06-A.rs
+  - evidence/e06/E06-A.json
+  - evidence/e06/E06-A.md
+  E06-B:
+  - crates/indexer/src/main.rs
+  - crates/indexer/src/ingest.rs
+  - crates/indexer/src/outbox.rs
+  - crates/api/src/intents.rs
+  - crates/api/src/treasury.rs
+  - tests/e06/E06-B.rs
+  - evidence/e06/E06-B.json
+  - evidence/e06/E06-B.md
+  E06-C:
+  - crates/api/src/reports.rs
+  - crates/api/src/health.rs
+  - infra/backend/restore.sh
+  - tests/e06/E06-C.rs
+  - evidence/e06/E06-C.json
+  - evidence/e06/E06-C.md
+  E07-A:
+  - packages/sdk/src/index.ts
+  - crates/sdk/src/lib.rs
+  - crates/agent/src/lib.rs
+  - tests/e07/E07-A.rs
+  - evidence/e07/E07-A.json
+  - evidence/e07/E07-A.md
+  E07-B:
+  - crates/agent/src/grants.rs
+  - packages/sdk/src/poll.ts
+  - crates/sdk/src/poll.rs
+  - tests/e07/E07-B.rs
+  - evidence/e07/E07-B.json
+  - evidence/e07/E07-B.md
+  E07-C:
+  - examples/typescript/quickstart.ts
+  - examples/rust/src/main.rs
+  - examples/README.md
+  - tests/e07/E07-C.rs
+  - evidence/e07/E07-C.json
+  - evidence/e07/E07-C.md
+  E08-A:
+  - apps/web/app/layout.tsx
+  - apps/web/app/error.tsx
+  - apps/web/app/theme.css
+  - apps/web/src/docs.ts
+  - apps/web/app/page.tsx
+  - apps/web/app/product/page.tsx
+  - apps/web/app/how-it-works/page.tsx
+  - apps/web/app/integrations/page.tsx
+  - apps/web/app/security/page.tsx
+  - apps/web/app/developers/page.tsx
+  - apps/web/app/demo/page.tsx
+  - apps/web/app/status/page.tsx
+  - apps/web/app/docs/[[...slug]]/page.tsx
+  - apps/web/app/about/page.tsx
+  - apps/web/app/privacy/page.tsx
+  - apps/web/app/terms/page.tsx
+  - apps/web/app/not-found.tsx
+  - tests/e08/E08-A.spec.ts
+  - evidence/e08/E08-A.json
+  - evidence/e08/E08-A.md
+  E08-B:
+  - apps/web/src/client.ts
+  - apps/web/src/controls.tsx
+  - apps/web/src/timeline.tsx
+  - apps/web/app/app/page.tsx
+  - apps/web/app/app/onboarding/page.tsx
+  - apps/web/app/app/treasuries/page.tsx
+  - apps/web/app/app/accounts/page.tsx
+  - apps/web/app/app/policies/page.tsx
+  - apps/web/app/app/policies/new/page.tsx
+  - apps/web/app/app/agents/page.tsx
+  - apps/web/app/app/transfers/page.tsx
+  - apps/web/app/app/transfers/new/page.tsx
+  - apps/web/app/app/transfers/[intentId]/page.tsx
+  - apps/web/app/app/approvals/page.tsx
+  - apps/web/app/app/recovery/page.tsx
+  - apps/web/app/app/ledger/page.tsx
+  - apps/web/app/app/audit/page.tsx
+  - apps/web/app/app/settings/page.tsx
+  - tests/e08/E08-B.spec.ts
+  - evidence/e08/E08-B.json
+  - evidence/e08/E08-B.md
+  E08-C:
+  - apps/web/src/wallet.ts
+  - apps/web/src/confirm.tsx
+  - apps/web/src/session.ts
+  - tests/e08/E08-C.spec.ts
+  - evidence/e08/E08-C.json
+  - evidence/e08/E08-C.md
+  E08-D:
+  - apps/web/app/robots.ts
+  - apps/web/app/sitemap.ts
+  - infra/web/headers.conf
+  - docs/index.md
+  - docs/getting-started/overview.md
+  - docs/getting-started/quickstart.md
+  - docs/getting-started/testnet-setup.md
+  - docs/concepts/treasury.md
+  - docs/concepts/policies.md
+  - docs/concepts/agents-and-authorization.md
+  - docs/concepts/intent-lifecycle.md
+  - docs/concepts/settlement-and-recovery.md
+  - docs/concepts/money-fees-and-finality.md
+  - docs/integrations/overview.md
+  - docs/integrations/cctp.md
+  - docs/integrations/layerzero.md
+  - docs/integrations/axelar.md
+  - docs/integrations/wallets.md
+  - docs/developers/api-reference.md
+  - docs/developers/sdk.md
+  - docs/developers/events-webhooks.md
+  - docs/developers/errors.md
+  - docs/developers/examples.md
+  - docs/operators/local-development.md
+  - docs/operators/deployment.md
+  - docs/operators/monitoring-and-recovery.md
+  - docs/security/trust-model.md
+  - docs/security/limitations.md
+  - docs/reference/contract-addresses.md
+  - docs/reference/route-capabilities.md
+  - docs/reference/release-evidence.md
+  - docs/faq.md
+  - tests/e08/E08-D.spec.ts
+  - evidence/e08/E08-D.json
+  - evidence/e08/E08-D.md
+precedence: L0 shared exclusions first. Then require exactly one domain and listed milestone file. Unmatched paths locked
+  until ADR. No exceptions.
+exceptions: []

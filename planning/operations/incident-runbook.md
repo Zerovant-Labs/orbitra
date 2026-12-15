@@ -1,0 +1,4 @@
+# Response
+P0 unauthorized effect, leaked credentials or unexplained funds. Alert operator and founder immediately, acknowledge within five minutes, pause affected authority and quarantine signing. P1 readiness loss, unresolved submission or gap. E06 acknowledges within fifteen minutes and freezes affected dispatch. P2 warning, review within one business day.
+
+Preserve immutable traces. Check nonce, provider evidence, destination logs, balance deltas and approvals independently. Never treat missing RPC history as failure. Keep safe observation and authenticated claims available. Rotate compromised keys, restore gaps, append reviewed adjustments and record impact. Resume after two independent observations agree and admin plus L0 sign closure. Escalate provider issues with redacted identifiers. Publish sanitized incident status and postmortem.

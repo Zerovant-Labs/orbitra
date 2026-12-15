@@ -1,0 +1,614 @@
+- id: UI-01
+  path: /
+  title: Move capital across chains. Know it settles. | Orbitra
+  description: Set treasury limits, follow funds across networks and verify the destination action.
+  access: public
+  source: apps/web/app/page.tsx
+  methods:
+  - routes
+  - capabilities
+  actions:
+    Launch testnet app: /app
+    Explore the docs: /docs
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+- id: UI-02
+  path: /product
+  title: One treasury. Multiple chains. | Orbitra
+  description: See balances, approve proposals and reconcile each outcome.
+  access: public
+  source: apps/web/app/product/page.tsx
+  methods:
+  - routes
+  actions:
+    See the workflow: /how-it-works
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+- id: UI-03
+  path: /how-it-works
+  title: Follow a transfer | Orbitra
+  description: A signature starts a process. Final records show where it ended.
+  access: public
+  source: apps/web/app/how-it-works/page.tsx
+  methods:
+  - capabilities
+  actions:
+    View testnet evidence: /demo
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+- id: UI-04
+  path: /integrations
+  title: Supported routes | Orbitra
+  description: Check the asset, direction and evidence before you send.
+  access: public
+  source: apps/web/app/integrations/page.tsx
+  methods:
+  - routes
+  - networks
+  - assets
+  actions:
+    Filter network: local
+    Inspect proof: /demo
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+- id: UI-05
+  path: /security
+  title: Who can move funds? | Orbitra
+  description: Wallet owners sign. Contracts check treasury permissions. Recovery depends on the route.
+  access: public
+  source: apps/web/app/security/page.tsx
+  methods:
+  - capabilities
+  actions:
+    Read the trust model: /docs/security/trust-model
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+- id: UI-06
+  path: /developers
+  title: Build with Orbitra | Orbitra
+  description: Request a quote, prepare a transfer and inspect its receipt with the SDK.
+  access: public
+  source: apps/web/app/developers/page.tsx
+  methods:
+  - capabilities
+  actions:
+    Open API reference: /docs/developers/api-reference
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C11
+- id: UI-07
+  path: /demo
+  title: Inspect a testnet settlement | Orbitra
+  description: Follow a recorded transaction from approval through final receipt.
+  access: public
+  source: apps/web/app/demo/page.tsx
+  methods:
+  - routes
+  actions:
+    View release evidence: /docs/reference/release-evidence
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C09
+- id: UI-08
+  path: /status
+  title: Service status | Orbitra
+  description: Each result includes its last observation. Unknown means we lack recent evidence.
+  access: public
+  source: apps/web/app/status/page.tsx
+  methods:
+  - health
+  - ready
+  - routes
+  actions:
+    Refresh: local
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+- id: UI-09
+  path: /docs
+  title: Orbitra documentation | Orbitra
+  description: Learn how authorization, delivery and recovery work on testnet.
+  access: public
+  source: apps/web/app/docs/[[...slug]]/page.tsx
+  methods:
+  - capabilities
+  actions:
+    Start building: /docs/getting-started/quickstart
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C11
+- id: UI-10
+  path: /about
+  title: About Orbitra | Orbitra
+  description: Zerovant Labs built Orbitra for Stellar Hacks Full Orbit. The project is independent.
+  access: public
+  source: apps/web/app/about/page.tsx
+  methods: []
+  actions:
+    Explore the product: /product
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+- id: UI-11
+  path: /privacy
+  title: Prototype privacy | Orbitra
+  description: We process wallet addresses and transaction references to reconcile testnet activity.
+  access: public
+  source: apps/web/app/privacy/page.tsx
+  methods: []
+  actions:
+    Review security: /security
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+- id: UI-12
+  path: /terms
+  title: Testnet terms | Orbitra
+  description: Use test tokens only. Transfers may be irreversible. This prototype has no independent audit.
+  access: public
+  source: apps/web/app/terms/page.tsx
+  methods: []
+  actions:
+    Read limitations: /docs/security/limitations
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+- id: UI-13
+  path: /404
+  title: Page unavailable | Orbitra
+  description: Check the address or return to Orbitra.
+  access: public
+  source: apps/web/app/not-found.tsx
+  methods: []
+  actions:
+    Return home: /
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+- id: UI-14
+  path: /app
+  title: Treasury overview | Orbitra
+  description: Review available funds, commitments and exceptions by asset.
+  access: wallet challenge allowed
+  source: apps/web/app/app/page.tsx
+  methods:
+  - me
+  - treasuries
+  - balances
+  - intents
+  actions:
+    Get started: /app/onboarding
+    New transfer: /app/transfers/new
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C05
+  - C08
+  - C12
+- id: UI-15
+  path: /app/onboarding
+  title: Set up your treasury | Orbitra
+  description: Connect a testnet wallet and verify its permissions.
+  access: wallet challenge allowed
+  source: apps/web/app/app/onboarding/page.tsx
+  methods:
+  - challenge
+  - verify
+  - me
+  - createTreasury
+  - linkAccount
+  - recordTransaction
+  actions:
+    Connect wallet: challenge
+    Verify wallet: verify
+    Create treasury: createTreasury
+    Link account: linkAccount
+    Set policy: /app/policies/new
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C05
+  - C08
+- id: UI-16
+  path: /app/treasuries
+  title: Treasuries | Orbitra
+  description: Select one treasury to view its accounts and policies.
+  access: authenticated membership
+  source: apps/web/app/app/treasuries/page.tsx
+  methods:
+  - treasuries
+  - treasury
+  actions:
+    Switch treasury: local
+    Create treasury: /app/onboarding
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C05
+  - C08
+- id: UI-17
+  path: /app/accounts
+  title: Accounts | Orbitra
+  description: Check account control and the age of each balance.
+  access: authenticated membership
+  source: apps/web/app/app/accounts/page.tsx
+  methods:
+  - accounts
+  - balances
+  - linkAccount
+  - unlink
+  - recordTransaction
+  actions:
+    Link account: linkAccount
+    Unlink account: unlink
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C05
+  - C08
+- id: UI-18
+  path: /app/policies
+  title: Spending policies | Orbitra
+  description: Review version history before changing a spending limit.
+  access: authenticated membership
+  source: apps/web/app/app/policies/page.tsx
+  methods:
+  - policies
+  - policy
+  - simulate
+  - activate
+  - revokePolicy
+  - recordTransaction
+  actions:
+    New policy: /app/policies/new
+    Simulate: simulate
+    Activate: activate
+    Revoke: revokePolicy
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C05
+  - C08
+- id: UI-19
+  path: /app/policies/new
+  title: New policy | Orbitra
+  description: Choose one asset and set limits in its native units.
+  access: authenticated membership
+  source: apps/web/app/app/policies/new/page.tsx
+  methods:
+  - assets
+  - routes
+  - createPolicy
+  - simulate
+  actions:
+    Save draft: createPolicy
+    Review policy: /app/policies
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C05
+  - C08
+- id: UI-20
+  path: /app/agents
+  title: Agent proposals | Orbitra
+  description: Agents can propose transfers. A human must approve them.
+  access: authenticated membership
+  source: apps/web/app/app/agents/page.tsx
+  methods:
+  - delegations
+  - delegate
+  - revokeDelegation
+  - propose
+  - proposals
+  - recordTransaction
+  actions:
+    Grant proposal access: delegate
+    Generate proposal: propose
+    Revoke access: revokeDelegation
+    Review transfer: /app/transfers/new
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C05
+  - C08
+- id: UI-21
+  path: /app/transfers
+  title: Transfers | Orbitra
+  description: Find an intent by ID or filter by status.
+  access: authenticated membership
+  source: apps/web/app/app/transfers/page.tsx
+  methods:
+  - intents
+  - intent
+  actions:
+    Find transfer: intent
+    Next page: intents
+    New transfer: /app/transfers/new
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C05
+  - C08
+- id: UI-22
+  path: /app/transfers/new
+  title: New transfer | Orbitra
+  description: Check the route, beneficiary, fee ceiling and minimum receipt.
+  access: authenticated membership
+  source: apps/web/app/app/transfers/new/page.tsx
+  methods:
+  - accounts
+  - routes
+  - assets
+  - policies
+  - quote
+  - createIntent
+  - evaluate
+  actions:
+    Get quote: quote
+    Create intent: createIntent
+    Check policy: evaluate
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C05
+  - C08
+- id: UI-23
+  path: /app/transfers/[intentId]
+  title: Transfer details | Orbitra
+  description: Follow source finality, receipt and destination action separately.
+  access: authenticated membership
+  source: apps/web/app/app/transfers/[intentId]/page.tsx
+  methods:
+  - intent
+  - timeline
+  - prepare
+  - submit
+  - cancel
+  - receipt
+  - recovery
+  actions:
+    Prepare transaction: prepare
+    Submit reference: submit
+    Cancel intent: cancel
+    View recovery: /app/recovery
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C05
+  - C08
+  - C09
+- id: UI-24
+  path: /app/approvals
+  title: Approvals | Orbitra
+  description: Confirm the exact effect and expiry of each request.
+  access: authenticated membership
+  source: apps/web/app/app/approvals/page.tsx
+  methods:
+  - intents
+  - intent
+  - approve
+  - submit
+  actions:
+    Approve: approve
+    Reject: approve
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C05
+  - C08
+- id: UI-25
+  path: /app/recovery
+  title: Recovery | Orbitra
+  description: Only a funded claim can be reclaimed. The original bridge transfer stays final.
+  access: authenticated membership
+  source: apps/web/app/app/recovery/page.tsx
+  methods:
+  - intents
+  - recovery
+  - retry
+  - reclaim
+  - submit
+  actions:
+    Retry deposit: retry
+    Reclaim funds: reclaim
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C05
+  - C08
+  - C09
+- id: UI-26
+  path: /app/ledger
+  title: Reconciliation | Orbitra
+  description: Compare actual movements and fees in each asset.
+  access: authenticated membership
+  source: apps/web/app/app/ledger/page.tsx
+  methods:
+  - ledger
+  - reports
+  actions:
+    Download report: reports
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C05
+  - C08
+- id: UI-27
+  path: /app/audit
+  title: Audit history | Orbitra
+  description: Inspect who authorized each change and which evidence supports it.
+  access: authenticated membership
+  source: apps/web/app/app/audit/page.tsx
+  methods:
+  - audit
+  - reports
+  actions:
+    Download audit: reports
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C05
+  - C08
+- id: UI-28
+  path: /app/settings
+  title: Settings | Orbitra
+  description: Review session security and treasury controls.
+  access: authenticated membership
+  source: apps/web/app/app/settings/page.tsx
+  methods:
+  - me
+  - treasury
+  - pause
+  - resume
+  - recordTransaction
+  - logout
+  actions:
+    Change theme: local
+    Pause transfers: pause
+    Resume transfers: resume
+    Sign out: logout
+  components:
+  - C01
+  - C02
+  - C03
+  - C07
+  - C10
+  - C04
+  - C06
+  - C05
+  - C08

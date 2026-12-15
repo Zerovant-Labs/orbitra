@@ -1,0 +1,2684 @@
+revision: R2.1
+tasks:
+- id: E01-A-1
+  milestone: E01-A
+  worker: E01
+  task: Canonical amounts, identity and digest vectors
+  start:
+  - H0
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 8
+  ef: 16
+  ls: 32
+  slack: 24
+  allowed:
+  - crates/domain/src/lib.rs
+  - crates/domain/src/money.rs
+  - crates/domain/src/intent.rs
+  - tests/e01/E01-A.rs
+  - evidence/e01/E01-A.json
+  - evidence/e01/E01-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: Amount::checked, BoundIntent::digest
+  acceptance: Reject fractional dust and prove identical digest across clients
+  tests:
+  - cargo test --locked -p orbitra-domain -p orbitra-treasury-policy
+  gate: G2
+  evidence: evidence/e01/E01-A.json
+  pr: 'feat(e01): Canonical amounts, identity and digest vectors [E01-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E01-B-1
+  milestone: E01-B
+  worker: E01
+  task: Policy store and role bootstrap
+  start:
+  - E01-A-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 16
+  ef: 24
+  ls: 40
+  slack: 24
+  allowed:
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - tests/e01/E01-B.rs
+  - evidence/e01/E01-B.json
+  - evidence/e01/E01-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: activate, approve, reserve, void, expire, delegate
+  acceptance: Two simultaneous 2-unit requests against 3 units yield one hold
+  tests:
+  - cargo test --locked -p orbitra-domain -p orbitra-treasury-policy
+  gate: G2
+  evidence: evidence/e01/E01-B.json
+  pr: 'feat(e01): Policy store and role bootstrap [E01-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E01-B-2
+  milestone: E01-B
+  worker: E01
+  task: Approval and cap contention
+  start:
+  - E01-B-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 24
+  ef: 32
+  ls: 48
+  slack: 24
+  allowed:
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - tests/e01/E01-B.rs
+  - evidence/e01/E01-B.json
+  - evidence/e01/E01-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: activate, approve, reserve, void, expire, delegate
+  acceptance: Two simultaneous 2-unit requests against 3 units yield one hold
+  tests:
+  - cargo test --locked -p orbitra-domain -p orbitra-treasury-policy
+  gate: G2
+  evidence: evidence/e01/E01-B.json
+  pr: 'feat(e01): Approval and cap contention [E01-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E01-C-1
+  milestone: E01-C
+  worker: E01
+  task: Atomic dispatch and nested signer trees
+  start:
+  - E01-B-2
+  - E03-A-2
+  - E04-A-3
+  - E05-A-3
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 32
+  ef: 40
+  ls: 56
+  slack: 24
+  allowed:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - tests/e01/E01-C.rs
+  - evidence/e01/E01-C.json
+  - evidence/e01/E01-C.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: dispatch, set_pause, revoke, remove
+  acceptance: Reject stale authority and prove debit and nonce commit together
+  tests:
+  - cargo test --locked -p orbitra-domain -p orbitra-treasury-policy
+  gate: G2
+  evidence: evidence/e01/E01-C.json
+  pr: 'feat(e01): Atomic dispatch and nested signer trees [E01-C] -> integration/v2'
+  status: NOT_STARTED
+- id: E02-A-1
+  milestone: E02-A
+  worker: E02
+  task: Evidence reducer and double-entry replay
+  start:
+  - H0
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 8
+  ef: 16
+  ls: 32
+  slack: 24
+  allowed:
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/ledger.rs
+  - tests/e02/E02-A.rs
+  - evidence/e02/E02-A.json
+  - evidence/e02/E02-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: reduce, post
+  acceptance: Replay every transition twice with identical ending totals
+  tests:
+  - cargo test --locked -p orbitra-settlement && forge test --offline --match-path 'tests/e02/*.t.sol'
+  gate: G3
+  evidence: evidence/e02/E02-A.json
+  pr: 'feat(e02): Evidence reducer and double-entry replay [E02-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E02-B-1
+  milestone: E02-B
+  worker: E02
+  task: Vault nonce and receipt proof
+  start:
+  - E02-A-1
+  acceptAlso:
+  - E01-B
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 16
+  ef: 24
+  ls: 56
+  slack: 40
+  allowed:
+  - contracts/external/settlement/OrbitraVault.sol
+  - contracts/external/settlement/ReferenceDeposit.sol
+  - tests/e02/E02-B.rs
+  - evidence/e02/E02-B.json
+  - evidence/e02/E02-B.md
+  - tests/e02/E02-B.t.sol
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: receiveCctp, execute, reclaim, deposit, withdraw
+  acceptance: Prove malformed proof and mismatched credit roll back
+  tests:
+  - cargo test --locked -p orbitra-settlement && forge test --offline --match-path 'tests/e02/*.t.sol'
+  gate: G3
+  evidence: evidence/e02/E02-B.json
+  pr: 'feat(e02): Vault nonce and receipt proof [E02-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E02-B-2
+  milestone: E02-B
+  worker: E02
+  task: Reference deposit credit and withdrawal
+  start:
+  - E02-B-1
+  acceptAlso:
+  - E01-B
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 24
+  ef: 32
+  ls: 64
+  slack: 40
+  allowed:
+  - contracts/external/settlement/OrbitraVault.sol
+  - contracts/external/settlement/ReferenceDeposit.sol
+  - tests/e02/E02-B.rs
+  - evidence/e02/E02-B.json
+  - evidence/e02/E02-B.md
+  - tests/e02/E02-B.t.sol
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: receiveCctp, execute, reclaim, deposit, withdraw
+  acceptance: Prove malformed proof and mismatched credit roll back
+  tests:
+  - cargo test --locked -p orbitra-settlement && forge test --offline --match-path 'tests/e02/*.t.sol'
+  gate: G3
+  evidence: evidence/e02/E02-B.json
+  pr: 'feat(e02): Reference deposit credit and withdrawal [E02-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E02-C-1
+  milestone: E02-C
+  worker: E02
+  task: Claim contention and pause
+  start:
+  - E02-B-accept
+  acceptAlso:
+  - E03-B
+  - E06-B
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 32
+  ef: 40
+  ls: 72
+  slack: 40
+  allowed:
+  - crates/settlement/src/recovery.rs
+  - crates/settlement/src/reconcile.rs
+  - tests/e02/E02-C.rs
+  - evidence/e02/E02-C.json
+  - evidence/e02/E02-C.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: eligible, reconcile
+  acceptance: Exactly one payout after competing retry and reclaim
+  tests:
+  - cargo test --locked -p orbitra-settlement && forge test --offline --match-path 'tests/e02/*.t.sol'
+  gate: G3
+  evidence: evidence/e02/E02-C.json
+  pr: 'feat(e02): Claim contention and pause [E02-C] -> integration/v2'
+  status: NOT_STARTED
+- id: E02-C-2
+  milestone: E02-C
+  worker: E02
+  task: Approved action and evidence review
+  start:
+  - E02-C-1
+  acceptAlso:
+  - E03-B
+  - E06-B
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 40
+  ef: 48
+  ls: 80
+  slack: 40
+  allowed:
+  - crates/settlement/src/recovery.rs
+  - crates/settlement/src/reconcile.rs
+  - tests/e02/E02-C.rs
+  - evidence/e02/E02-C.json
+  - evidence/e02/E02-C.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: eligible, reconcile
+  acceptance: Exactly one payout after competing retry and reclaim
+  tests:
+  - cargo test --locked -p orbitra-settlement && forge test --offline --match-path 'tests/e02/*.t.sol'
+  gate: G3
+  evidence: evidence/e02/E02-C.json
+  pr: 'feat(e02): Approved action and evidence review [E02-C] -> integration/v2'
+  status: NOT_STARTED
+- id: E03-A-1
+  milestone: E03-A
+  worker: E03
+  task: Circle binary parsing
+  start:
+  - H0
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 8
+  ef: 16
+  ls: 24
+  slack: 16
+  allowed:
+  - crates/rail-cctp/src/lib.rs
+  - crates/rail-cctp/src/message.rs
+  - tests/e03/E03-A.rs
+  - evidence/e03/E03-A.json
+  - evidence/e03/E03-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: CircleRail, decode_v2
+  acceptance: Reject domain swap, dust, wrong hook or fee
+  tests:
+  - cargo test --locked -p orbitra-rail-cctp -p orbitra-soroban-cctp
+  gate: G3
+  evidence: evidence/e03/E03-A.json
+  pr: 'feat(e03): Circle binary parsing [E03-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E03-A-2
+  milestone: E03-A
+  worker: E03
+  task: Fee and route fixtures
+  start:
+  - E03-A-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 16
+  ef: 24
+  ls: 32
+  slack: 16
+  allowed:
+  - crates/rail-cctp/src/lib.rs
+  - crates/rail-cctp/src/message.rs
+  - tests/e03/E03-A.rs
+  - evidence/e03/E03-A.json
+  - evidence/e03/E03-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: CircleRail, decode_v2
+  acceptance: Reject domain swap, dust, wrong hook or fee
+  tests:
+  - cargo test --locked -p orbitra-rail-cctp -p orbitra-soroban-cctp
+  gate: G3
+  evidence: evidence/e03/E03-A.json
+  pr: 'feat(e03): Fee and route fixtures [E03-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E03-P-1
+  milestone: E03-P
+  worker: E03
+  task: Soroban burn authorization
+  start:
+  - E03-A-2
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 24
+  ef: 32
+  ls: 56
+  slack: 32
+  allowed:
+  - contracts/stellar/rail-cctp/src/lib.rs
+  - crates/rail-cctp/src/prepare.rs
+  - tests/e03/E03-P.rs
+  - evidence/e03/E03-P.json
+  - evidence/e03/E03-P.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: burn, prepare_funding
+  acceptance: Simulation matches frozen addresses and amounts
+  tests:
+  - cargo test --locked -p orbitra-rail-cctp -p orbitra-soroban-cctp
+  gate: G3
+  evidence: evidence/e03/E03-P.json
+  pr: 'feat(e03): Soroban burn authorization [E03-P] -> integration/v2'
+  status: NOT_STARTED
+- id: E03-P-2
+  milestone: E03-P
+  worker: E03
+  task: Sepolia forwarder payload and mint preparation
+  start:
+  - E03-P-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 32
+  ef: 40
+  ls: 64
+  slack: 32
+  allowed:
+  - contracts/stellar/rail-cctp/src/lib.rs
+  - crates/rail-cctp/src/prepare.rs
+  - tests/e03/E03-P.rs
+  - evidence/e03/E03-P.json
+  - evidence/e03/E03-P.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: burn, prepare_funding
+  acceptance: Simulation matches frozen addresses and amounts
+  tests:
+  - cargo test --locked -p orbitra-rail-cctp -p orbitra-soroban-cctp
+  gate: G3
+  evidence: evidence/e03/E03-P.json
+  pr: 'feat(e03): Sepolia forwarder payload and mint preparation [E03-P] -> integration/v2'
+  status: NOT_STARTED
+- id: E03-B-1
+  milestone: E03-B
+  worker: E03
+  task: Operator-authorized funding and outbound proof
+  start:
+  - G2
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 40
+  ef: 48
+  ls: 72
+  slack: 32
+  allowed:
+  - crates/rail-cctp/src/observe.rs
+  - tests/e03/E03-B.rs
+  - evidence/e03/E03-B.json
+  - evidence/e03/E03-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: observe_circle
+  acceptance: Live cases L02 to L04 independently linked
+  tests:
+  - cargo test --locked -p orbitra-rail-cctp -p orbitra-soroban-cctp
+  gate: G3
+  evidence: evidence/e03/E03-B.json
+  pr: 'feat(e03): Operator-authorized funding and outbound proof [E03-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E03-B-2
+  milestone: E03-B
+  worker: E03
+  task: Reconcile deposit and controlled failure
+  start:
+  - E03-B-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 48
+  ef: 56
+  ls: 80
+  slack: 32
+  allowed:
+  - crates/rail-cctp/src/observe.rs
+  - tests/e03/E03-B.rs
+  - evidence/e03/E03-B.json
+  - evidence/e03/E03-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: observe_circle
+  acceptance: Live cases L02 to L04 independently linked
+  tests:
+  - cargo test --locked -p orbitra-rail-cctp -p orbitra-soroban-cctp
+  gate: G3
+  evidence: evidence/e03/E03-B.json
+  pr: 'feat(e03): Reconcile deposit and controlled failure [E03-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E04-A-1
+  milestone: E04-A
+  worker: E04
+  task: OFT decimals and capability
+  start:
+  - H0
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 8
+  ef: 16
+  ls: 24
+  slack: 16
+  allowed:
+  - crates/rail-layerzero/src/lib.rs
+  - crates/rail-layerzero/src/packet.rs
+  - tests/e04/E04-A.rs
+  - evidence/e04/E04-A.json
+  - evidence/e04/E04-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: OftRail, parse_guid
+  acceptance: Reject dead verifier, wrong peer and precision loss
+  tests:
+  - cargo test --locked -p orbitra-rail-layerzero -p orbitra-soroban-layerzero && forge test --offline --match-path 'tests/e04/*.t.sol'
+  gate: G4
+  evidence: evidence/e04/E04-A.json
+  pr: 'feat(e04): OFT decimals and capability [E04-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E04-A-2
+  milestone: E04-A
+  worker: E04
+  task: Native fee options
+  start:
+  - E04-A-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 16
+  ef: 24
+  ls: 32
+  slack: 16
+  allowed:
+  - crates/rail-layerzero/src/lib.rs
+  - crates/rail-layerzero/src/packet.rs
+  - tests/e04/E04-A.rs
+  - evidence/e04/E04-A.json
+  - evidence/e04/E04-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: OftRail, parse_guid
+  acceptance: Reject dead verifier, wrong peer and precision loss
+  tests:
+  - cargo test --locked -p orbitra-rail-layerzero -p orbitra-soroban-layerzero && forge test --offline --match-path 'tests/e04/*.t.sol'
+  gate: G4
+  evidence: evidence/e04/E04-A.json
+  pr: 'feat(e04): Native fee options [E04-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E04-A-3
+  milestone: E04-A
+  worker: E04
+  task: Packet proof fixtures
+  start:
+  - E04-A-2
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 24
+  ef: 32
+  ls: 40
+  slack: 16
+  allowed:
+  - crates/rail-layerzero/src/lib.rs
+  - crates/rail-layerzero/src/packet.rs
+  - tests/e04/E04-A.rs
+  - evidence/e04/E04-A.json
+  - evidence/e04/E04-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: OftRail, parse_guid
+  acceptance: Reject dead verifier, wrong peer and precision loss
+  tests:
+  - cargo test --locked -p orbitra-rail-layerzero -p orbitra-soroban-layerzero && forge test --offline --match-path 'tests/e04/*.t.sol'
+  gate: G4
+  evidence: evidence/e04/E04-A.json
+  pr: 'feat(e04): Packet proof fixtures [E04-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E04-P-1
+  milestone: E04-P
+  worker: E04
+  task: Stellar lock adapter
+  start:
+  - E04-A-3
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 32
+  ef: 40
+  ls: 48
+  slack: 16
+  allowed:
+  - contracts/stellar/rail-layerzero/src/lib.rs
+  - contracts/external/rail-layerzero/OrbitraTestOFT.sol
+  - tests/e04/E04-P.rs
+  - evidence/e04/E04-P.json
+  - evidence/e04/E04-P.md
+  - tests/e04/E04-P.t.sol
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: send_oft, OrbitraTestOFT
+  acceptance: Verify peer wiring and zero unauthorized supply
+  tests:
+  - cargo test --locked -p orbitra-rail-layerzero -p orbitra-soroban-layerzero && forge test --offline --match-path 'tests/e04/*.t.sol'
+  gate: G4
+  evidence: evidence/e04/E04-P.json
+  pr: 'feat(e04): Stellar lock adapter [E04-P] -> integration/v2'
+  status: NOT_STARTED
+- id: E04-P-2
+  milestone: E04-P
+  worker: E04
+  task: EVM remote OFT without free mint
+  start:
+  - E04-P-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 40
+  ef: 48
+  ls: 56
+  slack: 16
+  allowed:
+  - contracts/stellar/rail-layerzero/src/lib.rs
+  - contracts/external/rail-layerzero/OrbitraTestOFT.sol
+  - tests/e04/E04-P.rs
+  - evidence/e04/E04-P.json
+  - evidence/e04/E04-P.md
+  - tests/e04/E04-P.t.sol
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: send_oft, OrbitraTestOFT
+  acceptance: Verify peer wiring and zero unauthorized supply
+  tests:
+  - cargo test --locked -p orbitra-rail-layerzero -p orbitra-soroban-layerzero && forge test --offline --match-path 'tests/e04/*.t.sol'
+  gate: G4
+  evidence: evidence/e04/E04-P.json
+  pr: 'feat(e04): EVM remote OFT without free mint [E04-P] -> integration/v2'
+  status: NOT_STARTED
+- id: E04-B-1
+  milestone: E04-B
+  worker: E04
+  task: Operator deployment readbacks
+  start:
+  - E04-P-2
+  - E01-C-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 48
+  ef: 56
+  ls: 64
+  slack: 16
+  allowed:
+  - crates/rail-layerzero/src/observe.rs
+  - tests/e04/E04-B.rs
+  - evidence/e04/E04-B.json
+  - evidence/e04/E04-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: observe_oft
+  acceptance: L06 proves lock and exact remote mint
+  tests:
+  - cargo test --locked -p orbitra-rail-layerzero -p orbitra-soroban-layerzero && forge test --offline --match-path 'tests/e04/*.t.sol'
+  gate: G4
+  evidence: evidence/e04/E04-B.json
+  pr: 'feat(e04): Operator deployment readbacks [E04-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E04-B-2
+  milestone: E04-B
+  worker: E04
+  task: Live token movement
+  start:
+  - E04-B-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 56
+  ef: 64
+  ls: 72
+  slack: 16
+  allowed:
+  - crates/rail-layerzero/src/observe.rs
+  - tests/e04/E04-B.rs
+  - evidence/e04/E04-B.json
+  - evidence/e04/E04-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: observe_oft
+  acceptance: L06 proves lock and exact remote mint
+  tests:
+  - cargo test --locked -p orbitra-rail-layerzero -p orbitra-soroban-layerzero && forge test --offline --match-path 'tests/e04/*.t.sol'
+  gate: G4
+  evidence: evidence/e04/E04-B.json
+  pr: 'feat(e04): Live token movement [E04-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E04-B-3
+  milestone: E04-B
+  worker: E04
+  task: Supply and GUID reconciliation
+  start:
+  - E04-B-2
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 64
+  ef: 72
+  ls: 80
+  slack: 16
+  allowed:
+  - crates/rail-layerzero/src/observe.rs
+  - tests/e04/E04-B.rs
+  - evidence/e04/E04-B.json
+  - evidence/e04/E04-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: observe_oft
+  acceptance: L06 proves lock and exact remote mint
+  tests:
+  - cargo test --locked -p orbitra-rail-layerzero -p orbitra-soroban-layerzero && forge test --offline --match-path 'tests/e04/*.t.sol'
+  gate: G4
+  evidence: evidence/e04/E04-B.json
+  pr: 'feat(e04): Supply and GUID reconciliation [E04-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E05-A-1
+  milestone: E05-A
+  worker: E05
+  task: ITS token and salt
+  start:
+  - H0
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 8
+  ef: 16
+  ls: 24
+  slack: 16
+  allowed:
+  - crates/rail-axelar/src/lib.rs
+  - crates/rail-axelar/src/command.rs
+  - tests/e05/E05-A.rs
+  - evidence/e05/E05-A.json
+  - evidence/e05/E05-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: ItsRail, parse_command
+  acceptance: Reject unsupported chain and spoofed manager
+  tests:
+  - cargo test --locked -p orbitra-rail-axelar -p orbitra-soroban-axelar
+  gate: G4
+  evidence: evidence/e05/E05-A.json
+  pr: 'feat(e05): ITS token and salt [E05-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E05-A-2
+  milestone: E05-A
+  worker: E05
+  task: Trusted chain and fees
+  start:
+  - E05-A-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 16
+  ef: 24
+  ls: 32
+  slack: 16
+  allowed:
+  - crates/rail-axelar/src/lib.rs
+  - crates/rail-axelar/src/command.rs
+  - tests/e05/E05-A.rs
+  - evidence/e05/E05-A.json
+  - evidence/e05/E05-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: ItsRail, parse_command
+  acceptance: Reject unsupported chain and spoofed manager
+  tests:
+  - cargo test --locked -p orbitra-rail-axelar -p orbitra-soroban-axelar
+  gate: G4
+  evidence: evidence/e05/E05-A.json
+  pr: 'feat(e05): Trusted chain and fees [E05-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E05-A-3
+  milestone: E05-A
+  worker: E05
+  task: Command fixtures
+  start:
+  - E05-A-2
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 24
+  ef: 32
+  ls: 40
+  slack: 16
+  allowed:
+  - crates/rail-axelar/src/lib.rs
+  - crates/rail-axelar/src/command.rs
+  - tests/e05/E05-A.rs
+  - evidence/e05/E05-A.json
+  - evidence/e05/E05-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: ItsRail, parse_command
+  acceptance: Reject unsupported chain and spoofed manager
+  tests:
+  - cargo test --locked -p orbitra-rail-axelar -p orbitra-soroban-axelar
+  gate: G4
+  evidence: evidence/e05/E05-A.json
+  pr: 'feat(e05): Command fixtures [E05-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E05-P-1
+  milestone: E05-P
+  worker: E05
+  task: ITS adapter and identity
+  start:
+  - E05-A-3
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 32
+  ef: 40
+  ls: 48
+  slack: 16
+  allowed:
+  - contracts/stellar/rail-axelar/src/lib.rs
+  - crates/rail-axelar/src/registration.rs
+  - tests/e05/E05-P.rs
+  - evidence/e05/E05-P.json
+  - evidence/e05/E05-P.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: send_its, verify_manager
+  acceptance: Token IDs and both managers agree
+  tests:
+  - cargo test --locked -p orbitra-rail-axelar -p orbitra-soroban-axelar
+  gate: G4
+  evidence: evidence/e05/E05-P.json
+  pr: 'feat(e05): ITS adapter and identity [E05-P] -> integration/v2'
+  status: NOT_STARTED
+- id: E05-P-2
+  milestone: E05-P
+  worker: E05
+  task: Remote registration checks
+  start:
+  - E05-P-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 40
+  ef: 48
+  ls: 56
+  slack: 16
+  allowed:
+  - contracts/stellar/rail-axelar/src/lib.rs
+  - crates/rail-axelar/src/registration.rs
+  - tests/e05/E05-P.rs
+  - evidence/e05/E05-P.json
+  - evidence/e05/E05-P.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: send_its, verify_manager
+  acceptance: Token IDs and both managers agree
+  tests:
+  - cargo test --locked -p orbitra-rail-axelar -p orbitra-soroban-axelar
+  gate: G4
+  evidence: evidence/e05/E05-P.json
+  pr: 'feat(e05): Remote registration checks [E05-P] -> integration/v2'
+  status: NOT_STARTED
+- id: E05-B-1
+  milestone: E05-B
+  worker: E05
+  task: Operator deployment proof
+  start:
+  - E05-P-2
+  - E01-C-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 48
+  ef: 56
+  ls: 64
+  slack: 16
+  allowed:
+  - crates/rail-axelar/src/observe.rs
+  - tests/e05/E05-B.rs
+  - evidence/e05/E05-B.json
+  - evidence/e05/E05-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: observe_its
+  acceptance: L07 proves actual burn and matched mint
+  tests:
+  - cargo test --locked -p orbitra-rail-axelar -p orbitra-soroban-axelar
+  gate: G4
+  evidence: evidence/e05/E05-B.json
+  pr: 'feat(e05): Operator deployment proof [E05-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E05-B-2
+  milestone: E05-B
+  worker: E05
+  task: Live ITS transfer
+  start:
+  - E05-B-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 56
+  ef: 64
+  ls: 72
+  slack: 16
+  allowed:
+  - crates/rail-axelar/src/observe.rs
+  - tests/e05/E05-B.rs
+  - evidence/e05/E05-B.json
+  - evidence/e05/E05-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: observe_its
+  acceptance: L07 proves actual burn and matched mint
+  tests:
+  - cargo test --locked -p orbitra-rail-axelar -p orbitra-soroban-axelar
+  gate: G4
+  evidence: evidence/e05/E05-B.json
+  pr: 'feat(e05): Live ITS transfer [E05-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E05-B-3
+  milestone: E05-B
+  worker: E05
+  task: Supply and destination reconciliation
+  start:
+  - E05-B-2
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 64
+  ef: 72
+  ls: 80
+  slack: 16
+  allowed:
+  - crates/rail-axelar/src/observe.rs
+  - tests/e05/E05-B.rs
+  - evidence/e05/E05-B.json
+  - evidence/e05/E05-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: observe_its
+  acceptance: L07 proves actual burn and matched mint
+  tests:
+  - cargo test --locked -p orbitra-rail-axelar -p orbitra-soroban-axelar
+  gate: G4
+  evidence: evidence/e05/E05-B.json
+  pr: 'feat(e05): Supply and destination reconciliation [E05-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E06-A-1
+  milestone: E06-A
+  worker: E06
+  task: Fresh DB and tenant isolation
+  start:
+  - H0
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 8
+  ef: 16
+  ls: 24
+  slack: 16
+  allowed:
+  - migrations/0001_foundation.sql
+  - migrations/0002_projection.sql
+  - crates/api/src/main.rs
+  - crates/api/src/auth.rs
+  - tests/e06/E06-A.rs
+  - evidence/e06/E06-A.json
+  - evidence/e06/E06-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: router, verify_session
+  acceptance: Two-tenant tests pass and every H operation resolves
+  tests:
+  - bash scripts/test-db.sh && cargo test --locked -p orbitra-api -p orbitra-indexer
+  gate: G5
+  evidence: evidence/e06/E06-A.json
+  pr: 'feat(e06): Fresh DB and tenant isolation [E06-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E06-A-2
+  milestone: E06-A
+  worker: E06
+  task: Authentication and API route registration
+  start:
+  - E06-A-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 16
+  ef: 24
+  ls: 32
+  slack: 16
+  allowed:
+  - migrations/0001_foundation.sql
+  - migrations/0002_projection.sql
+  - crates/api/src/main.rs
+  - crates/api/src/auth.rs
+  - tests/e06/E06-A.rs
+  - evidence/e06/E06-A.json
+  - evidence/e06/E06-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: router, verify_session
+  acceptance: Two-tenant tests pass and every H operation resolves
+  tests:
+  - bash scripts/test-db.sh && cargo test --locked -p orbitra-api -p orbitra-indexer
+  gate: G5
+  evidence: evidence/e06/E06-A.json
+  pr: 'feat(e06): Authentication and API route registration [E06-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E06-B-1
+  milestone: E06-B
+  worker: E06
+  task: Durable inbox and checkpoints
+  start:
+  - E06-A-2
+  - E01-A-1
+  - E02-A-1
+  - E03-A-2
+  acceptAlso:
+  - E04-A
+  - E05-A
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 24
+  ef: 32
+  ls: 40
+  slack: 16
+  allowed:
+  - crates/indexer/src/main.rs
+  - crates/indexer/src/ingest.rs
+  - crates/indexer/src/outbox.rs
+  - crates/api/src/intents.rs
+  - crates/api/src/treasury.rs
+  - tests/e06/E06-B.rs
+  - evidence/e06/E06-B.json
+  - evidence/e06/E06-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: ingest, lease, apply, handle_intent
+  acceptance: Kill mid-write and recover without double dispatch
+  tests:
+  - bash scripts/test-db.sh && cargo test --locked -p orbitra-api -p orbitra-indexer
+  gate: G5
+  evidence: evidence/e06/E06-B.json
+  pr: 'feat(e06): Durable inbox and checkpoints [E06-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E06-B-2
+  milestone: E06-B
+  worker: E06
+  task: Projection and outbox
+  start:
+  - E06-B-1
+  acceptAlso:
+  - E04-A
+  - E05-A
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 32
+  ef: 40
+  ls: 48
+  slack: 16
+  allowed:
+  - crates/indexer/src/main.rs
+  - crates/indexer/src/ingest.rs
+  - crates/indexer/src/outbox.rs
+  - crates/api/src/intents.rs
+  - crates/api/src/treasury.rs
+  - tests/e06/E06-B.rs
+  - evidence/e06/E06-B.json
+  - evidence/e06/E06-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: ingest, lease, apply, handle_intent
+  acceptance: Kill mid-write and recover without double dispatch
+  tests:
+  - bash scripts/test-db.sh && cargo test --locked -p orbitra-api -p orbitra-indexer
+  gate: G5
+  evidence: evidence/e06/E06-B.json
+  pr: 'feat(e06): Projection and outbox [E06-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E06-B-3
+  milestone: E06-B
+  worker: E06
+  task: Financial HTTP handlers
+  start:
+  - E06-B-2
+  acceptAlso:
+  - E04-A
+  - E05-A
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 40
+  ef: 48
+  ls: 56
+  slack: 16
+  allowed:
+  - crates/indexer/src/main.rs
+  - crates/indexer/src/ingest.rs
+  - crates/indexer/src/outbox.rs
+  - crates/api/src/intents.rs
+  - crates/api/src/treasury.rs
+  - tests/e06/E06-B.rs
+  - evidence/e06/E06-B.json
+  - evidence/e06/E06-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: ingest, lease, apply, handle_intent
+  acceptance: Kill mid-write and recover without double dispatch
+  tests:
+  - bash scripts/test-db.sh && cargo test --locked -p orbitra-api -p orbitra-indexer
+  gate: G5
+  evidence: evidence/e06/E06-B.json
+  pr: 'feat(e06): Financial HTTP handlers [E06-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E06-C-1
+  milestone: E06-C
+  worker: E06
+  task: Ledger and report snapshots
+  start:
+  - E06-B-accept
+  acceptAlso:
+  - G3
+  - G4
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 48
+  ef: 56
+  ls: 64
+  slack: 16
+  allowed:
+  - crates/api/src/reports.rs
+  - crates/api/src/health.rs
+  - infra/backend/restore.sh
+  - tests/e06/E06-C.rs
+  - evidence/e06/E06-C.json
+  - evidence/e06/E06-C.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: export, ready, resume_checkpoint
+  acceptance: Cold restore yields accepted postings and evidence roots
+  tests:
+  - bash scripts/test-db.sh && cargo test --locked -p orbitra-api -p orbitra-indexer
+  gate: G5
+  evidence: evidence/e06/E06-C.json
+  pr: 'feat(e06): Ledger and report snapshots [E06-C] -> integration/v2'
+  status: NOT_STARTED
+- id: E06-C-2
+  milestone: E06-C
+  worker: E06
+  task: Health and incident metrics
+  start:
+  - E06-C-1
+  acceptAlso:
+  - G3
+  - G4
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 56
+  ef: 64
+  ls: 72
+  slack: 16
+  allowed:
+  - crates/api/src/reports.rs
+  - crates/api/src/health.rs
+  - infra/backend/restore.sh
+  - tests/e06/E06-C.rs
+  - evidence/e06/E06-C.json
+  - evidence/e06/E06-C.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: export, ready, resume_checkpoint
+  acceptance: Cold restore yields accepted postings and evidence roots
+  tests:
+  - bash scripts/test-db.sh && cargo test --locked -p orbitra-api -p orbitra-indexer
+  gate: G5
+  evidence: evidence/e06/E06-C.json
+  pr: 'feat(e06): Health and incident metrics [E06-C] -> integration/v2'
+  status: NOT_STARTED
+- id: E06-C-3
+  milestone: E06-C
+  worker: E06
+  task: Restore and reconciliation drill
+  start:
+  - E06-C-2
+  acceptAlso:
+  - G3
+  - G4
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 64
+  ef: 72
+  ls: 80
+  slack: 16
+  allowed:
+  - crates/api/src/reports.rs
+  - crates/api/src/health.rs
+  - infra/backend/restore.sh
+  - tests/e06/E06-C.rs
+  - evidence/e06/E06-C.json
+  - evidence/e06/E06-C.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: export, ready, resume_checkpoint
+  acceptance: Cold restore yields accepted postings and evidence roots
+  tests:
+  - bash scripts/test-db.sh && cargo test --locked -p orbitra-api -p orbitra-indexer
+  gate: G5
+  evidence: evidence/e06/E06-C.json
+  pr: 'feat(e06): Restore and reconciliation drill [E06-C] -> integration/v2'
+  status: NOT_STARTED
+- id: E07-A-1
+  milestone: E07-A
+  worker: E07
+  task: SDK transport and typed errors
+  start:
+  - H0
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 8
+  ef: 16
+  ls: 24
+  slack: 16
+  allowed:
+  - packages/sdk/src/index.ts
+  - crates/sdk/src/lib.rs
+  - crates/agent/src/lib.rs
+  - tests/e07/E07-A.rs
+  - evidence/e07/E07-A.json
+  - evidence/e07/E07-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: Orbitra, Client, Planner::propose
+  acceptance: Fixture request conformance and bounded deficit
+  tests:
+  - cargo test --locked -p orbitra-agent -p orbitra-sdk && pnpm --filter @orbitra/sdk test
+  gate: G5
+  evidence: evidence/e07/E07-A.json
+  pr: 'feat(e07): SDK transport and typed errors [E07-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E07-A-2
+  milestone: E07-A
+  worker: E07
+  task: Deterministic deficit planner
+  start:
+  - E07-A-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 16
+  ef: 24
+  ls: 32
+  slack: 16
+  allowed:
+  - packages/sdk/src/index.ts
+  - crates/sdk/src/lib.rs
+  - crates/agent/src/lib.rs
+  - tests/e07/E07-A.rs
+  - evidence/e07/E07-A.json
+  - evidence/e07/E07-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: Orbitra, Client, Planner::propose
+  acceptance: Fixture request conformance and bounded deficit
+  tests:
+  - cargo test --locked -p orbitra-agent -p orbitra-sdk && pnpm --filter @orbitra/sdk test
+  gate: G5
+  evidence: evidence/e07/E07-A.json
+  pr: 'feat(e07): Deterministic deficit planner [E07-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E07-B-1
+  milestone: E07-B
+  worker: E07
+  task: Proposal grants
+  start:
+  - E07-A-2
+  acceptAlso:
+  - E06-B
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 24
+  ef: 32
+  ls: 40
+  slack: 16
+  allowed:
+  - crates/agent/src/grants.rs
+  - packages/sdk/src/poll.ts
+  - crates/sdk/src/poll.rs
+  - tests/e07/E07-B.rs
+  - evidence/e07/E07-B.json
+  - evidence/e07/E07-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: authorize_proposal, pollIntent, poll_intent
+  acceptance: Expired grants and stale quotes cannot execute
+  tests:
+  - cargo test --locked -p orbitra-agent -p orbitra-sdk && pnpm --filter @orbitra/sdk test
+  gate: G5
+  evidence: evidence/e07/E07-B.json
+  pr: 'feat(e07): Proposal grants [E07-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E07-B-2
+  milestone: E07-B
+  worker: E07
+  task: Polling and idempotency
+  start:
+  - E07-B-1
+  acceptAlso:
+  - E06-B
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 32
+  ef: 40
+  ls: 48
+  slack: 16
+  allowed:
+  - crates/agent/src/grants.rs
+  - packages/sdk/src/poll.ts
+  - crates/sdk/src/poll.rs
+  - tests/e07/E07-B.rs
+  - evidence/e07/E07-B.json
+  - evidence/e07/E07-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: authorize_proposal, pollIntent, poll_intent
+  acceptance: Expired grants and stale quotes cannot execute
+  tests:
+  - cargo test --locked -p orbitra-agent -p orbitra-sdk && pnpm --filter @orbitra/sdk test
+  gate: G5
+  evidence: evidence/e07/E07-B.json
+  pr: 'feat(e07): Polling and idempotency [E07-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E07-B-3
+  milestone: E07-B
+  worker: E07
+  task: API integration
+  start:
+  - E07-B-2
+  acceptAlso:
+  - E06-B
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 40
+  ef: 48
+  ls: 56
+  slack: 16
+  allowed:
+  - crates/agent/src/grants.rs
+  - packages/sdk/src/poll.ts
+  - crates/sdk/src/poll.rs
+  - tests/e07/E07-B.rs
+  - evidence/e07/E07-B.json
+  - evidence/e07/E07-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: authorize_proposal, pollIntent, poll_intent
+  acceptance: Expired grants and stale quotes cannot execute
+  tests:
+  - cargo test --locked -p orbitra-agent -p orbitra-sdk && pnpm --filter @orbitra/sdk test
+  gate: G5
+  evidence: evidence/e07/E07-B.json
+  pr: 'feat(e07): API integration [E07-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E07-C-1
+  milestone: E07-C
+  worker: E07
+  task: Read-only developer examples
+  start:
+  - E07-B-accept
+  acceptAlso:
+  - E06-C
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 48
+  ef: 56
+  ls: 64
+  slack: 16
+  allowed:
+  - examples/typescript/quickstart.ts
+  - examples/rust/src/main.rs
+  - examples/README.md
+  - tests/e07/E07-C.rs
+  - evidence/e07/E07-C.json
+  - evidence/e07/E07-C.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: quickstart, inspect
+  acceptance: Both clients independently read same finalized outcome
+  tests:
+  - cargo test --locked -p orbitra-agent -p orbitra-sdk && pnpm --filter @orbitra/sdk test
+  gate: G5
+  evidence: evidence/e07/E07-C.json
+  pr: 'feat(e07): Read-only developer examples [E07-C] -> integration/v2'
+  status: NOT_STARTED
+- id: E07-C-2
+  milestone: E07-C
+  worker: E07
+  task: Controlled signing example
+  start:
+  - E07-C-1
+  acceptAlso:
+  - E06-C
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 56
+  ef: 64
+  ls: 72
+  slack: 16
+  allowed:
+  - examples/typescript/quickstart.ts
+  - examples/rust/src/main.rs
+  - examples/README.md
+  - tests/e07/E07-C.rs
+  - evidence/e07/E07-C.json
+  - evidence/e07/E07-C.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: quickstart, inspect
+  acceptance: Both clients independently read same finalized outcome
+  tests:
+  - cargo test --locked -p orbitra-agent -p orbitra-sdk && pnpm --filter @orbitra/sdk test
+  gate: G5
+  evidence: evidence/e07/E07-C.json
+  pr: 'feat(e07): Controlled signing example [E07-C] -> integration/v2'
+  status: NOT_STARTED
+- id: E07-C-3
+  milestone: E07-C
+  worker: E07
+  task: Agent and API walkthrough
+  start:
+  - E07-C-2
+  acceptAlso:
+  - E06-C
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 64
+  ef: 72
+  ls: 80
+  slack: 16
+  allowed:
+  - examples/typescript/quickstart.ts
+  - examples/rust/src/main.rs
+  - examples/README.md
+  - tests/e07/E07-C.rs
+  - evidence/e07/E07-C.json
+  - evidence/e07/E07-C.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: quickstart, inspect
+  acceptance: Both clients independently read same finalized outcome
+  tests:
+  - cargo test --locked -p orbitra-agent -p orbitra-sdk && pnpm --filter @orbitra/sdk test
+  gate: G5
+  evidence: evidence/e07/E07-C.json
+  pr: 'feat(e07): Agent and API walkthrough [E07-C] -> integration/v2'
+  status: NOT_STARTED
+- id: E08-A-1
+  milestone: E08-A
+  worker: E08
+  task: Layout and tokens
+  start:
+  - H0
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 8
+  ef: 16
+  ls: 8
+  slack: 0
+  allowed:
+  - apps/web/app/layout.tsx
+  - apps/web/app/error.tsx
+  - apps/web/app/theme.css
+  - apps/web/src/docs.ts
+  - apps/web/app/page.tsx
+  - apps/web/app/product/page.tsx
+  - apps/web/app/how-it-works/page.tsx
+  - apps/web/app/integrations/page.tsx
+  - apps/web/app/security/page.tsx
+  - apps/web/app/developers/page.tsx
+  - apps/web/app/demo/page.tsx
+  - apps/web/app/status/page.tsx
+  - apps/web/app/docs/[[...slug]]/page.tsx
+  - apps/web/app/about/page.tsx
+  - apps/web/app/privacy/page.tsx
+  - apps/web/app/terms/page.tsx
+  - apps/web/app/not-found.tsx
+  - tests/e08/E08-A.spec.ts
+  - evidence/e08/E08-A.json
+  - evidence/e08/E08-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: RootLayout, Docs, Status
+  acceptance: All public routes keyboard reachable with truthful fixture labels
+  tests:
+  - pnpm --filter @orbitra/web typecheck && pnpm --filter @orbitra/web test
+  gate: G5
+  evidence: evidence/e08/E08-A.json
+  pr: 'feat(e08): Layout and tokens [E08-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E08-A-2
+  milestone: E08-A
+  worker: E08
+  task: Public surfaces
+  start:
+  - E08-A-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 16
+  ef: 24
+  ls: 16
+  slack: 0
+  allowed:
+  - apps/web/app/layout.tsx
+  - apps/web/app/error.tsx
+  - apps/web/app/theme.css
+  - apps/web/src/docs.ts
+  - apps/web/app/page.tsx
+  - apps/web/app/product/page.tsx
+  - apps/web/app/how-it-works/page.tsx
+  - apps/web/app/integrations/page.tsx
+  - apps/web/app/security/page.tsx
+  - apps/web/app/developers/page.tsx
+  - apps/web/app/demo/page.tsx
+  - apps/web/app/status/page.tsx
+  - apps/web/app/docs/[[...slug]]/page.tsx
+  - apps/web/app/about/page.tsx
+  - apps/web/app/privacy/page.tsx
+  - apps/web/app/terms/page.tsx
+  - apps/web/app/not-found.tsx
+  - tests/e08/E08-A.spec.ts
+  - evidence/e08/E08-A.json
+  - evidence/e08/E08-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: RootLayout, Docs, Status
+  acceptance: All public routes keyboard reachable with truthful fixture labels
+  tests:
+  - pnpm --filter @orbitra/web typecheck && pnpm --filter @orbitra/web test
+  gate: G5
+  evidence: evidence/e08/E08-A.json
+  pr: 'feat(e08): Public surfaces [E08-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E08-A-3
+  milestone: E08-A
+  worker: E08
+  task: Documentation renderer
+  start:
+  - E08-A-2
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 24
+  ef: 32
+  ls: 24
+  slack: 0
+  allowed:
+  - apps/web/app/layout.tsx
+  - apps/web/app/error.tsx
+  - apps/web/app/theme.css
+  - apps/web/src/docs.ts
+  - apps/web/app/page.tsx
+  - apps/web/app/product/page.tsx
+  - apps/web/app/how-it-works/page.tsx
+  - apps/web/app/integrations/page.tsx
+  - apps/web/app/security/page.tsx
+  - apps/web/app/developers/page.tsx
+  - apps/web/app/demo/page.tsx
+  - apps/web/app/status/page.tsx
+  - apps/web/app/docs/[[...slug]]/page.tsx
+  - apps/web/app/about/page.tsx
+  - apps/web/app/privacy/page.tsx
+  - apps/web/app/terms/page.tsx
+  - apps/web/app/not-found.tsx
+  - tests/e08/E08-A.spec.ts
+  - evidence/e08/E08-A.json
+  - evidence/e08/E08-A.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: RootLayout, Docs, Status
+  acceptance: All public routes keyboard reachable with truthful fixture labels
+  tests:
+  - pnpm --filter @orbitra/web typecheck && pnpm --filter @orbitra/web test
+  gate: G5
+  evidence: evidence/e08/E08-A.json
+  pr: 'feat(e08): Documentation renderer [E08-A] -> integration/v2'
+  status: NOT_STARTED
+- id: E08-B-1
+  milestone: E08-B
+  worker: E08
+  task: Onboarding and policies
+  start:
+  - E08-A-3
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 32
+  ef: 40
+  ls: 32
+  slack: 0
+  allowed:
+  - apps/web/src/client.ts
+  - apps/web/src/controls.tsx
+  - apps/web/src/timeline.tsx
+  - apps/web/app/app/page.tsx
+  - apps/web/app/app/onboarding/page.tsx
+  - apps/web/app/app/treasuries/page.tsx
+  - apps/web/app/app/accounts/page.tsx
+  - apps/web/app/app/policies/page.tsx
+  - apps/web/app/app/policies/new/page.tsx
+  - apps/web/app/app/agents/page.tsx
+  - apps/web/app/app/transfers/page.tsx
+  - apps/web/app/app/transfers/new/page.tsx
+  - apps/web/app/app/transfers/[intentId]/page.tsx
+  - apps/web/app/app/approvals/page.tsx
+  - apps/web/app/app/recovery/page.tsx
+  - apps/web/app/app/ledger/page.tsx
+  - apps/web/app/app/audit/page.tsx
+  - apps/web/app/app/settings/page.tsx
+  - tests/e08/E08-B.spec.ts
+  - evidence/e08/E08-B.json
+  - evidence/e08/E08-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: TreasuryProvider, TransferForm, EvidenceTimeline
+  acceptance: All 15 private routes and negative states work with fixtures
+  tests:
+  - pnpm --filter @orbitra/web typecheck && pnpm --filter @orbitra/web test
+  gate: G5
+  evidence: evidence/e08/E08-B.json
+  pr: 'feat(e08): Onboarding and policies [E08-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E08-B-2
+  milestone: E08-B
+  worker: E08
+  task: Agent and transfer forms
+  start:
+  - E08-B-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 40
+  ef: 48
+  ls: 40
+  slack: 0
+  allowed:
+  - apps/web/src/client.ts
+  - apps/web/src/controls.tsx
+  - apps/web/src/timeline.tsx
+  - apps/web/app/app/page.tsx
+  - apps/web/app/app/onboarding/page.tsx
+  - apps/web/app/app/treasuries/page.tsx
+  - apps/web/app/app/accounts/page.tsx
+  - apps/web/app/app/policies/page.tsx
+  - apps/web/app/app/policies/new/page.tsx
+  - apps/web/app/app/agents/page.tsx
+  - apps/web/app/app/transfers/page.tsx
+  - apps/web/app/app/transfers/new/page.tsx
+  - apps/web/app/app/transfers/[intentId]/page.tsx
+  - apps/web/app/app/approvals/page.tsx
+  - apps/web/app/app/recovery/page.tsx
+  - apps/web/app/app/ledger/page.tsx
+  - apps/web/app/app/audit/page.tsx
+  - apps/web/app/app/settings/page.tsx
+  - tests/e08/E08-B.spec.ts
+  - evidence/e08/E08-B.json
+  - evidence/e08/E08-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: TreasuryProvider, TransferForm, EvidenceTimeline
+  acceptance: All 15 private routes and negative states work with fixtures
+  tests:
+  - pnpm --filter @orbitra/web typecheck && pnpm --filter @orbitra/web test
+  gate: G5
+  evidence: evidence/e08/E08-B.json
+  pr: 'feat(e08): Agent and transfer forms [E08-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E08-B-3
+  milestone: E08-B
+  worker: E08
+  task: Approvals and signing
+  start:
+  - E08-B-2
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 48
+  ef: 56
+  ls: 48
+  slack: 0
+  allowed:
+  - apps/web/src/client.ts
+  - apps/web/src/controls.tsx
+  - apps/web/src/timeline.tsx
+  - apps/web/app/app/page.tsx
+  - apps/web/app/app/onboarding/page.tsx
+  - apps/web/app/app/treasuries/page.tsx
+  - apps/web/app/app/accounts/page.tsx
+  - apps/web/app/app/policies/page.tsx
+  - apps/web/app/app/policies/new/page.tsx
+  - apps/web/app/app/agents/page.tsx
+  - apps/web/app/app/transfers/page.tsx
+  - apps/web/app/app/transfers/new/page.tsx
+  - apps/web/app/app/transfers/[intentId]/page.tsx
+  - apps/web/app/app/approvals/page.tsx
+  - apps/web/app/app/recovery/page.tsx
+  - apps/web/app/app/ledger/page.tsx
+  - apps/web/app/app/audit/page.tsx
+  - apps/web/app/app/settings/page.tsx
+  - tests/e08/E08-B.spec.ts
+  - evidence/e08/E08-B.json
+  - evidence/e08/E08-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: TreasuryProvider, TransferForm, EvidenceTimeline
+  acceptance: All 15 private routes and negative states work with fixtures
+  tests:
+  - pnpm --filter @orbitra/web typecheck && pnpm --filter @orbitra/web test
+  gate: G5
+  evidence: evidence/e08/E08-B.json
+  pr: 'feat(e08): Approvals and signing [E08-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E08-B-4
+  milestone: E08-B
+  worker: E08
+  task: Recovery, ledger and audit
+  start:
+  - E08-B-3
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 56
+  ef: 64
+  ls: 56
+  slack: 0
+  allowed:
+  - apps/web/src/client.ts
+  - apps/web/src/controls.tsx
+  - apps/web/src/timeline.tsx
+  - apps/web/app/app/page.tsx
+  - apps/web/app/app/onboarding/page.tsx
+  - apps/web/app/app/treasuries/page.tsx
+  - apps/web/app/app/accounts/page.tsx
+  - apps/web/app/app/policies/page.tsx
+  - apps/web/app/app/policies/new/page.tsx
+  - apps/web/app/app/agents/page.tsx
+  - apps/web/app/app/transfers/page.tsx
+  - apps/web/app/app/transfers/new/page.tsx
+  - apps/web/app/app/transfers/[intentId]/page.tsx
+  - apps/web/app/app/approvals/page.tsx
+  - apps/web/app/app/recovery/page.tsx
+  - apps/web/app/app/ledger/page.tsx
+  - apps/web/app/app/audit/page.tsx
+  - apps/web/app/app/settings/page.tsx
+  - tests/e08/E08-B.spec.ts
+  - evidence/e08/E08-B.json
+  - evidence/e08/E08-B.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: TreasuryProvider, TransferForm, EvidenceTimeline
+  acceptance: All 15 private routes and negative states work with fixtures
+  tests:
+  - pnpm --filter @orbitra/web typecheck && pnpm --filter @orbitra/web test
+  gate: G5
+  evidence: evidence/e08/E08-B.json
+  pr: 'feat(e08): Recovery, ledger and audit [E08-B] -> integration/v2'
+  status: NOT_STARTED
+- id: E08-C-1
+  milestone: E08-C
+  worker: E08
+  task: Wallet authority and review
+  start:
+  - E08-B-4
+  - E07-B-accept
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 64
+  ef: 72
+  ls: 64
+  slack: 0
+  allowed:
+  - apps/web/src/wallet.ts
+  - apps/web/src/confirm.tsx
+  - apps/web/src/session.ts
+  - tests/e08/E08-C.spec.ts
+  - evidence/e08/E08-C.json
+  - evidence/e08/E08-C.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: connect, verifyPrepared, submitReference
+  acceptance: Chain switch blocks signing, reload restores actual outcome
+  tests:
+  - pnpm --filter @orbitra/web typecheck && pnpm --filter @orbitra/web test
+  gate: G5
+  evidence: evidence/e08/E08-C.json
+  pr: 'feat(e08): Wallet authority and review [E08-C] -> integration/v2'
+  status: NOT_STARTED
+- id: E08-C-2
+  milestone: E08-C
+  worker: E08
+  task: Service integration
+  start:
+  - E08-C-1
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 72
+  ef: 80
+  ls: 72
+  slack: 0
+  allowed:
+  - apps/web/src/wallet.ts
+  - apps/web/src/confirm.tsx
+  - apps/web/src/session.ts
+  - tests/e08/E08-C.spec.ts
+  - evidence/e08/E08-C.json
+  - evidence/e08/E08-C.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: connect, verifyPrepared, submitReference
+  acceptance: Chain switch blocks signing, reload restores actual outcome
+  tests:
+  - pnpm --filter @orbitra/web typecheck && pnpm --filter @orbitra/web test
+  gate: G5
+  evidence: evidence/e08/E08-C.json
+  pr: 'feat(e08): Service integration [E08-C] -> integration/v2'
+  status: NOT_STARTED
+- id: E08-C-3
+  milestone: E08-C
+  worker: E08
+  task: Real browser walkthrough
+  start:
+  - E08-C-2
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 80
+  ef: 88
+  ls: 80
+  slack: 0
+  allowed:
+  - apps/web/src/wallet.ts
+  - apps/web/src/confirm.tsx
+  - apps/web/src/session.ts
+  - tests/e08/E08-C.spec.ts
+  - evidence/e08/E08-C.json
+  - evidence/e08/E08-C.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: connect, verifyPrepared, submitReference
+  acceptance: Chain switch blocks signing, reload restores actual outcome
+  tests:
+  - pnpm --filter @orbitra/web typecheck && pnpm --filter @orbitra/web test
+  gate: G5
+  evidence: evidence/e08/E08-C.json
+  pr: 'feat(e08): Real browser walkthrough [E08-C] -> integration/v2'
+  status: NOT_STARTED
+- id: E08-D-1
+  milestone: E08-D
+  worker: E08
+  task: Final evidence, docs, accessibility and links
+  start:
+  - E08-C-3
+  - E07-C-accept
+  acceptAlso: []
+  hoursActive: 6
+  reviewHours: 2
+  h: 8
+  es: 88
+  ef: 96
+  ls: 88
+  slack: 0
+  allowed:
+  - apps/web/app/robots.ts
+  - apps/web/app/sitemap.ts
+  - infra/web/headers.conf
+  - docs/index.md
+  - docs/getting-started/overview.md
+  - docs/getting-started/quickstart.md
+  - docs/getting-started/testnet-setup.md
+  - docs/concepts/treasury.md
+  - docs/concepts/policies.md
+  - docs/concepts/agents-and-authorization.md
+  - docs/concepts/intent-lifecycle.md
+  - docs/concepts/settlement-and-recovery.md
+  - docs/concepts/money-fees-and-finality.md
+  - docs/integrations/overview.md
+  - docs/integrations/cctp.md
+  - docs/integrations/layerzero.md
+  - docs/integrations/axelar.md
+  - docs/integrations/wallets.md
+  - docs/developers/api-reference.md
+  - docs/developers/sdk.md
+  - docs/developers/events-webhooks.md
+  - docs/developers/errors.md
+  - docs/developers/examples.md
+  - docs/operators/local-development.md
+  - docs/operators/deployment.md
+  - docs/operators/monitoring-and-recovery.md
+  - docs/security/trust-model.md
+  - docs/security/limitations.md
+  - docs/reference/contract-addresses.md
+  - docs/reference/route-capabilities.md
+  - docs/reference/release-evidence.md
+  - docs/faq.md
+  - tests/e08/E08-D.spec.ts
+  - evidence/e08/E08-D.json
+  - evidence/e08/E08-D.md
+  inputs:
+  - R2.1
+  - planning/interfaces/fixtures/http.json
+  - planning/interfaces/domain-types.yaml
+  outputs: robots, sitemap
+  acceptance: Public proof links, copy and walkthrough match release matrix
+  tests:
+  - pnpm --filter @orbitra/web typecheck && pnpm --filter @orbitra/web test
+  gate: G5
+  evidence: evidence/e08/E08-D.json
+  pr: 'feat(e08): Final evidence, docs, accessibility and links [E08-D] -> integration/v2'
+  status: NOT_STARTED
+nodes:
+  H0:
+    h: 8
+    es: 0
+    ef: 8
+    ls: 0
+    slack: 0
+  E01-A-1:
+    h: 8
+    es: 8
+    ef: 16
+    ls: 32
+    slack: 24
+  E01-B-1:
+    h: 8
+    es: 16
+    ef: 24
+    ls: 40
+    slack: 24
+  E01-B-2:
+    h: 8
+    es: 24
+    ef: 32
+    ls: 48
+    slack: 24
+  E01-C-1:
+    h: 8
+    es: 32
+    ef: 40
+    ls: 56
+    slack: 24
+  E03-A-2:
+    h: 8
+    es: 16
+    ef: 24
+    ls: 32
+    slack: 16
+  E04-A-3:
+    h: 8
+    es: 24
+    ef: 32
+    ls: 40
+    slack: 16
+  E05-A-3:
+    h: 8
+    es: 24
+    ef: 32
+    ls: 40
+    slack: 16
+  E02-A-1:
+    h: 8
+    es: 8
+    ef: 16
+    ls: 32
+    slack: 24
+  E02-B-1:
+    h: 8
+    es: 16
+    ef: 24
+    ls: 56
+    slack: 40
+  E02-B-2:
+    h: 8
+    es: 24
+    ef: 32
+    ls: 64
+    slack: 40
+  E02-B-accept:
+    h: 0
+    es: 32
+    ef: 32
+    ls: 72
+    slack: 40
+  E02-C-1:
+    h: 8
+    es: 32
+    ef: 40
+    ls: 72
+    slack: 40
+  E02-C-2:
+    h: 8
+    es: 40
+    ef: 48
+    ls: 80
+    slack: 40
+  E03-A-1:
+    h: 8
+    es: 8
+    ef: 16
+    ls: 24
+    slack: 16
+  E03-P-1:
+    h: 8
+    es: 24
+    ef: 32
+    ls: 56
+    slack: 32
+  E03-P-2:
+    h: 8
+    es: 32
+    ef: 40
+    ls: 64
+    slack: 32
+  G2:
+    h: 0
+    es: 40
+    ef: 40
+    ls: 72
+    slack: 32
+  E03-B-1:
+    h: 8
+    es: 40
+    ef: 48
+    ls: 72
+    slack: 32
+  E03-B-2:
+    h: 8
+    es: 48
+    ef: 56
+    ls: 80
+    slack: 32
+  E02-C-accept:
+    h: 0
+    es: 56
+    ef: 56
+    ls: 88
+    slack: 32
+  E06-B-accept:
+    h: 0
+    es: 48
+    ef: 48
+    ls: 64
+    slack: 16
+  G3:
+    h: 0
+    es: 56
+    ef: 56
+    ls: 88
+    slack: 32
+  E04-A-1:
+    h: 8
+    es: 8
+    ef: 16
+    ls: 24
+    slack: 16
+  E04-A-2:
+    h: 8
+    es: 16
+    ef: 24
+    ls: 32
+    slack: 16
+  E04-P-1:
+    h: 8
+    es: 32
+    ef: 40
+    ls: 48
+    slack: 16
+  E04-P-2:
+    h: 8
+    es: 40
+    ef: 48
+    ls: 56
+    slack: 16
+  E04-B-1:
+    h: 8
+    es: 48
+    ef: 56
+    ls: 64
+    slack: 16
+  E04-B-2:
+    h: 8
+    es: 56
+    ef: 64
+    ls: 72
+    slack: 16
+  E04-B-3:
+    h: 8
+    es: 64
+    ef: 72
+    ls: 80
+    slack: 16
+  E05-A-1:
+    h: 8
+    es: 8
+    ef: 16
+    ls: 24
+    slack: 16
+  E05-A-2:
+    h: 8
+    es: 16
+    ef: 24
+    ls: 32
+    slack: 16
+  E05-P-1:
+    h: 8
+    es: 32
+    ef: 40
+    ls: 48
+    slack: 16
+  E05-P-2:
+    h: 8
+    es: 40
+    ef: 48
+    ls: 56
+    slack: 16
+  E05-B-1:
+    h: 8
+    es: 48
+    ef: 56
+    ls: 64
+    slack: 16
+  E05-B-2:
+    h: 8
+    es: 56
+    ef: 64
+    ls: 72
+    slack: 16
+  E05-B-3:
+    h: 8
+    es: 64
+    ef: 72
+    ls: 80
+    slack: 16
+  G4:
+    h: 0
+    es: 72
+    ef: 72
+    ls: 88
+    slack: 16
+  E06-A-1:
+    h: 8
+    es: 8
+    ef: 16
+    ls: 24
+    slack: 16
+  E06-A-2:
+    h: 8
+    es: 16
+    ef: 24
+    ls: 32
+    slack: 16
+  E06-B-1:
+    h: 8
+    es: 24
+    ef: 32
+    ls: 40
+    slack: 16
+  E06-B-2:
+    h: 8
+    es: 32
+    ef: 40
+    ls: 48
+    slack: 16
+  E06-B-3:
+    h: 8
+    es: 40
+    ef: 48
+    ls: 56
+    slack: 16
+  E06-C-1:
+    h: 8
+    es: 48
+    ef: 56
+    ls: 64
+    slack: 16
+  E06-C-2:
+    h: 8
+    es: 56
+    ef: 64
+    ls: 72
+    slack: 16
+  E06-C-3:
+    h: 8
+    es: 64
+    ef: 72
+    ls: 80
+    slack: 16
+  E06-C-accept:
+    h: 0
+    es: 72
+    ef: 72
+    ls: 88
+    slack: 16
+  E07-A-1:
+    h: 8
+    es: 8
+    ef: 16
+    ls: 24
+    slack: 16
+  E07-A-2:
+    h: 8
+    es: 16
+    ef: 24
+    ls: 32
+    slack: 16
+  E07-B-1:
+    h: 8
+    es: 24
+    ef: 32
+    ls: 40
+    slack: 16
+  E07-B-2:
+    h: 8
+    es: 32
+    ef: 40
+    ls: 48
+    slack: 16
+  E07-B-3:
+    h: 8
+    es: 40
+    ef: 48
+    ls: 56
+    slack: 16
+  E07-B-accept:
+    h: 0
+    es: 48
+    ef: 48
+    ls: 64
+    slack: 16
+  E07-C-1:
+    h: 8
+    es: 48
+    ef: 56
+    ls: 64
+    slack: 16
+  E07-C-2:
+    h: 8
+    es: 56
+    ef: 64
+    ls: 72
+    slack: 16
+  E07-C-3:
+    h: 8
+    es: 64
+    ef: 72
+    ls: 80
+    slack: 16
+  E07-C-accept:
+    h: 0
+    es: 72
+    ef: 72
+    ls: 88
+    slack: 16
+  E08-A-1:
+    h: 8
+    es: 8
+    ef: 16
+    ls: 8
+    slack: 0
+  E08-A-2:
+    h: 8
+    es: 16
+    ef: 24
+    ls: 16
+    slack: 0
+  E08-A-3:
+    h: 8
+    es: 24
+    ef: 32
+    ls: 24
+    slack: 0
+  E08-B-1:
+    h: 8
+    es: 32
+    ef: 40
+    ls: 32
+    slack: 0
+  E08-B-2:
+    h: 8
+    es: 40
+    ef: 48
+    ls: 40
+    slack: 0
+  E08-B-3:
+    h: 8
+    es: 48
+    ef: 56
+    ls: 48
+    slack: 0
+  E08-B-4:
+    h: 8
+    es: 56
+    ef: 64
+    ls: 56
+    slack: 0
+  E08-C-1:
+    h: 8
+    es: 64
+    ef: 72
+    ls: 64
+    slack: 0
+  E08-C-2:
+    h: 8
+    es: 72
+    ef: 80
+    ls: 72
+    slack: 0
+  E08-C-3:
+    h: 8
+    es: 80
+    ef: 88
+    ls: 80
+    slack: 0
+  E08-D-1:
+    h: 8
+    es: 88
+    ef: 96
+    ls: 88
+    slack: 0
+  G5:
+    h: 0
+    es: 96
+    ef: 96
+    ls: 96
+    slack: 0
+  G6:
+    h: 16
+    es: 96
+    ef: 112
+    ls: 96
+    slack: 0
+  G7:
+    h: 8
+    es: 112
+    ef: 120
+    ls: 112
+    slack: 0
+edges:
+- - H0
+  - E01-A-1
+- - H0
+  - E02-A-1
+- - H0
+  - E03-A-1
+- - H0
+  - E04-A-1
+- - H0
+  - E05-A-1
+- - H0
+  - E06-A-1
+- - H0
+  - E07-A-1
+- - H0
+  - E08-A-1
+- - E01-A-1
+  - E01-B-1
+- - E01-A-1
+  - E06-B-1
+- - E01-B-1
+  - E01-B-2
+- - E01-B-2
+  - E01-C-1
+- - E01-B-2
+  - E02-B-accept
+- - E01-C-1
+  - G2
+- - E01-C-1
+  - E04-B-1
+- - E01-C-1
+  - E05-B-1
+- - E03-A-2
+  - E01-C-1
+- - E03-A-2
+  - E03-P-1
+- - E03-A-2
+  - E06-B-1
+- - E04-A-3
+  - E01-C-1
+- - E04-A-3
+  - E04-P-1
+- - E04-A-3
+  - E06-B-accept
+- - E05-A-3
+  - E01-C-1
+- - E05-A-3
+  - E05-P-1
+- - E05-A-3
+  - E06-B-accept
+- - E02-A-1
+  - E02-B-1
+- - E02-A-1
+  - E06-B-1
+- - E02-B-1
+  - E02-B-2
+- - E02-B-2
+  - E02-B-accept
+- - E02-B-accept
+  - E02-C-1
+- - E02-B-accept
+  - G2
+- - E02-C-1
+  - E02-C-2
+- - E02-C-2
+  - E02-C-accept
+- - E03-A-1
+  - E03-A-2
+- - E03-P-1
+  - E03-P-2
+- - E03-P-2
+  - G2
+- - G2
+  - E03-B-1
+- - E03-B-1
+  - E03-B-2
+- - E03-B-2
+  - E02-C-accept
+- - E02-C-accept
+  - G3
+- - E06-B-accept
+  - E02-C-accept
+- - E06-B-accept
+  - E06-C-1
+- - E06-B-accept
+  - E07-B-accept
+- - G3
+  - E06-C-accept
+- - E04-A-1
+  - E04-A-2
+- - E04-A-2
+  - E04-A-3
+- - E04-P-1
+  - E04-P-2
+- - E04-P-2
+  - E04-B-1
+- - E04-B-1
+  - E04-B-2
+- - E04-B-2
+  - E04-B-3
+- - E04-B-3
+  - G4
+- - E05-A-1
+  - E05-A-2
+- - E05-A-2
+  - E05-A-3
+- - E05-P-1
+  - E05-P-2
+- - E05-P-2
+  - E05-B-1
+- - E05-B-1
+  - E05-B-2
+- - E05-B-2
+  - E05-B-3
+- - E05-B-3
+  - G4
+- - G4
+  - E06-C-accept
+- - E06-A-1
+  - E06-A-2
+- - E06-A-2
+  - E06-B-1
+- - E06-B-1
+  - E06-B-2
+- - E06-B-2
+  - E06-B-3
+- - E06-B-3
+  - E06-B-accept
+- - E06-C-1
+  - E06-C-2
+- - E06-C-2
+  - E06-C-3
+- - E06-C-3
+  - E06-C-accept
+- - E06-C-accept
+  - E07-C-accept
+- - E07-A-1
+  - E07-A-2
+- - E07-A-2
+  - E07-B-1
+- - E07-B-1
+  - E07-B-2
+- - E07-B-2
+  - E07-B-3
+- - E07-B-3
+  - E07-B-accept
+- - E07-B-accept
+  - E07-C-1
+- - E07-B-accept
+  - E08-C-1
+- - E07-C-1
+  - E07-C-2
+- - E07-C-2
+  - E07-C-3
+- - E07-C-3
+  - E07-C-accept
+- - E07-C-accept
+  - E08-D-1
+- - E08-A-1
+  - E08-A-2
+- - E08-A-2
+  - E08-A-3
+- - E08-A-3
+  - E08-B-1
+- - E08-B-1
+  - E08-B-2
+- - E08-B-2
+  - E08-B-3
+- - E08-B-3
+  - E08-B-4
+- - E08-B-4
+  - E08-C-1
+- - E08-C-1
+  - E08-C-2
+- - E08-C-2
+  - E08-C-3
+- - E08-C-3
+  - E08-D-1
+- - E08-D-1
+  - G5
+- - G5
+  - G6
+- - G6
+  - G7
+acceptance:
+  E02-B:
+  - E01-B
+  E02-C:
+  - E03-B
+  - E06-B
+  E06-B:
+  - E04-A
+  - E05-A
+  E06-C:
+  - G3
+  - G4
+  E07-B:
+  - E06-B
+  E07-C:
+  - E06-C
+baseline: H0 completion means G1 signed handoff. All incoming edges to -accept nodes are acceptance-only. Live work requires
+  a separate operator record.

@@ -1,0 +1,191 @@
+events:
+  pull_request:
+  - opened
+  - reopened
+  - ready_for_review
+  - synchronize
+  - edited
+  - converted_to_draft
+  workflow_dispatch:
+  - critical-batch
+  - release
+forbidden:
+- push
+- pull_request_target
+- schedule
+C0:
+- docs/editorial/**
+- apps/web/public/art/**
+- apps/web/app/theme.css
+C1:
+- apps/web/src/presentation/**
+- examples/read-only/**
+C2:
+- AGENTS.md
+- planning/**
+- spec/**
+- config/**
+- scripts/**
+- .github/**
+- crates/rail-common/**
+- packages/generated-types/**
+- evidence/lead/**
+- infra/release/**
+- '**/Cargo.toml'
+- '**/package.json'
+- '**/tsconfig.json'
+- '**/Cargo.lock'
+- '**/pnpm-lock.yaml'
+- '**/foundry.toml'
+- '**/Dockerfile'
+- Cargo.toml
+- Cargo.lock
+- pnpm-lock.yaml
+- pnpm-workspace.yaml
+- package.json
+- rust-toolchain.toml
+- foundry.toml
+- compose.yaml
+- .env.example
+- .gitignore
+- LICENSE
+- NOTICE
+- README.md
+- CHANGELOG.md
+- CONTRIBUTING.md
+- SECURITY.md
+- crates/domain/**
+- contracts/stellar/treasury-policy/**
+- contracts/external/authorization/**
+- tests/e01/**
+- evidence/e01/**
+- crates/settlement/**
+- contracts/stellar/settlement-vault/**
+- contracts/external/settlement/**
+- tests/e02/**
+- evidence/e02/**
+- crates/rail-cctp/**
+- contracts/stellar/rail-cctp/**
+- contracts/external/rail-cctp/**
+- tests/e03/**
+- evidence/e03/**
+- crates/rail-layerzero/**
+- contracts/stellar/rail-layerzero/**
+- contracts/external/rail-layerzero/**
+- tests/e04/**
+- evidence/e04/**
+- crates/rail-axelar/**
+- contracts/stellar/rail-axelar/**
+- contracts/external/rail-axelar/**
+- tests/e05/**
+- evidence/e05/**
+- crates/api/**
+- crates/indexer/**
+- migrations/**
+- infra/backend/**
+- tests/e06/**
+- evidence/e06/**
+- crates/agent/**
+- crates/sdk/**
+- packages/sdk/**
+- examples/**
+- tests/e07/**
+- evidence/e07/**
+- apps/web/**
+- docs/**
+- infra/web/**
+- tests/e08/**
+- evidence/e08/**
+reviewEscalation: C0 and C1 are narrow exceptions only after content and dependency review. Unknown, mixed or semantic
+  impact escalates. Include old and new names. Never classify solely from path.
+classification: orbitra-classify
+required: orbitra-accept
+jobs:
+  E01:
+    owner: E01
+    name: critical-policy
+    command: cargo test --locked -p orbitra-domain -p orbitra-treasury-policy
+    expectedMinutes: 5
+    imports: []
+  E02:
+    owner: E02
+    name: critical-settlement
+    command: cargo test --locked -p orbitra-settlement && forge test --offline --match-path 'tests/e02/*.t.sol'
+    expectedMinutes: 7
+    imports:
+    - E01
+  E03:
+    owner: E03
+    name: critical-cctp
+    command: cargo test --locked -p orbitra-rail-cctp -p orbitra-soroban-cctp
+    expectedMinutes: 4
+    imports:
+    - E01
+  E04:
+    owner: E04
+    name: critical-layerzero
+    command: cargo test --locked -p orbitra-rail-layerzero -p orbitra-soroban-layerzero && forge test --offline --match-path
+      'tests/e04/*.t.sol'
+    expectedMinutes: 7
+    imports:
+    - E01
+  E05:
+    owner: E05
+    name: critical-axelar
+    command: cargo test --locked -p orbitra-rail-axelar -p orbitra-soroban-axelar
+    expectedMinutes: 6
+    imports:
+    - E01
+  E06:
+    owner: E06
+    name: critical-backend
+    command: bash scripts/test-db.sh && cargo test --locked -p orbitra-api -p orbitra-indexer
+    expectedMinutes: 8
+    imports:
+    - E01
+    - E02
+    - E03
+    - E04
+    - E05
+    - E07
+  E07:
+    owner: E07
+    name: critical-agent-sdk
+    command: cargo test --locked -p orbitra-agent -p orbitra-sdk && pnpm --filter @orbitra/sdk test
+    expectedMinutes: 4
+    imports:
+    - E01
+  E08:
+    owner: E08
+    name: critical-web-docs
+    command: pnpm --filter @orbitra/web typecheck && pnpm --filter @orbitra/web test
+    expectedMinutes: 6
+    imports:
+    - E07
+sharedJobs:
+  critical-spec: bash scripts/check-schema.sh
+  critical-ci: bash scripts/test-classifier.sh
+  critical-release: bash scripts/provenance.sh
+default: C2
+expensiveOn:
+- pull_request.ready_for_review with L0 recorded C2 review at this exact candidate
+- workflow_dispatch approved critical batch only
+synchronize: invalidate, lightweight classification and terminal decision only
+gateMinutes: 1
+timeoutMinutes: 15
+criticalCoverage:
+- authority
+- funds
+- fees
+- wallet
+- provider
+- contracts
+- evidence
+- state
+- migrations
+- secrets
+- generated interfaces
+- critical tests
+- dependency locks
+- workflow
+- release

@@ -1,0 +1,1230 @@
+- id: T-001
+  owner: E01
+  setup: Fresh isolated E01-A harness with R2.1 fixtures
+  input: 1.0000001 Stellar USDC or overflow
+  expected: reject INVALID_AMOUNT, canonical vector stable
+  authority: financial/policy-semantics.md
+  level: LOCAL
+  requirement: ORB-REQ-001
+  invariant: INV-001
+  evidence: evidence/e01/E01-A.json
+- id: T-002
+  owner: E01
+  setup: Fresh isolated E01-B harness with R2.1 fixtures
+  input: two reservations of 2 with cap 3
+  expected: only one held, no duplicate daily usage
+  authority: financial/policy-semantics.md
+  level: LOCAL
+  requirement: ORB-REQ-002
+  invariant: INV-002
+  evidence: evidence/e01/E01-B.json
+- id: T-003
+  owner: E01
+  setup: Fresh isolated E01-B harness with R2.1 fixtures
+  input: alter chain, action, signer or recipient after approval
+  expected: reject before debit, approval not consumed
+  authority: financial/policy-semantics.md
+  level: LOCAL
+  requirement: ORB-REQ-003
+  invariant: INV-003
+  evidence: evidence/e01/E01-B.json
+- id: T-004
+  owner: E01
+  setup: Fresh isolated E01-C harness with R2.1 fixtures
+  input: pause, revoke grant, replace version or cross UTC midnight
+  expected: block stale dispatch, retain in-flight and recovery
+  authority: financial/policy-semantics.md
+  level: LOCAL
+  requirement: ORB-REQ-004
+  invariant: INV-004
+  evidence: evidence/e01/E01-C.json
+- id: T-005
+  owner: E01
+  setup: Fresh isolated E01-C harness with R2.1 fixtures
+  input: repeat finalized digest or lose broadcast response
+  expected: one debit, no new nonce during ambiguity
+  authority: financial/policy-semantics.md
+  level: LOCAL
+  requirement: ORB-REQ-005
+  invariant: INV-005
+  evidence: evidence/e01/E01-C.json
+- id: T-006
+  owner: E02
+  setup: Fresh isolated E02-A harness with R2.1 fixtures
+  input: duplicate, reordered or missing provider events
+  expected: one state transition per fact, no unsupported completion
+  authority: financial/settlement-state-machine.md
+  level: LOCAL
+  requirement: ORB-REQ-006
+  invariant: INV-006
+  evidence: evidence/e02/E02-A.json
+- id: T-007
+  owner: E02
+  setup: Fresh isolated E02-A harness with R2.1 fixtures
+  input: apply opening, held, fee and receipt twice
+  expected: balanced postings by asset and no double counting
+  authority: financial/settlement-state-machine.md
+  level: LOCAL
+  requirement: ORB-REQ-007
+  invariant: INV-007
+  evidence: evidence/e02/E02-A.json
+- id: T-008
+  owner: E02
+  setup: Fresh isolated E02-B harness with R2.1 fixtures
+  input: bad sender, recipient, attestation or amount
+  expected: reject atomically with no funded claim
+  authority: financial/settlement-state-machine.md
+  level: LOCAL
+  requirement: ORB-REQ-008
+  invariant: INV-008
+  evidence: evidence/e02/E02-B.json
+- id: T-009
+  owner: E02
+  setup: Fresh isolated E02-C harness with R2.1 fixtures
+  input: real reference deposit and replay
+  expected: one credit bound to finalized destination evidence
+  authority: financial/settlement-state-machine.md
+  level: TESTNET
+  requirement: ORB-REQ-009
+  invariant: INV-009
+  evidence: evidence/e02/E02-C.json
+- id: T-010
+  owner: E02
+  setup: Fresh isolated E02-C harness with R2.1 fixtures
+  input: controlled rejection then concurrent retry and reclaim
+  expected: only beneficiary paid once, no double use
+  authority: financial/settlement-state-machine.md
+  level: TESTNET
+  requirement: ORB-REQ-010
+  invariant: INV-010
+  evidence: evidence/e02/E02-C.json
+- id: T-011
+  owner: E03
+  setup: Fresh isolated E03-A harness with R2.1 fixtures
+  input: quoted amount 1234560 Stellar units
+  expected: 123456 message units before fees, no rounding
+  authority: integrations/cctp.md
+  level: LOCAL
+  requirement: ORB-REQ-011
+  invariant: INV-011
+  evidence: evidence/e03/E03-A.json
+- id: T-012
+  owner: E03
+  setup: Fresh isolated E03-P harness with R2.1 fixtures
+  input: incorrect forwarder caller or stale fee
+  expected: fail preflight with no burn
+  authority: integrations/cctp.md
+  level: LOCAL
+  requirement: ORB-REQ-012
+  invariant: INV-012
+  evidence: evidence/e03/E03-P.json
+- id: T-013
+  owner: E03
+  setup: Fresh isolated E03-B harness with R2.1 fixtures
+  input: live funding and two outbound intents
+  expected: match finalized USDC deltas, fee and nonce
+  authority: integrations/cctp.md
+  level: TESTNET
+  requirement: ORB-REQ-013
+  invariant: INV-013
+  evidence: evidence/e03/E03-B.json
+- id: T-014
+  owner: E04
+  setup: Fresh isolated E04-A harness with R2.1 fixtures
+  input: unknown peer, dead DVN, dust or bad fee
+  expected: route disabled and no packet
+  authority: integrations/layerzero.md
+  level: LOCAL
+  requirement: ORB-REQ-014
+  invariant: INV-014
+  evidence: evidence/e04/E04-A.json
+- id: T-015
+  owner: E04
+  setup: Fresh isolated E04-P harness with R2.1 fixtures
+  input: arbitrary mint request
+  expected: deny and maintain exact locked backing
+  authority: integrations/layerzero.md
+  level: LOCAL
+  requirement: ORB-REQ-015
+  invariant: INV-015
+  evidence: evidence/e04/E04-P.json
+- id: T-016
+  owner: E04
+  setup: Fresh isolated E04-B harness with R2.1 fixtures
+  input: send one ORBLZ with live GUID
+  expected: final remote mint equals lock after scaling
+  authority: integrations/layerzero.md
+  level: TESTNET
+  requirement: ORB-REQ-016
+  invariant: INV-016
+  evidence: evidence/e04/E04-B.json
+- id: T-017
+  owner: E05
+  setup: Fresh isolated E05-A harness with R2.1 fixtures
+  input: stale chain, token ID or untrusted route
+  expected: reject without fallback
+  authority: integrations/axelar.md
+  level: LOCAL
+  requirement: ORB-REQ-017
+  invariant: INV-017
+  evidence: evidence/e05/E05-A.json
+- id: T-018
+  owner: E05
+  setup: Fresh isolated E05-P harness with R2.1 fixtures
+  input: unexpected minter or wrong registered contract
+  expected: disable deployment until reviewed
+  authority: integrations/axelar.md
+  level: LOCAL
+  requirement: ORB-REQ-018
+  invariant: INV-018
+  evidence: evidence/e05/E05-P.json
+- id: T-019
+  owner: E05
+  setup: Fresh isolated E05-B harness with R2.1 fixtures
+  input: send one ORBAX
+  expected: final matched burn and destination mint
+  authority: integrations/axelar.md
+  level: TESTNET
+  requirement: ORB-REQ-019
+  invariant: INV-019
+  evidence: evidence/e05/E05-B.json
+- id: T-020
+  owner: E06
+  setup: Fresh isolated E06-A harness with R2.1 fixtures
+  input: wrong org, expired proof or replay
+  expected: 401, 403 or opaque 404 and zero writes
+  authority: interfaces/database-schema.md
+  level: LOCAL
+  requirement: ORB-REQ-020
+  invariant: INV-020
+  evidence: evidence/e06/E06-A.json
+- id: T-021
+  owner: E06
+  setup: Fresh isolated E06-A harness with R2.1 fixtures
+  input: fresh migrations and foreign tenant insert
+  expected: schema installs, composite FK rejects insert
+  authority: interfaces/database-schema.md
+  level: LOCAL
+  requirement: ORB-REQ-021
+  invariant: INV-021
+  evidence: evidence/e06/E06-A.json
+- id: T-022
+  owner: E06
+  setup: Fresh isolated E06-B harness with R2.1 fixtures
+  input: kill between observation and apply, replay outbox
+  expected: same checkpoint, postings and evidence after restart
+  authority: interfaces/database-schema.md
+  level: LOCAL
+  requirement: ORB-REQ-022
+  invariant: INV-022
+  evidence: evidence/e06/E06-B.json
+- id: T-023
+  owner: E06
+  setup: Fresh isolated E06-B harness with R2.1 fixtures
+  input: duplicate key with different body and page replay
+  expected: 409 and stable cursor snapshot
+  authority: interfaces/database-schema.md
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: T-024
+  owner: E06
+  setup: Fresh isolated E06-C harness with R2.1 fixtures
+  input: two-page export while new facts arrive
+  expected: consistent authorized as-of cut
+  authority: interfaces/database-schema.md
+  level: LOCAL
+  requirement: ORB-REQ-024
+  invariant: INV-024
+  evidence: evidence/e06/E06-C.json
+- id: T-025
+  owner: E06
+  setup: Fresh isolated E06-C harness with R2.1 fixtures
+  input: gap, corrupt backup or secret-bearing error
+  expected: not ready, redact, restore verified backup
+  authority: interfaces/database-schema.md
+  level: LOCAL
+  requirement: ORB-REQ-025
+  invariant: INV-025
+  evidence: evidence/e06/E06-C.json
+- id: T-026
+  owner: E07
+  setup: Fresh isolated E07-A harness with R2.1 fixtures
+  input: target met or stale quote
+  expected: no executable intent or signature
+  authority: interfaces/agent-protocol.md
+  level: LOCAL
+  requirement: ORB-REQ-026
+  invariant: INV-026
+  evidence: evidence/e07/E07-A.json
+- id: T-027
+  owner: E07
+  setup: Fresh isolated E07-B harness with R2.1 fixtures
+  input: revoked agent tries approval
+  expected: deny, immutable audit record
+  authority: interfaces/agent-protocol.md
+  level: LOCAL
+  requirement: ORB-REQ-027
+  invariant: INV-027
+  evidence: evidence/e07/E07-B.json
+- id: T-028
+  owner: E07
+  setup: Fresh isolated E07-C harness with R2.1 fixtures
+  input: TS and Rust read same final receipt
+  expected: identical string amounts and outcome
+  authority: interfaces/agent-protocol.md
+  level: LOCAL
+  requirement: ORB-REQ-028
+  invariant: INV-028
+  evidence: evidence/e07/E07-C.json
+- id: T-029
+  owner: E08
+  setup: Fresh isolated E08-A harness with R2.1 fixtures
+  input: no release evidence
+  expected: show unavailable and omit proof links
+  authority: ux/page-specifications.md
+  level: LOCAL
+  requirement: ORB-REQ-029
+  invariant: INV-029
+  evidence: evidence/e08/E08-A.json
+- id: T-030
+  owner: E08
+  setup: Fresh isolated E08-B harness with R2.1 fixtures
+  input: role changes and missing wallet
+  expected: suppress actions and explain next safe step
+  authority: ux/page-specifications.md
+  level: LOCAL
+  requirement: ORB-REQ-030
+  invariant: INV-030
+  evidence: evidence/e08/E08-B.json
+- id: T-031
+  owner: E08
+  setup: Fresh isolated E08-C harness with R2.1 fixtures
+  input: switch chain during preparation or reject signature
+  expected: discard unsigned state, observe unknowns
+  authority: ux/page-specifications.md
+  level: LOCAL
+  requirement: ORB-REQ-031
+  invariant: INV-031
+  evidence: evidence/e08/E08-C.json
+- id: T-032
+  owner: E08
+  setup: Fresh isolated E08-D harness with R2.1 fixtures
+  input: keyboard mobile walkthrough and clean clone
+  expected: all examples work and actual proof resolves
+  authority: ux/page-specifications.md
+  level: LOCAL
+  requirement: ORB-REQ-032
+  invariant: INV-032
+  evidence: evidence/e08/E08-D.json
+- id: T-033
+  owner: E01
+  setup: Fresh isolated E01-B harness with R2.1 fixtures
+  input: restore archived nonce and simulate excess resource
+  expected: reject replay, deny unsafe simulation
+  authority: financial/policy-semantics.md
+  level: LOCAL
+  requirement: ORB-REQ-033
+  invariant: INV-033
+  evidence: evidence/e01/E01-B.json
+- id: T-034
+  owner: E06
+  setup: Fresh isolated E06-C harness with R2.1 fixtures
+  input: drifted manifest or unreviewed critical change
+  expected: block affected release until matched proof
+  authority: interfaces/database-schema.md
+  level: LOCAL
+  requirement: ORB-REQ-034
+  invariant: INV-034
+  evidence: evidence/e06/E06-C.json
+- id: API-01
+  owner: E06
+  setup: Two tenants and fixtures/http.json health
+  input: GET /healthz as PUBLIC then unauthorized and malformed
+  expected: 200 HealthResponse or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-02
+  owner: E06
+  setup: Two tenants and fixtures/http.json ready
+  input: GET /readyz as PUBLIC then unauthorized and malformed
+  expected: 200 HealthResponse or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-03
+  owner: E06
+  setup: Two tenants and fixtures/http.json capabilities
+  input: GET /api/v1/capabilities as PUBLIC then unauthorized and malformed
+  expected: 200 Capabilities or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-04
+  owner: E06
+  setup: Two tenants and fixtures/http.json networks
+  input: GET /api/v1/networks as PUBLIC then unauthorized and malformed
+  expected: 200 NetworkPage or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-05
+  owner: E06
+  setup: Two tenants and fixtures/http.json assets
+  input: GET /api/v1/assets as PUBLIC then unauthorized and malformed
+  expected: 200 AssetPage or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-06
+  owner: E06
+  setup: Two tenants and fixtures/http.json routes
+  input: GET /api/v1/routes as PUBLIC then unauthorized and malformed
+  expected: 200 RouteCapabilityPage or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-07
+  owner: E06
+  setup: Two tenants and fixtures/http.json challenge
+  input: POST /api/v1/auth/challenge as PUBLIC then unauthorized and malformed
+  expected: 200 Challenge or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-08
+  owner: E06
+  setup: Two tenants and fixtures/http.json verify
+  input: POST /api/v1/auth/verify as PUBLIC then unauthorized and malformed
+  expected: 200 Identity or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-09
+  owner: E06
+  setup: Two tenants and fixtures/http.json logout
+  input: POST /api/v1/auth/logout as MEMBER then unauthorized and malformed
+  expected: 200 Ack or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-10
+  owner: E06
+  setup: Two tenants and fixtures/http.json me
+  input: GET /api/v1/me as MEMBER then unauthorized and malformed
+  expected: 200 Identity or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-11
+  owner: E06
+  setup: Two tenants and fixtures/http.json treasuries
+  input: GET /api/v1/treasuries as MEMBER then unauthorized and malformed
+  expected: 200 TreasuryPage or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-12
+  owner: E06
+  setup: Two tenants and fixtures/http.json createTreasury
+  input: POST /api/v1/treasuries as ADMIN then unauthorized and malformed
+  expected: 200 Prepared or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-13
+  owner: E06
+  setup: Two tenants and fixtures/http.json treasury
+  input: GET /api/v1/treasuries/{treasuryId} as MEMBER then unauthorized and malformed
+  expected: 200 Treasury or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-14
+  owner: E06
+  setup: Two tenants and fixtures/http.json accounts
+  input: GET /api/v1/treasuries/{treasuryId}/accounts as MEMBER then unauthorized and malformed
+  expected: 200 AccountBindingPage or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-15
+  owner: E06
+  setup: Two tenants and fixtures/http.json linkAccount
+  input: POST /api/v1/treasuries/{treasuryId}/accounts as ADMIN then unauthorized and malformed
+  expected: 201 AccountBinding or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-16
+  owner: E06
+  setup: Two tenants and fixtures/http.json balances
+  input: GET /api/v1/treasuries/{treasuryId}/balances as MEMBER then unauthorized and malformed
+  expected: 200 BalancePage or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-17
+  owner: E06
+  setup: Two tenants and fixtures/http.json policies
+  input: GET /api/v1/treasuries/{treasuryId}/policies as MEMBER then unauthorized and malformed
+  expected: 200 PolicyVersionPage or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-18
+  owner: E06
+  setup: Two tenants and fixtures/http.json createPolicy
+  input: POST /api/v1/treasuries/{treasuryId}/policies as ADMIN then unauthorized and malformed
+  expected: 201 PolicyVersion or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-19
+  owner: E06
+  setup: Two tenants and fixtures/http.json policy
+  input: GET /api/v1/treasuries/{treasuryId}/policies/{policyId} as MEMBER then unauthorized and malformed
+  expected: 200 PolicyVersion or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-20
+  owner: E06
+  setup: Two tenants and fixtures/http.json simulate
+  input: POST /api/v1/treasuries/{treasuryId}/policies/{policyId}/simulate as HUMAN then unauthorized and malformed
+  expected: 200 Decision or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-21
+  owner: E06
+  setup: Two tenants and fixtures/http.json activate
+  input: POST /api/v1/treasuries/{treasuryId}/policies/{policyId}/activate as ADMIN then unauthorized and malformed
+  expected: 200 Prepared or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-22
+  owner: E06
+  setup: Two tenants and fixtures/http.json revokePolicy
+  input: POST /api/v1/treasuries/{treasuryId}/policies/{policyId}/revoke as ADMIN then unauthorized and malformed
+  expected: 200 Prepared or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-23
+  owner: E06
+  setup: Two tenants and fixtures/http.json delegations
+  input: GET /api/v1/treasuries/{treasuryId}/delegations as MEMBER then unauthorized and malformed
+  expected: 200 DelegationPage or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-24
+  owner: E06
+  setup: Two tenants and fixtures/http.json delegate
+  input: POST /api/v1/treasuries/{treasuryId}/delegations as ADMIN then unauthorized and malformed
+  expected: 200 Prepared or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-25
+  owner: E06
+  setup: Two tenants and fixtures/http.json revokeDelegation
+  input: POST /api/v1/treasuries/{treasuryId}/delegations/{delegationId}/revoke as ADMIN then unauthorized and malformed
+  expected: 200 Prepared or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-26
+  owner: E06
+  setup: Two tenants and fixtures/http.json quote
+  input: POST /api/v1/quotes as PROPOSER then unauthorized and malformed
+  expected: 200 Quote or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-27
+  owner: E06
+  setup: Two tenants and fixtures/http.json intents
+  input: GET /api/v1/treasuries/{treasuryId}/intents as MEMBER then unauthorized and malformed
+  expected: 200 IntentPage or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-28
+  owner: E06
+  setup: Two tenants and fixtures/http.json createIntent
+  input: POST /api/v1/treasuries/{treasuryId}/intents as PROPOSER then unauthorized and malformed
+  expected: 201 Intent or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-29
+  owner: E06
+  setup: Two tenants and fixtures/http.json intent
+  input: GET /api/v1/intents/{intentId} as MEMBER then unauthorized and malformed
+  expected: 200 Intent or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-30
+  owner: E06
+  setup: Two tenants and fixtures/http.json timeline
+  input: GET /api/v1/intents/{intentId}/timeline as MEMBER then unauthorized and malformed
+  expected: 200 TransitionPage or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-31
+  owner: E06
+  setup: Two tenants and fixtures/http.json evaluate
+  input: POST /api/v1/intents/{intentId}/evaluate as PROPOSER then unauthorized and malformed
+  expected: 200 Decision or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-32
+  owner: E06
+  setup: Two tenants and fixtures/http.json approve
+  input: POST /api/v1/intents/{intentId}/approvals as ADMIN then unauthorized and malformed
+  expected: 200 Prepared or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-33
+  owner: E06
+  setup: Two tenants and fixtures/http.json prepare
+  input: POST /api/v1/intents/{intentId}/prepare as SIGNER then unauthorized and malformed
+  expected: 200 Prepared or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-34
+  owner: E06
+  setup: Two tenants and fixtures/http.json submit
+  input: POST /api/v1/intents/{intentId}/submit as SIGNER then unauthorized and malformed
+  expected: 202 Ack or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-35
+  owner: E06
+  setup: Two tenants and fixtures/http.json cancel
+  input: POST /api/v1/intents/{intentId}/cancel as HUMAN then unauthorized and malformed
+  expected: 202 Ack or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-36
+  owner: E06
+  setup: Two tenants and fixtures/http.json receipt
+  input: GET /api/v1/intents/{intentId}/receipt as MEMBER then unauthorized and malformed
+  expected: 200 Receipt or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-37
+  owner: E06
+  setup: Two tenants and fixtures/http.json recovery
+  input: GET /api/v1/intents/{intentId}/recovery as MEMBER then unauthorized and malformed
+  expected: 200 Recovery or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-38
+  owner: E06
+  setup: Two tenants and fixtures/http.json retry
+  input: POST /api/v1/intents/{intentId}/retry as BENEFICIARY then unauthorized and malformed
+  expected: 200 Prepared or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-39
+  owner: E06
+  setup: Two tenants and fixtures/http.json reclaim
+  input: POST /api/v1/intents/{intentId}/reclaim as BENEFICIARY then unauthorized and malformed
+  expected: 200 Prepared or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-40
+  owner: E06
+  setup: Two tenants and fixtures/http.json ledger
+  input: GET /api/v1/treasuries/{treasuryId}/ledger as MEMBER then unauthorized and malformed
+  expected: 200 LedgerEntryPage or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-41
+  owner: E06
+  setup: Two tenants and fixtures/http.json audit
+  input: GET /api/v1/treasuries/{treasuryId}/audit-events as HUMAN then unauthorized and malformed
+  expected: 200 AuditEventPage or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-42
+  owner: E06
+  setup: Two tenants and fixtures/http.json reports
+  input: GET /api/v1/treasuries/{treasuryId}/reports as HUMAN then unauthorized and malformed
+  expected: 200 Report or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-43
+  owner: E06
+  setup: Two tenants and fixtures/http.json proposals
+  input: GET /api/v1/treasuries/{treasuryId}/agent-proposals as MEMBER then unauthorized and malformed
+  expected: 200 AgentProposalPage or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-44
+  owner: E06
+  setup: Two tenants and fixtures/http.json propose
+  input: POST /api/v1/treasuries/{treasuryId}/agent-proposals as PLANNER then unauthorized and malformed
+  expected: 201 AgentProposal or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-45
+  owner: E06
+  setup: Two tenants and fixtures/http.json webhooks
+  input: GET /api/v1/treasuries/{treasuryId}/webhooks as ADMIN then unauthorized and malformed
+  expected: 200 WebhookSubscriptionPage or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-46
+  owner: E06
+  setup: Two tenants and fixtures/http.json subscribe
+  input: POST /api/v1/treasuries/{treasuryId}/webhooks as ADMIN then unauthorized and malformed
+  expected: 201 WebhookSubscription or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-47
+  owner: E06
+  setup: Two tenants and fixtures/http.json unsubscribe
+  input: DELETE /api/v1/treasuries/{treasuryId}/webhooks/{webhookId} as ADMIN then unauthorized and malformed
+  expected: 200 Ack or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-48
+  owner: E06
+  setup: Two tenants and fixtures/http.json pause
+  input: POST /api/v1/treasuries/{treasuryId}/pause as ADMIN then unauthorized and malformed
+  expected: 200 Prepared or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-49
+  owner: E06
+  setup: Two tenants and fixtures/http.json resume
+  input: POST /api/v1/treasuries/{treasuryId}/resume as ADMIN then unauthorized and malformed
+  expected: 200 Prepared or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-50
+  owner: E06
+  setup: Two tenants and fixtures/http.json unlink
+  input: DELETE /api/v1/treasuries/{treasuryId}/accounts/{accountId} as ADMIN then unauthorized and malformed
+  expected: 200 Ack or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: API-51
+  owner: E06
+  setup: Two tenants and fixtures/http.json recordTransaction
+  input: POST /api/v1/preparations/{preparationId}/transactions as SIGNER then unauthorized and malformed
+  expected: 202 Ack or documented Error. P routes absent in H.
+  authority: interfaces/openapi.yaml
+  level: LOCAL
+  requirement: ORB-REQ-023
+  invariant: INV-023
+  evidence: evidence/e06/E06-B.json
+- id: L01-T-002
+  owner: E01
+  setup: Deploy contracts on Stellar Testnet and Sepolia after G1
+  input: 0 transfer
+  expected: Read back code, initialization, roles, epoch and app URL
+  authority: verification/live-testnet-plan.md
+  level: TESTNET
+  requirement: ORB-REQ-002
+  invariant: INV-002
+  evidence: evidence/lead/live/L01.json
+- id: L01-T-008
+  owner: E02
+  setup: Deploy contracts on Stellar Testnet and Sepolia after G1
+  input: 0 transfer
+  expected: Read back code, initialization, roles, epoch and app URL
+  authority: verification/live-testnet-plan.md
+  level: TESTNET
+  requirement: ORB-REQ-008
+  invariant: INV-008
+  evidence: evidence/lead/live/L01.json
+- id: L02-T-013
+  owner: E03
+  setup: Sepolia to Stellar funding, then Stellar treasury to Sepolia
+  input: 3.000000 funding and 1.0000000 outbound USDC
+  expected: Verify source finality, raw attestation and both actual credits
+  authority: verification/live-testnet-plan.md
+  level: TESTNET
+  requirement: ORB-REQ-013
+  invariant: INV-013
+  evidence: evidence/lead/live/L02.json
+- id: L03-T-009
+  owner: E02
+  setup: Use L02 funded vault, execute deposit
+  input: entire 1 minus actual fee
+  expected: Reference credit and zero claim
+  authority: verification/live-testnet-plan.md
+  level: TESTNET
+  requirement: ORB-REQ-009
+  invariant: INV-009
+  evidence: evidence/lead/live/L03.json
+- id: L04-T-010
+  owner: E02
+  setup: Second authorized Stellar outbound then deposit and reclaim
+  input: 2.0000000 USDC
+  expected: Over 1.5 capacity, Rejected then single exact payout
+  authority: verification/live-testnet-plan.md
+  level: TESTNET
+  requirement: ORB-REQ-010
+  invariant: INV-010
+  evidence: evidence/lead/live/L04.json
+- id: L05-T-003
+  owner: E01
+  setup: Submit disallowed simulation against deployed policy
+  input: 4.0000000 USDC against 2 per-intent
+  expected: Contract simulation denies, no hold and no debit
+  authority: verification/live-testnet-plan.md
+  level: TESTNET
+  requirement: ORB-REQ-003
+  invariant: INV-003
+  evidence: evidence/lead/live/L05.json
+- id: L06-T-016
+  owner: E04
+  setup: Establish backed test pair, then Stellar to Sepolia
+  input: 1.0000000 ORBLZ
+  expected: One GUID, 10000000 locked, 1000000 minted
+  authority: verification/live-testnet-plan.md
+  level: TESTNET
+  requirement: ORB-REQ-016
+  invariant: INV-016
+  evidence: evidence/lead/live/L06.json
+- id: L07-T-019
+  owner: E05
+  setup: Deploy native test pair, then Stellar to Sepolia
+  input: 1.000000 ORBAX
+  expected: Matching command and token ID, 1000000 burned and minted
+  authority: verification/live-testnet-plan.md
+  level: TESTNET
+  requirement: ORB-REQ-019
+  invariant: INV-019
+  evidence: evidence/lead/live/L07.json
+- id: L08-T-022
+  owner: E06
+  setup: Use L02 proposal and rerun read projection after restart
+  input: no extra transfer
+  expected: Human approval digest, same balances and immutable audit trail
+  authority: verification/live-testnet-plan.md
+  level: TESTNET
+  requirement: ORB-REQ-022
+  invariant: INV-022
+  evidence: evidence/lead/live/L08.json
+- id: L08-T-028
+  owner: E07
+  setup: Use L02 proposal and rerun read projection after restart
+  input: no extra transfer
+  expected: Human approval digest, same balances and immutable audit trail
+  authority: verification/live-testnet-plan.md
+  level: TESTNET
+  requirement: ORB-REQ-028
+  invariant: INV-028
+  evidence: evidence/lead/live/L08.json
+- id: BROWSER-UI-01
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /
+  expected: Every action and state in UI-01 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-029
+  invariant: INV-029
+  evidence: evidence/e08/E08-A.json
+- id: BROWSER-UI-02
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /product
+  expected: Every action and state in UI-02 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-029
+  invariant: INV-029
+  evidence: evidence/e08/E08-A.json
+- id: BROWSER-UI-03
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /how-it-works
+  expected: Every action and state in UI-03 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-029
+  invariant: INV-029
+  evidence: evidence/e08/E08-A.json
+- id: BROWSER-UI-04
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /integrations
+  expected: Every action and state in UI-04 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-029
+  invariant: INV-029
+  evidence: evidence/e08/E08-A.json
+- id: BROWSER-UI-05
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /security
+  expected: Every action and state in UI-05 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-029
+  invariant: INV-029
+  evidence: evidence/e08/E08-A.json
+- id: BROWSER-UI-06
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /developers
+  expected: Every action and state in UI-06 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-029
+  invariant: INV-029
+  evidence: evidence/e08/E08-A.json
+- id: BROWSER-UI-07
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /demo
+  expected: Every action and state in UI-07 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-029
+  invariant: INV-029
+  evidence: evidence/e08/E08-A.json
+- id: BROWSER-UI-08
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /status
+  expected: Every action and state in UI-08 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-029
+  invariant: INV-029
+  evidence: evidence/e08/E08-A.json
+- id: BROWSER-UI-09
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /docs
+  expected: Every action and state in UI-09 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-029
+  invariant: INV-029
+  evidence: evidence/e08/E08-A.json
+- id: BROWSER-UI-10
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /about
+  expected: Every action and state in UI-10 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-029
+  invariant: INV-029
+  evidence: evidence/e08/E08-A.json
+- id: BROWSER-UI-11
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /privacy
+  expected: Every action and state in UI-11 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-029
+  invariant: INV-029
+  evidence: evidence/e08/E08-A.json
+- id: BROWSER-UI-12
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /terms
+  expected: Every action and state in UI-12 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-029
+  invariant: INV-029
+  evidence: evidence/e08/E08-A.json
+- id: BROWSER-UI-13
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /404
+  expected: Every action and state in UI-13 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-029
+  invariant: INV-029
+  evidence: evidence/e08/E08-A.json
+- id: BROWSER-UI-14
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /app
+  expected: Every action and state in UI-14 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-030
+  invariant: INV-030
+  evidence: evidence/e08/E08-B.json
+- id: BROWSER-UI-15
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /app/onboarding
+  expected: Every action and state in UI-15 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-030
+  invariant: INV-030
+  evidence: evidence/e08/E08-B.json
+- id: BROWSER-UI-16
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /app/treasuries
+  expected: Every action and state in UI-16 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-030
+  invariant: INV-030
+  evidence: evidence/e08/E08-B.json
+- id: BROWSER-UI-17
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /app/accounts
+  expected: Every action and state in UI-17 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-030
+  invariant: INV-030
+  evidence: evidence/e08/E08-B.json
+- id: BROWSER-UI-18
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /app/policies
+  expected: Every action and state in UI-18 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-030
+  invariant: INV-030
+  evidence: evidence/e08/E08-B.json
+- id: BROWSER-UI-19
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /app/policies/new
+  expected: Every action and state in UI-19 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-030
+  invariant: INV-030
+  evidence: evidence/e08/E08-B.json
+- id: BROWSER-UI-20
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /app/agents
+  expected: Every action and state in UI-20 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-030
+  invariant: INV-030
+  evidence: evidence/e08/E08-B.json
+- id: BROWSER-UI-21
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /app/transfers
+  expected: Every action and state in UI-21 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-030
+  invariant: INV-030
+  evidence: evidence/e08/E08-B.json
+- id: BROWSER-UI-22
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /app/transfers/new
+  expected: Every action and state in UI-22 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-031
+  invariant: INV-031
+  evidence: evidence/e08/E08-C.json
+- id: BROWSER-UI-23
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /app/transfers/[intentId]
+  expected: Every action and state in UI-23 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-030
+  invariant: INV-030
+  evidence: evidence/e08/E08-B.json
+- id: BROWSER-UI-24
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /app/approvals
+  expected: Every action and state in UI-24 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-031
+  invariant: INV-031
+  evidence: evidence/e08/E08-C.json
+- id: BROWSER-UI-25
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /app/recovery
+  expected: Every action and state in UI-25 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-031
+  invariant: INV-031
+  evidence: evidence/e08/E08-C.json
+- id: BROWSER-UI-26
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /app/ledger
+  expected: Every action and state in UI-26 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-030
+  invariant: INV-030
+  evidence: evidence/e08/E08-B.json
+- id: BROWSER-UI-27
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /app/audit
+  expected: Every action and state in UI-27 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-030
+  invariant: INV-030
+  evidence: evidence/e08/E08-B.json
+- id: BROWSER-UI-28
+  owner: E08
+  setup: Authorized and denied contexts at 390, 768 and 1440px
+  input: /app/settings
+  expected: Every action and state in UI-28 matches the screen contract
+  authority: ux/page-specifications.md
+  level: BROWSER
+  requirement: ORB-REQ-030
+  invariant: INV-030
+  evidence: evidence/e08/E08-B.json

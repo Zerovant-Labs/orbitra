@@ -1,0 +1,263 @@
+- route_id: cctp-stellar-sepolia-usdc-v1
+  owner: E03
+  provider: CCTP_V2
+  environment: TESTNET
+  source: stellar:testnet
+  destination: eip155:11155111
+  providerIds:
+  - 27
+  - 0
+  passphrase: Test SDF Network ; September 2015
+  sourceAsset: stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+  destinationAsset: eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238
+  decimals:
+  - 7
+  - 6
+  precision: exact 6 shared, reject dust
+  mode: EXACT_IN
+  minimumAtomic: 10
+  maximumAtomic: 20000000
+  limitRule: also enforce provider min/max, remaining balance and policy
+  addresses:
+    stellar:
+      messenger: CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP
+      transmitter: CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY
+      forwarder: CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ
+    sepolia:
+      messenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA'
+      transmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275'
+  abi: C8 and C3
+  operation: TRANSFER_AND_ACTION
+  authority: Soroban policy contract
+  recipient: 20-byte Sepolia beneficiary
+  prerequisites: verified peers, gas payer and token balance, simulated exact call, active ledger epoch, enabled asset
+  fees: USDC withheld, XLM source, ETH destination
+  quoteSeconds: 120
+  proof: nonce, transmitter receipt, USDC delta and Funded
+  outcome: Applied and Deposited, or Reclaimed
+  finality: Stellar successful closed ledger, Sepolia canonical finalized block, Circle Standard >= 2000
+  statusLookup: independent source and destination RPC plus Iris
+  delayMinutes: 30
+  recovery: true
+  cancel: pre-dispatch void only
+  retry: operator same-message remediation only
+  simulation: Stellar simulateTransaction, Sepolia eth_call and eth_estimateGas
+  trust: Circle attesters and issuer
+  unsupported: mainnet, exact output, automatic fallback and arbitrary action
+  errors: UNSUPPORTED_ROUTE for disabled, INVALID_PROOF for mismatch, DEPENDENCY_UNAVAILABLE for outage
+  explorers:
+  - https://stellar.expert/explorer/testnet/tx/{hash}
+  - https://sepolia.etherscan.io/tx/{hash}
+  explorerCheck: verify deep links against actual hashes at live gate before publishing
+  evidence: DOC_VERIFIED
+  enabled: false
+  blocker: B01
+  asOf: '2026-12-15'
+  sources:
+  - https://developers.circle.com/cctp/references/stellar
+  - https://developers.circle.com/cctp/references/stellar-contracts
+  - https://developers.circle.com/cctp/references/contract-addresses
+  - https://developers.circle.com/stablecoins/usdc-contract-addresses
+  - https://developers.circle.com/cctp/references/technical-guide
+  - https://developers.circle.com/cctp/concepts/fees
+  - https://developers.circle.com/cctp/concepts/finality-and-block-confirmations
+  - https://github.com/circlefin/stellar-cctp/commit/45746f2c803198bc6cd586475eb3c925f12bb488
+  - https://github.com/circlefin/stellar-cctp/blob/master/contracts/token-messenger-minter-v2/src/contract.rs
+  - https://github.com/circlefin/stellar-cctp/blob/master/contracts/token-messenger-minter-v2/src/deposit.rs
+  - https://developers.stellar.org/docs/build/guides/transactions/signing-soroban-invocations
+  - https://developers.stellar.org/docs/data/apis/rpc/api-reference/methods/getEvents
+  - https://ethereum.org/developers/docs/apis/json-rpc/
+- route_id: cctp-sepolia-stellar-usdc-v1
+  owner: E03
+  provider: CCTP_V2
+  environment: TESTNET
+  source: eip155:11155111
+  destination: stellar:testnet
+  providerIds:
+  - 0
+  - 27
+  passphrase: Test SDF Network ; September 2015
+  sourceAsset: eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238
+  destinationAsset: stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+  decimals:
+  - 6
+  - 7
+  precision: exact 6 shared, reject dust
+  mode: EXACT_IN
+  minimumAtomic: 1
+  maximumAtomic: 3000000
+  limitRule: also enforce provider min/max, remaining balance and policy
+  addresses:
+    stellar:
+      messenger: CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP
+      transmitter: CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY
+      forwarder: CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ
+    sepolia:
+      messenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA'
+      transmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275'
+  abi: C8 and C3
+  operation: TRANSFER
+  authority: assisted EOA funding
+  recipient: C treasury via forwarder
+  prerequisites: verified peers, gas payer and token balance, simulated exact call, active ledger epoch, enabled asset
+  fees: USDC withheld, ETH source, XLM destination
+  quoteSeconds: 120
+  proof: nonce, mint_and_forward and SAC delta
+  outcome: matched final credit
+  finality: Stellar successful closed ledger, Sepolia canonical finalized block, Circle Standard >= 2000
+  statusLookup: independent source and destination RPC plus Iris
+  delayMinutes: 30
+  recovery: false
+  cancel: pre-dispatch void only
+  retry: operator same-message remediation only
+  simulation: Stellar simulateTransaction, Sepolia eth_call and eth_estimateGas
+  trust: Circle attesters and issuer
+  unsupported: mainnet, exact output, automatic fallback and arbitrary action
+  errors: UNSUPPORTED_ROUTE for disabled, INVALID_PROOF for mismatch, DEPENDENCY_UNAVAILABLE for outage
+  explorers:
+  - https://stellar.expert/explorer/testnet/tx/{hash}
+  - https://sepolia.etherscan.io/tx/{hash}
+  explorerCheck: verify deep links against actual hashes at live gate before publishing
+  evidence: DOC_VERIFIED
+  enabled: false
+  blocker: B01
+  asOf: '2026-12-15'
+  sources:
+  - https://developers.circle.com/cctp/references/stellar
+  - https://developers.circle.com/cctp/references/stellar-contracts
+  - https://developers.circle.com/cctp/references/contract-addresses
+  - https://developers.circle.com/stablecoins/usdc-contract-addresses
+  - https://developers.circle.com/cctp/references/technical-guide
+  - https://developers.circle.com/cctp/concepts/fees
+  - https://developers.circle.com/cctp/concepts/finality-and-block-confirmations
+  - https://github.com/circlefin/stellar-cctp/commit/45746f2c803198bc6cd586475eb3c925f12bb488
+  - https://github.com/circlefin/stellar-cctp/blob/master/contracts/token-messenger-minter-v2/src/contract.rs
+  - https://github.com/circlefin/stellar-cctp/blob/master/contracts/token-messenger-minter-v2/src/deposit.rs
+  - https://developers.stellar.org/docs/build/guides/transactions/signing-soroban-invocations
+  - https://developers.stellar.org/docs/data/apis/rpc/api-reference/methods/getEvents
+  - https://ethereum.org/developers/docs/apis/json-rpc/
+- route_id: oft-stellar-sepolia-orblz-v1
+  owner: E04
+  provider: LZ_OFT_V2
+  environment: TESTNET
+  source: stellar:testnet
+  destination: eip155:11155111
+  providerIds:
+  - null
+  - null
+  passphrase: Test SDF Network ; September 2015
+  sourceAsset: runtime:ORBLZ:SAC
+  destinationAsset: runtime:ORBLZ:OFT
+  decimals:
+  - 7
+  - 6
+  precision: exact 6 shared, reject dust
+  mode: EXACT_IN
+  minimumAtomic: 10
+  maximumAtomic: 10000000
+  limitRule: also enforce provider min/max, remaining balance and policy
+  addresses: {}
+  abi: BLOCKED L5
+  operation: TRANSFER
+  authority: Soroban policy contract
+  recipient: 20-byte Sepolia beneficiary
+  prerequisites: verified peers, gas payer and token balance, simulated exact call, active ledger epoch, enabled asset
+  fees: XLM transaction and quote_send
+  quoteSeconds: 120
+  proof: GUID, PacketDelivered and OFTReceived delta
+  outcome: matched final credit
+  finality: Stellar successful closed ledger, Sepolia canonical finalized block
+  statusLookup: independent source and destination RPC plus LayerZero Scan
+  delayMinutes: 30
+  recovery: false
+  cancel: pre-dispatch void only
+  retry: operator same-message remediation only
+  simulation: Stellar simulateTransaction, Sepolia eth_call and eth_estimateGas
+  trust: configured DVNs, OFT peers and executor
+  unsupported: mainnet, exact output, automatic fallback and arbitrary action
+  errors: UNSUPPORTED_ROUTE for disabled, INVALID_PROOF for mismatch, DEPENDENCY_UNAVAILABLE for outage
+  explorers:
+  - https://stellar.expert/explorer/testnet/tx/{hash}
+  - https://sepolia.etherscan.io/tx/{hash}
+  explorerCheck: verify deep links against actual hashes at live gate before publishing
+  evidence: UNVERIFIED
+  enabled: false
+  blocker: B02
+  asOf: '2026-12-15'
+  sources:
+  - https://docs.layerzero.network/v2/developers/stellar/oft/overview
+  - https://docs.layerzero.network/v2/developers/stellar/oapp/overview
+  - https://docs.layerzero.network/v2/deployments/chains/stellar-testnet
+  - https://docs.layerzero.network/v2/deployments/chains/sepolia
+  - https://github.com/LayerZero-Labs/monorepo-external/tree/main/apps/oft-app/contracts/stellar/oft-core
+  - https://docs.layerzero.network/v2/developers/evm/oft/quickstart
+  - https://developers.stellar.org/docs/build/guides/transactions/signing-soroban-invocations
+  - https://developers.stellar.org/docs/data/apis/rpc/api-reference/methods/getEvents
+  - https://ethereum.org/developers/docs/apis/json-rpc/
+- route_id: its-stellar-sepolia-orbax-v1
+  owner: E05
+  provider: AXELAR_ITS
+  environment: TESTNET
+  source: stellar:testnet
+  destination: eip155:11155111
+  providerIds:
+  - stellar-2026-q1-2
+  - ethereum-sepolia
+  passphrase: Test SDF Network ; September 2015
+  sourceAsset: runtime:ORBAX:ITS
+  destinationAsset: runtime:ORBAX:ITS
+  decimals:
+  - 6
+  - 6
+  precision: exact 6 shared, reject dust
+  mode: EXACT_IN
+  minimumAtomic: 1
+  maximumAtomic: 1000000
+  limitRule: also enforce provider min/max, remaining balance and policy
+  addresses:
+    stellar:
+      its: CC7LAC4S7KAPIM26WKWFSOXWLNLSG7EXTC2EVY2H2UPKSTX3Z2A7M5YP
+      gateway: CB2JYOOZPHO43R57TC5PXV22QICKIDC5NKRF62BZG2J6JYFUIQPIAYY3
+      gas: CCLZOCGHHC6F6JCZHEUP53LDQHRBPPCNRYXOVFZFS3O63OGRC47CKCGV
+      xlm: CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC
+    sepolia:
+      its: '0xB5FB4BE02232B1bBA4dC8f81dc24C26980dE9e3C'
+      gateway: '0xe432150cce91c13a887f7D836923d5597adD8E31'
+      gas: '0xbE406F0189A0B4cf3A05C286473D23791Dd44Cc6'
+  abi: A3 compare registry version
+  operation: TRANSFER
+  authority: Soroban policy contract
+  recipient: 20-byte Sepolia beneficiary
+  prerequisites: verified peers, gas payer and token balance, simulated exact call, active ledger epoch, enabled asset
+  fees: XLM transaction and GasToken
+  quoteSeconds: 120
+  proof: command ID, token ID, ITS execution and token delta
+  outcome: matched final credit
+  finality: Stellar successful closed ledger, Sepolia canonical finalized block
+  statusLookup: independent source and destination RPC plus Axelarscan
+  delayMinutes: 30
+  recovery: false
+  cancel: pre-dispatch void only
+  retry: operator same-message remediation only
+  simulation: Stellar simulateTransaction, Sepolia eth_call and eth_estimateGas
+  trust: Amplifier, ITS Hub and token managers
+  unsupported: mainnet, exact output, automatic fallback and arbitrary action
+  errors: UNSUPPORTED_ROUTE for disabled, INVALID_PROOF for mismatch, DEPENDENCY_UNAVAILABLE for outage
+  explorers:
+  - https://stellar.expert/explorer/testnet/tx/{hash}
+  - https://sepolia.etherscan.io/tx/{hash}
+  explorerCheck: verify deep links against actual hashes at live gate before publishing
+  evidence: UNVERIFIED
+  enabled: false
+  blocker: B03
+  asOf: '2026-12-15'
+  sources:
+  - https://docs.axelar.dev/its/integrations/stellar/intro
+  - https://docs.axelar.dev/its/integrations/stellar/its-tokens
+  - https://docs.axelar.dev/its/integrations/stellar/its-contracts
+  - https://raw.githubusercontent.com/axelarnetwork/axelar-contract-deployments/main/axelar-chains-config/info/testnet.json
+  - https://docs.axelar.dev/gmp/integrations/stellar/intro
+  - https://docs.axelar.dev/gmp/track-and-recover/recover-transactions
+  - https://developers.stellar.org/docs/build/guides/transactions/signing-soroban-invocations
+  - https://developers.stellar.org/docs/data/apis/rpc/api-reference/methods/getEvents
+  - https://ethereum.org/developers/docs/apis/json-rpc/

@@ -1,0 +1,6 @@
+# Founder-owned submission
+Use December 9 official rules supplied by the founder, §§2–5 and 7–12. Confirm DoraHacks countdown, changed rules and actual BUIDL fields before G0 and submission. Event dates December 14–29, 2026. No verified official time of day. Internal readiness target Dec 27 18:00 UTC = 23:30 IST. No late work assumptions.
+
+All human entrants confirm age and majority, location, citizenship, sanctions, crypto legality, employment, conflict and contractual eligibility privately, both at entry and payout. Register one original BUIDL. Only submission-window work counts. Preserve Git history, prior-code disclosures, authorized assets, Apache-2.0 and dependency terms. Eight executor roles are engineering assignments, never fictitious team members.
+
+Submit approved public repo and run instructions, live testnet link, contract IDs or transaction hashes, app/docs, evidence matrix, architecture, original contributions and optional video. Verify clean anonymous access and clone from deadline snapshot. Owner reviews publicity license, public data, sponsor terms and privacy. Record submission receipt privately. If selected, one human payee controls the Stellar address and completes organizer verification, tax and payment requirements within 14 days of notice. Never place identity documents in the repository.

@@ -1,0 +1,70 @@
+roles:
+- ADMIN
+- OPERATOR
+- AUDITOR
+- DEVELOPER
+- AGENT
+- PUBLIC
+permissions:
+  PUBLIC: challenge verify health ready capabilities networks routes assets
+  MEMBER: authenticated active membership, AGENT only own grant, treasury balance and proposal context
+  HUMAN: ADMIN OPERATOR AUDITOR DEVELOPER for reads, ADMIN OPERATOR for writes
+  PROPOSER: OPERATOR ADMIN or AGENT with matching active grant for own proposal
+  PLANNER: OPERATOR or scoped AGENT
+  SIGNER: verified linked signer matching exact preparation and phase, no agent
+  BENEFICIARY: linked human EOA matching immutable claim
+  ADMIN: ADMIN with actual on-chain admin proof for authority changes
+operations:
+  health: PUBLIC
+  ready: PUBLIC
+  capabilities: PUBLIC
+  networks: PUBLIC
+  assets: PUBLIC
+  routes: PUBLIC
+  challenge: PUBLIC
+  verify: PUBLIC
+  logout: MEMBER
+  me: MEMBER
+  treasuries: MEMBER
+  createTreasury: ADMIN
+  treasury: MEMBER
+  accounts: MEMBER
+  linkAccount: ADMIN
+  balances: MEMBER
+  policies: MEMBER
+  createPolicy: ADMIN
+  policy: MEMBER
+  simulate: HUMAN
+  activate: ADMIN
+  revokePolicy: ADMIN
+  delegations: MEMBER
+  delegate: ADMIN
+  revokeDelegation: ADMIN
+  quote: PROPOSER
+  intents: MEMBER
+  createIntent: PROPOSER
+  intent: MEMBER
+  timeline: MEMBER
+  evaluate: PROPOSER
+  approve: ADMIN
+  prepare: SIGNER
+  submit: SIGNER
+  cancel: HUMAN
+  receipt: MEMBER
+  recovery: MEMBER
+  retry: BENEFICIARY
+  reclaim: BENEFICIARY
+  ledger: MEMBER
+  audit: HUMAN
+  reports: HUMAN
+  proposals: MEMBER
+  propose: PLANNER
+  webhooks: ADMIN
+  subscribe: ADMIN
+  unsubscribe: ADMIN
+  pause: ADMIN
+  resume: ADMIN
+  unlink: ADMIN
+  recordTransaction: SIGNER
+deny: Default deny, checks at lookup and action. Management requires admin and all writes are treasury scoped. Agents
+  never approve, prepare or submit.

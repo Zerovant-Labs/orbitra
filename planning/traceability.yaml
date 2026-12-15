@@ -1,0 +1,752 @@
+- requirement: ORB-REQ-001
+  tasks:
+  - E01-A-1
+  tests:
+  - T-001
+  spec:
+  - financial/policy-semantics.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/domain/src/lib.rs
+  - crates/domain/src/money.rs
+  - crates/domain/src/intent.rs
+  - tests/e01/E01-A.rs
+  - evidence/e01/E01-A.json
+  - evidence/e01/E01-A.md
+  presentation: /app/transfers/new
+  evidence: evidence/e01/E01-A.json
+- requirement: ORB-REQ-002
+  tasks:
+  - E01-B-1
+  - E01-B-2
+  tests:
+  - T-002
+  - L01-T-002
+  spec:
+  - financial/policy-semantics.md
+  - interfaces/openapi.yaml
+  paths:
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - tests/e01/E01-B.rs
+  - evidence/e01/E01-B.json
+  - evidence/e01/E01-B.md
+  presentation: /app/policies
+  evidence: evidence/e01/E01-B.json
+- requirement: ORB-REQ-003
+  tasks:
+  - E01-B-1
+  - E01-B-2
+  tests:
+  - T-003
+  - L05-T-003
+  spec:
+  - financial/policy-semantics.md
+  - interfaces/openapi.yaml
+  paths:
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - tests/e01/E01-B.rs
+  - evidence/e01/E01-B.json
+  - evidence/e01/E01-B.md
+  presentation: /app/approvals
+  evidence: evidence/e01/E01-B.json
+- requirement: ORB-REQ-004
+  tasks:
+  - E01-C-1
+  tests:
+  - T-004
+  spec:
+  - financial/policy-semantics.md
+  - interfaces/openapi.yaml
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - tests/e01/E01-C.rs
+  - evidence/e01/E01-C.json
+  - evidence/e01/E01-C.md
+  presentation: /app/policies
+  evidence: evidence/e01/E01-C.json
+- requirement: ORB-REQ-005
+  tasks:
+  - E01-C-1
+  tests:
+  - T-005
+  spec:
+  - financial/policy-semantics.md
+  - interfaces/openapi.yaml
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - tests/e01/E01-C.rs
+  - evidence/e01/E01-C.json
+  - evidence/e01/E01-C.md
+  presentation: /app/transfers/[intentId]
+  evidence: evidence/e01/E01-C.json
+- requirement: ORB-REQ-006
+  tasks:
+  - E02-A-1
+  tests:
+  - T-006
+  spec:
+  - financial/settlement-state-machine.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/ledger.rs
+  - tests/e02/E02-A.rs
+  - evidence/e02/E02-A.json
+  - evidence/e02/E02-A.md
+  presentation: /app/ledger
+  evidence: evidence/e02/E02-A.json
+- requirement: ORB-REQ-007
+  tasks:
+  - E02-A-1
+  tests:
+  - T-007
+  spec:
+  - financial/settlement-state-machine.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/ledger.rs
+  - tests/e02/E02-A.rs
+  - evidence/e02/E02-A.json
+  - evidence/e02/E02-A.md
+  presentation: /app/ledger
+  evidence: evidence/e02/E02-A.json
+- requirement: ORB-REQ-008
+  tasks:
+  - E02-B-1
+  - E02-B-2
+  tests:
+  - T-008
+  - L01-T-008
+  spec:
+  - financial/settlement-state-machine.md
+  - interfaces/openapi.yaml
+  paths:
+  - contracts/external/settlement/OrbitraVault.sol
+  - contracts/external/settlement/ReferenceDeposit.sol
+  - tests/e02/E02-B.rs
+  - evidence/e02/E02-B.json
+  - evidence/e02/E02-B.md
+  - tests/e02/E02-B.t.sol
+  presentation: /app/recovery
+  evidence: evidence/e02/E02-B.json
+- requirement: ORB-REQ-009
+  tasks:
+  - E02-C-1
+  - E02-C-2
+  tests:
+  - T-009
+  - L03-T-009
+  spec:
+  - financial/settlement-state-machine.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/settlement/src/recovery.rs
+  - crates/settlement/src/reconcile.rs
+  - tests/e02/E02-C.rs
+  - evidence/e02/E02-C.json
+  - evidence/e02/E02-C.md
+  presentation: /app/transfers/[intentId]
+  evidence: evidence/e02/E02-C.json
+- requirement: ORB-REQ-010
+  tasks:
+  - E02-C-1
+  - E02-C-2
+  tests:
+  - T-010
+  - L04-T-010
+  spec:
+  - financial/settlement-state-machine.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/settlement/src/recovery.rs
+  - crates/settlement/src/reconcile.rs
+  - tests/e02/E02-C.rs
+  - evidence/e02/E02-C.json
+  - evidence/e02/E02-C.md
+  presentation: /app/recovery
+  evidence: evidence/e02/E02-C.json
+- requirement: ORB-REQ-011
+  tasks:
+  - E03-A-1
+  - E03-A-2
+  tests:
+  - T-011
+  spec:
+  - integrations/cctp.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/rail-cctp/src/lib.rs
+  - crates/rail-cctp/src/message.rs
+  - tests/e03/E03-A.rs
+  - evidence/e03/E03-A.json
+  - evidence/e03/E03-A.md
+  presentation: /integrations
+  evidence: evidence/e03/E03-A.json
+- requirement: ORB-REQ-012
+  tasks:
+  - E03-P-1
+  - E03-P-2
+  tests:
+  - T-012
+  spec:
+  - integrations/cctp.md
+  - interfaces/openapi.yaml
+  paths:
+  - contracts/stellar/rail-cctp/src/lib.rs
+  - crates/rail-cctp/src/prepare.rs
+  - tests/e03/E03-P.rs
+  - evidence/e03/E03-P.json
+  - evidence/e03/E03-P.md
+  presentation: /app/transfers/new
+  evidence: evidence/e03/E03-P.json
+- requirement: ORB-REQ-013
+  tasks:
+  - E03-B-1
+  - E03-B-2
+  tests:
+  - T-013
+  - L02-T-013
+  spec:
+  - integrations/cctp.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/rail-cctp/src/observe.rs
+  - tests/e03/E03-B.rs
+  - evidence/e03/E03-B.json
+  - evidence/e03/E03-B.md
+  presentation: /demo
+  evidence: evidence/e03/E03-B.json
+- requirement: ORB-REQ-014
+  tasks:
+  - E04-A-1
+  - E04-A-2
+  - E04-A-3
+  tests:
+  - T-014
+  spec:
+  - integrations/layerzero.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/rail-layerzero/src/lib.rs
+  - crates/rail-layerzero/src/packet.rs
+  - tests/e04/E04-A.rs
+  - evidence/e04/E04-A.json
+  - evidence/e04/E04-A.md
+  presentation: /integrations
+  evidence: evidence/e04/E04-A.json
+- requirement: ORB-REQ-015
+  tasks:
+  - E04-P-1
+  - E04-P-2
+  tests:
+  - T-015
+  spec:
+  - integrations/layerzero.md
+  - interfaces/openapi.yaml
+  paths:
+  - contracts/stellar/rail-layerzero/src/lib.rs
+  - contracts/external/rail-layerzero/OrbitraTestOFT.sol
+  - tests/e04/E04-P.rs
+  - evidence/e04/E04-P.json
+  - evidence/e04/E04-P.md
+  - tests/e04/E04-P.t.sol
+  presentation: /integrations
+  evidence: evidence/e04/E04-P.json
+- requirement: ORB-REQ-016
+  tasks:
+  - E04-B-1
+  - E04-B-2
+  - E04-B-3
+  tests:
+  - T-016
+  - L06-T-016
+  spec:
+  - integrations/layerzero.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/rail-layerzero/src/observe.rs
+  - tests/e04/E04-B.rs
+  - evidence/e04/E04-B.json
+  - evidence/e04/E04-B.md
+  presentation: /demo
+  evidence: evidence/e04/E04-B.json
+- requirement: ORB-REQ-017
+  tasks:
+  - E05-A-1
+  - E05-A-2
+  - E05-A-3
+  tests:
+  - T-017
+  spec:
+  - integrations/axelar.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/rail-axelar/src/lib.rs
+  - crates/rail-axelar/src/command.rs
+  - tests/e05/E05-A.rs
+  - evidence/e05/E05-A.json
+  - evidence/e05/E05-A.md
+  presentation: /integrations
+  evidence: evidence/e05/E05-A.json
+- requirement: ORB-REQ-018
+  tasks:
+  - E05-P-1
+  - E05-P-2
+  tests:
+  - T-018
+  spec:
+  - integrations/axelar.md
+  - interfaces/openapi.yaml
+  paths:
+  - contracts/stellar/rail-axelar/src/lib.rs
+  - crates/rail-axelar/src/registration.rs
+  - tests/e05/E05-P.rs
+  - evidence/e05/E05-P.json
+  - evidence/e05/E05-P.md
+  presentation: /integrations
+  evidence: evidence/e05/E05-P.json
+- requirement: ORB-REQ-019
+  tasks:
+  - E05-B-1
+  - E05-B-2
+  - E05-B-3
+  tests:
+  - T-019
+  - L07-T-019
+  spec:
+  - integrations/axelar.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/rail-axelar/src/observe.rs
+  - tests/e05/E05-B.rs
+  - evidence/e05/E05-B.json
+  - evidence/e05/E05-B.md
+  presentation: /demo
+  evidence: evidence/e05/E05-B.json
+- requirement: ORB-REQ-020
+  tasks:
+  - E06-A-1
+  - E06-A-2
+  tests:
+  - T-020
+  spec:
+  - interfaces/database-schema.md
+  - interfaces/openapi.yaml
+  paths:
+  - migrations/0001_foundation.sql
+  - migrations/0002_projection.sql
+  - crates/api/src/main.rs
+  - crates/api/src/auth.rs
+  - tests/e06/E06-A.rs
+  - evidence/e06/E06-A.json
+  - evidence/e06/E06-A.md
+  presentation: /app/onboarding
+  evidence: evidence/e06/E06-A.json
+- requirement: ORB-REQ-021
+  tasks:
+  - E06-A-1
+  - E06-A-2
+  tests:
+  - T-021
+  spec:
+  - interfaces/database-schema.md
+  - interfaces/openapi.yaml
+  paths:
+  - migrations/0001_foundation.sql
+  - migrations/0002_projection.sql
+  - crates/api/src/main.rs
+  - crates/api/src/auth.rs
+  - tests/e06/E06-A.rs
+  - evidence/e06/E06-A.json
+  - evidence/e06/E06-A.md
+  presentation: /docs
+  evidence: evidence/e06/E06-A.json
+- requirement: ORB-REQ-022
+  tasks:
+  - E06-B-1
+  - E06-B-2
+  - E06-B-3
+  tests:
+  - T-022
+  - L08-T-022
+  spec:
+  - interfaces/database-schema.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/indexer/src/main.rs
+  - crates/indexer/src/ingest.rs
+  - crates/indexer/src/outbox.rs
+  - crates/api/src/intents.rs
+  - crates/api/src/treasury.rs
+  - tests/e06/E06-B.rs
+  - evidence/e06/E06-B.json
+  - evidence/e06/E06-B.md
+  presentation: /app/audit
+  evidence: evidence/e06/E06-B.json
+- requirement: ORB-REQ-023
+  tasks:
+  - E06-B-1
+  - E06-B-2
+  - E06-B-3
+  tests:
+  - T-023
+  - API-01
+  - API-02
+  - API-03
+  - API-04
+  - API-05
+  - API-06
+  - API-07
+  - API-08
+  - API-09
+  - API-10
+  - API-11
+  - API-12
+  - API-13
+  - API-14
+  - API-15
+  - API-16
+  - API-17
+  - API-18
+  - API-19
+  - API-20
+  - API-21
+  - API-22
+  - API-23
+  - API-24
+  - API-25
+  - API-26
+  - API-27
+  - API-28
+  - API-29
+  - API-30
+  - API-31
+  - API-32
+  - API-33
+  - API-34
+  - API-35
+  - API-36
+  - API-37
+  - API-38
+  - API-39
+  - API-40
+  - API-41
+  - API-42
+  - API-43
+  - API-44
+  - API-45
+  - API-46
+  - API-47
+  - API-48
+  - API-49
+  - API-50
+  - API-51
+  spec:
+  - interfaces/database-schema.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/indexer/src/main.rs
+  - crates/indexer/src/ingest.rs
+  - crates/indexer/src/outbox.rs
+  - crates/api/src/intents.rs
+  - crates/api/src/treasury.rs
+  - tests/e06/E06-B.rs
+  - evidence/e06/E06-B.json
+  - evidence/e06/E06-B.md
+  presentation: /developers
+  evidence: evidence/e06/E06-B.json
+- requirement: ORB-REQ-024
+  tasks:
+  - E06-C-1
+  - E06-C-2
+  - E06-C-3
+  tests:
+  - T-024
+  spec:
+  - interfaces/database-schema.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/api/src/reports.rs
+  - crates/api/src/health.rs
+  - infra/backend/restore.sh
+  - tests/e06/E06-C.rs
+  - evidence/e06/E06-C.json
+  - evidence/e06/E06-C.md
+  presentation: /app/ledger
+  evidence: evidence/e06/E06-C.json
+- requirement: ORB-REQ-025
+  tasks:
+  - E06-C-1
+  - E06-C-2
+  - E06-C-3
+  tests:
+  - T-025
+  spec:
+  - interfaces/database-schema.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/api/src/reports.rs
+  - crates/api/src/health.rs
+  - infra/backend/restore.sh
+  - tests/e06/E06-C.rs
+  - evidence/e06/E06-C.json
+  - evidence/e06/E06-C.md
+  presentation: /status
+  evidence: evidence/e06/E06-C.json
+- requirement: ORB-REQ-026
+  tasks:
+  - E07-A-1
+  - E07-A-2
+  tests:
+  - T-026
+  spec:
+  - interfaces/agent-protocol.md
+  - interfaces/openapi.yaml
+  paths:
+  - packages/sdk/src/index.ts
+  - crates/sdk/src/lib.rs
+  - crates/agent/src/lib.rs
+  - tests/e07/E07-A.rs
+  - evidence/e07/E07-A.json
+  - evidence/e07/E07-A.md
+  presentation: /app/agents
+  evidence: evidence/e07/E07-A.json
+- requirement: ORB-REQ-027
+  tasks:
+  - E07-B-1
+  - E07-B-2
+  - E07-B-3
+  tests:
+  - T-027
+  spec:
+  - interfaces/agent-protocol.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/agent/src/grants.rs
+  - packages/sdk/src/poll.ts
+  - crates/sdk/src/poll.rs
+  - tests/e07/E07-B.rs
+  - evidence/e07/E07-B.json
+  - evidence/e07/E07-B.md
+  presentation: /app/agents
+  evidence: evidence/e07/E07-B.json
+- requirement: ORB-REQ-028
+  tasks:
+  - E07-C-1
+  - E07-C-2
+  - E07-C-3
+  tests:
+  - T-028
+  - L08-T-028
+  spec:
+  - interfaces/agent-protocol.md
+  - interfaces/openapi.yaml
+  paths:
+  - examples/typescript/quickstart.ts
+  - examples/rust/src/main.rs
+  - examples/README.md
+  - tests/e07/E07-C.rs
+  - evidence/e07/E07-C.json
+  - evidence/e07/E07-C.md
+  presentation: /developers
+  evidence: evidence/e07/E07-C.json
+- requirement: ORB-REQ-029
+  tasks:
+  - E08-A-1
+  - E08-A-2
+  - E08-A-3
+  tests:
+  - T-029
+  - BROWSER-UI-01
+  - BROWSER-UI-02
+  - BROWSER-UI-03
+  - BROWSER-UI-04
+  - BROWSER-UI-05
+  - BROWSER-UI-06
+  - BROWSER-UI-07
+  - BROWSER-UI-08
+  - BROWSER-UI-09
+  - BROWSER-UI-10
+  - BROWSER-UI-11
+  - BROWSER-UI-12
+  - BROWSER-UI-13
+  spec:
+  - ux/page-specifications.md
+  - interfaces/openapi.yaml
+  paths:
+  - apps/web/app/layout.tsx
+  - apps/web/app/error.tsx
+  - apps/web/app/theme.css
+  - apps/web/src/docs.ts
+  - apps/web/app/page.tsx
+  - apps/web/app/product/page.tsx
+  - apps/web/app/how-it-works/page.tsx
+  - apps/web/app/integrations/page.tsx
+  - apps/web/app/security/page.tsx
+  - apps/web/app/developers/page.tsx
+  - apps/web/app/demo/page.tsx
+  - apps/web/app/status/page.tsx
+  - apps/web/app/docs/[[...slug]]/page.tsx
+  - apps/web/app/about/page.tsx
+  - apps/web/app/privacy/page.tsx
+  - apps/web/app/terms/page.tsx
+  - apps/web/app/not-found.tsx
+  - tests/e08/E08-A.spec.ts
+  - evidence/e08/E08-A.json
+  - evidence/e08/E08-A.md
+  presentation: /
+  evidence: evidence/e08/E08-A.json
+- requirement: ORB-REQ-030
+  tasks:
+  - E08-B-1
+  - E08-B-2
+  - E08-B-3
+  - E08-B-4
+  tests:
+  - T-030
+  - BROWSER-UI-14
+  - BROWSER-UI-15
+  - BROWSER-UI-16
+  - BROWSER-UI-17
+  - BROWSER-UI-18
+  - BROWSER-UI-19
+  - BROWSER-UI-20
+  - BROWSER-UI-21
+  - BROWSER-UI-23
+  - BROWSER-UI-26
+  - BROWSER-UI-27
+  - BROWSER-UI-28
+  spec:
+  - ux/page-specifications.md
+  - interfaces/openapi.yaml
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/controls.tsx
+  - apps/web/src/timeline.tsx
+  - apps/web/app/app/page.tsx
+  - apps/web/app/app/onboarding/page.tsx
+  - apps/web/app/app/treasuries/page.tsx
+  - apps/web/app/app/accounts/page.tsx
+  - apps/web/app/app/policies/page.tsx
+  - apps/web/app/app/policies/new/page.tsx
+  - apps/web/app/app/agents/page.tsx
+  - apps/web/app/app/transfers/page.tsx
+  - apps/web/app/app/transfers/new/page.tsx
+  - apps/web/app/app/transfers/[intentId]/page.tsx
+  - apps/web/app/app/approvals/page.tsx
+  - apps/web/app/app/recovery/page.tsx
+  - apps/web/app/app/ledger/page.tsx
+  - apps/web/app/app/audit/page.tsx
+  - apps/web/app/app/settings/page.tsx
+  - tests/e08/E08-B.spec.ts
+  - evidence/e08/E08-B.json
+  - evidence/e08/E08-B.md
+  presentation: /app
+  evidence: evidence/e08/E08-B.json
+- requirement: ORB-REQ-031
+  tasks:
+  - E08-C-1
+  - E08-C-2
+  - E08-C-3
+  tests:
+  - T-031
+  - BROWSER-UI-22
+  - BROWSER-UI-24
+  - BROWSER-UI-25
+  spec:
+  - ux/page-specifications.md
+  - interfaces/openapi.yaml
+  paths:
+  - apps/web/src/wallet.ts
+  - apps/web/src/confirm.tsx
+  - apps/web/src/session.ts
+  - tests/e08/E08-C.spec.ts
+  - evidence/e08/E08-C.json
+  - evidence/e08/E08-C.md
+  presentation: /app/transfers/new
+  evidence: evidence/e08/E08-C.json
+- requirement: ORB-REQ-032
+  tasks:
+  - E08-D-1
+  tests:
+  - T-032
+  spec:
+  - ux/page-specifications.md
+  - interfaces/openapi.yaml
+  paths:
+  - apps/web/app/robots.ts
+  - apps/web/app/sitemap.ts
+  - infra/web/headers.conf
+  - docs/index.md
+  - docs/getting-started/overview.md
+  - docs/getting-started/quickstart.md
+  - docs/getting-started/testnet-setup.md
+  - docs/concepts/treasury.md
+  - docs/concepts/policies.md
+  - docs/concepts/agents-and-authorization.md
+  - docs/concepts/intent-lifecycle.md
+  - docs/concepts/settlement-and-recovery.md
+  - docs/concepts/money-fees-and-finality.md
+  - docs/integrations/overview.md
+  - docs/integrations/cctp.md
+  - docs/integrations/layerzero.md
+  - docs/integrations/axelar.md
+  - docs/integrations/wallets.md
+  - docs/developers/api-reference.md
+  - docs/developers/sdk.md
+  - docs/developers/events-webhooks.md
+  - docs/developers/errors.md
+  - docs/developers/examples.md
+  - docs/operators/local-development.md
+  - docs/operators/deployment.md
+  - docs/operators/monitoring-and-recovery.md
+  - docs/security/trust-model.md
+  - docs/security/limitations.md
+  - docs/reference/contract-addresses.md
+  - docs/reference/route-capabilities.md
+  - docs/reference/release-evidence.md
+  - docs/faq.md
+  - tests/e08/E08-D.spec.ts
+  - evidence/e08/E08-D.json
+  - evidence/e08/E08-D.md
+  presentation: /docs
+  evidence: evidence/e08/E08-D.json
+- requirement: ORB-REQ-033
+  tasks:
+  - E01-B-1
+  - E01-B-2
+  tests:
+  - T-033
+  spec:
+  - financial/policy-semantics.md
+  - interfaces/openapi.yaml
+  paths:
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - tests/e01/E01-B.rs
+  - evidence/e01/E01-B.json
+  - evidence/e01/E01-B.md
+  presentation: /security
+  evidence: evidence/e01/E01-B.json
+- requirement: ORB-REQ-034
+  tasks:
+  - E06-C-1
+  - E06-C-2
+  - E06-C-3
+  tests:
+  - T-034
+  spec:
+  - interfaces/database-schema.md
+  - interfaces/openapi.yaml
+  paths:
+  - crates/api/src/reports.rs
+  - crates/api/src/health.rs
+  - infra/backend/restore.sh
+  - tests/e06/E06-C.rs
+  - evidence/e06/E06-C.json
+  - evidence/e06/E06-C.md
+  presentation: /security
+  evidence: evidence/e06/E06-C.json

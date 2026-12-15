@@ -1,0 +1,520 @@
+- id: UI-01
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-01
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-02
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-02
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-03
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-03
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-04
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-04
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-05
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-05
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-06
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-06
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-07
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-07
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-08
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-08
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-09
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-09
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-10
+  fixture: inline copy
+  states:
+    error: We could not load these records. Try again.
+  test: BROWSER-UI-10
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-11
+  fixture: inline copy
+  states:
+    error: We could not load these records. Try again.
+  test: BROWSER-UI-11
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-12
+  fixture: inline copy
+  states:
+    error: We could not load these records. Try again.
+  test: BROWSER-UI-12
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-13
+  fixture: inline copy
+  states:
+    error: We could not load these records. Try again.
+  test: BROWSER-UI-13
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-14
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-14
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-15
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-15
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-16
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-16
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-17
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-17
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-18
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-18
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-19
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-19
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-20
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-20
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-21
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-21
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-22
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-22
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-23
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-23
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-24
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-24
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-25
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-25
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-26
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-26
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-27
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-27
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only
+- id: UI-28
+  fixture: interfaces/fixtures/http.json
+  states:
+    loading: Loading the latest records…
+    empty: No records yet.
+    error: We could not load these records. Try again.
+    stale: Last observation is stale. Refresh before signing.
+    partial: Some evidence is still missing.
+    forbidden: Your role cannot perform this action.
+    disconnected: Connect your wallet to continue.
+    network: Switch to the displayed test network.
+    unknown: Submission unresolved. Do not send again.
+    rejected: Signature declined. No confirmation received.
+    expired: Quote expired. Get a new quote.
+  test: BROWSER-UI-28
+  viewports:
+  - 390
+  - 768
+  - 1440
+  recovery: retain last timestamp, disable unsafe writes, reload read only

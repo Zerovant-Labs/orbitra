@@ -1,0 +1,7 @@
+# Human-operated release
+1. Obtain signed operator record for networks, roles, batch limits, SHA and validity. Verify balances, fees, trustlines, UTC, approved DNS, backup and TLS. Stop if any prerequisite is missing.
+2. Run `bash scripts/provenance.sh` from reviewed SHA. Compare WASM, bytecode, compiler, image and configuration digests. Refuse fixture features, mainnet addresses or unrecognized peers.
+3. Operator deploys only approved infrastructure. Compute salts, nonces and predicted addresses first. Deploy reference and vault with predicted peers, initialize each Stellar rail and treasury from the approved address plan. Establish ORBLZ and ORBAX separately. Read back immutable identities, roles and code before enabling debit. Archive hashes and initialization events.
+4. Run `docker compose -p orbitra up -d --wait db`, verified backup, `docker compose -p orbitra run --rm migrate`, then `docker compose -p orbitra up -d --wait indexer outbox api web caddy`. Verify catch-up, TTL and `curl -fsS "$ORBITRA_ORIGIN/readyz"`. Pin image digests.
+5. Run authorized batches once under restricted operator manifest limited to named test accounts, amounts and windows. Public access remains disabled until route proof and release approval. G6 uses the archived evidence. Promote the identical approved artifact at G7, inspect anonymous demo and actual URLs, archive UTC and hashes.
+6. For drift pause, restore compatible services and reconcile before resume. Never reset contract history or infer permission to access mainnet.

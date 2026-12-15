@@ -1,0 +1,4 @@
+# Controlled change
+NOT_STARTED has no release, READY has accepted inputs and release, IN_PROGRESS means owned execution, BLOCKED names evidence gap and owner, REVIEW awaits acceptance, ACCEPTED requires reviewed remote SHA and proof, FAILED records unmet criteria, EXCEPTION_APPROVED requires explicit founder decision and remains visibly excepted. A pull request alone cannot advance acceptance.
+
+L0 numbers each change CR-YYYYMMDD-NN. Record requester, old and new digest, rationale, affected H/P/X requirements, diagrams, paths, invariant and route impact, compatibility, migration, tests and rollback. Pause only impacted releases, author ADR, regenerate affected fixtures/bindings, check trace, obtain founder approval on authority, scope or cost changes, publish signed revision and obtain affected acknowledgements. Never change an earlier evidence record in place. After G7 require a new record for all product work.

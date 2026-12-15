@@ -1,0 +1,4 @@
+# Key custody
+Wallet owners retain isolated testnet-only signing devices. Host A handles deployment identity and release signing. Each rail uses distinct testnet deployment and fee accounts. No seed phrases in app, configuration, shared vault exports, repository, issue tracker or evidence. Require scoped short-lived Git credentials per executor and independent login. No personal keys in Actions.
+
+Provision web-auth challenge signing, session HMAC, backup encryption and database login via separate operator-managed secret mounts, 0400 owner-only. Rotate at 30 days, revocation, operator change or suspected disclosure, whichever first. Invalidate dependent sessions, replace credentials, verify denial of old access and record key IDs only. Use separate offline recovery and backup access. A lost approver cannot be impersonated by support. Stop new dispatch and obtain founder-reviewed migration. No emergency claim override.

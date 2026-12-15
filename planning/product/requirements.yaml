@@ -1,0 +1,693 @@
+- id: ORB-REQ-001
+  title: Exact money and intent
+  persona: P01
+  tier: H
+  behavior: Exact money and intent must satisfy reject INVALID_AMOUNT, canonical vector stable
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E01
+  dependencies:
+  - H0
+  acceptance: reject INVALID_AMOUNT, canonical vector stable
+  verification:
+  - T-001
+  ux: /app/transfers/new
+  docs: docs/concepts/policies.md
+  evidence: evidence/e01/E01-A.json
+- id: ORB-REQ-002
+  title: Policy and limits
+  persona: P01
+  tier: H
+  behavior: Policy and limits must satisfy only one held, no duplicate daily usage
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E01
+  dependencies:
+  - E01-A-1
+  acceptance: only one held, no duplicate daily usage
+  verification:
+  - T-002
+  - L01-T-002
+  ux: /app/policies
+  docs: docs/concepts/policies.md
+  evidence: evidence/e01/E01-B.json
+- id: ORB-REQ-003
+  title: Bound approval
+  persona: P01
+  tier: H
+  behavior: Bound approval must satisfy reject before debit, approval not consumed
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E01
+  dependencies:
+  - E01-A-1
+  acceptance: reject before debit, approval not consumed
+  verification:
+  - T-003
+  - L05-T-003
+  ux: /app/approvals
+  docs: docs/concepts/policies.md
+  evidence: evidence/e01/E01-B.json
+- id: ORB-REQ-004
+  title: Pause and expiration
+  persona: P01
+  tier: H
+  behavior: Pause and expiration must satisfy block stale dispatch, retain in-flight and recovery
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E01
+  dependencies:
+  - E01-B-2
+  - E03-A-2
+  - E04-A-3
+  - E05-A-3
+  acceptance: block stale dispatch, retain in-flight and recovery
+  verification:
+  - T-004
+  ux: /app/policies
+  docs: docs/concepts/policies.md
+  evidence: evidence/e01/E01-C.json
+- id: ORB-REQ-005
+  title: Authorized source
+  persona: P02
+  tier: H
+  behavior: Authorized source must satisfy one debit, no new nonce during ambiguity
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E01
+  dependencies:
+  - E01-B-2
+  - E03-A-2
+  - E04-A-3
+  - E05-A-3
+  acceptance: one debit, no new nonce during ambiguity
+  verification:
+  - T-005
+  ux: /app/transfers/[intentId]
+  docs: docs/concepts/policies.md
+  evidence: evidence/e01/E01-C.json
+- id: ORB-REQ-006
+  title: Evidence reducer
+  persona: P03
+  tier: H
+  behavior: Evidence reducer must satisfy one state transition per fact, no unsupported completion
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E02
+  dependencies:
+  - H0
+  acceptance: one state transition per fact, no unsupported completion
+  verification:
+  - T-006
+  ux: /app/ledger
+  docs: docs/concepts/settlement-and-recovery.md
+  evidence: evidence/e02/E02-A.json
+- id: ORB-REQ-007
+  title: Financial conservation
+  persona: P03
+  tier: H
+  behavior: Financial conservation must satisfy balanced postings by asset and no double counting
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E02
+  dependencies:
+  - H0
+  acceptance: balanced postings by asset and no double counting
+  verification:
+  - T-007
+  ux: /app/ledger
+  docs: docs/concepts/settlement-and-recovery.md
+  evidence: evidence/e02/E02-A.json
+- id: ORB-REQ-008
+  title: Segregated vault
+  persona: P02
+  tier: H
+  behavior: Segregated vault must satisfy reject atomically with no funded claim
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E02
+  dependencies:
+  - E02-A-1
+  acceptance: reject atomically with no funded claim
+  verification:
+  - T-008
+  - L01-T-008
+  ux: /app/recovery
+  docs: docs/concepts/settlement-and-recovery.md
+  evidence: evidence/e02/E02-B.json
+- id: ORB-REQ-009
+  title: Business settlement
+  persona: P02
+  tier: H
+  behavior: Business settlement must satisfy one credit bound to finalized destination evidence
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E02
+  dependencies:
+  - E02-B-accept
+  acceptance: one credit bound to finalized destination evidence
+  verification:
+  - T-009
+  - L03-T-009
+  ux: /app/transfers/[intentId]
+  docs: docs/concepts/settlement-and-recovery.md
+  evidence: evidence/e02/E02-C.json
+- id: ORB-REQ-010
+  title: Conditional recovery
+  persona: P01
+  tier: H
+  behavior: Conditional recovery must satisfy only beneficiary paid once, no double use
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E02
+  dependencies:
+  - E02-B-accept
+  acceptance: only beneficiary paid once, no double use
+  verification:
+  - T-010
+  - L04-T-010
+  ux: /app/recovery
+  docs: docs/concepts/settlement-and-recovery.md
+  evidence: evidence/e02/E02-C.json
+- id: ORB-REQ-011
+  title: USDC conversion
+  persona: P04
+  tier: H
+  behavior: USDC conversion must satisfy 123456 message units before fees, no rounding
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E03
+  dependencies:
+  - H0
+  acceptance: 123456 message units before fees, no rounding
+  verification:
+  - T-011
+  ux: /integrations
+  docs: docs/integrations/cctp.md
+  evidence: evidence/e03/E03-A.json
+- id: ORB-REQ-012
+  title: Forwarding
+  persona: P02
+  tier: H
+  behavior: Forwarding must satisfy fail preflight with no burn
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E03
+  dependencies:
+  - E03-A-2
+  acceptance: fail preflight with no burn
+  verification:
+  - T-012
+  ux: /app/transfers/new
+  docs: docs/integrations/cctp.md
+  evidence: evidence/e03/E03-P.json
+- id: ORB-REQ-013
+  title: CCTP settlement
+  persona: P02
+  tier: H
+  behavior: CCTP settlement must satisfy match finalized USDC deltas, fee and nonce
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E03
+  dependencies:
+  - G2
+  acceptance: match finalized USDC deltas, fee and nonce
+  verification:
+  - T-013
+  - L02-T-013
+  ux: /demo
+  docs: docs/integrations/cctp.md
+  evidence: evidence/e03/E03-B.json
+- id: ORB-REQ-014
+  title: OFT capability
+  persona: P04
+  tier: H
+  behavior: OFT capability must satisfy route disabled and no packet
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E04
+  dependencies:
+  - H0
+  acceptance: route disabled and no packet
+  verification:
+  - T-014
+  ux: /integrations
+  docs: docs/integrations/layerzero.md
+  evidence: evidence/e04/E04-A.json
+- id: ORB-REQ-015
+  title: OFT backing
+  persona: P01
+  tier: H
+  behavior: OFT backing must satisfy deny and maintain exact locked backing
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E04
+  dependencies:
+  - E04-A-3
+  acceptance: deny and maintain exact locked backing
+  verification:
+  - T-015
+  ux: /integrations
+  docs: docs/integrations/layerzero.md
+  evidence: evidence/e04/E04-P.json
+- id: ORB-REQ-016
+  title: OFT transfer
+  persona: P02
+  tier: H
+  behavior: OFT transfer must satisfy final remote mint equals lock after scaling
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E04
+  dependencies:
+  - E04-P-2
+  - E01-C-1
+  acceptance: final remote mint equals lock after scaling
+  verification:
+  - T-016
+  - L06-T-016
+  ux: /demo
+  docs: docs/integrations/layerzero.md
+  evidence: evidence/e04/E04-B.json
+- id: ORB-REQ-017
+  title: ITS capability
+  persona: P04
+  tier: H
+  behavior: ITS capability must satisfy reject without fallback
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E05
+  dependencies:
+  - H0
+  acceptance: reject without fallback
+  verification:
+  - T-017
+  ux: /integrations
+  docs: docs/integrations/axelar.md
+  evidence: evidence/e05/E05-A.json
+- id: ORB-REQ-018
+  title: ITS manager
+  persona: P01
+  tier: H
+  behavior: ITS manager must satisfy disable deployment until reviewed
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E05
+  dependencies:
+  - E05-A-3
+  acceptance: disable deployment until reviewed
+  verification:
+  - T-018
+  ux: /integrations
+  docs: docs/integrations/axelar.md
+  evidence: evidence/e05/E05-P.json
+- id: ORB-REQ-019
+  title: ITS transfer
+  persona: P02
+  tier: H
+  behavior: ITS transfer must satisfy final matched burn and destination mint
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E05
+  dependencies:
+  - E05-P-2
+  - E01-C-1
+  acceptance: final matched burn and destination mint
+  verification:
+  - T-019
+  - L07-T-019
+  ux: /demo
+  docs: docs/integrations/axelar.md
+  evidence: evidence/e05/E05-B.json
+- id: ORB-REQ-020
+  title: Session and role isolation
+  persona: P01
+  tier: H
+  behavior: Session and role isolation must satisfy 401, 403 or opaque 404 and zero writes
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E06
+  dependencies:
+  - H0
+  acceptance: 401, 403 or opaque 404 and zero writes
+  verification:
+  - T-020
+  ux: /app/onboarding
+  docs: docs/developers/api-reference.md
+  evidence: evidence/e06/E06-A.json
+- id: ORB-REQ-021
+  title: Database integrity
+  persona: P04
+  tier: H
+  behavior: Database integrity must satisfy schema installs, composite FK rejects insert
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E06
+  dependencies:
+  - H0
+  acceptance: schema installs, composite FK rejects insert
+  verification:
+  - T-021
+  ux: /docs
+  docs: docs/developers/api-reference.md
+  evidence: evidence/e06/E06-A.json
+- id: ORB-REQ-022
+  title: Durable observations
+  persona: P03
+  tier: H
+  behavior: Durable observations must satisfy same checkpoint, postings and evidence after restart
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E06
+  dependencies:
+  - E06-A-2
+  - E01-A-1
+  - E02-A-1
+  - E03-A-2
+  acceptance: same checkpoint, postings and evidence after restart
+  verification:
+  - T-022
+  - L08-T-022
+  ux: /app/audit
+  docs: docs/developers/api-reference.md
+  evidence: evidence/e06/E06-B.json
+- id: ORB-REQ-023
+  title: API contract
+  persona: P04
+  tier: H
+  behavior: API contract must satisfy 409 and stable cursor snapshot
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E06
+  dependencies:
+  - E06-A-2
+  - E01-A-1
+  - E02-A-1
+  - E03-A-2
+  acceptance: 409 and stable cursor snapshot
+  verification:
+  - T-023
+  - API-01
+  - API-02
+  - API-03
+  - API-04
+  - API-05
+  - API-06
+  - API-07
+  - API-08
+  - API-09
+  - API-10
+  - API-11
+  - API-12
+  - API-13
+  - API-14
+  - API-15
+  - API-16
+  - API-17
+  - API-18
+  - API-19
+  - API-20
+  - API-21
+  - API-22
+  - API-23
+  - API-24
+  - API-25
+  - API-26
+  - API-27
+  - API-28
+  - API-29
+  - API-30
+  - API-31
+  - API-32
+  - API-33
+  - API-34
+  - API-35
+  - API-36
+  - API-37
+  - API-38
+  - API-39
+  - API-40
+  - API-41
+  - API-42
+  - API-43
+  - API-44
+  - API-45
+  - API-46
+  - API-47
+  - API-48
+  - API-49
+  - API-50
+  - API-51
+  ux: /developers
+  docs: docs/developers/api-reference.md
+  evidence: evidence/e06/E06-B.json
+- id: ORB-REQ-024
+  title: Reports and export
+  persona: P03
+  tier: H
+  behavior: Reports and export must satisfy consistent authorized as-of cut
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E06
+  dependencies:
+  - E06-B-accept
+  acceptance: consistent authorized as-of cut
+  verification:
+  - T-024
+  ux: /app/ledger
+  docs: docs/developers/api-reference.md
+  evidence: evidence/e06/E06-C.json
+- id: ORB-REQ-025
+  title: Operational recovery
+  persona: P01
+  tier: H
+  behavior: Operational recovery must satisfy not ready, redact, restore verified backup
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E06
+  dependencies:
+  - E06-B-accept
+  acceptance: not ready, redact, restore verified backup
+  verification:
+  - T-025
+  ux: /status
+  docs: docs/developers/api-reference.md
+  evidence: evidence/e06/E06-C.json
+- id: ORB-REQ-026
+  title: Bounded planner
+  persona: P05
+  tier: H
+  behavior: Bounded planner must satisfy no executable intent or signature
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E07
+  dependencies:
+  - H0
+  acceptance: no executable intent or signature
+  verification:
+  - T-026
+  ux: /app/agents
+  docs: docs/developers/sdk.md
+  evidence: evidence/e07/E07-A.json
+- id: ORB-REQ-027
+  title: Scoped delegation
+  persona: P05
+  tier: H
+  behavior: Scoped delegation must satisfy deny, immutable audit record
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E07
+  dependencies:
+  - E07-A-2
+  acceptance: deny, immutable audit record
+  verification:
+  - T-027
+  ux: /app/agents
+  docs: docs/developers/sdk.md
+  evidence: evidence/e07/E07-B.json
+- id: ORB-REQ-028
+  title: SDK compatibility
+  persona: P04
+  tier: H
+  behavior: SDK compatibility must satisfy identical string amounts and outcome
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E07
+  dependencies:
+  - E07-B-accept
+  acceptance: identical string amounts and outcome
+  verification:
+  - T-028
+  - L08-T-028
+  ux: /developers
+  docs: docs/developers/sdk.md
+  evidence: evidence/e07/E07-C.json
+- id: ORB-REQ-029
+  title: Public truth
+  persona: P06
+  tier: H
+  behavior: Public truth must satisfy show unavailable and omit proof links
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E08
+  dependencies:
+  - H0
+  acceptance: show unavailable and omit proof links
+  verification:
+  - T-029
+  - BROWSER-UI-01
+  - BROWSER-UI-02
+  - BROWSER-UI-03
+  - BROWSER-UI-04
+  - BROWSER-UI-05
+  - BROWSER-UI-06
+  - BROWSER-UI-07
+  - BROWSER-UI-08
+  - BROWSER-UI-09
+  - BROWSER-UI-10
+  - BROWSER-UI-11
+  - BROWSER-UI-12
+  - BROWSER-UI-13
+  ux: /
+  docs: docs/index.md
+  evidence: evidence/e08/E08-A.json
+- id: ORB-REQ-030
+  title: Workflow coverage
+  persona: P02
+  tier: H
+  behavior: Workflow coverage must satisfy suppress actions and explain next safe step
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E08
+  dependencies:
+  - E08-A-3
+  acceptance: suppress actions and explain next safe step
+  verification:
+  - T-030
+  - BROWSER-UI-14
+  - BROWSER-UI-15
+  - BROWSER-UI-16
+  - BROWSER-UI-17
+  - BROWSER-UI-18
+  - BROWSER-UI-19
+  - BROWSER-UI-20
+  - BROWSER-UI-21
+  - BROWSER-UI-23
+  - BROWSER-UI-26
+  - BROWSER-UI-27
+  - BROWSER-UI-28
+  ux: /app
+  docs: docs/index.md
+  evidence: evidence/e08/E08-B.json
+- id: ORB-REQ-031
+  title: Wallet confirmation
+  persona: P02
+  tier: H
+  behavior: Wallet confirmation must satisfy discard unsigned state, observe unknowns
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E08
+  dependencies:
+  - E08-B-4
+  - E07-B-accept
+  acceptance: discard unsigned state, observe unknowns
+  verification:
+  - T-031
+  - BROWSER-UI-22
+  - BROWSER-UI-24
+  - BROWSER-UI-25
+  ux: /app/transfers/new
+  docs: docs/index.md
+  evidence: evidence/e08/E08-C.json
+- id: ORB-REQ-032
+  title: Accessible docs and demo
+  persona: P06
+  tier: H
+  behavior: Accessible docs and demo must satisfy all examples work and actual proof resolves
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E08
+  dependencies:
+  - E08-C-3
+  - E07-C-accept
+  acceptance: all examples work and actual proof resolves
+  verification:
+  - T-032
+  ux: /docs
+  docs: docs/index.md
+  evidence: evidence/e08/E08-D.json
+- id: ORB-REQ-033
+  title: Storage durability
+  persona: P01
+  tier: H
+  behavior: Storage durability must satisfy reject replay, deny unsafe simulation
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E01
+  dependencies:
+  - E01-A-1
+  acceptance: reject replay, deny unsafe simulation
+  verification:
+  - T-033
+  ux: /security
+  docs: docs/concepts/policies.md
+  evidence: evidence/e01/E01-B.json
+- id: ORB-REQ-034
+  title: Release integrity
+  persona: P01
+  tier: H
+  behavior: Release integrity must satisfy block affected release until matched proof
+  exclusions: No implicit route, permission, valuation or mainnet extension
+  owner: E06
+  dependencies:
+  - E06-B-accept
+  acceptance: block affected release until matched proof
+  verification:
+  - T-034
+  ux: /security
+  docs: docs/developers/api-reference.md
+  evidence: evidence/e06/E06-C.json
+- id: ORB-REQ-101
+  title: Enterprise approvals and external smart accounts
+  persona: P01
+  tier: P
+  behavior: independent authority tests
+  exclusions: Unavailable in H
+  owner: E01
+  dependencies: []
+  acceptance: independent authority tests
+  verification: []
+  ux: internal scope review
+  docs: planning/product/release-scope.md
+  evidence: evidence/lead/scope.json
+- id: ORB-REQ-102
+  title: Webhook delivery and tenant administration
+  persona: P01
+  tier: P
+  behavior: isolated queues and security review
+  exclusions: Unavailable in H
+  owner: E06
+  dependencies: []
+  acceptance: isolated queues and security review
+  verification: []
+  ux: internal scope review
+  docs: planning/product/release-scope.md
+  evidence: evidence/lead/scope.json
+- id: ORB-REQ-103
+  title: Mainnet, audited recovery and accounting connectors
+  persona: P01
+  tier: P
+  behavior: production readiness sign-off
+  exclusions: Unavailable in H
+  owner: L0
+  dependencies: []
+  acceptance: production readiness sign-off
+  verification: []
+  ux: internal scope review
+  docs: planning/product/release-scope.md
+  evidence: evidence/lead/scope.json
+- id: ORB-REQ-104
+  title: Bridge consensus, issuance of financial assets and custody
+  persona: P01
+  tier: X
+  behavior: exclude from all releases
+  exclusions: Unavailable in H
+  owner: L0
+  dependencies: []
+  acceptance: exclude from all releases
+  verification: []
+  ux: internal scope review
+  docs: planning/product/release-scope.md
+  evidence: evidence/lead/scope.json
+- id: ORB-REQ-105
+  title: Trading, lending, derivatives and generalized reversal
+  persona: P01
+  tier: X
+  behavior: exclude from all releases
+  exclusions: Unavailable in H
+  owner: L0
+  dependencies: []
+  acceptance: exclude from all releases
+  verification: []
+  ux: internal scope review
+  docs: planning/product/release-scope.md
+  evidence: evidence/lead/scope.json
+- id: ORB-REQ-106
+  title: Unbounded agent control, MPP or x402 marketplaces
+  persona: P01
+  tier: X
+  behavior: exclude from all releases
+  exclusions: Unavailable in H
+  owner: L0
+  dependencies: []
+  acceptance: exclude from all releases
+  verification: []
+  ux: internal scope review
+  docs: planning/product/release-scope.md
+  evidence: evidence/lead/scope.json

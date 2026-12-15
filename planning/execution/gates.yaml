@@ -1,0 +1,126 @@
+- id: G0
+  target: pre-H0
+  signer: Founder
+  conditions: All §13.2 checks, B01–B05 resolved, frozen R2.1 digest, trust, scope, license and workflow signed
+  record: evidence/lead/G0.json
+  requiredFields:
+  - sha
+  - specDigest
+  - observedAt
+  - result
+  - evidenceHashes
+  - signer
+  - approvalRef
+  state: BLOCKED
+- id: G1
+  target: '8'
+  signer: Host A + L0
+  conditions: Eight remote refs, clean clone doctor, risk fixtures and all acknowledgements
+  record: evidence/lead/G1.json
+  requiredFields:
+  - sha
+  - specDigest
+  - observedAt
+  - result
+  - evidenceHashes
+  - signer
+  - approvalRef
+  state: NOT_STARTED
+- id: G2
+  target: '40'
+  signer: L0 + operator
+  conditions: Accepted E01-C, E02-B, E03-P, immutable deployed dependency readbacks and simulations
+  record: evidence/lead/G2.json
+  requiredFields:
+  - sha
+  - specDigest
+  - observedAt
+  - result
+  - evidenceHashes
+  - signer
+  - approvalRef
+  state: NOT_STARTED
+- id: G3
+  target: '56'
+  signer: L0 + operator
+  conditions: Accepted E03-B, E02-C, E06-B and L01–L05 with balances
+  record: evidence/lead/G3.json
+  requiredFields:
+  - sha
+  - specDigest
+  - observedAt
+  - result
+  - evidenceHashes
+  - signer
+  - approvalRef
+  state: NOT_STARTED
+- id: G4
+  target: '72'
+  signer: L0 + operator
+  conditions: E04-B and E05-B, L06 and L07 exact asset evidence
+  record: evidence/lead/G4.json
+  requiredFields:
+  - sha
+  - specDigest
+  - observedAt
+  - result
+  - evidenceHashes
+  - signer
+  - approvalRef
+  state: NOT_STARTED
+- id: G5
+  target: '96'
+  signer: L0
+  conditions: E06-C, E07-C and E08-D with L08 and all H trace rows
+  record: evidence/lead/G5.json
+  requiredFields:
+  - sha
+  - specDigest
+  - observedAt
+  - result
+  - evidenceHashes
+  - signer
+  - approvalRef
+  state: NOT_STARTED
+- id: G6
+  target: '112'
+  signer: L0 + release reviewer
+  conditions: One candidate-bound critical regression, restore, provenance, browser and claims
+  record: evidence/lead/G6.json
+  requiredFields:
+  - sha
+  - specDigest
+  - observedAt
+  - result
+  - evidenceHashes
+  - signer
+  - approvalRef
+  state: NOT_STARTED
+- id: G7
+  target: '120'
+  signer: Founder
+  conditions: Exact G6 artifact, licensed public repository, live testnet, walkthrough and submission approval
+  record: evidence/lead/G7.json
+  requiredFields:
+  - sha
+  - specDigest
+  - observedAt
+  - result
+  - evidenceHashes
+  - signer
+  - approvalRef
+  state: NOT_STARTED
+- id: G8
+  target: '168'
+  signer: Founder + L0
+  conditions: Conditional approved fixes only, affected verification and replacement release manifest
+  record: evidence/lead/G8.json
+  requiredFields:
+  - sha
+  - specDigest
+  - observedAt
+  - result
+  - evidenceHashes
+  - signer
+  - approvalRef
+  state: NOT_STARTED

@@ -1,0 +1,162 @@
+- name: ORBITRA_MODE
+  type: enum
+  required: all
+  default: LOCAL
+  owner: L0
+  validation: LOCAL or TESTNET
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_ORIGIN
+  type: url
+  required: all
+  default: http://localhost:3000
+  owner: operator
+  validation: HTTPS except loopback
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_EPOCH
+  type: hex32
+  required: all
+  default: required
+  owner: L0
+  validation: equals manifest epoch
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_MANIFEST
+  type: path
+  required: all
+  default: config/local.json
+  owner: L0
+  validation: approved checksum
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_SPEC_DIGEST
+  type: hex32
+  required: all
+  default: required
+  owner: L0
+  validation: equals reviewed revision
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_STELLAR_RPC
+  type: url
+  required: testnet
+  default: required
+  owner: operator
+  validation: verified passphrase
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_STELLAR_ARCHIVE
+  type: url
+  required: testnet
+  default: required
+  owner: operator
+  validation: separate history source
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_SEPOLIA_RPC_FILE
+  type: secret
+  required: testnet
+  default: required
+  owner: operator
+  validation: two distinct URLs with chainId 11155111
+  source: mounted secret
+  visibility: server
+  rotation: 30 days or compromise
+- name: ORBITRA_DATABASE_URL_FILE
+  type: secret
+  required: all
+  default: required
+  owner: operator
+  validation: limited login per process
+  source: mounted secret
+  visibility: server
+  rotation: 30 days or compromise
+- name: ORBITRA_AUTH_KEY_FILE
+  type: secret
+  required: all
+  default: required
+  owner: operator
+  validation: challenge key only
+  source: mounted secret
+  visibility: server
+  rotation: 30 days or compromise
+- name: ORBITRA_SESSION_KEY_FILE
+  type: secret
+  required: all
+  default: required
+  owner: operator
+  validation: 32 random bytes
+  source: mounted secret
+  visibility: server
+  rotation: 30 days or compromise
+- name: ORBITRA_BACKUP_KEY_FILE
+  type: secret
+  required: testnet
+  default: required
+  owner: operator
+  validation: backup service only
+  source: mounted secret
+  visibility: server
+  rotation: 30 days or compromise
+- name: ORBITRA_APPROVAL_FILE
+  type: path
+  required: testnet
+  default: required
+  owner: operator
+  validation: signed batch scope
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_LOG_LEVEL
+  type: enum
+  required: all
+  default: info
+  owner: operator
+  validation: warn or info
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_BIND
+  type: socket
+  required: all
+  default: 0.0.0.0:8080
+  owner: E06
+  validation: private container
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: NEXT_PUBLIC_ORBITRA_MODE
+  type: enum
+  required: all
+  default: LOCAL
+  owner: E08
+  validation: matches server
+  source: approved manifest or local profile
+  visibility: public
+  rotation: approved revision
+- name: NEXT_PUBLIC_ORBITRA_API
+  type: path
+  required: all
+  default: /api/v1
+  owner: E08
+  validation: same origin
+  source: approved manifest or local profile
+  visibility: public
+  rotation: approved revision
+- name: ORBITRA_SLOT
+  type: integer
+  required: local
+  default: '0'
+  owner: host
+  validation: 0 to 8
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision

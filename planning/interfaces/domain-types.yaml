@@ -1,0 +1,697 @@
+revision: R2.1
+persistence:
+- Organization
+- User
+- Treasury
+- AccountBinding
+- PolicyVersion
+- Delegation
+- Quote
+- Intent
+- Approval
+- Reservation
+- ExecutionAttempt
+- ChainTransaction
+- ProviderMessage
+- Receipt
+- DestinationAction
+- RecoveryClaim
+- LedgerEntry
+- BalanceObservation
+- AuditEvent
+- IndexerCheckpoint
+- OutboxJob
+- WebhookSubscription
+- DeliveryAttempt
+- Incident
+- AgentProposal
+- Transition
+- Session
+- Idempotency
+- Inbox
+- Evidence
+- Adjustment
+fields:
+  Organization:
+    id: Id
+    name: Text
+    createdAt: Time
+  User:
+    id: Id
+    orgId: Id
+    wallet: Address
+    role: Role
+    enabled: Flag
+  Treasury:
+    id: Id
+    orgId: Id
+    name: Text
+    contract: Address
+    epoch: Hash
+    paused: Flag
+    createdAt: Time
+  AccountBinding:
+    id: Id
+    orgId: Id
+    treasuryId: Id
+    network: NetworkId
+    address: Address
+    verifiedAt: Time
+    enabled: Flag
+  PolicyVersion:
+    id: Id
+    orgId: Id
+    treasuryId: Id
+    version: Count
+    rules: Rules
+    digest: Hash
+    state: PolicyState
+  Delegation:
+    id: Id
+    orgId: Id
+    treasuryId: Id
+    userId: Id
+    route: RouteId
+    asset: AssetId
+    cap: Amount
+    expiresAt: Time
+    revoked: Flag
+  Quote:
+    id: Id
+    orgId: Id
+    treasuryId: Id
+    accountId: Id
+    route: RouteId
+    asset: AssetId
+    gross: Amount
+    beneficiary: Address
+    action: Action
+    destinationAsset: AssetId
+    fee: Amount
+    feeCap: Amount
+    nativeAsset: AssetId
+    nativeCap: Amount
+    minimum: Amount
+    expiresAt: Time
+    snapshot: Hash
+  Intent:
+    id: Id
+    orgId: Id
+    treasuryId: Id
+    quoteId: Id
+    policyId: Id
+    proposerId: Id
+    nonce: Hash
+    digest: Hash
+    deadline: Time
+    status: Status
+    revision: Count
+  Approval:
+    id: Id
+    orgId: Id
+    intentId: Id
+    userId: Id
+    digest: Hash
+    expiry: Time
+    state: ApprovalState
+  Reservation:
+    id: Id
+    orgId: Id
+    intentId: Id
+    gross: Amount
+    asset: AssetId
+    expiresAt: Time
+    state: ReservationState
+  ExecutionAttempt:
+    id: Id
+    orgId: Id
+    intentId: Id
+    phase: Phase
+    sequence: Count
+    signer: Address
+    network: NetworkId
+    unsignedHash: Hash
+    expiresAt: Time
+    state: AttemptState
+  ChainTransaction:
+    id: Id
+    orgId: Id
+    network: NetworkId
+    txHash: Hash
+    height: Amount
+    blockHash: Hash
+    result: Outcome
+    feeAsset: AssetId
+    fee: Amount
+    observedAt: Time
+  ProviderMessage:
+    id: Id
+    orgId: Id
+    intentId: Id
+    route: RouteId
+    sourceTxId: Id
+    messageKey: Hash
+    payloadHash: Hash
+    outcome: Outcome
+  Receipt:
+    id: Id
+    orgId: Id
+    intentId: Id
+    messageId: Id
+    txId: Id
+    asset: AssetId
+    actual: Amount
+    fee: Amount
+    beneficiary: Address
+    observedAt: Time
+  DestinationAction:
+    id: Id
+    orgId: Id
+    receiptId: Id
+    sequence: Count
+    action: Action
+    result: Outcome
+    txId: Id
+  RecoveryClaim:
+    id: Id
+    orgId: Id
+    receiptId: Id
+    beneficiary: Address
+    asset: AssetId
+    funded: Amount
+    remaining: Amount
+    state: ClaimState
+  LedgerEntry:
+    id: Id
+    orgId: Id
+    treasuryId: Id
+    asset: AssetId
+    debit: Bucket
+    credit: Bucket
+    amount: Amount
+    evidenceId: Hash
+    postingKey: Hash
+    occurredAt: Time
+  BalanceObservation:
+    id: Id
+    orgId: Id
+    treasuryId: Id
+    accountId: Id
+    asset: AssetId
+    height: Amount
+    blockHash: Hash
+    observed: Amount
+    observedAt: Time
+  AuditEvent:
+    id: Id
+    orgId: Id
+    treasuryId: Id
+    actor: Text
+    kind: Text
+    evidenceId: Hash
+    previous: Hash
+    digest: Hash
+    traceId: Id
+    occurredAt: Time
+  IndexerCheckpoint:
+    id: Id
+    orgId: Id
+    network: NetworkId
+    stream: Text
+    height: Amount
+    blockHash: Hash
+    cursor: Text
+    updatedAt: Time
+  OutboxJob:
+    id: Id
+    orgId: Id
+    topic: Text
+    dedup: Hash
+    subjectId: Id
+    dueAt: Time
+    leaseUntil: Time
+    attempts: Count
+    outcome: Outcome
+  WebhookSubscription:
+    id: Id
+    orgId: Id
+    treasuryId: Id
+    url: Text
+    state: SubscriptionState
+  DeliveryAttempt:
+    id: Id
+    orgId: Id
+    subscriptionId: Id
+    evidenceId: Hash
+    sequence: Count
+    result: Outcome
+    occurredAt: Time
+  Incident:
+    id: Id
+    orgId: Id
+    treasuryId: Id
+    code: Text
+    evidenceId: Hash
+    openedAt: Time
+    closed: Flag
+  AgentProposal:
+    id: Id
+    orgId: Id
+    treasuryId: Id
+    delegationId: Id
+    quoteId: Id
+    reason: Text
+    snapshot: Hash
+    target: Amount
+    createdAt: Time
+  Transition:
+    id: Id
+    orgId: Id
+    subjectId: Id
+    machine: Machine
+    prior: Text
+    next: Text
+    actor: Text
+    type: Text
+    revision: Count
+    evidenceId: Hash
+    attempt: Count
+    effectiveAt: Time
+    observedAt: Time
+  Session:
+    id: Id
+    orgId: Id
+    userId: Id
+    tokenHash: Hash
+    expiresAt: Time
+    revoked: Flag
+  Idempotency:
+    id: Id
+    orgId: Id
+    userId: Id
+    operation: Text
+    key: Id
+    bodyHash: Hash
+    resultId: Id
+    expiresAt: Time
+  Inbox:
+    id: Id
+    orgId: Id
+    network: NetworkId
+    eventKey: Hash
+    payloadHash: Hash
+    height: Amount
+    position: Count
+    observedAt: Time
+  Evidence:
+    id: Id
+    orgId: Id
+    network: NetworkId
+    digest: Hash
+    location: Text
+    capturedAt: Time
+  Adjustment:
+    id: Id
+    orgId: Id
+    originalId: Id
+    replacementId: Id
+    reason: Text
+    firstId: Id
+    secondId: Id
+  Rules:
+    start: Time
+    end: Time
+    asset: AssetId
+    routes: '*RouteId'
+    beneficiaries: '*Address'
+    actions: '*Action'
+    perIntent: Amount
+    daily: Amount
+    exposure: Amount
+    feeCap: Amount
+    nativeCap: Amount
+    minimum: Amount
+    threshold: Count
+    approvers: '*Address'
+  Asset:
+    id: AssetId
+    network: NetworkId
+    decimals: Count
+    symbol: Text
+    testOnly: Flag
+  RouteCapability:
+    route: RouteId
+    source: NetworkId
+    destination: NetworkId
+    asset: AssetId
+    destinationAsset: AssetId
+    actions: '*Action'
+    evidence: EvidenceLevel
+    available: Flag
+    reason: Text
+    checkedAt: Time
+  Network:
+    id: NetworkId
+    providerIds: '*Text'
+    finality: Text
+  HealthResponse:
+    status: Health
+    checkedAt: Time
+  Capabilities:
+    mode: Mode
+    version: Text
+    spec: Hash
+    webhooks: Flag
+  ChallengeRequest:
+    orgId: Id
+    wallet: Address
+    kind: ProofKind
+  Challenge:
+    id: Id
+    payload: Payload
+    expiresAt: Time
+  Verify:
+    challengeId: Id
+    signature: Payload
+  Identity:
+    user: User
+    expiresAt: Time
+  Ack:
+    id: Id
+    accepted: Flag
+  CreateTreasury:
+    name: Text
+    admins: '*Address'
+    operators: '*Address'
+  Bind:
+    address: Address
+    network: NetworkId
+    proof: Verify
+  Balance:
+    observation: BalanceObservation
+    available: Amount
+    held: Amount
+    inFlight: Amount
+    received: Amount
+    stale: Flag
+  NewPolicy:
+    rules: Rules
+  QuoteRequest:
+    treasuryId: Id
+    accountId: Id
+    route: RouteId
+    asset: AssetId
+    gross: Amount
+    beneficiary: Address
+    action: Action
+  Decision:
+    allowed: Flag
+    reasons: '*Text'
+    snapshot: Hash
+  NewDelegation:
+    userId: Id
+    route: RouteId
+    asset: AssetId
+    cap: Amount
+    expiresAt: Time
+  NewIntent:
+    quoteId: Id
+    policyId: Id
+    nonce: Hash
+  ApprovalRequest:
+    digest: Hash
+    approve: Flag
+  Prepare:
+    phase: Phase
+    digest: Hash
+  Prepared:
+    id: Id
+    phase: Phase
+    network: NetworkId
+    signer: Address
+    unsigned: Payload
+    digest: Hash
+    expiresAt: Time
+  Submit:
+    preparationId: Id
+    network: NetworkId
+    txHash: Hash
+  Recovery:
+    claims: '*RecoveryClaim'
+    mayRetry: Flag
+    mayReclaim: Flag
+    reason: Text
+  Report:
+    asOf: Time
+    ledger: '*LedgerEntry'
+    audit: '*AuditEvent'
+    next: Text
+  PlanRequest:
+    delegationId: Id
+    accountId: Id
+    beneficiary: Address
+    target: Amount
+  Confirm:
+    digest: Hash
+  Reason:
+    reason: Text
+  NewHook:
+    url: Text
+  Error:
+    code: ErrorCode
+    message: Text
+    nextStep: Text
+    retryable: Flag
+    traceId: Id
+scalars:
+  Id:
+    type: string
+    minLength: 1
+    maxLength: 36
+    format: uuid
+  Time:
+    type: string
+    minLength: 1
+    maxLength: 20
+    format: date-time
+    pattern: Z$
+  Hash:
+    type: string
+    minLength: 1
+    maxLength: 66
+    pattern: ^0x[a-f0-9]{64}$
+  Amount:
+    type: string
+    minLength: 1
+    maxLength: 38
+    pattern: ^(0|[1-9][0-9]{0,37})$
+  Text:
+    type: string
+    minLength: 1
+    maxLength: 256
+  Count:
+    type: integer
+    minimum: 0
+    maximum: 2147483647
+  Flag:
+    type: boolean
+  Role:
+    type: string
+    enum:
+    - ADMIN
+    - OPERATOR
+    - AUDITOR
+    - DEVELOPER
+    - AGENT
+    - PUBLIC
+  RouteId:
+    type: string
+    enum:
+    - cctp-stellar-sepolia-usdc-v1
+    - cctp-sepolia-stellar-usdc-v1
+    - oft-stellar-sepolia-orblz-v1
+    - its-stellar-sepolia-orbax-v1
+  NetworkId:
+    type: string
+    enum:
+    - stellar:testnet
+    - eip155:11155111
+  Action:
+    type: string
+    enum:
+    - TRANSFER
+    - REFERENCE_DEPOSIT
+  Status:
+    type: string
+    enum:
+    - DRAFT
+    - DENIED
+    - AWAITING_APPROVAL
+    - AUTHORIZED
+    - RESERVED
+    - PREPARED
+    - SUBMISSION_UNKNOWN
+    - SUBMITTED
+    - FAILED_SOURCE
+    - FINALIZED
+    - PENDING
+    - DELAYED
+    - DELIVERED
+    - RECEIVED
+    - ACTION_PENDING
+    - ACTION_FAILED
+    - RECOVERABLE
+    - RETRY_PENDING
+    - COMPLETED
+    - RECLAIMED
+    - RECONCILIATION_REQUIRED
+    - CANCELLED
+    - EXPIRED
+  Address:
+    type: string
+    minLength: 1
+    maxLength: 56
+    pattern: ^(G[A-Z2-7]{55}|C[A-Z2-7]{55}|0x[a-f0-9]{40})$
+  Payload:
+    type: string
+    minLength: 1
+    maxLength: 65536
+  EvidenceLevel:
+    type: string
+    enum:
+    - UNVERIFIED
+    - DOC_VERIFIED
+    - LIVE_VERIFIED
+    - UNSUPPORTED
+  AssetId:
+    type: string
+    minLength: 1
+    maxLength: 150
+  Phase:
+    type: string
+    enum:
+    - ACTIVATE
+    - REVOKE
+    - PAUSE
+    - RESUME
+    - DELEGATE
+    - REMOVE
+    - APPROVE
+    - RESERVE
+    - DISPATCH
+    - MINT
+    - DEPOSIT
+    - RETRY
+    - RECLAIM
+    - VOID
+    - CREATE
+  ProofKind:
+    type: string
+    enum:
+    - SEP10
+    - SIWE
+  Mode:
+    type: string
+    enum:
+    - LOCAL
+    - TESTNET
+  SubscriptionState:
+    type: string
+    enum:
+    - DISABLED
+    - ACTIVE
+  PolicyState:
+    type: string
+    enum:
+    - DRAFT
+    - ACTIVE
+    - PAUSED
+    - REVOKED
+    - EXPIRED
+  ReservationState:
+    type: string
+    enum:
+    - HELD
+    - USED
+    - RELEASED
+  ClaimState:
+    type: string
+    enum:
+    - FUNDED
+    - RECOVERABLE
+    - SPENT
+    - RECLAIMED
+  AttemptState:
+    type: string
+    enum:
+    - PREPARED
+    - SUBMISSION_UNKNOWN
+    - SUBMITTED
+    - FINALIZED
+    - FAILED_SOURCE
+  Outcome:
+    type: string
+    enum:
+    - PENDING
+    - CONFIRMED
+    - FAILED
+    - UNKNOWN
+  Bucket:
+    type: string
+    enum:
+    - opening
+    - free
+    - held
+    - transit
+    - bridge
+    - fees
+    - claim
+    - deposit
+    - beneficiary
+    - discrepancy
+  ApprovalState:
+    type: string
+    enum:
+    - REQUESTED
+    - APPROVED
+    - REJECTED
+    - CONSUMED
+    - VOID
+  Health:
+    type: string
+    enum:
+    - OK
+    - DEGRADED
+    - UNKNOWN
+  Machine:
+    type: string
+    enum:
+    - action
+    - delivery
+    - policy
+    - proposal
+    - receipt
+    - recovery
+    - reservation
+    - source
+  ErrorCode:
+    type: string
+    enum:
+    - INVALID_REQUEST
+    - SESSION_REQUIRED
+    - FORBIDDEN
+    - NOT_FOUND
+    - STATE_CONFLICT
+    - IDEMPOTENCY_MISMATCH
+    - STALE_QUOTE
+    - SUBMISSION_UNKNOWN
+    - TOO_LARGE
+    - POLICY_DENIED
+    - UNSUPPORTED_ROUTE
+    - INVALID_AMOUNT
+    - INVALID_PROOF
+    - RATE_LIMITED
+    - INTERNAL
+    - DEPENDENCY_UNAVAILABLE
+rules: All fields required, no implicit defaults. IDs are UUIDv4. Time UTC RFC3339 seconds. No JSON null. Absence by
+  empty list or 404.

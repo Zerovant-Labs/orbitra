@@ -1,0 +1,168 @@
+- owner: E01
+  event: Initialized
+  version: 1
+  topics:
+  - orb1
+  - Initialized
+  data: epoch:B32
+  trigger: __constructor(admins:Vec<Address>,operators:Vec<Address>,epoch:B32,rails:Vec<Address>)
+- owner: E01
+  event: Activated
+  version: 1
+  topics:
+  - orb1
+  - Activated
+  data: version:u32,digest:B32
+  trigger: activate(admin:Address,version:u32,rules:Rules)
+- owner: E01
+  event: PauseChanged
+  version: 1
+  topics:
+  - orb1
+  - PauseChanged
+  data: paused:bool
+  trigger: set_pause(admin:Address,paused:bool)
+- owner: E01
+  event: Revoked
+  version: 1
+  topics:
+  - orb1
+  - Revoked
+  data: version:u32
+  trigger: revoke(admin:Address,version:u32)
+- owner: E01
+  event: Delegated
+  version: 1
+  topics:
+  - orb1
+  - Delegated
+  data: grantId:B32
+  trigger: delegate(admin:Address,grant:Grant)
+- owner: E01
+  event: Removed
+  version: 1
+  topics:
+  - orb1
+  - Removed
+  data: grantId:B32
+  trigger: remove(admin:Address,grant_id:B32)
+- owner: E01
+  event: Approved
+  version: 1
+  topics:
+  - orb1
+  - Approved
+  data: digest:B32,admin:Address,until:u64
+  trigger: approve(admin:Address,intent:BoundIntent,until:u64)
+- owner: E01
+  event: Held
+  version: 1
+  topics:
+  - orb1
+  - Held
+  data: digest:B32,gross:i128
+  trigger: reserve(operator:Address,intent:BoundIntent)
+- owner: E01
+  event: Dispatched
+  version: 1
+  topics:
+  - orb1
+  - Dispatched
+  data: digest:B32,route:u32,gross:i128
+  trigger: dispatch(operator:Address,intent:BoundIntent)
+- owner: E01
+  event: Voided
+  version: 1
+  topics:
+  - orb1
+  - Voided
+  data: digest:B32
+  trigger: void(admin:Address,digest:B32)
+- owner: E01
+  event: Released
+  version: 1
+  topics:
+  - orb1
+  - Released
+  data: digest:B32
+  trigger: expire(digest:B32)
+- owner: E03
+  event: BurnRequested
+  version: 1
+  topics:
+  - orb1
+  - BurnRequested
+  data: digest:B32,gross:i128
+  trigger: burn(treasury:Address,intent:BoundIntent)
+- owner: E04
+  event: OftRequested
+  version: 1
+  topics:
+  - orb1
+  - OftRequested
+  data: digest:B32,gross:i128
+  trigger: send_oft(treasury:Address,intent:BoundIntent,operator:Address)
+- owner: E05
+  event: ItsRequested
+  version: 1
+  topics:
+  - orb1
+  - ItsRequested
+  data: digest:B32,gross:i128
+  trigger: send_its(treasury:Address,intent:BoundIntent,operator:Address)
+- owner: E02
+  event: Funded
+  version: 1
+  topics:
+  - keccak256 of canonical Funded ABI signature
+  - indexed fields in declaration order
+  data: bytes32 indexed digest,address indexed beneficiary,uint256 net
+  trigger: receiveCctp(bytes message,bytes attestation)
+- owner: E02
+  event: Applied
+  version: 1
+  topics:
+  - keccak256 of canonical Applied ABI signature
+  - indexed fields in declaration order
+  data: bytes32 indexed digest,uint32 attempt,uint256 net
+  trigger: execute(bytes32 digest,uint32 attempt)
+- owner: E02
+  event: Reclaimed
+  version: 1
+  topics:
+  - keccak256 of canonical Reclaimed ABI signature
+  - indexed fields in declaration order
+  data: bytes32 indexed digest,address indexed beneficiary,uint256 net
+  trigger: reclaim(bytes32 digest)
+- owner: E02
+  event: Deposited
+  version: 1
+  topics:
+  - keccak256 of canonical Deposited ABI signature
+  - indexed fields in declaration order
+  data: bytes32 indexed digest,address indexed beneficiary,uint256 net
+  trigger: deposit(bytes32 digest,address beneficiary,uint256 net)
+- owner: E02
+  event: Withdrawn
+  version: 1
+  topics:
+  - keccak256 of canonical Withdrawn ABI signature
+  - indexed fields in declaration order
+  data: bytes32 indexed digest,uint256 net
+  trigger: withdraw(bytes32 digest)
+- owner: E02
+  event: Rejected
+  version: 1
+  topics:
+  - keccak256(Rejected(bytes32,uint32,uint16))
+  - digest
+  data: bytes32 indexed digest,uint32 attempt,uint16 code
+  trigger: execute(bytes32 digest,uint32 attempt) catches capacity rejection
+- owner: E01
+  event: FundingApproved
+  version: 1
+  topics:
+  - orb1
+  - FundingApproved
+  data: digest:B32,admin:Address,until:u64
+  trigger: approve_funding(admin:Address,digest:B32,until:u64)

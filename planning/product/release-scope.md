@@ -1,0 +1,6 @@
+# Scope lock
+H includes a controlled testnet organization with tenant separation, wallet onboarding, approved immutable spending policy, bounded proposal grants, human-signed dispatch, directed Circle USDC, ORBLZ and ORBAX transfers, one explicit Sepolia reference deposit and supported full reclaim, ledger, SDK/API, public docs, app and verifiable demonstration. All three live transfer requirements are mandatory. No message, test double or screenshot closes an asset test.
+
+P adds managed organization administration, wallet rotation, multiple independent custody models, enforceable external source controls, accounting connectors, webhooks, independent monitoring, recovery operations and audited production release. Migrate by additive schema versions and parallel contract deployments with explicit user enrollment. Drain or preserve existing claims on original contracts. No testnet balance or signing identity migrates to mainnet.
+
+X excludes speculative trading, lending, derivatives, arbitrary account control, generic custody, tokenized dollar issuance, custom consensus, reversal guarantees, and unrelated payment/inference markets. ORBLZ and ORBAX are explicitly valueless test instruments.
