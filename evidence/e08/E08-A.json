@@ -1,0 +1,32 @@
+{
+  "caseId": "T-029",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "34b756fc0a60ce93373c3e8a450cba62e7236ab8",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-029",
+    "BROWSER-UI-01",
+    "BROWSER-UI-02",
+    "BROWSER-UI-03",
+    "BROWSER-UI-04",
+    "BROWSER-UI-05",
+    "BROWSER-UI-06",
+    "BROWSER-UI-07",
+    "BROWSER-UI-08",
+    "BROWSER-UI-09",
+    "BROWSER-UI-10",
+    "BROWSER-UI-11",
+    "BROWSER-UI-12",
+    "BROWSER-UI-13"
+  ],
+  "actual": "verify-worker.sh E08 passed (tsc --noEmit exit 0; foundation.test.mjs 1/1 pass). pnpm --filter @orbitra/web build --webpack built 42/42 routes cleanly (exit 0). node --experimental-strip-types --test tests/e08/E08-A.spec.ts passed 9/9 tests across 3 suites (0 fail, 0 skipped), verifying all 13 public routes, all 29 canonical /docs routes, T-029 unavailable notices, omitted proof links, XSS sanitization, and <200 KiB gzip client JS budget.",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE",
+  "observedAt": "2026-12-15T21:00:39Z",
+  "outputDigest": "0x317256f9a567bf06f0997dd30013e6478aecb2cfb4178abbf2ef95d072f6ada5",
+  "limitations": "ORBITRA_MODE=LOCAL using deterministic fixtures; no live backend API, Playwright Chromium/WebKit browser viewport runner, or testnet proof exists yet. On Windows, next build ran with --webpack because next.config.ts outputFileTracingRoot URL pathname triggers Turbopack canonicalize os error 123."
+}
