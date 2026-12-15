@@ -1,0 +1,33 @@
+{
+  "caseId": "E07-A",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "9c0ad7916e8c719032c63b3654b09476ad61a943",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-026",
+    "e07_a_tests::t_026_rfc3339_and_deterministic_snapshot_hash",
+    "e07_a_tests::t_026_bounded_deficit_cctp_7_to_6_matches_http_fixture",
+    "e07_a_tests::t_026_bounded_by_minimum_of_all_five_caps_and_rejects_dust",
+    "e07_a_tests::t_026_its_6_to_6_precision_oft_u64_and_inbound_rejected",
+    "e07_a_tests::t_026_target_already_met_returns_policy_denied_no_action",
+    "e07_a_tests::t_026_stale_observations_over_60s_and_stale_quote_rejected",
+    "e07_a_tests::t_026_revoked_expired_delegation_paused_treasury_and_fee_bounds_rejected",
+    "e07_a_tests::t_026_cross_asset_mismatch_never_values_orblz_as_usdc",
+    "e07_a_tests::t_026_30s_per_delegation_lease_deduplicates_and_blocks_conflicting_requests",
+    "orbitra_sdk::tests::http_fixture_conformance_all_48_h_operations",
+    "orbitra_sdk::tests::url_security_enforces_same_origin_https_and_loopback",
+    "orbitra_sdk::tests::get_retries_up_to_two_with_retry_after_and_never_retries_mutations",
+    "orbitra_sdk::tests::preserves_http_status_for_degraded_ready_and_pending_receipt",
+    "packages/sdk/test/foundation.test.ts"
+  ],
+  "actual": "cargo fmt --check -p orbitra-agent -p orbitra-sdk exited 0; cargo clippy --locked -p orbitra-agent -p orbitra-sdk -p orbitra --all-targets -- -D warnings exited 0; pnpm --filter @orbitra/sdk typecheck exited 0; bash scripts/verify-worker.sh E07 exited 0 (orbitra-agent: 10 passed, 0 failed; orbitra-sdk: 5 passed, 0 failed; @orbitra/sdk foundation.test.ts: 1 passed, 0 failed; inline node --experimental-strip-types http.json check: 48/48 H operations + query passed).",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE (Host A H0; B01-B04 gated)",
+  "observedAt": "2026-12-15T22:28:22Z",
+  "outputDigest": "0xe9cd853e9c9e7e78168b166ae959965a365c25214e0b82734225f5e95f7bf7be",
+  "limitations": "ORBITRA_MODE=LOCAL only; HTTP transport conformance uses planning/interfaces/fixtures/http.json and mock transports; no live API server or testnet signing occurred and B01-B04 remain gated."
+}
