@@ -1,0 +1,23 @@
+{
+  "caseId": "E06-A",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "58eeb163f8cf8dfa3c5d090aa989757b6f18ca78",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-020",
+    "T-021",
+    "tests::only_accepts_local_slots",
+    "e06_a_tests::t_020_auth_roles_csrf_org_isolation_and_all_48_h_routes",
+    "e06_a_tests::t_021_fresh_db_rls_views_and_composite_fk_isolation"
+  ],
+  "actual": "cargo fmt -p orbitra-api -- --check exited 0; cargo clippy --locked -p orbitra-api -p orbitra-indexer --all-targets -- -D warnings exited 0; bash scripts/verify-worker.sh E06 exited 0 (scripts/test-db.sh: Verified 34 PostgreSQL tables with forced tenant row security; orbitra-api: 3 passed, 0 failed, 0 ignored; orbitra-indexer: 0 passed, 0 failed, 0 ignored).",
+  "operatorApproval": "not-required-local-mode",
+  "observedAt": "2026-12-15T21:04:59Z",
+  "outputDigest": "0x34f956189444da829e1e710ea24dae19e84caa8b4f4ccf230586dfa5c49c2667",
+  "limitations": "LOCAL verification only. E06-A registers all 48 H endpoints behind auth, CSRF, org-scope, idempotency hash, and 64 KiB body-cap enforcement; E06-B/E06-C domain and settlement endpoints fail closed with 503 DEPENDENCY_UNAVAILABLE until subsequent milestones land. Live testnet runs await Wave 2+ and Wave 4."
+}
