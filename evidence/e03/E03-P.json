@@ -1,0 +1,28 @@
+{
+  "caseId": "E03-P",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "8577725fb02739dff618ef8eb5a4d1259978ce01",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [
+    "0x9416fd672f30b60fd2a6637f083516bfca0bb85d943da3987efaa3912501edfc"
+  ],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-012",
+    "e03_p_tests::keccak256_and_evm_selectors_match_solidity_abi",
+    "e03_p_tests::t_012_prepare_funding_builds_c1_hook_exact_allowance_and_deposit_calldata",
+    "e03_p_tests::t_012_rejects_wrong_forwarder_caller_stale_quote_fee_or_dust_before_burn",
+    "e03_p_tests::t_012_outbound_prepare_burn_and_mint_match_frozen_addresses_and_reject_bad_caller",
+    "tests::burn_invokes_messenger_with_exact_9_args_and_builds_burn_requested_event",
+    "tests::burn_rejects_preflight_violations_with_zero_burn",
+    "tests::constructor_rejects_domain_swap_and_duplicate_addresses"
+  ],
+  "actual": "cargo fmt --check -p orbitra-rail-cctp -p orbitra-soroban-cctp, cargo clippy --locked -p orbitra-rail-cctp -p orbitra-soroban-cctp --all-targets -- -D warnings, cargo build --locked --target wasm32v1-none --release -p orbitra-soroban-cctp, and bash scripts/verify-worker.sh E03 passed (10/10 orbitra-rail-cctp tests and 3/3 orbitra-soroban-cctp tests, 0 failed, 0 ignored) in ORBITRA_MODE=LOCAL. Verified exact 9-arg deposit_for_burn_with_hook dispatch, BurnRequested event, ORBITRA/INTENT/1 digest parity, C1 funding calldata, and preflight rejection with zero burn.",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE",
+  "observedAt": "2026-12-15T21:06:51Z",
+  "outputDigest": "0xed05e7e46c094e13af02d3128ff1b0ab1a0813321f0256b68acf698302d79ef6",
+  "limitations": "ORBITRA_MODE=LOCAL only; no live testnet deployment or signing performed. Soroban contract tests exercise host validation and a mock messenger via execute_burn_with because Cargo.lock excludes soroban-sdk/testutils; full cross-contract and live RPC simulation remain gated on G2 and E03-B."
+}
