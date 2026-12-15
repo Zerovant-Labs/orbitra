@@ -27,12 +27,19 @@
   status: CANDIDATE
   acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
 - name: soroban-sdk
-  pin: 25.1.1
-  source: https://github.com/stellar/rs-soroban-sdk/releases/tag/v25.1.1
+  pin: 25.3.0
+  source: https://github.com/stellar/rs-soroban-sdk/releases/tag/v25.3.0
   licenseCandidate: Apache-2.0
-  access: '2026-12-15'
+  access: '2026-12-16'
   status: CANDIDATE
-  acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+  acceptance: B04 unify Soroban 25.3.0 with Axelar 2.1.1 token SDK minimum and verify LayerZero OFT build with its 25.1.1 caret requirement
+- name: soroban-token-sdk
+  pin: 25.3.0
+  source: https://docs.rs/soroban-token-sdk/25.3.0/soroban_token_sdk/
+  licenseCandidate: Apache-2.0
+  access: '2026-12-16'
+  status: CANDIDATE
+  acceptance: B04 use the pinned token metadata type from the Axelar client dependency and verify production lockfile and notices
 - name: stellar-cli
   pin: 30.0.1
   source: https://github.com/stellar/stellar-cli/releases
@@ -54,6 +61,13 @@
   access: '2026-12-15'
   status: CANDIDATE
   acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: '@stellar/freighter-api'
+  pin: 6.0.0
+  source: https://registry.npmjs.org/@stellar%2ffreighter-api/6.0.0
+  licenseCandidate: Apache-2.0
+  access: '2026-12-16'
+  status: CANDIDATE
+  acceptance: B04 resolved exact npm version and signing function declarations, then verify installed Varial extension compatibility on an approved test host
 - name: stellar-interchain-token-service
   pin: 2.1.1
   source: https://docs.axelar.dev/its/integrations/stellar/intro
@@ -90,11 +104,11 @@
   status: CANDIDATE
   acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
 - name: LayerZero Stellar
-  pin: BLOCKED B02
-  source: https://github.com/LayerZero-Labs/monorepo-external/tree/main/apps/oft-app/contracts/stellar/oft-core
-  licenseCandidate: verify redistribution
-  access: '2026-12-15'
-  status: BLOCKED
+  pin: 4a46c30bad146cdcb437220c6e2ca735b826bec5
+  source: https://github.com/LayerZero-Labs/monorepo-external/tree/4a46c30bad146cdcb437220c6e2ca735b826bec5/apps/oft-app/contracts/stellar/oft-core
+  licenseCandidate: MIT in OFT and OFT Core directories, preserve notices and review every dependency
+  access: '2026-12-16'
+  status: CANDIDATE
   acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
 - name: Node
   pin: 22.22.0
@@ -180,6 +194,13 @@
   access: '2026-12-15'
   status: CANDIDATE
   acceptance: B04 compare release checksums, supported versions, transitive licenses and reproducible resolution
+- name: Docker Compose
+  pin: 5.6.0
+  source: https://github.com/docker/compose/releases/tag/v5.6.0
+  licenseCandidate: Apache-2.0
+  access: '2026-12-16'
+  status: CANDIDATE
+  acceptance: Verify release digests in host-bootstrap.md and run docker compose config on the H0 kit
 - name: git
   pin: 2.56.1
   source: https://git-scm.com/docs/git-worktree

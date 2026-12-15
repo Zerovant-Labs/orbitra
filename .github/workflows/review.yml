@@ -1,0 +1,95 @@
+name: Review
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize, edited, converted_to_draft]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  classify:
+    name: orbitra-classify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      jobs: ${{ steps.scope.outputs.jobs }}
+      decision: ${{ steps.scope.outputs.decision }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          MERGE: ${{ github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          ACTIVITY: ${{ github.event.action }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          ACTOR: ${{ github.event.sender.login }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head:refs/orbitra/pr-head" "refs/pull/$PR_NUMBER/merge:refs/orbitra/pr-merge"
+          test "$(git rev-parse refs/orbitra/pr-head)" = "$HEAD"
+          test "$(git rev-parse refs/orbitra/pr-merge)" = "$MERGE"
+          git cat-file -e "$MERGE^{commit}"
+          packet=$(python3 scripts/classify.py --base "$BASE" --head "$HEAD" --merge "$MERGE")
+          printf '%s\n' "$packet"
+          jobs=$(jq -c '.jobs' <<< "$packet")
+          risk=$(jq -r '.risk' <<< "$packet")
+          decision=WAIT_REVIEW
+          if jq -e '.unknown | length > 0' <<< "$packet" >/dev/null; then
+            decision=BLOCK_UNMAPPED
+          elif [[ $DRAFT == false && $risk != C2 ]]; then
+            decision=NOT_REQUIRED
+          elif [[ $DRAFT == false && $ACTIVITY == ready_for_review && $ACTOR == integral-830 ]]; then
+            decision=RUN
+          fi
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+          echo "decision=$decision" >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: ${{ matrix.suite }}
+    needs: classify
+    if: needs.classify.outputs.decision == 'RUN'
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.classify.outputs.jobs) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - env:
+          SUITE: ${{ matrix.suite }}
+        run: bash scripts/ci-suite.sh "$SUITE"
+
+  accept:
+    name: orbitra-accept
+    if: always()
+    needs: [classify, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    env:
+      CLASSIFICATION: ${{ needs.classify.result }}
+      DECISION: ${{ needs.classify.outputs.decision }}
+      RESULT: ${{ needs.verify.result }}
+    steps:
+      - run: |
+          set -euo pipefail
+          test "$CLASSIFICATION" = success
+          case "$DECISION:$RESULT" in
+            NOT_REQUIRED:skipped) echo "NOT_REQUIRED" ;;
+            RUN:success) echo "Critical verification passed" ;;
+            *) echo "Acceptance blocked ($DECISION / $RESULT)"; exit 1 ;;
+          esac

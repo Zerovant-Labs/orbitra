@@ -3,7 +3,7 @@ All amounts below are proposed maximum spending authority in valueless test asse
 
 | ID | Responsible | Step | Amount | Ceiling | Observe at most | Required result |
 |---|---|---|---|---|---|---|
-| L01 | H0 operator + E01/E02 | Deploy contracts on Stellar Testnet and Sepolia after G1 | 0 transfer | 20 XLM + 0.05 Sepolia ETH | 60m | Read back code, initialization, roles, epoch and app URL |
+| L01 | Testnet operator + E01/E02/E03 | Deploy the CCTP slice on Stellar Testnet and Sepolia after accepted implementation prerequisites and the L01 approval | 0 transfer | 20 XLM + 0.05 Sepolia ETH | 60m | Read back code, initialization, roles and epoch for G2. Verify the public app URL at G6. |
 | L02 | Circle operator + E03 | Sepolia to Stellar funding, then Stellar treasury to Sepolia | 3.000000 funding and 1.0000000 outbound USDC | 0.010000 USDC per burn, 2 XLM + 0.02 ETH | 60m each | Verify source finality, raw attestation and both actual credits |
 | L03 | Beneficiary + E02 | Use L02 funded vault, execute deposit | entire 1 minus actual fee | 0.005 ETH | 30m | Reference credit and zero claim |
 | L04 | Circle operator + beneficiary | Second authorized Stellar outbound then deposit and reclaim | 2.0000000 USDC | 0.010000 USDC, 2 XLM + 0.025 ETH | 90m | Over 1.5 capacity, Rejected then single exact payout |

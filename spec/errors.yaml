@@ -1,0 +1,80 @@
+- http: 400
+  code: INVALID_REQUEST
+  message: Check the highlighted fields.
+  nextStep: Edit the request.
+  retryable: false
+- http: 401
+  code: SESSION_REQUIRED
+  message: Your session has ended.
+  nextStep: Connect your wallet again.
+  retryable: false
+- http: 403
+  code: FORBIDDEN
+  message: You lack the required permission.
+  nextStep: Ask a treasury administrator.
+  retryable: false
+- http: 404
+  code: NOT_FOUND
+  message: This record is unavailable.
+  nextStep: Check the treasury and identifier.
+  retryable: false
+- http: 409
+  code: STATE_CONFLICT
+  message: The operation changed.
+  nextStep: Refresh the timeline.
+  retryable: false
+- http: 409
+  code: IDEMPOTENCY_MISMATCH
+  message: This key belongs to a different request.
+  nextStep: Inspect the earlier request.
+  retryable: false
+- http: 409
+  code: STALE_QUOTE
+  message: The quote expired.
+  nextStep: Request a new quote.
+  retryable: false
+- http: 409
+  code: SUBMISSION_UNKNOWN
+  message: Submission remains unresolved.
+  nextStep: Inspect the original transaction.
+  retryable: false
+- http: 413
+  code: TOO_LARGE
+  message: Request exceeds the limit.
+  nextStep: Reduce the request size.
+  retryable: false
+- http: 422
+  code: POLICY_DENIED
+  message: Policy prevents this transfer.
+  nextStep: Review policy limits.
+  retryable: false
+- http: 422
+  code: UNSUPPORTED_ROUTE
+  message: This route is unavailable.
+  nextStep: Review supported routes.
+  retryable: false
+- http: 422
+  code: INVALID_AMOUNT
+  message: Amount or precision is invalid.
+  nextStep: Check atomic units.
+  retryable: false
+- http: 422
+  code: INVALID_PROOF
+  message: Evidence could not be matched.
+  nextStep: Check network and signer.
+  retryable: false
+- http: 429
+  code: RATE_LIMITED
+  message: Too many requests.
+  nextStep: Wait for Retry-After.
+  retryable: true
+- http: 500
+  code: INTERNAL
+  message: We could not complete the request.
+  nextStep: Check operation history.
+  retryable: false
+- http: 503
+  code: DEPENDENCY_UNAVAILABLE
+  message: A required service is unavailable.
+  nextStep: Check status before continuing.
+  retryable: true

@@ -1,0 +1,774 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Transition": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "orgId": {
+          "$ref": "#/$defs/Id"
+        },
+        "subjectId": {
+          "$ref": "#/$defs/Id"
+        },
+        "machine": {
+          "$ref": "#/$defs/Machine"
+        },
+        "prior": {
+          "$ref": "#/$defs/Text"
+        },
+        "next": {
+          "$ref": "#/$defs/Text"
+        },
+        "actor": {
+          "$ref": "#/$defs/Text"
+        },
+        "type": {
+          "$ref": "#/$defs/Text"
+        },
+        "revision": {
+          "$ref": "#/$defs/Count"
+        },
+        "evidenceId": {
+          "$ref": "#/$defs/Hash"
+        },
+        "attempt": {
+          "$ref": "#/$defs/Count"
+        },
+        "effectiveAt": {
+          "$ref": "#/$defs/Time"
+        },
+        "observedAt": {
+          "$ref": "#/$defs/Time"
+        }
+      },
+      "required": [
+        "id",
+        "orgId",
+        "subjectId",
+        "machine",
+        "prior",
+        "next",
+        "actor",
+        "type",
+        "revision",
+        "evidenceId",
+        "attempt",
+        "effectiveAt",
+        "observedAt"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "machine": {
+              "const": "policy"
+            },
+            "type": {
+              "const": "orbitra.policy.draft.v1"
+            },
+            "next": {
+              "const": "DRAFT"
+            },
+            "prior": {
+              "enum": [
+                "NONE"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "policy"
+            },
+            "type": {
+              "const": "orbitra.policy.active.v1"
+            },
+            "next": {
+              "const": "ACTIVE"
+            },
+            "prior": {
+              "enum": [
+                "DRAFT"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "policy"
+            },
+            "type": {
+              "const": "orbitra.policy.paused.v1"
+            },
+            "next": {
+              "const": "PAUSED"
+            },
+            "prior": {
+              "enum": [
+                "ACTIVE"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "policy"
+            },
+            "type": {
+              "const": "orbitra.policy.active.v1"
+            },
+            "next": {
+              "const": "ACTIVE"
+            },
+            "prior": {
+              "enum": [
+                "PAUSED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "policy"
+            },
+            "type": {
+              "const": "orbitra.policy.revoked.v1"
+            },
+            "next": {
+              "const": "REVOKED"
+            },
+            "prior": {
+              "enum": [
+                "ACTIVE",
+                "PAUSED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "policy"
+            },
+            "type": {
+              "const": "orbitra.policy.expired.v1"
+            },
+            "next": {
+              "const": "EXPIRED"
+            },
+            "prior": {
+              "enum": [
+                "ACTIVE",
+                "PAUSED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "proposal"
+            },
+            "type": {
+              "const": "orbitra.proposal.draft.v1"
+            },
+            "next": {
+              "const": "DRAFT"
+            },
+            "prior": {
+              "enum": [
+                "NONE"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "proposal"
+            },
+            "type": {
+              "const": "orbitra.proposal.denied.v1"
+            },
+            "next": {
+              "const": "DENIED"
+            },
+            "prior": {
+              "enum": [
+                "DRAFT"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "proposal"
+            },
+            "type": {
+              "const": "orbitra.proposal.awaiting_approval.v1"
+            },
+            "next": {
+              "const": "AWAITING_APPROVAL"
+            },
+            "prior": {
+              "enum": [
+                "DRAFT"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "proposal"
+            },
+            "type": {
+              "const": "orbitra.proposal.authorized.v1"
+            },
+            "next": {
+              "const": "AUTHORIZED"
+            },
+            "prior": {
+              "enum": [
+                "AWAITING_APPROVAL"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "proposal"
+            },
+            "type": {
+              "const": "orbitra.proposal.cancelled.v1"
+            },
+            "next": {
+              "const": "CANCELLED"
+            },
+            "prior": {
+              "enum": [
+                "DRAFT",
+                "AWAITING_APPROVAL",
+                "AUTHORIZED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "proposal"
+            },
+            "type": {
+              "const": "orbitra.proposal.expired.v1"
+            },
+            "next": {
+              "const": "EXPIRED"
+            },
+            "prior": {
+              "enum": [
+                "DRAFT",
+                "AWAITING_APPROVAL",
+                "AUTHORIZED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "proposal"
+            },
+            "type": {
+              "const": "orbitra.proposal.dispatched.v1"
+            },
+            "next": {
+              "const": "DISPATCHED"
+            },
+            "prior": {
+              "enum": [
+                "AUTHORIZED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "reservation"
+            },
+            "type": {
+              "const": "orbitra.reservation.held.v1"
+            },
+            "next": {
+              "const": "HELD"
+            },
+            "prior": {
+              "enum": [
+                "NONE"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "reservation"
+            },
+            "type": {
+              "const": "orbitra.reservation.used.v1"
+            },
+            "next": {
+              "const": "USED"
+            },
+            "prior": {
+              "enum": [
+                "HELD"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "reservation"
+            },
+            "type": {
+              "const": "orbitra.reservation.released.v1"
+            },
+            "next": {
+              "const": "RELEASED"
+            },
+            "prior": {
+              "enum": [
+                "HELD"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "source"
+            },
+            "type": {
+              "const": "orbitra.source.prepared.v1"
+            },
+            "next": {
+              "const": "PREPARED"
+            },
+            "prior": {
+              "enum": [
+                "NONE"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "source"
+            },
+            "type": {
+              "const": "orbitra.source.submission_unknown.v1"
+            },
+            "next": {
+              "const": "SUBMISSION_UNKNOWN"
+            },
+            "prior": {
+              "enum": [
+                "PREPARED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "source"
+            },
+            "type": {
+              "const": "orbitra.source.submitted.v1"
+            },
+            "next": {
+              "const": "SUBMITTED"
+            },
+            "prior": {
+              "enum": [
+                "SUBMISSION_UNKNOWN"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "source"
+            },
+            "type": {
+              "const": "orbitra.source.failed_source.v1"
+            },
+            "next": {
+              "const": "FAILED_SOURCE"
+            },
+            "prior": {
+              "enum": [
+                "SUBMITTED",
+                "SUBMISSION_UNKNOWN"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "source"
+            },
+            "type": {
+              "const": "orbitra.source.finalized.v1"
+            },
+            "next": {
+              "const": "FINALIZED"
+            },
+            "prior": {
+              "enum": [
+                "SUBMITTED",
+                "SUBMISSION_UNKNOWN",
+                "PREPARED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "delivery"
+            },
+            "type": {
+              "const": "orbitra.delivery.pending.v1"
+            },
+            "next": {
+              "const": "PENDING"
+            },
+            "prior": {
+              "enum": [
+                "NONE"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "delivery"
+            },
+            "type": {
+              "const": "orbitra.delivery.delayed.v1"
+            },
+            "next": {
+              "const": "DELAYED"
+            },
+            "prior": {
+              "enum": [
+                "PENDING"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "delivery"
+            },
+            "type": {
+              "const": "orbitra.delivery.delivered.v1"
+            },
+            "next": {
+              "const": "DELIVERED"
+            },
+            "prior": {
+              "enum": [
+                "PENDING",
+                "DELAYED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "receipt"
+            },
+            "type": {
+              "const": "orbitra.receipt.received.v1"
+            },
+            "next": {
+              "const": "RECEIVED"
+            },
+            "prior": {
+              "enum": [
+                "NONE"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "receipt"
+            },
+            "type": {
+              "const": "orbitra.receipt.disputed.v1"
+            },
+            "next": {
+              "const": "DISPUTED"
+            },
+            "prior": {
+              "enum": [
+                "NONE",
+                "RECEIVED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "receipt"
+            },
+            "type": {
+              "const": "orbitra.receipt.received.v1"
+            },
+            "next": {
+              "const": "RECEIVED"
+            },
+            "prior": {
+              "enum": [
+                "DISPUTED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "action"
+            },
+            "type": {
+              "const": "orbitra.action.action_pending.v1"
+            },
+            "next": {
+              "const": "ACTION_PENDING"
+            },
+            "prior": {
+              "enum": [
+                "NONE"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "action"
+            },
+            "type": {
+              "const": "orbitra.action.action_failed.v1"
+            },
+            "next": {
+              "const": "ACTION_FAILED"
+            },
+            "prior": {
+              "enum": [
+                "ACTION_PENDING",
+                "RETRY_PENDING"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "action"
+            },
+            "type": {
+              "const": "orbitra.action.retry_pending.v1"
+            },
+            "next": {
+              "const": "RETRY_PENDING"
+            },
+            "prior": {
+              "enum": [
+                "ACTION_FAILED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "action"
+            },
+            "type": {
+              "const": "orbitra.action.completed.v1"
+            },
+            "next": {
+              "const": "COMPLETED"
+            },
+            "prior": {
+              "enum": [
+                "ACTION_PENDING",
+                "RETRY_PENDING"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "action"
+            },
+            "type": {
+              "const": "orbitra.action.abandoned.v1"
+            },
+            "next": {
+              "const": "ABANDONED"
+            },
+            "prior": {
+              "enum": [
+                "ACTION_PENDING",
+                "ACTION_FAILED",
+                "RETRY_PENDING"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "recovery"
+            },
+            "type": {
+              "const": "orbitra.recovery.funded.v1"
+            },
+            "next": {
+              "const": "FUNDED"
+            },
+            "prior": {
+              "enum": [
+                "NONE"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "recovery"
+            },
+            "type": {
+              "const": "orbitra.recovery.recoverable.v1"
+            },
+            "next": {
+              "const": "RECOVERABLE"
+            },
+            "prior": {
+              "enum": [
+                "FUNDED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "recovery"
+            },
+            "type": {
+              "const": "orbitra.recovery.reclaimed.v1"
+            },
+            "next": {
+              "const": "RECLAIMED"
+            },
+            "prior": {
+              "enum": [
+                "RECOVERABLE"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "recovery"
+            },
+            "type": {
+              "const": "orbitra.recovery.spent.v1"
+            },
+            "next": {
+              "const": "SPENT"
+            },
+            "prior": {
+              "enum": [
+                "FUNDED",
+                "RECOVERABLE"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "Id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 36,
+      "format": "uuid"
+    },
+    "Machine": {
+      "type": "string",
+      "enum": [
+        "action",
+        "delivery",
+        "policy",
+        "proposal",
+        "receipt",
+        "recovery",
+        "reservation",
+        "source"
+      ]
+    },
+    "Text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "Count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "Hash": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 66,
+      "pattern": "^0x[a-f0-9]{64}$"
+    },
+    "Time": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20,
+      "format": "date-time",
+      "pattern": "Z$"
+    }
+  },
+  "$ref": "#/$defs/Transition"
+}

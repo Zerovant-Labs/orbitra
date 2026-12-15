@@ -1,13 +1,14 @@
-# R2.1 release blockers
-All items below are OPEN. G0 requires evidence for B01–B05. Verify B08 on a clean database by E06-A acceptance. External access cannot be replaced with fictional defaults. Runtime addresses in a disabled manifest are legitimate only for future owned deployments. Re-check every provider after a testnet reset. Preserve all three actual transfers.
+# R2.1 release blockers · 16 December 2026 IST
 
-| ID | Owner | Blocks | Evidence needed |
+G0 requires B01–B04 to close. The [Host A review](execution/host-a-g0-review.md) records observed results, the founder's B05 waiver and the release boundary. Runtime addresses are permitted for future deployments in disabled manifests. Recheck deployment evidence after a testnet reset. The release requires actual transfers for all three rails.
+
+| ID | Owner | Blocks | Remaining evidence |
 |---|---|---|---|
-| B01 | L0 + operator | G0 | Circle registry documented. Compare tagged release to current WASM and ABI, confirm remote mapping, fee floor, caller tree and attestation fixture using official non-mutating evidence. |
-| B02 | L0 + LayerZero operator | G0 | Obtain primary metadata showing both testnet EIDs, endpoint and library addresses, usable DVNs, executor, direction and fee option support. Pin officially licensed OFT sources and exact ABI. Validate with no transaction. |
-| B03 | L0 + Axelar operator | G0 | Verify exact trusted ethereum-sepolia entry, return hub path, WASM ABI versus client 2.1.1, token manager support and fee quote source. Capture typed fixture. |
-| B04 | L0 | G0 | Close compiler and package compatibility, exact transitive license review, immutable connector, image, action and tooling pins, official RPC sample fixtures and explorer URL validation. |
-| B05 | Founder + L0 | G0 | Capture DoraHacks authoritative clock, UTC and IST conversion and current submission fields. Confirm human eligibility, public contact, ownership, trust assumptions and readiness date. |
-| B06 | Host A | H0 | Confirm organization write access, name availability and signed authorization for remote creation. Network lookup failed locally. No absence inferred. |
-| B07 | Operator | G2–G4 | Approve deployment accounts, endpoint credentials, budgets, time windows, network epoch, archive and DNS. No live test before explicit batch permission. |
-| B08 | L0 + database reviewer | E06-A | Run PostgreSQL 17 DDL in isolated temporary cluster and review schema consistency. Local initdb denied shared memory. Static checks alone cannot prove server acceptance. |
+| B01 | L0 + Circle operator | G0 | Match the live Stellar WASM and observed Sepolia bytecode to pinned source. Both mappings, fee snapshots and a historical attestation are verified. The treasury allowance and burn auth tree is specified from the pinned source and scheduled for G2 simulation against deployed contracts. |
+| B02 | L0 + LayerZero operator | G0 | Confirm current DVN/executor service readiness for the surveyed directional path, verify OFT source build and notices, and resolve the bounded XLM fee payer and refund tree. EIDs, bilateral default ULNs, DVNs, source executor and a protocol native quote were verified. Pair wiring is a deployment readback. |
+| B03 | L0 + Axelar operator | G0 | Reconcile the registry and deployed ITS hashes. The nested gas and metadata types, result arms and all 39 errors match client 2.1.1. Confirm selected manager and Hub registration and resolve operator fee and refund handling for the treasury caller. Both trust records and the typed fee snapshot are verified. |
+| B04 | L0 | G0 | The temporary Rust host and Axelar/Soroban WASM dependency graphs resolve and typecheck. Rehearse the final lockfiles, review Rust license notices and the image-stack LGPL obligations, and validate the candidate connector against the installed extension and exact supported wallet calls. The base images, Compose and the selected Actions are pinned. Confirm RPC/archive setup and explorer deep links for actual evidence. |
+| B05 | Founder | Waived | The founder waived collecting the authenticated organizer rules and submission form, exact cutoff and time zone, entrant eligibility and authorized public contact. The December 28 IST internal readiness target applies. |
+| B06 | Host A + founder | H0 | Repository, ownership, public visibility, all eleven refs and availability of protection APIs are verified. Signed authorization to publish the approved planning and H0 commits, apply rules and advance refs is pending. |
+| B07 | Operator | G2–G4 | Approve deployment accounts, endpoint credentials, budgets, time windows, network epoch, archive and DNS. Each deployment and live transaction batch needs explicit permission. |
+| B08 | L0 + database reviewer | E06-A | PostgreSQL 17.12 successfully installed 34 RLS-protected tables and passed restricted two-tenant checks. Rehearse actual SQLx migrations, concurrency, restart and ledger/RLS cases against E06-A. |

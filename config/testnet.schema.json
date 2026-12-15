@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "mode": {"const": "TESTNET"},
+    "revision": {"const": "R2.1"},
+    "epoch": {"type": "string", "pattern": "^0x[a-f0-9]{64}$"},
+    "specDigest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "routesEnabled": {"type": "array", "maxItems": 0}
+  },
+  "required": ["mode", "revision", "epoch", "specDigest", "routesEnabled"],
+  "additionalProperties": false
+}

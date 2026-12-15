@@ -1,0 +1,49 @@
+name: Critical gate verification
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        type: string
+        required: true
+        description: Reviewed candidate SHA
+      gate:
+        type: choice
+        required: true
+        options: [G1, G2, G3, G4, G5, G6, G8]
+      suites:
+        type: string
+        required: true
+        description: Space-separated approved suites
+
+permissions:
+  contents: read
+
+jobs:
+  critical-batch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    if: github.ref == 'refs/heads/main' && github.actor == 'integral-830'
+    steps:
+      - env:
+          CANDIDATE: ${{ inputs.candidate }}
+        run: '[[ $CANDIDATE =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ inputs.candidate }}
+          persist-credentials: false
+      - env:
+          GATE: ${{ inputs.gate }}
+          SUITES: ${{ inputs.suites }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          read -r -a suites <<< "$SUITES"
+          test "${#suites[@]}" -gt 0
+          if [[ $GATE == G6 ]]; then
+            suites=(critical-policy critical-settlement critical-cctp critical-layerzero critical-axelar critical-backend critical-agent-sdk critical-web-docs critical-spec critical-ci critical-release)
+          fi
+          printf 'Gate %s candidate %s\n' "$GATE" "$CANDIDATE"
+          for suite in "${suites[@]}"; do
+            bash scripts/ci-suite.sh "$suite"
+          done

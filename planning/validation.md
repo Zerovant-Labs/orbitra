@@ -15,7 +15,7 @@ This report separates static evidence from provider, host and product execution.
 | Bootstrap | operations/host-bootstrap.md and multi-host-handoff.md | Bash syntax only, no remote actions |
 | Verification | verification/ci-policy.md, test-matrix.yaml and live-testnet-plan.md | Decision cases only, no hosted CI or testnet execution |
 | Operations | security and operations sections | No deployed services, credentials or restore result |
-| Submission | submission/submission-checklist.md and demo-script.md | B05 exact official clock remains open |
+| Submission | submission/submission-checklist.md and demo-script.md | Founder waived B05 collection and confirmation |
 | Machine consistency | planning/validate.py | Checks recorded below |
 | Blockers | assumptions-and-blockers.md | G0 remains blocked |
 ## Reproduction limits
@@ -40,3 +40,7 @@ The offline pre-seal run validated the following on the review snapshot. Re-run 
 | Host | Markdown links and fenced Bash syntax checked |
 
 The validator checks published record shapes, positive and negative event examples, graph arithmetic and referential consistency. It cannot attest to the economic behavior of unimplemented contracts, provider uptime, hosted CI protections, package compatibility or database execution. Changes to the snapshot require rerunning validation. Do not interpret the test case count as product tests passed.
+
+## Host A review rerun
+
+The [Host A review](execution/host-a-g0-review.md) supersedes the initial snapshot's network and PostgreSQL access limits. The remote public repository and eleven refs were read back. A socket-only PostgreSQL 17.12 rehearsal installed the embedded DDL and exercised restricted tenant reads and write denial. Provider checks include unsigned simulation, WASM inspection and historical chain and Iris evidence. H0 and the approved release gate checks remain pending.

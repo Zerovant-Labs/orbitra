@@ -143,8 +143,8 @@
   source: stellar:testnet
   destination: eip155:11155111
   providerIds:
-  - null
-  - null
+  - 40600
+  - 40161
   passphrase: Test SDF Network ; September 2015
   sourceAsset: runtime:ORBLZ:SAC
   destinationAsset: runtime:ORBLZ:OFT
@@ -156,8 +156,18 @@
   minimumAtomic: 10
   maximumAtomic: 10000000
   limitRule: also enforce provider min/max, remaining balance and policy
-  addresses: {}
-  abi: BLOCKED L5
+  addresses:
+    stellar:
+      endpoint: CALTBA5S6GRJEHAXFP45LGGLKWWAF7HTZCPNUBUJF2HWWRRLQNV35AIV
+      sendLibrary: CCMLPCAWCPIIMXOHJJKU3NZLOFTT2O6QTB2UUFPN6SEHLK35QRHVKKMB
+      receiveLibrary: CCMLPCAWCPIIMXOHJJKU3NZLOFTT2O6QTB2UUFPN6SEHLK35QRHVKKMB
+      executor: CCAVZ7ESAV3PDJ6PISRCXVZCXFFH4NGI7K7MVMZZDR33LC5AD3UPZATT
+    sepolia:
+      endpoint: '0x6edce65403992e310a62460808c4b910d972f10f'
+      sendLibrary: '0xcc1ae8cf5d3904cef3360a9532b477529b177cce'
+      receiveLibrary: '0xdaf00f5ee2158dd58e0d3857851c432e34a3a851'
+      executor: '0x718b92b5cb0a5552039b593faf724d182a881eda'
+  abi: L5 pinned OFT source, deployed endpoint spec read back, peer ABI subject to B02
   operation: TRANSFER
   authority: Soroban policy contract
   recipient: 20-byte Sepolia beneficiary
@@ -183,13 +193,14 @@
   evidence: UNVERIFIED
   enabled: false
   blocker: B02
-  asOf: '2026-12-15'
+  asOf: '2026-12-16'
   sources:
   - https://docs.layerzero.network/v2/developers/stellar/oft/overview
   - https://docs.layerzero.network/v2/developers/stellar/oapp/overview
   - https://docs.layerzero.network/v2/deployments/chains/stellar-testnet
   - https://docs.layerzero.network/v2/deployments/chains/sepolia
-  - https://github.com/LayerZero-Labs/monorepo-external/tree/main/apps/oft-app/contracts/stellar/oft-core
+  - https://github.com/LayerZero-Labs/monorepo-external/tree/4a46c30bad146cdcb437220c6e2ca735b826bec5/apps/oft-app/contracts/stellar/oft-core
+  - https://metadata.layerzero-api.com/v1/metadata/deployments
   - https://docs.layerzero.network/v2/developers/evm/oft/quickstart
   - https://developers.stellar.org/docs/build/guides/transactions/signing-soroban-invocations
   - https://developers.stellar.org/docs/data/apis/rpc/api-reference/methods/getEvents

@@ -1,7 +1,15 @@
-# G0 readiness · R2.1 · 15 December 2026
-**BLOCKED. No release authority.** Founder direction is recorded. Public Zerovant-Labs/orbitra and Apache-2.0 remain subject to dependency and event checks. Require actual test USDC, ORBLZ and ORBAX transfers. Target readiness before 28 December IST. H0 and G1–G8 have not started. No product code, publication, wallet funding, live verification or worker release has occurred.
+# G0 readiness · R2.1 review update · 16 December 2026 IST
 
-Use the validation report for structural coverage. Open G0 items in assumptions-and-blockers.md still require primary evidence. No live fixture or approval record has been manufactured. The source mandate takes precedence over ADRs, then financial and interface contracts, assignments and explanatory documentation. Any conflict stops affected acceptance until L0 publishes a new digest.
+**Technical G0 remains blocked. The founder authorized H0 and conditional local executor release.** The founder made the existing repository public. All eleven refs still point to the pushed planning commit. GitHub branch protections are available and have not been configured. The canonical release scope requires actual test USDC, ORBLZ and ORBAX transfers and targets readiness before December 28 IST.
+
+Read the [Host A G0 review](execution/host-a-g0-review.md) and [canonical blocker register](assumptions-and-blockers.md). Read-only contract checks established Circle's bilateral mappings, LayerZero's testnet pathway configuration and Axelar's bilateral trust. Axelar's observed WASM hash differs from its registry. Provider provenance and dependency/license work remain open. The founder waived the B05 organizer and entrant-information checks.
+
+The source mandate takes precedence over ADRs, then financial and interface contracts, assignments and explanatory documentation. A material conflict stops affected acceptance until L0 publishes an approved new digest.
+
+## Founder foundation authorization
+
+See the [local release decision](execution/host-a-local-release.md) for the exception and the signed handoff procedure.
 
 ## Founder decision reserved
-Once the G0 blockers are closed, present SHA256SUMS digest, registry readbacks, completed §13.2 review and exact file inventory. Request a signed G0 decision covering R2.1 scope, three actual transfers, financial authority and recovery model, license and ownership, testnet-only risk, Host A procedure, schedule and lean CI. G0 alone does not authorize repository mutation, signing or deployment. H0 remote approval, signed G1 release, operator batch approvals and G7 publication/submission authorization are separate.
+
+After B01–B04 closure, record the signed G0 decision against the exact digest, including all three actual token transfer targets, authority and recovery, license/ownership, testnet risks, schedule and lean CI. The B05 waiver is recorded in the G0 review. Record authorization for Host A remote mutations with the foundation review. G1 worker release and testnet operator batches have separate records.

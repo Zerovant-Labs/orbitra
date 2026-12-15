@@ -943,8 +943,7 @@
                 "minLength": 1
               },
               "provider": {
-                "type": "string",
-                "minLength": 1
+                "const": "CCTP_V2"
               },
               "environment": {
                 "type": "string",
@@ -962,7 +961,9 @@
                 "type": "array",
                 "items": {
                   "type": "integer"
-                }
+                },
+                "minItems": 2,
+                "maxItems": 2
               },
               "passphrase": {
                 "type": "string",
@@ -1217,8 +1218,7 @@
                 "minLength": 1
               },
               "provider": {
-                "type": "string",
-                "minLength": 1
+                "const": "LZ_OFT_V2"
               },
               "environment": {
                 "type": "string",
@@ -1235,8 +1235,12 @@
               "providerIds": {
                 "type": "array",
                 "items": {
-                  "type": "null"
-                }
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4294967295
+                },
+                "minItems": 2,
+                "maxItems": 2
               },
               "passphrase": {
                 "type": "string",
@@ -1275,7 +1279,70 @@
                 "minLength": 1
               },
               "addresses": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "stellar": {
+                    "type": "object",
+                    "properties": {
+                      "endpoint": {
+                        "type": "string",
+                        "pattern": "^C[A-Z2-7]{55}$"
+                      },
+                      "sendLibrary": {
+                        "type": "string",
+                        "pattern": "^C[A-Z2-7]{55}$"
+                      },
+                      "receiveLibrary": {
+                        "type": "string",
+                        "pattern": "^C[A-Z2-7]{55}$"
+                      },
+                      "executor": {
+                        "type": "string",
+                        "pattern": "^C[A-Z2-7]{55}$"
+                      }
+                    },
+                    "required": [
+                      "endpoint",
+                      "sendLibrary",
+                      "receiveLibrary",
+                      "executor"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "sepolia": {
+                    "type": "object",
+                    "properties": {
+                      "endpoint": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-fA-F]{40}$"
+                      },
+                      "sendLibrary": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-fA-F]{40}$"
+                      },
+                      "receiveLibrary": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-fA-F]{40}$"
+                      },
+                      "executor": {
+                        "type": "string",
+                        "pattern": "^0x[0-9a-fA-F]{40}$"
+                      }
+                    },
+                    "required": [
+                      "endpoint",
+                      "sendLibrary",
+                      "receiveLibrary",
+                      "executor"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "stellar",
+                  "sepolia"
+                ],
+                "additionalProperties": false
               },
               "abi": {
                 "type": "string",
@@ -1443,8 +1510,7 @@
                 "minLength": 1
               },
               "provider": {
-                "type": "string",
-                "minLength": 1
+                "const": "AXELAR_ITS"
               },
               "environment": {
                 "type": "string",
@@ -1463,7 +1529,9 @@
                 "items": {
                   "type": "string",
                   "minLength": 1
-                }
+                },
+                "minItems": 2,
+                "maxItems": 2
               },
               "passphrase": {
                 "type": "string",

@@ -1,0 +1,38 @@
+services:
+  db:
+    image: docker.io/library/postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    environment:
+      POSTGRES_DB: orbitra_fixture
+      POSTGRES_USER: orbitra_fixture
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - 127.0.0.1:${ORBITRA_DB_PORT:-5432}:5432
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U orbitra_fixture -d orbitra_fixture]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    profiles: [foundation]
+    build:
+      context: .
+      dockerfile: infra/release/api.Dockerfile
+    read_only: true
+    environment:
+      ORBITRA_CONTAINER: "1"
+      ORBITRA_MODE: LOCAL
+    ports:
+      - 127.0.0.1:${ORBITRA_API_PORT:-8080}:8080
+  web:
+    profiles: [foundation]
+    build:
+      context: .
+      dockerfile: infra/release/web.Dockerfile
+    environment:
+      NEXT_TELEMETRY_DISABLED: "1"
+    ports:
+      - 127.0.0.1:${ORBITRA_WEB_PORT:-3000}:3000
+volumes:
+  dbdata:

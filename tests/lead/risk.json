@@ -1,0 +1,99 @@
+[
+  {
+    "case": "style only",
+    "files": [
+      "apps/web/app/theme.css"
+    ],
+    "semantic": "COSMETIC",
+    "expected": "C0",
+    "jobs": []
+  },
+  {
+    "case": "read-only formatting",
+    "files": [
+      "apps/web/src/presentation/date.ts"
+    ],
+    "semantic": "DISPLAY",
+    "expected": "C1",
+    "jobs": []
+  },
+  {
+    "case": "signature hidden by style",
+    "files": [
+      "apps/web/app/theme.css"
+    ],
+    "semantic": "CRITICAL",
+    "expected": "C2",
+    "jobs": [
+      "critical-web-docs"
+    ]
+  },
+  {
+    "case": "deleted authority test",
+    "files": [
+      "tests/e01/E01-B.rs"
+    ],
+    "semantic": "DELETE",
+    "expected": "C2",
+    "jobs": [
+      "critical-policy"
+    ]
+  },
+  {
+    "case": "renamed wallet",
+    "files": [
+      "apps/web/src/wallet.ts",
+      "docs/editorial/wallet.md"
+    ],
+    "semantic": "RENAME",
+    "expected": "C2",
+    "jobs": [
+      "critical-web-docs"
+    ]
+  },
+  {
+    "case": "mixed edit",
+    "files": [
+      "docs/editorial/intro.md",
+      "contracts/external/settlement/OrbitraVault.sol"
+    ],
+    "semantic": "CRITICAL",
+    "expected": "C2",
+    "jobs": [
+      "critical-settlement"
+    ]
+  },
+  {
+    "case": "critical documentation",
+    "files": [
+      "docs/editorial/limits.md"
+    ],
+    "semantic": "CRITICAL",
+    "expected": "C2",
+    "jobs": [
+      "critical-web-docs"
+    ]
+  },
+  {
+    "case": "classifier change",
+    "files": [
+      "scripts/classify.py"
+    ],
+    "semantic": "CRITICAL",
+    "expected": "C2",
+    "jobs": [
+      "critical-ci"
+    ]
+  },
+  {
+    "case": "unknown",
+    "files": [
+      "unregistered/input"
+    ],
+    "semantic": "UNKNOWN",
+    "expected": "C2",
+    "jobs": [
+      "BLOCK_UNMAPPED"
+    ]
+  }
+]

@@ -1,5 +1,5 @@
 # Founder-owned submission
-Use December 9 official rules supplied by the founder, §§2–5 and 7–12. Confirm DoraHacks countdown, changed rules and actual BUIDL fields before G0 and submission. Event dates December 14–29, 2026. No verified official time of day. Internal readiness target Dec 27 18:00 UTC = 23:30 IST. No late work assumptions.
+Use December 9 official rules supplied by the founder, §§2–5 and 7–12. The founder waived the B05 collection of authenticated DoraHacks rules, form, exact cutoff, eligibility and authorized contact. The published event dates are December 14–29, 2026. Use the internal readiness target of December 27 at 18:00 UTC, or 23:30 IST, for scheduling.
 
 All human entrants confirm age and majority, location, citizenship, sanctions, crypto legality, employment, conflict and contractual eligibility privately, both at entry and payout. Register one original BUIDL. Only submission-window work counts. Preserve Git history, prior-code disclosures, authorized assets, Apache-2.0 and dependency terms. Eight executor roles are engineering assignments, never fictitious team members.
 

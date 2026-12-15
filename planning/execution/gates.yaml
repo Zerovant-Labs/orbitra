@@ -1,7 +1,7 @@
 - id: G0
   target: pre-H0
   signer: Founder
-  conditions: All §13.2 checks, B01–B05 resolved, frozen R2.1 digest, trust, scope, license and workflow signed
+  conditions: All applicable §13.2 checks, B01–B04 resolved, B05 waived by the founder, frozen R2.1 digest, trust, scope, license and workflow signed. Founder authorized a separate local fixture foundation release.
   record: evidence/lead/G0.json
   requiredFields:
   - sha
@@ -15,7 +15,7 @@
 - id: G1
   target: '8'
   signer: Host A + L0
-  conditions: Eight remote refs, clean clone doctor, risk fixtures and all acknowledgements
+  conditions: Eight remote refs, clean clone doctor, risk fixtures and all acknowledgements. The local fixture exception allows starts after each worker verifies their own checkout and doctor.
   record: evidence/lead/G1.json
   requiredFields:
   - sha

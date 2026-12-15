@@ -27,6 +27,8 @@ sharedReadOnly:
 - compose.yaml
 - .env.example
 - .gitignore
+- .dockerignore
+- tsconfig.json
 - LICENSE
 - NOTICE
 - README.md

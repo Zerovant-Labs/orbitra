@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+target/
+out/
+cache/
+.orbitra/
+__pycache__/
+.DS_Store

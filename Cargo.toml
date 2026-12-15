@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = ["crates/domain", "crates/settlement", "crates/rail-common", "crates/rail-cctp", "crates/rail-layerzero", "crates/rail-axelar", "crates/api", "crates/indexer", "crates/agent", "crates/sdk", "contracts/stellar/treasury-policy", "contracts/stellar/rail-cctp", "contracts/stellar/rail-layerzero", "contracts/stellar/rail-axelar", "examples/rust"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.100.1"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+axum = "=0.8.9"
+serde = { version = "=1.0.230", features = ["derive"] }
+tokio = { version = "=1.54.2", features = ["macros", "net", "rt-multi-thread"] }
+soroban-sdk = "=25.3.0"
+orbitra-rail-common = { path = "crates/rail-common" }
+orbitra-sdk = { path = "crates/sdk" }
+
+[profile.release]
+opt-level = "s"
+overflow-checks = true
+lto = true
+panic = "abort"

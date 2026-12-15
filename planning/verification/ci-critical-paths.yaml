@@ -48,6 +48,9 @@ C2:
 - compose.yaml
 - .env.example
 - .gitignore
+- .dockerignore
+- tests/lead/**
+- tsconfig.json
 - LICENSE
 - NOTICE
 - README.md

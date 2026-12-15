@@ -15,10 +15,11 @@ Access date applies to all rows, including attempted reads. Documentation establ
 | C10 | https://github.com/circlefin/stellar-cctp/blob/master/contracts/token-messenger-minter-v2/src/deposit.rs | deposit_for_burn_impl | local units, conversion, caller as sender, same comparison required |
 | L1 | https://docs.layerzero.network/v2/developers/stellar/oft/overview | V2 LockUnlock | SAC lock and OFT fees, no pathway proof |
 | L2 | https://docs.layerzero.network/v2/developers/stellar/oapp/overview | peer wiring | 32 byte peer, simulator and CLI caveat |
-| L3 | https://docs.layerzero.network/v2/deployments/chains/stellar-testnet | testnet registry | dynamic values inaccessible, blocked |
-| L4 | https://docs.layerzero.network/v2/deployments/chains/sepolia | Sepolia registry | dynamic values inaccessible, blocked |
-| L5 | https://github.com/LayerZero-Labs/monorepo-external/tree/main/apps/oft-app/contracts/stellar/oft-core | OFTCore | source location only, license and release SHA pending |
+| L3 | https://docs.layerzero.network/v2/deployments/chains/stellar-testnet | testnet registry | use L7 keyed response for values |
+| L4 | https://docs.layerzero.network/v2/deployments/chains/sepolia | Sepolia registry | use L7 keyed response for values |
+| L5 | https://github.com/LayerZero-Labs/monorepo-external/tree/4a46c30bad146cdcb437220c6e2ca735b826bec5/apps/oft-app/contracts/stellar/oft-core | OFT Core | immutable source, checked directory license, transitive review pending |
 | L6 | https://docs.layerzero.network/v2/developers/evm/oft/quickstart | EVM OFT | token debit and credit mechanism |
+| L7 | https://metadata.layerzero-api.com/v1/metadata/deployments | `stellar-testnet` and `sepolia-testnet`, version 2, 2026-12-16 IST | EIDs and addresses, separate path and service proof required |
 | A1 | https://docs.axelar.dev/its/integrations/stellar/intro | Stellar ITS | chain name, token IDs, address encoding, SDK 25 |
 | A2 | https://docs.axelar.dev/its/integrations/stellar/its-tokens | deploy and send | remote deployment, obtain address from token ID |
 | A3 | https://docs.axelar.dev/its/integrations/stellar/its-contracts | ITS contract reference | client methods, verify deployment ABI |
@@ -30,7 +31,7 @@ Access date applies to all rows, including attempted reads. Documentation establ
 | S3 | https://developers.stellar.org/docs/build/guides/storage/use-persistent | persistent storage | balances and durable keys |
 | S4 | https://developers.stellar.org/docs/build/security-docs/threat-modeling/threat-modeling-how-to | threat modeling | trust boundary review |
 | S5 | https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0010.md | SEP-10 | challenge verification, pin revision |
-| S6 | https://github.com/stellar/rs-soroban-sdk/releases/tag/v25.1.1 | release 25.1.1 | SDK compatibility candidate |
+| S6 | https://github.com/stellar/rs-soroban-sdk/releases/tag/v25.3.0 | release 25.3.0 | SDK compatibility candidate |
 | S7 | https://github.com/stellar/stellar-cli/releases | 30.0.1 | compatibility with pinned SDK needs rehearsal |
 | S8 | https://github.com/stellar/js-stellar-sdk/releases | v17.5.0 | JS integration candidate |
 | S9 | https://github.com/stellar/freighter/releases | 5.54.0 | extension release, connector proof pending |
@@ -59,4 +60,4 @@ Access date applies to all rows, including attempted reads. Documentation establ
 | H4 | https://dorahacks.io/hackathon/stellar-hacks-full-orbit | details | inaccessible, confirm submission fields |
 
 ## Additional supporting checks
-On 2026-12-15 the [Circle V2 messages reference](https://developers.circle.com/api-reference/cctp/all/get-messages-v2) exposed the Iris sandbox endpoint. The tagged external tools in dependency-versions.yaml include their release URLs. Existence of a tag does not establish release compatibility or license clearance. Direct LayerZero metadata and DoraHacks page access failed. The testnet addresses in route-matrix.yaml pass structural checksum tests only. A successful registry read is not network health evidence.
+On 2026-12-15 the [Circle V2 messages reference](https://developers.circle.com/api-reference/cctp/all/get-messages-v2) exposed the Iris sandbox endpoint. The tagged external tools in dependency-versions.yaml include their release URLs. The [Host A review](../execution/host-a-g0-review.md) records the successful LayerZero metadata and on-chain readbacks, deployed ABI inspection and DoraHacks access limit. The enabled route manifest requires Orbitra live transfer evidence and approval.

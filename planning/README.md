@@ -1,5 +1,5 @@
 # Orbitra · planning review R2.1
-**G0 blocked.** Read [current status](PLAN-STATUS.md), [open evidence](assumptions-and-blockers.md), [architecture](architecture/system.md), [routes](integrations/route-matrix.md) and [execution sequence](execution/master-schedule.md). This is planning material. No baseline, implementation, publication, deployment or worker authorization is included.
+**G0 blocked.** Read [current status](PLAN-STATUS.md), [open evidence](assumptions-and-blockers.md), [architecture](architecture/system.md), [routes](integrations/route-matrix.md) and [execution sequence](execution/master-schedule.md). This is the local planning review for the already public repository. See the [Host A G0 review](execution/host-a-g0-review.md) for observed evidence and remaining approvals.
 
 Mandate [ORBITRA-MASTER-PLAN-R2](../AGENTS.md) takes precedence. Requirements and ADRs govern scope, financial and interface contracts govern semantics, assignments govern permitted edits. Resolve contradictions with L0 before execution. The supplied orb-AGENTS.md is retained outside this package as original input. Do not stage it in the future repository.
 
@@ -39,6 +39,8 @@ Use Python 3.14, PyYAML 6.0.3, jsonschema 4.26.0, networkx 3.6.1, openapi-spec-v
 - [execution/dependency-graph.md](execution/dependency-graph.md)
 - [execution/gates.yaml](execution/gates.yaml)
 - [execution/handoff-template.md](execution/handoff-template.md)
+- [execution/host-a-g0-review.md](execution/host-a-g0-review.md)
+- [execution/host-a-local-release.md](execution/host-a-local-release.md)
 - [execution/integration-runbook.md](execution/integration-runbook.md)
 - [execution/master-schedule.md](execution/master-schedule.md)
 - [execution/milestones.yaml](execution/milestones.yaml)

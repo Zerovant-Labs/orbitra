@@ -1,0 +1,34 @@
+{
+  "fixture": true,
+  "intent": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "orgId": "00000000-0000-4000-8000-000000000001",
+    "treasuryId": "00000000-0000-4000-8000-000000000001",
+    "quoteId": "00000000-0000-4000-8000-000000000001",
+    "policyId": "00000000-0000-4000-8000-000000000001",
+    "proposerId": "00000000-0000-4000-8000-000000000001",
+    "nonce": "0x0000000000000000000000000000000000000000000000000000000000000001",
+    "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+    "deadline": "2026-12-18T12:02:00Z",
+    "status": "COMPLETED",
+    "revision": 9
+  },
+  "route": "cctp-stellar-sepolia-usdc-v1",
+  "milestones": [
+    "DRAFT",
+    "AWAITING_APPROVAL",
+    "AUTHORIZED",
+    "RESERVED",
+    "FINALIZED",
+    "PENDING",
+    "RECEIVED",
+    "ACTION_PENDING",
+    "COMPLETED"
+  ],
+  "sourceGross": "10000000",
+  "actualFee": "5000",
+  "actualCredit": "995000",
+  "claimRemaining": "0",
+  "units": "source 7, destination and fee 6",
+  "expectedDebits": 1
+}

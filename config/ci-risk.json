@@ -1,0 +1,227 @@
+{
+  "C0": [
+    "docs/editorial/**",
+    "apps/web/public/art/**",
+    "apps/web/app/theme.css"
+  ],
+  "C1": [
+    "apps/web/src/presentation/**",
+    "examples/read-only/**"
+  ],
+  "C2": [
+    "AGENTS.md",
+    "planning/**",
+    "spec/**",
+    "config/**",
+    "scripts/**",
+    ".github/**",
+    "crates/rail-common/**",
+    "packages/generated-types/**",
+    "evidence/lead/**",
+    "infra/release/**",
+    "**/Cargo.toml",
+    "**/package.json",
+    "**/tsconfig.json",
+    "**/Cargo.lock",
+    "**/pnpm-lock.yaml",
+    "**/foundry.toml",
+    "**/Dockerfile",
+    "Cargo.toml",
+    "Cargo.lock",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "package.json",
+    "rust-toolchain.toml",
+    "foundry.toml",
+    "compose.yaml",
+    ".env.example",
+    ".gitignore",
+    ".dockerignore",
+    "tests/lead/**",
+    "tsconfig.json",
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "crates/domain/**",
+    "contracts/stellar/treasury-policy/**",
+    "contracts/external/authorization/**",
+    "tests/e01/**",
+    "evidence/e01/**",
+    "crates/settlement/**",
+    "contracts/stellar/settlement-vault/**",
+    "contracts/external/settlement/**",
+    "tests/e02/**",
+    "evidence/e02/**",
+    "crates/rail-cctp/**",
+    "contracts/stellar/rail-cctp/**",
+    "contracts/external/rail-cctp/**",
+    "tests/e03/**",
+    "evidence/e03/**",
+    "crates/rail-layerzero/**",
+    "contracts/stellar/rail-layerzero/**",
+    "contracts/external/rail-layerzero/**",
+    "tests/e04/**",
+    "evidence/e04/**",
+    "crates/rail-axelar/**",
+    "contracts/stellar/rail-axelar/**",
+    "contracts/external/rail-axelar/**",
+    "tests/e05/**",
+    "evidence/e05/**",
+    "crates/api/**",
+    "crates/indexer/**",
+    "migrations/**",
+    "infra/backend/**",
+    "tests/e06/**",
+    "evidence/e06/**",
+    "crates/agent/**",
+    "crates/sdk/**",
+    "packages/sdk/**",
+    "examples/**",
+    "tests/e07/**",
+    "evidence/e07/**",
+    "apps/web/**",
+    "docs/**",
+    "infra/web/**",
+    "tests/e08/**",
+    "evidence/e08/**"
+  ],
+  "jobs": {
+    "E01": "critical-policy",
+    "E02": "critical-settlement",
+    "E03": "critical-cctp",
+    "E04": "critical-layerzero",
+    "E05": "critical-axelar",
+    "E06": "critical-backend",
+    "E07": "critical-agent-sdk",
+    "E08": "critical-web-docs"
+  },
+  "impacted": {
+    "E01": [
+      "critical-agent-sdk",
+      "critical-axelar",
+      "critical-backend",
+      "critical-cctp",
+      "critical-layerzero",
+      "critical-settlement",
+      "critical-web-docs"
+    ],
+    "E02": [
+      "critical-backend"
+    ],
+    "E03": [
+      "critical-backend"
+    ],
+    "E04": [
+      "critical-backend"
+    ],
+    "E05": [
+      "critical-backend"
+    ],
+    "E06": [],
+    "E07": [
+      "critical-backend",
+      "critical-web-docs"
+    ],
+    "E08": []
+  },
+  "shared": [
+    "AGENTS.md",
+    "planning/**",
+    "spec/**",
+    "config/**",
+    "scripts/**",
+    ".github/**",
+    "crates/rail-common/**",
+    "packages/generated-types/**",
+    "evidence/lead/**",
+    "infra/release/**",
+    "**/Cargo.toml",
+    "**/package.json",
+    "**/tsconfig.json",
+    "**/Cargo.lock",
+    "**/pnpm-lock.yaml",
+    "**/foundry.toml",
+    "**/Dockerfile",
+    "Cargo.toml",
+    "Cargo.lock",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "package.json",
+    "rust-toolchain.toml",
+    "foundry.toml",
+    "compose.yaml",
+    ".env.example",
+    ".gitignore",
+    ".dockerignore",
+    "tsconfig.json",
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md"
+  ],
+  "owners": {
+    "E01": [
+      "crates/domain/**",
+      "contracts/stellar/treasury-policy/**",
+      "contracts/external/authorization/**",
+      "tests/e01/**",
+      "evidence/e01/**"
+    ],
+    "E02": [
+      "crates/settlement/**",
+      "contracts/stellar/settlement-vault/**",
+      "contracts/external/settlement/**",
+      "tests/e02/**",
+      "evidence/e02/**"
+    ],
+    "E03": [
+      "crates/rail-cctp/**",
+      "contracts/stellar/rail-cctp/**",
+      "contracts/external/rail-cctp/**",
+      "tests/e03/**",
+      "evidence/e03/**"
+    ],
+    "E04": [
+      "crates/rail-layerzero/**",
+      "contracts/stellar/rail-layerzero/**",
+      "contracts/external/rail-layerzero/**",
+      "tests/e04/**",
+      "evidence/e04/**"
+    ],
+    "E05": [
+      "crates/rail-axelar/**",
+      "contracts/stellar/rail-axelar/**",
+      "contracts/external/rail-axelar/**",
+      "tests/e05/**",
+      "evidence/e05/**"
+    ],
+    "E06": [
+      "crates/api/**",
+      "crates/indexer/**",
+      "migrations/**",
+      "infra/backend/**",
+      "tests/e06/**",
+      "evidence/e06/**"
+    ],
+    "E07": [
+      "crates/agent/**",
+      "crates/sdk/**",
+      "packages/sdk/**",
+      "examples/**",
+      "tests/e07/**",
+      "evidence/e07/**"
+    ],
+    "E08": [
+      "apps/web/**",
+      "docs/**",
+      "infra/web/**",
+      "tests/e08/**",
+      "evidence/e08/**"
+    ]
+  }
+}

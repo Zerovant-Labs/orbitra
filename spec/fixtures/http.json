@@ -1,0 +1,1163 @@
+{
+  "health": {
+    "path": "/healthz",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "status": "OK",
+      "checkedAt": "2026-12-18T12:00:00Z"
+    }
+  },
+  "ready": {
+    "path": "/readyz",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "status": "OK",
+      "checkedAt": "2026-12-18T12:00:00Z"
+    }
+  },
+  "capabilities": {
+    "path": "/api/v1/capabilities",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "mode": "LOCAL",
+      "version": "1.0.0",
+      "spec": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "webhooks": false
+    }
+  },
+  "networks": {
+    "path": "/api/v1/networks",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "stellar:testnet",
+          "providerIds": [
+            "CCTP:27"
+          ],
+          "finality": "closed ledger"
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "assets": {
+    "path": "/api/v1/assets",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+          "network": "stellar:testnet",
+          "decimals": 7,
+          "symbol": "USDC",
+          "testOnly": true
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "routes": {
+    "path": "/api/v1/routes",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "route": "cctp-stellar-sepolia-usdc-v1",
+          "source": "stellar:testnet",
+          "destination": "eip155:11155111",
+          "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+          "destinationAsset": "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238",
+          "actions": [
+            "REFERENCE_DEPOSIT"
+          ],
+          "evidence": "UNVERIFIED",
+          "available": false,
+          "reason": "Awaiting testnet evidence",
+          "checkedAt": "2026-12-18T12:00:00Z"
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "challenge": {
+    "path": "/api/v1/auth/challenge",
+    "method": "POST",
+    "headers": {},
+    "body": {
+      "orgId": "00000000-0000-4000-8000-000000000001",
+      "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "kind": "SEP10"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "payload": "Zml4dHVyZQ==",
+      "expiresAt": "2026-12-18T12:02:00Z"
+    }
+  },
+  "verify": {
+    "path": "/api/v1/auth/verify",
+    "method": "POST",
+    "headers": {},
+    "body": {
+      "challengeId": "00000000-0000-4000-8000-000000000001",
+      "signature": "Zml4dHVyZQ=="
+    },
+    "status": 200,
+    "response": {
+      "user": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "orgId": "00000000-0000-4000-8000-000000000001",
+        "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+        "role": "OPERATOR",
+        "enabled": true
+      },
+      "expiresAt": "2026-12-18T12:02:00Z"
+    }
+  },
+  "logout": {
+    "path": "/api/v1/auth/logout",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "accepted": true
+    }
+  },
+  "me": {
+    "path": "/api/v1/me",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "user": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "orgId": "00000000-0000-4000-8000-000000000001",
+        "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+        "role": "OPERATOR",
+        "enabled": true
+      },
+      "expiresAt": "2026-12-18T12:02:00Z"
+    }
+  },
+  "treasuries": {
+    "path": "/api/v1/treasuries",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "orgId": "00000000-0000-4000-8000-000000000001",
+          "name": "Fixture",
+          "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+          "epoch": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "paused": true,
+          "createdAt": "2026-12-18T12:00:00Z"
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "createTreasury": {
+    "path": "/api/v1/treasuries",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "name": "Fixture",
+      "admins": [
+        "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+      ],
+      "operators": [
+        "GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H"
+      ]
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "phase": "CREATE",
+      "network": "stellar:testnet",
+      "signer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "unsigned": "Zml4dHVyZQ==",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "expiresAt": "2026-12-18T12:02:00Z"
+    }
+  },
+  "treasury": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "orgId": "00000000-0000-4000-8000-000000000001",
+      "name": "Fixture",
+      "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+      "epoch": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "paused": true,
+      "createdAt": "2026-12-18T12:00:00Z"
+    }
+  },
+  "accounts": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/accounts",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "orgId": "00000000-0000-4000-8000-000000000001",
+          "treasuryId": "00000000-0000-4000-8000-000000000001",
+          "network": "stellar:testnet",
+          "address": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+          "verifiedAt": "2026-12-18T12:00:00Z",
+          "enabled": true
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "linkAccount": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/accounts",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "address": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "network": "stellar:testnet",
+      "proof": {
+        "challengeId": "00000000-0000-4000-8000-000000000001",
+        "signature": "Zml4dHVyZQ=="
+      }
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "orgId": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "network": "stellar:testnet",
+      "address": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "verifiedAt": "2026-12-18T12:00:00Z",
+      "enabled": true
+    }
+  },
+  "balances": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/balances",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "observation": {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "orgId": "00000000-0000-4000-8000-000000000001",
+            "treasuryId": "00000000-0000-4000-8000-000000000001",
+            "accountId": "00000000-0000-4000-8000-000000000001",
+            "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+            "height": "10000000",
+            "blockHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+            "observed": "10000000",
+            "observedAt": "2026-12-18T12:00:00Z"
+          },
+          "available": "10000000",
+          "held": "0",
+          "inFlight": "0",
+          "received": "0",
+          "stale": false
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "policies": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/policies",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "orgId": "00000000-0000-4000-8000-000000000001",
+          "treasuryId": "00000000-0000-4000-8000-000000000001",
+          "version": 1,
+          "rules": {
+            "start": "2026-12-18T12:00:00Z",
+            "end": "2026-12-19T12:00:00Z",
+            "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+            "routes": [
+              "cctp-stellar-sepolia-usdc-v1"
+            ],
+            "beneficiaries": [
+              "0x1212121212121212121212121212121212121212"
+            ],
+            "actions": [
+              "REFERENCE_DEPOSIT"
+            ],
+            "perIntent": "30000000",
+            "daily": "40000000",
+            "exposure": "60000000",
+            "feeCap": "100000",
+            "nativeCap": "5000000",
+            "minimum": "990000",
+            "threshold": 1,
+            "approvers": [
+              "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+            ]
+          },
+          "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "state": "DRAFT"
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "createPolicy": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/policies",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "rules": {
+        "start": "2026-12-18T12:00:00Z",
+        "end": "2026-12-19T12:00:00Z",
+        "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "routes": [
+          "cctp-stellar-sepolia-usdc-v1"
+        ],
+        "beneficiaries": [
+          "0x1212121212121212121212121212121212121212"
+        ],
+        "actions": [
+          "REFERENCE_DEPOSIT"
+        ],
+        "perIntent": "30000000",
+        "daily": "40000000",
+        "exposure": "60000000",
+        "feeCap": "100000",
+        "nativeCap": "5000000",
+        "minimum": "990000",
+        "threshold": 1,
+        "approvers": [
+          "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+        ]
+      }
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "orgId": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "version": 1,
+      "rules": {
+        "start": "2026-12-18T12:00:00Z",
+        "end": "2026-12-19T12:00:00Z",
+        "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "routes": [
+          "cctp-stellar-sepolia-usdc-v1"
+        ],
+        "beneficiaries": [
+          "0x1212121212121212121212121212121212121212"
+        ],
+        "actions": [
+          "REFERENCE_DEPOSIT"
+        ],
+        "perIntent": "30000000",
+        "daily": "40000000",
+        "exposure": "60000000",
+        "feeCap": "100000",
+        "nativeCap": "5000000",
+        "minimum": "990000",
+        "threshold": 1,
+        "approvers": [
+          "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+        ]
+      },
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "state": "DRAFT"
+    }
+  },
+  "policy": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/policies/00000000-0000-4000-8000-000000000001",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "orgId": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "version": 1,
+      "rules": {
+        "start": "2026-12-18T12:00:00Z",
+        "end": "2026-12-19T12:00:00Z",
+        "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "routes": [
+          "cctp-stellar-sepolia-usdc-v1"
+        ],
+        "beneficiaries": [
+          "0x1212121212121212121212121212121212121212"
+        ],
+        "actions": [
+          "REFERENCE_DEPOSIT"
+        ],
+        "perIntent": "30000000",
+        "daily": "40000000",
+        "exposure": "60000000",
+        "feeCap": "100000",
+        "nativeCap": "5000000",
+        "minimum": "990000",
+        "threshold": 1,
+        "approvers": [
+          "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+        ]
+      },
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "state": "DRAFT"
+    }
+  },
+  "simulate": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/policies/00000000-0000-4000-8000-000000000001/simulate",
+    "method": "POST",
+    "headers": {},
+    "body": {
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "accountId": "00000000-0000-4000-8000-000000000001",
+      "route": "cctp-stellar-sepolia-usdc-v1",
+      "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "gross": "10000000",
+      "beneficiary": "0x1212121212121212121212121212121212121212",
+      "action": "REFERENCE_DEPOSIT"
+    },
+    "status": 200,
+    "response": {
+      "allowed": true,
+      "reasons": [
+        "Fixture"
+      ],
+      "snapshot": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    }
+  },
+  "activate": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/policies/00000000-0000-4000-8000-000000000001/activate",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "phase": "ACTIVATE",
+      "network": "stellar:testnet",
+      "signer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "unsigned": "Zml4dHVyZQ==",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "expiresAt": "2026-12-18T12:02:00Z"
+    }
+  },
+  "revokePolicy": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/policies/00000000-0000-4000-8000-000000000001/revoke",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "phase": "REVOKE",
+      "network": "stellar:testnet",
+      "signer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "unsigned": "Zml4dHVyZQ==",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "expiresAt": "2026-12-18T12:02:00Z"
+    }
+  },
+  "delegations": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/delegations",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "orgId": "00000000-0000-4000-8000-000000000001",
+          "treasuryId": "00000000-0000-4000-8000-000000000001",
+          "userId": "00000000-0000-4000-8000-000000000001",
+          "route": "cctp-stellar-sepolia-usdc-v1",
+          "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+          "cap": "10000000",
+          "expiresAt": "2026-12-18T12:02:00Z",
+          "revoked": true
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "delegate": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/delegations",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "route": "cctp-stellar-sepolia-usdc-v1",
+      "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "cap": "10000000",
+      "expiresAt": "2026-12-18T12:02:00Z"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "phase": "DELEGATE",
+      "network": "stellar:testnet",
+      "signer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "unsigned": "Zml4dHVyZQ==",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "expiresAt": "2026-12-18T12:02:00Z"
+    }
+  },
+  "revokeDelegation": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/delegations/00000000-0000-4000-8000-000000000001/revoke",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "phase": "REMOVE",
+      "network": "stellar:testnet",
+      "signer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "unsigned": "Zml4dHVyZQ==",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "expiresAt": "2026-12-18T12:02:00Z"
+    }
+  },
+  "quote": {
+    "path": "/api/v1/quotes",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "accountId": "00000000-0000-4000-8000-000000000001",
+      "route": "cctp-stellar-sepolia-usdc-v1",
+      "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "gross": "10000000",
+      "beneficiary": "0x1212121212121212121212121212121212121212",
+      "action": "REFERENCE_DEPOSIT"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "orgId": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "accountId": "00000000-0000-4000-8000-000000000001",
+      "route": "cctp-stellar-sepolia-usdc-v1",
+      "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "gross": "10000000",
+      "beneficiary": "0x1212121212121212121212121212121212121212",
+      "action": "REFERENCE_DEPOSIT",
+      "destinationAsset": "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238",
+      "fee": "50000",
+      "feeCap": "60000",
+      "nativeAsset": "stellar:testnet/native/XLM",
+      "nativeCap": "5000000",
+      "minimum": "994000",
+      "expiresAt": "2026-12-18T12:02:00Z",
+      "snapshot": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    }
+  },
+  "intents": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/intents",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "orgId": "00000000-0000-4000-8000-000000000001",
+          "treasuryId": "00000000-0000-4000-8000-000000000001",
+          "quoteId": "00000000-0000-4000-8000-000000000001",
+          "policyId": "00000000-0000-4000-8000-000000000001",
+          "proposerId": "00000000-0000-4000-8000-000000000001",
+          "nonce": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "deadline": "2026-12-18T12:02:00Z",
+          "status": "DRAFT",
+          "revision": 1
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "createIntent": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/intents",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "quoteId": "00000000-0000-4000-8000-000000000001",
+      "policyId": "00000000-0000-4000-8000-000000000001",
+      "nonce": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "orgId": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "quoteId": "00000000-0000-4000-8000-000000000001",
+      "policyId": "00000000-0000-4000-8000-000000000001",
+      "proposerId": "00000000-0000-4000-8000-000000000001",
+      "nonce": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "deadline": "2026-12-18T12:02:00Z",
+      "status": "DRAFT",
+      "revision": 1
+    }
+  },
+  "intent": {
+    "path": "/api/v1/intents/00000000-0000-4000-8000-000000000001",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "orgId": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "quoteId": "00000000-0000-4000-8000-000000000001",
+      "policyId": "00000000-0000-4000-8000-000000000001",
+      "proposerId": "00000000-0000-4000-8000-000000000001",
+      "nonce": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "deadline": "2026-12-18T12:02:00Z",
+      "status": "DRAFT",
+      "revision": 1
+    }
+  },
+  "timeline": {
+    "path": "/api/v1/intents/00000000-0000-4000-8000-000000000001/timeline",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "orgId": "00000000-0000-4000-8000-000000000001",
+          "subjectId": "00000000-0000-4000-8000-000000000001",
+          "machine": "proposal",
+          "prior": "NONE",
+          "next": "DRAFT",
+          "actor": "MEMBER",
+          "type": "orbitra.proposal.draft.v1",
+          "revision": 1,
+          "evidenceId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "attempt": 1,
+          "effectiveAt": "2026-12-18T12:00:00Z",
+          "observedAt": "2026-12-18T12:00:00Z"
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "evaluate": {
+    "path": "/api/v1/intents/00000000-0000-4000-8000-000000000001/evaluate",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 200,
+    "response": {
+      "allowed": true,
+      "reasons": [
+        "Fixture"
+      ],
+      "snapshot": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    }
+  },
+  "approve": {
+    "path": "/api/v1/intents/00000000-0000-4000-8000-000000000001/approvals",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "approve": true
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "phase": "APPROVE",
+      "network": "stellar:testnet",
+      "signer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "unsigned": "Zml4dHVyZQ==",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "expiresAt": "2026-12-18T12:02:00Z"
+    }
+  },
+  "prepare": {
+    "path": "/api/v1/intents/00000000-0000-4000-8000-000000000001/prepare",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "phase": "RESERVE",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "phase": "RESERVE",
+      "network": "stellar:testnet",
+      "signer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "unsigned": "Zml4dHVyZQ==",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "expiresAt": "2026-12-18T12:02:00Z"
+    }
+  },
+  "submit": {
+    "path": "/api/v1/intents/00000000-0000-4000-8000-000000000001/submit",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "preparationId": "00000000-0000-4000-8000-000000000001",
+      "network": "stellar:testnet",
+      "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 202,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "accepted": true
+    }
+  },
+  "cancel": {
+    "path": "/api/v1/intents/00000000-0000-4000-8000-000000000001/cancel",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "reason": "Fixture"
+    },
+    "status": 202,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "accepted": true
+    }
+  },
+  "receipt": {
+    "path": "/api/v1/intents/00000000-0000-4000-8000-000000000001/receipt",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "orgId": "00000000-0000-4000-8000-000000000001",
+      "intentId": "00000000-0000-4000-8000-000000000001",
+      "messageId": "00000000-0000-4000-8000-000000000001",
+      "txId": "00000000-0000-4000-8000-000000000001",
+      "asset": "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238",
+      "actual": "995000",
+      "fee": "5000",
+      "beneficiary": "0x1212121212121212121212121212121212121212",
+      "observedAt": "2026-12-18T12:00:00Z"
+    }
+  },
+  "recovery": {
+    "path": "/api/v1/intents/00000000-0000-4000-8000-000000000001/recovery",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "claims": [],
+      "mayRetry": false,
+      "mayReclaim": false,
+      "reason": "Fixture"
+    }
+  },
+  "retry": {
+    "path": "/api/v1/intents/00000000-0000-4000-8000-000000000001/retry",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "phase": "RETRY",
+      "network": "eip155:11155111",
+      "signer": "0x1212121212121212121212121212121212121212",
+      "unsigned": "Zml4dHVyZQ==",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "expiresAt": "2026-12-18T12:02:00Z"
+    }
+  },
+  "reclaim": {
+    "path": "/api/v1/intents/00000000-0000-4000-8000-000000000001/reclaim",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "phase": "RECLAIM",
+      "network": "eip155:11155111",
+      "signer": "0x1212121212121212121212121212121212121212",
+      "unsigned": "Zml4dHVyZQ==",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "expiresAt": "2026-12-18T12:02:00Z"
+    }
+  },
+  "ledger": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/ledger",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "orgId": "00000000-0000-4000-8000-000000000001",
+          "treasuryId": "00000000-0000-4000-8000-000000000001",
+          "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+          "debit": "free",
+          "credit": "opening",
+          "amount": "10000000",
+          "evidenceId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "postingKey": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "occurredAt": "2026-12-18T12:00:00Z"
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "audit": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/audit-events",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "orgId": "00000000-0000-4000-8000-000000000001",
+          "treasuryId": "00000000-0000-4000-8000-000000000001",
+          "actor": "Fixture",
+          "kind": "Fixture",
+          "evidenceId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "previous": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "traceId": "00000000-0000-4000-8000-000000000001",
+          "occurredAt": "2026-12-18T12:00:00Z"
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "reports": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/reports",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "asOf": "2026-12-18T12:00:00Z",
+      "ledger": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "orgId": "00000000-0000-4000-8000-000000000001",
+          "treasuryId": "00000000-0000-4000-8000-000000000001",
+          "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+          "debit": "free",
+          "credit": "opening",
+          "amount": "10000000",
+          "evidenceId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "postingKey": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "occurredAt": "2026-12-18T12:00:00Z"
+        }
+      ],
+      "audit": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "orgId": "00000000-0000-4000-8000-000000000001",
+          "treasuryId": "00000000-0000-4000-8000-000000000001",
+          "actor": "Fixture",
+          "kind": "Fixture",
+          "evidenceId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "previous": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "traceId": "00000000-0000-4000-8000-000000000001",
+          "occurredAt": "2026-12-18T12:00:00Z"
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "proposals": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/agent-proposals",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "orgId": "00000000-0000-4000-8000-000000000001",
+          "treasuryId": "00000000-0000-4000-8000-000000000001",
+          "delegationId": "00000000-0000-4000-8000-000000000001",
+          "quoteId": "00000000-0000-4000-8000-000000000001",
+          "reason": "Fixture",
+          "snapshot": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "target": "10000000",
+          "createdAt": "2026-12-18T12:00:00Z"
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "propose": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/agent-proposals",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "delegationId": "00000000-0000-4000-8000-000000000001",
+      "accountId": "00000000-0000-4000-8000-000000000001",
+      "beneficiary": "0x1212121212121212121212121212121212121212",
+      "target": "10000000"
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "orgId": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "delegationId": "00000000-0000-4000-8000-000000000001",
+      "quoteId": "00000000-0000-4000-8000-000000000001",
+      "reason": "Fixture",
+      "snapshot": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "target": "10000000",
+      "createdAt": "2026-12-18T12:00:00Z"
+    }
+  },
+  "webhooks": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/webhooks",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "orgId": "00000000-0000-4000-8000-000000000001",
+          "treasuryId": "00000000-0000-4000-8000-000000000001",
+          "url": "Fixture",
+          "state": "DISABLED"
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "subscribe": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/webhooks",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "url": "Fixture"
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "orgId": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "url": "Fixture",
+      "state": "DISABLED"
+    }
+  },
+  "unsubscribe": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/webhooks/00000000-0000-4000-8000-000000000001",
+    "method": "DELETE",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "accepted": true
+    }
+  },
+  "pause": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/pause",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "phase": "PAUSE",
+      "network": "stellar:testnet",
+      "signer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "unsigned": "Zml4dHVyZQ==",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "expiresAt": "2026-12-18T12:02:00Z"
+    }
+  },
+  "resume": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/resume",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "phase": "RESUME",
+      "network": "stellar:testnet",
+      "signer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "unsigned": "Zml4dHVyZQ==",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "expiresAt": "2026-12-18T12:02:00Z"
+    }
+  },
+  "unlink": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/accounts/00000000-0000-4000-8000-000000000001",
+    "method": "DELETE",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "reason": "Fixture"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "accepted": true
+    }
+  },
+  "recordTransaction": {
+    "path": "/api/v1/preparations/00000000-0000-4000-8000-000000000001/transactions",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "preparationId": "00000000-0000-4000-8000-000000000001",
+      "network": "stellar:testnet",
+      "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 202,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "accepted": true
+    }
+  }
+}

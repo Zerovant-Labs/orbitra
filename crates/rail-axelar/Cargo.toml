@@ -1,0 +1,10 @@
+[package]
+name = "orbitra-rail-axelar"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+orbitra-rail-common.workspace = true
