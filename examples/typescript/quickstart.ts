@@ -24,8 +24,8 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
-async function runQuickstart(): Promise<void> {
-  let pollStep = 0;
+function createLocalClient(initialPollStep: number, targetIntentId: string): Orbitra {
+  let pollStep = initialPollStep;
 
   const fixtureFetch: typeof globalThis.fetch = async (input, init) => {
     const url = new URL(typeof input === "string" ? input : input.toString());
@@ -65,7 +65,7 @@ async function runQuickstart(): Promise<void> {
     }
     if (method === "POST" && url.pathname === `/api/v1/treasuries/${UUID_TREASURY}/intents`) {
       return jsonResponse(201, {
-        id: UUID_INTENT,
+        id: targetIntentId,
         orgId: UUID_ORG,
         treasuryId: UUID_TREASURY,
         quoteId: UUID_QUOTE,
@@ -78,12 +78,12 @@ async function runQuickstart(): Promise<void> {
         revision: 1,
       });
     }
-    if (method === "GET" && url.pathname === `/api/v1/intents/${UUID_INTENT}`) {
+    if (method === "GET" && url.pathname === `/api/v1/intents/${targetIntentId}`) {
       pollStep += 1;
       const status = pollStep === 1 ? "ACTION_PENDING" : "COMPLETED";
       const revision = pollStep === 1 ? 2 : 3;
       return jsonResponse(200, {
-        id: UUID_INTENT,
+        id: targetIntentId,
         orgId: UUID_ORG,
         treasuryId: UUID_TREASURY,
         quoteId: UUID_QUOTE,
@@ -96,13 +96,13 @@ async function runQuickstart(): Promise<void> {
         revision,
       });
     }
-    if (method === "GET" && url.pathname === `/api/v1/intents/${UUID_INTENT}/timeline`) {
+    if (method === "GET" && url.pathname === `/api/v1/intents/${targetIntentId}/timeline`) {
       return jsonResponse(200, {
         items: [
           {
-            id: UUID_INTENT,
+            id: targetIntentId,
             orgId: UUID_ORG,
-            subjectId: UUID_INTENT,
+            subjectId: targetIntentId,
             machine: "action",
             prior: "ACTION_PENDING",
             next: "COMPLETED",
@@ -118,11 +118,11 @@ async function runQuickstart(): Promise<void> {
         next: "END",
       });
     }
-    if (method === "GET" && url.pathname === `/api/v1/intents/${UUID_INTENT}/receipt`) {
+    if (method === "GET" && url.pathname === `/api/v1/intents/${targetIntentId}/receipt`) {
       return jsonResponse(200, {
-        id: UUID_INTENT,
+        id: targetIntentId,
         orgId: UUID_ORG,
-        intentId: UUID_INTENT,
+        intentId: targetIntentId,
         messageId: HASH_DIGEST,
         txId: HASH_SPEC,
         asset: SEPOLIA_USDC,
@@ -130,6 +130,14 @@ async function runQuickstart(): Promise<void> {
         fee: "5000",
         beneficiary: SEPOLIA_BEN,
         observedAt: "2026-12-18T12:00:40Z",
+      });
+    }
+    if (method === "GET" && url.pathname === `/api/v1/intents/${targetIntentId}/recovery`) {
+      return jsonResponse(200, {
+        claims: [],
+        mayRetry: false,
+        mayReclaim: false,
+        reason: "Terminal action completed on Sepolia receiver",
       });
     }
     return jsonResponse(404, {
@@ -141,12 +149,16 @@ async function runQuickstart(): Promise<void> {
     });
   };
 
-  let fakeNowMs = 1_797_595_200_000;
-  const client = new Orbitra({
+  return new Orbitra({
     baseUrl: "http://127.0.0.1:8080",
     csrf: CSRF_TOKEN,
     fetch: fixtureFetch,
   });
+}
+
+async function runQuickstart(): Promise<void> {
+  let fakeNowMs = 1_797_595_200_000;
+  const client = createLocalClient(0, UUID_INTENT);
 
   const ready = await client.ready();
   const caps = await client.capabilities();
@@ -203,4 +215,36 @@ async function runQuickstart(): Promise<void> {
   console.log(JSON.stringify(summary));
 }
 
-await runQuickstart();
+async function runInspect(intentId: string): Promise<void> {
+  const client = createLocalClient(2, intentId);
+  const intent = await client.intent({ path: { intentId } });
+  const timeline = await client.timeline({ path: { intentId }, query: { limit: 20 } });
+  const receipt = await client.receipt({ path: { intentId } });
+  const recovery = await client.recovery({ path: { intentId } });
+
+  const actual = "actual" in receipt ? receipt.actual : "pending";
+  const fee = "fee" in receipt ? receipt.fee : "0";
+
+  console.log(
+    JSON.stringify({
+      command: "inspect",
+      intentId: intent.id,
+      status: intent.status,
+      revision: intent.revision,
+      timelineCount: timeline.items.length,
+      actual,
+      fee,
+      mayRetry: recovery.mayRetry,
+      mayReclaim: recovery.mayReclaim,
+      reason: recovery.reason,
+    }),
+  );
+}
+
+const cliArgs = process.argv.slice(2);
+if (cliArgs[0] === "inspect" || cliArgs.includes("--inspect")) {
+  const targetIntentId = cliArgs[1] && !cliArgs[1].startsWith("-") ? cliArgs[1] : UUID_INTENT;
+  await runInspect(targetIntentId);
+} else {
+  await runQuickstart();
+}

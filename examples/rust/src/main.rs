@@ -8,8 +8,9 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use orbitra_sdk::{
-    Action, Client, CreateIntentRequest, HttpMethod, HttpRequest, HttpResponse, MutationHeaders,
-    NewIntent, OrbitraError, QuoteRequest, ReceiptOutcome, RequestQuote, RouteId, Transport,
+    Action, Client, CreateIntentRequest, HttpMethod, HttpRequest, HttpResponse, IntentPageRequest,
+    IntentRequest, MutationHeaders, NewIntent, OrbitraError, PageQuery, QuoteRequest,
+    ReceiptOutcome, RequestQuote, RouteId, Transport,
 };
 use poll::{poll_intent, PollOptions, PollRuntime, PollStopReason};
 
@@ -31,6 +32,7 @@ const SEPOLIA_BEN: &str = "0x1212121212121212121212121212121212121212";
 
 struct LocalQuickstartTransport {
     poll_step: Cell<u32>,
+    target_intent_id: String,
 }
 
 impl Transport for LocalQuickstartTransport {
@@ -70,38 +72,57 @@ impl Transport for LocalQuickstartTransport {
                 status: 201,
                 headers,
                 body: format!(
-                    "{{\"id\":\"{UUID_INTENT}\",\"orgId\":\"{UUID_ORG}\",\"treasuryId\":\"{UUID_TREASURY}\",\"quoteId\":\"{UUID_QUOTE}\",\"policyId\":\"{UUID_POLICY}\",\"proposerId\":\"{UUID_AGENT}\",\"nonce\":\"{HASH_NONCE}\",\"digest\":\"{HASH_DIGEST}\",\"deadline\":\"2026-12-18T12:15:00Z\",\"status\":\"DRAFT\",\"revision\":1}}"
+                    "{{\"id\":\"{}\",\"orgId\":\"{UUID_ORG}\",\"treasuryId\":\"{UUID_TREASURY}\",\"quoteId\":\"{UUID_QUOTE}\",\"policyId\":\"{UUID_POLICY}\",\"proposerId\":\"{UUID_AGENT}\",\"nonce\":\"{HASH_NONCE}\",\"digest\":\"{HASH_DIGEST}\",\"deadline\":\"2026-12-18T12:15:00Z\",\"status\":\"DRAFT\",\"revision\":1}}",
+                    self.target_intent_id
                 ),
             });
         }
         if req.method == HttpMethod::Get
-            && req
-                .url
-                .ends_with(&format!("/api/v1/intents/{UUID_INTENT}/timeline"))
+            && req.url.contains(&format!(
+                "/api/v1/intents/{}/timeline",
+                self.target_intent_id
+            ))
         {
             return Ok(HttpResponse {
                 status: 200,
                 headers,
                 body: format!(
-                    "{{\"items\":[{{\"id\":\"{UUID_INTENT}\",\"orgId\":\"{UUID_ORG}\",\"subjectId\":\"{UUID_INTENT}\",\"machine\":\"action\",\"prior\":\"ACTION_PENDING\",\"next\":\"COMPLETED\",\"actor\":\"INDEXER\",\"type\":\"orbitra.action.completed.v1\",\"revision\":3,\"evidenceId\":\"{HASH_SPEC}\",\"attempt\":1,\"effectiveAt\":\"2026-12-18T12:00:40Z\",\"observedAt\":\"2026-12-18T12:00:40Z\"}}],\"next\":\"END\"}}"
+                    "{{\"items\":[{{\"id\":\"{}\",\"orgId\":\"{UUID_ORG}\",\"subjectId\":\"{}\",\"machine\":\"action\",\"prior\":\"ACTION_PENDING\",\"next\":\"COMPLETED\",\"actor\":\"INDEXER\",\"type\":\"orbitra.action.completed.v1\",\"revision\":3,\"evidenceId\":\"{HASH_SPEC}\",\"attempt\":1,\"effectiveAt\":\"2026-12-18T12:00:40Z\",\"observedAt\":\"2026-12-18T12:00:40Z\"}}],\"next\":\"END\"}}",
+                    self.target_intent_id, self.target_intent_id
                 ),
             });
         }
         if req.method == HttpMethod::Get
-            && req
-                .url
-                .ends_with(&format!("/api/v1/intents/{UUID_INTENT}/receipt"))
+            && req.url.ends_with(&format!(
+                "/api/v1/intents/{}/receipt",
+                self.target_intent_id
+            ))
         {
             return Ok(HttpResponse {
                 status: 200,
                 headers,
                 body: format!(
-                    "{{\"id\":\"{UUID_INTENT}\",\"orgId\":\"{UUID_ORG}\",\"intentId\":\"{UUID_INTENT}\",\"messageId\":\"{HASH_DIGEST}\",\"txId\":\"{HASH_SPEC}\",\"asset\":\"{SEPOLIA_USDC}\",\"actual\":\"995000\",\"fee\":\"5000\",\"beneficiary\":\"{SEPOLIA_BEN}\",\"observedAt\":\"2026-12-18T12:00:40Z\"}}"
+                    "{{\"id\":\"{}\",\"orgId\":\"{UUID_ORG}\",\"intentId\":\"{}\",\"messageId\":\"{HASH_DIGEST}\",\"txId\":\"{HASH_SPEC}\",\"asset\":\"{SEPOLIA_USDC}\",\"actual\":\"995000\",\"fee\":\"5000\",\"beneficiary\":\"{SEPOLIA_BEN}\",\"observedAt\":\"2026-12-18T12:00:40Z\"}}",
+                    self.target_intent_id, self.target_intent_id
                 ),
             });
         }
         if req.method == HttpMethod::Get
-            && req.url.ends_with(&format!("/api/v1/intents/{UUID_INTENT}"))
+            && req.url.ends_with(&format!(
+                "/api/v1/intents/{}/recovery",
+                self.target_intent_id
+            ))
+        {
+            return Ok(HttpResponse {
+                status: 200,
+                headers,
+                body: "{\"claims\":[],\"mayRetry\":false,\"mayReclaim\":false,\"reason\":\"Terminal action completed on Sepolia receiver\"}".to_owned(),
+            });
+        }
+        if req.method == HttpMethod::Get
+            && req
+                .url
+                .ends_with(&format!("/api/v1/intents/{}", self.target_intent_id))
         {
             let next_step = self.poll_step.get() + 1;
             self.poll_step.set(next_step);
@@ -114,7 +135,8 @@ impl Transport for LocalQuickstartTransport {
                 status: 200,
                 headers,
                 body: format!(
-                    "{{\"id\":\"{UUID_INTENT}\",\"orgId\":\"{UUID_ORG}\",\"treasuryId\":\"{UUID_TREASURY}\",\"quoteId\":\"{UUID_QUOTE}\",\"policyId\":\"{UUID_POLICY}\",\"proposerId\":\"{UUID_AGENT}\",\"nonce\":\"{HASH_NONCE}\",\"digest\":\"{HASH_DIGEST}\",\"deadline\":\"2026-12-18T12:15:00Z\",\"status\":\"{status}\",\"revision\":{revision}}}"
+                    "{{\"id\":\"{}\",\"orgId\":\"{UUID_ORG}\",\"treasuryId\":\"{UUID_TREASURY}\",\"quoteId\":\"{UUID_QUOTE}\",\"policyId\":\"{UUID_POLICY}\",\"proposerId\":\"{UUID_AGENT}\",\"nonce\":\"{HASH_NONCE}\",\"digest\":\"{HASH_DIGEST}\",\"deadline\":\"2026-12-18T12:15:00Z\",\"status\":\"{status}\",\"revision\":{revision}}}",
+                    self.target_intent_id
                 ),
             });
         }
@@ -144,6 +166,7 @@ impl PollRuntime for FakeClock {
 fn run_quickstart() -> Result<(), OrbitraError> {
     let transport = LocalQuickstartTransport {
         poll_step: Cell::new(0),
+        target_intent_id: UUID_INTENT.to_owned(),
     };
     let client = Client::new("http://127.0.0.1:8080", &transport)?.with_csrf(CSRF_TOKEN);
 
@@ -215,8 +238,69 @@ fn run_quickstart() -> Result<(), OrbitraError> {
     Ok(())
 }
 
+fn status_label(status: orbitra_sdk::Status) -> &'static str {
+    match status {
+        orbitra_sdk::Status::Completed => "COMPLETED",
+        orbitra_sdk::Status::Reclaimed => "RECLAIMED",
+        orbitra_sdk::Status::ActionFailed => "ACTION_FAILED",
+        _ => "OTHER",
+    }
+}
+
+fn run_inspect(intent_id: &str) -> Result<(), OrbitraError> {
+    let transport = LocalQuickstartTransport {
+        poll_step: Cell::new(2),
+        target_intent_id: intent_id.to_owned(),
+    };
+    let client = Client::new("http://127.0.0.1:8080", &transport)?.with_csrf(CSRF_TOKEN);
+
+    let intent_res = client.intent(IntentRequest {
+        intent_id: intent_id.to_owned(),
+    })?;
+    let timeline_res = client.timeline(IntentPageRequest {
+        intent_id: intent_id.to_owned(),
+        query: PageQuery::default(),
+    })?;
+    let receipt_res = client.receipt(IntentRequest {
+        intent_id: intent_id.to_owned(),
+    })?;
+    let recovery_res = client.recovery(IntentRequest {
+        intent_id: intent_id.to_owned(),
+    })?;
+
+    let (actual, fee) = match &receipt_res.body {
+        ReceiptOutcome::Finalized(r) => (r.actual.as_str(), r.fee.as_str()),
+        ReceiptOutcome::Pending(_) => ("pending", "0"),
+    };
+
+    println!(
+        "{{\"command\":\"inspect\",\"intentId\":\"{}\",\"status\":\"{}\",\"revision\":{},\"timelineCount\":{},\"actual\":\"{}\",\"fee\":\"{}\",\"mayRetry\":{},\"mayReclaim\":{},\"reason\":\"{}\"}}",
+        intent_res.body.id,
+        status_label(intent_res.body.status),
+        intent_res.body.revision,
+        timeline_res.body.items.len(),
+        actual,
+        fee,
+        recovery_res.body.may_retry,
+        recovery_res.body.may_reclaim,
+        recovery_res.body.reason
+    );
+    Ok(())
+}
+
 fn main() -> ExitCode {
-    match run_quickstart() {
+    let mut args = std::env::args().skip(1);
+    let outcome = match args.next().as_deref() {
+        None | Some("quickstart") => run_quickstart(),
+        Some("inspect") | Some("--inspect") => {
+            let target = args.next().unwrap_or_else(|| UUID_INTENT.to_owned());
+            run_inspect(&target)
+        }
+        Some(other) => Err(OrbitraError::invalid_request(format!(
+            "Unsupported example subcommand: {other}"
+        ))),
+    };
+    match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("{:?}: {}", err.error.code, err.error.message);

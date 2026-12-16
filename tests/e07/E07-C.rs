@@ -14,8 +14,9 @@ use orbitra_rail_common::{
     PolicyVersion, Quote, Role, RouteCapability, RouteId, Rules, Status, Treasury, User,
 };
 use orbitra_sdk::{
-    Client, CreateIntentRequest, HttpMethod, HttpRequest, HttpResponse, MutationHeaders, NewIntent,
-    OrbitraError, QuoteRequest, ReceiptOutcome, RequestQuote, Transport,
+    Client, CreateIntentRequest, HttpMethod, HttpRequest, HttpResponse, IntentPageRequest,
+    IntentRequest, MutationHeaders, NewIntent, OrbitraError, PageQuery, QuoteRequest,
+    ReceiptOutcome, RequestQuote, Transport,
 };
 use poll::{derive_idempotency_key, poll_intent, PollOptions, PollRuntime, PollStopReason};
 
@@ -93,6 +94,17 @@ impl Transport for E07CTransport {
                 body: format!(
                     "{{\"id\":\"{UUID_INTENT}\",\"orgId\":\"{UUID_ORG}\",\"intentId\":\"{UUID_INTENT}\",\"messageId\":\"{HASH_DIGEST}\",\"txId\":\"{HASH_SPEC}\",\"asset\":\"{SEPOLIA_USDC}\",\"actual\":\"995000\",\"fee\":\"5000\",\"beneficiary\":\"{SEPOLIA_BEN}\",\"observedAt\":\"2026-12-18T12:00:40Z\"}}"
                 ),
+            });
+        }
+        if req.method == HttpMethod::Get
+            && req
+                .url
+                .ends_with(&format!("/api/v1/intents/{UUID_INTENT}/recovery"))
+        {
+            return Ok(HttpResponse {
+                status: 200,
+                headers,
+                body: "{\"claims\":[],\"mayRetry\":false,\"mayReclaim\":false,\"reason\":\"Terminal action completed on Sepolia receiver\"}".to_owned(),
             });
         }
         if req.method == HttpMethod::Get
@@ -366,4 +378,48 @@ fn t_028_ts_and_rust_examples_match_canonical_string_amounts_and_outcome() {
     assert!(ts_stdout.contains(&format!("\"fee\":\"{}\"", receipt.fee)));
     assert!(ts_stdout.contains(&format!("\"asset\":\"{}\"", receipt.asset)));
     assert!(ts_stdout.contains(&format!("\"beneficiary\":\"{}\"", receipt.beneficiary)));
+
+    // 4. Verify inspect endpoints in Rust and TypeScript (--inspect / inspect).
+    let inspected_intent = client
+        .intent(IntentRequest {
+            intent_id: intent.id.clone(),
+        })
+        .expect("rust inspect intent");
+    let inspected_timeline = client
+        .timeline(IntentPageRequest {
+            intent_id: intent.id.clone(),
+            query: PageQuery::default(),
+        })
+        .expect("rust inspect timeline");
+    let inspected_recovery = client
+        .recovery(IntentRequest {
+            intent_id: intent.id.clone(),
+        })
+        .expect("rust inspect recovery");
+    assert_eq!(inspected_intent.body.status, Status::Completed);
+    assert_eq!(inspected_timeline.body.items.len(), 1);
+    assert!(!inspected_recovery.body.may_retry);
+    assert!(!inspected_recovery.body.may_reclaim);
+
+    let ts_inspect_out = Command::new("node")
+        .current_dir(&root)
+        .args([
+            "--experimental-strip-types",
+            "examples/typescript/quickstart.ts",
+            "inspect",
+        ])
+        .output()
+        .expect("run TS inspect");
+    assert!(
+        ts_inspect_out.status.success(),
+        "TS inspect failed: {}",
+        String::from_utf8_lossy(&ts_inspect_out.stderr)
+    );
+    let ts_inspect_stdout = String::from_utf8_lossy(&ts_inspect_out.stdout);
+    assert!(ts_inspect_stdout.contains("\"command\":\"inspect\""));
+    assert!(ts_inspect_stdout.contains(&format!("\"intentId\":\"{}\"", receipt.intent_id)));
+    assert!(ts_inspect_stdout.contains("\"status\":\"COMPLETED\""));
+    assert!(ts_inspect_stdout.contains("\"timelineCount\":1"));
+    assert!(ts_inspect_stdout.contains("\"mayRetry\":false"));
+    assert!(ts_inspect_stdout.contains("\"mayReclaim\":false"));
 }
