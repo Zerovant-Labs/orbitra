@@ -1,4 +1,5 @@
 pub mod command;
+pub mod registration;
 
 use command::{
     compute_native_cap_ceiling, decode_stellar_strkey, frozen_sepolia_its, frozen_stellar_its,
@@ -447,3 +448,7 @@ impl RailV1 for ItsRail {
 #[cfg(test)]
 #[path = "../../../tests/e05/E05-A.rs"]
 mod e05_a_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e05/E05-P.rs"]
+mod e05_p_tests;
