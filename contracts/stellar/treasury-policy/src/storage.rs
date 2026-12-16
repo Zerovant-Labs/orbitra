@@ -1,0 +1,1483 @@
+use soroban_sdk::{
+    contracterror, contractevent, contracttype, Address, Bytes, BytesN, Env, IntoVal, InvokeError,
+    Symbol, Val, Vec,
+};
+
+pub const MAX_ADMINS: u32 = 8;
+pub const MAX_OPERATORS: u32 = 8;
+pub const MAX_RAILS: u32 = 4;
+pub const MAX_LIST_ENTRIES: u32 = 8;
+pub const MAX_ASSET_BYTES: u32 = 150;
+pub const MAX_BENEFICIARY_BYTES: u32 = 64;
+
+pub const SEPOLIA_CHAIN_ID: u64 = 11_155_111;
+pub const SECONDS_PER_DAY: u64 = 86_400;
+
+/// Maximum canonical atomic amount: 10^38 - 1.
+pub const MAX_ATOMIC_I128: i128 = 99_999_999_999_999_999_999_999_999_999_999_999_999;
+
+/// Approximate Soroban ledgers per day (~5s ledger close) and 30d/90d TTL bounds.
+pub const LEDGERS_PER_DAY: u32 = 17_280;
+pub const TTL_THRESHOLD_LEDGERS: u32 = 30 * LEDGERS_PER_DAY;
+pub const TTL_EXTEND_TO_LEDGERS: u32 = 90 * LEDGERS_PER_DAY;
+
+/// Fail-closed resource ceilings equal to 80% of Soroban mainnet limits
+/// (`soroban-sdk` `InvocationResourceLimits::mainnet`).
+pub const MAINNET_INSTRUCTIONS_80: u64 = 480_000_000;
+pub const MAINNET_MEM_BYTES_80: u64 = 33_554_432;
+pub const MAINNET_DISK_READ_ENTRIES_80: u32 = 80;
+pub const MAINNET_WRITE_ENTRIES_80: u32 = 40;
+pub const MAINNET_DISK_READ_BYTES_80: u32 = 160_000;
+pub const MAINNET_WRITE_BYTES_80: u32 = 105_676;
+pub const MAINNET_EVENTS_BYTES_80: u32 = 13_107;
+pub const MAINNET_KEY_BYTES_80: u32 = 200;
+pub const MAINNET_ENTRY_BYTES_80: u32 = 52_428;
+
+pub const OUTCOME_ABSENT: u32 = 0;
+pub const OUTCOME_HELD: u32 = 1;
+pub const OUTCOME_DISPATCHED: u32 = 2;
+pub const OUTCOME_VOID: u32 = 3;
+
+pub const ROUTE_CCTP_OUT: u32 = 1;
+pub const ROUTE_CCTP_IN: u32 = 2;
+pub const ROUTE_OFT_OUT: u32 = 3;
+pub const ROUTE_ITS_OUT: u32 = 4;
+
+pub const ACTION_TRANSFER: u32 = 0;
+pub const ACTION_REFERENCE_DEPOSIT: u32 = 1;
+
+const DOMAIN_INTENT: &[u8] = b"ORBITRA/INTENT/1\0";
+const DOMAIN_POLICY: &[u8] = b"ORBITRA/POLICY/1\0";
+
+#[contracterror]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
+#[repr(u32)]
+pub enum ContractError {
+    Auth = 1,
+    Version = 2,
+    Paused = 3,
+    Expired = 4,
+    Route = 5,
+    Amount = 6,
+    Budget = 7,
+    Approval = 8,
+    Replay = 9,
+    Recipient = 10,
+    Fee = 11,
+    Evidence = 12,
+    State = 13,
+    Provider = 14,
+    Capacity = 15,
+    Resource = 16,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Rules {
+    pub start: u64,
+    pub end: u64,
+    pub asset: Bytes,
+    pub routes: Vec<u32>,
+    pub beneficiaries: Vec<Bytes>,
+    pub actions: Vec<u32>,
+    pub per_intent: i128,
+    pub daily: i128,
+    pub exposure: i128,
+    pub fee_cap: i128,
+    pub native_cap: i128,
+    pub minimum: i128,
+    pub threshold: u32,
+    pub approvers: Vec<Address>,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Grant {
+    pub id: BytesN<32>,
+    pub agent: Address,
+    pub route: u32,
+    pub asset: Bytes,
+    pub cap: i128,
+    pub until: u64,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StoredGrant {
+    pub grant: Grant,
+    pub revoked: bool,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BoundIntent {
+    pub epoch: BytesN<32>,
+    pub org: BytesN<16>,
+    pub treasury: Address,
+    pub network_hash: BytesN<32>,
+    pub version: u32,
+    pub policy_hash: BytesN<32>,
+    pub proposer: Address,
+    pub grant_id: BytesN<32>,
+    pub route: u32,
+    pub chain_id: u64,
+    pub source_asset: Bytes,
+    pub destination_asset: Bytes,
+    pub gross: i128,
+    pub beneficiary: BytesN<20>,
+    pub action: u32,
+    pub handler: BytesN<20>,
+    pub minimum: i128,
+    pub fee_cap: i128,
+    pub native_cap: i128,
+    pub quote_hash: BytesN<32>,
+    pub nonce: BytesN<32>,
+    pub deadline: u64,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ApprovalKey {
+    pub digest: BytesN<32>,
+    pub admin: Address,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AssetDayKey {
+    pub asset: Bytes,
+    pub day: u64,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DataKey {
+    Admins,
+    Operators,
+    Epoch,
+    Rails,
+    Current,
+    Paused,
+    Policy(u32),
+    PolicyHash(u32),
+    Revoked(u32),
+    Grant(BytesN<32>),
+    Approval(ApprovalKey),
+    Hold(BytesN<32>),
+    Nonce(BytesN<32>),
+    Outcome(BytesN<32>),
+    Used(AssetDayKey),
+    Held(Bytes),
+    Lifetime(Bytes),
+    Funding(ApprovalKey),
+    FundUsed(BytesN<32>),
+}
+
+#[contractevent(topics = ["orb1", "Initialized"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Initialized {
+    pub epoch: BytesN<32>,
+}
+
+#[contractevent(topics = ["orb1", "Activated"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Activated {
+    pub version: u32,
+    pub digest: BytesN<32>,
+}
+
+#[contractevent(topics = ["orb1", "Delegated"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(non_snake_case)]
+pub struct Delegated {
+    pub grantId: BytesN<32>,
+}
+
+#[contractevent(topics = ["orb1", "Approved"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Approved {
+    pub digest: BytesN<32>,
+    pub admin: Address,
+    pub until: u64,
+}
+
+#[contractevent(topics = ["orb1", "FundingApproved"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FundingApproved {
+    pub digest: BytesN<32>,
+    pub admin: Address,
+    pub until: u64,
+}
+
+#[contractevent(topics = ["orb1", "Held"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Held {
+    pub digest: BytesN<32>,
+    pub gross: i128,
+}
+
+#[contractevent(topics = ["orb1", "Voided"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Voided {
+    pub digest: BytesN<32>,
+}
+
+#[contractevent(topics = ["orb1", "Released"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Released {
+    pub digest: BytesN<32>,
+}
+
+#[contractevent(topics = ["orb1", "PauseChanged"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PauseChanged {
+    pub paused: bool,
+}
+
+#[contractevent(topics = ["orb1", "Revoked"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Revoked {
+    pub version: u32,
+}
+
+#[contractevent(topics = ["orb1", "Removed"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(non_snake_case)]
+pub struct Removed {
+    pub grantId: BytesN<32>,
+}
+
+#[contractevent(topics = ["orb1", "Dispatched"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Dispatched {
+    pub digest: BytesN<32>,
+    pub route: u32,
+    pub gross: i128,
+}
+
+/// Abstracts Soroban host storage, ledger, auth, resource ceiling checks, and event emission
+/// so contract logic runs identically on-chain and inside hostless unit harnesses.
+pub trait PolicyBackend {
+    fn env(&self) -> &Env;
+    fn current_contract_address(&self) -> Address;
+    fn ledger_timestamp(&self) -> u64;
+    fn network_id(&self) -> BytesN<32>;
+    fn require_auth(&mut self, addr: &Address) -> Result<(), ContractError>;
+    fn check_resource_bounds(
+        &self,
+        key_bytes_estimate: u32,
+        entry_bytes_estimate: u32,
+    ) -> Result<(), ContractError>;
+    fn extend_instance_ttl(&mut self);
+
+    fn get_admins(&self) -> Result<Vec<Address>, ContractError>;
+    fn set_admins(&mut self, admins: &Vec<Address>) -> Result<(), ContractError>;
+    fn get_operators(&self) -> Result<Vec<Address>, ContractError>;
+    fn set_operators(&mut self, operators: &Vec<Address>) -> Result<(), ContractError>;
+    fn get_rails(&self) -> Result<Vec<Address>, ContractError>;
+    fn set_rails(&mut self, rails: &Vec<Address>) -> Result<(), ContractError>;
+    fn get_epoch(&self) -> Result<BytesN<32>, ContractError>;
+    fn set_epoch(&mut self, epoch: &BytesN<32>) -> Result<(), ContractError>;
+    fn get_current_version(&self) -> Result<u32, ContractError>;
+    fn set_current_version(&mut self, version: u32) -> Result<(), ContractError>;
+    fn is_paused(&self) -> Result<bool, ContractError>;
+    fn set_paused(&mut self, paused: bool) -> Result<(), ContractError>;
+
+    fn has_policy(&mut self, version: u32) -> Result<bool, ContractError>;
+    fn set_policy(&mut self, version: u32, rules: &Rules) -> Result<(), ContractError>;
+    fn get_policy(&mut self, version: u32) -> Result<Option<Rules>, ContractError>;
+    fn peek_policy(&self, version: u32) -> Result<Option<Rules>, ContractError>;
+    fn set_policy_hash(&mut self, version: u32, hash: &BytesN<32>) -> Result<(), ContractError>;
+    fn get_policy_hash(&mut self, version: u32) -> Result<Option<BytesN<32>>, ContractError>;
+    fn set_revoked(&mut self, version: u32, revoked: bool) -> Result<(), ContractError>;
+    fn is_revoked(&mut self, version: u32) -> Result<bool, ContractError>;
+
+    fn has_grant(&mut self, grant_id: &BytesN<32>) -> Result<bool, ContractError>;
+    fn set_grant(
+        &mut self,
+        grant_id: &BytesN<32>,
+        stored: &StoredGrant,
+    ) -> Result<(), ContractError>;
+    fn get_grant(&mut self, grant_id: &BytesN<32>) -> Result<Option<StoredGrant>, ContractError>;
+
+    fn has_approval(&mut self, digest: &BytesN<32>, admin: &Address)
+        -> Result<bool, ContractError>;
+    fn set_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+        until: u64,
+    ) -> Result<(), ContractError>;
+    fn get_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+    ) -> Result<Option<u64>, ContractError>;
+
+    fn set_hold(&mut self, digest: &BytesN<32>, intent: &BoundIntent) -> Result<(), ContractError>;
+    fn get_hold(&mut self, digest: &BytesN<32>) -> Result<Option<BoundIntent>, ContractError>;
+    fn remove_hold(&mut self, digest: &BytesN<32>) -> Result<(), ContractError>;
+
+    fn has_nonce(&mut self, nonce: &BytesN<32>) -> Result<bool, ContractError>;
+    fn set_nonce(&mut self, nonce: &BytesN<32>, digest: &BytesN<32>) -> Result<(), ContractError>;
+    fn extend_nonce_ttl(&mut self, nonce: &BytesN<32>) -> Result<(), ContractError>;
+
+    fn get_outcome(&mut self, digest: &BytesN<32>) -> Result<u32, ContractError>;
+    fn peek_outcome(&self, digest: &BytesN<32>) -> Result<u32, ContractError>;
+    fn set_outcome(&mut self, digest: &BytesN<32>, status: u32) -> Result<(), ContractError>;
+
+    fn get_used(&mut self, asset: &Bytes, day: u64) -> Result<i128, ContractError>;
+    fn peek_used(&self, asset: &Bytes, day: u64) -> Result<i128, ContractError>;
+    fn get_held(&mut self, asset: &Bytes) -> Result<i128, ContractError>;
+    fn peek_held(&self, asset: &Bytes) -> Result<i128, ContractError>;
+    fn set_held(&mut self, asset: &Bytes, value: i128) -> Result<(), ContractError>;
+    fn get_lifetime(&mut self, asset: &Bytes) -> Result<i128, ContractError>;
+    fn peek_lifetime(&self, asset: &Bytes) -> Result<i128, ContractError>;
+
+    fn has_funding_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+    ) -> Result<bool, ContractError>;
+    fn set_funding_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+        until: u64,
+    ) -> Result<(), ContractError>;
+    fn has_funding_used(&mut self, digest: &BytesN<32>) -> Result<bool, ContractError>;
+    fn set_funding_used(&mut self, digest: &BytesN<32>, used: bool) -> Result<(), ContractError>;
+
+    fn emit_initialized(&mut self, epoch: BytesN<32>);
+    fn emit_activated(&mut self, version: u32, digest: BytesN<32>);
+    fn emit_delegated(&mut self, grant_id: BytesN<32>);
+    fn emit_approved(&mut self, digest: BytesN<32>, admin: Address, until: u64);
+    fn emit_funding_approved(&mut self, digest: BytesN<32>, admin: Address, until: u64);
+    fn emit_held(&mut self, digest: BytesN<32>, gross: i128);
+    fn emit_voided(&mut self, digest: BytesN<32>);
+    fn emit_released(&mut self, digest: BytesN<32>);
+
+    fn set_used(&mut self, asset: &Bytes, day: u64, value: i128) -> Result<(), ContractError>;
+    fn set_lifetime(&mut self, asset: &Bytes, value: i128) -> Result<(), ContractError>;
+    fn dispatch_rail(
+        &mut self,
+        rail: &Address,
+        operator: &Address,
+        intent: &BoundIntent,
+    ) -> Result<(), ContractError>;
+
+    fn emit_pause_changed(&mut self, paused: bool);
+    fn emit_revoked(&mut self, version: u32);
+    fn emit_removed(&mut self, grant_id: BytesN<32>);
+    fn emit_dispatched(&mut self, digest: BytesN<32>, route: u32, gross: i128);
+}
+
+/// Real Soroban `Env` backend used by all contract entrypoints in WASM and on-chain execution.
+pub struct SorobanBackend<'a> {
+    env: &'a Env,
+}
+
+impl<'a> SorobanBackend<'a> {
+    pub fn new(env: &'a Env) -> Self {
+        Self { env }
+    }
+}
+
+impl<'a> PolicyBackend for SorobanBackend<'a> {
+    fn env(&self) -> &Env {
+        self.env
+    }
+
+    fn current_contract_address(&self) -> Address {
+        self.env.current_contract_address()
+    }
+
+    fn ledger_timestamp(&self) -> u64 {
+        self.env.ledger().timestamp()
+    }
+
+    fn network_id(&self) -> BytesN<32> {
+        self.env.ledger().network_id()
+    }
+
+    fn require_auth(&mut self, addr: &Address) -> Result<(), ContractError> {
+        addr.require_auth();
+        Ok(())
+    }
+
+    fn check_resource_bounds(
+        &self,
+        key_bytes_estimate: u32,
+        entry_bytes_estimate: u32,
+    ) -> Result<(), ContractError> {
+        if key_bytes_estimate > MAINNET_KEY_BYTES_80
+            || entry_bytes_estimate > MAINNET_ENTRY_BYTES_80
+        {
+            return Err(ContractError::Resource);
+        }
+        Ok(())
+    }
+
+    fn extend_instance_ttl(&mut self) {
+        extend_instance_ttl(self.env);
+    }
+
+    fn get_admins(&self) -> Result<Vec<Address>, ContractError> {
+        Ok(get_admins(self.env))
+    }
+
+    fn set_admins(&mut self, admins: &Vec<Address>) -> Result<(), ContractError> {
+        self.env.storage().instance().set(&DataKey::Admins, admins);
+        Ok(())
+    }
+
+    fn get_operators(&self) -> Result<Vec<Address>, ContractError> {
+        Ok(get_operators(self.env))
+    }
+
+    fn set_operators(&mut self, operators: &Vec<Address>) -> Result<(), ContractError> {
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::Operators, operators);
+        Ok(())
+    }
+
+    fn get_rails(&self) -> Result<Vec<Address>, ContractError> {
+        Ok(get_rails(self.env))
+    }
+
+    fn set_rails(&mut self, rails: &Vec<Address>) -> Result<(), ContractError> {
+        self.env.storage().instance().set(&DataKey::Rails, rails);
+        Ok(())
+    }
+
+    fn get_epoch(&self) -> Result<BytesN<32>, ContractError> {
+        Ok(get_epoch(self.env))
+    }
+
+    fn set_epoch(&mut self, epoch: &BytesN<32>) -> Result<(), ContractError> {
+        self.env.storage().instance().set(&DataKey::Epoch, epoch);
+        Ok(())
+    }
+
+    fn get_current_version(&self) -> Result<u32, ContractError> {
+        Ok(get_current_version(self.env))
+    }
+
+    fn set_current_version(&mut self, version: u32) -> Result<(), ContractError> {
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::Current, &version);
+        Ok(())
+    }
+
+    fn is_paused(&self) -> Result<bool, ContractError> {
+        Ok(is_paused(self.env))
+    }
+
+    fn set_paused(&mut self, paused: bool) -> Result<(), ContractError> {
+        self.env.storage().instance().set(&DataKey::Paused, &paused);
+        Ok(())
+    }
+
+    fn has_policy(&mut self, version: u32) -> Result<bool, ContractError> {
+        let key = DataKey::Policy(version);
+        let exists = self.env.storage().persistent().has(&key);
+        if exists {
+            extend_persistent_ttl(self.env, &key);
+        }
+        Ok(exists)
+    }
+
+    fn set_policy(&mut self, version: u32, rules: &Rules) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::Policy(version), rules);
+        Ok(())
+    }
+
+    fn get_policy(&mut self, version: u32) -> Result<Option<Rules>, ContractError> {
+        Ok(get_policy(self.env, version))
+    }
+
+    fn peek_policy(&self, version: u32) -> Result<Option<Rules>, ContractError> {
+        Ok(peek_policy(self.env, version))
+    }
+
+    fn set_policy_hash(&mut self, version: u32, hash: &BytesN<32>) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::PolicyHash(version), hash);
+        Ok(())
+    }
+
+    fn get_policy_hash(&mut self, version: u32) -> Result<Option<BytesN<32>>, ContractError> {
+        Ok(get_policy_hash(self.env, version))
+    }
+
+    fn set_revoked(&mut self, version: u32, revoked: bool) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::Revoked(version), &revoked);
+        Ok(())
+    }
+
+    fn is_revoked(&mut self, version: u32) -> Result<bool, ContractError> {
+        Ok(is_revoked(self.env, version))
+    }
+
+    fn has_grant(&mut self, grant_id: &BytesN<32>) -> Result<bool, ContractError> {
+        let key = DataKey::Grant(grant_id.clone());
+        let exists = self.env.storage().persistent().has(&key);
+        if exists {
+            extend_persistent_ttl(self.env, &key);
+        }
+        Ok(exists)
+    }
+
+    fn set_grant(
+        &mut self,
+        grant_id: &BytesN<32>,
+        stored: &StoredGrant,
+    ) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::Grant(grant_id.clone()), stored);
+        Ok(())
+    }
+
+    fn get_grant(&mut self, grant_id: &BytesN<32>) -> Result<Option<StoredGrant>, ContractError> {
+        Ok(get_grant(self.env, grant_id))
+    }
+
+    fn has_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+    ) -> Result<bool, ContractError> {
+        let key = DataKey::Approval(ApprovalKey {
+            digest: digest.clone(),
+            admin: admin.clone(),
+        });
+        let exists = self.env.storage().persistent().has(&key);
+        if exists {
+            extend_persistent_ttl(self.env, &key);
+        }
+        Ok(exists)
+    }
+
+    fn set_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+        until: u64,
+    ) -> Result<(), ContractError> {
+        let key = DataKey::Approval(ApprovalKey {
+            digest: digest.clone(),
+            admin: admin.clone(),
+        });
+        set_persistent(self.env, &key, &until);
+        Ok(())
+    }
+
+    fn get_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+    ) -> Result<Option<u64>, ContractError> {
+        Ok(get_approval(self.env, digest, admin))
+    }
+
+    fn set_hold(&mut self, digest: &BytesN<32>, intent: &BoundIntent) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::Hold(digest.clone()), intent);
+        Ok(())
+    }
+
+    fn get_hold(&mut self, digest: &BytesN<32>) -> Result<Option<BoundIntent>, ContractError> {
+        Ok(get_hold(self.env, digest))
+    }
+
+    fn remove_hold(&mut self, digest: &BytesN<32>) -> Result<(), ContractError> {
+        self.env
+            .storage()
+            .persistent()
+            .remove(&DataKey::Hold(digest.clone()));
+        Ok(())
+    }
+
+    fn has_nonce(&mut self, nonce: &BytesN<32>) -> Result<bool, ContractError> {
+        Ok(has_nonce(self.env, nonce))
+    }
+
+    fn set_nonce(&mut self, nonce: &BytesN<32>, digest: &BytesN<32>) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::Nonce(nonce.clone()), digest);
+        Ok(())
+    }
+
+    fn extend_nonce_ttl(&mut self, nonce: &BytesN<32>) -> Result<(), ContractError> {
+        extend_persistent_ttl(self.env, &DataKey::Nonce(nonce.clone()));
+        Ok(())
+    }
+
+    fn get_outcome(&mut self, digest: &BytesN<32>) -> Result<u32, ContractError> {
+        Ok(get_outcome(self.env, digest))
+    }
+
+    fn peek_outcome(&self, digest: &BytesN<32>) -> Result<u32, ContractError> {
+        Ok(peek_outcome(self.env, digest))
+    }
+
+    fn set_outcome(&mut self, digest: &BytesN<32>, status: u32) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::Outcome(digest.clone()), &status);
+        Ok(())
+    }
+
+    fn get_used(&mut self, asset: &Bytes, day: u64) -> Result<i128, ContractError> {
+        Ok(get_used(self.env, asset, day))
+    }
+
+    fn peek_used(&self, asset: &Bytes, day: u64) -> Result<i128, ContractError> {
+        Ok(peek_used(self.env, asset, day))
+    }
+
+    fn get_held(&mut self, asset: &Bytes) -> Result<i128, ContractError> {
+        Ok(get_held(self.env, asset))
+    }
+
+    fn peek_held(&self, asset: &Bytes) -> Result<i128, ContractError> {
+        Ok(peek_held(self.env, asset))
+    }
+
+    fn set_held(&mut self, asset: &Bytes, value: i128) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::Held(asset.clone()), &value);
+        Ok(())
+    }
+
+    fn get_lifetime(&mut self, asset: &Bytes) -> Result<i128, ContractError> {
+        Ok(get_lifetime(self.env, asset))
+    }
+
+    fn peek_lifetime(&self, asset: &Bytes) -> Result<i128, ContractError> {
+        Ok(peek_lifetime(self.env, asset))
+    }
+
+    fn has_funding_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+    ) -> Result<bool, ContractError> {
+        Ok(has_funding_approval(self.env, digest, admin))
+    }
+
+    fn set_funding_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+        until: u64,
+    ) -> Result<(), ContractError> {
+        let key = DataKey::Funding(ApprovalKey {
+            digest: digest.clone(),
+            admin: admin.clone(),
+        });
+        set_persistent(self.env, &key, &until);
+        Ok(())
+    }
+
+    fn has_funding_used(&mut self, digest: &BytesN<32>) -> Result<bool, ContractError> {
+        Ok(has_funding_used(self.env, digest))
+    }
+
+    fn set_funding_used(&mut self, digest: &BytesN<32>, used: bool) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::FundUsed(digest.clone()), &used);
+        Ok(())
+    }
+
+    fn emit_initialized(&mut self, epoch: BytesN<32>) {
+        Initialized { epoch }.publish(self.env);
+    }
+
+    fn emit_activated(&mut self, version: u32, digest: BytesN<32>) {
+        Activated { version, digest }.publish(self.env);
+    }
+
+    fn emit_delegated(&mut self, grant_id: BytesN<32>) {
+        Delegated { grantId: grant_id }.publish(self.env);
+    }
+
+    fn emit_approved(&mut self, digest: BytesN<32>, admin: Address, until: u64) {
+        Approved {
+            digest,
+            admin,
+            until,
+        }
+        .publish(self.env);
+    }
+
+    fn emit_funding_approved(&mut self, digest: BytesN<32>, admin: Address, until: u64) {
+        FundingApproved {
+            digest,
+            admin,
+            until,
+        }
+        .publish(self.env);
+    }
+
+    fn emit_held(&mut self, digest: BytesN<32>, gross: i128) {
+        Held { digest, gross }.publish(self.env);
+    }
+
+    fn emit_voided(&mut self, digest: BytesN<32>) {
+        Voided { digest }.publish(self.env);
+    }
+
+    fn emit_released(&mut self, digest: BytesN<32>) {
+        Released { digest }.publish(self.env);
+    }
+
+    fn set_used(&mut self, asset: &Bytes, day: u64, value: i128) -> Result<(), ContractError> {
+        let key = DataKey::Used(AssetDayKey {
+            asset: asset.clone(),
+            day,
+        });
+        set_persistent(self.env, &key, &value);
+        Ok(())
+    }
+
+    fn set_lifetime(&mut self, asset: &Bytes, value: i128) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::Lifetime(asset.clone()), &value);
+        Ok(())
+    }
+
+    fn dispatch_rail(
+        &mut self,
+        rail: &Address,
+        operator: &Address,
+        intent: &BoundIntent,
+    ) -> Result<(), ContractError> {
+        let treasury = self.current_contract_address();
+        let mut args: Vec<Val> = Vec::new(self.env);
+        let method_name = match intent.route {
+            ROUTE_CCTP_OUT => {
+                args.push_back(treasury.into_val(self.env));
+                args.push_back(intent.clone().into_val(self.env));
+                "burn"
+            }
+            ROUTE_OFT_OUT => {
+                args.push_back(treasury.into_val(self.env));
+                args.push_back(intent.clone().into_val(self.env));
+                args.push_back(operator.clone().into_val(self.env));
+                "send_oft"
+            }
+            ROUTE_ITS_OUT => {
+                args.push_back(treasury.into_val(self.env));
+                args.push_back(intent.clone().into_val(self.env));
+                args.push_back(operator.clone().into_val(self.env));
+                "send_its"
+            }
+            _ => return Err(ContractError::Route),
+        };
+        match self.env.try_invoke_contract::<Val, InvokeError>(
+            rail,
+            &Symbol::new(self.env, method_name),
+            args,
+        ) {
+            Ok(Ok(_)) => Ok(()),
+            _ => Err(ContractError::Provider),
+        }
+    }
+
+    fn emit_pause_changed(&mut self, paused: bool) {
+        PauseChanged { paused }.publish(self.env);
+    }
+
+    fn emit_revoked(&mut self, version: u32) {
+        Revoked { version }.publish(self.env);
+    }
+
+    fn emit_removed(&mut self, grant_id: BytesN<32>) {
+        Removed { grantId: grant_id }.publish(self.env);
+    }
+
+    fn emit_dispatched(&mut self, digest: BytesN<32>, route: u32, gross: i128) {
+        Dispatched {
+            digest,
+            route,
+            gross,
+        }
+        .publish(self.env);
+    }
+}
+
+pub fn ttl_bounds(env: &Env) -> (u32, u32) {
+    let max_ttl = env.storage().max_ttl();
+    let extend_to = TTL_EXTEND_TO_LEDGERS.min(max_ttl);
+    let threshold = TTL_THRESHOLD_LEDGERS.min(extend_to);
+    (threshold, extend_to)
+}
+
+pub fn extend_instance_ttl(env: &Env) {
+    let (threshold, extend_to) = ttl_bounds(env);
+    if extend_to > 0 {
+        env.storage().instance().extend_ttl(threshold, extend_to);
+    }
+}
+
+pub fn extend_persistent_ttl(env: &Env, key: &DataKey) {
+    let (threshold, extend_to) = ttl_bounds(env);
+    if extend_to > 0 && env.storage().persistent().has(key) {
+        env.storage()
+            .persistent()
+            .extend_ttl(key, threshold, extend_to);
+    }
+}
+
+pub fn set_persistent<V: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(
+    env: &Env,
+    key: &DataKey,
+    val: &V,
+) {
+    env.storage().persistent().set(key, val);
+    extend_persistent_ttl(env, key);
+}
+
+pub fn peek_persistent<V: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(
+    env: &Env,
+    key: &DataKey,
+) -> Option<V>
+where
+    V::Error: core::fmt::Debug,
+{
+    env.storage().persistent().get::<DataKey, V>(key)
+}
+
+pub fn get_persistent<V: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(
+    env: &Env,
+    key: &DataKey,
+) -> Option<V>
+where
+    V::Error: core::fmt::Debug,
+{
+    let val = peek_persistent::<V>(env, key);
+    if val.is_some() {
+        extend_persistent_ttl(env, key);
+    }
+    val
+}
+
+pub fn get_admins(env: &Env) -> Vec<Address> {
+    env.storage()
+        .instance()
+        .get(&DataKey::Admins)
+        .unwrap_or_else(|| Vec::new(env))
+}
+
+pub fn get_operators(env: &Env) -> Vec<Address> {
+    env.storage()
+        .instance()
+        .get(&DataKey::Operators)
+        .unwrap_or_else(|| Vec::new(env))
+}
+
+pub fn get_rails(env: &Env) -> Vec<Address> {
+    env.storage()
+        .instance()
+        .get(&DataKey::Rails)
+        .unwrap_or_else(|| Vec::new(env))
+}
+
+pub fn get_epoch(env: &Env) -> BytesN<32> {
+    env.storage()
+        .instance()
+        .get(&DataKey::Epoch)
+        .unwrap_or_else(|| BytesN::from_array(env, &[0u8; 32]))
+}
+
+pub fn get_current_version(env: &Env) -> u32 {
+    env.storage().instance().get(&DataKey::Current).unwrap_or(0)
+}
+
+pub fn is_paused(env: &Env) -> bool {
+    env.storage()
+        .instance()
+        .get(&DataKey::Paused)
+        .unwrap_or(false)
+}
+
+pub fn is_admin(env: &Env, addr: &Address) -> bool {
+    get_admins(env).contains(addr)
+}
+
+pub fn is_operator(env: &Env, addr: &Address) -> bool {
+    get_operators(env).contains(addr)
+}
+
+pub fn is_revoked(env: &Env, version: u32) -> bool {
+    get_persistent::<bool>(env, &DataKey::Revoked(version)).unwrap_or(false)
+}
+
+pub fn get_policy(env: &Env, version: u32) -> Option<Rules> {
+    get_persistent::<Rules>(env, &DataKey::Policy(version))
+}
+
+pub fn peek_policy(env: &Env, version: u32) -> Option<Rules> {
+    peek_persistent::<Rules>(env, &DataKey::Policy(version))
+}
+
+pub fn peek_outcome(env: &Env, digest: &BytesN<32>) -> u32 {
+    peek_persistent::<u32>(env, &DataKey::Outcome(digest.clone())).unwrap_or(OUTCOME_ABSENT)
+}
+
+pub fn peek_used(env: &Env, asset: &Bytes, day: u64) -> i128 {
+    let key = DataKey::Used(AssetDayKey {
+        asset: asset.clone(),
+        day,
+    });
+    peek_persistent::<i128>(env, &key).unwrap_or(0)
+}
+
+pub fn peek_held(env: &Env, asset: &Bytes) -> i128 {
+    peek_persistent::<i128>(env, &DataKey::Held(asset.clone())).unwrap_or(0)
+}
+
+pub fn peek_lifetime(env: &Env, asset: &Bytes) -> i128 {
+    peek_persistent::<i128>(env, &DataKey::Lifetime(asset.clone())).unwrap_or(0)
+}
+
+pub fn get_policy_hash(env: &Env, version: u32) -> Option<BytesN<32>> {
+    get_persistent::<BytesN<32>>(env, &DataKey::PolicyHash(version))
+}
+
+pub fn get_grant(env: &Env, grant_id: &BytesN<32>) -> Option<StoredGrant> {
+    get_persistent::<StoredGrant>(env, &DataKey::Grant(grant_id.clone()))
+}
+
+pub fn get_approval(env: &Env, digest: &BytesN<32>, admin: &Address) -> Option<u64> {
+    let key = DataKey::Approval(ApprovalKey {
+        digest: digest.clone(),
+        admin: admin.clone(),
+    });
+    get_persistent::<u64>(env, &key)
+}
+
+pub fn get_hold(env: &Env, digest: &BytesN<32>) -> Option<BoundIntent> {
+    get_persistent::<BoundIntent>(env, &DataKey::Hold(digest.clone()))
+}
+
+pub fn has_nonce(env: &Env, nonce: &BytesN<32>) -> bool {
+    let key = DataKey::Nonce(nonce.clone());
+    let exists = env.storage().persistent().has(&key);
+    if exists {
+        extend_persistent_ttl(env, &key);
+    }
+    exists
+}
+
+pub fn get_outcome(env: &Env, digest: &BytesN<32>) -> u32 {
+    get_persistent::<u32>(env, &DataKey::Outcome(digest.clone())).unwrap_or(OUTCOME_ABSENT)
+}
+
+pub fn get_used(env: &Env, asset: &Bytes, day: u64) -> i128 {
+    let key = DataKey::Used(AssetDayKey {
+        asset: asset.clone(),
+        day,
+    });
+    get_persistent::<i128>(env, &key).unwrap_or(0)
+}
+
+pub fn get_held(env: &Env, asset: &Bytes) -> i128 {
+    get_persistent::<i128>(env, &DataKey::Held(asset.clone())).unwrap_or(0)
+}
+
+pub fn get_lifetime(env: &Env, asset: &Bytes) -> i128 {
+    get_persistent::<i128>(env, &DataKey::Lifetime(asset.clone())).unwrap_or(0)
+}
+
+pub fn has_funding_approval(env: &Env, digest: &BytesN<32>, admin: &Address) -> bool {
+    let key = DataKey::Funding(ApprovalKey {
+        digest: digest.clone(),
+        admin: admin.clone(),
+    });
+    let exists = env.storage().persistent().has(&key);
+    if exists {
+        extend_persistent_ttl(env, &key);
+    }
+    exists
+}
+
+pub fn has_funding_used(env: &Env, digest: &BytesN<32>) -> bool {
+    let key = DataKey::FundUsed(digest.clone());
+    let exists = env.storage().persistent().has(&key);
+    if exists {
+        extend_persistent_ttl(env, &key);
+    }
+    exists
+}
+
+pub fn is_zero_b32(b: &BytesN<32>) -> bool {
+    b.to_array() == [0u8; 32]
+}
+
+pub fn is_zero_b20(b: &BytesN<20>) -> bool {
+    b.to_array() == [0u8; 20]
+}
+
+pub fn address_strkey_bytes(addr: &Address) -> Bytes {
+    let s = addr.to_string();
+    let len = s.len() as usize;
+    if len <= 128 {
+        let mut buf = [0u8; 128];
+        s.copy_into_slice(&mut buf[..len]);
+        Bytes::from_slice(addr.env(), &buf[..len])
+    } else {
+        (&s).into()
+    }
+}
+
+pub fn push_address(buf: &mut Bytes, addr: &Address) {
+    let str_bytes = address_strkey_bytes(addr);
+    buf.extend_from_array(&str_bytes.len().to_be_bytes());
+    buf.append(&str_bytes);
+}
+
+pub fn push_len_bytes(buf: &mut Bytes, b: &Bytes) {
+    buf.extend_from_array(&b.len().to_be_bytes());
+    buf.append(b);
+}
+
+pub fn compute_policy_digest(
+    env: &Env,
+    epoch: &BytesN<32>,
+    treasury: &Address,
+    version: u32,
+    rules: &Rules,
+) -> BytesN<32> {
+    let mut buf = Bytes::new(env);
+    buf.extend_from_slice(DOMAIN_POLICY);
+    buf.extend_from_array(&epoch.to_array());
+    push_address(&mut buf, treasury);
+    buf.extend_from_array(&version.to_be_bytes());
+    buf.extend_from_array(&rules.start.to_be_bytes());
+    buf.extend_from_array(&rules.end.to_be_bytes());
+    push_len_bytes(&mut buf, &rules.asset);
+
+    buf.extend_from_array(&rules.routes.len().to_be_bytes());
+    for route in rules.routes.iter() {
+        buf.extend_from_array(&route.to_be_bytes());
+    }
+
+    buf.extend_from_array(&rules.beneficiaries.len().to_be_bytes());
+    for ben in rules.beneficiaries.iter() {
+        push_len_bytes(&mut buf, &ben);
+    }
+
+    buf.extend_from_array(&rules.actions.len().to_be_bytes());
+    for action in rules.actions.iter() {
+        buf.extend_from_array(&action.to_be_bytes());
+    }
+
+    buf.extend_from_array(&rules.per_intent.to_be_bytes());
+    buf.extend_from_array(&rules.daily.to_be_bytes());
+    buf.extend_from_array(&rules.exposure.to_be_bytes());
+    buf.extend_from_array(&rules.fee_cap.to_be_bytes());
+    buf.extend_from_array(&rules.native_cap.to_be_bytes());
+    buf.extend_from_array(&rules.minimum.to_be_bytes());
+    buf.extend_from_array(&rules.threshold.to_be_bytes());
+
+    buf.extend_from_array(&rules.approvers.len().to_be_bytes());
+    for approver in rules.approvers.iter() {
+        push_address(&mut buf, &approver);
+    }
+
+    env.crypto().sha256(&buf).to_bytes()
+}
+
+pub fn compute_intent_digest(env: &Env, intent: &BoundIntent) -> Result<BytesN<32>, ContractError> {
+    if intent.gross <= 0
+        || intent.gross > MAX_ATOMIC_I128
+        || intent.minimum < 0
+        || intent.minimum > MAX_ATOMIC_I128
+        || intent.fee_cap < 0
+        || intent.fee_cap > MAX_ATOMIC_I128
+        || intent.native_cap < 0
+        || intent.native_cap > MAX_ATOMIC_I128
+    {
+        return Err(ContractError::Amount);
+    }
+    if intent.source_asset.is_empty() || intent.destination_asset.is_empty() {
+        return Err(ContractError::Route);
+    }
+
+    let mut buf = Bytes::new(env);
+    buf.extend_from_slice(DOMAIN_INTENT);
+    buf.extend_from_array(&intent.epoch.to_array());
+    buf.extend_from_array(&intent.org.to_array());
+    push_address(&mut buf, &intent.treasury);
+    buf.extend_from_array(&intent.network_hash.to_array());
+    buf.extend_from_array(&intent.version.to_be_bytes());
+    buf.extend_from_array(&intent.policy_hash.to_array());
+    push_address(&mut buf, &intent.proposer);
+    buf.extend_from_array(&intent.grant_id.to_array());
+    buf.extend_from_array(&intent.route.to_be_bytes());
+    buf.extend_from_array(&intent.chain_id.to_be_bytes());
+    push_len_bytes(&mut buf, &intent.source_asset);
+    push_len_bytes(&mut buf, &intent.destination_asset);
+    buf.extend_from_array(&intent.gross.to_be_bytes());
+    buf.extend_from_array(&intent.beneficiary.to_array());
+    buf.extend_from_array(&intent.action.to_be_bytes());
+    buf.extend_from_array(&intent.handler.to_array());
+    buf.extend_from_array(&intent.minimum.to_be_bytes());
+    buf.extend_from_array(&intent.fee_cap.to_be_bytes());
+    buf.extend_from_array(&intent.native_cap.to_be_bytes());
+    buf.extend_from_array(&intent.quote_hash.to_array());
+    buf.extend_from_array(&intent.nonce.to_be_bytes_shim());
+    buf.extend_from_array(&intent.deadline.to_be_bytes());
+
+    Ok(env.crypto().sha256(&buf).to_bytes())
+}
+
+trait BytesN32Ext {
+    fn to_be_bytes_shim(&self) -> [u8; 32];
+}
+
+impl BytesN32Ext for BytesN<32> {
+    fn to_be_bytes_shim(&self) -> [u8; 32] {
+        self.to_array()
+    }
+}
+
+pub fn validate_unique_set(
+    list: &Vec<Address>,
+    min_len: u32,
+    max_len: u32,
+    err: ContractError,
+) -> Result<(), ContractError> {
+    let len = list.len();
+    if len < min_len || len > max_len {
+        return Err(err);
+    }
+    for i in 0..len {
+        let a = list.get(i).ok_or(err)?;
+        for j in (i + 1)..len {
+            let b = list.get(j).ok_or(err)?;
+            if a == b {
+                return Err(err);
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn ensure_disjoint(
+    a: &Vec<Address>,
+    b: &Vec<Address>,
+    err: ContractError,
+) -> Result<(), ContractError> {
+    for item in a.iter() {
+        if b.contains(&item) {
+            return Err(err);
+        }
+    }
+    Ok(())
+}
+
+pub fn estimate_rules_bytes(rules: &Rules) -> u32 {
+    let mut size: u32 = 16 + 16 * 6 + 4 + rules.asset.len();
+    size = size.saturating_add(rules.routes.len().saturating_mul(4));
+    for b in rules.beneficiaries.iter() {
+        size = size.saturating_add(4 + b.len());
+    }
+    size = size.saturating_add(rules.actions.len().saturating_mul(4));
+    size = size.saturating_add(rules.approvers.len().saturating_mul(64));
+    size
+}
+
+pub fn estimate_intent_bytes(intent: &BoundIntent) -> u32 {
+    32 * 5
+        + 16 * 5
+        + 20 * 2
+        + 8 * 2
+        + 4 * 3
+        + 64 * 2
+        + intent.source_asset.len()
+        + intent.destination_asset.len()
+}
+
+pub fn validate_rules_with_admins(
+    rules: &Rules,
+    admins: &Vec<Address>,
+) -> Result<(), ContractError> {
+    if rules.start >= rules.end {
+        return Err(ContractError::Expired);
+    }
+    if rules.asset.is_empty() || rules.asset.len() > MAX_ASSET_BYTES {
+        return Err(ContractError::Route);
+    }
+
+    let r_len = rules.routes.len();
+    if r_len == 0 || r_len > MAX_LIST_ENTRIES {
+        return Err(ContractError::Route);
+    }
+    let mut prev_route: Option<u32> = None;
+    for r in rules.routes.iter() {
+        if !(ROUTE_CCTP_OUT..=ROUTE_ITS_OUT).contains(&r) {
+            return Err(ContractError::Route);
+        }
+        if let Some(prev) = prev_route {
+            if prev >= r {
+                return Err(ContractError::Route);
+            }
+        }
+        prev_route = Some(r);
+    }
+
+    let b_len = rules.beneficiaries.len();
+    if b_len == 0 || b_len > MAX_LIST_ENTRIES {
+        return Err(ContractError::Recipient);
+    }
+    let mut prev_ben: Option<Bytes> = None;
+    for b in rules.beneficiaries.iter() {
+        if b.is_empty() || b.len() > MAX_BENEFICIARY_BYTES {
+            return Err(ContractError::Recipient);
+        }
+        if b.len() == 20 {
+            let mut all_zero = true;
+            for i in 0..20 {
+                if b.get(i).unwrap_or(0) != 0 {
+                    all_zero = false;
+                    break;
+                }
+            }
+            if all_zero {
+                return Err(ContractError::Recipient);
+            }
+        }
+        if let Some(prev) = prev_ben {
+            if prev >= b {
+                return Err(ContractError::Recipient);
+            }
+        }
+        prev_ben = Some(b);
+    }
+
+    let a_len = rules.actions.len();
+    if a_len == 0 || a_len > MAX_LIST_ENTRIES {
+        return Err(ContractError::Route);
+    }
+    let mut prev_action: Option<u32> = None;
+    for act in rules.actions.iter() {
+        if act != ACTION_TRANSFER && act != ACTION_REFERENCE_DEPOSIT {
+            return Err(ContractError::Route);
+        }
+        if let Some(prev) = prev_action {
+            if prev >= act {
+                return Err(ContractError::Route);
+            }
+        }
+        prev_action = Some(act);
+    }
+
+    if rules.per_intent <= 0
+        || rules.daily <= 0
+        || rules.exposure <= 0
+        || rules.per_intent > MAX_ATOMIC_I128
+        || rules.daily > MAX_ATOMIC_I128
+        || rules.exposure > MAX_ATOMIC_I128
+        || rules.minimum <= 0
+        || rules.minimum > MAX_ATOMIC_I128
+    {
+        return Err(ContractError::Amount);
+    }
+    if rules.per_intent > rules.daily || rules.daily > rules.exposure {
+        return Err(ContractError::Budget);
+    }
+    if rules.fee_cap < 0
+        || rules.fee_cap > MAX_ATOMIC_I128
+        || rules.native_cap < 0
+        || rules.native_cap > MAX_ATOMIC_I128
+    {
+        return Err(ContractError::Fee);
+    }
+
+    let app_len = rules.approvers.len();
+    if app_len == 0 || app_len > MAX_LIST_ENTRIES {
+        return Err(ContractError::Approval);
+    }
+    let mut prev_strkey: Option<Bytes> = None;
+    for app in rules.approvers.iter() {
+        if !admins.contains(&app) {
+            return Err(ContractError::Auth);
+        }
+        let s_bytes = address_strkey_bytes(&app);
+        if let Some(prev) = prev_strkey {
+            if prev >= s_bytes {
+                return Err(ContractError::Approval);
+            }
+        }
+        prev_strkey = Some(s_bytes);
+    }
+    if rules.threshold == 0 || rules.threshold > app_len {
+        return Err(ContractError::Approval);
+    }
+
+    Ok(())
+}
+
+pub fn validate_rules(env: &Env, rules: &Rules) -> Result<(), ContractError> {
+    validate_rules_with_admins(rules, &get_admins(env))
+}
+
+pub fn validate_intent_with_backend<B: PolicyBackend>(
+    backend: &B,
+    intent: &BoundIntent,
+    rules: &Rules,
+) -> Result<(), ContractError> {
+    if intent.epoch != backend.get_epoch()? {
+        return Err(ContractError::State);
+    }
+    if intent.treasury != backend.current_contract_address() {
+        return Err(ContractError::State);
+    }
+    if intent.network_hash != backend.network_id() {
+        return Err(ContractError::Route);
+    }
+    if intent.chain_id != SEPOLIA_CHAIN_ID {
+        return Err(ContractError::Route);
+    }
+    if intent.route != ROUTE_CCTP_OUT
+        && intent.route != ROUTE_OFT_OUT
+        && intent.route != ROUTE_ITS_OUT
+    {
+        return Err(ContractError::Route);
+    }
+    if !rules.routes.contains(intent.route) {
+        return Err(ContractError::Route);
+    }
+    if intent.source_asset != rules.asset
+        || intent.destination_asset.is_empty()
+        || intent.destination_asset.len() > MAX_ASSET_BYTES
+    {
+        return Err(ContractError::Route);
+    }
+    if is_zero_b20(&intent.beneficiary) {
+        return Err(ContractError::Recipient);
+    }
+    let ben_bytes = Bytes::from_array(backend.env(), &intent.beneficiary.to_array());
+    if !rules.beneficiaries.contains(&ben_bytes) {
+        return Err(ContractError::Recipient);
+    }
+    if intent.action != ACTION_TRANSFER && intent.action != ACTION_REFERENCE_DEPOSIT {
+        return Err(ContractError::Route);
+    }
+    if !rules.actions.contains(intent.action) {
+        return Err(ContractError::Route);
+    }
+    match (intent.route, intent.action) {
+        (ROUTE_CCTP_OUT, ACTION_REFERENCE_DEPOSIT) => {
+            if is_zero_b20(&intent.handler) {
+                return Err(ContractError::Recipient);
+            }
+        }
+        (ROUTE_OFT_OUT | ROUTE_ITS_OUT, ACTION_TRANSFER) => {
+            if !is_zero_b20(&intent.handler) {
+                return Err(ContractError::Recipient);
+            }
+        }
+        _ => return Err(ContractError::Route),
+    }
+
+    if intent.gross <= 0
+        || intent.gross > MAX_ATOMIC_I128
+        || intent.minimum <= 0
+        || intent.minimum > MAX_ATOMIC_I128
+    {
+        return Err(ContractError::Amount);
+    }
+    if intent.fee_cap < 0
+        || intent.fee_cap > MAX_ATOMIC_I128
+        || intent.native_cap < 0
+        || intent.native_cap > MAX_ATOMIC_I128
+    {
+        return Err(ContractError::Fee);
+    }
+    if intent.fee_cap >= intent.gross {
+        return Err(ContractError::Fee);
+    }
+    if intent.fee_cap > rules.fee_cap || intent.native_cap > rules.native_cap {
+        return Err(ContractError::Fee);
+    }
+    if intent.minimum < rules.minimum {
+        return Err(ContractError::Budget);
+    }
+
+    match intent.route {
+        ROUTE_CCTP_OUT => {
+            if intent.gross % 10 != 0 || intent.fee_cap % 10 != 0 {
+                return Err(ContractError::Amount);
+            }
+            let gross_dest = intent.gross / 10;
+            let fee_dest = intent.fee_cap / 10;
+            let net = gross_dest
+                .checked_sub(fee_dest)
+                .ok_or(ContractError::Amount)?;
+            if net < intent.minimum {
+                return Err(ContractError::Amount);
+            }
+        }
+        ROUTE_OFT_OUT => {
+            if intent.gross % 10 != 0 || intent.fee_cap % 10 != 0 {
+                return Err(ContractError::Amount);
+            }
+            let shared = intent.gross / 10;
+            if shared > (u64::MAX as i128) {
+                return Err(ContractError::Amount);
+            }
+            let fee_dest = intent.fee_cap / 10;
+            let net = shared.checked_sub(fee_dest).ok_or(ContractError::Amount)?;
+            if net < intent.minimum {
+                return Err(ContractError::Amount);
+            }
+        }
+        ROUTE_ITS_OUT => {
+            let net = intent
+                .gross
+                .checked_sub(intent.fee_cap)
+                .ok_or(ContractError::Amount)?;
+            if net < intent.minimum {
+                return Err(ContractError::Amount);
+            }
+        }
+        _ => return Err(ContractError::Route),
+    }
+
+    Ok(())
+}
+
+pub fn validate_proposer_and_grant_with_backend<B: PolicyBackend>(
+    backend: &mut B,
+    intent: &BoundIntent,
+    now: u64,
+) -> Result<(), ContractError> {
+    if is_zero_b32(&intent.grant_id) {
+        let is_adm = backend.get_admins()?.contains(&intent.proposer);
+        let is_op = backend.get_operators()?.contains(&intent.proposer);
+        if !is_adm && !is_op {
+            return Err(ContractError::Auth);
+        }
+        return Ok(());
+    }
+
+    let stored = backend
+        .get_grant(&intent.grant_id)?
+        .ok_or(ContractError::Approval)?;
+    if stored.revoked {
+        return Err(ContractError::Approval);
+    }
+    let grant = stored.grant;
+    if grant.agent != intent.proposer {
+        return Err(ContractError::Auth);
+    }
+    if grant.route != intent.route || grant.asset != intent.source_asset {
+        return Err(ContractError::Route);
+    }
+    if now > grant.until || intent.deadline > grant.until {
+        return Err(ContractError::Expired);
+    }
+    if intent.gross > grant.cap {
+        return Err(ContractError::Budget);
+    }
+    Ok(())
+}

@@ -1,0 +1,30 @@
+{
+  "caseId": "E01-B",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "953ccb8d7afbc939242fadd4189fa149f4ef0cdd",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [
+    "0x9b3d9cb27b5d92bda29abfe337a42a73aa5e4fb0450fe3dab754a3726af75905"
+  ],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-002",
+    "T-003",
+    "T-033",
+    "e01_b_tests::e01_b1_constructor_validation_auth_and_events",
+    "e01_b_tests::e01_b1_policy_activation_delegation_and_funding_approval",
+    "e01_b_tests::t_002_two_reservations_of_two_against_cap_three_yield_one_hold",
+    "e01_b_tests::t_003_alter_chain_action_signer_or_recipient_rejects_without_consuming_approval",
+    "e01_b_tests::e01_b2_threshold_two_and_delegated_agent_proposal",
+    "e01_b_tests::t_033_storage_durability_archived_nonce_replay_and_resource_bounds",
+    "e01_b_tests::e01_b_host_crypto_sha256_matches_e01_a_preimage_bytes"
+  ],
+  "actual": "cargo fmt --check -p orbitra-domain -p orbitra-treasury-policy, cargo clippy --locked -p orbitra-domain -p orbitra-treasury-policy --all-targets -- -D warnings, cargo build --locked --target wasm32v1-none --release -p orbitra-treasury-policy, and bash scripts/verify-worker.sh E01 exited 0 (orbitra-domain: 7 passed, 0 failed; orbitra-treasury-policy: 7 passed, 0 failed; release wasm sha256=0x9b3d9cb27b5d92bda29abfe337a42a73aa5e4fb0450fe3dab754a3726af75905).",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE (Host A H0; B01-B04 gated)",
+  "observedAt": "2026-12-15T21:13:09Z",
+  "outputDigest": "0x5ac0a2fa691d9a592daceb538decb66fa355500fcc669930f9a816d20c14f9be",
+  "limitations": "ORBITRA_MODE=LOCAL only (no live testnet deployment/tx). Because sharedReadOnly Cargo.toml omits soroban-sdk/testutils and locked soroban-env-host v25.0.1 + ed25519-dalek v3.0.0 fails to compile testutils, unit tests run the shared PolicyBackend engine + Env::default().crypto().sha256() under plain cargo test --locked while Soroban host WASM compilation is verified via release wasm32v1-none build. cargo fmt --check is scoped to E01 packages because sibling crates contain H0 stubs."
+}
