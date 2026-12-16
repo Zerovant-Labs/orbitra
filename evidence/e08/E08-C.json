@@ -1,0 +1,26 @@
+{
+  "caseId": "E08-C",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "03c12b6280aa49a764433ad628b7f70281924921",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-031",
+    "E08-C::validates Stellar StrKey, EVM addresses, Sepolia chainId, and rejects seeds/secrets",
+    "E08-C::connects Stellar/EVM wallets with network, signer, and seed guards",
+    "E08-C::subscribes to wallet account/chain/disconnect events and discards unsigned state",
+    "E08-C::parses and verifies prepared envelopes and blocks expired or tampered payloads",
+    "E08-C::enforces submitReference single-submit and unknown-submission recovery guards",
+    "E08-C::validates session URLs, OrbitraSessionClient auth/CSRF, IntentPoller backoff, and reload restore",
+    "E08-C::verifies confirm.tsx static safety invariants and serves HTTP 200 SSR HTML on live next start"
+  ],
+  "actual": "bash scripts/verify-worker.sh E08 (tsc --noEmit exit 0; foundation.test.mjs 1/1 pass), pnpm --filter @orbitra/web build --webpack (56 static/SSG + 1 dynamic route, exit 0), and node --experimental-strip-types --test tests/e08/E08-A.spec.ts tests/e08/E08-B.spec.ts tests/e08/E08-C.spec.ts (21 passed, 0 failed, 0 skipped across 6 suites) passed in ORBITRA_MODE=LOCAL. Verified Freighter/SEP-10 & EIP-1193/SIWE adapters, StrKey & secret/seed rejection, event subscription unsigned-state cleanup, prepared envelope validation, single-submit & unknown-submission recovery guard, OrbitraSessionClient CSRF/logout/timeout/redirect checks, IntentPoller exponential backoff, confirm.tsx safety invariants, and HTTP 200 SSR rendering of /app/transfers, /app/approvals, and /app/recovery.",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE",
+  "observedAt": "2026-12-16T09:25:33Z",
+  "outputDigest": "0x036fa7d7c854738e582291d615a1819d3f24bd2f9c8a6b92b9140ddac640a571",
+  "limitations": "ORBITRA_MODE=LOCAL only; uses mock Freighter/EIP-1193 providers and local HTTP session stubs rather than live browser extension popups, live backend integration, or testnet transactions. Next.js build used --webpack on Windows due to outputFileTracingRoot Turbopack os error 123."
+}
