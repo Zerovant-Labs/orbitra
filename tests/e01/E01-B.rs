@@ -182,6 +182,20 @@ enum EventRecord {
     Released {
         digest: [u8; 32],
     },
+    PauseChanged {
+        paused: bool,
+    },
+    Revoked {
+        version: u32,
+    },
+    Removed {
+        grant_id: [u8; 32],
+    },
+    Dispatched {
+        digest: [u8; 32],
+        route: u32,
+        gross: i128,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -848,6 +862,62 @@ impl PolicyBackend for SimBackend {
             "Released",
             EventRecord::Released {
                 digest: digest.to_array(),
+            },
+        ));
+    }
+
+    fn set_used(&mut self, asset: &Bytes, day: u64, value: i128) -> Result<(), ContractError> {
+        self.set_sim_entry(SimKey::Used(bytes_to_vec(asset), day), SimVal::I128(value));
+        Ok(())
+    }
+
+    fn set_lifetime(&mut self, asset: &Bytes, value: i128) -> Result<(), ContractError> {
+        self.set_sim_entry(SimKey::Lifetime(bytes_to_vec(asset)), SimVal::I128(value));
+        Ok(())
+    }
+
+    fn dispatch_rail(
+        &mut self,
+        _rail: &Address,
+        _operator: &Address,
+        _intent: &BoundIntent,
+    ) -> Result<(), ContractError> {
+        self.meter.events_bytes = self.meter.events_bytes.saturating_add(64);
+        Ok(())
+    }
+
+    fn emit_pause_changed(&mut self, paused: bool) {
+        self.meter.events_bytes = self.meter.events_bytes.saturating_add(48);
+        self.events
+            .push(("orb1", "PauseChanged", EventRecord::PauseChanged { paused }));
+    }
+
+    fn emit_revoked(&mut self, version: u32) {
+        self.meter.events_bytes = self.meter.events_bytes.saturating_add(48);
+        self.events
+            .push(("orb1", "Revoked", EventRecord::Revoked { version }));
+    }
+
+    fn emit_removed(&mut self, grant_id: BytesN<32>) {
+        self.meter.events_bytes = self.meter.events_bytes.saturating_add(64);
+        self.events.push((
+            "orb1",
+            "Removed",
+            EventRecord::Removed {
+                grant_id: grant_id.to_array(),
+            },
+        ));
+    }
+
+    fn emit_dispatched(&mut self, digest: BytesN<32>, route: u32, gross: i128) {
+        self.meter.events_bytes = self.meter.events_bytes.saturating_add(96);
+        self.events.push((
+            "orb1",
+            "Dispatched",
+            EventRecord::Dispatched {
+                digest: digest.to_array(),
+                route,
+                gross,
             },
         ));
     }

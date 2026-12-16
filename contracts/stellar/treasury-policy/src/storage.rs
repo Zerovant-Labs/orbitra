@@ -1,4 +1,7 @@
-use soroban_sdk::{contracterror, contractevent, contracttype, Address, Bytes, BytesN, Env, Vec};
+use soroban_sdk::{
+    contracterror, contractevent, contracttype, Address, Bytes, BytesN, Env, IntoVal, InvokeError,
+    Symbol, Val, Vec,
+};
 
 pub const MAX_ADMINS: u32 = 8;
 pub const MAX_OPERATORS: u32 = 8;
@@ -225,6 +228,33 @@ pub struct Released {
     pub digest: BytesN<32>,
 }
 
+#[contractevent(topics = ["orb1", "PauseChanged"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PauseChanged {
+    pub paused: bool,
+}
+
+#[contractevent(topics = ["orb1", "Revoked"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Revoked {
+    pub version: u32,
+}
+
+#[contractevent(topics = ["orb1", "Removed"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(non_snake_case)]
+pub struct Removed {
+    pub grantId: BytesN<32>,
+}
+
+#[contractevent(topics = ["orb1", "Dispatched"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Dispatched {
+    pub digest: BytesN<32>,
+    pub route: u32,
+    pub gross: i128,
+}
+
 /// Abstracts Soroban host storage, ledger, auth, resource ceiling checks, and event emission
 /// so contract logic runs identically on-chain and inside hostless unit harnesses.
 pub trait PolicyBackend {
@@ -326,6 +356,20 @@ pub trait PolicyBackend {
     fn emit_held(&mut self, digest: BytesN<32>, gross: i128);
     fn emit_voided(&mut self, digest: BytesN<32>);
     fn emit_released(&mut self, digest: BytesN<32>);
+
+    fn set_used(&mut self, asset: &Bytes, day: u64, value: i128) -> Result<(), ContractError>;
+    fn set_lifetime(&mut self, asset: &Bytes, value: i128) -> Result<(), ContractError>;
+    fn dispatch_rail(
+        &mut self,
+        rail: &Address,
+        operator: &Address,
+        intent: &BoundIntent,
+    ) -> Result<(), ContractError>;
+
+    fn emit_pause_changed(&mut self, paused: bool);
+    fn emit_revoked(&mut self, version: u32);
+    fn emit_removed(&mut self, grant_id: BytesN<32>);
+    fn emit_dispatched(&mut self, digest: BytesN<32>, route: u32, gross: i128);
 }
 
 /// Real Soroban `Env` backend used by all contract entrypoints in WASM and on-chain execution.
@@ -682,6 +726,79 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
 
     fn emit_released(&mut self, digest: BytesN<32>) {
         Released { digest }.publish(self.env);
+    }
+
+    fn set_used(&mut self, asset: &Bytes, day: u64, value: i128) -> Result<(), ContractError> {
+        let key = DataKey::Used(AssetDayKey {
+            asset: asset.clone(),
+            day,
+        });
+        set_persistent(self.env, &key, &value);
+        Ok(())
+    }
+
+    fn set_lifetime(&mut self, asset: &Bytes, value: i128) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::Lifetime(asset.clone()), &value);
+        Ok(())
+    }
+
+    fn dispatch_rail(
+        &mut self,
+        rail: &Address,
+        operator: &Address,
+        intent: &BoundIntent,
+    ) -> Result<(), ContractError> {
+        let treasury = self.current_contract_address();
+        let mut args: Vec<Val> = Vec::new(self.env);
+        let method_name = match intent.route {
+            ROUTE_CCTP_OUT => {
+                args.push_back(treasury.into_val(self.env));
+                args.push_back(intent.clone().into_val(self.env));
+                "burn"
+            }
+            ROUTE_OFT_OUT => {
+                args.push_back(treasury.into_val(self.env));
+                args.push_back(intent.clone().into_val(self.env));
+                args.push_back(operator.clone().into_val(self.env));
+                "send_oft"
+            }
+            ROUTE_ITS_OUT => {
+                args.push_back(treasury.into_val(self.env));
+                args.push_back(intent.clone().into_val(self.env));
+                args.push_back(operator.clone().into_val(self.env));
+                "send_its"
+            }
+            _ => return Err(ContractError::Route),
+        };
+        match self.env.try_invoke_contract::<Val, InvokeError>(
+            rail,
+            &Symbol::new(self.env, method_name),
+            args,
+        ) {
+            Ok(Ok(_)) => Ok(()),
+            _ => Err(ContractError::Provider),
+        }
+    }
+
+    fn emit_pause_changed(&mut self, paused: bool) {
+        PauseChanged { paused }.publish(self.env);
+    }
+
+    fn emit_revoked(&mut self, version: u32) {
+        Revoked { version }.publish(self.env);
+    }
+
+    fn emit_removed(&mut self, grant_id: BytesN<32>) {
+        Removed { grantId: grant_id }.publish(self.env);
+    }
+
+    fn emit_dispatched(&mut self, digest: BytesN<32>, route: u32, gross: i128) {
+        Dispatched {
+            digest,
+            route,
+            gross,
+        }
+        .publish(self.env);
     }
 }
 

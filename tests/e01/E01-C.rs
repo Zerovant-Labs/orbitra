@@ -1,0 +1,728 @@
+extern crate std;
+
+use soroban_sdk::{Address, Bytes, BytesN, Env, String as SorobanString, Vec};
+use std::collections::{BTreeMap, BTreeSet};
+use std::prelude::rust_2021::*;
+use std::string::ToString;
+use std::vec::Vec as StdVec;
+
+use super::dispatch::{exec_dispatch, exec_remove, exec_revoke, exec_set_pause};
+use super::storage::{
+    compute_intent_digest, BoundIntent, ContractError, Grant, PolicyBackend, Rules, StoredGrant,
+    ACTION_REFERENCE_DEPOSIT, OUTCOME_ABSENT, OUTCOME_DISPATCHED, OUTCOME_HELD, ROUTE_CCTP_OUT,
+    SECONDS_PER_DAY, SEPOLIA_CHAIN_ID,
+};
+use super::{
+    exec_activate, exec_approve, exec_constructor, exec_delegate, exec_expire, exec_reserve,
+};
+
+const STELLAR_TESTNET_PASSPHRASE: &[u8] = b"Test SDF Network ; September 2015";
+const TREASURY_ADDR: &str = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+const ADMIN_1: &str = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+const ADMIN_2: &str = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ";
+const OP_1: &str = "GB7TAYRUZGE6TVT7NHP5SMIZRNQA6PLM423EYISAOAP3MKYIQMVYP2JO";
+const AGENT_1: &str = "GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H";
+const RAIL_CCTP: &str = "CA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJUWDA";
+const BASE_TS: u64 = 1_797_595_200; // 2026-12-18T12:00:00Z
+
+struct IsolatedBackend {
+    env: Env,
+    treasury: Address,
+    network_id: BytesN<32>,
+    timestamp: u64,
+    admins: Vec<Address>,
+    operators: Vec<Address>,
+    rails: Vec<Address>,
+    epoch: BytesN<32>,
+    current_version: u32,
+    paused: bool,
+    policies: BTreeMap<u32, Rules>,
+    policy_hashes: BTreeMap<u32, BytesN<32>>,
+    revoked: BTreeMap<u32, bool>,
+    grants: BTreeMap<[u8; 32], StoredGrant>,
+    approvals: BTreeMap<([u8; 32], String), u64>,
+    holds: BTreeMap<[u8; 32], BoundIntent>,
+    nonces: BTreeMap<[u8; 32], BytesN<32>>,
+    outcomes: BTreeMap<[u8; 32], u32>,
+    used: BTreeMap<(StdVec<u8>, u64), i128>,
+    held: BTreeMap<StdVec<u8>, i128>,
+    lifetime: BTreeMap<StdVec<u8>, i128>,
+    funding_approvals: BTreeMap<([u8; 32], String), u64>,
+    funding_used: BTreeMap<[u8; 32], bool>,
+    authorized: BTreeSet<String>,
+    mock_all_auths: bool,
+    fail_rail: bool,
+    rail_calls: StdVec<(Address, BytesN<32>)>,
+    events: StdVec<&'static str>,
+}
+
+impl IsolatedBackend {
+    fn new(env: Env, treasury: Address) -> Self {
+        let network_id = env
+            .crypto()
+            .sha256(&Bytes::from_slice(&env, STELLAR_TESTNET_PASSPHRASE))
+            .to_bytes();
+        let admins = Vec::new(&env);
+        let operators = Vec::new(&env);
+        let rails = Vec::new(&env);
+        let epoch = BytesN::from_array(&env, &[0u8; 32]);
+        Self {
+            env,
+            treasury,
+            network_id,
+            timestamp: BASE_TS,
+            admins,
+            operators,
+            rails,
+            epoch,
+            current_version: 0,
+            paused: false,
+            policies: BTreeMap::new(),
+            policy_hashes: BTreeMap::new(),
+            revoked: BTreeMap::new(),
+            grants: BTreeMap::new(),
+            approvals: BTreeMap::new(),
+            holds: BTreeMap::new(),
+            nonces: BTreeMap::new(),
+            outcomes: BTreeMap::new(),
+            used: BTreeMap::new(),
+            held: BTreeMap::new(),
+            lifetime: BTreeMap::new(),
+            funding_approvals: BTreeMap::new(),
+            funding_used: BTreeMap::new(),
+            authorized: BTreeSet::new(),
+            mock_all_auths: true,
+            fail_rail: false,
+            rail_calls: StdVec::new(),
+            events: StdVec::new(),
+        }
+    }
+}
+
+fn bytes_to_std(b: &Bytes) -> StdVec<u8> {
+    let mut out = StdVec::with_capacity(b.len() as usize);
+    for byte in b.iter() {
+        out.push(byte);
+    }
+    out
+}
+
+impl PolicyBackend for IsolatedBackend {
+    fn env(&self) -> &Env {
+        &self.env
+    }
+    fn current_contract_address(&self) -> Address {
+        self.treasury.clone()
+    }
+    fn ledger_timestamp(&self) -> u64 {
+        self.timestamp
+    }
+    fn network_id(&self) -> BytesN<32> {
+        self.network_id.clone()
+    }
+    fn require_auth(&mut self, addr: &Address) -> Result<(), ContractError> {
+        if self.mock_all_auths || self.authorized.contains(&addr.to_string().to_string()) {
+            Ok(())
+        } else {
+            Err(ContractError::Auth)
+        }
+    }
+    fn check_resource_bounds(
+        &self,
+        _key_bytes_estimate: u32,
+        _entry_bytes_estimate: u32,
+    ) -> Result<(), ContractError> {
+        Ok(())
+    }
+    fn extend_instance_ttl(&mut self) {}
+    fn get_admins(&self) -> Result<Vec<Address>, ContractError> {
+        Ok(self.admins.clone())
+    }
+    fn set_admins(&mut self, admins: &Vec<Address>) -> Result<(), ContractError> {
+        self.admins = admins.clone();
+        Ok(())
+    }
+    fn get_operators(&self) -> Result<Vec<Address>, ContractError> {
+        Ok(self.operators.clone())
+    }
+    fn set_operators(&mut self, operators: &Vec<Address>) -> Result<(), ContractError> {
+        self.operators = operators.clone();
+        Ok(())
+    }
+    fn get_rails(&self) -> Result<Vec<Address>, ContractError> {
+        Ok(self.rails.clone())
+    }
+    fn set_rails(&mut self, rails: &Vec<Address>) -> Result<(), ContractError> {
+        self.rails = rails.clone();
+        Ok(())
+    }
+    fn get_epoch(&self) -> Result<BytesN<32>, ContractError> {
+        Ok(self.epoch.clone())
+    }
+    fn set_epoch(&mut self, epoch: &BytesN<32>) -> Result<(), ContractError> {
+        self.epoch = epoch.clone();
+        Ok(())
+    }
+    fn get_current_version(&self) -> Result<u32, ContractError> {
+        Ok(self.current_version)
+    }
+    fn set_current_version(&mut self, version: u32) -> Result<(), ContractError> {
+        self.current_version = version;
+        Ok(())
+    }
+    fn is_paused(&self) -> Result<bool, ContractError> {
+        Ok(self.paused)
+    }
+    fn set_paused(&mut self, paused: bool) -> Result<(), ContractError> {
+        self.paused = paused;
+        Ok(())
+    }
+    fn has_policy(&mut self, version: u32) -> Result<bool, ContractError> {
+        Ok(self.policies.contains_key(&version))
+    }
+    fn set_policy(&mut self, version: u32, rules: &Rules) -> Result<(), ContractError> {
+        self.policies.insert(version, rules.clone());
+        Ok(())
+    }
+    fn get_policy(&mut self, version: u32) -> Result<Option<Rules>, ContractError> {
+        Ok(self.policies.get(&version).cloned())
+    }
+    fn peek_policy(&self, version: u32) -> Result<Option<Rules>, ContractError> {
+        Ok(self.policies.get(&version).cloned())
+    }
+    fn set_policy_hash(&mut self, version: u32, hash: &BytesN<32>) -> Result<(), ContractError> {
+        self.policy_hashes.insert(version, hash.clone());
+        Ok(())
+    }
+    fn get_policy_hash(&mut self, version: u32) -> Result<Option<BytesN<32>>, ContractError> {
+        Ok(self.policy_hashes.get(&version).cloned())
+    }
+    fn set_revoked(&mut self, version: u32, revoked: bool) -> Result<(), ContractError> {
+        self.revoked.insert(version, revoked);
+        Ok(())
+    }
+    fn is_revoked(&mut self, version: u32) -> Result<bool, ContractError> {
+        Ok(self.revoked.get(&version).copied().unwrap_or(false))
+    }
+    fn has_grant(&mut self, grant_id: &BytesN<32>) -> Result<bool, ContractError> {
+        Ok(self.grants.contains_key(&grant_id.to_array()))
+    }
+    fn set_grant(
+        &mut self,
+        grant_id: &BytesN<32>,
+        stored: &StoredGrant,
+    ) -> Result<(), ContractError> {
+        self.grants.insert(grant_id.to_array(), stored.clone());
+        Ok(())
+    }
+    fn get_grant(&mut self, grant_id: &BytesN<32>) -> Result<Option<StoredGrant>, ContractError> {
+        Ok(self.grants.get(&grant_id.to_array()).cloned())
+    }
+    fn has_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+    ) -> Result<bool, ContractError> {
+        Ok(self
+            .approvals
+            .contains_key(&(digest.to_array(), admin.to_string().to_string())))
+    }
+    fn set_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+        until: u64,
+    ) -> Result<(), ContractError> {
+        self.approvals
+            .insert((digest.to_array(), admin.to_string().to_string()), until);
+        Ok(())
+    }
+    fn get_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+    ) -> Result<Option<u64>, ContractError> {
+        Ok(self
+            .approvals
+            .get(&(digest.to_array(), admin.to_string().to_string()))
+            .copied())
+    }
+    fn set_hold(&mut self, digest: &BytesN<32>, intent: &BoundIntent) -> Result<(), ContractError> {
+        self.holds.insert(digest.to_array(), intent.clone());
+        Ok(())
+    }
+    fn get_hold(&mut self, digest: &BytesN<32>) -> Result<Option<BoundIntent>, ContractError> {
+        Ok(self.holds.get(&digest.to_array()).cloned())
+    }
+    fn remove_hold(&mut self, digest: &BytesN<32>) -> Result<(), ContractError> {
+        self.holds.remove(&digest.to_array());
+        Ok(())
+    }
+    fn has_nonce(&mut self, nonce: &BytesN<32>) -> Result<bool, ContractError> {
+        Ok(self.nonces.contains_key(&nonce.to_array()))
+    }
+    fn set_nonce(&mut self, nonce: &BytesN<32>, digest: &BytesN<32>) -> Result<(), ContractError> {
+        self.nonces.insert(nonce.to_array(), digest.clone());
+        Ok(())
+    }
+    fn extend_nonce_ttl(&mut self, _nonce: &BytesN<32>) -> Result<(), ContractError> {
+        Ok(())
+    }
+    fn get_outcome(&mut self, digest: &BytesN<32>) -> Result<u32, ContractError> {
+        Ok(self
+            .outcomes
+            .get(&digest.to_array())
+            .copied()
+            .unwrap_or(OUTCOME_ABSENT))
+    }
+    fn peek_outcome(&self, digest: &BytesN<32>) -> Result<u32, ContractError> {
+        Ok(self
+            .outcomes
+            .get(&digest.to_array())
+            .copied()
+            .unwrap_or(OUTCOME_ABSENT))
+    }
+    fn set_outcome(&mut self, digest: &BytesN<32>, status: u32) -> Result<(), ContractError> {
+        self.outcomes.insert(digest.to_array(), status);
+        Ok(())
+    }
+    fn get_used(&mut self, asset: &Bytes, day: u64) -> Result<i128, ContractError> {
+        Ok(self
+            .used
+            .get(&(bytes_to_std(asset), day))
+            .copied()
+            .unwrap_or(0))
+    }
+    fn peek_used(&self, asset: &Bytes, day: u64) -> Result<i128, ContractError> {
+        Ok(self
+            .used
+            .get(&(bytes_to_std(asset), day))
+            .copied()
+            .unwrap_or(0))
+    }
+    fn get_held(&mut self, asset: &Bytes) -> Result<i128, ContractError> {
+        Ok(self.held.get(&bytes_to_std(asset)).copied().unwrap_or(0))
+    }
+    fn peek_held(&self, asset: &Bytes) -> Result<i128, ContractError> {
+        Ok(self.held.get(&bytes_to_std(asset)).copied().unwrap_or(0))
+    }
+    fn set_held(&mut self, asset: &Bytes, value: i128) -> Result<(), ContractError> {
+        self.held.insert(bytes_to_std(asset), value);
+        Ok(())
+    }
+    fn get_lifetime(&mut self, asset: &Bytes) -> Result<i128, ContractError> {
+        Ok(self
+            .lifetime
+            .get(&bytes_to_std(asset))
+            .copied()
+            .unwrap_or(0))
+    }
+    fn peek_lifetime(&self, asset: &Bytes) -> Result<i128, ContractError> {
+        Ok(self
+            .lifetime
+            .get(&bytes_to_std(asset))
+            .copied()
+            .unwrap_or(0))
+    }
+    fn has_funding_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+    ) -> Result<bool, ContractError> {
+        Ok(self
+            .funding_approvals
+            .contains_key(&(digest.to_array(), admin.to_string().to_string())))
+    }
+    fn set_funding_approval(
+        &mut self,
+        digest: &BytesN<32>,
+        admin: &Address,
+        until: u64,
+    ) -> Result<(), ContractError> {
+        self.funding_approvals
+            .insert((digest.to_array(), admin.to_string().to_string()), until);
+        Ok(())
+    }
+    fn has_funding_used(&mut self, digest: &BytesN<32>) -> Result<bool, ContractError> {
+        Ok(self
+            .funding_used
+            .get(&digest.to_array())
+            .copied()
+            .unwrap_or(false))
+    }
+    fn set_funding_used(&mut self, digest: &BytesN<32>, used: bool) -> Result<(), ContractError> {
+        self.funding_used.insert(digest.to_array(), used);
+        Ok(())
+    }
+    fn emit_initialized(&mut self, _epoch: BytesN<32>) {
+        self.events.push("Initialized");
+    }
+    fn emit_activated(&mut self, _version: u32, _digest: BytesN<32>) {
+        self.events.push("Activated");
+    }
+    fn emit_delegated(&mut self, _grant_id: BytesN<32>) {
+        self.events.push("Delegated");
+    }
+    fn emit_approved(&mut self, _digest: BytesN<32>, _admin: Address, _until: u64) {
+        self.events.push("Approved");
+    }
+    fn emit_funding_approved(&mut self, _digest: BytesN<32>, _admin: Address, _until: u64) {
+        self.events.push("FundingApproved");
+    }
+    fn emit_held(&mut self, _digest: BytesN<32>, _gross: i128) {
+        self.events.push("Held");
+    }
+    fn emit_voided(&mut self, _digest: BytesN<32>) {
+        self.events.push("Voided");
+    }
+    fn emit_released(&mut self, _digest: BytesN<32>) {
+        self.events.push("Released");
+    }
+    fn set_used(&mut self, asset: &Bytes, day: u64, value: i128) -> Result<(), ContractError> {
+        self.used.insert((bytes_to_std(asset), day), value);
+        Ok(())
+    }
+    fn set_lifetime(&mut self, asset: &Bytes, value: i128) -> Result<(), ContractError> {
+        self.lifetime.insert(bytes_to_std(asset), value);
+        Ok(())
+    }
+    fn dispatch_rail(
+        &mut self,
+        rail: &Address,
+        _operator: &Address,
+        intent: &BoundIntent,
+    ) -> Result<(), ContractError> {
+        if self.fail_rail {
+            return Err(ContractError::Provider);
+        }
+        let digest = compute_intent_digest(&self.env, intent)?;
+        self.rail_calls.push((rail.clone(), digest));
+        Ok(())
+    }
+    fn emit_pause_changed(&mut self, _paused: bool) {
+        self.events.push("PauseChanged");
+    }
+    fn emit_revoked(&mut self, _version: u32) {
+        self.events.push("Revoked");
+    }
+    fn emit_removed(&mut self, _grant_id: BytesN<32>) {
+        self.events.push("Removed");
+    }
+    fn emit_dispatched(&mut self, _digest: BytesN<32>, _route: u32, _gross: i128) {
+        self.events.push("Dispatched");
+    }
+}
+
+fn addr(env: &Env, s: &str) -> Address {
+    Address::from_string(&SorobanString::from_str(env, s))
+}
+
+fn asset_bytes(env: &Env) -> Bytes {
+    Bytes::from_slice(env, b"stellar:testnet/credit_alphanum4/USDC:GA1111")
+}
+
+fn dest_asset_bytes(env: &Env) -> Bytes {
+    Bytes::from_slice(
+        env,
+        b"eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238",
+    )
+}
+
+fn ben_bytes(env: &Env) -> Bytes {
+    Bytes::from_slice(env, &[0x12u8; 20])
+}
+
+fn setup_harness() -> (
+    Env,
+    IsolatedBackend,
+    Rules,
+    Address,
+    Address,
+    Address,
+    Address,
+) {
+    let env = Env::default();
+    let treasury = addr(&env, TREASURY_ADDR);
+    let admin1 = addr(&env, ADMIN_1);
+    let admin2 = addr(&env, ADMIN_2);
+    let op1 = addr(&env, OP_1);
+    let agent1 = addr(&env, AGENT_1);
+    let rail_cctp = addr(&env, RAIL_CCTP);
+
+    let mut backend = IsolatedBackend::new(env.clone(), treasury);
+    let admins = Vec::from_array(&env, [admin1.clone(), admin2.clone()]);
+    let operators = Vec::from_array(&env, [op1.clone()]);
+    let rails = Vec::from_array(&env, [rail_cctp]);
+    let epoch = BytesN::from_array(&env, &[0x01u8; 32]);
+    exec_constructor(&mut backend, admins, operators, epoch, rails).unwrap();
+
+    let rules = Rules {
+        start: BASE_TS - 100,
+        end: BASE_TS + 5 * SECONDS_PER_DAY,
+        asset: asset_bytes(&env),
+        routes: Vec::from_array(&env, [ROUTE_CCTP_OUT]),
+        beneficiaries: Vec::from_array(&env, [ben_bytes(&env)]),
+        actions: Vec::from_array(&env, [ACTION_REFERENCE_DEPOSIT]),
+        per_intent: 5_000_000,
+        daily: 10_000_000,
+        exposure: 20_000_000,
+        fee_cap: 100_000,
+        native_cap: 100_000,
+        minimum: 100_000,
+        threshold: 1,
+        approvers: Vec::from_array(&env, [admin1.clone()]),
+    };
+    exec_activate(&mut backend, admin1.clone(), 1, rules.clone()).unwrap();
+
+    (
+        env.clone(),
+        backend,
+        rules,
+        admin1,
+        op1,
+        agent1,
+        addr(&env, RAIL_CCTP),
+    )
+}
+
+fn sample_intent(
+    backend: &IsolatedBackend,
+    version: u32,
+    proposer: Address,
+    grant_id: BytesN<32>,
+    gross: i128,
+    nonce_byte: u8,
+    deadline: u64,
+) -> BoundIntent {
+    let env = backend.env();
+    let policy_hash = backend.policy_hashes.get(&version).unwrap().clone();
+    BoundIntent {
+        epoch: backend.epoch.clone(),
+        org: BytesN::from_array(env, &[0x22u8; 16]),
+        treasury: backend.current_contract_address(),
+        network_hash: backend.network_id(),
+        version,
+        policy_hash,
+        proposer,
+        grant_id,
+        route: ROUTE_CCTP_OUT,
+        chain_id: SEPOLIA_CHAIN_ID,
+        source_asset: asset_bytes(env),
+        destination_asset: dest_asset_bytes(env),
+        gross,
+        beneficiary: BytesN::from_array(env, &[0x12u8; 20]),
+        action: ACTION_REFERENCE_DEPOSIT,
+        handler: BytesN::from_array(env, &[0x34u8; 20]),
+        minimum: (gross / 10) - 10_000,
+        fee_cap: 50_000,
+        native_cap: 10_000,
+        quote_hash: BytesN::from_array(env, &[nonce_byte; 32]),
+        nonce: BytesN::from_array(env, &[nonce_byte; 32]),
+        deadline,
+    }
+}
+
+#[test]
+fn t004_pause_revoke_grant_removal_and_midnight_block_stale_dispatch() {
+    let (env, mut backend, rules, admin1, op1, agent1, _rail) = setup_harness();
+    let day0 = BASE_TS / SECONDS_PER_DAY;
+    let midnight = (day0 + 1) * SECONDS_PER_DAY;
+
+    let grant_id = BytesN::from_array(&env, &[0x55u8; 32]);
+    let grant = Grant {
+        id: grant_id.clone(),
+        agent: agent1.clone(),
+        route: ROUTE_CCTP_OUT,
+        asset: asset_bytes(&env),
+        cap: 5_000_000,
+        until: BASE_TS + 2 * SECONDS_PER_DAY,
+    };
+    exec_delegate(&mut backend, admin1.clone(), grant).unwrap();
+
+    // Non-admin cannot pause; duplicate pause state rejected; paused blocks both reserve and dispatch.
+    assert_eq!(
+        exec_set_pause(&mut backend, op1.clone(), true),
+        Err(ContractError::Auth)
+    );
+    exec_set_pause(&mut backend, admin1.clone(), true).unwrap();
+    assert_eq!(
+        exec_set_pause(&mut backend, admin1.clone(), true),
+        Err(ContractError::State)
+    );
+
+    let intent1 = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        grant_id.clone(),
+        2_000_000,
+        0x11,
+        midnight,
+    );
+    let d1 = compute_intent_digest(&env, &intent1).unwrap();
+    assert_eq!(
+        exec_approve(&mut backend, admin1.clone(), intent1.clone(), midnight),
+        Err(ContractError::Paused)
+    );
+    exec_set_pause(&mut backend, admin1.clone(), false).unwrap();
+
+    exec_approve(&mut backend, admin1.clone(), intent1.clone(), midnight).unwrap();
+    exec_reserve(&mut backend, op1.clone(), intent1.clone()).unwrap();
+    assert_eq!(backend.get_outcome(&d1).unwrap(), OUTCOME_HELD);
+
+    // Pause blocks held dispatch, while unpausing restores recovery/dispatch.
+    exec_set_pause(&mut backend, admin1.clone(), true).unwrap();
+    assert_eq!(
+        exec_dispatch(&mut backend, op1.clone(), intent1.clone()),
+        Err(ContractError::Paused)
+    );
+    exec_set_pause(&mut backend, admin1.clone(), false).unwrap();
+
+    // Revoking delegated grant after hold blocks stale agent dispatch, yet hold remains clean for expiry.
+    exec_remove(&mut backend, admin1.clone(), grant_id.clone()).unwrap();
+    assert_eq!(
+        exec_remove(&mut backend, admin1.clone(), grant_id.clone()),
+        Err(ContractError::State)
+    );
+    assert_eq!(
+        exec_dispatch(&mut backend, op1.clone(), intent1),
+        Err(ContractError::Approval)
+    );
+
+    backend.timestamp = midnight + 1;
+    exec_expire(&mut backend, d1.clone()).unwrap();
+    assert_eq!(backend.get_held(&asset_bytes(&env)).unwrap(), 0);
+
+    // Crossing UTC midnight after holding a fresh operator intent blocks stale dispatch.
+    let next_day_end = ((backend.timestamp / SECONDS_PER_DAY) + 1) * SECONDS_PER_DAY;
+    let zero_grant = BytesN::from_array(&env, &[0u8; 32]);
+    let intent2 = sample_intent(
+        &backend,
+        1,
+        op1.clone(),
+        zero_grant.clone(),
+        3_000_000,
+        0x12,
+        next_day_end,
+    );
+    exec_approve(&mut backend, admin1.clone(), intent2.clone(), next_day_end).unwrap();
+    exec_reserve(&mut backend, op1.clone(), intent2.clone()).unwrap();
+
+    backend.timestamp = next_day_end + 5;
+    assert_eq!(
+        exec_dispatch(&mut backend, op1.clone(), intent2.clone()),
+        Err(ContractError::Expired)
+    );
+    let d2 = compute_intent_digest(&env, &intent2).unwrap();
+    exec_expire(&mut backend, d2).unwrap();
+
+    // Version revocation blocks dispatch on stale policy version, while replacement carries over exposure.
+    let day2_end = ((backend.timestamp / SECONDS_PER_DAY) + 1) * SECONDS_PER_DAY;
+    let intent3 = sample_intent(
+        &backend,
+        1,
+        op1.clone(),
+        zero_grant.clone(),
+        4_000_000,
+        0x13,
+        day2_end,
+    );
+    exec_approve(&mut backend, admin1.clone(), intent3.clone(), day2_end).unwrap();
+    exec_reserve(&mut backend, op1.clone(), intent3.clone()).unwrap();
+    exec_dispatch(&mut backend, op1.clone(), intent3).unwrap();
+    assert_eq!(backend.get_lifetime(&asset_bytes(&env)).unwrap(), 4_000_000);
+
+    let intent4 = sample_intent(
+        &backend,
+        1,
+        op1.clone(),
+        zero_grant,
+        2_000_000,
+        0x14,
+        day2_end,
+    );
+    exec_approve(&mut backend, admin1.clone(), intent4.clone(), day2_end).unwrap();
+    exec_reserve(&mut backend, op1.clone(), intent4.clone()).unwrap();
+    exec_revoke(&mut backend, admin1.clone(), 1).unwrap();
+    assert_eq!(
+        exec_revoke(&mut backend, admin1.clone(), 1),
+        Err(ContractError::State)
+    );
+    assert_eq!(
+        exec_dispatch(&mut backend, op1.clone(), intent4),
+        Err(ContractError::Version)
+    );
+
+    exec_activate(&mut backend, admin1, 2, rules).unwrap();
+    assert_eq!(backend.get_lifetime(&asset_bytes(&env)).unwrap(), 4_000_000);
+}
+
+#[test]
+fn t005_dispatch_commits_atomically_prevents_replay_and_rolls_back_on_rail_error() {
+    let (env, mut backend, _rules, admin1, op1, _agent1, rail) = setup_harness();
+    let day = BASE_TS / SECONDS_PER_DAY;
+    let deadline = (day + 1) * SECONDS_PER_DAY;
+    let zero_grant = BytesN::from_array(&env, &[0u8; 32]);
+    let asset = asset_bytes(&env);
+
+    let intent = sample_intent(
+        &backend,
+        1,
+        op1.clone(),
+        zero_grant,
+        2_500_000,
+        0x21,
+        deadline,
+    );
+    let digest = compute_intent_digest(&env, &intent).unwrap();
+
+    exec_approve(&mut backend, admin1.clone(), intent.clone(), deadline).unwrap();
+    exec_reserve(&mut backend, op1.clone(), intent.clone()).unwrap();
+    assert_eq!(backend.get_held(&asset).unwrap(), 2_500_000);
+
+    // Ambiguous / failed broadcast rolls back state cleanly with zero partial debit.
+    backend.fail_rail = true;
+    assert_eq!(
+        exec_dispatch(&mut backend, op1.clone(), intent.clone()),
+        Err(ContractError::Provider)
+    );
+    assert_eq!(backend.get_outcome(&digest).unwrap(), OUTCOME_HELD);
+    assert_eq!(backend.get_held(&asset).unwrap(), 2_500_000);
+    assert_eq!(backend.get_used(&asset, day).unwrap(), 0);
+    assert_eq!(backend.get_lifetime(&asset).unwrap(), 0);
+    assert!(backend.get_hold(&digest).unwrap().is_some());
+
+    // Once provider recovers, retrying the same held intent commits exactly once.
+    backend.fail_rail = false;
+    exec_dispatch(&mut backend, op1.clone(), intent.clone()).unwrap();
+    assert_eq!(backend.get_outcome(&digest).unwrap(), OUTCOME_DISPATCHED);
+    assert_eq!(backend.get_held(&asset).unwrap(), 0);
+    assert_eq!(backend.get_used(&asset, day).unwrap(), 2_500_000);
+    assert_eq!(backend.get_lifetime(&asset).unwrap(), 2_500_000);
+    assert!(backend.get_hold(&digest).unwrap().is_none());
+    assert_eq!(backend.rail_calls, std::vec![(rail, digest.clone())]);
+
+    // Repeating finalized dispatch or trying to re-reserve the same digest/nonce is blocked.
+    assert_eq!(
+        exec_dispatch(&mut backend, op1.clone(), intent.clone()),
+        Err(ContractError::State)
+    );
+    assert_eq!(
+        exec_reserve(&mut backend, op1, intent),
+        Err(ContractError::Replay)
+    );
+    assert_eq!(backend.get_used(&asset, day).unwrap(), 2_500_000);
+    assert_eq!(backend.get_lifetime(&asset).unwrap(), 2_500_000);
+    assert_eq!(backend.events.last().copied(), Some("Dispatched"));
+    assert_eq!(backend.approvals.len(), 1);
+    let extra_intent = sample_intent(
+        &backend,
+        1,
+        addr(&env, OP_1),
+        BytesN::from_array(&env, &[0u8; 32]),
+        2_000_000,
+        0x22,
+        deadline,
+    );
+    assert!(exec_approve(&mut backend, admin1, extra_intent, deadline).is_ok());
+}

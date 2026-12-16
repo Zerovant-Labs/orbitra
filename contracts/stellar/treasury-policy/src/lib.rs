@@ -1,5 +1,6 @@
 #![no_std]
 
+pub mod dispatch;
 pub mod storage;
 
 use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, Vec};
@@ -39,9 +40,24 @@ impl TreasuryPolicy {
         exec_activate(&mut backend, admin, version, rules)
     }
 
+    pub fn set_pause(env: Env, admin: Address, paused: bool) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_set_pause(&mut backend, admin, paused)
+    }
+
+    pub fn revoke(env: Env, admin: Address, version: u32) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_revoke(&mut backend, admin, version)
+    }
+
     pub fn delegate(env: Env, admin: Address, grant: Grant) -> Result<(), ContractError> {
         let mut backend = SorobanBackend::new(&env);
         exec_delegate(&mut backend, admin, grant)
+    }
+
+    pub fn remove(env: Env, admin: Address, grant_id: BytesN<32>) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_remove(&mut backend, admin, grant_id)
     }
 
     pub fn approve(
@@ -67,6 +83,11 @@ impl TreasuryPolicy {
     pub fn reserve(env: Env, operator: Address, intent: BoundIntent) -> Result<(), ContractError> {
         let mut backend = SorobanBackend::new(&env);
         exec_reserve(&mut backend, operator, intent)
+    }
+
+    pub fn dispatch(env: Env, operator: Address, intent: BoundIntent) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_dispatch(&mut backend, operator, intent)
     }
 
     pub fn void(env: Env, admin: Address, digest: BytesN<32>) -> Result<(), ContractError> {
@@ -528,3 +549,7 @@ pub fn exec_budget<B: PolicyBackend>(
 #[cfg(test)]
 #[path = "../../../../tests/e01/E01-B.rs"]
 mod e01_b_tests;
+
+#[cfg(test)]
+#[path = "../../../../tests/e01/E01-C.rs"]
+mod e01_c_tests;
