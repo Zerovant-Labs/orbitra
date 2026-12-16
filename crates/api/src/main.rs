@@ -1,5 +1,7 @@
 pub mod auth;
+pub mod health;
 pub mod intents;
+pub mod reports;
 pub mod treasury;
 
 pub use treasury::{AppState, BackendState};
@@ -205,26 +207,6 @@ async fn health() -> Json<HealthResponse> {
         status: Health::Ok,
         checked_at: now_utc_timestamp(),
     })
-}
-
-async fn ready(State(state): State<AuthState>) -> (StatusCode, Json<HealthResponse>) {
-    if state.is_ready() {
-        (
-            StatusCode::OK,
-            Json(HealthResponse {
-                status: Health::Ok,
-                checked_at: now_utc_timestamp(),
-            }),
-        )
-    } else {
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(HealthResponse {
-                status: Health::Degraded,
-                checked_at: now_utc_timestamp(),
-            }),
-        )
-    }
 }
 
 async fn capabilities(State(state): State<AuthState>) -> Json<Capabilities> {
@@ -1602,33 +1584,24 @@ async fn audit_list(
 }
 
 async fn reports_get(
-    State(state): State<AppState>,
-    Path(treasury_id): Path<String>,
+    state: State<AppState>,
+    treasury_id: Path<String>,
     headers: HeaderMap,
-    RawQuery(raw_query): RawQuery,
+    raw_query: RawQuery,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.auth.next_trace_id();
-    if let Some(ref backend) = state.backend {
-        return intents::get_reports(
-            &state.auth,
-            backend,
-            &treasury_id,
-            &headers,
-            raw_query.as_deref(),
-            &trace_id,
-        )
-        .await;
+    if state.backend.is_some() {
+        return reports::export(state, treasury_id, headers, raw_query).await;
     }
-    let state = &state.auth;
+    let trace_id = state.auth.next_trace_id();
     let session = check_authenticated_read(
-        state,
+        &state.auth,
         &headers,
         Permission::HumanAuditExport,
         true,
         &trace_id,
     )?;
-    check_treasury_scope(state, &session.user.org_id, &treasury_id, &trace_id)?;
-    let _q = parse_page_query(raw_query.as_deref(), "reports", false, &trace_id)?;
+    check_treasury_scope(&state.auth, &session.user.org_id, &treasury_id, &trace_id)?;
+    let _q = parse_page_query(raw_query.0.as_deref(), "reports", false, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
@@ -1792,7 +1765,7 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
     // P-only webhook endpoints (API-45..API-47) are intentionally absent in H and return 404.
     Router::new()
         .route("/healthz", get(health))
-        .route("/readyz", get(ready))
+        .route("/readyz", get(health::ready))
         .route("/api/v1/capabilities", get(capabilities))
         .route("/api/v1/networks", get(networks))
         .route("/api/v1/assets", get(assets))
@@ -1936,3 +1909,7 @@ mod e06_a_tests;
 #[cfg(test)]
 #[path = "../../../tests/e06/E06-B.rs"]
 mod e06_b_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/E06-C.rs"]
+mod e06_c_tests;

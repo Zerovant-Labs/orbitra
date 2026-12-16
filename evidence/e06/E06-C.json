@@ -1,0 +1,30 @@
+{
+  "caseId": "E06-C",
+  "level": "LOCAL",
+  "result": "PARTIAL",
+  "commit": "a189b01a74432a614f75c79be6adb06a3c5b229d",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-024",
+    "T-025",
+    "T-034",
+    "e06_c_tests::t024_snapshot_reports_pagination_isolation_csv_neutralization_and_rbac",
+    "e06_c_tests::t025_readiness_degradation_and_secret_redaction",
+    "e06_c_tests::t034_restore_script_checksum_and_corruption_rejection",
+    "health::tests::ready_ok_when_healthy_and_non_fatal_incidents_accounted",
+    "health::tests::ready_degraded_on_unready_cursor_gap_or_lag",
+    "health::tests::metrics_redacts_secrets_and_is_deterministic",
+    "reports::tests::neutralizes_csv_formula_injection_and_quotes",
+    "reports::tests::sanitizes_multiline_errors_with_secrets",
+    "reports::tests::redacts_bearer_cookie_dsn_and_hex_key"
+  ],
+  "actual": "cargo fmt --check -p orbitra-api -p orbitra-indexer, rustfmt --edition 2021 --check tests/e06/E06-C.rs, cargo clippy --locked -p orbitra-api -p orbitra-indexer --all-targets -- -D warnings, cargo test --locked -p orbitra-api -- --skip t_021_fresh_db_rls_views_and_composite_fk_isolation (13 passed, 0 failed, 1 filtered out including 3/3 e06_c_tests, 3/3 reports::tests, and 3/3 health::tests), cargo test --locked -p orbitra-indexer (2 passed, 0 failed), and ORBITRA_RESTORE_MOCK=1 infra/backend/restore.sh backup/verify/tamper checks exited 0.",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE",
+  "observedAt": "2026-12-16T13:20:00Z",
+  "outputDigest": "0x014a42279973fd05160c39079222d2c7422a6db604ed7a417e67032125f1a6bc",
+  "limitations": "Filtered run: Docker Desktop service (com.docker.service) is stopped on this Windows host, so live PostgreSQL 17 integration in t_021_fresh_db_rls_views_and_composite_fk_isolation, scripts/test-db.sh, and live pg_dump/pg_restore mode in infra/backend/restore.sh remain unverified until Docker PG17 is active. Execution ran in ORBITRA_MODE=LOCAL with ORBITRA_RESTORE_MOCK=1."
+}
