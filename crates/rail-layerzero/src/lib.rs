@@ -347,3 +347,7 @@ impl RailV1 for OftRail {
 #[cfg(test)]
 #[path = "../../../tests/e04/E04-A.rs"]
 mod e04_a_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e04/E04-P.rs"]
+mod e04_p_tests;
