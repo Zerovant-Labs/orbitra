@@ -1,7 +1,7 @@
 use axum::{extract::State, http::StatusCode, Json};
 use orbitra_rail_common::{Health, HealthResponse, Status};
 
-use crate::auth::format_utc_rfc3339;
+use crate::auth::{format_utc_rfc3339, ApiError};
 use crate::reports::redact_sensitive;
 use crate::treasury::AppState;
 
@@ -24,6 +24,49 @@ pub struct HealthSummary {
     pub reasons: Vec<String>,
     pub lag_secs: u64,
     pub open_incidents: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckpointResumeInput {
+    pub chain_id: String,
+    pub expected_seq: u64,
+    pub restored_seq: u64,
+    pub expected_hash: String,
+    pub restored_hash: String,
+    pub checksum_verified: bool,
+    pub cursor_gap_detected: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckpointResume {
+    pub chain_id: String,
+    pub resumed_seq: u64,
+    pub checkpoint_hash: String,
+}
+
+pub fn resume_checkpoint(
+    input: &CheckpointResumeInput,
+    trace_id: impl Into<String>,
+) -> Result<CheckpointResume, ApiError> {
+    let trace_id = trace_id.into();
+    if input.chain_id.trim().is_empty()
+        || input.expected_hash.trim().is_empty()
+        || input.restored_hash.trim().is_empty()
+    {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+    if !input.checksum_verified
+        || input.cursor_gap_detected
+        || input.restored_seq < input.expected_seq
+        || (input.restored_seq == input.expected_seq && input.restored_hash != input.expected_hash)
+    {
+        return Err(ApiError::invalid_proof(trace_id));
+    }
+    Ok(CheckpointResume {
+        chain_id: input.chain_id.clone(),
+        resumed_seq: input.restored_seq,
+        checkpoint_hash: input.restored_hash.clone(),
+    })
 }
 
 pub fn evaluate_ready(
@@ -283,5 +326,49 @@ mod tests {
         assert!(!metrics.contains("u:p"));
         assert!(metrics.contains("orbitra_ready 1\n"));
         assert!(metrics.contains("orbitra_reconciliation_incidents_open 1\n"));
+    }
+
+    #[test]
+    fn resume_checkpoint_verifies_parity_and_rejects_regression_or_tamper() {
+        let valid = CheckpointResumeInput {
+            chain_id: "orbitra-main".to_owned(),
+            expected_seq: 42,
+            restored_seq: 42,
+            expected_hash: "chk_000042".to_owned(),
+            restored_hash: "chk_000042".to_owned(),
+            checksum_verified: true,
+            cursor_gap_detected: false,
+        };
+        let resumed = resume_checkpoint(&valid, "trace-resume-ok").expect("valid checkpoint");
+        assert_eq!(resumed.chain_id, "orbitra-main");
+        assert_eq!(resumed.resumed_seq, 42);
+        assert_eq!(resumed.checkpoint_hash, "chk_000042");
+
+        let mut regressed = valid.clone();
+        regressed.restored_seq = 41;
+        assert_eq!(
+            resume_checkpoint(&regressed, "trace-regress")
+                .expect_err("regression must fail")
+                .status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        let mut tampered = valid.clone();
+        tampered.restored_hash = "chk_bad".to_owned();
+        assert_eq!(
+            resume_checkpoint(&tampered, "trace-tamper")
+                .expect_err("hash mismatch must fail")
+                .status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        let mut unverified = valid;
+        unverified.checksum_verified = false;
+        assert_eq!(
+            resume_checkpoint(&unverified, "trace-checksum")
+                .expect_err("unverified checksum must fail")
+                .status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
     }
 }

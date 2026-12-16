@@ -1,6 +1,8 @@
 use super::router_with_backend;
 use crate::auth::{sign_local_challenge, AuthState, CSRF_HEADER, SESSION_COOKIE_NAME};
-use crate::health::{evaluate_ready, render_metrics, ReadinessInput};
+use crate::health::{
+    evaluate_ready, render_metrics, resume_checkpoint, CheckpointResumeInput, ReadinessInput,
+};
 use crate::reports::{
     format_csv_export, format_jsonl_export, redact_sensitive, sanitize_report_error,
 };
@@ -635,7 +637,44 @@ fn t034_restore_script_checksum_and_corruption_rejection() {
         String::from_utf8_lossy(&verify_ok.stderr)
     );
 
-    // Corrupt orbitra.dump by 1 byte; both verify and restore must fail non-zero.
+    let resume_ok = Command::new(&bash_bin)
+        .current_dir(repo_root)
+        .env("ORBITRA_RESTORE_MOCK", "1")
+        .args([
+            script_rel,
+            "resume-checkpoint",
+            "postgres://alice:supersecret@127.0.0.1:5432/orbitra",
+            &bash_dir_arg,
+        ])
+        .output()
+        .expect("run restore.sh resume-checkpoint");
+    assert!(
+        resume_ok.status.success(),
+        "resume-checkpoint failed: {}",
+        String::from_utf8_lossy(&resume_ok.stderr)
+    );
+    let resume_stdout = String::from_utf8_lossy(&resume_ok.stdout);
+    assert!(!resume_stdout.contains("supersecret"));
+    assert!(resume_stdout.contains("[REDACTED]"));
+    assert!(resume_stdout.contains("resumed indexer checkpoint seq=42 hash=chk_000042"));
+
+    let resumed = resume_checkpoint(
+        &CheckpointResumeInput {
+            chain_id: "orbitra-main".to_owned(),
+            expected_seq: 42,
+            restored_seq: 42,
+            expected_hash: "chk_000042".to_owned(),
+            restored_hash: "chk_000042".to_owned(),
+            checksum_verified: true,
+            cursor_gap_detected: false,
+        },
+        "trace-t034-resume",
+    )
+    .expect("resume_checkpoint parity succeeds");
+    assert_eq!(resumed.resumed_seq, 42);
+    assert_eq!(resumed.checkpoint_hash, "chk_000042");
+
+    // Corrupt orbitra.dump by 1 byte; verify, restore, and resume-checkpoint must fail non-zero.
     let dump_path = backup_dir.join("orbitra.dump");
     let mut dump_bytes = std::fs::read(&dump_path).expect("read orbitra.dump");
     assert!(!dump_bytes.is_empty());
@@ -672,4 +711,37 @@ fn t034_restore_script_checksum_and_corruption_rejection() {
         restore_err.contains("sha256") || restore_err.contains("mismatch"),
         "expected sha256 mismatch error, got: {restore_err}"
     );
+
+    let resume_tampered = Command::new(&bash_bin)
+        .current_dir(repo_root)
+        .env("ORBITRA_RESTORE_MOCK", "1")
+        .args([
+            script_rel,
+            "resume-checkpoint",
+            "postgres://alice:supersecret@127.0.0.1:5432/orbitra",
+            &bash_dir_arg,
+        ])
+        .output()
+        .expect("run resume-checkpoint tampered");
+    assert!(!resume_tampered.status.success());
+    let resume_err = String::from_utf8_lossy(&resume_tampered.stderr);
+    assert!(
+        resume_err.contains("sha256") || resume_err.contains("mismatch"),
+        "expected sha256 mismatch error, got: {resume_err}"
+    );
+
+    let regressed_err = resume_checkpoint(
+        &CheckpointResumeInput {
+            chain_id: "orbitra-main".to_owned(),
+            expected_seq: 42,
+            restored_seq: 40,
+            expected_hash: "chk_000042".to_owned(),
+            restored_hash: "chk_000040".to_owned(),
+            checksum_verified: true,
+            cursor_gap_detected: false,
+        },
+        "trace-t034-regress",
+    )
+    .expect_err("checkpoint sequence regression rejected");
+    assert_eq!(regressed_err.status, StatusCode::UNPROCESSABLE_ENTITY);
 }

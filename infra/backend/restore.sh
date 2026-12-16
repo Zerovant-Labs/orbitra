@@ -18,6 +18,7 @@ Usage:
   restore.sh backup <dsn> <out_dir> [--dry-run] [--mock]
   restore.sh verify <backup_dir> [--dry-run] [--mock]
   restore.sh restore <dsn> <backup_dir> [--dry-run] [--mock]
+  restore.sh resume-checkpoint <dsn> <backup_dir> [--dry-run] [--mock]
 
 Environment:
   ORBITRA_RESTORE_MOCK=1   Run deterministic local backup/verify/restore simulation
@@ -420,6 +421,50 @@ cmd_restore() {
   log_info "restore and post-restore parity check succeeded for $safe_dsn"
 }
 
+cmd_resume_checkpoint() {
+  local dsn="$1"
+  local backup_dir="$2"
+  local safe_dsn
+  safe_dsn="$(redact_dsn "$dsn")"
+
+  if [[ -z "$dsn" || -z "$backup_dir" ]]; then
+    log_err "resume-checkpoint requires <dsn> and <backup_dir>"
+    return 1
+  fi
+
+  cmd_verify "$backup_dir"
+
+  # shellcheck source=/dev/null
+  source "$backup_dir/manifest.env"
+
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    log_info "dry-run: verified checkpoint seq=$INDEXER_CHECKPOINT_SEQ hash=$INDEXER_CHECKPOINT_HASH for $safe_dsn"
+    return 0
+  fi
+
+  if [[ "$MOCK_MODE" == "1" ]]; then
+    log_info "resumed indexer checkpoint seq=$INDEXER_CHECKPOINT_SEQ hash=$INDEXER_CHECKPOINT_HASH for $safe_dsn"
+    return 0
+  fi
+
+  if ! command -v psql >/dev/null 2>&1; then
+    log_err "required PostgreSQL client tool not found: psql"
+    return 1
+  fi
+
+  local live_seq live_hash
+  live_seq="$(psql "$dsn" -Atqc "SELECT COALESCE(MAX(last_seq), 0) FROM indexer_checkpoints;")"
+  live_hash="$(psql "$dsn" -Atqc "SELECT COALESCE(MAX(checkpoint_hash), '') FROM indexer_checkpoints;")"
+
+  if [[ "$live_seq" -lt "$INDEXER_CHECKPOINT_SEQ" ]] ||
+     { [[ "$live_seq" -eq "$INDEXER_CHECKPOINT_SEQ" ]] && [[ "$live_hash" != "$INDEXER_CHECKPOINT_HASH" ]]; }; then
+    log_err "live checkpoint regression/mismatch (live seq=$live_seq hash=$live_hash, expected seq>=$INDEXER_CHECKPOINT_SEQ hash=$INDEXER_CHECKPOINT_HASH)"
+    return 1
+  fi
+
+  log_info "resumed indexer checkpoint seq=$live_seq hash=$live_hash for $safe_dsn"
+}
+
 main() {
   if [[ $# -lt 1 ]]; then
     usage >&2
@@ -470,6 +515,13 @@ main() {
         exit 1
       fi
       cmd_restore "${positional[0]}" "${positional[1]}"
+      ;;
+    resume-checkpoint|resume_checkpoint)
+      if [[ "${#positional[@]}" -ne 2 ]]; then
+        log_err "usage: restore.sh resume-checkpoint <dsn> <backup_dir> [--dry-run] [--mock]"
+        exit 1
+      fi
+      cmd_resume_checkpoint "${positional[0]}" "${positional[1]}"
       ;;
     -h|--help)
       usage

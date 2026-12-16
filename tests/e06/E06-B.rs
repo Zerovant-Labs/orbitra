@@ -903,7 +903,7 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
     .await;
     assert_eq!(cross_cursor.status, StatusCode::NOT_FOUND);
 
-    // Walk remaining pages with frozen snapshot cursor — zero duplicates, new event excluded
+    // Walk remaining pages with frozen snapshot cursor - zero duplicates, new event excluded
     let mut all_audit_ids: Vec<String> = p1_items.iter().map(|e| e.id.clone()).collect();
     let mut cur = p1_next;
     while cur != "END" {
