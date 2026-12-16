@@ -1,4 +1,8 @@
 pub mod auth;
+pub mod intents;
+pub mod treasury;
+
+pub use treasury::{AppState, BackendState};
 
 use auth::{
     apply_private_headers, base64url_decode, base64url_encode, extract_idempotency_key,
@@ -18,9 +22,10 @@ use axum::{
     Json, Router,
 };
 use orbitra_rail_common::{
-    Action, ApprovalRequest, Asset, Bind, Capabilities, Confirm, CreateTreasury, EvidenceLevel,
-    Health, HealthResponse, Network, NetworkId, NewDelegation, NewIntent, NewPolicy, Phase,
-    PlanRequest, Prepare, QuoteRequest, Reason, Role, RouteCapability, RouteId, Status, Submit,
+    Action, ApprovalRequest, Asset, Bind, Capabilities, Challenge, ChallengeRequest, Confirm,
+    CreateTreasury, EvidenceLevel, Health, HealthResponse, Network, NetworkId, NewDelegation,
+    NewIntent, NewPolicy, Phase, PlanRequest, Prepare, QuoteRequest, Reason, Role, RouteCapability,
+    RouteId, Status, Submit,
 };
 use std::{
     collections::BTreeSet,
@@ -402,13 +407,37 @@ async fn routes(
 }
 
 async fn challenge_endpoint(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
     let headers = req.headers().clone();
     let bytes = read_limited_body(req, &trace_id).await?;
-    handle_challenge(&state, &headers, &bytes, &trace_id).await
+    let resp = handle_challenge(&state.auth, &headers, &bytes, &trace_id).await?;
+    let Some(ref backend) = state.backend else {
+        return Ok(resp);
+    };
+    let req_body: ChallengeRequest = parse_json_body(&headers, &bytes, &trace_id).await?;
+    let (parts, body) = resp.into_parts();
+    let body_bytes = to_bytes(body, 65_536)
+        .await
+        .map_err(|_| ApiError::dependency_unavailable(trace_id.clone()))?;
+    if let Ok(Json(ch)) = Json::<Challenge>::from_bytes(&body_bytes) {
+        let exp = treasury::parse_rfc3339_utc_seconds(&ch.expires_at)
+            .unwrap_or_else(|_| state.auth.now_secs().saturating_add(120));
+        backend.record_challenge(
+            ch.id,
+            req_body.org_id,
+            req_body.wallet,
+            req_body.kind,
+            ch.payload,
+            exp,
+        );
+    }
+    Ok(Response::from_parts(
+        parts,
+        axum::body::Body::from(body_bytes),
+    ))
 }
 
 async fn verify_endpoint(
@@ -737,64 +766,99 @@ fn validate_plan_request(body: &PlanRequest, trace_id: &str) -> Result<(), ApiEr
 // ---- E06-B / E06-C Handlers (fail closed with 503 after full auth/role/CSRF/validation/org-scope) ----
 
 async fn treasuries_list(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     headers: HeaderMap,
     RawQuery(raw_query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let _session =
-        check_authenticated_read(&state, &headers, Permission::Member, false, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::list_treasuries(
+            &state.auth,
+            backend,
+            &headers,
+            raw_query.as_deref(),
+            &trace_id,
+        )
+        .await;
+    }
+    let state = &state.auth;
+    let _session = check_authenticated_read(state, &headers, Permission::Member, false, &trace_id)?;
     let _q = parse_page_query(raw_query.as_deref(), "treasuries", false, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn create_treasury(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::create_treasury(&state.auth, backend, req, &trace_id).await;
+    }
+    let state = &state.auth;
     let ctx =
-        check_authenticated_mutation(&state, req, Permission::Admin, true, None, &trace_id).await?;
+        check_authenticated_mutation(state, req, Permission::Admin, true, None, &trace_id).await?;
     let body: CreateTreasury = parse_json_body(&ctx.headers, &ctx.body_bytes, &trace_id).await?;
     validate_create_treasury(&body, &trace_id)?;
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "createTreasury", &trace_id)? {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "createTreasury", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn treasury_get(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let session = check_authenticated_read(&state, &headers, Permission::Member, false, &trace_id)?;
-    check_treasury_scope(&state, &session.user.org_id, &treasury_id, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::get_treasury(&state.auth, backend, &treasury_id, &headers, &trace_id)
+            .await;
+    }
+    let state = &state.auth;
+    let session = check_authenticated_read(state, &headers, Permission::Member, false, &trace_id)?;
+    check_treasury_scope(state, &session.user.org_id, &treasury_id, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn accounts_list(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     headers: HeaderMap,
     RawQuery(raw_query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let session = check_authenticated_read(&state, &headers, Permission::Member, true, &trace_id)?;
-    check_treasury_scope(&state, &session.user.org_id, &treasury_id, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::list_accounts(
+            &state.auth,
+            backend,
+            &treasury_id,
+            &headers,
+            raw_query.as_deref(),
+            &trace_id,
+        )
+        .await;
+    }
+    let state = &state.auth;
+    let session = check_authenticated_read(state, &headers, Permission::Member, true, &trace_id)?;
+    check_treasury_scope(state, &session.user.org_id, &treasury_id, &trace_id)?;
     let _q = parse_page_query(raw_query.as_deref(), "accounts", false, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn link_account(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::link_account(&state.auth, backend, &treasury_id, req, &trace_id).await;
+    }
+    let state = &state.auth;
     let ctx = check_authenticated_mutation(
-        &state,
+        state,
         req,
         Permission::Admin,
         true,
@@ -802,23 +866,35 @@ async fn link_account(
         &trace_id,
     )
     .await?;
-    check_treasury_scope(&state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
+    check_treasury_scope(state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
     let body: Bind = parse_json_body(&ctx.headers, &ctx.body_bytes, &trace_id).await?;
     validate_bind(&body, &trace_id)?;
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "linkAccount", &trace_id)? {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "linkAccount", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn unlink_account(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path((treasury_id, account_id)): Path<(String, String)>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::unlink_account(
+            &state.auth,
+            backend,
+            &treasury_id,
+            &account_id,
+            req,
+            &trace_id,
+        )
+        .await;
+    }
+    let state = &state.auth;
     let ctx = check_authenticated_mutation(
-        &state,
+        state,
         req,
         Permission::Admin,
         true,
@@ -826,7 +902,7 @@ async fn unlink_account(
         &trace_id,
     )
     .await?;
-    check_treasury_scope(&state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
+    check_treasury_scope(state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
     if !is_valid_uuid_v4(&account_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
@@ -835,46 +911,74 @@ async fn unlink_account(
     }
     let body: Reason = parse_json_body(&ctx.headers, &ctx.body_bytes, &trace_id).await?;
     validate_reason(&body, &trace_id)?;
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "unlink", &trace_id)? {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "unlink", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn balances_list(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     headers: HeaderMap,
     RawQuery(raw_query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let session = check_authenticated_read(&state, &headers, Permission::Member, false, &trace_id)?;
-    check_treasury_scope(&state, &session.user.org_id, &treasury_id, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::list_balances(
+            &state.auth,
+            backend,
+            &treasury_id,
+            &headers,
+            raw_query.as_deref(),
+            &trace_id,
+        )
+        .await;
+    }
+    let state = &state.auth;
+    let session = check_authenticated_read(state, &headers, Permission::Member, false, &trace_id)?;
+    check_treasury_scope(state, &session.user.org_id, &treasury_id, &trace_id)?;
     let _q = parse_page_query(raw_query.as_deref(), "balances", false, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn policies_list(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     headers: HeaderMap,
     RawQuery(raw_query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let session = check_authenticated_read(&state, &headers, Permission::Member, true, &trace_id)?;
-    check_treasury_scope(&state, &session.user.org_id, &treasury_id, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::list_policies(
+            &state.auth,
+            backend,
+            &treasury_id,
+            &headers,
+            raw_query.as_deref(),
+            &trace_id,
+        )
+        .await;
+    }
+    let state = &state.auth;
+    let session = check_authenticated_read(state, &headers, Permission::Member, true, &trace_id)?;
+    check_treasury_scope(state, &session.user.org_id, &treasury_id, &trace_id)?;
     let _q = parse_page_query(raw_query.as_deref(), "policies", false, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn create_policy(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::create_policy(&state.auth, backend, &treasury_id, req, &trace_id).await;
+    }
+    let state = &state.auth;
     let ctx = check_authenticated_mutation(
-        &state,
+        state,
         req,
         Permission::Admin,
         true,
@@ -882,23 +986,35 @@ async fn create_policy(
         &trace_id,
     )
     .await?;
-    check_treasury_scope(&state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
+    check_treasury_scope(state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
     let body: NewPolicy = parse_json_body(&ctx.headers, &ctx.body_bytes, &trace_id).await?;
     validate_new_policy(&body, &trace_id)?;
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "createPolicy", &trace_id)? {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "createPolicy", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn policy_get(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path((treasury_id, policy_id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let session = check_authenticated_read(&state, &headers, Permission::Member, true, &trace_id)?;
-    check_treasury_scope(&state, &session.user.org_id, &treasury_id, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::get_policy(
+            &state.auth,
+            backend,
+            &treasury_id,
+            &policy_id,
+            &headers,
+            &trace_id,
+        )
+        .await;
+    }
+    let state = &state.auth;
+    let session = check_authenticated_read(state, &headers, Permission::Member, true, &trace_id)?;
+    check_treasury_scope(state, &session.user.org_id, &treasury_id, &trace_id)?;
     if !is_valid_uuid_v4(&policy_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
@@ -909,13 +1025,25 @@ async fn policy_get(
 }
 
 async fn simulate_policy(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path((treasury_id, policy_id)): Path<(String, String)>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::simulate_policy(
+            &state.auth,
+            backend,
+            &treasury_id,
+            &policy_id,
+            req,
+            &trace_id,
+        )
+        .await;
+    }
+    let state = &state.auth;
     let ctx = check_authenticated_mutation(
-        &state,
+        state,
         req,
         Permission::HumanRead,
         false,
@@ -923,7 +1051,7 @@ async fn simulate_policy(
         &trace_id,
     )
     .await?;
-    check_treasury_scope(&state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
+    check_treasury_scope(state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
     if !is_valid_uuid_v4(&policy_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
@@ -974,42 +1102,83 @@ async fn policy_confirm_action(
 }
 
 async fn activate_policy(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path((treasury_id, policy_id)): Path<(String, String)>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    policy_confirm_action(state, treasury_id, policy_id, "activate", req).await
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::activate_policy(
+            &state.auth,
+            backend,
+            &treasury_id,
+            &policy_id,
+            req,
+            &trace_id,
+        )
+        .await;
+    }
+    policy_confirm_action(state.auth, treasury_id, policy_id, "activate", req).await
 }
 
 async fn revoke_policy(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path((treasury_id, policy_id)): Path<(String, String)>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    policy_confirm_action(state, treasury_id, policy_id, "revokePolicy", req).await
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::revoke_policy(
+            &state.auth,
+            backend,
+            &treasury_id,
+            &policy_id,
+            req,
+            &trace_id,
+        )
+        .await;
+    }
+    policy_confirm_action(state.auth, treasury_id, policy_id, "revokePolicy", req).await
 }
 
 async fn delegations_list(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     headers: HeaderMap,
     RawQuery(raw_query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let session = check_authenticated_read(&state, &headers, Permission::Member, false, &trace_id)?;
-    check_treasury_scope(&state, &session.user.org_id, &treasury_id, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::list_delegations(
+            &state.auth,
+            backend,
+            &treasury_id,
+            &headers,
+            raw_query.as_deref(),
+            &trace_id,
+        )
+        .await;
+    }
+    let state = &state.auth;
+    let session = check_authenticated_read(state, &headers, Permission::Member, false, &trace_id)?;
+    check_treasury_scope(state, &session.user.org_id, &treasury_id, &trace_id)?;
     let _q = parse_page_query(raw_query.as_deref(), "delegations", false, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn create_delegation(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::create_delegation(&state.auth, backend, &treasury_id, req, &trace_id)
+            .await;
+    }
+    let state = &state.auth;
     let ctx = check_authenticated_mutation(
-        &state,
+        state,
         req,
         Permission::Admin,
         true,
@@ -1017,23 +1186,35 @@ async fn create_delegation(
         &trace_id,
     )
     .await?;
-    check_treasury_scope(&state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
+    check_treasury_scope(state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
     let body: NewDelegation = parse_json_body(&ctx.headers, &ctx.body_bytes, &trace_id).await?;
     validate_new_delegation(&body, &trace_id)?;
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "delegate", &trace_id)? {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "delegate", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn revoke_delegation(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path((treasury_id, delegation_id)): Path<(String, String)>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::revoke_delegation(
+            &state.auth,
+            backend,
+            &treasury_id,
+            &delegation_id,
+            req,
+            &trace_id,
+        )
+        .await;
+    }
+    let state = &state.auth;
     let ctx = check_authenticated_mutation(
-        &state,
+        state,
         req,
         Permission::Admin,
         true,
@@ -1041,7 +1222,7 @@ async fn revoke_delegation(
         &trace_id,
     )
     .await?;
-    check_treasury_scope(&state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
+    check_treasury_scope(state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
     if !is_valid_uuid_v4(&delegation_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
@@ -1050,21 +1231,24 @@ async fn revoke_delegation(
     }
     let body: Confirm = parse_json_body(&ctx.headers, &ctx.body_bytes, &trace_id).await?;
     validate_confirm(&body, &trace_id)?;
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "revokeDelegation", &trace_id)? {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "revokeDelegation", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
-async fn create_quote(State(state): State<AuthState>, req: Request) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let ctx =
-        check_authenticated_mutation(&state, req, Permission::Proposer, true, None, &trace_id)
-            .await?;
+async fn create_quote(State(state): State<AppState>, req: Request) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::create_quote(&state.auth, backend, req, &trace_id).await;
+    }
+    let state = &state.auth;
+    let ctx = check_authenticated_mutation(state, req, Permission::Proposer, true, None, &trace_id)
+        .await?;
     let body: QuoteRequest = parse_json_body(&ctx.headers, &ctx.body_bytes, &trace_id).await?;
     validate_quote_request(&body, &trace_id)?;
     check_treasury_scope(
-        &state,
+        state,
         &ctx.session.user.org_id,
         &body.treasury_id,
         &trace_id,
@@ -1076,33 +1260,49 @@ async fn create_quote(State(state): State<AuthState>, req: Request) -> Result<Re
     ) {
         return Err(ApiError::not_found(trace_id));
     }
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "quote", &trace_id)? {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "quote", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn intents_list(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     headers: HeaderMap,
     RawQuery(raw_query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let session = check_authenticated_read(&state, &headers, Permission::Member, false, &trace_id)?;
-    check_treasury_scope(&state, &session.user.org_id, &treasury_id, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::list_intents(
+            &state.auth,
+            backend,
+            &treasury_id,
+            &headers,
+            raw_query.as_deref(),
+            &trace_id,
+        )
+        .await;
+    }
+    let state = &state.auth;
+    let session = check_authenticated_read(state, &headers, Permission::Member, false, &trace_id)?;
+    check_treasury_scope(state, &session.user.org_id, &treasury_id, &trace_id)?;
     let _q = parse_page_query(raw_query.as_deref(), "intents", true, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn create_intent(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::create_intent(&state.auth, backend, &treasury_id, req, &trace_id).await;
+    }
+    let state = &state.auth;
     let ctx = check_authenticated_mutation(
-        &state,
+        state,
         req,
         Permission::Proposer,
         true,
@@ -1110,262 +1310,365 @@ async fn create_intent(
         &trace_id,
     )
     .await?;
-    check_treasury_scope(&state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
+    check_treasury_scope(state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
     let body: NewIntent = parse_json_body(&ctx.headers, &ctx.body_bytes, &trace_id).await?;
     validate_new_intent(&body, &trace_id)?;
     if !state.has_policy_in_treasury(&ctx.session.user.org_id, &treasury_id, &body.policy_id) {
         return Err(ApiError::not_found(trace_id));
     }
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "createIntent", &trace_id)? {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "createIntent", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn intent_get(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(intent_id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let session = check_authenticated_read(&state, &headers, Permission::Member, false, &trace_id)?;
-    check_intent_scope(&state, &session.user.org_id, &intent_id, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::get_intent(&state.auth, backend, &intent_id, &headers, &trace_id).await;
+    }
+    let state = &state.auth;
+    let session = check_authenticated_read(state, &headers, Permission::Member, false, &trace_id)?;
+    check_intent_scope(state, &session.user.org_id, &intent_id, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn timeline_get(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(intent_id): Path<String>,
     headers: HeaderMap,
     RawQuery(raw_query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let session = check_authenticated_read(&state, &headers, Permission::Member, false, &trace_id)?;
-    check_intent_scope(&state, &session.user.org_id, &intent_id, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::get_timeline(
+            &state.auth,
+            backend,
+            &intent_id,
+            &headers,
+            raw_query.as_deref(),
+            &trace_id,
+        )
+        .await;
+    }
+    let state = &state.auth;
+    let session = check_authenticated_read(state, &headers, Permission::Member, false, &trace_id)?;
+    check_intent_scope(state, &session.user.org_id, &intent_id, &trace_id)?;
     let _q = parse_page_query(raw_query.as_deref(), "timeline", false, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn evaluate_intent(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(intent_id): Path<String>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let ctx =
-        check_authenticated_mutation(&state, req, Permission::Proposer, true, None, &trace_id)
-            .await?;
-    check_intent_scope(&state, &ctx.session.user.org_id, &intent_id, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::evaluate_intent(&state.auth, backend, &intent_id, req, &trace_id).await;
+    }
+    let state = &state.auth;
+    let ctx = check_authenticated_mutation(state, req, Permission::Proposer, true, None, &trace_id)
+        .await?;
+    check_intent_scope(state, &ctx.session.user.org_id, &intent_id, &trace_id)?;
     let body: Confirm = parse_json_body(&ctx.headers, &ctx.body_bytes, &trace_id).await?;
     validate_confirm(&body, &trace_id)?;
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "evaluate", &trace_id)? {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "evaluate", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn approve_intent(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(intent_id): Path<String>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::approve_intent(&state.auth, backend, &intent_id, req, &trace_id).await;
+    }
+    let state = &state.auth;
     let ctx =
-        check_authenticated_mutation(&state, req, Permission::Admin, true, None, &trace_id).await?;
-    check_intent_scope(&state, &ctx.session.user.org_id, &intent_id, &trace_id)?;
+        check_authenticated_mutation(state, req, Permission::Admin, true, None, &trace_id).await?;
+    check_intent_scope(state, &ctx.session.user.org_id, &intent_id, &trace_id)?;
     let body: ApprovalRequest = parse_json_body(&ctx.headers, &ctx.body_bytes, &trace_id).await?;
     validate_approval(&body, &trace_id)?;
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "approve", &trace_id)? {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "approve", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn prepare_intent(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(intent_id): Path<String>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let ctx = check_authenticated_mutation(&state, req, Permission::Signer, true, None, &trace_id)
-        .await?;
-    check_intent_scope(&state, &ctx.session.user.org_id, &intent_id, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::prepare_intent(&state.auth, backend, &intent_id, req, &trace_id).await;
+    }
+    let state = &state.auth;
+    let ctx =
+        check_authenticated_mutation(state, req, Permission::Signer, true, None, &trace_id).await?;
+    check_intent_scope(state, &ctx.session.user.org_id, &intent_id, &trace_id)?;
     let body: Prepare = parse_json_body(&ctx.headers, &ctx.body_bytes, &trace_id).await?;
     validate_prepare(&body, &trace_id)?;
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "prepare", &trace_id)? {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "prepare", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn submit_intent(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(intent_id): Path<String>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let ctx = check_authenticated_mutation(&state, req, Permission::Signer, true, None, &trace_id)
-        .await?;
-    check_intent_scope(&state, &ctx.session.user.org_id, &intent_id, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::submit_intent(&state.auth, backend, &intent_id, req, &trace_id).await;
+    }
+    let state = &state.auth;
+    let ctx =
+        check_authenticated_mutation(state, req, Permission::Signer, true, None, &trace_id).await?;
+    check_intent_scope(state, &ctx.session.user.org_id, &intent_id, &trace_id)?;
     let body: Submit = parse_json_body(&ctx.headers, &ctx.body_bytes, &trace_id).await?;
     validate_submit(&body, &trace_id)?;
     if !state.has_preparation_in_org(&ctx.session.user.org_id, &body.preparation_id) {
         return Err(ApiError::not_found(trace_id));
     }
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "submit", &trace_id)? {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "submit", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn cancel_intent(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(intent_id): Path<String>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::cancel_intent(&state.auth, backend, &intent_id, req, &trace_id).await;
+    }
+    let state = &state.auth;
     let ctx =
-        check_authenticated_mutation(&state, req, Permission::HumanWrite, true, None, &trace_id)
+        check_authenticated_mutation(state, req, Permission::HumanWrite, true, None, &trace_id)
             .await?;
-    check_intent_scope(&state, &ctx.session.user.org_id, &intent_id, &trace_id)?;
+    check_intent_scope(state, &ctx.session.user.org_id, &intent_id, &trace_id)?;
     let body: Reason = parse_json_body(&ctx.headers, &ctx.body_bytes, &trace_id).await?;
     validate_reason(&body, &trace_id)?;
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "cancel", &trace_id)? {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "cancel", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn receipt_get(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(intent_id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let session = check_authenticated_read(&state, &headers, Permission::Member, false, &trace_id)?;
-    check_intent_scope(&state, &session.user.org_id, &intent_id, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::get_receipt(&state.auth, backend, &intent_id, &headers, &trace_id).await;
+    }
+    let state = &state.auth;
+    let session = check_authenticated_read(state, &headers, Permission::Member, false, &trace_id)?;
+    check_intent_scope(state, &session.user.org_id, &intent_id, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn recovery_get(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(intent_id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let session = check_authenticated_read(&state, &headers, Permission::Member, false, &trace_id)?;
-    check_intent_scope(&state, &session.user.org_id, &intent_id, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::get_recovery(&state.auth, backend, &intent_id, &headers, &trace_id).await;
+    }
+    let state = &state.auth;
+    let session = check_authenticated_read(state, &headers, Permission::Member, false, &trace_id)?;
+    check_intent_scope(state, &session.user.org_id, &intent_id, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn retry_intent(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(intent_id): Path<String>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::retry_intent(&state.auth, backend, &intent_id, req, &trace_id).await;
+    }
+    let state = &state.auth;
     let ctx =
-        check_authenticated_mutation(&state, req, Permission::Beneficiary, true, None, &trace_id)
+        check_authenticated_mutation(state, req, Permission::Beneficiary, true, None, &trace_id)
             .await?;
-    check_intent_scope(&state, &ctx.session.user.org_id, &intent_id, &trace_id)?;
+    check_intent_scope(state, &ctx.session.user.org_id, &intent_id, &trace_id)?;
     let body: Confirm = parse_json_body(&ctx.headers, &ctx.body_bytes, &trace_id).await?;
     validate_confirm(&body, &trace_id)?;
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "retry", &trace_id)? {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "retry", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn reclaim_intent(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(intent_id): Path<String>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::reclaim_intent(&state.auth, backend, &intent_id, req, &trace_id).await;
+    }
+    let state = &state.auth;
     let ctx =
-        check_authenticated_mutation(&state, req, Permission::Beneficiary, true, None, &trace_id)
+        check_authenticated_mutation(state, req, Permission::Beneficiary, true, None, &trace_id)
             .await?;
-    check_intent_scope(&state, &ctx.session.user.org_id, &intent_id, &trace_id)?;
+    check_intent_scope(state, &ctx.session.user.org_id, &intent_id, &trace_id)?;
     let body: Confirm = parse_json_body(&ctx.headers, &ctx.body_bytes, &trace_id).await?;
     validate_confirm(&body, &trace_id)?;
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "reclaim", &trace_id)? {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "reclaim", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn ledger_list(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     headers: HeaderMap,
     RawQuery(raw_query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let session = check_authenticated_read(&state, &headers, Permission::Member, true, &trace_id)?;
-    check_treasury_scope(&state, &session.user.org_id, &treasury_id, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::list_ledger(
+            &state.auth,
+            backend,
+            &treasury_id,
+            &headers,
+            raw_query.as_deref(),
+            &trace_id,
+        )
+        .await;
+    }
+    let state = &state.auth;
+    let session = check_authenticated_read(state, &headers, Permission::Member, true, &trace_id)?;
+    check_treasury_scope(state, &session.user.org_id, &treasury_id, &trace_id)?;
     let _q = parse_page_query(raw_query.as_deref(), "ledger", false, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn audit_list(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     headers: HeaderMap,
     RawQuery(raw_query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::list_audit(
+            &state.auth,
+            backend,
+            &treasury_id,
+            &headers,
+            raw_query.as_deref(),
+            &trace_id,
+        )
+        .await;
+    }
+    let state = &state.auth;
     let session = check_authenticated_read(
-        &state,
+        state,
         &headers,
         Permission::HumanAuditExport,
         true,
         &trace_id,
     )?;
-    check_treasury_scope(&state, &session.user.org_id, &treasury_id, &trace_id)?;
+    check_treasury_scope(state, &session.user.org_id, &treasury_id, &trace_id)?;
     let _q = parse_page_query(raw_query.as_deref(), "audit", false, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn reports_get(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     headers: HeaderMap,
     RawQuery(raw_query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::get_reports(
+            &state.auth,
+            backend,
+            &treasury_id,
+            &headers,
+            raw_query.as_deref(),
+            &trace_id,
+        )
+        .await;
+    }
+    let state = &state.auth;
     let session = check_authenticated_read(
-        &state,
+        state,
         &headers,
         Permission::HumanAuditExport,
         true,
         &trace_id,
     )?;
-    check_treasury_scope(&state, &session.user.org_id, &treasury_id, &trace_id)?;
+    check_treasury_scope(state, &session.user.org_id, &treasury_id, &trace_id)?;
     let _q = parse_page_query(raw_query.as_deref(), "reports", false, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn proposals_list(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     headers: HeaderMap,
     RawQuery(raw_query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let session = check_authenticated_read(&state, &headers, Permission::Member, false, &trace_id)?;
-    check_treasury_scope(&state, &session.user.org_id, &treasury_id, &trace_id)?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::list_proposals(
+            &state.auth,
+            backend,
+            &treasury_id,
+            &headers,
+            raw_query.as_deref(),
+            &trace_id,
+        )
+        .await;
+    }
+    let state = &state.auth;
+    let session = check_authenticated_read(state, &headers, Permission::Member, false, &trace_id)?;
+    check_treasury_scope(state, &session.user.org_id, &treasury_id, &trace_id)?;
     let _q = parse_page_query(raw_query.as_deref(), "proposals", false, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
 async fn propose_plan(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return intents::propose_plan(&state.auth, backend, &treasury_id, req, &trace_id).await;
+    }
+    let state = &state.auth;
     let ctx = check_authenticated_mutation(
-        &state,
+        state,
         req,
         Permission::Planner,
         true,
@@ -1373,7 +1676,7 @@ async fn propose_plan(
         &trace_id,
     )
     .await?;
-    check_treasury_scope(&state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
+    check_treasury_scope(state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
     let body: PlanRequest = parse_json_body(&ctx.headers, &ctx.body_bytes, &trace_id).await?;
     validate_plan_request(&body, &trace_id)?;
     if !state.has_delegation_in_treasury(
@@ -1384,7 +1687,7 @@ async fn propose_plan(
     {
         return Err(ApiError::not_found(trace_id));
     }
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "propose", &trace_id)? {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "propose", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
@@ -1416,29 +1719,42 @@ async fn treasury_confirm_action(
 }
 
 async fn pause_treasury(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    treasury_confirm_action(state, treasury_id, "pause", req).await
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::pause_treasury(&state.auth, backend, &treasury_id, req, &trace_id).await;
+    }
+    treasury_confirm_action(state.auth, treasury_id, "pause", req).await
 }
 
 async fn resume_treasury(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(treasury_id): Path<String>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    treasury_confirm_action(state, treasury_id, "resume", req).await
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::resume_treasury(&state.auth, backend, &treasury_id, req, &trace_id).await;
+    }
+    treasury_confirm_action(state.auth, treasury_id, "resume", req).await
 }
 
 async fn record_transaction(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     Path(preparation_id): Path<String>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
-    let ctx = check_authenticated_mutation(&state, req, Permission::Signer, true, None, &trace_id)
-        .await?;
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::record_transaction(&state.auth, backend, &preparation_id, req, &trace_id)
+            .await;
+    }
+    let state = &state.auth;
+    let ctx =
+        check_authenticated_mutation(state, req, Permission::Signer, true, None, &trace_id).await?;
     if !is_valid_uuid_v4(&preparation_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
@@ -1450,8 +1766,7 @@ async fn record_transaction(
     if body.preparation_id != preparation_id {
         return Err(ApiError::invalid_request(trace_id));
     }
-    if let Some(cached) = check_idempotency_pre_exec(&state, &ctx, "recordTransaction", &trace_id)?
-    {
+    if let Some(cached) = check_idempotency_pre_exec(state, &ctx, "recordTransaction", &trace_id)? {
         return Ok(cached);
     }
     Err(ApiError::dependency_unavailable(trace_id))
@@ -1468,6 +1783,11 @@ pub fn router() -> Router {
 }
 
 pub fn router_with_state(state: AuthState) -> Router {
+    router_with_backend(state, None)
+}
+
+pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Router {
+    let state = AppState { auth, backend };
     // Registers all 48 H endpoints (API-01..API-44, API-48..API-51).
     // P-only webhook endpoints (API-45..API-47) are intentionally absent in H and return 404.
     Router::new()
@@ -1612,3 +1932,7 @@ mod tests {
 #[cfg(test)]
 #[path = "../../../tests/e06/E06-A.rs"]
 mod e06_a_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/E06-B.rs"]
+mod e06_b_tests;
