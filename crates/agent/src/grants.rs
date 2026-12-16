@@ -1,4 +1,4 @@
-use orbitra_agent::{format_rfc3339_utc, parse_rfc3339_utc, sha256_hex, PlannerError};
+use crate::{format_rfc3339_utc, parse_rfc3339_utc, sha256_hex, PlannerError};
 use orbitra_rail_common::{
     AgentProposal, AuditEvent, Delegation, ErrorCode, Hash, Id, PolicyState, PolicyVersion, Quote,
     Role, Time, Treasury, User,
@@ -64,6 +64,7 @@ impl AuditLog {
             .map_or(ZERO_HASH, |event| event.digest.as_str())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn append(
         &mut self,
         org_id: &str,
@@ -511,6 +512,7 @@ fn sequence_from_digest(prev_digest: &str) -> u64 {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compute_audit_digest(
     org_id: &str,
     treasury_id: &str,
@@ -591,5 +593,40 @@ fn build_audit_event(
         digest,
         trace_id: trace_id.to_owned(),
         occurred_at: occurred_at.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grant_id_derivation_is_deterministic_and_scoped() {
+        let a = derive_grant_id(
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000002",
+        )
+        .expect("valid uuid pair");
+        let b = derive_grant_id(
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000002",
+        )
+        .expect("valid uuid pair");
+        let c = derive_grant_id(
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000003",
+        )
+        .expect("valid uuid pair");
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        assert!(a.starts_with("0x"));
+        assert_eq!(a.len(), 66);
+    }
+
+    #[test]
+    fn audit_log_starts_from_zero_chain_head() {
+        let log = AuditLog::new();
+        assert!(log.events().is_empty());
+        assert_eq!(log.last_digest(), ZERO_HASH);
     }
 }

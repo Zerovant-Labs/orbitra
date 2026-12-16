@@ -1,3 +1,4 @@
+pub mod observe;
 pub mod packet;
 
 use orbitra_rail_common::{
@@ -351,3 +352,7 @@ mod e04_a_tests;
 #[cfg(test)]
 #[path = "../../../tests/e04/E04-P.rs"]
 mod e04_p_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e04/E04-B.rs"]
+mod e04_b_tests;

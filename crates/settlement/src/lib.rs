@@ -3024,3 +3024,7 @@ mod e02_a_tests;
 #[cfg(test)]
 #[path = "../../../tests/e02/E02-C.rs"]
 mod e02_c_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e02/E02-B.rs"]
+mod e02_b_tests;

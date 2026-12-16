@@ -745,3 +745,57 @@ fn t034_restore_script_checksum_and_corruption_rejection() {
     .expect_err("checkpoint sequence regression rejected");
     assert_eq!(regressed_err.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn t025_loopback_http_health_capabilities_routes_and_auth_fail_closed() {
+    let auth = AuthState::from_env();
+    let backend = BackendState::from_env();
+    super::seed_local_demo_state(&backend);
+    auth.set_ready(true);
+    let addr = spawn_server(router_with_backend(auth, Some(backend))).await;
+
+    for path in [
+        "/healthz",
+        "/readyz",
+        "/api/v1/capabilities",
+        "/api/v1/routes",
+    ] {
+        let resp = send_http(addr, "GET", path, &[], None).await;
+        assert_eq!(
+            resp.status,
+            StatusCode::OK,
+            "expected 200 OK on {path}, got {}",
+            resp.status
+        );
+        let text = String::from_utf8_lossy(&resp.body);
+        assert!(
+            text.starts_with('{'),
+            "expected JSON object on {path}: {text}"
+        );
+    }
+
+    let unauth = send_http(addr, "GET", "/api/v1/treasuries", &[], None).await;
+    assert_eq!(unauth.status, StatusCode::UNAUTHORIZED);
+
+    let session = login(
+        addr,
+        "00000000-0000-4000-8000-000000000001",
+        "GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H",
+        ProofKind::Sep10,
+    )
+    .await;
+    let authed = send_http(
+        addr,
+        "GET",
+        "/api/v1/treasuries",
+        &[("Cookie", &session.cookie), (CSRF_HEADER, &session.csrf)],
+        None,
+    )
+    .await;
+    assert_eq!(authed.status, StatusCode::OK);
+    let body_text = String::from_utf8_lossy(&authed.body);
+    assert!(
+        body_text.contains("Orbitra Demo Treasury"),
+        "expected seeded demo treasury in /api/v1/treasuries response, got: {body_text}"
+    );
+}

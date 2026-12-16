@@ -27,7 +27,7 @@ use orbitra_rail_common::{
     Action, ApprovalRequest, Asset, Bind, Capabilities, Challenge, ChallengeRequest, Confirm,
     CreateTreasury, EvidenceLevel, Health, HealthResponse, Network, NetworkId, NewDelegation,
     NewIntent, NewPolicy, Phase, PlanRequest, Prepare, QuoteRequest, Reason, Role, RouteCapability,
-    RouteId, Status, Submit,
+    RouteId, Status, Submit, Treasury, User,
 };
 use std::{
     collections::BTreeSet,
@@ -1877,6 +1877,42 @@ fn local_bind(mode: &str, slot: &str, container: bool) -> Result<SocketAddr, &'s
     Ok(bind)
 }
 
+pub fn seed_local_demo_state(backend: &BackendState) {
+    let org_id = "00000000-0000-4000-8000-000000000001";
+    let op_id = "00000000-0000-4000-8000-000000000001";
+    let admin_id = "00000000-0000-4000-8000-000000000002";
+    let treasury_id = "00000000-0000-4000-8000-000000000001";
+
+    backend.seed_org(org_id, "Orbitra Local Demo", "2026-12-17T00:00:00Z");
+    backend.seed_user(User {
+        id: op_id.to_owned(),
+        org_id: org_id.to_owned(),
+        wallet: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF".to_owned(),
+        role: Role::Operator,
+        enabled: true,
+    });
+    backend.seed_user(User {
+        id: admin_id.to_owned(),
+        org_id: org_id.to_owned(),
+        wallet: "GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H".to_owned(),
+        role: Role::Admin,
+        enabled: true,
+    });
+    backend.seed_treasury(
+        Treasury {
+            id: treasury_id.to_owned(),
+            org_id: org_id.to_owned(),
+            name: "Orbitra Demo Treasury".to_owned(),
+            contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM".to_owned(),
+            epoch: treasury::DEFAULT_EPOCH_HEX.to_owned(),
+            paused: false,
+            created_at: "2026-12-17T00:00:00Z".to_owned(),
+        },
+        vec![admin_id.to_owned()],
+        vec![op_id.to_owned()],
+    );
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bind = local_bind(
@@ -1885,7 +1921,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::var("ORBITRA_CONTAINER").as_deref() == Ok("1"),
     )?;
     let listener = tokio::net::TcpListener::bind(bind).await?;
-    let app = router_with_state(AuthState::from_env());
+    let auth = AuthState::from_env();
+    let backend = BackendState::from_env();
+    if std::env::var("ORBITRA_SEED_DEMO").as_deref() == Ok("1") {
+        seed_local_demo_state(&backend);
+    }
+    auth.set_ready(true);
+    let app = router_with_backend(auth, Some(backend));
     axum::serve(listener, app).await?;
     Ok(())
 }

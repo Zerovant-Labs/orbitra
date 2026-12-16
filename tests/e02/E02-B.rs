@@ -121,7 +121,7 @@ fn keccak256(input: &[u8]) -> [u8; 32] {
     let rate = 136usize;
     let mut padded = input.to_vec();
     padded.push(0x01);
-    while padded.len() % rate != 0 {
+    while !padded.len().is_multiple_of(rate) {
         padded.push(0);
     }
     let last = padded.len() - 1;
@@ -129,8 +129,8 @@ fn keccak256(input: &[u8]) -> [u8; 32] {
 
     let mut st = [0u64; 25];
     for block in padded.chunks_exact(rate) {
-        for (i, word) in block.chunks_exact(8).enumerate() {
-            st[i] ^= u64::from_le_bytes(word.try_into().unwrap());
+        for (i, word) in block.as_chunks::<8>().0.iter().enumerate() {
+            st[i] ^= u64::from_le_bytes(*word);
         }
         for &rc in &RC {
             let mut bc = [0u64; 5];
@@ -151,9 +151,7 @@ fn keccak256(input: &[u8]) -> [u8; 32] {
                 t = bc[0];
             }
             for j in (0..25).step_by(5) {
-                for i in 0..5 {
-                    bc[i] = st[j + i];
-                }
+                bc.copy_from_slice(&st[j..(5 + j)]);
                 for i in 0..5 {
                     st[j + i] ^= (!bc[(i + 1) % 5]) & bc[(i + 2) % 5];
                 }
@@ -218,8 +216,10 @@ fn t_008_orb1_hook_and_cctp_envelope_vectors() {
     assert_eq!(decode_orb1_hook(&zero_min), Err(HookError::ZeroMinimum));
 
     // Capacity boundary: 1 USDC net <= 1.5 USDC capacity; 2 USDC net > 1.5 USDC capacity
-    assert!(995_000 <= REF_DEPOSIT_CAPACITY);
-    assert!(1_990_000 > REF_DEPOSIT_CAPACITY);
+    const {
+        assert!(995_000 <= REF_DEPOSIT_CAPACITY);
+        assert!(1_990_000 > REF_DEPOSIT_CAPACITY);
+    }
 }
 
 #[test]

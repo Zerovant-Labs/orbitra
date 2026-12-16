@@ -1,0 +1,24 @@
+{
+  "caseId": "E03-B",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "74be99a0ffed1c558d33a9cf742c39fcf7ebf49b",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-013",
+    "observe::tests::route_27_to_0_and_0_to_27_credit",
+    "observe::tests::pending_and_fee_exceeded_and_mismatch",
+    "e03_b_tests::t013_reconciles_outbound_27_to_0_with_metadata_and_fee_deduction",
+    "e03_b_tests::t013_reconciles_inbound_0_to_27_with_6_to_7_decimal_scaling",
+    "e03_b_tests::t013_rejects_incomplete_attestation_and_fee_overflow_and_disputes_tampering"
+  ],
+  "actual": "cargo fmt --check -p orbitra-rail-cctp, cargo clippy --locked --workspace --all-targets -- -D warnings, and cargo test --locked -p orbitra-rail-cctp -p orbitra-soroban-cctp passed (15 passed in orbitra-rail-cctp including E03-B and observe::tests, 3 passed in orbitra-soroban-cctp, 0 failed) in ORBITRA_MODE=LOCAL. Verified Circle IRIS V2 fixture parsing, Metadata::CircleV2 nonce/attestation hash extraction, outbound 27->0 and inbound 0->27 6-to-7 decimal scaling, fee_executed <= max_fee conservation, and Dispute(Incident) emission on incomplete attestations, domain/nonce/beneficiary mismatches, or fee overflows.",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE",
+  "observedAt": "2026-12-16T20:57:30Z",
+  "outputDigest": "0x779b97dccb54fe12b57248c150c0190a3f7fdb2c4298917c41d6e2da8d412334",
+  "limitations": "ORBITRA_MODE=LOCAL only; routes remain disabled (available=false, DocVerified) pending B01 live bytecode provenance and L02-L04 live testnet attestation verification at G2/G4."
+}
