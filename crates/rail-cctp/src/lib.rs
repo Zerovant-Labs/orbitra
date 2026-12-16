@@ -1,4 +1,5 @@
 pub mod message;
+pub mod observe;
 pub mod prepare;
 
 use message::{
@@ -332,3 +333,7 @@ mod e03_a_tests;
 #[cfg(test)]
 #[path = "../../../tests/e03/E03-P.rs"]
 mod e03_p_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e03/E03-B.rs"]
+mod e03_b_tests;

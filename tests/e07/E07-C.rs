@@ -1,7 +1,4 @@
-#[allow(dead_code, clippy::chunks_exact_to_as_chunks)]
-#[path = "../../crates/sdk/src/poll.rs"]
-mod poll;
-
+#[allow(dead_code)]
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -18,7 +15,7 @@ use orbitra_sdk::{
     IntentRequest, MutationHeaders, NewIntent, OrbitraError, PageQuery, QuoteRequest,
     ReceiptOutcome, RequestQuote, Transport,
 };
-use poll::{derive_idempotency_key, poll_intent, PollOptions, PollRuntime, PollStopReason};
+use orbitra_sdk::poll::{derive_idempotency_key, poll_intent, PollOptions, PollRuntime, PollStopReason};
 
 const UUID_ORG: &str = "00000000-0000-4000-8000-000000000001";
 const UUID_TREASURY: &str = "00000000-0000-4000-8000-000000000001";

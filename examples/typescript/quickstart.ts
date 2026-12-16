@@ -1,5 +1,4 @@
-import { Orbitra, getResponseStatus } from "../../packages/sdk/src/index.ts";
-import { pollIntent } from "../../packages/sdk/src/poll.ts";
+import { Orbitra, getResponseStatus, pollIntent } from "../../packages/sdk/src/index.ts";
 
 const UUID_ORG = "00000000-0000-4000-8000-000000000001";
 const UUID_TREASURY = "00000000-0000-4000-8000-000000000001";

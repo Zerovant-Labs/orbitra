@@ -1,4 +1,5 @@
 pub mod command;
+pub mod observe;
 pub mod registration;
 
 use command::{
@@ -452,3 +453,7 @@ mod e05_a_tests;
 #[cfg(test)]
 #[path = "../../../tests/e05/E05-P.rs"]
 mod e05_p_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e05/E05-B.rs"]
+mod e05_b_tests;

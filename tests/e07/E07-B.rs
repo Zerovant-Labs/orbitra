@@ -1,13 +1,8 @@
-#[path = "../../crates/agent/src/grants.rs"]
-mod grants;
-#[path = "../../crates/sdk/src/poll.rs"]
-mod poll;
-
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use grants::{
+use orbitra_agent::grants::{
     authorize_proposal, derive_grant_id, AuditLog, AuthorizeProposalRequest, ProposalAction,
 };
 use orbitra_agent::{Planner, PlannerSnapshot};
@@ -20,7 +15,7 @@ use orbitra_sdk::{
     ApproveRequest, Client, CreateIntentRequest, HttpRequest, HttpResponse, IntentConfirmRequest,
     MutationHeaders, OrbitraError, PrepareRequest, ReceiptOutcome, SubmitRequest, Transport,
 };
-use poll::{
+use orbitra_sdk::poll::{
     derive_idempotency_key, poll_intent, poll_intent_default, IdempotencyGuard, IntentPoller,
     PollOptions, PollRuntime, PollStopReason, SystemPollRuntime, POLL_BACKOFF_AFTER_MS,
     POLL_FAST_INTERVAL_MS, POLL_MAX_DURATION_MS, POLL_SLOW_INTERVAL_MS,

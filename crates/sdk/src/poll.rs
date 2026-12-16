@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use orbitra_sdk::{
+use crate::{
     Client, Error, ErrorCode, Id, Intent, IntentPageRequest, IntentRequest, OrbitraError,
     PageQuery, ReceiptOutcome, Status, Time, Transition, Transport,
 };
@@ -502,7 +502,7 @@ fn sha256_bytes(data: &[u8]) -> [u8; 32] {
     }
     buf.extend_from_slice(&bit_len.to_be_bytes());
 
-    for chunk in buf.chunks_exact(64) {
+    for chunk in buf.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
@@ -557,4 +557,46 @@ fn sha256_bytes(data: &[u8]) -> [u8; 32] {
         out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn poll_constants_and_idempotency_key_match_spec() {
+        assert_eq!(POLL_FAST_INTERVAL_MS, 5_000);
+        assert_eq!(POLL_BACKOFF_AFTER_MS, 120_000);
+        assert_eq!(POLL_SLOW_INTERVAL_MS, 30_000);
+        assert_eq!(POLL_MAX_DURATION_MS, 1_800_000);
+
+        let k0 = derive_idempotency_key("submit", "int-1", "0xaa", 0);
+        let k0_repeat = derive_idempotency_key("submit", "int-1", "0xaa", 0);
+        let k1 = derive_idempotency_key("submit", "int-1", "0xaa", 1);
+        assert_eq!(k0, k0_repeat);
+        assert_ne!(k0, k1);
+        assert_eq!(k0.len(), 36);
+    }
+
+    #[test]
+    fn idempotency_guard_replays_identical_body_and_rejects_mismatch() {
+        let mut guard: IdempotencyGuard<u32> = IdempotencyGuard::new();
+        let key = derive_idempotency_key("submit", "int-2", "0xbb", 0);
+        let first = guard
+            .execute("submit", &key, "{\"amount\":\"10\"}", |_| Ok(42))
+            .expect("initial call succeeds");
+        let replay = guard
+            .execute("submit", &key, "{\"amount\":\"10\"}", |_| {
+                panic!("replay must not invoke closure")
+            })
+            .expect("replay succeeds");
+        assert_eq!(first, 42);
+        assert_eq!(replay, 42);
+
+        let err = guard
+            .execute("submit", &key, "{\"amount\":\"99\"}", |_| Ok(99))
+            .expect_err("different payload must return 409 mismatch");
+        assert_eq!(err.status, 409);
+        assert_eq!(err.error.code, ErrorCode::IdempotencyMismatch);
+    }
 }
