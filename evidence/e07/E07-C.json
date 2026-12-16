@@ -2,7 +2,7 @@
   "caseId": "E07-C",
   "level": "LOCAL",
   "result": "PASSED",
-  "commit": "b703d0c2c0a1ec960a497e3c439be03590fa3c2b",
+  "commit": "5b4bc19449476599969f7dc05784ccbacc5cd35f",
   "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
   "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
   "contractHashes": [],
@@ -12,9 +12,9 @@
     "T-028",
     "t_028_ts_and_rust_examples_match_canonical_string_amounts_and_outcome"
   ],
-  "actual": "cargo fmt --check -p orbitra-agent -p orbitra-sdk -p orbitra, rustfmt --edition 2021 --check tests/e07/E07-C.rs, cargo clippy --locked -p orbitra-agent -p orbitra-sdk -p orbitra --all-targets -- -D warnings, pnpm --filter @orbitra/sdk typecheck, node --experimental-strip-types examples/typescript/quickstart.ts, cargo run --locked -p orbitra, rustc --edition 2021 --test -D warnings tests/e07/E07-C.rs (1 passed, 0 failed), and bash scripts/verify-worker.sh E07 (orbitra-agent: 10 passed, 0 failed; orbitra-sdk: 5 passed, 0 failed; @orbitra/sdk: 1 passed, 0 failed) exited 0 in ORBITRA_MODE=LOCAL.",
+  "actual": "cargo fmt --check -p orbitra-agent -p orbitra-sdk -p orbitra, rustfmt --edition 2021 --check tests/e07/E07-C.rs, cargo clippy --locked -p orbitra-agent -p orbitra-sdk -p orbitra --all-targets -- -D warnings, pnpm --filter @orbitra/sdk typecheck, node --experimental-strip-types examples/typescript/quickstart.ts, node --experimental-strip-types examples/typescript/quickstart.ts inspect, cargo run --locked -p orbitra, cargo run --locked -p orbitra -- inspect, rustc --edition 2021 --test tests/e07/E07-C.rs (1 passed, 0 failed), and bash scripts/verify-worker.sh E07 (orbitra-agent: 10 passed, 0 failed; orbitra-sdk: 5 passed, 0 failed; @orbitra/sdk: 1 passed, 0 failed) exited 0 in ORBITRA_MODE=LOCAL.",
   "operatorApproval": "LOCAL_FIXTURE_RELEASE",
-  "observedAt": "2026-12-16T13:20:00Z",
-  "outputDigest": "0xdb1aa51bb97d4ba1db303ee88f7003b02bb5d5c5c5fecbab1989152b418d18b7",
+  "observedAt": "2026-12-16T15:35:00Z",
+  "outputDigest": "0x48819a2a7e858b57a90823d099da0b2cdd0f32e04e8423940813f6299c35e37f",
   "limitations": "ORBITRA_MODE=LOCAL only; both TypeScript and Rust SDK quickstarts execute against offline deterministic HTTP fixture transports rather than a live backend API or testnet relays (gated on integration merge and B01-B04 / G2-G4)."
 }
