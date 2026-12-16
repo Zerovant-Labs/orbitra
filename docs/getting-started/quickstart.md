@@ -1,46 +1,35 @@
 # Quickstart
 
-This guide covers local verification of Orbitra routes, policy checks, and
-recovery paths. Local verification runs on frozen fixtures (`ORBITRA_MODE=LOCAL`)
-and does not submit live transactions to Stellar Testnet or Ethereum Sepolia.
+Run Orbitra in `ORBITRA_MODE=LOCAL` using frozen schemas and deterministic fixtures.
 
-## 1. Enable Local Fixture Mode
+## Prerequisites
 
-Set `ORBITRA_MODE=LOCAL` before running local verification:
+- Node `22.22.0`, `pnpm@10.32.1`, Rust `1.100.1`, and PostgreSQL `17.12` for full backend checks.
+- Confirm `config/local.json` sets `mode: "LOCAL"` and `routesEnabled: []`.
+
+## Worked example
 
 ```bash
-export ORBITRA_MODE=LOCAL
+pnpm --filter @orbitra/web typecheck
+pnpm --filter @orbitra/web test
+bash scripts/verify-worker.sh E08
 ```
 
-In `ORBITRA_MODE=LOCAL`, route validation, Admin digest approvals, and
-settlement states run deterministically against frozen fixtures.
+```ts
+import { Orbitra } from "@orbitra/sdk";
 
-## 2. Check Route Input Constraints
-
-On `cctp-stellar-sepolia-usdc-v1`, Stellar USDC has 7 decimals while Sepolia
-USDC has 6 decimals. Orbitra enforces `gross % 10 == 0` so 7->6 normalization
-drops no sub-micro fractional precision:
-
-```text
-route_id:   cctp-stellar-sepolia-usdc-v1
-gross_7dec: 100000000   # 10.0000000 USDC (valid: 100000000 % 10 == 0)
-net_6dec:   10000000    # 10.000000  USDC at rest on Sepolia
+const sdk = new Orbitra();
+// Foundation stub throws OrbitraUnavailableError (DEPENDENCY_UNAVAILABLE) in LOCAL mode.
 ```
 
-Any amount where `gross % 10 != 0` (for example, `100000005`) is rejected.
+## Expected result
 
-## 3. Trace Proposal, Approval, and Recovery
+Typecheck and unit tests pass with zero unverified live route claims.
 
-Across frozen fixtures, inspect each boundary in sequence:
+## Failure path
 
-1. Proposal: An Agent calls `Planner::propose` under a delegated Grant.
-2. Approval: A human Admin approves the exact `BoundIntent::digest` on `treasury-policy`.
-3. Settlement: Sepolia CCTP deposits arrive in `OrbitraVault` + `ReferenceDeposit`.
-4. Recovery: For unsettled or failed `ReferenceDeposit` fixtures, the
-   Beneficiary tests immediate `retry` or timelocked `reclaim` (`86400s`).
-   Once settled, `retry` and `reclaim` are mutually exclusive.
+Calling `sdk.capabilities()` in the local foundation returns `OrbitraUnavailableError` (`DEPENDENCY_UNAVAILABLE`) until backend endpoints are enabled.
 
-## Moving to Testnet
+## Related evidence
 
-Live Stellar Testnet <-> Ethereum Sepolia deployment requires gates G2-G4.
-See [Testnet Setup](./testnet-setup.md) for testnet prerequisites.
+No published testnet proof yet. See [Local development](/docs/operators/local-development) for environment configuration.

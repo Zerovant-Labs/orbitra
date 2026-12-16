@@ -114,6 +114,32 @@ const PUBLIC_ROUTES: readonly PublicRouteConfig[] = [
     priority: 0.7,
     changeFrequency: "monthly",
   },
+  {
+    path: "/docs/security/trust-model",
+    priority: 0.7,
+    changeFrequency: "monthly",
+  },
+  {
+    path: "/docs/security/limitations",
+    priority: 0.7,
+    changeFrequency: "monthly",
+  },
+  {
+    path: "/docs/reference/contract-addresses",
+    priority: 0.7,
+    changeFrequency: "weekly",
+  },
+  {
+    path: "/docs/reference/route-capabilities",
+    priority: 0.7,
+    changeFrequency: "weekly",
+  },
+  {
+    path: "/docs/reference/release-evidence",
+    priority: 0.7,
+    changeFrequency: "weekly",
+  },
+  { path: "/docs/faq", priority: 0.6, changeFrequency: "monthly" },
   { path: "/privacy", priority: 0.4, changeFrequency: "yearly" },
   { path: "/terms", priority: 0.4, changeFrequency: "yearly" },
 ];

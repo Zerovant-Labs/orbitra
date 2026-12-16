@@ -1,47 +1,24 @@
-# Orbitra Overview
+# Architecture overview
 
-Orbitra is a policy-controlled, recoverable settlement layer for cross-chain
-treasury operations between Stellar Testnet and Ethereum Sepolia.
+Orbitra separates source policy control, provider delivery, destination claim custody, and durable PostgreSQL reconciliation.
 
-## Core Architecture
+## Prerequisites
 
-Orbitra separates proposal, approval, and settlement across explicit boundaries:
+- Separate test treasuries per active demonstration asset.
+- Distinct wallet identities for administrators, operators, auditors, and bounded agent proposers.
 
-- Authorization: Agents propose bounded operations under delegated Grants via
-  `Planner::propose`. Human Admins approve the exact `BoundIntent::digest` on
-  `treasury-policy`. Neither the backend DB nor AI agents can move funds directly.
-- Recoverable ingress: Circle CCTP transfers from Stellar Testnet to Sepolia
-  target `OrbitraVault` and `ReferenceDeposit`. A Beneficiary can `retry` an
-  unsettled or failed `ReferenceDeposit` immediately, or `reclaim` after a
-  24-hour (`86400s`) timelock expires. Both actions are mutually exclusive once settled.
-- Deterministic accounting: Asset normalization and supply-backing checks run
-  before cross-chain dispatch.
+## Worked example
 
-## Supported Routes
+A treasury intent binds an exact SHA-256 digest over `epoch`, `org`, `treasury`, `policyHash`, `route`, `gross`, `beneficiary`, `action`, `minimum`, `feeCap`, `nativeCap`, `quoteHash`, `nonce`, and `deadline`.
 
-| Route ID | Protocol | Asset | Direction / Endpoints | Key Semantics |
-| --- | --- | --- | --- | --- |
-| `cctp-stellar-sepolia-usdc-v1` | Circle CCTP | USDC | Stellar Testnet -> Sepolia | 7->6 decimals (`gross % 10 == 0`); `OrbitraVault` + `ReferenceDeposit` |
-| `cctp-sepolia-stellar-usdc-v1` | Circle CCTP | USDC | Sepolia -> Stellar Testnet | Reverse native USDC transfer |
-| `oft-stellar-sepolia-orblz-v1` | LayerZero V2 OFT | ORBLZ | `40600 -> 40161` | Lock-and-remote-OFT; no arbitrary minting without locked backing |
-| `its-stellar-sepolia-orbax-v1` | Axelar ITS | ORBAX | `stellar-2026-q1-2 -> ethereum-sepolia` | Canonical interchain token transfer |
+## Expected result
 
-## Verification and Deployment Modes
+Source debits happen only after threshold admin approval and active limit checks on Soroban. Destination receipt creates a segregated claim in `OrbitraVault`.
 
-Orbitra separates local fixture verification from live testnet execution:
+## Failure path
 
-```bash
-# Local verification runs deterministically against frozen fixtures
-export ORBITRA_MODE=LOCAL
-```
+If an API or database projection diverges from finalized chain events, state moves to `RECONCILIATION_REQUIRED` and halts new spends on that account.
 
-- `ORBITRA_MODE=LOCAL`: Runs verification on frozen fixtures without live
-  network broadcasts or external relayers.
-- Testnet deployment: Requires passing gates G2-G4 before enabling live
-  Stellar Testnet <-> Ethereum Sepolia execution.
+## Related evidence
 
-## Next Steps
-
-- [Quickstart](./quickstart.md) for local fixture verification.
-- [Testnet Setup](./testnet-setup.md) for Stellar Testnet and Sepolia readiness.
-- [Settlement and Recovery](../concepts/settlement-and-recovery.md) for `ReferenceDeposit` rules.
+No published testnet proof yet. External deployment proofs are omitted until L01-L08 completion.

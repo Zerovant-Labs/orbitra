@@ -629,7 +629,7 @@ export function AppOverviewView() {
           <ul className="orb-stack-8">
             {awaitingApprovals.map((item) => (
               <li key={item.intent.id}>
-                <Link href={`/app/transfers/${item.intent.id}`}>{item.intent.id}</Link> — {item.summary}
+                <Link href={`/app/transfers/${item.intent.id}`}>{item.intent.id}</Link> - {item.summary}
               </li>
             ))}
           </ul>
@@ -645,7 +645,7 @@ export function AppOverviewView() {
             {exceptions.map((item) => (
               <li key={item.intent.id}>
                 <StatusChip label={item.intent.status} tone={statusToneForIntent(item.intent.status)} />{" "}
-                <Link href={`/app/transfers/${item.intent.id}`}>{item.intent.id}</Link> — {item.summary}
+                <Link href={`/app/transfers/${item.intent.id}`}>{item.intent.id}</Link> - {item.summary}
               </li>
             ))}
           </ul>
@@ -660,7 +660,7 @@ export function AppOverviewView() {
           <ul className="orb-stack-8">
             {treasuryIntents.slice(0, 5).map((item) => (
               <li key={item.intent.id}>
-                <Link href={`/app/transfers/${item.intent.id}`}>{item.intent.id}</Link> — {item.intent.status}
+                <Link href={`/app/transfers/${item.intent.id}`}>{item.intent.id}</Link> - {item.intent.status}
               </li>
             ))}
           </ul>
@@ -2026,7 +2026,7 @@ export function ApprovalsView() {
           <ul className="orb-stack-8">
             {history.map((item) => (
               <li key={item.intent.id}>
-                <Link href={`/app/transfers/${item.intent.id}`}>{item.intent.id}</Link> — {item.intent.status}
+                <Link href={`/app/transfers/${item.intent.id}`}>{item.intent.id}</Link> - {item.intent.status}
               </li>
             ))}
           </ul>
@@ -2127,7 +2127,7 @@ export function RecoveryView() {
           <ul className="orb-stack-8">
             {reclaimedHistory.map((item) => (
               <li key={item.intent.id}>
-                <Link href={`/app/transfers/${item.intent.id}`}>{item.intent.id}</Link> — Reclaimed on destination
+                <Link href={`/app/transfers/${item.intent.id}`}>{item.intent.id}</Link> - Reclaimed on destination
               </li>
             ))}
           </ul>

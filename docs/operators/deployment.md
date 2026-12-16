@@ -1,28 +1,26 @@
-# Testnet Deployment (`ORBITRA_MODE=TESTNET`)
+# Deployment runbook
 
-Orbitra operates as a testnet settlement layer between Stellar Testnet and Ethereum Sepolia. Do not deploy `TESTNET` mode until all required gate checks pass.
+Public deployment requires signed manifest checksums, separate secret mounts (`0400`), and dual independent RPC endpoints.
 
-## Pre-Deployment Gates
+## Prerequisites
 
-Running `ORBITRA_MODE=TESTNET` requires verified completion of gates `B01-B04` and `G2-G4`. Deployment pipelines and startup validation must block promotion to `TESTNET` if any gate requirement is missing or unverified.
+- Closed blockers `B01` through `B07`.
+- Verified `ORBITRA_EPOCH`, `ORBITRA_SPEC_DIGEST`, and `ORBITRA_ORIGIN`.
 
-## Required Configuration
+## Worked example
 
-Set `ORBITRA_MODE=TESTNET` and supply verified testnet contract and RPC settings:
+1. Verify immutable artifact checksums with `scripts/provenance.sh`.
+2. Deploy PostgreSQL 17 with forced RLS across all 34 tables.
+3. Enforce strict CSP (`default-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`) and `no-store` on private API routes.
 
-- **CCTP (`cctp-stellar-sepolia-usdc-v1` / `cctp-sepolia-stellar-usdc-v1`)**: Sepolia `OrbitraVault`, `ReferenceDeposit` indexing, and Stellar/Sepolia RPC endpoints.
-- **LayerZero V2 OFT (`oft-stellar-sepolia-orblz-v1`)**: Stellar lockbox on Endpoint ID `40600` and remote OFT on Sepolia Endpoint ID `40161`.
-- **Axelar ITS (`its-stellar-sepolia-orbax-v1`)**: Canonical `ORBAX` configuration for `stellar-2026-q1-2 -> ethereum-sepolia`.
-- **Security and Custody**: Signing keys in KMS or HSM, auth challenge secrets, webhook signing secrets, and encrypted database storage.
+## Expected result
 
-## Fail-Closed Startup Rules
+Server and browser modes match and release integrity check passes before any route is enabled.
 
-- The runtime must never fall back silently from `TESTNET` to `LOCAL` when testnet RPC endpoints or contract addresses are missing.
-- Missing `B01-B04` / `G2-G4` assertions or invalid route configuration must abort startup before accepting HTTP traffic.
+## Failure path
 
-## Post-Deploy Verification
+Any manifest drift or unreviewed critical change blocks promotion (`ORB-REQ-034`).
 
-1. Confirm `GET /api/v1/routes` returns only approved testnet routes.
-2. Verify `POST /api/v1/auth/challenge` and `POST /api/v1/auth/verify`, and confirm unauthorized requests fail closed with `403`.
-3. Execute a controlled testnet intent (`gross % 10 == 0` for Stellar CCTP USDC) and verify completion via `pollIntent`.
-4. Confirm `GET /api/v1/exports?format=csv` and `jsonl` redact sensitive fields before serving output.
+## Related evidence
+
+No published testnet proof yet.

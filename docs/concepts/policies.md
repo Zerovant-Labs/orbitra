@@ -1,44 +1,25 @@
-# Policies
+# Spending policies
 
-Orbitra enforces treasury constraints on-chain through `treasury-policy`.
-Policies bound what Agents may propose under delegated Grants and require
-human Admin approval of exact intent digests before execution.
+Policies govern exact atomic amounts, destination allowlists, fee ceilings, and distinct admin approval thresholds.
 
-## Two-Step Policy Validation
+## Prerequisites
 
-Every cross-chain treasury action passes two verification layers:
+- Policy `Rules` specify `start`, `end`, `asset`, sorted `routes`, `beneficiaries`, `actions`, `perIntent`, `daily`, `exposure`, `feeCap`, `nativeCap`, `minimum`, `threshold`, and `approvers`.
 
-1. Delegated Grant bounds: When an Agent calls `Planner::propose`, the proposal
-   must satisfy an active Grant (permitted route, asset, amount bounds,
-   destination constraints, and validity window).
-2. Exact digest approval: A human Admin approves the exact `BoundIntent::digest`
-   on `treasury-policy`. Changing any bound field alters the digest and causes
-   verification to fail.
+## Worked example
 
-## Route-Specific Rules
+Given `perIntent = 30000000`, `daily = 40000000`, and `exposure = 60000000` (7-decimal Stellar USDC = 3, 4, and 6 USDC):
+- Two concurrent reservations of `20000000` against a `30000000` daily cap allow the first (`HELD`) and reject the second.
+- At `00:00 UTC`, daily counters reset while `lifetimeDispatched` and active holds remain enforced.
 
-Policies enforce each rail's structural invariants before dispatch:
+## Expected result
 
-```text
-cctp-stellar-sepolia-usdc-v1:
-  - gross % 10 == 0 (7->6 decimal normalization at rest)
-  - Sepolia target: OrbitraVault + ReferenceDeposit
-  - Recovery: immediate retry or reclaim after 86400s
+Activating a new policy version atomically supersedes the prior version while leaving in-flight claims intact.
 
-oft-stellar-sepolia-orblz-v1:
-  - Endpoints: 40600 -> 40161
-  - Backing: lock-and-remote-OFT; no minting without locked backing
+## Failure path
 
-its-stellar-sepolia-orbax-v1:
-  - Endpoints: stellar-2026-q1-2 -> ethereum-sepolia
-  - Transfer: canonical Axelar ITS token transfer
-```
+Any attempt to alter route, action, signer, or beneficiary after approval fails digest verification (`ORBITRA/INTENT/1`) before debit without consuming the approval.
 
-## Enforcement Boundary
+## Related evidence
 
-Because `treasury-policy` verifies human Admin approval of `BoundIntent::digest`
-on-chain, neither the backend DB nor AI agents can move funds directly or
-bypass Grant limits.
-
-Policy evaluation is verified on frozen fixtures in `ORBITRA_MODE=LOCAL`;
-testnet deployment requires gates G2-G4.
+No published testnet proof yet. See `ORB-REQ-002`, `ORB-REQ-003`, and `ORB-REQ-004`.

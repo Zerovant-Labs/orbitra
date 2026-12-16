@@ -1,54 +1,25 @@
-# Developer Examples
+# Worked examples
 
-Practical workflows covering authentication, intent creation, polling, recovery, and redacted exports.
+Deterministic scenario fixtures under `planning/interfaces/fixtures/` exercise success, denial, pending delay, recoverable failure, reclaim, and unknown submission states.
 
-## 1. Authenticate via Challenge and Verify
+## Prerequisites
 
-```bash
-curl -s -X POST "$ORBITRA_URL/api/v1/auth/challenge" \
-  -H "Content-Type: application/json" \
-  -d '{"address":"G..."}'
+- Starting treasury balance: `10.0000000` Stellar test USDC (`100000000` subunits).
 
-curl -s -X POST "$ORBITRA_URL/api/v1/auth/verify" \
-  -H "Content-Type: application/json" \
-  -d '{"address":"G...","signature":"..."}'
-```
+## Worked example
 
-## 2. Submit a CCTP Transfer and Poll (`@orbitra/sdk`)
+- **Success**: Gross `1.0000000`, fee `0.005000`, deposited `0.995000`. Remaining `9.0000000 + 0.995000 + 0.005000 = 10.0000000`.
+- **Failed action & reclaim**: Gross `2.0000000`, fee `0.010000`, claim `1.990000` rejected at capacity `1.500000`, then reclaimed to beneficiary.
+- **Dust rejection**: `2.0000001` rejected preflight before any hold or signature.
 
-Stellar CCTP amounts must satisfy `gross % 10 == 0` (no sub-micro dust):
+## Expected result
 
-```ts
-const intent = await client.createIntent(
-  {
-    routeId: "cctp-stellar-sepolia-usdc-v1",
-    amount: "250.5000000",
-    recipient: "0x1111111111111111111111111111111111111111"
-  },
-  { idempotencyKey: crypto.randomUUID() }
-);
+All test fixtures use synthetic `00000000-...` UUIDs and `0x000...001` hashes and never represent live transactions.
 
-// Polls at 5s initial interval, backing off to 30s, max 1800s total wait
-const result = await client.pollIntent(intent.id);
-```
+## Failure path
 
-## 3. Recover a Stalled Intent
+Mixing `ORBLZ` or `ORBAX` balances into `USDC` totals fails reconciliation immediately.
 
-```bash
-# Immediate beneficiary retry (available anytime before reclaim or settlement)
-curl -s -X POST "$ORBITRA_URL/api/v1/intents/$INTENT_ID/retry" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Idempotency-Key: retry-$INTENT_ID-01"
+## Related evidence
 
-# Sender reclaim (allowed only after 86400s timelock; mutually exclusive with retry/settlement)
-curl -s -X POST "$ORBITRA_URL/api/v1/intents/$INTENT_ID/reclaim" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Idempotency-Key: reclaim-$INTENT_ID-01"
-```
-
-## 4. Export Redacted JSONL Records
-
-```bash
-curl -s "$ORBITRA_URL/api/v1/exports?format=jsonl&limit=100" \
-  -H "Authorization: Bearer $TOKEN" > ledger.jsonl
-```
+No published testnet proof yet.

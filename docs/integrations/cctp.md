@@ -1,40 +1,25 @@
-# Circle CCTP Integration
+# Circle CCTP V2
 
-Orbitra settles USDC between Stellar Testnet and Ethereum Sepolia using Circle Cross-Chain Transfer Protocol (CCTP).
+Circle CCTP V2 moves test USDC between Stellar Testnet (domain `27`) and Ethereum Sepolia (domain `0`) with Standard finality (`>= 2000`).
 
-## Supported Routes
+## Prerequisites
 
-| Route ID | Source | Destination | Asset |
-| --- | --- | --- | --- |
-| `cctp-stellar-sepolia-usdc-v1` | Stellar Testnet | Ethereum Sepolia | USDC |
-| `cctp-sepolia-stellar-usdc-v1` | Ethereum Sepolia | Stellar Testnet | USDC |
+- Verified Stellar messenger `CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP` and Sepolia transmitter `0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275`.
+- Temporary single-ledger SAC allowance granted to the pinned messenger and verified back to zero after burn.
 
-## Decimal Conversion and Dust Rules
+## Worked example
 
-Stellar represents USDC with 7 decimal places, while Ethereum Sepolia USDC uses 6 decimal places. Converting 7-decimal amounts to 6-decimal amounts drops sub-micro dust below `0.000001`.
+Outbound `deposit_for_burn_with_hook` passes the 92-byte `ORB1` hook targeting `OrbitraVault`.
+Inbound `mint_and_forward` delivers test USDC from Sepolia EOA directly to the Stellar treasury C-address.
 
-To keep cross-chain accounting exact, Orbitra requires Stellar-origin gross amounts to satisfy:
+## Expected result
 
-```text
-gross % 10 == 0
-```
+`OrbitraVault.receiveCctp` verifies header/body versions, domain `27 -> 0`, `amount - feeExecuted >= minimum`, and token balance delta before creating a claim.
 
-Examples using canonical string decimal amounts:
+## Failure path
 
-- Valid (`cctp-stellar-sepolia-usdc-v1`): `"100.1234560"` (7th decimal digit is `0`)
-- Rejected (`cctp-stellar-sepolia-usdc-v1`): `"100.1234567"` (sub-micro dust fails validation with HTTP `400`)
-- Return path (`cctp-sepolia-stellar-usdc-v1`): 6-decimal Sepolia amounts scale to 7 decimals with a trailing `0`, satisfying `gross % 10 == 0` automatically.
+Preflight rejects wrong forwarder callers, stale fee quotes, or 7th-digit dust without burning USDC.
 
-## Settlement and Recovery
+## Related evidence
 
-On Ethereum Sepolia, CCTP settlement and recovery track through `OrbitraVault` and `ReferenceDeposit` records.
-
-- **Immediate retry**: The beneficiary can trigger `retry` immediately if CCTP attestation is ready and destination execution stalls.
-- **Timelocked reclaim**: The origin sender can invoke `reclaim` only after the `86400s` (24h) timelock expires.
-- **Mutual exclusion**: `OrbitraVault` and `ReferenceDeposit` enforce mutual exclusion so an intent cannot both settle and reclaim.
-
-## Operational Scope
-
-- Supported networks: Stellar Testnet and Ethereum Sepolia.
-- `ORBITRA_MODE=LOCAL` simulates CCTP transfers locally without live Circle attestations.
-- `ORBITRA_MODE=TESTNET` connects to testnet CCTP contracts and requires gates `B01-B04` and `G2-G4`.
+No published testnet proof yet. External Circle Iris sandbox and explorer links are omitted in local mode (Blocker B01).

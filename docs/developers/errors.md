@@ -1,36 +1,35 @@
-# Errors and Status Codes
+# Error codes
 
-Orbitra APIs fail closed on authorization, validation, and state conflicts. Callers must never treat error responses as partial success.
+All API failures return the canonical `Error` schema (`code`, `message`, `nextStep`, `retryable`, `traceId`) without leaking credentials or stack traces.
 
-## HTTP Status Codes
+## Prerequisites
 
-| Status | Meaning | Typical Cause |
-| --- | --- | --- |
-| `400` | Bad Request | Non-string amount, invalid decimal format, or `gross % 10 != 0` on Stellar CCTP USDC |
-| `401` | Unauthorized | Missing or expired token from `POST /api/v1/auth/verify` |
-| `403` | Forbidden | Fail-closed policy denial or caller lacks permission for intent or recovery |
-| `404` | Not Found | Unknown resource ID or fail-closed access masking |
-| `409` | Conflict | Idempotency key reused with changed payload, or invalid recovery state |
+- Error text comes verbatim from `planning/interfaces/errors.yaml`.
 
-## Error Response Format
+## Worked example
 
-```json
-{
-  "error": {
-    "code": "IDEMPOTENCY_CONFLICT",
-    "message": "Idempotency-Key was already used with a different request payload",
-    "request_id": "req_9f2c1a",
-    "details": {
-      "idempotency_key": "treasury-2026-001"
-    }
-  }
-}
-```
+| HTTP | Code | Retryable | Next step |
+|---|---|---|---|
+| 400 | `INVALID_REQUEST` | false | Edit the request. |
+| 401 | `SESSION_REQUIRED` | false | Connect your wallet again. |
+| 403 | `FORBIDDEN` | false | Ask a treasury administrator. |
+| 404 | `NOT_FOUND` | false | Check the treasury and identifier. |
+| 409 | `STALE_QUOTE` | false | Request a new quote. |
+| 409 | `SUBMISSION_UNKNOWN` | false | Inspect the original transaction. |
+| 422 | `POLICY_DENIED` | false | Review policy limits. |
+| 422 | `UNSUPPORTED_ROUTE` | false | Review supported routes. |
+| 422 | `INVALID_AMOUNT` | false | Check atomic units. |
+| 422 | `INVALID_PROOF` | false | Check network and signer. |
+| 503 | `DEPENDENCY_UNAVAILABLE` | true | Check status before continuing. |
 
-## Common Failure Scenarios
+## Expected result
 
-- **CCTP dust error (`400`)**: Stellar USDC has 7 decimals while Sepolia USDC has 6. Amounts with a non-zero 7th decimal fail `gross % 10 == 0`.
-- **Idempotency conflict (`409`)**: Generate a fresh `Idempotency-Key` when changing route, amount, or recipient; never reuse an old key with altered parameters.
-- **Premature reclaim (`409`)**: Calling `reclaim` before the `86400s` (24h) timelock elapses fails with `409`.
-- **Mutual exclusion conflict (`409`)**: Attempting `reclaim` after settlement, or `retry` after `reclaim`, fails closed with `409`.
-- **Client retry rule**: Do not automatically retry `400`, `403`, `404`, or `409` responses.
+Contract errors `1..16` map deterministically into the same HTTP status codes.
+
+## Failure path
+
+When `retryable` is `false`, do not repeat the mutation automatically.
+
+## Related evidence
+
+No published testnet proof yet.

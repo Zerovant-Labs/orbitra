@@ -1,40 +1,26 @@
-# API Reference
+# API reference
 
-Orbitra exposes a JSON REST API under `/api/v1`. All monetary quantities use canonical string decimals (for example, `"100.0000000"`), never JSON numbers.
+Orbitra exposes OpenAPI `3.1.0` JSON endpoints (`API 1.0.0`) over same-origin HTTPS (or loopback in local mode).
 
-## Authentication
+## Prerequisites
 
-Orbitra uses challenge-response authentication:
+- Authenticated mutations require `__Host-orbitra` session cookie, `Idempotency-Key` UUID, and `X-Orbitra-CSRF` header.
+- Maximum JSON body size is `64 KiB`.
 
-1. `POST /api/v1/auth/challenge`: Submit an account address to obtain a one-time challenge payload.
-2. `POST /api/v1/auth/verify`: Submit the signed challenge to receive a bearer session token.
+## Worked example
 
-Include `Authorization: Bearer <token>` on all protected requests. Unauthenticated or unauthorized requests fail closed with `401` or `403`.
+- Public read endpoints: `GET /healthz`, `GET /readyz`, `GET /api/v1/capabilities`, `GET /api/v1/networks`, `GET /api/v1/assets`, `GET /api/v1/routes`.
+- Auth endpoints: `POST /api/v1/auth/challenge`, `POST /api/v1/auth/verify`, `POST /api/v1/auth/logout`, `GET /api/v1/me`.
+- Intent lifecycle: `POST /api/v1/quotes`, `POST /api/v1/treasuries/{id}/intents`, `POST .../evaluate`, `POST .../approvals`, `POST .../prepare`, `POST .../submit`, `GET .../receipt`, `GET .../recovery`.
 
-## Endpoints
+## Expected result
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `POST` | `/api/v1/auth/challenge` | Create an authentication challenge |
-| `POST` | `/api/v1/auth/verify` | Verify signature and issue session token |
-| `GET` | `/api/v1/routes` | List enabled routes and asset constraints |
-| `POST` | `/api/v1/intents` | Create a policy-checked settlement intent |
-| `GET` | `/api/v1/intents` | List intents using snapshot cursors |
-| `GET` | `/api/v1/intents/{id}` | Retrieve intent status and recovery eligibility |
-| `POST` | `/api/v1/intents/{id}/retry` | Trigger immediate beneficiary retry |
-| `POST` | `/api/v1/intents/{id}/reclaim` | Trigger reclaim after `86400s` timelock |
-| `GET` | `/api/v1/exports` | Download redacted CSV or JSONL records |
+Responses conform strictly to `planning/interfaces/openapi.yaml` and `packages/generated-types`.
 
-## Idempotency and Fail-Closed Behavior
+## Failure path
 
-Mutating intent and recovery endpoints require an `Idempotency-Key` header:
+Reusing an `Idempotency-Key` with a changed body returns `409 IDEMPOTENCY_MISMATCH`. P-tier webhook endpoints are excluded in H.
 
-- Replaying the same key with an identical payload returns the original response.
-- Reusing the same key with a different payload returns `409` (Conflict).
-- Policy denials and unauthorized access return `403`; unknown or hidden resources return `404`.
+## Related evidence
 
-## Pagination and Exports
-
-`GET /api/v1/intents` accepts opaque `cursor` and `limit` query parameters backed by snapshot-consistent pagination cursors. Concurrent writes do not duplicate or skip items across pages.
-
-`GET /api/v1/exports?format=csv` and `GET /api/v1/exports?format=jsonl` stream audit records with sensitive fields (auth tokens, raw signatures, internal metadata) redacted prior to output.
+No published testnet proof yet. Reference fixtures live in `planning/interfaces/fixtures/http.json`.

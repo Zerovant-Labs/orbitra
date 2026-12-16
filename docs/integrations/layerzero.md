@@ -1,36 +1,24 @@
-# LayerZero V2 OFT Integration
+# LayerZero OFT V2
 
-Orbitra routes `ORBLZ` transfers between Stellar Testnet and Ethereum Sepolia using LayerZero V2 Omnichain Fungible Token (OFT) contracts.
+LayerZero OFT V2 locks `ORBLZ` on `stellar:testnet` (EID `40600`) and mints 6-decimal `ORBLZ` on Sepolia (EID `40161`).
 
-## Route Specification
+## Prerequisites
 
-| Field | Value |
-| --- | --- |
-| Route ID | `oft-stellar-sepolia-orblz-v1` |
-| Token | `ORBLZ` |
-| Stellar Endpoint ID | `40600` |
-| Ethereum Sepolia Endpoint ID | `40161` |
+- Exactly `100.0000000 ORBLZ` issued to the isolated test treasury; zero discretionary mint on Sepolia.
+- Verified bilateral peers, working DVNs, and `zro_fee = 0` native XLM quote.
 
-## Lockbox and Supply Invariant
+## Worked example
 
-This route enforces a lock-and-mint model with zero unbacked minting:
+Locking `10000000` Stellar subunits (7 decimals) emits `PacketSent` with GUID and mints exactly `1000000` Sepolia units (6 decimals).
 
-- `ORBLZ` tokens lock on Stellar Testnet (Endpoint ID `40600`) prior to remote delivery.
-- The remote OFT contract on Ethereum Sepolia (Endpoint ID `40161`) mints only against verified lock messages from `40600`.
-- Returning `ORBLZ` burns the remote OFT balance on `40161` and releases locked reserves on `40600`.
+## Expected result
 
-Total circulating supply across both chains never exceeds the locked reserve on Stellar.
+Escrow locked balance equals remote OFT supply plus verified in-flight units.
 
-## Input Requirements
+## Failure path
 
-- Submit `amount` as a canonical string decimal (for example, `"50.0000000"`).
-- Supply an `Idempotency-Key` header on creation; reusing a key with changed parameters returns `409`.
-- Policy failures or unauthorized actors fail closed with `403`.
+Unknown peers, dead DVNs, dust amounts, or unauthorized mint attempts keep the route disabled without emitting a packet.
 
-## Recovery and Mode Behavior
+## Related evidence
 
-- **Immediate retry**: The beneficiary can trigger `retry` immediately if LayerZero verification completes and destination execution stalls.
-- **Timelocked reclaim**: The origin sender can invoke `reclaim` only after the `86400s` (24h) timelock expires.
-- **Mutual exclusion**: Settlement and `reclaim` are mutually exclusive; conflicting state requests fail with `409`.
-- `ORBITRA_MODE=LOCAL`: Simulates endpoint `40600` <-> `40161` messaging locally.
-- `ORBITRA_MODE=TESTNET`: Uses live LayerZero V2 endpoints `40600` and `40161` after `B01-B04` and `G2-G4` gates pass.
+No published testnet proof yet. External scan links are omitted pending Blocker B02.

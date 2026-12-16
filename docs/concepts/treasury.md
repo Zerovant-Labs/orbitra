@@ -1,45 +1,26 @@
-# Treasury Architecture
+# Treasury model
 
-An Orbitra treasury manages cross-chain asset movements between Stellar
-Testnet and Ethereum Sepolia without giving custody to off-chain services
-or automated agents.
+Each organization deploys a dedicated Soroban treasury policy contract (`treasury-policy.wasm`) per demonstration asset.
 
-## Custody and Control Boundaries
+## Prerequisites
 
-```text
-[Agent / Planner] --(Planner::propose under Grant)--> [treasury-policy]
-                                                            ^
-[Human Admin] ------(approves BoundIntent::digest)----------+
-                                                            |
-                                                            v
-[Stellar Testnet] ==(CCTP / LayerZero V2 / Axelar ITS)==> [Ethereum Sepolia]
-                                                          OrbitraVault +
-                                                          ReferenceDeposit
-```
+- Disjoint, non-empty `admins` and `operators` sets at `__constructor`.
+- Up to 8 signers per role and up to 4 registered routes.
 
-- Policy gate: `treasury-policy` requires human Admin approval of the exact
-  `BoundIntent::digest` before treasury funds can be dispatched.
-- No off-chain custody: Neither the backend DB nor AI agents can move funds
-  directly. Off-chain services can index state, prepare proposals, and
-  relay authorized transactions.
-- Recoverable Sepolia ingress: `cctp-stellar-sepolia-usdc-v1` deposits enter
-  `OrbitraVault` + `ReferenceDeposit`, giving the Beneficiary explicit `retry`
-  and timelocked `reclaim` (`86400s`) recovery.
+## Worked example
 
-## Asset Models by Rail
+- `ADMIN` activates immutable policy versions, pauses or resumes transfers, grants bounded proposal access, and approves intent digests.
+- `OPERATOR` prepares transactions, funds native provider gas (`XLM`), and submits transaction hashes.
+- `AGENT` submits read-only deficit proposals within a cap; agents never hold approval or treasury keys.
 
-Each supported asset follows the settlement semantics of its cross-chain rail:
+## Expected result
 
-- USDC (Circle CCTP): Native transfers via `cctp-stellar-sepolia-usdc-v1` and
-  `cctp-sepolia-stellar-usdc-v1`. Stellar-to-Sepolia transfers enforce
-  `gross % 10 == 0` and apply 7->6 decimal normalization.
-- ORBLZ (LayerZero V2 OFT): `oft-stellar-sepolia-orblz-v1` (`40600 -> 40161`)
-  uses lock-and-remote-OFT semantics, with no arbitrary minting without locked
-  backing.
-- ORBAX (Axelar ITS): `its-stellar-sepolia-orbax-v1` performs canonical
-  interchain token transfers (`stellar-2026-q1-2 -> ethereum-sepolia`).
+Balances remain segregated per asset and never combine currencies into synthetic dollar totals.
 
-## Mode Scope
+## Failure path
 
-Local verification runs on frozen fixtures (`ORBITRA_MODE=LOCAL`). Live
-testnet treasury deployment requires gates G2-G4.
+Duplicate signers across roles, empty admin lists, or arbitrary sweep calls are rejected atomically with error codes `Auth` (1) or `State` (13).
+
+## Related evidence
+
+No published testnet proof yet.

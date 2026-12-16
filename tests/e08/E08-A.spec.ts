@@ -379,7 +379,13 @@ describe("E08-A documentation registry, disk fallback, search, and XSS sanitizat
     assert.equal(indexDoc.loadedFromDisk, true, "docs/index.md exists on disk and must load from disk");
     const policyDoc = loadDocBySlug(["concepts", "policies"]);
     assert.ok(policyDoc);
-    assert.equal(policyDoc.loadedFromDisk, false, "uncreated docs/* must cleanly fall back");
+    assert.equal(policyDoc.loadedFromDisk, true, "E08-D docs/concepts/policies.md loads from disk");
+    const fallbackDoc = loadDocBySlug(["concepts", "policies"], {
+      docsRootOverride: path.join(REPO_ROOT, ".missing-docs-fallback"),
+    });
+    assert.ok(fallbackDoc);
+    assert.equal(fallbackDoc.loadedFromDisk, false, "uncreated docs/* must cleanly fall back");
+    assert.ok(fallbackDoc.markdown.includes("## Prerequisites"));
     assert.equal(resolveDocSpec(["..", "AGENTS.md"]), null);
     assert.equal(resolveDocSpec(["unknown", "slug"]), null);
   });

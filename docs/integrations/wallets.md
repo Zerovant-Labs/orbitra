@@ -1,41 +1,26 @@
-# Wallet Integrations
+# Wallets and signing
 
-Orbitra operates across Stellar Testnet and Ethereum Sepolia, so wallet
-signing flows are separated by role and network. Human Admins and
-Beneficiaries sign with wallets; neither the backend DB nor AI agents can
-move funds directly.
+Orbitra uses single-key Stellar G accounts for primary authentication and EIP-1193 Sepolia EOAs for destination actions and assisted inbound funding.
 
-## Signer Matrix
+## Prerequisites
 
-| Chain | Role | Signer | On-Chain Action |
-| --- | --- | --- | --- |
-| Stellar Testnet | Human Admin | Stellar wallet or CLI/hardware signer | Approve exact `BoundIntent::digest` on `treasury-policy` |
-| Stellar Testnet | Agent (Delegated) | Scoped Grant proposer key | Call `Planner::propose` within Grant bounds |
-| Ethereum Sepolia | Beneficiary | EIP-1193 Sepolia wallet (such as MetaMask) | Call `retry` or `reclaim` on `ReferenceDeposit` |
+- No seed import, multisig wallet abstraction, M-accounts, or server-side transaction signers.
+- Challenge digests expire in 120 seconds and are consumed once via `SEP-10` or `SIWE` (chain `11155111`).
 
-## Signing Prompt Guidelines
+## Worked example
 
-Before a human Admin approves `BoundIntent::digest` on `treasury-policy`,
-wallet UIs should display the exact bound parameters:
+1. Request `POST /api/v1/auth/challenge` and sign off-chain challenge in wallet.
+2. Verify `Prepared` network, contract, method, recipient, gross, minimum, fee ceiling, and deadline before confirming in wallet.
+3. Submit resulting transaction hash via `POST /api/v1/intents/{intentId}/submit`.
 
-```json
-{
-  "route_id": "cctp-stellar-sepolia-usdc-v1",
-  "asset": "USDC",
-  "gross_amount_7dec": "100000000",
-  "precision_rule": "gross % 10 == 0",
-  "sepolia_target": "OrbitraVault + ReferenceDeposit",
-  "reclaim_timelock_sec": 86400,
-  "bound_intent_digest": "<digest-approved-on-treasury-policy>"
-}
-```
+## Expected result
 
-Wallet integrations should enforce these client-side guards:
+Switching accounts or networks during preparation immediately discards unsigned state and relocks sensitive controls.
 
-- Decimal check: Block `cctp-stellar-sepolia-usdc-v1` proposals where
-  `gross % 10 != 0` before prompting for a signature.
-- Recovery controls: Enable `retry` immediately and `reclaim` only after
-  `86400s` on unsettled or failed `ReferenceDeposit` items; disable both once
-  settled because they are mutually exclusive.
-- Mode visibility: Show clearly whether the client is running against frozen
-  fixtures (`ORBITRA_MODE=LOCAL`) or live testnets after gates G2-G4 pass.
+## Failure path
+
+Declining a wallet signature preserves `PREPARED` until expiry or void without claiming submission failure or success prematurely.
+
+## Related evidence
+
+No published testnet proof yet.

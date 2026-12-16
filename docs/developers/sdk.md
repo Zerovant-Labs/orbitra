@@ -1,50 +1,35 @@
-# SDKs
+# SDK guide
 
-Orbitra provides official client libraries for TypeScript (`@orbitra/sdk`) and Rust (`orbitra-sdk`).
+Use `@orbitra/sdk` in TypeScript and `orbitra_sdk::Client` in Rust with OpenAPI-generated types.
 
-## Shared Conventions
+## Prerequisites
 
-- **Canonical string decimal amounts**: Pass all token amounts as decimal strings (such as `"250.0000000"`). Both SDKs reject floating-point inputs to prevent precision loss and CCTP `gross % 10 == 0` violations.
-- **Idempotency**: Supply an explicit idempotency key on mutations so safe retries succeed and mismatched replays fail closed with `409`.
-- **Polling (`pollIntent`)**: Polls starting at `5s`, backs off up to `30s`, and stops after `1800s` max elapsed time.
+- Same-origin HTTPS base URL (except localhost) and `timeoutMs: 10000`.
+- In the local foundation, `Orbitra.capabilities()` throws `OrbitraUnavailableError`.
 
-## TypeScript (`@orbitra/sdk`)
-
-```bash
-npm install @orbitra/sdk
-```
+## Worked example
 
 ```ts
-import { OrbitraClient } from "@orbitra/sdk";
+import { Orbitra, OrbitraUnavailableError } from "@orbitra/sdk";
 
-const client = new OrbitraClient({ baseUrl: process.env.ORBITRA_URL! });
-const challenge = await client.auth.challenge({ address: stellarAddress });
-await client.auth.verify({ address: stellarAddress, signature });
-
-const intent = await client.createIntent(
-  { routeId: "cctp-stellar-sepolia-usdc-v1", amount: "100.0000000", recipient },
-  { idempotencyKey: "treasury-2026-001" }
-);
-
-const finalState = await client.pollIntent(intent.id); // 5s -> 30s, max 1800s
+const client = new Orbitra();
+try {
+  await client.capabilities();
+} catch (err) {
+  if (err instanceof OrbitraUnavailableError) {
+    console.error(err.code); // "DEPENDENCY_UNAVAILABLE"
+  }
+}
 ```
 
-## Rust (`orbitra-sdk`)
+## Expected result
 
-```bash
-cargo add orbitra-sdk
-```
+GET requests retry at most twice with jitter respecting `Retry-After`. Writes never auto-retry.
 
-```rust
-use orbitra_sdk::{CreateIntentRequest, OrbitraClient};
+## Failure path
 
-let client = OrbitraClient::new(std::env::var("ORBITRA_URL")?)?;
-let intent = client
-    .create_intent(
-        CreateIntentRequest::new("oft-stellar-sepolia-orblz-v1", "50.0000000", recipient),
-        "treasury-2026-002",
-    )
-    .await?;
+Timeline polling runs every 5s, backs off to 30s after two minutes, and stops at 30 minutes or hidden tab.
 
-let final_state = client.poll_intent(&intent.id).await?;
-```
+## Related evidence
+
+No published testnet proof yet.

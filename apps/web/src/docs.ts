@@ -1347,7 +1347,7 @@ No published testnet proof yet.`,
 
 ## Prerequisites
 
-- Live testnet verification requires completion of \`L01\` through \`L08\` against deployed Stellar Testnet and Sepolia contracts under gates \`G2\`–\`G7\`.
+- Live testnet verification requires completion of \`L01\` through \`L08\` against deployed Stellar Testnet and Sepolia contracts under gates \`G2\`-\`G7\`.
 
 ## Worked example
 
@@ -1456,7 +1456,10 @@ export function resolveDocSpec(slugParts?: string[]): DocSpec | null {
   return DOC_ENTRIES.find((entry) => entry.slug.join("/") === target) ?? null;
 }
 
-export function loadDocBySlug(slugParts?: string[]): LoadedDoc | null {
+export function loadDocBySlug(
+  slugParts?: string[],
+  options?: { docsRootOverride?: string },
+): LoadedDoc | null {
   const spec = resolveDocSpec(slugParts);
   if (!spec) {
     return null;
@@ -1466,8 +1469,13 @@ export function loadDocBySlug(slugParts?: string[]): LoadedDoc | null {
   const next = idx < DOC_ENTRIES.length - 1 ? DOC_ENTRIES[idx + 1] : null;
 
   const repoRoot = findRepoRoot();
-  const docsRoot = path.resolve(repoRoot, "docs");
-  const targetPath = path.resolve(repoRoot, spec.sourceFile);
+  const docsRoot = options?.docsRootOverride
+    ? path.resolve(options.docsRootOverride)
+    : path.resolve(repoRoot, "docs");
+  const relFromDocs = spec.sourceFile.startsWith("docs/")
+    ? spec.sourceFile.slice("docs/".length)
+    : spec.sourceFile;
+  const targetPath = path.resolve(docsRoot, relFromDocs);
   let loadedFromDisk = false;
   let markdown = spec.fallbackMarkdown;
 

@@ -81,7 +81,7 @@ export default function DemoPage() {
                   key={step}
                   aria-label={`${step}, 2026-12-18T12:00:00Z, ${index < 5 ? "stellar:testnet" : "eip155:11155111"}`}
                 >
-                  <span className="orb-num">Step {index + 1}:</span> {step} — 2026-12-18T12:00:00Z ({index < 5 ? "stellar:testnet" : "eip155:11155111"} fixture)
+                  <span className="orb-num">Step {index + 1}:</span> {step} - 2026-12-18T12:00:00Z ({index < 5 ? "stellar:testnet" : "eip155:11155111"} fixture)
                 </li>
               ))}
             </ol>
@@ -91,7 +91,7 @@ export default function DemoPage() {
             <h2 id="demo-reclaim-h">Reclaim</h2>
             <p>{reclaimScenario.summary}</p>
             <p className="orb-muted">
-              Synthetic fixture ID: <span className="orb-code-id">{reclaimScenario.intentId}</span> — Remaining claim: <span className="orb-num">{reclaimScenario.claimRemaining}</span>
+              Synthetic fixture ID: <span className="orb-code-id">{reclaimScenario.intentId}</span> - Remaining claim: <span className="orb-num">{reclaimScenario.claimRemaining}</span>
             </p>
             <ol aria-label="Reclaim fixture timeline">
               {reclaimScenario.milestones.map((step, index) => (
@@ -99,7 +99,7 @@ export default function DemoPage() {
                   key={step}
                   aria-label={`${step}, 2026-12-18T12:00:00Z, ${index < 5 ? "stellar:testnet" : "eip155:11155111"}`}
                 >
-                  <span className="orb-num">Step {index + 1}:</span> {step} — 2026-12-18T12:00:00Z ({index < 5 ? "stellar:testnet" : "eip155:11155111"} fixture)
+                  <span className="orb-num">Step {index + 1}:</span> {step} - 2026-12-18T12:00:00Z ({index < 5 ? "stellar:testnet" : "eip155:11155111"} fixture)
                 </li>
               ))}
             </ol>

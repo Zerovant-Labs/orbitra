@@ -1,43 +1,24 @@
-# Intent Lifecycle
+# Intent lifecycle
 
-Every Orbitra treasury transfer follows a deterministic lifecycle from bounded
-proposal to final settlement or timelocked reclaim.
+Orbitra tracks 8 coupled sub-machines (`proposal`, `reservation`, `source`, `delivery`, `receipt`, `action`, `recovery`, `policy`) into a deterministic public status.
 
-## Lifecycle State Machine
+## Prerequisites
 
-```text
-[Planner::propose] (Agent under Grant)
-        |
-        v
-[Approved] (Human Admin approves BoundIntent::digest on treasury-policy)
-        |
-        v
-[Dispatched] (CCTP / LayerZero V2 OFT / Axelar ITS)
-        |
-        +---> [Settled] (terminal)
-        |
-        +---> [ReferenceDeposit: Unsettled / Failed] (Sepolia CCTP ingress)
-                    |
-                    +---> retry (immediate) ----------> [Settled] (terminal)
-                    |
-                    +---> reclaim (after 86400s) -----> [Reclaimed] (terminal)
-```
+- Transitions apply only when prior state, actor authority, network, and causal predecessors match `transitions.yaml`.
 
-## Stage Breakdown
+## Worked example
 
-1. Proposed: An Agent submits a bounded intent via `Planner::propose`. Route
-   preconditions (such as `gross % 10 == 0` on `cctp-stellar-sepolia-usdc-v1`)
-   are validated.
-2. Approved: A human Admin approves the exact `BoundIntent::digest` on
-   `treasury-policy`. Without this approval, funds cannot leave custody.
-3. Dispatched: The authorized source transaction executes on Stellar Testnet
-   or Sepolia (`cctp-*`, `oft-*`, or `its-*`).
-4. Settlement or Recovery: Sepolia CCTP ingress enters `OrbitraVault` +
-   `ReferenceDeposit`. If unsettled or failed, the Beneficiary may call `retry`
-   immediately or `reclaim` after the 24-hour (`86400s`) timelock expires.
-   Once settled, `retry` and `reclaim` are mutually exclusive.
+Happy path (`success.json`):
+`DRAFT` -> `AWAITING_APPROVAL` -> `AUTHORIZED` -> `RESERVED` -> `FINALIZED` -> `PENDING` -> `RECEIVED` -> `ACTION_PENDING` -> `COMPLETED`.
 
-## Mode Verification
+## Expected result
 
-All state transitions run against frozen fixtures in `ORBITRA_MODE=LOCAL`.
-Live Stellar Testnet <-> Ethereum Sepolia deployment requires gates G2-G4.
+Each state transition emits one immutable audit record and balanced double-entry ledger postings keyed by `postingKey`.
+
+## Failure path
+
+If a wallet broadcast response drops, the intent enters `SUBMISSION_UNKNOWN`. Operators must inspect chain state using the original hash and never sign a replacement nonce while ambiguous.
+
+## Related evidence
+
+No published testnet proof yet. Fixture timelines are viewable on `/demo`.

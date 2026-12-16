@@ -1,56 +1,29 @@
-# Integrations Overview
+# Integrations overview
 
-Orbitra exposes a common policy, approval, and recovery model across all
-supported cross-chain rails. Integrators connect as planners, Admin signers,
-recovery watchers, or read-only indexers.
+Orbitra supports four explicitly pinned directed routes between `stellar:testnet` and `eip155:11155111`.
 
-## Route Manifest
+## Prerequisites
 
-```json
-{
-  "routes": [
-    {
-      "id": "cctp-stellar-sepolia-usdc-v1",
-      "rail": "circle-cctp",
-      "asset": "USDC",
-      "target": "OrbitraVault + ReferenceDeposit",
-      "invariants": ["gross % 10 == 0", "7->6 decimals", "reclaim after 86400s"]
-    },
-    {
-      "id": "cctp-sepolia-stellar-usdc-v1",
-      "rail": "circle-cctp",
-      "asset": "USDC",
-      "direction": "ethereum-sepolia -> stellar-testnet"
-    },
-    {
-      "id": "oft-stellar-sepolia-orblz-v1",
-      "rail": "layerzero-v2-oft",
-      "asset": "ORBLZ",
-      "endpoints": "40600 -> 40161",
-      "semantics": "lock-and-remote-OFT"
-    },
-    {
-      "id": "its-stellar-sepolia-orbax-v1",
-      "rail": "axelar-its",
-      "asset": "ORBAX",
-      "endpoints": "stellar-2026-q1-2 -> ethereum-sepolia",
-      "semantics": "canonical-interchain-transfer"
-    }
-  ]
-}
-```
+- Route activation requires matching deployment manifest checksums, verified peer contracts, and passing live proofs.
+- Automatic provider fallback after source submission is forbidden.
 
-## Integration Touchpoints
+## Worked example
 
-- Agent planners: Submit bounded proposals via `Planner::propose` under Grants.
-- Admin approval clients: Decode intents and sign exact `BoundIntent::digest`
-  approvals on `treasury-policy`.
-- Settlement watchers: Monitor `OrbitraVault` and `ReferenceDeposit` events for
-  immediate `retry` or `86400s` `reclaim` eligibility.
-- Backend indexers: Track execution state without holding custody keys;
-  neither the backend DB nor AI agents can move funds directly.
+| Route ID | Provider | Asset | Operation | Status |
+|---|---|---|---|---|
+| `cctp-stellar-sepolia-usdc-v1` | CCTP_V2 | Test USDC | `TRANSFER_AND_ACTION` | Documented / Unavailable |
+| `cctp-sepolia-stellar-usdc-v1` | CCTP_V2 | Test USDC | `TRANSFER` | Documented / Unavailable |
+| `oft-stellar-sepolia-orblz-v1` | LZ_OFT_V2 | ORBLZ | `TRANSFER` | Unverified / Unavailable |
+| `its-stellar-sepolia-orbax-v1` | AXELAR_ITS | ORBAX | `TRANSFER` | Unverified / Unavailable |
 
-## Local Verification vs Testnet
+## Expected result
 
-Verify integrations with `ORBITRA_MODE=LOCAL` on frozen fixtures first. Live
-testnet deployment across Stellar Testnet <-> Sepolia requires gates G2-G4.
+Requests targeting disabled routes fail closed with `422 UNSUPPORTED_ROUTE`.
+
+## Failure path
+
+Mainnet routes, USDT0, exact-output quotes, and arbitrary GMP calls are unsupported in H.
+
+## Related evidence
+
+No published testnet proof yet. Inspect route status on `/integrations`.

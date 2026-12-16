@@ -1,41 +1,25 @@
-# Agents and Authorization
+# Agents and authorization
 
-Orbitra lets automated planners and AI agents propose bounded cross-chain
-operations without granting them approval authority or direct custody.
-Neither the backend DB nor AI agents can move funds directly.
+Delegated agents compute deterministic target deficits and create proposals for human review.
 
-## Role Separation
+## Prerequisites
 
-| Actor | Permitted Action | Authorization Limit |
-| --- | --- | --- |
-| Agent (Proposer) | Calls `Planner::propose` under a delegated Grant | Cannot approve `BoundIntent::digest` or move funds |
-| Human Admin | Approves exact `BoundIntent::digest` on `treasury-policy` | Required for execution of bound parameters |
-| Beneficiary | Calls `retry` or `reclaim` on Sepolia `ReferenceDeposit` | Limited to unsettled/failed deposits per timelock |
-| Backend DB | Indexes route status and intent metadata | Holds zero custody or signing rights |
+- Active on-chain `Grant` binding one `agent` address, one `route`, one `asset`, a per-proposal `cap`, and `until` timestamp.
+- Finalized balance observations no older than 60 seconds.
 
-## Delegated Grants and Planner::propose
+## Worked example
 
-Admins issue bounded Grants that constrain what an Agent can propose. When
-preparing an operation, the Agent invokes `Planner::propose`:
+`Deficit = max(0, target - observedDestination - matchedInboundCommitted)`.
+If deficit is `10000000` atomic units and within `cap`, `Planner::propose` returns an `AgentProposal` with exact quote, fee currency, and human approval requirement.
 
-```text
-1. Admin issues bounded Grant -> Agent
-2. Agent calls Planner::propose(...) -> creates BoundIntent + BoundIntent::digest
-3. Human Admin inspects decoded fields and approves BoundIntent::digest on treasury-policy
-4. On-chain execution checks exact BoundIntent::digest approval before dispatch
-```
+## Expected result
 
-## Why BoundIntent::digest Matters
+A human operator converts the proposal into an intent, and distinct treasury admins approve the digest in their wallets.
 
-Approval on `treasury-policy` never grants open-ended spending power. The Admin
-signs off on the exact `BoundIntent::digest`. If any bound parameter (route ID,
-amount, destination, or recovery target) changes after proposal, the digest
-mismatch blocks execution.
+## Failure path
 
-## Operational Guidelines
+If target is already met (`deficit = 0`), observation is stale, or the grant was revoked, creation fails closed with `422 POLICY_DENIED` or `403 FORBIDDEN`.
 
-- Isolate Agent Grant keys from human Admin keys.
-- Enforce route invariants (such as `gross % 10 == 0` for
-  `cctp-stellar-sepolia-usdc-v1`) prior to Admin review.
-- Test Grant limits and unauthorized-actor rejections in `ORBITRA_MODE=LOCAL`
-  on frozen fixtures before gates G2-G4 testnet deployment.
+## Related evidence
+
+No published testnet proof yet. See `ORB-REQ-026` and `ORB-REQ-027`.

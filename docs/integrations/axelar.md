@@ -1,33 +1,24 @@
-# Axelar ITS Integration
+# Axelar ITS
 
-Orbitra settles `ORBAX` cross-chain transfers through Axelar Interchain Token Service (ITS) using a canonical interchain token registration.
+Axelar Interchain Token Service (ITS) transfers valueless 6-decimal `ORBAX` from `stellar-2026-q1-2` to `ethereum-sepolia`.
 
-## Route Specification
+## Prerequisites
 
-| Field | Value |
-| --- | --- |
-| Route ID | `its-stellar-sepolia-orbax-v1` |
-| Token | `ORBAX` |
-| Token Model | Canonical Interchain Token |
-| Source Chain | `stellar-2026-q1-2` |
-| Destination Chain | `ethereum-sepolia` |
+- Native interchain token manager type `0` with `100000000` initial subunits and deterministic salt `SHA-256("ORBITRA/ITS/1" + epoch)`.
+- `is_trusted_chain("ethereum-sepolia")` verified with exact casing.
 
-## Settlement Flow
+## Worked example
 
-1. Client submits an intent for `its-stellar-sepolia-orbax-v1` with a canonical string decimal amount and an `Idempotency-Key` header.
-2. Orbitra runs policy checks and fails closed (`403` or `409`) on unauthorized requests or conflicting idempotency keys.
-3. Source `ORBAX` tokens dispatch through Axelar ITS from `stellar-2026-q1-2`.
-4. Once Axelar verification completes, the destination token contract credits the beneficiary on `ethereum-sepolia`.
+Calling `interchain_transfer` burns `1000000` `ORBAX` on Stellar and pays operator XLM GasToken; destination Hub execution mints `1000000` `ORBAX` on Sepolia.
 
-## Recovery and Guarantees
+## Expected result
 
-- **Immediate retry**: The beneficiary can trigger `retry` immediately if Axelar message approval is ready and destination execution stalls.
-- **Timelocked reclaim**: The origin sender can call `reclaim` only after the `86400s` (24h) timelock elapses.
-- **Mutual exclusion**: Completed settlement blocks `reclaim`, and completed `reclaim` blocks `retry` or settlement.
+Deduplication uses source chain, gateway message ID, and destination command ID plus actual ERC-20 balance delta.
 
-## Validation, Polling, and Modes
+## Failure path
 
-- Amounts must be canonical decimal strings rather than floating-point numbers.
-- Clients can track completion with SDK `pollIntent` (`5s` -> `30s` backoff, `1800s` max).
-- `ORBITRA_MODE=LOCAL` simulates `stellar-2026-q1-2 -> ethereum-sepolia` execution locally.
-- `ORBITRA_MODE=TESTNET` connects to testnet Axelar ITS infrastructure and requires gates `B01-B04` and `G2-G4`.
+A gateway approval without ITS token mint stays pending; unexpected token managers or stale chain registries disable the route immediately.
+
+## Related evidence
+
+No published testnet proof yet. External Axelarscan links are omitted pending Blocker B03.

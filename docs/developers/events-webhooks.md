@@ -1,43 +1,33 @@
-# Events, Webhooks, and Exports
+# Events and webhooks
 
-Orbitra emits intent lifecycle events over webhooks and provides redacted CSV and JSONL exports for treasury reconciliation.
+Orbitra records state changes using canonical transition events validated by `transition.schema.json`.
 
-## Lifecycle Events
+## Prerequisites
 
-Intents emit state transitions as cross-chain settlement progresses:
+- Transition records carry `id`, `orgId`, `subjectId`, `machine`, `prior`, `next`, `actor`, `type`, `revision`, `evidenceId`, `attempt`, `effectiveAt`, and `observedAt`.
+- Outbound webhook subscriptions (`POST /webhooks`) are **Tier P only** and unavailable in the H prototype.
 
-- `intent.created`: Policy validation passed and intent persisted.
-- `intent.submitted`: Source chain transaction broadcast.
-- `intent.attested`: Cross-chain proof or attestation verified.
-- `intent.settled`: Destination delivery confirmed.
-- `intent.retried`: Beneficiary triggered immediate `retry`.
-- `intent.reclaimed`: Origin account executed `reclaim` after `86400s`.
-
-Due to mutual exclusion, `intent.settled` and `intent.reclaimed` never both occur for the same intent.
-
-## Webhook Payload and Verification
+## Worked example
 
 ```json
 {
-  "event_id": "evt_0194b1c0",
-  "type": "intent.settled",
-  "intent_id": "int_0194b19a",
-  "route_id": "cctp-stellar-sepolia-usdc-v1",
-  "amount": "100.0000000",
-  "timestamp": "2026-12-16T12:00:00Z"
+  "machine": "proposal",
+  "prior": "NONE",
+  "next": "DRAFT",
+  "actor": "MEMBER",
+  "type": "orbitra.proposal.draft.v1",
+  "revision": 1
 }
 ```
 
-- Verify the webhook signature header against your webhook secret before updating internal ledgers.
-- Deduplicate handlers by `event_id` because delivery is at-least-once.
-- Reject unverified webhook requests and reconcile state directly with `GET /api/v1/intents/{id}` when needed.
+## Expected result
 
-## CSV and JSONL Exports
+Clients poll `GET /api/v1/intents/{intentId}/timeline` in H to inspect ordered evidence.
 
-Request ledger exports in `csv` or `jsonl` format using snapshot-consistent pagination cursors so multi-page exports reflect a single point in time.
+## Failure path
 
-Before streaming CSV or JSONL rows, Orbitra applies export redaction:
+Requests to webhook management endpoints in H are absent or rejected without exposing external callbacks.
 
-- Session bearer tokens and auth challenge signatures are removed.
-- Raw signing payloads and restricted internal fields are stripped.
-- Safe settlement fields, route IDs, canonical string amounts, timestamps, and final statuses remain intact.
+## Related evidence
+
+No published testnet proof yet.

@@ -202,7 +202,7 @@ function resolveNextBin(): string {
   );
 }
 
-describe("E08-C (ORB-REQ-031 / INV-031 / T-031) — Wallet, Session, Confirm & Live SSR", () => {
+describe("E08-C (ORB-REQ-031 / INV-031 / T-031) - Wallet, Session, Confirm & Live SSR", () => {
   it("validates Stellar StrKey, EVM addresses, Sepolia chainId, and rejects seeds/secrets", () => {
     assert.equal(wallet.STELLAR_TESTNET_NETWORK, "stellar:testnet");
     assert.equal(wallet.SEPOLIA_NETWORK, "eip155:11155111");
