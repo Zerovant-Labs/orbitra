@@ -8,3 +8,8 @@ publish.workspace = true
 
 [dependencies]
 orbitra-rail-common.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true

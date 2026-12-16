@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod health;
 pub mod intents;
+pub mod pg;
 pub mod reports;
 pub mod treasury;
 
@@ -1858,7 +1859,37 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
             post(record_transaction),
         )
         .fallback(fallback_not_found)
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            persist_after_mutation,
+        ))
         .with_state(state)
+}
+
+async fn persist_after_mutation(
+    State(state): State<AppState>,
+    request: Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let is_mutation = !matches!(
+        *request.method(),
+        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+    );
+    let response = next.run(request).await;
+    if is_mutation && response.status().as_u16() < 400 {
+        if let Some(backend) = &state.backend {
+            if let Some(pg) = &backend.pg {
+                if let Err(err) = pg.sync_from_backend(backend).await {
+                    let trace_id = state.auth.next_trace_id();
+                    let mut resp = ApiError::dependency_unavailable(trace_id).into_response();
+                    apply_private_headers(resp.headers_mut());
+                    let _ = err;
+                    return resp;
+                }
+            }
+        }
+    }
+    response
 }
 
 fn local_bind(mode: &str, slot: &str, container: bool) -> Result<SocketAddr, &'static str> {
@@ -1922,9 +1953,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let listener = tokio::net::TcpListener::bind(bind).await?;
     let auth = AuthState::from_env();
-    let backend = BackendState::from_env();
+    let mut backend = BackendState::from_env();
+    if let Ok(database_url) = std::env::var("DATABASE_URL") {
+        let trimmed = database_url.trim();
+        if !trimmed.is_empty() {
+            backend
+                .connect_pg(trimmed)
+                .await
+                .map_err(|e| std::io::Error::other(e))?;
+        }
+    }
     if std::env::var("ORBITRA_SEED_DEMO").as_deref() == Ok("1") {
         seed_local_demo_state(&backend);
+        if let Some(pg) = &backend.pg {
+            pg.sync_from_backend(&backend)
+                .await
+                .map_err(|e| std::io::Error::other(e))?;
+        }
     }
     auth.set_ready(true);
     let app = router_with_backend(auth, Some(backend));

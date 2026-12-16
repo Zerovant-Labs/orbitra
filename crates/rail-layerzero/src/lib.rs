@@ -1,5 +1,6 @@
 pub mod observe;
 pub mod packet;
+pub mod rpc;
 
 use orbitra_rail_common::{
     Action, BoundIntent, ChainTransaction, DomainError, EvidenceLevel, NetworkId, Prepared, Quote,

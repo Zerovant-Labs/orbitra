@@ -290,6 +290,7 @@ impl BackendStore {
 pub struct BackendState {
     pub config: BackendConfig,
     pub store: Arc<RwLock<BackendStore>>,
+    pub pg: Option<crate::pg::PgStore>,
 }
 
 impl BackendState {
@@ -297,7 +298,16 @@ impl BackendState {
         Self {
             config: BackendConfig::default(),
             store: Arc::new(RwLock::new(BackendStore::default())),
+            pg: None,
         }
+    }
+
+    pub async fn connect_pg(&mut self, database_url: &str) -> Result<usize, String> {
+        let store = crate::pg::PgStore::connect(database_url).await?;
+        store.ensure_schema().await?;
+        let hydrated = store.hydrate_store(self).await?;
+        self.pg = Some(store);
+        Ok(hydrated)
     }
 
     pub fn from_env() -> Self {

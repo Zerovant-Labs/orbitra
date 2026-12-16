@@ -1,5 +1,7 @@
 pub mod ingest;
 pub mod outbox;
+pub mod pg;
+pub mod rpc;
 
 pub use ingest::{
     clear_wal, derive_scoped_hash, format_utc_rfc3339, ingest, ingest_pg, load_wal_records,
@@ -129,6 +131,15 @@ fn run_cli(args: &[String]) -> Result<(), String> {
                 }
                 clear_wal(&wal_path).map_err(|e| e.to_string())?;
             }
+            Ok(())
+        }
+        "probe-rpc" => {
+            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio runtime: {e}"))?;
+            let poller = rpc::RpcPoller::new(rpc::RpcPollerConfig::default())?;
+            let results = rt.block_on(poller.probe_public_testnets());
+            let json_out =
+                serde_json::to_string_pretty(&results).map_err(|e| format!("json encode: {e}"))?;
+            println!("{json_out}");
             Ok(())
         }
         _ => Err(DomainError::Unavailable.to_string()),

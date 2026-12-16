@@ -1,6 +1,7 @@
 pub mod message;
 pub mod observe;
 pub mod prepare;
+pub mod rpc;
 
 use message::{
     compute_fee_cap_message_units, decode_stellar_strkey, hex_encode_prefixed,
