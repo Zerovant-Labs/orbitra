@@ -1,4 +1,6 @@
 pub mod ledger;
+pub mod reconcile;
+pub mod recovery;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -3018,3 +3020,7 @@ pub fn validate_transition_set_monotonic(transitions: &[Transition]) -> bool {
 #[cfg(test)]
 #[path = "../../../tests/e02/E02-A.rs"]
 mod e02_a_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e02/E02-C.rs"]
+mod e02_c_tests;

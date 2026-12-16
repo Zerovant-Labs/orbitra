@@ -1,0 +1,339 @@
+#![allow(unused_imports)]
+
+use crate::reconcile::{reconcile, ChainObservation, MismatchKind};
+use crate::recovery::{eligible, resolve_competing_recovery_attempt, validate_recovery_request};
+use crate::{
+    parse_rfc3339_unix_secs, project_status, ActionState, DeliveryState, IntentAggregateState,
+    IntentSpec, ProposalState, ReceiptState, ReduceError, RECOVERY_TIMEOUT_SECONDS,
+};
+use orbitra_rail_common::{Action, ClaimState, RouteId};
+
+const VALID_UUID_PREFIX: &str = "00000000-0000-4000-8000-00000000000";
+
+fn uuid_for(idx: u64) -> String {
+    format!("00000000-0000-4000-8000-{idx:012x}")
+}
+
+fn make_reference_deposit_spec(intent_num: u64) -> IntentSpec {
+    IntentSpec {
+        org_id: format!("{VALID_UUID_PREFIX}1"),
+        treasury_id: format!("{VALID_UUID_PREFIX}2"),
+        intent_id: uuid_for(intent_num),
+        route: RouteId::CctpSepoliaStellarUsdcV1,
+        action_kind: Action::ReferenceDeposit,
+        source_asset: "USDC".to_string(),
+        destination_asset: "USDC".to_string(),
+        source_decimals: 6,
+        destination_decimals: 6,
+        gross: 1_000_000,
+        minimum: 990_000,
+        fee_cap: 10_000,
+        beneficiary: "GBENEFICIARY_TEST_ADDRESS".to_string(),
+        assisted_funding: false,
+    }
+}
+
+fn make_funded_claim_state(intent_num: u64, t0: u64, net_amount: u128) -> IntentAggregateState {
+    let mut state = IntentAggregateState::new(make_reference_deposit_spec(intent_num))
+        .expect("valid reference deposit intent spec");
+    state.proposal = ProposalState::Dispatched;
+    state.delivery = DeliveryState::Delivered;
+    state.receipt = ReceiptState::Received;
+    state.action = ActionState::ActionFailed;
+    state.recovery = Some(ClaimState::Funded);
+    state.last_attempt = 1;
+    state.receipt_actual = Some(net_amount);
+    state.receipt_fee = Some(0);
+    state.posted_receipt_actual = net_amount;
+    state.funded_at = Some(t0);
+    state
+}
+
+#[test]
+fn t009_recovery_claim_timelock_retry_and_mutual_exclusion() {
+    let t0 = parse_rfc3339_unix_secs("2026-01-01T00:00:00Z").expect("valid timestamp");
+
+    // 1. Before receipt arrives, neither retry nor reclaim is eligible.
+    let mut unfunded =
+        IntentAggregateState::new(make_reference_deposit_spec(100)).expect("valid spec");
+    unfunded.proposal = ProposalState::Dispatched;
+    unfunded.delivery = DeliveryState::Pending;
+    unfunded.receipt = ReceiptState::None;
+    let pre_receipt = eligible(&unfunded, t0).expect("eligibility computed");
+    assert_eq!(pre_receipt.status, project_status(&unfunded));
+    assert!(!pre_receipt.retry_eligible);
+    assert!(!pre_receipt.reclaim_eligible);
+    assert_eq!(pre_receipt.reason, "DELIVERY_PENDING");
+    assert!(matches!(
+        validate_recovery_request(&unfunded, true, t0),
+        Err(ReduceError::InvalidInput(_))
+    ));
+
+    // 2. Destination revert after CCTP mint funds the recovery claim at t0.
+    let mut state = make_funded_claim_state(101, t0, 995_000);
+
+    // At t0 + 86_399 (1 second before 24h timelock): retry allowed, reclaim blocked.
+    let before_unlock = t0 + RECOVERY_TIMEOUT_SECONDS - 1;
+    let elig_before = eligible(&state, before_unlock).expect("eligibility before unlock");
+    assert_eq!(elig_before.status, project_status(&state));
+    assert!(elig_before.retry_eligible);
+    assert!(!elig_before.reclaim_eligible);
+    assert_eq!(
+        elig_before.timelock_unlocks_at,
+        Some(t0 + RECOVERY_TIMEOUT_SECONDS)
+    );
+    assert_eq!(elig_before.seconds_remaining, 1);
+    assert!(validate_recovery_request(&state, false, before_unlock).is_ok());
+    assert!(matches!(
+        validate_recovery_request(&state, true, before_unlock),
+        Err(ReduceError::InvalidInput(_))
+    ));
+
+    // At exactly t0 + 86_400: 24h timelock has elapsed, reclaim becomes eligible.
+    let at_unlock = t0 + RECOVERY_TIMEOUT_SECONDS;
+    let elig_at_unlock = eligible(&state, at_unlock).expect("eligibility at unlock");
+    assert!(elig_at_unlock.reclaim_eligible);
+    assert!(elig_at_unlock.retry_eligible);
+    assert_eq!(elig_at_unlock.seconds_remaining, 0);
+    assert!(validate_recovery_request(&state, true, at_unlock).is_ok());
+
+    // 3. Beneficiary starts a retry before reclaim: unclosed retry blocks competing reclaim.
+    state.action = ActionState::RetryPending;
+    state.last_attempt = 2;
+    state.retry_overlay_attempt = Some(2);
+    let elig_in_flight = eligible(&state, at_unlock).expect("eligibility while retry in flight");
+    assert!(!elig_in_flight.retry_eligible);
+    assert!(!elig_in_flight.reclaim_eligible);
+    assert_eq!(elig_in_flight.reason, "RETRY_IN_FLIGHT");
+    assert!(matches!(
+        resolve_competing_recovery_attempt(&state, true),
+        Err(ReduceError::InvalidInput(_))
+    ));
+    // Resolving the active retry itself is permitted while reclaim is blocked.
+    assert!(resolve_competing_recovery_attempt(&state, false).is_ok());
+
+    // 4. Retry succeeds: claim becomes Spent and ActionState becomes Completed; reclaim stays blocked.
+    state.action = ActionState::Completed;
+    state.recovery = Some(ClaimState::Spent);
+    state.retry_overlay_attempt = None;
+    let elig_completed = eligible(&state, at_unlock).expect("eligibility after completion");
+    assert!(!elig_completed.retry_eligible);
+    assert!(!elig_completed.reclaim_eligible);
+    assert_eq!(elig_completed.reason, "ACTION_ALREADY_COMPLETED");
+    assert!(matches!(
+        resolve_competing_recovery_attempt(&state, true),
+        Err(ReduceError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        resolve_competing_recovery_attempt(&state, false),
+        Err(ReduceError::InvalidInput(_))
+    ));
+
+    // 5. Reclaim path voids the claim and blocks any late retry attempt/confirmation.
+    let mut reclaimed = make_funded_claim_state(102, t0, 995_000);
+    assert!(validate_recovery_request(&reclaimed, true, at_unlock).is_ok());
+    reclaimed.recovery = Some(ClaimState::Reclaimed);
+    reclaimed.action = ActionState::Abandoned;
+    let elig_reclaimed = eligible(&reclaimed, at_unlock).expect("eligibility after reclaim");
+    assert!(!elig_reclaimed.retry_eligible);
+    assert!(!elig_reclaimed.reclaim_eligible);
+    assert_eq!(elig_reclaimed.reason, "CLAIM_ALREADY_RECLAIMED");
+    assert!(matches!(
+        resolve_competing_recovery_attempt(&reclaimed, false),
+        Err(ReduceError::InvalidInput(_))
+    ));
+
+    // 6. Reconciliation-required flag halts both retry and reclaim.
+    let mut flagged = make_funded_claim_state(103, t0, 995_000);
+    flagged.reconciliation_required = true;
+    let elig_flagged = eligible(&flagged, at_unlock).expect("eligibility when flagged");
+    assert!(!elig_flagged.retry_eligible);
+    assert!(!elig_flagged.reclaim_eligible);
+    assert_eq!(elig_flagged.reason, "RECONCILIATION_REQUIRED");
+}
+
+#[test]
+fn t010_reconcile_healthy_and_mismatch_scenarios() {
+    let t0 = parse_rfc3339_unix_secs("2026-01-01T00:00:00Z").expect("valid timestamp");
+
+    let deposit_id = uuid_for(201);
+    let reclaim_id = uuid_for(202);
+    let pending_id = uuid_for(203);
+
+    // 1. Healthy matched state: one completed ReferenceDeposit, one reclaimed, one unclaimed claim.
+    let mut settled_deposit = make_funded_claim_state(201, t0, 995_000);
+    settled_deposit.action = ActionState::Completed;
+    settled_deposit.recovery = Some(ClaimState::Spent);
+
+    let mut settled_reclaim = make_funded_claim_state(202, t0, 500_000);
+    settled_reclaim.recovery = Some(ClaimState::Reclaimed);
+    settled_reclaim.action = ActionState::Abandoned;
+
+    let pending_claim = make_funded_claim_state(203, t0, 250_000);
+
+    let healthy_report = reconcile(
+        &[settled_deposit.clone(), settled_reclaim, pending_claim],
+        &[
+            ChainObservation {
+                intent_id: deposit_id.clone(),
+                attempt: 1,
+                asset: "USDC".to_string(),
+                net_amount: 995_000,
+                tx_hash: "0xdeposit_1".to_string(),
+                settled: true,
+                is_reclaim: false,
+                observed_at: "2026-01-01T00:05:00Z".to_string(),
+            },
+            ChainObservation {
+                intent_id: reclaim_id,
+                attempt: 1,
+                asset: "USDC".to_string(),
+                net_amount: 500_000,
+                tx_hash: "0xreclaim_1".to_string(),
+                settled: true,
+                is_reclaim: true,
+                observed_at: "2026-01-02T00:05:00Z".to_string(),
+            },
+            ChainObservation {
+                intent_id: pending_id.clone(),
+                attempt: 1,
+                asset: "USDC".to_string(),
+                net_amount: 250_000,
+                tx_hash: "0xreverted_1".to_string(),
+                settled: false,
+                is_reclaim: false,
+                observed_at: "2026-01-01T00:02:00Z".to_string(),
+            },
+        ],
+    )
+    .expect("healthy reconcile succeeds");
+
+    assert!(healthy_report.healthy);
+    assert_eq!(healthy_report.matched_total, 1_495_000);
+    assert_eq!(healthy_report.unclaimed_receipts, vec![pending_id]);
+    assert!(healthy_report.orphan_actions.is_empty());
+    assert!(healthy_report.mismatches.is_empty());
+
+    // 2. Missing external proof (completed internally with no external observation).
+    let missing_proof =
+        reconcile(&[settled_deposit.clone()], &[]).expect("reconcile missing proof");
+    assert!(!missing_proof.healthy);
+    assert_eq!(missing_proof.matched_total, 0);
+    assert!(missing_proof
+        .mismatches
+        .iter()
+        .any(|m| m.kind == MismatchKind::MissingExternalProof));
+
+    // 3. Orphan external observation (external settlement for unknown intent).
+    let orphan_report = reconcile(
+        &[],
+        &[ChainObservation {
+            intent_id: uuid_for(999),
+            attempt: 1,
+            asset: "USDC".to_string(),
+            net_amount: 100_000,
+            tx_hash: "0xorphan_tx".to_string(),
+            settled: true,
+            is_reclaim: false,
+            observed_at: "2026-01-01T01:00:00Z".to_string(),
+        }],
+    )
+    .expect("reconcile orphan");
+    assert!(!orphan_report.healthy);
+    assert_eq!(
+        orphan_report.orphan_actions,
+        vec!["0xorphan_tx".to_string()]
+    );
+    assert!(orphan_report
+        .mismatches
+        .iter()
+        .any(|m| m.kind == MismatchKind::OrphanObservation));
+
+    // 4. Amount mismatch between internal posted receipt and external observation.
+    let amount_mismatch = reconcile(
+        &[settled_deposit.clone()],
+        &[ChainObservation {
+            intent_id: deposit_id.clone(),
+            attempt: 1,
+            asset: "USDC".to_string(),
+            net_amount: 990_000,
+            tx_hash: "0xshort_deposit".to_string(),
+            settled: true,
+            is_reclaim: false,
+            observed_at: "2026-01-01T00:05:00Z".to_string(),
+        }],
+    )
+    .expect("reconcile amount mismatch");
+    assert!(!amount_mismatch.healthy);
+    assert_eq!(amount_mismatch.matched_total, 0);
+    assert!(amount_mismatch
+        .mismatches
+        .iter()
+        .any(|m| m.kind == MismatchKind::AmountMismatch));
+
+    // 5. Duplicate deposit credit (two settled deposits for the same intent).
+    let dup_credit = reconcile(
+        &[settled_deposit.clone()],
+        &[
+            ChainObservation {
+                intent_id: deposit_id.clone(),
+                attempt: 1,
+                asset: "USDC".to_string(),
+                net_amount: 995_000,
+                tx_hash: "0xdeposit_a".to_string(),
+                settled: true,
+                is_reclaim: false,
+                observed_at: "2026-01-01T00:05:00Z".to_string(),
+            },
+            ChainObservation {
+                intent_id: deposit_id.clone(),
+                attempt: 2,
+                asset: "USDC".to_string(),
+                net_amount: 995_000,
+                tx_hash: "0xdeposit_b".to_string(),
+                settled: true,
+                is_reclaim: false,
+                observed_at: "2026-01-01T00:06:00Z".to_string(),
+            },
+        ],
+    )
+    .expect("reconcile duplicate credit");
+    assert!(!dup_credit.healthy);
+    assert!(dup_credit
+        .mismatches
+        .iter()
+        .any(|m| m.kind == MismatchKind::DuplicateCredit));
+
+    // 6. Dual-settlement conflict (both deposit/retry and reclaim settled for same intent).
+    let dual_settlement = reconcile(
+        &[settled_deposit],
+        &[
+            ChainObservation {
+                intent_id: deposit_id.clone(),
+                attempt: 2,
+                asset: "USDC".to_string(),
+                net_amount: 995_000,
+                tx_hash: "0xretry_ok".to_string(),
+                settled: true,
+                is_reclaim: false,
+                observed_at: "2026-01-02T00:00:00Z".to_string(),
+            },
+            ChainObservation {
+                intent_id: deposit_id,
+                attempt: 1,
+                asset: "USDC".to_string(),
+                net_amount: 995_000,
+                tx_hash: "0xcompeting_reclaim".to_string(),
+                settled: true,
+                is_reclaim: true,
+                observed_at: "2026-01-02T00:01:00Z".to_string(),
+            },
+        ],
+    )
+    .expect("reconcile dual settlement");
+    assert!(!dual_settlement.healthy);
+    assert!(dual_settlement
+        .mismatches
+        .iter()
+        .any(|m| m.kind == MismatchKind::DualSettlement));
+}
