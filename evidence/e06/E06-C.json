@@ -1,0 +1,32 @@
+{
+  "caseId": "E06-C",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "21ad91b35bd74307879a1b9e3b00830db0e37cc9",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-024",
+    "T-025",
+    "T-034",
+    "e06_c_tests::t024_snapshot_reports_pagination_isolation_csv_neutralization_and_rbac",
+    "e06_c_tests::t025_readiness_degradation_and_secret_redaction",
+    "e06_c_tests::t034_restore_script_checksum_and_corruption_rejection",
+    "health::tests::ready_ok_when_healthy_and_non_fatal_incidents_accounted",
+    "health::tests::ready_degraded_on_unready_cursor_gap_or_lag",
+    "health::tests::resume_checkpoint_verifies_parity_and_rejects_regression_or_tamper",
+    "health::tests::metrics_redacts_secrets_and_is_deterministic",
+    "reports::tests::neutralizes_csv_formula_injection_and_quotes",
+    "reports::tests::sanitizes_multiline_errors_with_secrets",
+    "reports::tests::redacts_bearer_cookie_dsn_and_hex_key",
+    "e06_a_tests::t_021_fresh_db_rls_views_and_composite_fk_isolation"
+  ],
+  "actual": "Unfiltered bash scripts/verify-worker.sh E06 passed with exit 0 under Docker Desktop 29.1.3: scripts/test-db.sh verified 34 PostgreSQL 17.12 tables with forced tenant row security, cargo test --locked -p orbitra-api passed 15/15 tests (0 failed, 0 skipped, including t_021_fresh_db_rls_views_and_composite_fk_isolation, health::tests::resume_checkpoint_verifies_parity_and_rejects_regression_or_tamper, and t034 covering restore.sh resume-checkpoint and health::resume_checkpoint), and cargo test --locked -p orbitra-indexer passed 2/2 tests. cargo fmt --check -p orbitra-api -p orbitra-indexer, rustfmt --edition 2021 --check tests/e06/E06-B.rs tests/e06/E06-C.rs, and cargo clippy --locked -p orbitra-api -p orbitra-indexer --all-targets -- -D warnings exited 0.",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE",
+  "observedAt": "2026-12-16T15:33:00Z",
+  "outputDigest": "0xa676ab4efc969508d0f9ac90900fcfce0ee49623502fb2b7ed2acaab05bc0cbb",
+  "limitations": "ORBITRA_MODE=LOCAL only; infra/backend/restore.sh in t034 executes under ORBITRA_RESTORE_MOCK=1 on Git Bash while live PostgreSQL 17 RLS and schema enforcement run under Docker postgres:17.12-bookworm in scripts/test-db.sh and t_021. Live rail integration and testnet deployments remain gated on B01-B04 and G2-G4."
+}
