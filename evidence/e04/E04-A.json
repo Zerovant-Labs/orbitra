@@ -2,7 +2,7 @@
   "caseId": "E04-A",
   "level": "LOCAL",
   "result": "PASSED",
-  "commit": "c99b8c1cd5a1726db39c0bad458efbad7931e3a3",
+  "commit": "2ad1a2738c6eccc4e665adac91e6f41c61896d7a",
   "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
   "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
   "contractHashes": [],
