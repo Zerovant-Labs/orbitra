@@ -1,0 +1,2038 @@
+use super::*;
+use orbitra_rail_common::{
+    Action, Bucket, ChainTransaction, ClaimState, Incident, Metadata, Outcome, ProviderMessage,
+    RailFact, Receipt, ReservationState, RouteId, Status,
+};
+
+const ORG_ID: &str = "00000000-0000-4000-8000-000000000001";
+const TREASURY_ID: &str = "00000000-0000-4000-8000-000000000001";
+const ASSET_STELLAR_USDC: &str =
+    "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+const ASSET_SEPOLIA_USDC: &str = "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
+const ASSET_XLM: &str = "stellar:testnet/native/XLM";
+const ASSET_ETH: &str = "eip155:11155111/native/ETH";
+const BENEFICIARY: &str = "0x1212121212121212121212121212121212121212";
+
+fn h(n: u64) -> String {
+    format!("0x{:064x}", n)
+}
+
+fn uuid(n: u64) -> String {
+    format!("00000000-0000-4000-8000-{:012x}", n)
+}
+
+fn cctp_outbound_spec(intent_id: &str, gross: u128, minimum: u128, fee_cap: u128) -> IntentSpec {
+    IntentSpec {
+        org_id: ORG_ID.to_owned(),
+        treasury_id: TREASURY_ID.to_owned(),
+        intent_id: intent_id.to_owned(),
+        route: RouteId::CctpStellarSepoliaUsdcV1,
+        action_kind: Action::ReferenceDeposit,
+        source_asset: ASSET_STELLAR_USDC.to_owned(),
+        destination_asset: ASSET_SEPOLIA_USDC.to_owned(),
+        source_decimals: 7,
+        destination_decimals: 6,
+        gross,
+        minimum,
+        fee_cap,
+        beneficiary: BENEFICIARY.to_owned(),
+        assisted_funding: false,
+    }
+}
+
+fn fact(
+    subject_id: &str,
+    tag: u64,
+    attempt: u32,
+    effective_at: &str,
+    kind: FactKind,
+) -> ReducerInput {
+    ReducerInput {
+        event_key: h(tag),
+        payload_hash: h(tag * 100 + 1),
+        org_id: ORG_ID.to_owned(),
+        treasury_id: TREASURY_ID.to_owned(),
+        subject_id: subject_id.to_owned(),
+        expected_revision: None,
+        evidence_id: h(tag + 10_000),
+        attempt,
+        height: tag,
+        position: 0,
+        effective_at: effective_at.to_owned(),
+        observed_at: effective_at.to_owned(),
+        kind,
+    }
+}
+
+fn source_tx(
+    intent_id: &str,
+    result: Outcome,
+    tx_n: u64,
+    observed_at: &str,
+    fee: &str,
+) -> ChainTransaction {
+    ChainTransaction {
+        id: intent_id.to_owned(),
+        org_id: ORG_ID.to_owned(),
+        network: orbitra_rail_common::NetworkId::StellarTestnet,
+        tx_hash: h(tx_n),
+        height: "100".to_owned(),
+        block_hash: h(tx_n + 1),
+        result,
+        fee_asset: ASSET_XLM.to_owned(),
+        fee: fee.to_owned(),
+        observed_at: observed_at.to_owned(),
+    }
+}
+
+fn provider_msg(intent_id: &str, outcome: Outcome, key_n: u64) -> (ProviderMessage, Metadata) {
+    (
+        ProviderMessage {
+            id: uuid(key_n),
+            org_id: ORG_ID.to_owned(),
+            intent_id: intent_id.to_owned(),
+            route: RouteId::CctpStellarSepoliaUsdcV1,
+            source_tx_id: uuid(10),
+            message_key: h(key_n),
+            payload_hash: h(key_n + 500),
+            outcome,
+        },
+        Metadata::CircleV2 {
+            nonce: [7u8; 32],
+            attestation_hash: [9u8; 32],
+        },
+    )
+}
+
+fn dest_receipt(intent_id: &str, actual: u128, fee: u128, observed_at: &str) -> Receipt {
+    Receipt {
+        id: uuid(30),
+        org_id: ORG_ID.to_owned(),
+        intent_id: intent_id.to_owned(),
+        message_id: uuid(20),
+        tx_id: uuid(31),
+        asset: ASSET_SEPOLIA_USDC.to_owned(),
+        actual: actual.to_string(),
+        fee: fee.to_string(),
+        beneficiary: BENEFICIARY.to_owned(),
+        observed_at: observed_at.to_owned(),
+    }
+}
+
+fn extract_json_str(doc: &str, key: &str) -> String {
+    let needle = format!("\"{key}\": \"");
+    let start = doc.find(&needle).expect("missing string key") + needle.len();
+    let end = doc[start..].find('"').expect("unterminated string") + start;
+    doc[start..end].to_owned()
+}
+
+#[test]
+fn t_006_duplicate_reordered_and_missing_provider_events() {
+    let intent_id = uuid(1);
+    let spec = cctp_outbound_spec(&intent_id, 10_000_000, 990_000, 100_000);
+
+    // Ordered execution path.
+    let mut ordered = IntentAggregateState::new(spec.clone()).expect("valid spec");
+    let (msg_ok, meta_ok) = provider_msg(&intent_id, Outcome::Confirmed, 200);
+    let ordered_facts = vec![
+        fact(
+            &intent_id,
+            1,
+            0,
+            "2026-12-18T12:00:00Z",
+            FactKind::OpeningBalance {
+                amount: 100_000_000,
+            },
+        ),
+        fact(
+            &intent_id,
+            2,
+            0,
+            "2026-12-18T12:00:01Z",
+            FactKind::ProposalDraft,
+        ),
+        fact(
+            &intent_id,
+            3,
+            0,
+            "2026-12-18T12:00:02Z",
+            FactKind::ProposalAwaitingApproval,
+        ),
+        fact(
+            &intent_id,
+            4,
+            0,
+            "2026-12-18T12:00:03Z",
+            FactKind::ProposalAuthorized,
+        ),
+        fact(
+            &intent_id,
+            5,
+            0,
+            "2026-12-18T12:00:04Z",
+            FactKind::ReservationHeld,
+        ),
+        fact(
+            &intent_id,
+            6,
+            1,
+            "2026-12-18T12:00:05Z",
+            FactKind::SourcePrepared,
+        ),
+        fact(
+            &intent_id,
+            7,
+            1,
+            "2026-12-18T12:00:06Z",
+            FactKind::Rail(RailFact::Source(source_tx(
+                &intent_id,
+                Outcome::Confirmed,
+                300,
+                "2026-12-18T12:00:06Z",
+                "0",
+            ))),
+        ),
+        fact(
+            &intent_id,
+            8,
+            1,
+            "2026-12-18T12:00:07Z",
+            FactKind::Rail(RailFact::Message(msg_ok.clone(), meta_ok.clone())),
+        ),
+        fact(
+            &intent_id,
+            9,
+            1,
+            "2026-12-18T12:00:08Z",
+            FactKind::Rail(RailFact::Credit(dest_receipt(
+                &intent_id,
+                995_000,
+                5_000,
+                "2026-12-18T12:00:08Z",
+            ))),
+        ),
+        fact(
+            &intent_id,
+            10,
+            1,
+            "2026-12-18T12:00:09Z",
+            FactKind::ActionCompleted {
+                attempt: 1,
+                net: 995_000,
+                native_fee: None,
+            },
+        ),
+    ];
+
+    let out1 = reduce(&mut ordered, &ordered_facts).expect("ordered reduce");
+    assert_eq!(out1.status, Status::Completed);
+    assert_eq!(out1.deferred, 0);
+    assert_eq!(ordered.inbox_len(), 0);
+    assert!(validate_transition_set_monotonic(&ordered.transitions));
+    assert!(ordered.ledger.verify_conservation().is_ok());
+
+    // Duplicate replay of all facts must yield zero new transitions and zero new ledger entries.
+    let replay_out = reduce(&mut ordered, &ordered_facts).expect("duplicate replay");
+    assert_eq!(replay_out.status, Status::Completed);
+    assert!(replay_out.transitions.is_empty());
+    assert!(replay_out.ledger_entries.is_empty());
+    assert_eq!(replay_out.deduplicated, ordered_facts.len());
+
+    // Out-of-order path: deliver Credit, ActionCompleted, and Message BEFORE Source finality!
+    let mut reordered = IntentAggregateState::new(spec).expect("valid spec");
+    let pre_facts = vec![
+        fact(
+            &intent_id,
+            1,
+            0,
+            "2026-12-18T12:00:00Z",
+            FactKind::OpeningBalance {
+                amount: 100_000_000,
+            },
+        ),
+        fact(
+            &intent_id,
+            2,
+            0,
+            "2026-12-18T12:00:01Z",
+            FactKind::ProposalDraft,
+        ),
+        fact(
+            &intent_id,
+            3,
+            0,
+            "2026-12-18T12:00:02Z",
+            FactKind::ProposalAwaitingApproval,
+        ),
+        fact(
+            &intent_id,
+            4,
+            0,
+            "2026-12-18T12:00:03Z",
+            FactKind::ProposalAuthorized,
+        ),
+        fact(
+            &intent_id,
+            5,
+            0,
+            "2026-12-18T12:00:04Z",
+            FactKind::ReservationHeld,
+        ),
+        fact(
+            &intent_id,
+            6,
+            1,
+            "2026-12-18T12:00:05Z",
+            FactKind::SourcePrepared,
+        ),
+        // Out-of-order arrival: ActionCompleted -> Credit -> Message before Source Confirmed.
+        fact(
+            &intent_id,
+            10,
+            1,
+            "2026-12-18T12:00:09Z",
+            FactKind::ActionCompleted {
+                attempt: 1,
+                net: 995_000,
+                native_fee: None,
+            },
+        ),
+        fact(
+            &intent_id,
+            9,
+            1,
+            "2026-12-18T12:00:08Z",
+            FactKind::Rail(RailFact::Credit(dest_receipt(
+                &intent_id,
+                995_000,
+                5_000,
+                "2026-12-18T12:00:08Z",
+            ))),
+        ),
+        fact(
+            &intent_id,
+            8,
+            1,
+            "2026-12-18T12:00:07Z",
+            FactKind::Rail(RailFact::Message(msg_ok, meta_ok)),
+        ),
+    ];
+    let pre_out = reduce(&mut reordered, &pre_facts).expect("out-of-order defer");
+    // No unsupported completion: must remain Prepared with 3 deferred facts in inbox!
+    assert_eq!(pre_out.status, Status::Prepared);
+    assert_eq!(pre_out.deferred, 3);
+    assert_eq!(reordered.inbox_len(), 3);
+
+    // Now supply Source Confirmed -> inbox drains causally to exact identical state and totals!
+    let final_source = vec![fact(
+        &intent_id,
+        7,
+        1,
+        "2026-12-18T12:00:06Z",
+        FactKind::Rail(RailFact::Source(source_tx(
+            &intent_id,
+            Outcome::Confirmed,
+            300,
+            "2026-12-18T12:00:06Z",
+            "0",
+        ))),
+    )];
+    let post_out = reduce(&mut reordered, &final_source).expect("drain inbox");
+    assert_eq!(post_out.status, Status::Completed);
+    assert_eq!(reordered.inbox_len(), 0);
+    assert_eq!(reordered.revision, ordered.revision);
+    assert_eq!(reordered.transitions, ordered.transitions);
+    assert_eq!(reordered.ledger.all_totals(), ordered.ledger.all_totals());
+
+    // Missing provider Message: Credit alone cannot complete and stays deferred in inbox.
+    let id_missing = uuid(2);
+    let mut missing_msg = IntentAggregateState::new(cctp_outbound_spec(
+        &id_missing,
+        20_000_000,
+        1_990_000,
+        100_000,
+    ))
+    .unwrap();
+    let res_missing = reduce(
+        &mut missing_msg,
+        &[
+            fact(
+                &id_missing,
+                1,
+                0,
+                "2026-12-18T12:00:00Z",
+                FactKind::OpeningBalance {
+                    amount: 100_000_000,
+                },
+            ),
+            fact(
+                &id_missing,
+                2,
+                0,
+                "2026-12-18T12:00:01Z",
+                FactKind::ProposalDraft,
+            ),
+            fact(
+                &id_missing,
+                3,
+                0,
+                "2026-12-18T12:00:02Z",
+                FactKind::ProposalAwaitingApproval,
+            ),
+            fact(
+                &id_missing,
+                4,
+                0,
+                "2026-12-18T12:00:03Z",
+                FactKind::ProposalAuthorized,
+            ),
+            fact(
+                &id_missing,
+                5,
+                0,
+                "2026-12-18T12:00:04Z",
+                FactKind::ReservationHeld,
+            ),
+            fact(
+                &id_missing,
+                6,
+                1,
+                "2026-12-18T12:00:05Z",
+                FactKind::SourcePrepared,
+            ),
+            fact(
+                &id_missing,
+                7,
+                1,
+                "2026-12-18T12:00:06Z",
+                FactKind::Rail(RailFact::Source(source_tx(
+                    &id_missing,
+                    Outcome::Confirmed,
+                    301,
+                    "2026-12-18T12:00:06Z",
+                    "0",
+                ))),
+            ),
+            fact(
+                &id_missing,
+                8,
+                1,
+                "2026-12-18T12:35:00Z",
+                FactKind::DeliveryDelayed,
+            ),
+            // Credit without provider Message -> deferred!
+            fact(
+                &id_missing,
+                9,
+                1,
+                "2026-12-18T12:36:00Z",
+                FactKind::Rail(RailFact::Credit(dest_receipt(
+                    &id_missing,
+                    1_990_000,
+                    10_000,
+                    "2026-12-18T12:36:00Z",
+                ))),
+            ),
+        ],
+    )
+    .unwrap();
+    assert_eq!(res_missing.status, Status::Delayed);
+    assert_eq!(missing_msg.inbox_len(), 1);
+    assert_eq!(missing_msg.receipt, ReceiptState::None);
+}
+
+#[test]
+fn t_007_double_entry_replay_and_conservation_by_asset() {
+    let mut ledger = LedgerState::new();
+    let e1 = h(101);
+    let e2 = h(102);
+    let e3 = h(103);
+    let e4 = h(104);
+    let e5 = h(105);
+
+    let batch = vec![
+        PostingProposal {
+            org_id: ORG_ID.to_owned(),
+            treasury_id: TREASURY_ID.to_owned(),
+            asset: ASSET_STELLAR_USDC.to_owned(),
+            debit: Bucket::Free,
+            credit: Bucket::Opening,
+            amount: "100000000".to_owned(),
+            evidence_id: e1.clone(),
+            posting_key: derive_posting_key(ORG_ID, TREASURY_ID, "opening", &e1),
+            occurred_at: "2026-12-18T12:00:00Z".to_owned(),
+            entry_id: None,
+        },
+        PostingProposal {
+            org_id: ORG_ID.to_owned(),
+            treasury_id: TREASURY_ID.to_owned(),
+            asset: ASSET_STELLAR_USDC.to_owned(),
+            debit: Bucket::Held,
+            credit: Bucket::Free,
+            amount: "10000000".to_owned(),
+            evidence_id: e2.clone(),
+            posting_key: derive_posting_key(ORG_ID, &uuid(1), "reserve_hold", &e2),
+            occurred_at: "2026-12-18T12:00:01Z".to_owned(),
+            entry_id: None,
+        },
+        PostingProposal {
+            org_id: ORG_ID.to_owned(),
+            treasury_id: TREASURY_ID.to_owned(),
+            asset: ASSET_XLM.to_owned(),
+            debit: Bucket::Fees,
+            credit: Bucket::Free,
+            amount: "10000".to_owned(),
+            evidence_id: e3.clone(),
+            posting_key: derive_posting_key(ORG_ID, &uuid(1), "source_native_fee", &e3),
+            occurred_at: "2026-12-18T12:00:02Z".to_owned(),
+            entry_id: None,
+        },
+        PostingProposal {
+            org_id: ORG_ID.to_owned(),
+            treasury_id: TREASURY_ID.to_owned(),
+            asset: ASSET_STELLAR_USDC.to_owned(),
+            debit: Bucket::Transit,
+            credit: Bucket::Held,
+            amount: "10000000".to_owned(),
+            evidence_id: e3.clone(),
+            posting_key: derive_posting_key(ORG_ID, &uuid(1), "source_transit", &e3),
+            occurred_at: "2026-12-18T12:00:02Z".to_owned(),
+            entry_id: None,
+        },
+        PostingProposal {
+            org_id: ORG_ID.to_owned(),
+            treasury_id: TREASURY_ID.to_owned(),
+            asset: ASSET_STELLAR_USDC.to_owned(),
+            debit: Bucket::Fees,
+            credit: Bucket::Transit,
+            amount: "50000".to_owned(),
+            evidence_id: e4.clone(),
+            posting_key: derive_posting_key(ORG_ID, &uuid(1), "dest_fee", &e4),
+            occurred_at: "2026-12-18T12:00:03Z".to_owned(),
+            entry_id: None,
+        },
+        PostingProposal {
+            org_id: ORG_ID.to_owned(),
+            treasury_id: TREASURY_ID.to_owned(),
+            asset: ASSET_STELLAR_USDC.to_owned(),
+            debit: Bucket::Bridge,
+            credit: Bucket::Transit,
+            amount: "9950000".to_owned(),
+            evidence_id: e4.clone(),
+            posting_key: derive_posting_key(ORG_ID, &uuid(1), "source_bridge", &e4),
+            occurred_at: "2026-12-18T12:00:03Z".to_owned(),
+            entry_id: None,
+        },
+        PostingProposal {
+            org_id: ORG_ID.to_owned(),
+            treasury_id: TREASURY_ID.to_owned(),
+            asset: ASSET_SEPOLIA_USDC.to_owned(),
+            debit: Bucket::Claim,
+            credit: Bucket::Bridge,
+            amount: "995000".to_owned(),
+            evidence_id: e4.clone(),
+            posting_key: derive_posting_key(ORG_ID, &uuid(1), "dest_claim", &e4),
+            occurred_at: "2026-12-18T12:00:03Z".to_owned(),
+            entry_id: None,
+        },
+        PostingProposal {
+            org_id: ORG_ID.to_owned(),
+            treasury_id: TREASURY_ID.to_owned(),
+            asset: ASSET_SEPOLIA_USDC.to_owned(),
+            debit: Bucket::Deposit,
+            credit: Bucket::Claim,
+            amount: "995000".to_owned(),
+            evidence_id: e5.clone(),
+            posting_key: derive_posting_key(ORG_ID, &uuid(1), "claim_deposit", &e5),
+            occurred_at: "2026-12-18T12:00:04Z".to_owned(),
+            entry_id: None,
+        },
+    ];
+
+    let first = post(&mut ledger, &batch).expect("initial double-entry post");
+    assert_eq!(first.applied.len(), batch.len());
+    assert_eq!(first.deduplicated, 0);
+    ledger.verify_conservation().expect("conserved");
+
+    let snapshot_totals = ledger.all_totals().clone();
+
+    // Replay the exact batch twice -> zero new entries, identical totals!
+    let second = post(&mut ledger, &batch).expect("replay post");
+    assert!(second.applied.is_empty());
+    assert_eq!(second.deduplicated, batch.len());
+    assert_eq!(ledger.all_totals(), &snapshot_totals);
+
+    // Check exact ending buckets per asset.
+    let src = ledger.totals(ORG_ID, TREASURY_ID, ASSET_STELLAR_USDC);
+    assert_eq!(src.opening, -100_000_000);
+    assert_eq!(src.free, 90_000_000);
+    assert_eq!(src.held, 0);
+    assert_eq!(src.transit, 0);
+    assert_eq!(src.fees, 50_000);
+    assert_eq!(src.bridge, 9_950_000);
+    assert!(src.is_balanced());
+
+    let dst = ledger.totals(ORG_ID, TREASURY_ID, ASSET_SEPOLIA_USDC);
+    assert_eq!(dst.bridge, -995_000);
+    assert_eq!(dst.claim, 0);
+    assert_eq!(dst.deposit, 995_000);
+    assert!(dst.is_balanced());
+
+    let xlm = ledger.totals(ORG_ID, TREASURY_ID, ASSET_XLM);
+    assert_eq!(xlm.free, -10_000);
+    assert_eq!(xlm.fees, 10_000);
+    assert!(xlm.is_balanced());
+
+    // Conflicting posting_key with altered amount must reject atomically.
+    let mut conflicting = batch[0].clone();
+    conflicting.amount = "99999999".to_owned();
+    let err = post(&mut ledger, &[conflicting]).unwrap_err();
+    assert_eq!(err.code(), orbitra_rail_common::ErrorCode::StateConflict);
+    assert_eq!(ledger.all_totals(), &snapshot_totals);
+
+    // Verify cross-network bridge pairing helper and dust rejection.
+    verify_bridge_pair(&BridgePairCheck {
+        source_asset: ASSET_STELLAR_USDC.to_owned(),
+        destination_asset: ASSET_SEPOLIA_USDC.to_owned(),
+        source_decimals: 7,
+        destination_decimals: 6,
+        source_gross: 10_000_000,
+        destination_actual: 995_000,
+        destination_fee: 5_000,
+    })
+    .unwrap();
+    let dust_err = verify_bridge_pair(&BridgePairCheck {
+        source_asset: ASSET_STELLAR_USDC.to_owned(),
+        destination_asset: ASSET_SEPOLIA_USDC.to_owned(),
+        source_decimals: 7,
+        destination_decimals: 6,
+        source_gross: 10_000_001,
+        destination_actual: 995_000,
+        destination_fee: 5_000,
+    })
+    .unwrap_err();
+    assert_eq!(
+        dust_err.code(),
+        orbitra_rail_common::ErrorCode::InvalidAmount
+    );
+}
+
+#[test]
+fn golden_scenarios_match_pinned_fixtures_and_worked_examples() {
+    // 1. success.json
+    {
+        let raw = include_str!("../../planning/interfaces/fixtures/success.json");
+        let id = extract_json_str(raw, "id");
+        let expected_status = extract_json_str(raw, "status");
+        let gross: u128 = extract_json_str(raw, "sourceGross").parse().unwrap();
+        let fee: u128 = extract_json_str(raw, "actualFee").parse().unwrap();
+        let credit: u128 = extract_json_str(raw, "actualCredit").parse().unwrap();
+        let claim: u128 = extract_json_str(raw, "claimRemaining").parse().unwrap();
+
+        let mut st =
+            IntentAggregateState::new(cctp_outbound_spec(&id, gross, 990_000, 100_000)).unwrap();
+        let (m, meta) = provider_msg(&id, Outcome::Confirmed, 501);
+        let facts = vec![
+            fact(
+                &id,
+                1,
+                0,
+                "2026-12-18T12:00:00Z",
+                FactKind::OpeningBalance {
+                    amount: 100_000_000,
+                },
+            ),
+            fact(&id, 2, 0, "2026-12-18T12:00:01Z", FactKind::ProposalDraft),
+            fact(
+                &id,
+                3,
+                0,
+                "2026-12-18T12:00:02Z",
+                FactKind::ProposalAwaitingApproval,
+            ),
+            fact(
+                &id,
+                4,
+                0,
+                "2026-12-18T12:00:03Z",
+                FactKind::ProposalAuthorized,
+            ),
+            fact(&id, 5, 0, "2026-12-18T12:00:04Z", FactKind::ReservationHeld),
+            fact(&id, 6, 1, "2026-12-18T12:00:05Z", FactKind::SourcePrepared),
+            fact(
+                &id,
+                7,
+                1,
+                "2026-12-18T12:00:06Z",
+                FactKind::Rail(RailFact::Source(source_tx(
+                    &id,
+                    Outcome::Confirmed,
+                    502,
+                    "2026-12-18T12:00:06Z",
+                    "0",
+                ))),
+            ),
+            fact(
+                &id,
+                8,
+                1,
+                "2026-12-18T12:00:07Z",
+                FactKind::Rail(RailFact::Message(m, meta)),
+            ),
+            fact(
+                &id,
+                9,
+                1,
+                "2026-12-18T12:00:08Z",
+                FactKind::Rail(RailFact::Credit(dest_receipt(
+                    &id,
+                    credit,
+                    fee,
+                    "2026-12-18T12:00:08Z",
+                ))),
+            ),
+            fact(
+                &id,
+                10,
+                1,
+                "2026-12-18T12:00:09Z",
+                FactKind::ActionCompleted {
+                    attempt: 1,
+                    net: credit,
+                    native_fee: None,
+                },
+            ),
+        ];
+        let out = reduce(&mut st, &facts).unwrap();
+        assert_eq!(expected_status, "COMPLETED");
+        assert_eq!(out.status, Status::Completed);
+        assert_eq!(
+            st.ledger
+                .totals(ORG_ID, TREASURY_ID, ASSET_SEPOLIA_USDC)
+                .claim,
+            claim as i128
+        );
+        assert_eq!(
+            st.ledger
+                .totals(ORG_ID, TREASURY_ID, ASSET_SEPOLIA_USDC)
+                .deposit,
+            credit as i128
+        );
+        assert_eq!(
+            st.ledger
+                .totals(ORG_ID, TREASURY_ID, ASSET_STELLAR_USDC)
+                .free,
+            90_000_000
+        );
+        // Replay twice
+        let out2 = reduce(&mut st, &facts).unwrap();
+        assert!(out2.transitions.is_empty());
+        assert!(out2.ledger_entries.is_empty());
+    }
+
+    // 2. denial.json
+    {
+        let raw = include_str!("../../planning/interfaces/fixtures/denial.json");
+        let id = extract_json_str(raw, "id");
+        let gross: u128 = extract_json_str(raw, "sourceGross").parse().unwrap();
+        let mut st =
+            IntentAggregateState::new(cctp_outbound_spec(&id, gross, 990_000, 100_000)).unwrap();
+        let out = reduce(
+            &mut st,
+            &[
+                fact(
+                    &id,
+                    1,
+                    0,
+                    "2026-12-18T12:00:00Z",
+                    FactKind::OpeningBalance {
+                        amount: 100_000_000,
+                    },
+                ),
+                fact(&id, 2, 0, "2026-12-18T12:00:01Z", FactKind::ProposalDraft),
+                fact(&id, 3, 0, "2026-12-18T12:00:02Z", FactKind::ProposalDenied),
+            ],
+        )
+        .unwrap();
+        assert_eq!(out.status, Status::Denied);
+        assert_eq!(
+            st.ledger
+                .totals(ORG_ID, TREASURY_ID, ASSET_STELLAR_USDC)
+                .free,
+            100_000_000
+        );
+        assert_eq!(
+            st.ledger
+                .totals(ORG_ID, TREASURY_ID, ASSET_STELLAR_USDC)
+                .held,
+            0
+        );
+        assert_eq!(
+            st.ledger
+                .totals(ORG_ID, TREASURY_ID, ASSET_STELLAR_USDC)
+                .transit,
+            0
+        );
+    }
+
+    // 3. pending.json (DELAYED after 30 minutes)
+    {
+        let raw = include_str!("../../planning/interfaces/fixtures/pending.json");
+        let id = extract_json_str(raw, "id");
+        let gross: u128 = extract_json_str(raw, "sourceGross").parse().unwrap();
+        let mut st =
+            IntentAggregateState::new(cctp_outbound_spec(&id, gross, 1_990_000, 100_000)).unwrap();
+        let out = reduce(
+            &mut st,
+            &[
+                fact(
+                    &id,
+                    1,
+                    0,
+                    "2026-12-18T12:00:00Z",
+                    FactKind::OpeningBalance {
+                        amount: 100_000_000,
+                    },
+                ),
+                fact(&id, 2, 0, "2026-12-18T12:00:01Z", FactKind::ProposalDraft),
+                fact(
+                    &id,
+                    3,
+                    0,
+                    "2026-12-18T12:00:02Z",
+                    FactKind::ProposalAwaitingApproval,
+                ),
+                fact(
+                    &id,
+                    4,
+                    0,
+                    "2026-12-18T12:00:03Z",
+                    FactKind::ProposalAuthorized,
+                ),
+                fact(&id, 5, 0, "2026-12-18T12:00:04Z", FactKind::ReservationHeld),
+                fact(&id, 6, 1, "2026-12-18T12:00:05Z", FactKind::SourcePrepared),
+                fact(
+                    &id,
+                    7,
+                    1,
+                    "2026-12-18T12:00:06Z",
+                    FactKind::Rail(RailFact::Source(source_tx(
+                        &id,
+                        Outcome::Confirmed,
+                        503,
+                        "2026-12-18T12:00:06Z",
+                        "0",
+                    ))),
+                ),
+                fact(&id, 8, 1, "2026-12-18T12:30:06Z", FactKind::DeliveryDelayed),
+            ],
+        )
+        .unwrap();
+        assert_eq!(out.status, Status::Delayed);
+        let src = st.ledger.totals(ORG_ID, TREASURY_ID, ASSET_STELLAR_USDC);
+        assert_eq!(src.free, 80_000_000);
+        assert_eq!(src.transit, 20_000_000);
+        assert_eq!(src.held, 0);
+    }
+
+    // 4. recoverable.json
+    {
+        let raw = include_str!("../../planning/interfaces/fixtures/recoverable.json");
+        let id = extract_json_str(raw, "id");
+        let gross: u128 = extract_json_str(raw, "sourceGross").parse().unwrap();
+        let fee: u128 = extract_json_str(raw, "actualFee").parse().unwrap();
+        let credit: u128 = extract_json_str(raw, "actualCredit").parse().unwrap();
+        let claim: u128 = extract_json_str(raw, "claimRemaining").parse().unwrap();
+
+        let mut st =
+            IntentAggregateState::new(cctp_outbound_spec(&id, gross, 1_990_000, 100_000)).unwrap();
+        let (m, meta) = provider_msg(&id, Outcome::Confirmed, 504);
+        let out = reduce(
+            &mut st,
+            &[
+                fact(
+                    &id,
+                    1,
+                    0,
+                    "2026-12-18T12:00:00Z",
+                    FactKind::OpeningBalance {
+                        amount: 100_000_000,
+                    },
+                ),
+                fact(&id, 2, 0, "2026-12-18T12:00:01Z", FactKind::ProposalDraft),
+                fact(
+                    &id,
+                    3,
+                    0,
+                    "2026-12-18T12:00:02Z",
+                    FactKind::ProposalAwaitingApproval,
+                ),
+                fact(
+                    &id,
+                    4,
+                    0,
+                    "2026-12-18T12:00:03Z",
+                    FactKind::ProposalAuthorized,
+                ),
+                fact(&id, 5, 0, "2026-12-18T12:00:04Z", FactKind::ReservationHeld),
+                fact(&id, 6, 1, "2026-12-18T12:00:05Z", FactKind::SourcePrepared),
+                fact(
+                    &id,
+                    7,
+                    1,
+                    "2026-12-18T12:00:06Z",
+                    FactKind::Rail(RailFact::Source(source_tx(
+                        &id,
+                        Outcome::Confirmed,
+                        505,
+                        "2026-12-18T12:00:06Z",
+                        "0",
+                    ))),
+                ),
+                fact(
+                    &id,
+                    8,
+                    1,
+                    "2026-12-18T12:00:07Z",
+                    FactKind::Rail(RailFact::Message(m, meta)),
+                ),
+                fact(
+                    &id,
+                    9,
+                    1,
+                    "2026-12-18T12:00:08Z",
+                    FactKind::Rail(RailFact::Credit(dest_receipt(
+                        &id,
+                        credit,
+                        fee,
+                        "2026-12-18T12:00:08Z",
+                    ))),
+                ),
+                fact(
+                    &id,
+                    10,
+                    1,
+                    "2026-12-18T12:00:09Z",
+                    FactKind::ActionFailed {
+                        attempt: 1,
+                        code: 15,
+                        native_fee: Some((ASSET_ETH.to_owned(), 100_000_000_000_000)),
+                    },
+                ),
+            ],
+        )
+        .unwrap();
+        assert_eq!(out.status, Status::Recoverable);
+        assert_eq!(st.recovery, Some(ClaimState::Recoverable));
+        assert_eq!(
+            st.ledger
+                .totals(ORG_ID, TREASURY_ID, ASSET_SEPOLIA_USDC)
+                .claim,
+            claim as i128
+        );
+    }
+
+    // 5. reconciliation.json (RECLAIMED ending)
+    {
+        let raw = include_str!("../../planning/interfaces/fixtures/reconciliation.json");
+        let id = extract_json_str(raw, "id");
+        let gross: u128 = extract_json_str(raw, "sourceGross").parse().unwrap();
+        let fee: u128 = extract_json_str(raw, "actualFee").parse().unwrap();
+        let credit: u128 = extract_json_str(raw, "actualCredit").parse().unwrap();
+        let claim: u128 = extract_json_str(raw, "claimRemaining").parse().unwrap();
+
+        let mut st =
+            IntentAggregateState::new(cctp_outbound_spec(&id, gross, 1_990_000, 100_000)).unwrap();
+        let (m, meta) = provider_msg(&id, Outcome::Confirmed, 506);
+        let out = reduce(
+            &mut st,
+            &[
+                fact(
+                    &id,
+                    1,
+                    0,
+                    "2026-12-18T12:00:00Z",
+                    FactKind::OpeningBalance {
+                        amount: 100_000_000,
+                    },
+                ),
+                fact(&id, 2, 0, "2026-12-18T12:00:01Z", FactKind::ProposalDraft),
+                fact(
+                    &id,
+                    3,
+                    0,
+                    "2026-12-18T12:00:02Z",
+                    FactKind::ProposalAwaitingApproval,
+                ),
+                fact(
+                    &id,
+                    4,
+                    0,
+                    "2026-12-18T12:00:03Z",
+                    FactKind::ProposalAuthorized,
+                ),
+                fact(&id, 5, 0, "2026-12-18T12:00:04Z", FactKind::ReservationHeld),
+                fact(&id, 6, 1, "2026-12-18T12:00:05Z", FactKind::SourcePrepared),
+                fact(
+                    &id,
+                    7,
+                    1,
+                    "2026-12-18T12:00:06Z",
+                    FactKind::Rail(RailFact::Source(source_tx(
+                        &id,
+                        Outcome::Confirmed,
+                        507,
+                        "2026-12-18T12:00:06Z",
+                        "0",
+                    ))),
+                ),
+                fact(
+                    &id,
+                    8,
+                    1,
+                    "2026-12-18T12:00:07Z",
+                    FactKind::Rail(RailFact::Message(m, meta)),
+                ),
+                fact(
+                    &id,
+                    9,
+                    1,
+                    "2026-12-18T12:00:08Z",
+                    FactKind::Rail(RailFact::Credit(dest_receipt(
+                        &id,
+                        credit,
+                        fee,
+                        "2026-12-18T12:00:08Z",
+                    ))),
+                ),
+                fact(
+                    &id,
+                    10,
+                    1,
+                    "2026-12-18T12:00:09Z",
+                    FactKind::ActionFailed {
+                        attempt: 1,
+                        code: 15,
+                        native_fee: None,
+                    },
+                ),
+                fact(
+                    &id,
+                    11,
+                    1,
+                    "2026-12-18T12:00:10Z",
+                    FactKind::RecoveryReclaimed {
+                        beneficiary: BENEFICIARY.to_owned(),
+                        net: credit,
+                        native_fee: None,
+                    },
+                ),
+            ],
+        )
+        .unwrap();
+        assert_eq!(out.status, Status::Reclaimed);
+        assert_eq!(
+            st.ledger
+                .totals(ORG_ID, TREASURY_ID, ASSET_SEPOLIA_USDC)
+                .claim,
+            claim as i128
+        );
+        assert_eq!(
+            st.ledger
+                .totals(ORG_ID, TREASURY_ID, ASSET_SEPOLIA_USDC)
+                .beneficiary,
+            credit as i128
+        );
+        assert_eq!(
+            st.ledger
+                .totals(ORG_ID, TREASURY_ID, ASSET_STELLAR_USDC)
+                .free,
+            80_000_000
+        );
+    }
+
+    // 6. unknown.json (SUBMISSION_UNKNOWN beats wall-clock expiry)
+    {
+        let raw = include_str!("../../planning/interfaces/fixtures/unknown.json");
+        let id = extract_json_str(raw, "id");
+        let gross: u128 = extract_json_str(raw, "sourceGross").parse().unwrap();
+        let mut st =
+            IntentAggregateState::new(cctp_outbound_spec(&id, gross, 990_000, 100_000)).unwrap();
+        let out = reduce(
+            &mut st,
+            &[
+                fact(
+                    &id,
+                    1,
+                    0,
+                    "2026-12-18T12:00:00Z",
+                    FactKind::OpeningBalance {
+                        amount: 100_000_000,
+                    },
+                ),
+                fact(&id, 2, 0, "2026-12-18T12:00:01Z", FactKind::ProposalDraft),
+                fact(
+                    &id,
+                    3,
+                    0,
+                    "2026-12-18T12:00:02Z",
+                    FactKind::ProposalAwaitingApproval,
+                ),
+                fact(
+                    &id,
+                    4,
+                    0,
+                    "2026-12-18T12:00:03Z",
+                    FactKind::ProposalAuthorized,
+                ),
+                fact(&id, 5, 0, "2026-12-18T12:00:04Z", FactKind::ReservationHeld),
+                fact(&id, 6, 1, "2026-12-18T12:00:05Z", FactKind::SourcePrepared),
+                fact(
+                    &id,
+                    7,
+                    1,
+                    "2026-12-18T12:00:06Z",
+                    FactKind::SourceBroadcastLeased,
+                ),
+                // Even if wall-clock expiry arrives, SUBMISSION_UNKNOWN takes precedence!
+                fact(&id, 8, 1, "2026-12-18T12:05:00Z", FactKind::ProposalExpired),
+            ],
+        )
+        .unwrap();
+        assert_eq!(out.status, Status::SubmissionUnknown);
+        let src = st.ledger.totals(ORG_ID, TREASURY_ID, ASSET_STELLAR_USDC);
+        assert_eq!(src.free, 90_000_000);
+        assert_eq!(src.held, 10_000_000);
+        assert_eq!(src.transit, 0);
+    }
+}
+
+#[test]
+fn reconciliation_required_timeout_retry_revert_and_policy_transitions() {
+    // 1. Short receipt -> DISPUTED + RECONCILIATION_REQUIRED -> REVIEW reconciled -> COMPLETED.
+    let id = uuid(99);
+    let mut st =
+        IntentAggregateState::new(cctp_outbound_spec(&id, 20_000_000, 1_990_000, 100_000)).unwrap();
+    let (m, meta) = provider_msg(&id, Outcome::Confirmed, 600);
+    let out_short = reduce(
+        &mut st,
+        &[
+            fact(
+                &id,
+                1,
+                0,
+                "2026-12-18T12:00:00Z",
+                FactKind::OpeningBalance {
+                    amount: 100_000_000,
+                },
+            ),
+            fact(&id, 2, 0, "2026-12-18T12:00:01Z", FactKind::ProposalDraft),
+            fact(
+                &id,
+                3,
+                0,
+                "2026-12-18T12:00:02Z",
+                FactKind::ProposalAwaitingApproval,
+            ),
+            fact(
+                &id,
+                4,
+                0,
+                "2026-12-18T12:00:03Z",
+                FactKind::ProposalAuthorized,
+            ),
+            fact(&id, 5, 0, "2026-12-18T12:00:04Z", FactKind::ReservationHeld),
+            fact(&id, 6, 1, "2026-12-18T12:00:05Z", FactKind::SourcePrepared),
+            fact(
+                &id,
+                7,
+                1,
+                "2026-12-18T12:00:06Z",
+                FactKind::Rail(RailFact::Source(source_tx(
+                    &id,
+                    Outcome::Confirmed,
+                    601,
+                    "2026-12-18T12:00:06Z",
+                    "0",
+                ))),
+            ),
+            fact(
+                &id,
+                8,
+                1,
+                "2026-12-18T12:00:07Z",
+                FactKind::Rail(RailFact::Message(m, meta)),
+            ),
+            // 1.98 received instead of 1.99 -> 0.01 missing!
+            fact(
+                &id,
+                9,
+                1,
+                "2026-12-18T12:00:08Z",
+                FactKind::Rail(RailFact::Credit(dest_receipt(
+                    &id,
+                    1_980_000,
+                    10_000,
+                    "2026-12-18T12:00:08Z",
+                ))),
+            ),
+        ],
+    )
+    .unwrap();
+    assert_eq!(out_short.status, Status::ReconciliationRequired);
+    assert!(out_short.reconciliation_required);
+    assert!(out_short.spend_suppressed);
+    assert_eq!(out_short.incidents.len(), 1);
+    assert_eq!(
+        st.ledger
+            .totals(ORG_ID, TREASURY_ID, ASSET_STELLAR_USDC)
+            .discrepancy,
+        100_000
+    );
+    st.ledger.verify_conservation().unwrap();
+
+    // Review reconciles missing 0.01 -> discrepancy cleared and ACTION_PENDING enabled.
+    let out_rec = reduce(
+        &mut st,
+        &[fact(
+            &id,
+            10,
+            1,
+            "2026-12-18T12:05:00Z",
+            FactKind::ReceiptReconciled {
+                actual: 1_990_000,
+                fee: 10_000,
+            },
+        )],
+    )
+    .unwrap();
+    assert_eq!(out_rec.status, Status::ActionPending);
+    assert!(!out_rec.reconciliation_required);
+    assert!(!out_rec.spend_suppressed);
+    assert_eq!(
+        st.ledger
+            .totals(ORG_ID, TREASURY_ID, ASSET_STELLAR_USDC)
+            .discrepancy,
+        0
+    );
+    assert_eq!(
+        st.ledger
+            .totals(ORG_ID, TREASURY_ID, ASSET_SEPOLIA_USDC)
+            .claim,
+        1_990_000
+    );
+
+    // 2. ActionFailed -> RetryRequested -> RetryTxReverted (attempt not consumed!) -> RetryRequested -> ActionCompleted.
+    let out_fail = reduce(
+        &mut st,
+        &[fact(
+            &id,
+            11,
+            1,
+            "2026-12-18T12:06:00Z",
+            FactKind::ActionFailed {
+                attempt: 1,
+                code: 15,
+                native_fee: None,
+            },
+        )],
+    )
+    .unwrap();
+    assert_eq!(out_fail.status, Status::Recoverable);
+    assert_eq!(st.last_attempt, 1);
+
+    let out_retry = reduce(
+        &mut st,
+        &[fact(
+            &id,
+            12,
+            2,
+            "2026-12-18T12:07:00Z",
+            FactKind::RetryRequested { attempt: 2 },
+        )],
+    )
+    .unwrap();
+    assert_eq!(out_retry.status, Status::RetryPending);
+
+    let out_rev = reduce(
+        &mut st,
+        &[fact(
+            &id,
+            13,
+            2,
+            "2026-12-18T12:07:10Z",
+            FactKind::RetryTxReverted {
+                attempt: 2,
+                native_fee: Some((ASSET_ETH.to_owned(), 100_000_000_000_000)),
+            },
+        )],
+    )
+    .unwrap();
+    // Reverted retry restores RECOVERABLE and preserves last_attempt == 1.
+    assert_eq!(out_rev.status, Status::Recoverable);
+    assert_eq!(st.last_attempt, 1);
+
+    // Next try with attempt == 2 succeeds!
+    let out_done = reduce(
+        &mut st,
+        &[
+            fact(
+                &id,
+                14,
+                2,
+                "2026-12-18T12:08:00Z",
+                FactKind::RetryRequested { attempt: 2 },
+            ),
+            fact(
+                &id,
+                15,
+                2,
+                "2026-12-18T12:08:10Z",
+                FactKind::ActionCompleted {
+                    attempt: 2,
+                    net: 1_990_000,
+                    native_fee: None,
+                },
+            ),
+        ],
+    )
+    .unwrap();
+    assert_eq!(out_done.status, Status::Completed);
+    assert_eq!(st.last_attempt, 2);
+
+    // 3. 24-hour vault timeout (TR-034) without ActionFailed -> RECOVERABLE -> RECLAIMED.
+    let id_timeout = uuid(100);
+    let mut st2 = IntentAggregateState::new(cctp_outbound_spec(
+        &id_timeout,
+        10_000_000,
+        990_000,
+        100_000,
+    ))
+    .unwrap();
+    let (m2, meta2) = provider_msg(&id_timeout, Outcome::Confirmed, 700);
+    reduce(
+        &mut st2,
+        &[
+            fact(
+                &id_timeout,
+                1,
+                0,
+                "2026-12-18T12:00:00Z",
+                FactKind::OpeningBalance {
+                    amount: 100_000_000,
+                },
+            ),
+            fact(
+                &id_timeout,
+                2,
+                0,
+                "2026-12-18T12:00:01Z",
+                FactKind::ProposalDraft,
+            ),
+            fact(
+                &id_timeout,
+                3,
+                0,
+                "2026-12-18T12:00:02Z",
+                FactKind::ProposalAwaitingApproval,
+            ),
+            fact(
+                &id_timeout,
+                4,
+                0,
+                "2026-12-18T12:00:03Z",
+                FactKind::ProposalAuthorized,
+            ),
+            fact(
+                &id_timeout,
+                5,
+                0,
+                "2026-12-18T12:00:04Z",
+                FactKind::ReservationHeld,
+            ),
+            fact(
+                &id_timeout,
+                6,
+                1,
+                "2026-12-18T12:00:05Z",
+                FactKind::SourcePrepared,
+            ),
+            fact(
+                &id_timeout,
+                7,
+                1,
+                "2026-12-18T12:00:06Z",
+                FactKind::Rail(RailFact::Source(source_tx(
+                    &id_timeout,
+                    Outcome::Confirmed,
+                    701,
+                    "2026-12-18T12:00:06Z",
+                    "0",
+                ))),
+            ),
+            fact(
+                &id_timeout,
+                8,
+                1,
+                "2026-12-18T12:00:07Z",
+                FactKind::Rail(RailFact::Message(m2, meta2)),
+            ),
+            fact(
+                &id_timeout,
+                9,
+                1,
+                "2026-12-18T12:00:08Z",
+                FactKind::Rail(RailFact::Credit(dest_receipt(
+                    &id_timeout,
+                    995_000,
+                    5_000,
+                    "2026-12-18T12:00:08Z",
+                ))),
+            ),
+        ],
+    )
+    .unwrap();
+    // Before 24h -> deferred.
+    let early = reduce(
+        &mut st2,
+        &[fact(
+            &id_timeout,
+            10,
+            1,
+            "2026-12-19T12:00:07Z",
+            FactKind::RecoveryTimeout,
+        )],
+    )
+    .unwrap();
+    assert_eq!(early.status, Status::ActionPending);
+    assert_eq!(early.deferred, 1);
+
+    // At +86400s -> RECOVERABLE -> RECLAIMED.
+    let eligible = reduce(
+        &mut st2,
+        &[
+            fact(
+                &id_timeout,
+                11,
+                1,
+                "2026-12-19T12:00:08Z",
+                FactKind::RecoveryTimeout,
+            ),
+            fact(
+                &id_timeout,
+                12,
+                1,
+                "2026-12-19T12:00:09Z",
+                FactKind::RecoveryReclaimed {
+                    beneficiary: BENEFICIARY.to_owned(),
+                    net: 995_000,
+                    native_fee: None,
+                },
+            ),
+        ],
+    )
+    .unwrap();
+    assert_eq!(eligible.status, Status::Reclaimed);
+
+    // 4. CAS expected_revision rejection & Policy machine TR-001..TR-006.
+    let mut cas_bad = fact(
+        &id_timeout,
+        99,
+        1,
+        "2026-12-19T12:01:00Z",
+        FactKind::RecoveryTimeout,
+    );
+    cas_bad.expected_revision = Some(999);
+    assert!(matches!(
+        reduce(&mut st2, &[cas_bad]),
+        Err(ReduceError::RevisionConflict { .. })
+    ));
+
+    let pol_id = uuid(200);
+    let mut pol =
+        PolicyAggregateState::new(ORG_ID.to_owned(), TREASURY_ID.to_owned(), pol_id.clone(), 1)
+            .unwrap();
+    let p_trs = reduce_policy(
+        &mut pol,
+        &[
+            PolicyFactInput {
+                event_key: h(1),
+                payload_hash: h(11),
+                org_id: ORG_ID.to_owned(),
+                policy_id: pol_id.clone(),
+                expected_revision: Some(0),
+                evidence_id: h(21),
+                effective_at: "2026-12-18T12:00:00Z".to_owned(),
+                observed_at: "2026-12-18T12:00:00Z".to_owned(),
+                kind: PolicyFactKind::Draft,
+            },
+            PolicyFactInput {
+                event_key: h(2),
+                payload_hash: h(12),
+                org_id: ORG_ID.to_owned(),
+                policy_id: pol_id.clone(),
+                expected_revision: Some(1),
+                evidence_id: h(22),
+                effective_at: "2026-12-18T12:00:01Z".to_owned(),
+                observed_at: "2026-12-18T12:00:01Z".to_owned(),
+                kind: PolicyFactKind::Activate,
+            },
+            PolicyFactInput {
+                event_key: h(3),
+                payload_hash: h(13),
+                org_id: ORG_ID.to_owned(),
+                policy_id: pol_id.clone(),
+                expected_revision: Some(2),
+                evidence_id: h(23),
+                effective_at: "2026-12-18T12:00:02Z".to_owned(),
+                observed_at: "2026-12-18T12:00:02Z".to_owned(),
+                kind: PolicyFactKind::Pause,
+            },
+            PolicyFactInput {
+                event_key: h(4),
+                payload_hash: h(14),
+                org_id: ORG_ID.to_owned(),
+                policy_id: pol_id.clone(),
+                expected_revision: Some(3),
+                evidence_id: h(24),
+                effective_at: "2026-12-18T12:00:03Z".to_owned(),
+                observed_at: "2026-12-18T12:00:03Z".to_owned(),
+                kind: PolicyFactKind::Resume,
+            },
+            PolicyFactInput {
+                event_key: h(5),
+                payload_hash: h(15),
+                org_id: ORG_ID.to_owned(),
+                policy_id: pol_id,
+                expected_revision: Some(4),
+                evidence_id: h(25),
+                effective_at: "2026-12-18T12:00:04Z".to_owned(),
+                observed_at: "2026-12-18T12:00:04Z".to_owned(),
+                kind: PolicyFactKind::Revoke,
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(p_trs.len(), 5);
+    assert!(validate_transition_set_monotonic(&p_trs));
+
+    // 5. Two-reviewer ledger adjustment & transfer-only assisted funding route.
+    let mut adj_ledger = LedgerState::new();
+    let k1 = derive_posting_key(ORG_ID, TREASURY_ID, "opening", &h(801));
+    post(
+        &mut adj_ledger,
+        &[PostingProposal {
+            org_id: ORG_ID.to_owned(),
+            treasury_id: TREASURY_ID.to_owned(),
+            asset: ASSET_STELLAR_USDC.to_owned(),
+            debit: Bucket::Discrepancy,
+            credit: Bucket::Opening,
+            amount: "10000000".to_owned(),
+            evidence_id: h(801),
+            posting_key: k1.clone(),
+            occurred_at: "2026-12-18T12:00:00Z".to_owned(),
+            entry_id: None,
+        }],
+    )
+    .unwrap();
+    // Same reviewer must be rejected.
+    assert!(post_adjustment(
+        &mut adj_ledger,
+        AdjustmentSpec {
+            org_id: ORG_ID.to_owned(),
+            treasury_id: TREASURY_ID.to_owned(),
+            original_posting_key: k1.clone(),
+            reversal_posting_key: h(802),
+            replacement: PostingProposal {
+                org_id: ORG_ID.to_owned(),
+                treasury_id: TREASURY_ID.to_owned(),
+                asset: ASSET_STELLAR_USDC.to_owned(),
+                debit: Bucket::Free,
+                credit: Bucket::Opening,
+                amount: "10000000".to_owned(),
+                evidence_id: h(803),
+                posting_key: h(804),
+                occurred_at: "2026-12-18T12:01:00Z".to_owned(),
+                entry_id: None,
+            },
+            reason: "Reclassify verified gift".to_owned(),
+            trace_id: uuid(900),
+            first_reviewer_id: uuid(901),
+            second_reviewer_id: uuid(901),
+        },
+    )
+    .is_err());
+
+    // Distinct reviewers succeed and restore free = 10_000_000, discrepancy = 0.
+    post_adjustment(
+        &mut adj_ledger,
+        AdjustmentSpec {
+            org_id: ORG_ID.to_owned(),
+            treasury_id: TREASURY_ID.to_owned(),
+            original_posting_key: k1,
+            reversal_posting_key: h(802),
+            replacement: PostingProposal {
+                org_id: ORG_ID.to_owned(),
+                treasury_id: TREASURY_ID.to_owned(),
+                asset: ASSET_STELLAR_USDC.to_owned(),
+                debit: Bucket::Free,
+                credit: Bucket::Opening,
+                amount: "10000000".to_owned(),
+                evidence_id: h(803),
+                posting_key: h(804),
+                occurred_at: "2026-12-18T12:01:00Z".to_owned(),
+                entry_id: None,
+            },
+            reason: "Reclassify verified gift".to_owned(),
+            trace_id: uuid(900),
+            first_reviewer_id: uuid(901),
+            second_reviewer_id: uuid(902),
+        },
+    )
+    .unwrap();
+    let adj_totals = adj_ledger.totals(ORG_ID, TREASURY_ID, ASSET_STELLAR_USDC);
+    assert_eq!(adj_totals.free, 10_000_000);
+    assert_eq!(adj_totals.discrepancy, 0);
+    assert!(adj_totals.is_balanced());
+}
+
+#[test]
+fn source_revert_and_transfer_only_assisted_route_and_available_balance() {
+    // Source revert (SUBMISSION_UNKNOWN -> SUBMITTED -> FAILED_SOURCE -> ReservationReleased)
+    let id = uuid(301);
+    let mut st =
+        IntentAggregateState::new(cctp_outbound_spec(&id, 20_000_000, 1_990_000, 100_000)).unwrap();
+    let out = reduce(
+        &mut st,
+        &[
+            fact(
+                &id,
+                1,
+                0,
+                "2026-12-18T12:00:00Z",
+                FactKind::OpeningBalance {
+                    amount: 100_000_000,
+                },
+            ),
+            fact(&id, 2, 0, "2026-12-18T12:00:01Z", FactKind::ProposalDraft),
+            fact(
+                &id,
+                3,
+                0,
+                "2026-12-18T12:00:02Z",
+                FactKind::ProposalAwaitingApproval,
+            ),
+            fact(
+                &id,
+                4,
+                0,
+                "2026-12-18T12:00:03Z",
+                FactKind::ProposalAuthorized,
+            ),
+            fact(&id, 5, 0, "2026-12-18T12:00:04Z", FactKind::ReservationHeld),
+            fact(&id, 6, 1, "2026-12-18T12:00:05Z", FactKind::SourcePrepared),
+            fact(
+                &id,
+                7,
+                1,
+                "2026-12-18T12:00:06Z",
+                FactKind::SourceBroadcastLeased,
+            ),
+            fact(
+                &id,
+                8,
+                1,
+                "2026-12-18T12:00:07Z",
+                FactKind::Rail(RailFact::Source(source_tx(
+                    &id,
+                    Outcome::Pending,
+                    901,
+                    "2026-12-18T12:00:07Z",
+                    "0",
+                ))),
+            ),
+            fact(
+                &id,
+                9,
+                1,
+                "2026-12-18T12:00:08Z",
+                FactKind::Rail(RailFact::Source(source_tx(
+                    &id,
+                    Outcome::Failed,
+                    901,
+                    "2026-12-18T12:00:08Z",
+                    "10000",
+                ))),
+            ),
+            fact(
+                &id,
+                10,
+                1,
+                "2026-12-18T12:00:09Z",
+                FactKind::ReservationReleased,
+            ),
+        ],
+    )
+    .unwrap();
+    assert_eq!(out.status, Status::FailedSource);
+    assert_eq!(st.reservation, Some(ReservationState::Released));
+    let src = st.ledger.totals(ORG_ID, TREASURY_ID, ASSET_STELLAR_USDC);
+    assert_eq!(src.free, 100_000_000);
+    assert_eq!(src.held, 0);
+    let xlm = st.ledger.totals(ORG_ID, TREASURY_ID, ASSET_XLM);
+    assert_eq!(xlm.fees, 10_000);
+
+    // Assisted inbound CCTP route (Sepolia 6 -> Stellar 7, skips reservation & action)
+    let id_in = uuid(302);
+    let treasury_c = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
+    let in_spec = IntentSpec {
+        org_id: ORG_ID.to_owned(),
+        treasury_id: TREASURY_ID.to_owned(),
+        intent_id: id_in.clone(),
+        route: RouteId::CctpSepoliaStellarUsdcV1,
+        action_kind: Action::Transfer,
+        source_asset: ASSET_SEPOLIA_USDC.to_owned(),
+        destination_asset: ASSET_STELLAR_USDC.to_owned(),
+        source_decimals: 6,
+        destination_decimals: 7,
+        gross: 3_000_000,
+        minimum: 29_900_000,
+        fee_cap: 10_000,
+        beneficiary: treasury_c.to_owned(),
+        assisted_funding: true,
+    };
+    let mut st_in = IntentAggregateState::new(in_spec).unwrap();
+    let msg_in = ProviderMessage {
+        id: uuid(303),
+        org_id: ORG_ID.to_owned(),
+        intent_id: id_in.clone(),
+        route: RouteId::CctpSepoliaStellarUsdcV1,
+        source_tx_id: uuid(304),
+        message_key: h(910),
+        payload_hash: h(911),
+        outcome: Outcome::Confirmed,
+    };
+    let rcpt_in = Receipt {
+        id: uuid(305),
+        org_id: ORG_ID.to_owned(),
+        intent_id: id_in.clone(),
+        message_id: uuid(303),
+        tx_id: uuid(306),
+        asset: ASSET_STELLAR_USDC.to_owned(),
+        actual: "29950000".to_owned(),
+        fee: "50000".to_owned(),
+        beneficiary: treasury_c.to_owned(),
+        observed_at: "2026-12-18T12:00:08Z".to_owned(),
+    };
+    let out_in = reduce(
+        &mut st_in,
+        &[
+            fact(
+                &id_in,
+                1,
+                0,
+                "2026-12-18T12:00:01Z",
+                FactKind::ProposalDraft,
+            ),
+            fact(
+                &id_in,
+                2,
+                0,
+                "2026-12-18T12:00:02Z",
+                FactKind::ProposalAwaitingApproval,
+            ),
+            fact(
+                &id_in,
+                3,
+                0,
+                "2026-12-18T12:00:03Z",
+                FactKind::ProposalAuthorized,
+            ),
+            fact(
+                &id_in,
+                4,
+                1,
+                "2026-12-18T12:00:04Z",
+                FactKind::SourcePrepared,
+            ),
+            fact(
+                &id_in,
+                5,
+                1,
+                "2026-12-18T12:00:05Z",
+                FactKind::Rail(RailFact::Source(source_tx(
+                    &id_in,
+                    Outcome::Confirmed,
+                    912,
+                    "2026-12-18T12:00:05Z",
+                    "0",
+                ))),
+            ),
+            fact(
+                &id_in,
+                6,
+                1,
+                "2026-12-18T12:00:06Z",
+                FactKind::Rail(RailFact::Message(
+                    msg_in,
+                    Metadata::CircleV2 {
+                        nonce: [1u8; 32],
+                        attestation_hash: [2u8; 32],
+                    },
+                )),
+            ),
+            fact(
+                &id_in,
+                7,
+                1,
+                "2026-12-18T12:00:08Z",
+                FactKind::Rail(RailFact::Credit(rcpt_in)),
+            ),
+        ],
+    )
+    .unwrap();
+    assert_eq!(out_in.status, Status::Completed);
+    assert_eq!(st_in.reservation, None);
+    assert_eq!(
+        st_in
+            .ledger
+            .totals(ORG_ID, TREASURY_ID, ASSET_STELLAR_USDC)
+            .free,
+        29_950_000
+    );
+
+    // Available balance formula check
+    assert_eq!(
+        available_balance(100_000_000, 20_000_000, 10_000_000),
+        (70_000_000, false)
+    );
+    assert_eq!(available_balance(10_000_000, 20_000_000, 0), (0, true));
+}
+
+#[test]
+fn cancellation_expiry_dispute_conflict_and_sha256_determinism() {
+    let pk1 = derive_posting_key(ORG_ID, TREASURY_ID, "opening", &h(1));
+    let pk2 = derive_posting_key(ORG_ID, TREASURY_ID, "opening", &h(1));
+    assert_eq!(pk1, pk2);
+    assert_eq!(pk1.len(), 66);
+    assert_ne!(
+        ledger::derive_scoped_hash(b"ORBITRA/TEST/1", &["a", "b"]),
+        ledger::derive_scoped_hash(b"ORBITRA/TEST/1", &["a", "c"])
+    );
+
+    let id_cancel = uuid(401);
+    let mut st_cancel =
+        IntentAggregateState::new(cctp_outbound_spec(&id_cancel, 10_000_000, 990_000, 100_000))
+            .unwrap();
+    let out_c = reduce(
+        &mut st_cancel,
+        &[
+            fact(
+                &id_cancel,
+                1,
+                0,
+                "2026-12-18T12:00:00Z",
+                FactKind::OpeningBalance {
+                    amount: 100_000_000,
+                },
+            ),
+            fact(
+                &id_cancel,
+                2,
+                0,
+                "2026-12-18T12:00:01Z",
+                FactKind::ProposalDraft,
+            ),
+            fact(
+                &id_cancel,
+                3,
+                0,
+                "2026-12-18T12:00:02Z",
+                FactKind::ProposalAwaitingApproval,
+            ),
+            fact(
+                &id_cancel,
+                4,
+                0,
+                "2026-12-18T12:00:03Z",
+                FactKind::ProposalAuthorized,
+            ),
+            fact(
+                &id_cancel,
+                5,
+                0,
+                "2026-12-18T12:00:04Z",
+                FactKind::ReservationHeld,
+            ),
+            fact(
+                &id_cancel,
+                6,
+                1,
+                "2026-12-18T12:00:05Z",
+                FactKind::SourcePrepared,
+            ),
+            fact(
+                &id_cancel,
+                7,
+                1,
+                "2026-12-18T12:00:06Z",
+                FactKind::ProposalCancelled,
+            ),
+        ],
+    )
+    .unwrap();
+    assert_eq!(out_c.status, Status::Cancelled);
+    assert_eq!(st_cancel.reservation, Some(ReservationState::Released));
+    assert_eq!(
+        st_cancel
+            .ledger
+            .totals(ORG_ID, TREASURY_ID, ASSET_STELLAR_USDC)
+            .free,
+        100_000_000
+    );
+
+    let id_disp = uuid(402);
+    let mut st_disp =
+        IntentAggregateState::new(cctp_outbound_spec(&id_disp, 10_000_000, 990_000, 100_000))
+            .unwrap();
+    let (m, meta) = provider_msg(&id_disp, Outcome::Confirmed, 950);
+    let dispute_inc = Incident {
+        id: uuid(403),
+        org_id: ORG_ID.to_owned(),
+        treasury_id: TREASURY_ID.to_owned(),
+        code: "ATTESTATION_CONFLICT".to_owned(),
+        evidence_id: h(951),
+        opened_at: "2026-12-18T12:00:08Z".to_owned(),
+        closed: false,
+    };
+    let out_d = reduce(
+        &mut st_disp,
+        &[
+            fact(
+                &id_disp,
+                1,
+                0,
+                "2026-12-18T12:00:01Z",
+                FactKind::ProposalDraft,
+            ),
+            fact(
+                &id_disp,
+                2,
+                0,
+                "2026-12-18T12:00:02Z",
+                FactKind::ProposalAwaitingApproval,
+            ),
+            fact(
+                &id_disp,
+                3,
+                0,
+                "2026-12-18T12:00:03Z",
+                FactKind::ProposalAuthorized,
+            ),
+            fact(
+                &id_disp,
+                4,
+                0,
+                "2026-12-18T12:00:04Z",
+                FactKind::ReservationHeld,
+            ),
+            fact(
+                &id_disp,
+                5,
+                1,
+                "2026-12-18T12:00:05Z",
+                FactKind::SourcePrepared,
+            ),
+            fact(
+                &id_disp,
+                6,
+                1,
+                "2026-12-18T12:00:06Z",
+                FactKind::Rail(RailFact::Source(source_tx(
+                    &id_disp,
+                    Outcome::Confirmed,
+                    952,
+                    "2026-12-18T12:00:06Z",
+                    "0",
+                ))),
+            ),
+            fact(
+                &id_disp,
+                7,
+                1,
+                "2026-12-18T12:00:07Z",
+                FactKind::Rail(RailFact::Message(m, meta)),
+            ),
+            fact(
+                &id_disp,
+                8,
+                1,
+                "2026-12-18T12:00:08Z",
+                FactKind::Rail(RailFact::Dispute(dispute_inc)),
+            ),
+        ],
+    )
+    .unwrap();
+    assert_eq!(out_d.status, Status::ReconciliationRequired);
+    assert!(out_d.spend_suppressed);
+    assert_eq!(st_disp.receipt, ReceiptState::Disputed);
+
+    let mut bad_payload = fact(
+        &id_cancel,
+        2,
+        0,
+        "2026-12-18T12:00:01Z",
+        FactKind::ProposalDraft,
+    );
+    bad_payload.payload_hash = h(999_999);
+    let out_bad = reduce(&mut st_cancel, &[bad_payload]).unwrap();
+    assert_eq!(out_bad.status, Status::ReconciliationRequired);
+    assert!(out_bad.reconciliation_required);
+    assert!(out_bad.spend_suppressed);
+
+    let pol_id = uuid(404);
+    let mut pol =
+        PolicyAggregateState::new(ORG_ID.to_owned(), TREASURY_ID.to_owned(), pol_id.clone(), 1)
+            .unwrap();
+    let trs = reduce_policy(
+        &mut pol,
+        &[
+            PolicyFactInput {
+                event_key: h(1),
+                payload_hash: h(11),
+                org_id: ORG_ID.to_owned(),
+                policy_id: pol_id.clone(),
+                expected_revision: Some(0),
+                evidence_id: h(21),
+                effective_at: "2026-12-18T12:00:00Z".to_owned(),
+                observed_at: "2026-12-18T12:00:00Z".to_owned(),
+                kind: PolicyFactKind::Draft,
+            },
+            PolicyFactInput {
+                event_key: h(2),
+                payload_hash: h(12),
+                org_id: ORG_ID.to_owned(),
+                policy_id: pol_id.clone(),
+                expected_revision: Some(1),
+                evidence_id: h(22),
+                effective_at: "2026-12-18T12:00:01Z".to_owned(),
+                observed_at: "2026-12-18T12:00:01Z".to_owned(),
+                kind: PolicyFactKind::Activate,
+            },
+            PolicyFactInput {
+                event_key: h(3),
+                payload_hash: h(13),
+                org_id: ORG_ID.to_owned(),
+                policy_id: pol_id,
+                expected_revision: Some(2),
+                evidence_id: h(23),
+                effective_at: "2026-12-19T00:00:00Z".to_owned(),
+                observed_at: "2026-12-19T00:00:00Z".to_owned(),
+                kind: PolicyFactKind::Expire,
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(trs.len(), 3);
+    assert_eq!(trs[2].next, "EXPIRED");
+}
