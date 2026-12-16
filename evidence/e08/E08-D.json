@@ -1,0 +1,22 @@
+{
+  "caseId": "E08-D",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "de7c7dada5b70085603d7c57406da83a66b9e428",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "E08-D::robots.ts disallows /app and /api, allows public root, and avoids double slashes",
+    "E08-D::sitemap.ts includes public and docs routes, uses deterministic lastModified, and excludes /app and /api",
+    "E08-D::infra/web/headers.conf enforces security headers and no-store/noindex on /app and /api",
+    "E08-D::every /docs/* route in sitemap.ts maps to a clean Markdown file without AI placeholders or em-dashes"
+  ],
+  "actual": "pnpm --filter @orbitra/web exec tsc --noEmit (exit 0), pnpm --filter @orbitra/web build --webpack (58 static/SSG/dynamic pages including /robots.txt, /sitemap.xml, and 28 /docs routes, exit 0), node --experimental-strip-types --test tests/e08/E08-C.spec.ts tests/e08/E08-D.spec.ts (11 passed, 0 failed across 4 E08-D tests + 7 E08-C tests), and bash scripts/verify-worker.sh E08 (typecheck + foundation.test.mjs 1 passed, 0 failed) exited 0 in ORBITRA_MODE=LOCAL.",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE",
+  "observedAt": "2026-12-16T13:20:00Z",
+  "outputDigest": "0x51373b77ad454f3ff28800af813c56ff561eba99e9e14f5fac60c017c905b2cf",
+  "limitations": "ORBITRA_MODE=LOCAL; infra/web/headers.conf is verified statically in tests/e08/E08-D.spec.ts rather than against a live production Nginx ingress, and docs/pages mark ORBITRA_MODE=TESTNET as gated on B01-B04 / G2-G4."
+}
