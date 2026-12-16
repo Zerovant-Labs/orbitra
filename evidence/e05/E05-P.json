@@ -2,7 +2,7 @@
   "caseId": "E05-P",
   "level": "LOCAL",
   "result": "PASSED",
-  "commit": "d1c492a07e766d4aefc66b8c9d78addc5c9ec81e",
+  "commit": "ee49ed315e637aca87728f2d53998ccae610a4b1",
   "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
   "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
   "contractHashes": [
