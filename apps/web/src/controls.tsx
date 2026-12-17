@@ -127,8 +127,11 @@ export function AssetBalanceChart({ balances }: { balances: readonly Balance[] }
                   <span>Available</span>
                   <span className="orb-num">{formatAtomicAmount(item.available, decimals)} {symbol}</span>
                 </div>
-                <div style={{ height: "12px", background: "var(--orb-bg)", border: "1px solid var(--orb-border)", borderRadius: "4px", overflow: "hidden" }}>
-                  <div style={{ width: `${pct(avail)}%`, height: "100%", background: "var(--orb-accent)" }} />
+                <div className="orb-ledger-track">
+                  <div
+                    className="orb-ledger-bar-fill"
+                    style={{ width: `${pct(avail)}%`, background: "var(--orb-accent)" }}
+                  />
                 </div>
               </div>
               <div className="orb-stack-8">
@@ -136,11 +139,11 @@ export function AssetBalanceChart({ balances }: { balances: readonly Balance[] }
                   <span>Held</span>
                   <span className="orb-num">{formatAtomicAmount(item.held, decimals)} {symbol}</span>
                 </div>
-                <div style={{ height: "12px", background: "var(--orb-bg)", border: "1px solid var(--orb-border)", borderRadius: "4px", overflow: "hidden" }}>
+                <div className="orb-ledger-track">
                   <div
+                    className="orb-ledger-bar-fill"
                     style={{
                       width: `${pct(held)}%`,
-                      height: "100%",
                       background: "repeating-linear-gradient(45deg, var(--orb-warning), var(--orb-warning) 6px, transparent 6px, transparent 10px)",
                     }}
                   />
@@ -151,11 +154,11 @@ export function AssetBalanceChart({ balances }: { balances: readonly Balance[] }
                   <span>In flight</span>
                   <span className="orb-num">{formatAtomicAmount(item.inFlight, decimals)} {symbol}</span>
                 </div>
-                <div style={{ height: "12px", background: "var(--orb-bg)", border: "1px solid var(--orb-border)", borderRadius: "4px", overflow: "hidden" }}>
+                <div className="orb-ledger-track">
                   <div
+                    className="orb-ledger-bar-fill"
                     style={{
                       width: `${pct(inFlight)}%`,
-                      height: "100%",
                       background: "repeating-linear-gradient(90deg, var(--orb-unknown), var(--orb-unknown) 4px, transparent 4px, transparent 8px)",
                     }}
                   />
@@ -221,25 +224,9 @@ export function WalletReviewModal() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="wallet-review-title"
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 60,
-        background: "rgba(9, 19, 28, 0.72)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "var(--orb-space-16)",
-      }}
+      className="orb-modal-backdrop"
     >
-      <div
-        className="orb-panel"
-        style={{
-          maxWidth: "560px",
-          width: "100%",
-          boxShadow: "var(--orb-shadow-popover)",
-        }}
-      >
+      <div className="orb-panel orb-modal-sheet">
         <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
           <h2 id="wallet-review-title" ref={headingRef} tabIndex={-1}>
             Wallet confirmation review
@@ -508,8 +495,11 @@ export function WorkspaceFrame({
               </div>
             </section>
           ) : state.simulatedState === "loading" ? (
-            <section className="orb-panel" aria-busy="true">
-              <p>{SCREEN_STATES.loading}</p>
+            <section className="orb-panel orb-stack-12" role="status" aria-busy="true" aria-label="Loading records">
+              <p className="orb-muted">{SCREEN_STATES.loading}</p>
+              <div className="orb-skeleton-line" style={{ width: "62%" }} />
+              <div className="orb-skeleton-line" style={{ width: "100%" }} />
+              <div className="orb-skeleton-line" style={{ width: "84%" }} />
             </section>
           ) : state.simulatedState === "error" ? (
             <section className="orb-panel">

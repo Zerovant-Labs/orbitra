@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { EcosystemTopology } from "../src/ecosystem";
 import {
   CANONICAL_ROUTES,
   EVIDENCE_BADGE_MAP,
@@ -24,35 +25,44 @@ export default function HomePage() {
     <div className="orb-container">
       <div className="orb-grid">
         <section className="orb-hero-panel orb-span-full" aria-labelledby="home-hero-heading">
-          <div className="orb-row-wrap">
-            <span className="orb-eyebrow">Cross-chain treasury infrastructure</span>
-            <span className="orb-chip orb-chip-accent">Mode: {mode}</span>
-            <span className="orb-chip orb-chip-unknown">No published testnet proof yet.</span>
-          </div>
-          <h1 id="home-hero-heading" className="orb-hero-title">
-            Move capital across chains. Know it settles.
-          </h1>
-          <p className="orb-lead">
-            Set treasury limits, follow funds across networks and verify the destination action.
-          </p>
-          <div className="orb-alert orb-alert-warning" role="status">
-            <strong>Operational status</strong>
-            <p>
-              Local fixture mode. Treasury operations are unavailable until testnet verification and operator approval close. No published testnet proof yet.
-            </p>
-          </div>
-          <div className="orb-row-wrap">
-            <Link href="/app" className="orb-btn orb-btn-primary">
-              Launch testnet app
-            </Link>
-            <Link href="/docs" className="orb-btn orb-btn-secondary">
-              Explore the docs
-            </Link>
+          <div className="orb-hero-split">
+            <div className="orb-stack-16">
+              <div className="orb-row-wrap">
+                <span className="orb-eyebrow">Cross-chain treasury infrastructure</span>
+                <span className="orb-chip orb-chip-accent">
+                  <span className="orb-beacon orb-beacon-accent" aria-hidden="true" />
+                  <span>Mode: {mode}</span>
+                </span>
+                <span className="orb-chip orb-chip-unknown">No published testnet proof yet.</span>
+              </div>
+              <h1 id="home-hero-heading" className="orb-hero-title">
+                Move capital across chains. Know it settles.
+              </h1>
+              <p className="orb-lead">
+                Set treasury limits, follow funds across networks and verify the destination action.
+              </p>
+              <div className="orb-alert orb-alert-warning" role="status">
+                <strong>Operational status</strong>
+                <p>
+                  Local fixture mode. Treasury operations are unavailable until testnet verification and operator approval close. No published testnet proof yet.
+                </p>
+              </div>
+              <div className="orb-row-wrap">
+                <Link href="/app" className="orb-btn orb-btn-primary">
+                  Launch testnet app
+                </Link>
+                <Link href="/docs" className="orb-btn orb-btn-secondary">
+                  Explore the docs
+                </Link>
+              </div>
+            </div>
+
+            <EcosystemTopology mode={mode} routes={CANONICAL_ROUTES} />
           </div>
         </section>
 
         <section
-          className="orb-panel orb-col-6"
+          className="orb-panel orb-reactive-card orb-col-6"
           aria-labelledby="home-problem-heading"
         >
           <span className="orb-chip orb-chip-warning">Problem · Local fixture</span>
@@ -90,7 +100,7 @@ export default function HomePage() {
         </section>
 
         <section
-          className="orb-panel orb-col-6"
+          className="orb-panel orb-reactive-card orb-col-6"
           aria-labelledby="home-process-heading"
         >
           <span className="orb-chip orb-chip-accent">Process</span>
@@ -107,23 +117,41 @@ export default function HomePage() {
         </section>
 
         <section
-          className="orb-panel orb-col-6"
+          className="orb-panel orb-reactive-card orb-span-full"
           aria-labelledby="home-policy-heading"
         >
-          <span className="orb-chip orb-chip-accent">Policy</span>
-          <h2 id="home-policy-heading">
-            Human-defined policy. Agents propose. Authorized people decide.
-          </h2>
-          <p>
-            Delegated agents read finalized balances and propose bounded deficit transfers inside active grants. Agents never hold approval authority or treasury signing keys.
-          </p>
-          <p className="orb-muted">
-            Distinct administrators approve each intent digest; operators dispatch within strict nonce and deadline bounds.
-          </p>
+          <div className="orb-policy-split">
+            <div className="orb-stack-12">
+              <span className="orb-chip orb-chip-accent" style={{ alignSelf: "flex-start" }}>Policy</span>
+              <h2 id="home-policy-heading">
+                Human-defined policy. Agents propose. Authorized people decide.
+              </h2>
+              <p>
+                Delegated agents read finalized balances and propose bounded deficit transfers inside active grants. Agents never hold approval authority or treasury signing keys.
+              </p>
+              <p className="orb-muted">
+                Distinct administrators approve each intent digest; operators dispatch within strict nonce and deadline bounds.
+              </p>
+            </div>
+            <div className="orb-role-strip" role="list" aria-label="Role enforcement boundaries">
+              <div className="orb-role-row" role="listitem">
+                <strong>Treasury Admin</strong>
+                <span className="orb-muted">Activates policy versions and approves exact SHA-256 intent digests.</span>
+              </div>
+              <div className="orb-role-row" role="listitem">
+                <strong>Finance Operator</strong>
+                <span className="orb-muted">Reserves capacity and dispatches approved transfers under single-use nonces.</span>
+              </div>
+              <div className="orb-role-row" role="listitem">
+                <strong>Delegated Agent</strong>
+                <span className="orb-muted">Submits bounded deficit proposals inside time-limited grants with zero key custody.</span>
+              </div>
+            </div>
+          </div>
         </section>
 
         <section
-          className="orb-panel orb-span-full"
+          className="orb-panel orb-reactive-card orb-span-full"
           aria-labelledby="home-routes-heading"
         >
           <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
@@ -175,7 +203,7 @@ export default function HomePage() {
         </section>
 
         <section
-          className="orb-panel orb-col-6"
+          className="orb-panel orb-reactive-card orb-col-6"
           aria-labelledby="home-recovery-heading"
         >
           <span className="orb-chip orb-chip-warning">Recovery</span>
@@ -189,7 +217,7 @@ export default function HomePage() {
         </section>
 
         <section
-          className="orb-panel orb-col-4"
+          className="orb-panel orb-reactive-card orb-col-6"
           aria-labelledby="home-teams-heading"
         >
           <span className="orb-chip orb-chip-accent">Teams</span>
@@ -203,7 +231,7 @@ export default function HomePage() {
         </section>
 
         <section
-          className="orb-panel orb-col-4"
+          className="orb-panel orb-reactive-card orb-col-6"
           aria-labelledby="home-proof-heading"
         >
           <span className="orb-chip orb-chip-unknown">Proof</span>
@@ -223,7 +251,7 @@ export default function HomePage() {
         </section>
 
         <section
-          className="orb-panel orb-col-4"
+          className="orb-panel orb-reactive-card orb-col-6"
           aria-labelledby="home-build-heading"
         >
           <span className="orb-chip orb-chip-warning">Build</span>

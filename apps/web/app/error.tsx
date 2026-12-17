@@ -62,9 +62,28 @@ const HEADER_LINKS: readonly { label: string; href: string; isPrimaryAction?: bo
 export function SiteHeaderNav() {
   const pathname = usePathname() || "/";
   const [menuOpen, setMenuOpen] = useState(false);
+  const [themeMode, setThemeMode] = useState<"system" | "light" | "dark">("system");
   const toggleRef = useRef<HTMLButtonElement | null>(null);
   const drawerId = useId();
   const prevPathnameRef = useRef(pathname);
+
+  useEffect(() => {
+    const attr = document.documentElement.getAttribute("data-theme");
+    if (attr === "light" || attr === "dark") {
+      setThemeMode(attr);
+    }
+  }, []);
+
+  const cycleTheme = useCallback(() => {
+    const prefersDark =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-color-scheme: dark)")?.matches;
+    const currentEffective =
+      themeMode === "system" ? (prefersDark ? "dark" : "light") : themeMode;
+    const next = currentEffective === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    setThemeMode(next);
+  }, [themeMode]);
 
   useEffect(() => {
     if (prevPathnameRef.current !== pathname) {
@@ -132,17 +151,29 @@ export function SiteHeaderNav() {
           </ul>
         </nav>
 
-        <button
-          ref={toggleRef}
-          type="button"
-          className="orb-menu-toggle"
-          aria-expanded={menuOpen}
-          aria-controls={drawerId}
-          aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
-          onClick={() => setMenuOpen((prev) => !prev)}
-        >
-          <span>{menuOpen ? "Close" : "Menu"}</span>
-        </button>
+        <div className="orb-header-actions">
+          <button
+            type="button"
+            className="orb-theme-toggle"
+            onClick={cycleTheme}
+            aria-label="Toggle color theme"
+            title="Switch between light and dark theme"
+          >
+            <span aria-hidden="true">{themeMode === "light" ? "Light" : themeMode === "dark" ? "Dark" : "Theme"}</span>
+          </button>
+
+          <button
+            ref={toggleRef}
+            type="button"
+            className="orb-menu-toggle"
+            aria-expanded={menuOpen}
+            aria-controls={drawerId}
+            aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
+            onClick={() => setMenuOpen((prev) => !prev)}
+          >
+            <span>{menuOpen ? "Close" : "Menu"}</span>
+          </button>
+        </div>
       </div>
 
       <nav
@@ -254,21 +285,33 @@ export function NetworkRouteFilter({
   routes: readonly CanonicalRouteEntry[];
 }) {
   const [networkFilter, setNetworkFilter] = useState<string>("all");
+  const [providerFilter, setProviderFilter] = useState<string>("all");
+  const [selectedRouteId, setSelectedRouteId] = useState<string>(
+    routes[0]?.capability.route ?? ""
+  );
   const filterId = useId();
 
   const filtered = routes.filter((entry) => {
-    if (networkFilter === "all") {
-      return true;
-    }
-    return (
+    const matchesNetwork =
+      networkFilter === "all" ||
       entry.capability.source === networkFilter ||
-      entry.capability.destination === networkFilter
-    );
+      entry.capability.destination === networkFilter;
+    const matchesProvider =
+      providerFilter === "all" ||
+      (providerFilter === "outbound" && entry.capability.source === "stellar:testnet") ||
+      (providerFilter === "inbound" && entry.capability.destination === "stellar:testnet") ||
+      entry.provider === providerFilter;
+    return matchesNetwork && matchesProvider;
   });
+
+  const inspected =
+    filtered.find((entry) => entry.capability.route === selectedRouteId) ??
+    filtered[0] ??
+    routes[0];
 
   return (
     <div className="orb-stack-24">
-      <section className="orb-panel" aria-labelledby="integrations-filter-heading">
+      <section className="orb-panel orb-reactive-card" aria-labelledby="integrations-filter-heading">
         <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
           <div className="orb-stack-8">
             <h2 id="integrations-filter-heading">Network filter</h2>
@@ -292,85 +335,147 @@ export function NetworkRouteFilter({
             </select>
           </div>
         </div>
+
+        <div className="orb-row-wrap" role="group" aria-label="Provider and direction quick filters">
+          {[
+            { id: "all", label: "All rails" },
+            { id: "CCTP_V2", label: "Circle CCTP V2" },
+            { id: "LAYERZERO_OFT", label: "LayerZero OFT" },
+            { id: "AXELAR_ITS", label: "Axelar ITS" },
+            { id: "outbound", label: "Stellar -> Sepolia" },
+            { id: "inbound", label: "Sepolia -> Stellar" },
+          ].map((btn) => (
+            <button
+              key={btn.id}
+              type="button"
+              className={
+                providerFilter === btn.id
+                  ? "orb-btn orb-btn-primary orb-btn-sm"
+                  : "orb-btn orb-btn-secondary orb-btn-sm"
+              }
+              aria-pressed={providerFilter === btn.id}
+              onClick={() => setProviderFilter(btn.id)}
+            >
+              {btn.label}
+            </button>
+          ))}
+        </div>
       </section>
 
-      <section className="orb-panel" aria-labelledby="integrations-matrix-heading">
-        <h2 id="integrations-matrix-heading">Route matrix</h2>
+      <section className="orb-panel orb-reactive-card" aria-labelledby="integrations-matrix-heading">
+        <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
+          <h2 id="integrations-matrix-heading">Route matrix</h2>
+          {inspected ? (
+            <span className="orb-chip orb-chip-accent">
+              Inspecting: <span className="orb-code-id">{inspected.capability.route}</span>
+            </span>
+          ) : null}
+        </div>
         {filtered.length === 0 ? (
           <p className="orb-muted">No routes match the selected network filter.</p>
         ) : (
-          <div
-            className="orb-table-wrap"
-            tabIndex={0}
-            role="region"
-            aria-label="Supported testnet route matrix"
-          >
-            <table className="orb-table">
-              <thead>
-                <tr>
-                  <th scope="col">Route ID</th>
-                  <th scope="col">Direction</th>
-                  <th scope="col">Provider &amp; IDs</th>
-                  <th scope="col">Assets &amp; Precision</th>
-                  <th scope="col">Actions &amp; Atomic Range</th>
-                  <th scope="col">Verification &amp; Availability</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((entry) => {
-                  const badge = EVIDENCE_BADGES[entry.capability.evidence] ?? {
-                    label: "Unverified",
-                    className: "orb-chip orb-chip-unknown",
-                  };
-                  return (
-                    <tr key={entry.capability.route}>
-                      <td>
-                        <span className="orb-code-id">{entry.capability.route}</span>
-                      </td>
-                      <td>
-                        <div className="orb-stack-8">
-                          <span className="orb-code-id">{entry.capability.source}</span>
-                          <span className="orb-muted">to {entry.capability.destination}</span>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="orb-stack-8">
-                          <span>{entry.provider}</span>
-                          <span className="orb-muted">{entry.providerIds}</span>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="orb-stack-8">
-                          <span className="orb-code-id">{entry.capability.asset}</span>
-                          <span className="orb-muted">
-                            Decimals {entry.decimals} ({entry.precisionRule})
-                          </span>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="orb-stack-8">
-                          <span>{entry.capability.actions.join(", ")}</span>
-                          <span className="orb-num orb-muted">
-                            {entry.minimumAtomic} to {entry.maximumAtomic} atomic units
-                          </span>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="orb-stack-8">
-                          <span className={badge.className}>{badge.label}</span>
-                          <span className="orb-chip orb-chip-error">
-                            {entry.capability.available ? "Available" : "Unavailable"}
-                          </span>
-                          <span className="orb-muted">
-                            {entry.capability.reason}
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="orb-stack-16">
+            <div
+              className="orb-table-wrap"
+              tabIndex={0}
+              role="region"
+              aria-label="Supported testnet route matrix"
+            >
+              <table className="orb-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Route ID</th>
+                    <th scope="col">Direction</th>
+                    <th scope="col">Provider &amp; IDs</th>
+                    <th scope="col">Assets &amp; Precision</th>
+                    <th scope="col">Actions &amp; Atomic Range</th>
+                    <th scope="col">Verification &amp; Availability</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((entry) => {
+                    const badge = EVIDENCE_BADGES[entry.capability.evidence] ?? {
+                      label: "Unverified",
+                      className: "orb-chip orb-chip-unknown",
+                    };
+                    const isSelected = inspected?.capability.route === entry.capability.route;
+                    return (
+                      <tr
+                        key={entry.capability.route}
+                        data-selected={isSelected ? "true" : "false"}
+                        onClick={() => setSelectedRouteId(entry.capability.route)}
+                        onMouseEnter={() => setSelectedRouteId(entry.capability.route)}
+                        style={{ cursor: "pointer" }}
+                      >
+                        <td>
+                          <span className="orb-code-id">{entry.capability.route}</span>
+                        </td>
+                        <td>
+                          <div className="orb-stack-8">
+                            <span className="orb-code-id">{entry.capability.source}</span>
+                            <span className="orb-muted">to {entry.capability.destination}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="orb-stack-8">
+                            <span>{entry.provider}</span>
+                            <span className="orb-muted">{entry.providerIds}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="orb-stack-8">
+                            <span className="orb-code-id">{entry.capability.asset}</span>
+                            <span className="orb-muted">
+                              Decimals {entry.decimals} ({entry.precisionRule})
+                            </span>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="orb-stack-8">
+                            <span>{entry.capability.actions.join(", ")}</span>
+                            <span className="orb-num orb-muted">
+                              {entry.minimumAtomic} to {entry.maximumAtomic} atomic units
+                            </span>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="orb-stack-8">
+                            <span className={badge.className}>{badge.label}</span>
+                            <span className="orb-chip orb-chip-error">
+                              {entry.capability.available ? "Available" : "Unavailable"}
+                            </span>
+                            <span className="orb-muted">
+                              {entry.capability.reason}
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {inspected ? (
+              <div className="orb-choreo-detail" role="region" aria-label="Selected route telemetry">
+                <div className="orb-choreo-cell">
+                  <span className="orb-eco-node-tag">Authority Boundary</span>
+                  <strong>{inspected.authority}</strong>
+                </div>
+                <div className="orb-choreo-cell">
+                  <span className="orb-eco-node-tag">Required Proof Chain</span>
+                  <span>{inspected.proofRequirements}</span>
+                </div>
+                <div className="orb-choreo-cell">
+                  <span className="orb-eco-node-tag">Trust Model</span>
+                  <span>{inspected.trustModel}</span>
+                </div>
+                <div className="orb-choreo-cell">
+                  <span className="orb-eco-node-tag">Gatekeeper Blocker</span>
+                  <span>{inspected.blocker} (Live tx omitted)</span>
+                </div>
+              </div>
+            ) : null}
           </div>
         )}
       </section>
@@ -407,16 +512,29 @@ export function LiveStatusConsole({
   const [sdkNotice, setSdkNotice] = useState<string>(
     "Foundation SDK client returns DEPENDENCY_UNAVAILABLE in local mode."
   );
+  const [latencyMs, setLatencyMs] = useState<number | null>(null);
+  const [specDigest, setSpecDigest] = useState<string | null>(null);
 
   const refreshStatus = useCallback(async () => {
     setLoading(true);
+    const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
     const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 
     try {
       const sdk = new Orbitra();
-      await sdk.capabilities();
-      setSdkNotice("SDK capabilities endpoint responded.");
+      const cap = (await sdk.capabilities()) as {
+        mode?: string;
+        version?: string;
+        spec?: string;
+      };
+      if (cap?.spec) {
+        setSpecDigest(cap.spec);
+      }
+      setSdkNotice(
+        `SDK capabilities endpoint responded (${cap?.mode ?? "LOCAL"} v${cap?.version ?? "1.0.0"}).`
+      );
     } catch (err) {
+      setSpecDigest(null);
       if (err instanceof OrbitraUnavailableError) {
         setSdkNotice(`${err.code}: ${err.message}`);
       } else {
@@ -429,6 +547,11 @@ export function LiveStatusConsole({
         fetch("/healthz", { cache: "no-store", signal: AbortSignal.timeout(4000) }),
         fetch("/readyz", { cache: "no-store", signal: AbortSignal.timeout(4000) }),
       ]);
+      const elapsed = Math.max(
+        1,
+        Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)
+      );
+      setLatencyMs(elapsed);
 
       const healthCt = healthRes.headers.get("content-type") || "";
       const readyCt = readyRes.headers.get("content-type") || "";
@@ -444,12 +567,12 @@ export function LiveStatusConsole({
         const checkedAt = readyJson.checkedAt || healthJson.checkedAt || nowIso;
         setApiState({
           status: healthJson.status === "OK" ? "OK" : "DEGRADED",
-          detail: `API responded (${healthJson.status ?? "OK"}) at ${checkedAt}.`,
+          detail: `API responded (${healthJson.status ?? "OK"}) in ${elapsed}ms at ${checkedAt}.`,
           checkedAt,
         });
         setIndexingState({
           status: readyJson.status === "OK" ? "OK" : "DEGRADED",
-          detail: `Readiness probe returned ${readyJson.status ?? "UNKNOWN"} at ${checkedAt}.`,
+          detail: `PostgreSQL and indexer readiness returned ${readyJson.status ?? "UNKNOWN"} at ${checkedAt}.`,
           checkedAt,
         });
       } else {
@@ -465,6 +588,7 @@ export function LiveStatusConsole({
         });
       }
     } catch {
+      setLatencyMs(null);
       setApiState({
         status: "UNKNOWN",
         detail: "Could not reach backend API in local mode. Unknown means we lack recent evidence.",
@@ -508,20 +632,40 @@ export function LiveStatusConsole({
         </button>
       </div>
 
-      <section className="orb-panel" aria-labelledby="status-api-heading">
+      <section className="orb-panel orb-reactive-card" aria-labelledby="status-api-heading">
         <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
           <h2 id="status-api-heading">API</h2>
-          <span className={chipClass(apiState.status)}>{apiState.status}</span>
+          <span className={chipClass(apiState.status)}>
+            <span
+              className={`orb-beacon ${apiState.status === "OK" ? "orb-beacon-success" : ""}`}
+              aria-hidden="true"
+            />
+            <span>{apiState.status}</span>
+          </span>
         </div>
         <p>{apiState.detail}</p>
-        <p className="orb-muted orb-num">Last observed: {apiState.checkedAt}</p>
+        <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
+          <p className="orb-muted orb-num">Last observed: {apiState.checkedAt}</p>
+          {latencyMs !== null ? (
+            <span className="orb-mono orb-muted">Probe RTT: {latencyMs}ms</span>
+          ) : null}
+        </div>
         <p className="orb-muted">{sdkNotice}</p>
+        {specDigest ? (
+          <p className="orb-code-id orb-muted">Canonical spec digest: {specDigest}</p>
+        ) : null}
       </section>
 
-      <section className="orb-panel" aria-labelledby="status-indexing-heading">
+      <section className="orb-panel orb-reactive-card" aria-labelledby="status-indexing-heading">
         <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
           <h2 id="status-indexing-heading">Indexing</h2>
-          <span className={chipClass(indexingState.status)}>{indexingState.status}</span>
+          <span className={chipClass(indexingState.status)}>
+            <span
+              className={`orb-beacon ${indexingState.status === "OK" ? "orb-beacon-success" : ""}`}
+              aria-hidden="true"
+            />
+            <span>{indexingState.status}</span>
+          </span>
         </div>
         <p>{indexingState.detail}</p>
         <p className="orb-muted orb-num">Last observed: {indexingState.checkedAt}</p>

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { LifecycleChoreography } from "../../src/ecosystem";
 import { getCanonicalUrl, getOrbitraMode } from "../../src/docs";
 
 export const metadata: Metadata = {
@@ -34,6 +35,10 @@ export default function HowItWorksPage() {
             </Link>
           </div>
         </header>
+
+        <div className="orb-span-full">
+          <LifecycleChoreography />
+        </div>
 
         <div className="orb-rail-nav">
           <nav className="orb-panel" aria-label="Transfer stages">

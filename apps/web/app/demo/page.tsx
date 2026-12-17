@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { InteractiveSettlementReplay } from "../../src/ecosystem";
 import { FIXTURE_SCENARIOS, getCanonicalUrl, getOrbitraMode } from "../../src/docs";
 
 export const metadata: Metadata = {
@@ -104,6 +105,8 @@ export default function DemoPage() {
               ))}
             </ol>
           </section>
+
+          <InteractiveSettlementReplay scenarios={FIXTURE_SCENARIOS} />
 
           <section id="demo-replay" className="orb-panel" aria-labelledby="demo-replay-h">
             <h2 id="demo-replay-h">Replay guide</h2>
