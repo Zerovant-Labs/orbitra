@@ -1767,6 +1767,7 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
     Router::new()
         .route("/healthz", get(health))
         .route("/readyz", get(health::ready))
+        .route("/metrics", get(health::metrics))
         .route("/api/v1/capabilities", get(capabilities))
         .route("/api/v1/networks", get(networks))
         .route("/api/v1/assets", get(assets))

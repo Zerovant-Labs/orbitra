@@ -1,4 +1,9 @@
-use axum::{extract::State, http::StatusCode, Json};
+use axum::{
+    extract::State,
+    http::{header, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
 use orbitra_rail_common::{Health, HealthResponse, Status};
 
 use crate::auth::{format_utc_rfc3339, ApiError};
@@ -124,12 +129,17 @@ pub fn evaluate_ready(
     (http_status, response, summary)
 }
 
-pub async fn ready(State(state): State<AppState>) -> (StatusCode, Json<HealthResponse>) {
+async fn build_readiness(state: &AppState) -> (StatusCode, HealthResponse, HealthSummary, ReadinessInput) {
     let checked_at = format_utc_rfc3339(state.auth.now_secs());
     let auth_ready = state.auth.is_ready();
 
     let (backend_attached, open_reconciliation_incidents) = match &state.backend {
         Some(backend) => {
+            let pg_ok = if let Some(ref pg) = backend.pg {
+                pg.ping().await.is_ok()
+            } else {
+                true
+            };
             let store = backend.store.read().expect("backend read lock");
             let open = store
                 .intents
@@ -138,7 +148,7 @@ pub async fn ready(State(state): State<AppState>) -> (StatusCode, Json<HealthRes
                     agg.intent.status == Status::ReconciliationRequired || agg.action_failed
                 })
                 .count();
-            (true, open)
+            (pg_ok, open)
         }
         None => (false, 0),
     };
@@ -160,8 +170,30 @@ pub async fn ready(State(state): State<AppState>) -> (StatusCode, Json<HealthRes
         cursor_gap_detected: false,
     };
 
-    let (status, response, _summary) = evaluate_ready(&input, checked_at);
+    let (status, response, summary) = evaluate_ready(&input, checked_at);
+    (status, response, summary, input)
+}
+
+pub async fn ready(State(state): State<AppState>) -> (StatusCode, Json<HealthResponse>) {
+    let (status, response, _summary, _input) = build_readiness(&state).await;
     (status, Json(response))
+}
+
+pub async fn metrics(State(state): State<AppState>) -> Response {
+    let (_status, _response, summary, input) = build_readiness(&state).await;
+    let body = render_metrics(&input, &summary);
+    let mut resp = (StatusCode::OK, body).into_response();
+    let headers = resp.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; version=0.0.4; charset=utf-8"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    resp
 }
 
 pub fn render_metrics(input: &ReadinessInput, summary: &HealthSummary) -> String {

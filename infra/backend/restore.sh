@@ -12,6 +12,14 @@ REQUIRED_TABLES=(
   "indexer_checkpoints"
 )
 
+LIVE_REQUIRED_TABLES=(
+  "orb_treasury"
+  "orb_intent"
+  "orb_ledger_entry"
+  "orb_audit_event"
+  "orb_indexer_checkpoint"
+)
+
 usage() {
   cat <<'EOF'
 Usage:
@@ -131,6 +139,7 @@ EOF
 
   cat >"$out_dir/manifest.env" <<'EOF'
 SCHEMA_VERSION=1
+SCHEMA_MODE=mock
 ROW_COUNT_TREASURIES=1
 ROW_COUNT_INTENTS=1
 ROW_COUNT_LEDGER_ENTRIES=1
@@ -180,21 +189,22 @@ cmd_backup() {
     fi
   done
 
-  pg_dump --schema-only --no-owner --no-privileges --dbname="$dsn" --file="$out_dir/schema.sql"
+  pg_dump --schema-only --no-owner --dbname="$dsn" --file="$out_dir/schema.sql"
   pg_dump --data-only --inserts --no-owner --no-privileges --dbname="$dsn" --file="$out_dir/data.sql"
   pg_dump --format=custom --no-owner --no-privileges --dbname="$dsn" --file="$out_dir/orbitra.dump"
 
   local c_treasuries c_intents c_ledger c_audit c_checkpoints seq hash
-  c_treasuries="$(query_live_table_count "$dsn" "treasuries")"
-  c_intents="$(query_live_table_count "$dsn" "intents")"
-  c_ledger="$(query_live_table_count "$dsn" "ledger_entries")"
-  c_audit="$(query_live_table_count "$dsn" "audit_events")"
-  c_checkpoints="$(query_live_table_count "$dsn" "indexer_checkpoints")"
-  seq="$(psql "$dsn" -Atqc "SELECT COALESCE(MAX(last_seq), 0) FROM indexer_checkpoints;")"
-  hash="$(psql "$dsn" -Atqc "SELECT COALESCE((SELECT checkpoint_hash FROM indexer_checkpoints ORDER BY last_seq DESC LIMIT 1), 'none');")"
+  c_treasuries="$(query_live_table_count "$dsn" "orb_treasury")"
+  c_intents="$(query_live_table_count "$dsn" "orb_intent")"
+  c_ledger="$(query_live_table_count "$dsn" "orb_ledger_entry")"
+  c_audit="$(query_live_table_count "$dsn" "orb_audit_event")"
+  c_checkpoints="$(query_live_table_count "$dsn" "orb_indexer_checkpoint")"
+  seq="$(psql "$dsn" -Atqc "SELECT COALESCE(MAX(height), 0) FROM orb_indexer_checkpoint;")"
+  hash="$(psql "$dsn" -Atqc "SELECT COALESCE((SELECT block_hash FROM orb_indexer_checkpoint ORDER BY height DESC, row_no DESC LIMIT 1), 'none');")"
 
   cat >"$out_dir/manifest.env" <<EOF
 SCHEMA_VERSION=1
+SCHEMA_MODE=live
 ROW_COUNT_TREASURIES=${c_treasuries}
 ROW_COUNT_INTENTS=${c_intents}
 ROW_COUNT_LEDGER_ENTRIES=${c_ledger}
@@ -275,16 +285,9 @@ verify_schema_and_manifest_parity() {
     return 1
   fi
 
-  local tbl
-  for tbl in "${REQUIRED_TABLES[@]}"; do
-    if ! grep -Eq "CREATE TABLE (IF NOT EXISTS )?([a-zA-Z0-9_]+\.)?${tbl}[[:space:]]*\(" "$schema_file"; then
-      log_err "schema.sql missing required table definition: $tbl"
-      return 1
-    fi
-  done
-
   local key val
   local SCHEMA_VERSION=""
+  local SCHEMA_MODE="mock"
   local ROW_COUNT_TREASURIES=""
   local ROW_COUNT_INTENTS=""
   local ROW_COUNT_LEDGER_ENTRIES=""
@@ -298,6 +301,7 @@ verify_schema_and_manifest_parity() {
     val="${val%$'\r'}"
     case "$key" in
       SCHEMA_VERSION) SCHEMA_VERSION="$val" ;;
+      SCHEMA_MODE) SCHEMA_MODE="$val" ;;
       ROW_COUNT_TREASURIES) ROW_COUNT_TREASURIES="$val" ;;
       ROW_COUNT_INTENTS) ROW_COUNT_INTENTS="$val" ;;
       ROW_COUNT_LEDGER_ENTRIES) ROW_COUNT_LEDGER_ENTRIES="$val" ;;
@@ -307,6 +311,25 @@ verify_schema_and_manifest_parity() {
       INDEXER_CHECKPOINT_HASH) INDEXER_CHECKPOINT_HASH="$val" ;;
     esac
   done <"$manifest_file"
+
+  local tbl
+  local expected_cp_table="indexer_checkpoints"
+  if [[ "$SCHEMA_MODE" == "live" ]]; then
+    expected_cp_table="orb_indexer_checkpoint"
+    for tbl in "${LIVE_REQUIRED_TABLES[@]}"; do
+      if ! grep -Eq "CREATE TABLE (IF NOT EXISTS )?([a-zA-Z0-9_]+\.)?${tbl}[[:space:]]*\(" "$schema_file"; then
+        log_err "schema.sql missing required live table definition: $tbl"
+        return 1
+      fi
+    done
+  else
+    for tbl in "${REQUIRED_TABLES[@]}"; do
+      if ! grep -Eq "CREATE TABLE (IF NOT EXISTS )?([a-zA-Z0-9_]+\.)?${tbl}[[:space:]]*\(" "$schema_file"; then
+        log_err "schema.sql missing required table definition: $tbl"
+        return 1
+      fi
+    done
+  fi
 
   for key in \
     SCHEMA_VERSION \
@@ -329,12 +352,12 @@ verify_schema_and_manifest_parity() {
   fi
 
   if [[ "$ROW_COUNT_INDEXER_CHECKPOINTS" -gt 0 ]]; then
-    if ! grep -Fq "indexer_checkpoints" "$data_file"; then
-      log_err "indexer_checkpoints parity mismatch: manifest count=$ROW_COUNT_INDEXER_CHECKPOINTS but data.sql has no indexer_checkpoints rows"
+    if ! grep -Fq "$expected_cp_table" "$data_file"; then
+      log_err "${expected_cp_table} parity mismatch: manifest count=$ROW_COUNT_INDEXER_CHECKPOINTS but data.sql has no ${expected_cp_table} rows"
       return 1
     fi
     if [[ "$INDEXER_CHECKPOINT_HASH" != "none" ]] && ! grep -Fq "$INDEXER_CHECKPOINT_HASH" "$data_file"; then
-      log_err "indexer_checkpoints hash parity mismatch: expected '$INDEXER_CHECKPOINT_HASH' in data.sql"
+      log_err "${expected_cp_table} hash parity mismatch: expected '$INDEXER_CHECKPOINT_HASH' in data.sql"
       return 1
     fi
   fi
@@ -390,6 +413,7 @@ cmd_restore() {
     fi
   done
 
+  psql "$dsn" --set=ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'orbitra_runtime') THEN CREATE ROLE orbitra_runtime NOLOGIN; END IF; END \$\$;"
   psql "$dsn" --set=ON_ERROR_STOP=1 --file="$backup_dir/schema.sql"
   if [[ -f "$backup_dir/orbitra.dump" ]]; then
     pg_restore --data-only --disable-triggers --exit-on-error --dbname="$dsn" "$backup_dir/orbitra.dump"
@@ -401,12 +425,12 @@ cmd_restore() {
   source "$backup_dir/manifest.env"
 
   local live_treasuries live_intents live_ledger live_audit live_checkpoints live_seq
-  live_treasuries="$(query_live_table_count "$dsn" "treasuries")"
-  live_intents="$(query_live_table_count "$dsn" "intents")"
-  live_ledger="$(query_live_table_count "$dsn" "ledger_entries")"
-  live_audit="$(query_live_table_count "$dsn" "audit_events")"
-  live_checkpoints="$(query_live_table_count "$dsn" "indexer_checkpoints")"
-  live_seq="$(psql "$dsn" -Atqc "SELECT COALESCE(MAX(last_seq), 0) FROM indexer_checkpoints;")"
+  live_treasuries="$(query_live_table_count "$dsn" "orb_treasury")"
+  live_intents="$(query_live_table_count "$dsn" "orb_intent")"
+  live_ledger="$(query_live_table_count "$dsn" "orb_ledger_entry")"
+  live_audit="$(query_live_table_count "$dsn" "orb_audit_event")"
+  live_checkpoints="$(query_live_table_count "$dsn" "orb_indexer_checkpoint")"
+  live_seq="$(psql "$dsn" -Atqc "SELECT COALESCE(MAX(height), 0) FROM orb_indexer_checkpoint;")"
 
   if [[ "$live_treasuries" != "$ROW_COUNT_TREASURIES" ]] ||
      [[ "$live_intents" != "$ROW_COUNT_INTENTS" ]] ||
@@ -453,8 +477,8 @@ cmd_resume_checkpoint() {
   fi
 
   local live_seq live_hash
-  live_seq="$(psql "$dsn" -Atqc "SELECT COALESCE(MAX(last_seq), 0) FROM indexer_checkpoints;")"
-  live_hash="$(psql "$dsn" -Atqc "SELECT COALESCE(MAX(checkpoint_hash), '') FROM indexer_checkpoints;")"
+  live_seq="$(psql "$dsn" -Atqc "SELECT COALESCE(MAX(height), 0) FROM orb_indexer_checkpoint;")"
+  live_hash="$(psql "$dsn" -Atqc "SELECT COALESCE((SELECT block_hash FROM orb_indexer_checkpoint ORDER BY height DESC, row_no DESC LIMIT 1), 'none');")"
 
   if [[ "$live_seq" -lt "$INDEXER_CHECKPOINT_SEQ" ]] ||
      { [[ "$live_seq" -eq "$INDEXER_CHECKPOINT_SEQ" ]] && [[ "$live_hash" != "$INDEXER_CHECKPOINT_HASH" ]]; }; then

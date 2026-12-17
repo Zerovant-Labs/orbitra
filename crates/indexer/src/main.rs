@@ -142,6 +142,98 @@ fn run_cli(args: &[String]) -> Result<(), String> {
             println!("{json_out}");
             Ok(())
         }
+        "lease-sqlx" => {
+            let db_url = std::env::var("DATABASE_URL")
+                .map_err(|_| "DATABASE_URL is required for lease-sqlx".to_owned())?;
+            let trimmed = db_url.trim();
+            if trimmed.is_empty() {
+                return Err("DATABASE_URL must not be empty".to_owned());
+            }
+            let org_id = arg_val(args, "--org")?;
+            let consumer = arg_val(args, "--consumer")?;
+            let now_secs: u64 = match opt_arg_val(args, "--now") {
+                Some(v) => v.parse().map_err(|_| "invalid --now".to_owned())?,
+                None => std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs(),
+            };
+            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio runtime: {e}"))?;
+            rt.block_on(async {
+                let pg = pg::PgIndexerStore::connect(trimmed).await?;
+                pg.ensure_schema().await?;
+                match pg.lease_outbox_sqlx(&org_id, &consumer, now_secs).await? {
+                    Some(leased) => {
+                        println!(
+                            "LEASED:{}:{}:{}",
+                            leased.job.id, leased.job.topic, leased.leased_until
+                        );
+                    }
+                    None => println!("EMPTY"),
+                }
+                Ok::<(), String>(())
+            })
+        }
+        "poll-once" => {
+            let db_url = std::env::var("DATABASE_URL")
+                .map_err(|_| "DATABASE_URL is required for poll-once".to_owned())?;
+            let trimmed = db_url.trim();
+            if trimmed.is_empty() {
+                return Err("DATABASE_URL must not be empty".to_owned());
+            }
+            let org_id = arg_val(args, "--org")?;
+            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio runtime: {e}"))?;
+            rt.block_on(async {
+                let pg = pg::PgIndexerStore::connect(trimmed).await?;
+                pg.ensure_schema().await?;
+                let poller = rpc::RpcPoller::new(rpc::RpcPollerConfig::default())?;
+                let probes = poller.probe_public_testnets().await;
+                let now_secs = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs();
+                let updated_at = format_utc_rfc3339(now_secs);
+                let mut persisted_height: Option<String> = None;
+                let mut checkpoint_hash: Option<String> = None;
+                if let Some(soroban) = probes
+                    .iter()
+                    .find(|p| p.name == "soroban-testnet" && p.reachable)
+                {
+                    if let Some(seq_str) = soroban
+                        .detail
+                        .split_whitespace()
+                        .find_map(|tok| tok.strip_prefix("ledger="))
+                        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+                    {
+                        let blk_hash = derive_scoped_hash(b"SOROBAN_LEDGER", &[seq_str]);
+                        let cp = orbitra_rail_common::IndexerCheckpoint {
+                            id: "00000000-0000-4000-8000-000000000901".to_owned(),
+                            org_id: org_id.clone(),
+                            network: NetworkId::StellarTestnet,
+                            stream: "soroban:events".to_owned(),
+                            height: seq_str.to_owned(),
+                            block_hash: blk_hash.clone(),
+                            cursor: format!("{seq_str}-0"),
+                            updated_at: updated_at.clone(),
+                        };
+                        pg.upsert_checkpoint_sqlx(&cp).await?;
+                        persisted_height = Some(seq_str.to_owned());
+                        checkpoint_hash = Some(blk_hash);
+                    }
+                }
+                let out = serde_json::json!({
+                    "orgId": org_id,
+                    "updatedAt": updated_at,
+                    "persistedHeight": persisted_height,
+                    "checkpointHash": checkpoint_hash,
+                    "probes": probes,
+                });
+                let json_out =
+                    serde_json::to_string_pretty(&out).map_err(|e| format!("json encode: {e}"))?;
+                println!("{json_out}");
+                Ok::<(), String>(())
+            })
+        }
         _ => Err(DomainError::Unavailable.to_string()),
     }
 }
