@@ -90,7 +90,7 @@ fn resolve_route_spec(
                 require_stellar_beneficiary: false,
                 divisible_by_ten: true,
                 allow_deposit: false,
-                fee: ((gross / 1_000) / 10) * 10,
+                fee: 0,
                 native_cap: 100_000,
             })
         }

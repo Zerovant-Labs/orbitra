@@ -291,7 +291,7 @@ fn t_014_native_fee_options_and_zro_rejection() {
     assert_eq!(opts.len(), ORBITRA_LZRECEIVE_OPTIONS_LEN);
     assert_eq!(
         hex_encode_prefixed(&opts),
-        "0x00030100110100000000000000000000000000030d40"
+        "0x000301001101000000000000000000000000000c3500"
     );
     let parsed_opts = validate_orbitra_lz_receive_options(&opts).unwrap();
     assert_eq!(parsed_opts.gas, DEFAULT_LZRECEIVE_GAS);

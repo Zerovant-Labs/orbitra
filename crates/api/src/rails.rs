@@ -196,7 +196,7 @@ fn build_oft_client(cfg: &BackendConfig, org_id: &str) -> Result<LiveOftRail, St
         stellar_endpoint: cfg.rails.lz_stellar_endpoint.clone(),
         dst_eid: orbitra_rail_layerzero::packet::SEPOLIA_EID,
         org_id: org_id.to_owned(),
-        policy_native_cap: 500_000,
+        policy_native_cap: 5_000_000,
     })
 }
 
@@ -210,7 +210,7 @@ fn build_its_client(cfg: &BackendConfig, org_id: &str) -> Result<LiveItsRail, St
         its_gateway: cfg.rails.axelar_its_gateway.clone(),
         token_id: cfg.rails.axelar_token_id,
         org_id: org_id.to_owned(),
-        policy_native_cap: 1_500_000,
+        policy_native_cap: 5_000_000,
     })
 }
 
@@ -515,6 +515,12 @@ pub async fn prepare_dispatch_payload(
             }
         }
         RouteId::OftStellarSepoliaOrblzV1 => {
+            if normalized_bound.fee_cap == 0
+                && normalized_bound.gross % 10 == 0
+                && normalized_bound.minimum == normalized_bound.gross
+            {
+                normalized_bound.minimum /= 10;
+            }
             if strict_live
                 && (cfg.rails.lz_oft_contract.trim().is_empty()
                     || cfg.rails.lz_sepolia_oft == [0u8; 20])

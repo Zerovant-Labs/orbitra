@@ -331,7 +331,7 @@ export function WorkspaceFrame({
             </strong>
             <p className="orb-muted">
               {state.mode === "TESTNET"
-                ? "Running in ORBITRA_MODE=TESTNET against /api/v1 on Stellar Testnet and Ethereum Sepolia (Circle CCTP V2 active)."
+                ? "Running in ORBITRA_MODE=TESTNET against /api/v1 on Stellar Testnet and Ethereum Sepolia (Circle CCTP V2, LayerZero OFT V2, and Axelar ITS active)."
                 : "Running deterministic fixtures in ORBITRA_MODE=LOCAL. No live testnet funds move and no published testnet proof exists yet."}
             </p>
           </div>

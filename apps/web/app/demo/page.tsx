@@ -30,7 +30,7 @@ export default function DemoPage() {
           <div className="orb-row-wrap">
             <span className="orb-chip orb-chip-accent">Environment: {mode}</span>
             <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
-              {isTestnet ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."}
+              {isTestnet ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
             </span>
           </div>
           <h1 className="orb-hero-title">Inspect a testnet settlement</h1>
@@ -68,7 +68,7 @@ export default function DemoPage() {
                 <p>
                   Orbitra is running in live testnet mode (<code className="orb-mono">ORBITRA_MODE={mode}</code>) against Stellar Testnet (<code className="orb-mono">stellar:testnet</code>) and Ethereum Sepolia (<code className="orb-mono">eip155:11155111</code>).
                 </p>
-                <span className="orb-chip orb-chip-success">Live testnet telemetry · Circle CCTP V2 operational</span>
+                <span className="orb-chip orb-chip-success">Live testnet telemetry · 4 routes operational (L01-L08)</span>
               </>
             ) : (
               <>
@@ -87,7 +87,7 @@ export default function DemoPage() {
                 <div className="orb-alert" role="status">
                   <strong>Live testnet proof verified on Stellar Testnet and Ethereum Sepolia.</strong>
                   <p>
-                    Deployed contracts and recorded CCTP V2 settlements (L01 upgrade, L02 funding, L03 ReferenceDeposit COMPLETED, L04 over-cap RECLAIMED, and L1 FAILED replay check).
+                    Deployed contracts and recorded settlements across CCTP V2 (L01 upgrade, L02 funding, L03 ReferenceDeposit COMPLETED, L04 over-cap RECLAIMED), LayerZero OFT V2 (L06 DELIVERED), Axelar ITS (L07 executed), and L1 FAILED adversarial checks.
                   </p>
                 </div>
                 <div className="orb-table-wrap" tabIndex={0} role="region" aria-label="Verified testnet transactions">

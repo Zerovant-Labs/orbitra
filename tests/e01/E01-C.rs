@@ -8,12 +8,12 @@ use std::vec::Vec as StdVec;
 
 use super::dispatch::{
     exec_dispatch, exec_pin_wasm, exec_remove, exec_revoke, exec_rollback, exec_set_pause,
-    exec_upgrade,
+    exec_set_rails, exec_upgrade, resolve_rail,
 };
 use super::storage::{
     compute_intent_digest, BoundIntent, ContractError, Grant, PolicyBackend, Rules, StoredGrant,
-    ACTION_REFERENCE_DEPOSIT, OUTCOME_ABSENT, OUTCOME_DISPATCHED, OUTCOME_HELD, ROUTE_CCTP_OUT,
-    SECONDS_PER_DAY, SEPOLIA_CHAIN_ID,
+    ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER, OUTCOME_ABSENT, OUTCOME_DISPATCHED, OUTCOME_HELD,
+    ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY, SEPOLIA_CHAIN_ID,
 };
 use super::{
     exec_activate, exec_approve, exec_constructor, exec_delegate, exec_expire, exec_reserve,
@@ -447,6 +447,9 @@ impl PolicyBackend for IsolatedBackend {
     fn emit_rolled_back(&mut self, _wasm_hash: BytesN<32>) {
         self.events.push("RolledBack");
     }
+    fn emit_rails_updated(&mut self, _count: u32) {
+        self.events.push("RailsUpdated");
+    }
 }
 
 fn addr(env: &Env, s: &str) -> Address {
@@ -822,4 +825,178 @@ fn t006_admin_gated_pin_upgrade_and_rollback() {
         exec_rollback(&mut backend, admin1),
         Err(ContractError::State)
     );
+}
+
+#[test]
+fn t007_admin_set_rails_and_multi_rail_dispatch() {
+    let (env, mut backend, mut rules, admin1, op1, agent1, rail_cctp) = setup_harness();
+    let rail_oft = addr(
+        &env,
+        "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    );
+    let rail_its = addr(
+        &env,
+        "CC7LAC4S7KAPIM26WKWFSOXWLNLSG7EXTC2EVY2H2UPKSTX3Z2A7M5YP",
+    );
+
+    assert_eq!(
+        exec_set_rails(
+            &mut backend,
+            op1.clone(),
+            Vec::from_array(
+                &env,
+                [rail_cctp.clone(), rail_oft.clone(), rail_its.clone()]
+            ),
+        ),
+        Err(ContractError::Auth)
+    );
+
+    backend.mock_all_auths = false;
+    assert_eq!(
+        exec_set_rails(
+            &mut backend,
+            admin1.clone(),
+            Vec::from_array(
+                &env,
+                [rail_cctp.clone(), rail_oft.clone(), rail_its.clone()]
+            ),
+        ),
+        Err(ContractError::Auth)
+    );
+    backend.mock_all_auths = true;
+
+    assert_eq!(
+        exec_set_rails(
+            &mut backend,
+            admin1.clone(),
+            Vec::from_array(&env, [rail_cctp.clone(), rail_cctp.clone()]),
+        ),
+        Err(ContractError::Route)
+    );
+    assert_eq!(
+        exec_set_rails(
+            &mut backend,
+            admin1.clone(),
+            Vec::from_array(&env, [rail_cctp.clone(), op1.clone()]),
+        ),
+        Err(ContractError::Auth)
+    );
+    let treasury_addr = backend.current_contract_address();
+    assert_eq!(
+        exec_set_rails(
+            &mut backend,
+            admin1.clone(),
+            Vec::from_array(&env, [treasury_addr]),
+        ),
+        Err(ContractError::Route)
+    );
+
+    let updated = Vec::from_array(
+        &env,
+        [rail_cctp.clone(), rail_oft.clone(), rail_its.clone()],
+    );
+    exec_set_rails(&mut backend, admin1.clone(), updated.clone()).unwrap();
+    assert_eq!(backend.rails, updated);
+    assert_eq!(backend.events.last().copied(), Some("RailsUpdated"));
+    assert_eq!(
+        resolve_rail(&updated, ROUTE_CCTP_OUT),
+        Ok(rail_cctp.clone())
+    );
+    assert_eq!(resolve_rail(&updated, ROUTE_OFT_OUT), Ok(rail_oft.clone()));
+    assert_eq!(resolve_rail(&updated, ROUTE_ITS_OUT), Ok(rail_its.clone()));
+
+    let orblz_asset = Bytes::from_slice(&env, b"runtime:ORBLZ:SAC");
+    let orbax_asset = Bytes::from_slice(&env, b"runtime:ORBAX:ITS");
+
+    // Version 2: LayerZero OFT outbound dispatch routes to rail_oft
+    rules.asset = orblz_asset.clone();
+    rules.routes = Vec::from_array(&env, [ROUTE_OFT_OUT]);
+    rules.actions = Vec::from_array(&env, [ACTION_TRANSFER]);
+    rules.fee_cap = 0;
+    rules.native_cap = 5_000_000;
+    rules.minimum = 100_000;
+    exec_activate(&mut backend, admin1.clone(), 2, rules.clone()).unwrap();
+    let oft_grant = BytesN::from_array(&env, &[0x44u8; 32]);
+    exec_delegate(
+        &mut backend,
+        admin1.clone(),
+        Grant {
+            id: oft_grant.clone(),
+            agent: agent1.clone(),
+            route: ROUTE_OFT_OUT,
+            asset: orblz_asset.clone(),
+            cap: 5_000_000,
+            until: BASE_TS + SECONDS_PER_DAY * 2,
+        },
+    )
+    .unwrap();
+    let mut oft_intent = sample_intent(
+        &backend,
+        2,
+        agent1.clone(),
+        oft_grant,
+        1_000_000,
+        0x45,
+        BASE_TS + 3600,
+    );
+    oft_intent.route = ROUTE_OFT_OUT;
+    oft_intent.source_asset = orblz_asset;
+    oft_intent.destination_asset = Bytes::from_slice(&env, b"runtime:ORBLZ:OFT");
+    oft_intent.action = ACTION_TRANSFER;
+    oft_intent.handler = BytesN::from_array(&env, &[0u8; 20]);
+    oft_intent.fee_cap = 0;
+    oft_intent.native_cap = 2_000_000;
+    oft_intent.minimum = 100_000;
+    exec_approve(
+        &mut backend,
+        admin1.clone(),
+        oft_intent.clone(),
+        BASE_TS + 3600,
+    )
+    .unwrap();
+    exec_reserve(&mut backend, op1.clone(), oft_intent.clone()).unwrap();
+    exec_dispatch(&mut backend, op1.clone(), oft_intent).unwrap();
+    assert_eq!(backend.rail_calls.last().unwrap().0, rail_oft);
+
+    // Version 3: Axelar ITS outbound dispatch routes to rail_its
+    rules.asset = orbax_asset.clone();
+    rules.routes = Vec::from_array(&env, [ROUTE_ITS_OUT]);
+    rules.fee_cap = 100_000;
+    rules.minimum = 900_000;
+    exec_activate(&mut backend, admin1.clone(), 3, rules).unwrap();
+    let its_grant = BytesN::from_array(&env, &[0x46u8; 32]);
+    exec_delegate(
+        &mut backend,
+        admin1.clone(),
+        Grant {
+            id: its_grant.clone(),
+            agent: agent1.clone(),
+            route: ROUTE_ITS_OUT,
+            asset: orbax_asset.clone(),
+            cap: 5_000_000,
+            until: BASE_TS + SECONDS_PER_DAY * 2,
+        },
+    )
+    .unwrap();
+    let mut its_intent = sample_intent(
+        &backend,
+        3,
+        agent1,
+        its_grant,
+        1_000_000,
+        0x47,
+        BASE_TS + 3600,
+    );
+    its_intent.route = ROUTE_ITS_OUT;
+    its_intent.source_asset = orbax_asset.clone();
+    its_intent.destination_asset = orbax_asset;
+    its_intent.action = ACTION_TRANSFER;
+    its_intent.handler = BytesN::from_array(&env, &[0u8; 20]);
+    its_intent.fee_cap = 0;
+    its_intent.native_cap = 1_000_000;
+    its_intent.minimum = 900_000;
+    exec_approve(&mut backend, admin1, its_intent.clone(), BASE_TS + 3600).unwrap();
+    exec_reserve(&mut backend, op1.clone(), its_intent.clone()).unwrap();
+    exec_dispatch(&mut backend, op1, its_intent).unwrap();
+    assert_eq!(backend.rail_calls.last().unwrap().0, rail_its);
 }

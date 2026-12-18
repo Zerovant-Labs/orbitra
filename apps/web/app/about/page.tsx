@@ -23,7 +23,7 @@ export default function AboutPage() {
               <div className="orb-row-wrap">
                 <span className="orb-chip orb-chip-accent">Zerovant Labs · {mode}</span>
                 <span className={mode === "TESTNET" ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
-                  {mode === "TESTNET" ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."}
+                  {mode === "TESTNET" ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
                 </span>
               </div>
               <h1 className="orb-hero-title">About Orbitra</h1>

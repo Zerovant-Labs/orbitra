@@ -21,4 +21,4 @@ A gateway approval without ITS token mint stays pending; unexpected token manage
 
 ## Related evidence
 
-No published testnet proof yet. External Axelarscan links are omitted pending Blocker B03.
+No published testnet proof yet. External Axelarscan links are omitted in local mode.
