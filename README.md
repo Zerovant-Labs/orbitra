@@ -4,14 +4,37 @@ Policy-controlled, recoverable cross-chain treasury settlement between Stellar T
 
 Orbitra separates agent proposal from admin approval and enforces budget limits, fee ceilings, replay protection, and bounded reclaim semantics across three independent cross-chain rails.
 
+## Live Testnet Deployment (`ORBITRA_MODE=TESTNET`)
+
+- **Public Web & API:** [https://orbitra.79-137-204-191.nip.io](https://orbitra.79-137-204-191.nip.io) (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`)
+- **Runtime Config:** Bound to `config/testnet.manifest.json` (`revision = R2.1`, `specDigest = e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`) with `orbitra-api`, `orbitra-web`, `orbitra-indexer`, and PostgreSQL 17 (`orbitra_testnet`).
+
+### Deployed Contracts
+
+| Component | Network | Address |
+| :--- | :--- | :--- |
+| `TreasuryPolicy` (Soroban) | `stellar:testnet` | [`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`](https://stellar.expert/explorer/testnet/contract/CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ) |
+| `RailCctp` (Soroban) | `stellar:testnet` | [`CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T`](https://stellar.expert/explorer/testnet/contract/CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T) |
+| `OrbitraVault` (EVM) | `eip155:11155111` | [`0x1324eE360C5e0B18fc793DE9712F3266447Da7BA`](https://sepolia.etherscan.io/address/0x1324eE360C5e0B18fc793DE9712F3266447Da7BA) |
+| `ReferenceDeposit` (EVM) | `eip155:11155111` | [`0x2A4951dec50691aCe423b828eDeA7bb190838F7d`](https://sepolia.etherscan.io/address/0x2A4951dec50691aCe423b828eDeA7bb190838F7d) |
+| `OrbitraTestOFT` (`B02` pending) | `eip155:11155111` | [`0x869a0707429f7d77A23B15978d460Db8EbfE24b8`](https://sepolia.etherscan.io/address/0x869a0707429f7d77A23B15978d460Db8EbfE24b8) |
+
+### Live Verification Evidence (`Circle CCTP V2` + L1 Adversarial Proof)
+
+- **`L01` Policy Upgrade (`pin_wasm` -> `upgrade`):** [`b7a62c68c14875782a89bff2d61d500be4cf225f1dec155cb88ed2f9743feb21`](https://stellar.expert/explorer/testnet/tx/b7a62c68c14875782a89bff2d61d500be4cf225f1dec155cb88ed2f9743feb21) (WASM `dc0a2894d4a809dcdc7f41ac24014116429a24039f1ff78f4eea8e6014f79cf6`)
+- **`L02` Sepolia -> Stellar USDC:** Standard burn [`0x1996084883e8de8de8601ffd641bf717a3f4352e3af4a724fa92c2e66c66f11e`](https://sepolia.etherscan.io/tx/0x1996084883e8de8de8601ffd641bf717a3f4352e3af4a724fa92c2e66c66f11e) -> `mint_and_forward` [`3667e3b2f58163e30ca3c937d2a8786df0e90106fc9b37cb538148e4a5bd47fc`](https://stellar.expert/explorer/testnet/tx/3667e3b2f58163e30ca3c937d2a8786df0e90106fc9b37cb538148e4a5bd47fc); Fast burn [`0x880219d93b6e2f02b3ea83417363349d2df709a2ed7c1b25775e951e34105148`](https://sepolia.etherscan.io/tx/0x880219d93b6e2f02b3ea83417363349d2df709a2ed7c1b25775e951e34105148) -> [`4f3db6847737caf30be3cddeea7683cfe9f79cd162590cef6da96a4501d51763`](https://stellar.expert/explorer/testnet/tx/4f3db6847737caf30be3cddeea7683cfe9f79cd162590cef6da96a4501d51763)
+- **`L03` Outbound `COMPLETED` (`1.0000000 USDC`):** Dispatch [`fb38c032bf905e73b6c07c433806005d894e46569c09c37061c1e489fdc81a2a`](https://stellar.expert/explorer/testnet/tx/fb38c032bf905e73b6c07c433806005d894e46569c09c37061c1e489fdc81a2a) -> `receiveCctp` [`0x700ccea5772b02daccd39d231506f4d88503f5b213f416227e6dd835e52eb65e`](https://sepolia.etherscan.io/tx/0x700ccea5772b02daccd39d231506f4d88503f5b213f416227e6dd835e52eb65e) -> `execute` [`0x91659b13ef31a2f693f32fb4ed9d7b880f568d9153260fc72cfe296d277e8cf1`](https://sepolia.etherscan.io/tx/0x91659b13ef31a2f693f32fb4ed9d7b880f568d9153260fc72cfe296d277e8cf1) -> `withdraw` [`0x32b56805c4ef5521b10e00c2c866daaa51db789016ece0cfd5d7c62d5456fe7f`](https://sepolia.etherscan.io/tx/0x32b56805c4ef5521b10e00c2c866daaa51db789016ece0cfd5d7c62d5456fe7f)
+- **`L04` Over-Cap Recovery `RECLAIMED` (`2.0000000 USDC`):** Dispatch [`dc643296105aa60e0fb1129ad0de583f4b6269321b0344a2a5ec30bbd48391d7`](https://stellar.expert/explorer/testnet/tx/dc643296105aa60e0fb1129ad0de583f4b6269321b0344a2a5ec30bbd48391d7) -> `receiveCctp` [`0xabd36f187cd0aff433754566d6e88c3262ea871a9536f9ffef0013596aaec6cf`](https://sepolia.etherscan.io/tx/0xabd36f187cd0aff433754566d6e88c3262ea871a9536f9ffef0013596aaec6cf) -> `execute` rejected to `RECOVERABLE` [`0x96386bc56ee9e84dbc1046c6683195a00969283c5418506cfc5c078328ae1832`](https://sepolia.etherscan.io/tx/0x96386bc56ee9e84dbc1046c6683195a00969283c5418506cfc5c078328ae1832) -> beneficiary `reclaim` [`0x11397ba564f79aec5540704e3ad9edb378152455f10b7467fe472f9215ff19fc`](https://sepolia.etherscan.io/tx/0x11397ba564f79aec5540704e3ad9edb378152455f10b7467fe472f9215ff19fc)
+- **Adversarial L1 `FAILED` Replay Rejection:** Duplicate `OrbitraVault.receiveCctp` [`0x65dab2fb2aec2ee7f1d6f6d83bd96791e762eaaf7d37f144fac9f31e6fa085f4`](https://sepolia.etherscan.io/tx/0x65dab2fb2aec2ee7f1d6f6d83bd96791e762eaaf7d37f144fac9f31e6fa085f4) reverted on Sepolia (`status 0x0`)
+
 ## Supported Routes (`R2.1`)
 
-| Route ID | Provider | Path | Operation | Recovery Semantics |
-| :--- | :--- | :--- | :--- | :--- |
-| `cctp-stellar-sepolia-usdc-v1` | Circle CCTP V2 | `stellar:testnet` (domain `27`) -> `eip155:11155111` (domain `0`) | `TRANSFER_AND_ACTION` (`OrbitraVault` + `ReferenceDeposit`) | Beneficiary retry or single `86400s` timelock reclaim on action failure |
-| `cctp-sepolia-stellar-usdc-v1` | Circle CCTP V2 | `eip155:11155111` (domain `0`) -> `stellar:testnet` (domain `27`) | `TRANSFER` | None (final upon bridge mint) |
-| `oft-stellar-sepolia-orblz-v1` | LayerZero V2 OFT | `stellar:testnet` (EID `40600`) -> `eip155:11155111` (EID `40161`) | `TRANSFER` (lock on Stellar, mint remote OFT) | None |
-| `its-stellar-sepolia-orbax-v1` | Axelar ITS | `stellar-2026-q1-2` -> `ethereum-sepolia` | `TRANSFER` | None |
+| Route ID | Provider | Path | Operation | Recovery Semantics | Testnet Manifest Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `cctp-stellar-sepolia-usdc-v1` | Circle CCTP V2 | `stellar:testnet` (domain `27`) -> `eip155:11155111` (domain `0`) | `TRANSFER_AND_ACTION` (`OrbitraVault` + `ReferenceDeposit`) | Beneficiary retry or single `86400s` timelock reclaim on action failure | `LIVE_VERIFIED` (`enabled`) |
+| `cctp-sepolia-stellar-usdc-v1` | Circle CCTP V2 | `eip155:11155111` (domain `0`) -> `stellar:testnet` (domain `27`) | `TRANSFER` | None (final upon bridge mint) | `LIVE_VERIFIED` (`enabled`) |
+| `oft-stellar-sepolia-orblz-v1` | LayerZero V2 OFT | `stellar:testnet` (EID `40600`) -> `eip155:11155111` (EID `40161`) | `TRANSFER` (lock on Stellar, mint remote OFT) | None | `UNVERIFIED` (`B02`, disabled) |
+| `its-stellar-sepolia-orbax-v1` | Axelar ITS | `stellar-2026-q1-2` -> `ethereum-sepolia` | `TRANSFER` | None | `UNVERIFIED` (`B03`, disabled) |
 
 ## Repository Layout
 
@@ -78,8 +101,8 @@ pnpm --filter @orbitra/web start
 docker compose --profile foundation up --build
 ```
 
-## Testnet Harness & Known Limitations
+## Testnet Harness and Known Limitations
 
-`ORBITRA_MODE=LOCAL` runs against frozen fixtures and loopback HTTP mocks by default. Transitioning to `ORBITRA_MODE=TESTNET` requires a manifest validated against `config/testnet.schema.json`, real RPC endpoints, and deployed contract IDs (`scripts/testnet/README.md`).
+`ORBITRA_MODE=LOCAL` runs against frozen fixtures and loopback HTTP mocks by default for deterministic offline verification. Live `ORBITRA_MODE=TESTNET` binds against `config/testnet.manifest.json`, real RPC endpoints, deployed CCTP V2 contracts, PostgreSQL 17, and `orbitra-indexer` (`scripts/testnet/README.md`).
 
-For current prototype boundaries, recovery rules, and live testnet blockers (`No published testnet proof yet.`), read [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
+For current prototype boundaries, recovery rules, verified live proofs, and remaining upstream blockers (`B02` LayerZero OFT and `B03` Axelar ITS), read [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
