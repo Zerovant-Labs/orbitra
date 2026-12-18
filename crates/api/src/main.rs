@@ -2480,3 +2480,7 @@ mod e06_b_tests;
 #[cfg(test)]
 #[path = "../../../tests/e06/E06-C.rs"]
 mod e06_c_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/E06-D.rs"]
+mod e06_d_tests;

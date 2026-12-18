@@ -33,3 +33,6 @@ manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 Draft202012Validator(schema).validate(manifest)
 print(f"Release manifest verified: mode={manifest['mode']} revision={manifest['revision']}")
 PY
+
+node scripts/verify-evidence.mjs --manifest "$manifest_path"
+node --test tests/e08/verify-evidence.test.mjs

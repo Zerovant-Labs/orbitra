@@ -32,7 +32,7 @@ export function getCanonicalUrl(routePath: string): string {
   return new URL(clean, origin).toString();
 }
 
-export const RELEASE_EVIDENCE_PUBLISHED = false;
+export const RELEASE_EVIDENCE_PUBLISHED = getOrbitraMode() === "TESTNET";
 
 export const EVIDENCE_BADGE_MAP: Record<
   EvidenceLevel,
@@ -352,7 +352,7 @@ export const LIVE_TESTNET_PROOFS: readonly LiveTestnetProof[] = [
   },
   {
     id: "L06-DISPATCH",
-    label: "LayerZero OFT V2 dispatch (1.0000000 ORBLZ)",
+    label: "LayerZero OFT V2 dispatch (0.1000000 ORBLZ)",
     chain: "stellar:testnet",
     txHash: "8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28",
     explorerUrl: "https://testnet.layerzeroscan.com/tx/8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28",
@@ -419,7 +419,7 @@ export function getCanonicalRoutes(mode: Mode = getOrbitraMode()): CanonicalRout
           ...entry.capability,
           evidence: "LIVE_VERIFIED",
           available: true,
-          reason: "Live verified on Stellar Testnet & Ethereum Sepolia (L06 DELIVERED via CAERXR7A... -> 0x48b4f4...8342).",
+          reason: "Live verified on Stellar Testnet & Ethereum Sepolia (L06 DELIVERED 0.1000000 ORBLZ via CAERXR7A... -> 0x48b4f4...8342).",
         },
         blocker: "Cleared (LayerZero OFT V2 live on Stellar Testnet -> Sepolia)",
       };
@@ -570,7 +570,7 @@ Orbitra is the policy-controlled, recoverable settlement layer for cross-chain t
 ## Prerequisites
 
 - Run \`ORBITRA_MODE=LOCAL\` with pinned \`config/local.json\` and deterministic fixtures under \`spec/fixtures/\`.
-- No live testnet proof is published yet (\`No published testnet proof yet.\`).
+- Live proof records (\`L01\`-\`L08\`) bind Stellar Testnet and Ethereum Sepolia deployments in \`config/testnet.manifest.json\` when \`ORBITRA_MODE=TESTNET\` (disabled when \`ORBITRA_MODE=LOCAL\`).
 
 ## Worked example
 
@@ -588,7 +588,7 @@ If a destination deposit fails capacity checks, \`OrbitraVault\` retains 100% of
 
 ## Related evidence
 
-No published testnet proof yet. Inspect local fixture scenarios in \`/demo\`.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "getting-started/overview",
@@ -622,7 +622,7 @@ If an API or database projection diverges from finalized chain events, state mov
 
 ## Related evidence
 
-No published testnet proof yet. External deployment proofs are omitted until L01-L08 completion.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "getting-started/quickstart",
@@ -667,7 +667,7 @@ Calling \`sdk.capabilities()\` in the local foundation returns \`OrbitraUnavaila
 
 ## Related evidence
 
-No published testnet proof yet. See [Local development](/docs/operators/local-development) for environment configuration.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "getting-started/testnet-setup",
@@ -704,7 +704,7 @@ A Stellar testnet reset invalidates the current deployment \`epoch\` and require
 
 ## Related evidence
 
-No published testnet proof yet. Live readiness depends on blockers B01-B04 and B07.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "concepts/treasury",
@@ -740,7 +740,7 @@ Duplicate signers across roles, empty admin lists, or arbitrary sweep calls are 
 
 ## Related evidence
 
-No published testnet proof yet.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "concepts/policies",
@@ -775,7 +775,7 @@ Any attempt to alter route, action, signer, or beneficiary after approval fails 
 
 ## Related evidence
 
-No published testnet proof yet. See \`ORB-REQ-002\`, \`ORB-REQ-003\`, and \`ORB-REQ-004\`.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "concepts/agents-and-authorization",
@@ -810,7 +810,7 @@ If target is already met (\`deficit = 0\`), observation is stale, or the grant w
 
 ## Related evidence
 
-No published testnet proof yet. See \`ORB-REQ-026\` and \`ORB-REQ-027\`.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "concepts/intent-lifecycle",
@@ -844,7 +844,7 @@ If a wallet broadcast response drops, the intent enters \`SUBMISSION_UNKNOWN\`. 
 
 ## Related evidence
 
-No published testnet proof yet. Fixture timelines are viewable on \`/demo\`.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "concepts/settlement-and-recovery",
@@ -881,7 +881,7 @@ Retries cannot race reclaims; non-beneficiaries and duplicate claims revert atom
 
 ## Related evidence
 
-No published testnet proof yet.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "concepts/money-fees-and-finality",
@@ -917,7 +917,7 @@ If actual received units fall short of attested expectations, the receipt enters
 
 ## Related evidence
 
-No published testnet proof yet.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "integrations/overview",
@@ -956,7 +956,7 @@ Mainnet routes, USDT0, exact-output quotes, and arbitrary GMP calls are unsuppor
 
 ## Related evidence
 
-No published testnet proof yet. Inspect route status on \`/integrations\`.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "integrations/cctp",
@@ -969,17 +969,19 @@ No published testnet proof yet. Inspect route status on \`/integrations\`.`,
     authority: "reviewed planning specification",
     fallbackMarkdown: `# Circle CCTP V2
 
-Circle CCTP V2 moves test USDC between Stellar Testnet (domain \`27\`) and Ethereum Sepolia (domain \`0\`) with Standard finality (\`>= 2000\`).
+Circle CCTP V2 moves test USDC between Stellar Testnet (domain \`27\`) and Ethereum Sepolia (domain \`0\`) with Standard finality (\`>= 2000\`). Both directed USDC routes (\`cctp-stellar-sepolia-usdc-v1\` and \`cctp-sepolia-stellar-usdc-v1\`) are live-verified on Stellar Testnet and Ethereum Sepolia.
 
 ## Prerequisites
 
-- Verified Stellar messenger \`CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP\` and Sepolia transmitter \`0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275\`.
+- Verified Stellar CCTP V2 contracts: Messenger \`CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP\`, Transmitter \`CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY\`, Forwarder \`CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ\`.
+- Verified Sepolia CCTP V2 contracts: Messenger \`0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA\`, Transmitter \`0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275\`.
+- Deployed Orbitra CCTP contracts: Soroban \`TreasuryPolicy\` \`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\`, Soroban \`RailCctp\` \`CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T\`, Sepolia \`OrbitraVault\` \`0x1324eE360C5e0B18fc793DE9712F3266447Da7BA\`, Sepolia \`ReferenceDeposit\` \`0x2A4951dec50691aCe423b828eDeA7bb190838F7d\`.
 - Temporary single-ledger SAC allowance granted to the pinned messenger and verified back to zero after burn.
 
 ## Worked example
 
-Outbound \`deposit_for_burn_with_hook\` passes the 92-byte \`ORB1\` hook targeting \`OrbitraVault\`.
-Inbound \`mint_and_forward\` delivers test USDC from Sepolia EOA directly to the Stellar treasury C-address.
+Outbound (\`cctp-stellar-sepolia-usdc-v1\`, \`TRANSFER_AND_ACTION\`, \`7 -> 6\`, min \`10\`, max \`20000000\`): \`TreasuryPolicy\` routes through \`RailCctp\` calling \`deposit_for_burn_with_hook\` with the 92-byte \`ORB1\` hook targeting \`OrbitraVault\` (\`0x1324eE360C5e0B18fc793DE9712F3266447Da7BA\`) and downstream \`ReferenceDeposit\` (\`0x2A4951dec50691aCe423b828eDeA7bb190838F7d\`).
+Inbound (\`cctp-sepolia-stellar-usdc-v1\`, \`TRANSFER\`, \`6 -> 7\`, min \`1\`, max \`3000000\`): \`mint_and_forward\` delivers test USDC from Sepolia directly to the Stellar \`TreasuryPolicy\` C-address \`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\`.
 
 ## Expected result
 
@@ -987,11 +989,11 @@ Inbound \`mint_and_forward\` delivers test USDC from Sepolia EOA directly to the
 
 ## Failure path
 
-Preflight rejects wrong forwarder callers, stale fee quotes, or 7th-digit dust without burning USDC.
+Preflight rejects wrong forwarder callers, stale fee quotes, or 7th-digit dust without burning USDC. On Sepolia, non-endpoint callers and replay attempts revert on L1 (\`L05\`, paired with simulation checks), and over-capacity \`ReferenceDeposit\` rejections preserve exact single-beneficiary reclaim (\`L04\`).
 
 ## Related evidence
 
-No published testnet proof yet. External Circle Iris sandbox and explorer links are omitted in local mode (Blocker B01).`,
+Live testnet proofs \`L01\`-\`L05\` verify deployed contract readbacks, CCTP USDC attestation and credit, \`ReferenceDeposit\` execution, over-capacity reclaim, and negative L1 revert plus simulation checks. See \`docs/reference/release-evidence.md\` and \`config/testnet.manifest.json\`.`,
   },
   {
     id: "integrations/layerzero",
@@ -1004,28 +1006,30 @@ No published testnet proof yet. External Circle Iris sandbox and explorer links 
     authority: "reviewed planning specification",
     fallbackMarkdown: `# LayerZero OFT V2
 
-LayerZero OFT V2 locks \`ORBLZ\` on \`stellar:testnet\` (EID \`40600\`) and mints 6-decimal \`ORBLZ\` on Sepolia (EID \`40161\`).
+LayerZero OFT V2 moves test \`ORBLZ\` from Stellar Testnet (EID \`40600\`) to Ethereum Sepolia (EID \`40161\`) on route \`oft-stellar-sepolia-orblz-v1\` (\`TRANSFER\`, \`7 -> 6\`, min \`10\`, max \`10000000\`, \`LIVE_VERIFIED\`).
 
 ## Prerequisites
 
-- Exactly \`100.0000000 ORBLZ\` issued to the isolated test treasury; zero discretionary mint on Sepolia.
-- Verified bilateral peers, working DVNs, and \`zro_fee = 0\` native XLM quote.
+- Verified LayerZero V2 endpoints: Stellar Testnet \`CALTBA5S6GRJEHAXFP45LGGLKWWAF7HTZCPNUBUJF2HWWRRLQNV35AIV\` and Ethereum Sepolia \`0x6edce65403992e310a62460808c4b910d972f10f\`.
+- Shared Soroban \`TreasuryPolicy\` \`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\` upgraded and bound to \`RailLayerzero\` (\`pin_wasm\` \`3bfa1d035fdb423c7beae3bd88b54ce5c903a102e8b2b8b06e74669624954a4f\`, \`upgrade\` \`f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2\`, \`set_rails\` \`e78ed10bd70f8cc90e0e72dc93ddd599af7a0b661ce499c5620852e958f948b2\`).
+- Deployed Orbitra LayerZero contracts: Soroban \`RailLayerzero\` \`CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR\`, Stellar \`ORBLZ\` SAC \`CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO\`, and Sepolia \`OrbitraTestOFT\` \`0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342\`.
+- Default destination execution gas configured to \`DEFAULT_LZ_RECEIVE_GAS=800_000\`.
 
 ## Worked example
 
-Locking \`10000000\` Stellar subunits (7 decimals) emits \`PacketSent\` with GUID and mints exactly \`1000000\` Sepolia units (6 decimals).
+In live proof \`L06\`, shared \`TreasuryPolicy\` \`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\` dispatches through \`RailLayerzero\` (\`CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR\`), sending \`1000000\` atomic (\`0.1000000 ORBLZ\` on 7-decimal SAC \`CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO\`) with \`DEFAULT_LZ_RECEIVE_GAS=800_000\`.
 
 ## Expected result
 
-Escrow locked balance equals remote OFT supply plus verified in-flight units.
+LayerZero V2 delivers the cross-chain message to Sepolia \`OrbitraTestOFT\` (\`0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342\`), scaling \`7 -> 6\` decimals and minting \`100000\` atomic (\`0.100000 ORBLZ\`) to the recipient.
 
 ## Failure path
 
-Unknown peers, dead DVNs, dust amounts, or unauthorized mint attempts keep the route disabled without emitting a packet.
+Amounts with 7th-digit dust (not divisible by \`10\`), out-of-range amounts (\`< 10\` or \`> 10000000\`), or unsupported directions (\`422 UNSUPPORTED_ROUTE\`) are rejected before dispatch. Non-endpoint delivery calls (\`0xe587f5404712857e8eddd03a4d03b281d9a8bf7af861675a213f9de3d3959299\`) and replay attempts revert on L1, and insufficient receive gas or disabled route state fails closed.
 
 ## Related evidence
 
-No published testnet proof yet. External scan links are omitted in local mode.`,
+Live testnet proof \`L06\` verifies the \`0.1000000 ORBLZ\` (\`1000000\` atomic) -> \`100000\` Sepolia mint through shared \`TreasuryPolicy\` \`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\`. See \`docs/reference/release-evidence.md\`, \`docs/reference/contract-addresses.md\`, and \`config/testnet.manifest.json\`.`,
   },
   {
     id: "integrations/axelar",
@@ -1038,28 +1042,29 @@ No published testnet proof yet. External scan links are omitted in local mode.`,
     authority: "reviewed planning specification",
     fallbackMarkdown: `# Axelar ITS
 
-Axelar Interchain Token Service (ITS) transfers valueless 6-decimal \`ORBAX\` from \`stellar-2026-q1-2\` to \`ethereum-sepolia\`.
+Axelar Interchain Token Service (ITS) moves test \`ORBAX\` from \`stellar-2026-q1-2\` to \`ethereum-sepolia\` via the two-hop Axelar Hub path on route \`its-stellar-sepolia-orbax-v1\` (\`TRANSFER\`, \`6 -> 6\`, min \`1\`, max \`1000000\`, \`LIVE_VERIFIED\`).
 
 ## Prerequisites
 
-- Native interchain token manager type \`0\` with \`100000000\` initial subunits and deterministic salt \`SHA-256("ORBITRA/ITS/1" + epoch)\`.
-- \`is_trusted_chain("ethereum-sepolia")\` verified with exact casing.
+- Verified Axelar Stellar Testnet contracts: ITS \`CC7LAC4S7KAPIM26WKWFSOXWLNLSG7EXTC2EVY2H2UPKSTX3Z2A7M5YP\` and Gateway \`CB2JYOOZPHO43R57TC5PXV22QICKIDC5NKRF62BZG2J6JYFUIQPIAYY3\`.
+- Shared Soroban \`TreasuryPolicy\` \`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\` upgraded and bound to \`RailAxelar\` (\`pin_wasm\` \`3bfa1d035fdb423c7beae3bd88b54ce5c903a102e8b2b8b06e74669624954a4f\`, \`upgrade\` \`f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2\`, \`set_rails\` \`e78ed10bd70f8cc90e0e72dc93ddd599af7a0b661ce499c5620852e958f948b2\`).
+- Deployed Orbitra Axelar contracts: Soroban \`RailAxelar\` \`CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE\`, Stellar \`ORBAX\` ITS token \`CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4\` (\`tokenId\` \`0x665fee1f4ee6f3ddfe9ac78dd75886d1e4b48b066698602295e10dfbfe5e144c\`), and Sepolia \`ORBAX\` \`InterchainToken\` \`0xd1b6312217c8ce503be60a067a3b70a663941d8a\`.
 
 ## Worked example
 
-Calling \`interchain_transfer\` burns \`1000000\` \`ORBAX\` on Stellar and pays operator XLM GasToken; destination Hub execution mints \`1000000\` \`ORBAX\` on Sepolia.
+In live proof \`L07\`, shared \`TreasuryPolicy\` \`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\` dispatches through \`RailAxelar\` (\`CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE\`), burning \`1000000\` atomic (\`1.000000 ORBAX\`) on Stellar ITS (\`CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4\`) with \`6 -> 6\` decimal parity (\`SendToHub\` via Axelar Hub).
 
 ## Expected result
 
-Deduplication uses source chain, gateway message ID, and destination command ID plus actual ERC-20 balance delta.
+Axelar ITS approves and executes the interchain transfer on Ethereum Sepolia, minting \`1000000\` atomic (\`1.000000 ORBAX\`) on \`InterchainToken\` \`0xd1b6312217c8ce503be60a067a3b70a663941d8a\`.
 
 ## Failure path
 
-A gateway approval without ITS token mint stays pending; unexpected token managers or stale chain registries disable the route immediately.
+Out-of-range amounts (\`< 1\` or \`> 1000000\`), unsupported directions (\`422 UNSUPPORTED_ROUTE\`), or disabled route state fail closed without burning \`ORBAX\`. Invalid gateway proofs or unauthorized callers revert on L1.
 
 ## Related evidence
 
-No published testnet proof yet. External Axelarscan links are omitted in local mode.`,
+Live testnet proof \`L07\` verifies Stellar \`ORBAX\` burn and Sepolia \`InterchainToken\` mint through shared \`TreasuryPolicy\` \`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\`. See \`docs/reference/release-evidence.md\`, \`docs/reference/contract-addresses.md\`, and \`config/testnet.manifest.json\`.`,
   },
   {
     id: "integrations/wallets",
@@ -1095,7 +1100,7 @@ Declining a wallet signature preserves \`PREPARED\` until expiry or void without
 
 ## Related evidence
 
-No published testnet proof yet.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "developers/api-reference",
@@ -1131,7 +1136,7 @@ Reusing an \`Idempotency-Key\` with a changed body returns \`409 IDEMPOTENCY_MIS
 
 ## Related evidence
 
-No published testnet proof yet. Reference fixtures live in \`spec/fixtures/http.json\`.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "developers/sdk",
@@ -1176,7 +1181,7 @@ Timeline polling runs every 5s, backs off to 30s after two minutes, and stops at
 
 ## Related evidence
 
-No published testnet proof yet.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "developers/events-webhooks",
@@ -1219,7 +1224,7 @@ Requests to webhook management endpoints in H are absent or rejected without exp
 
 ## Related evidence
 
-No published testnet proof yet.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "developers/errors",
@@ -1264,7 +1269,7 @@ When \`retryable\` is \`false\`, do not repeat the mutation automatically.
 
 ## Related evidence
 
-No published testnet proof yet.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "developers/examples",
@@ -1299,7 +1304,7 @@ Mixing \`ORBLZ\` or \`ORBAX\` balances into \`USDC\` totals fails reconciliation
 
 ## Related evidence
 
-No published testnet proof yet.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "operators/local-development",
@@ -1336,7 +1341,7 @@ Setting \`ORBITRA_MODE=TESTNET\` with fixture manifests causes fail-closed start
 
 ## Related evidence
 
-No published testnet proof yet.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "operators/deployment",
@@ -1372,7 +1377,7 @@ Any manifest drift or unreviewed critical change blocks promotion (\`ORB-REQ-034
 
 ## Related evidence
 
-No published testnet proof yet.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "operators/monitoring-and-recovery",
@@ -1407,7 +1412,7 @@ Never issue a duplicate source burn for a delayed or unknown submission. Operato
 
 ## Related evidence
 
-No published testnet proof yet.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "security/trust-model",
@@ -1443,7 +1448,7 @@ Conflicting finalized proofs halt new spends (\`RECONCILIATION_REQUIRED\`) and r
 
 ## Related evidence
 
-No published testnet proof yet. See \`/security\`.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "security/limitations",
@@ -1479,7 +1484,7 @@ Sending real funds or trusting unverified explorer URLs violates prototype terms
 
 ## Related evidence
 
-No published testnet proof yet.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
   {
     id: "reference/contract-addresses",
@@ -1492,11 +1497,12 @@ No published testnet proof yet.`,
     authority: "approved evidence manifest",
     fallbackMarkdown: `# Contract addresses
 
-Upstream provider addresses are pinned from official registries; Orbitra treasury and vault deployments remain unpublished in \`LOCAL\` mode.
+Upstream provider addresses are pinned from official registries, and Orbitra treasury, rail, token, and vault deployments are live on Stellar Testnet and Ethereum Sepolia.
 
 ## Prerequisites
 
-- Verify contract code hashes against the signed release manifest prior to enabling any route.
+- Verify contract IDs and code hashes against \`config/testnet.manifest.json\` prior to enabling any route.
+- Confirm \`TreasuryPolicy\` governance transactions (\`pin_wasm\`, \`upgrade\`, \`set_rails\`) match the active Stellar Testnet deployment before dispatching across shared rails.
 
 ## Worked example
 
@@ -1504,19 +1510,31 @@ Upstream provider addresses are pinned from official registries; Orbitra treasur
 - **Circle CCTP V2 Sepolia**: Messenger \`0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA\`, Transmitter \`0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275\`.
 - **LayerZero V2 Stellar Testnet Endpoint**: \`CALTBA5S6GRJEHAXFP45LGGLKWWAF7HTZCPNUBUJF2HWWRRLQNV35AIV\` (Sepolia \`0x6edce65403992e310a62460808c4b910d972f10f\`).
 - **Axelar ITS Stellar Testnet**: ITS \`CC7LAC4S7KAPIM26WKWFSOXWLNLSG7EXTC2EVY2H2UPKSTX3Z2A7M5YP\`, Gateway \`CB2JYOOZPHO43R57TC5PXV22QICKIDC5NKRF62BZG2J6JYFUIQPIAYY3\`.
-- **Orbitra Contracts**: \`No published testnet proof yet.\` (Deployments occur at G2-G4).
+- **Orbitra Stellar Testnet (Soroban)**:
+  - \`TreasuryPolicy\` (shared across CCTP, LayerZero \`L06\`, and Axelar \`L07\`): \`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\`
+    - \`pin_wasm\`: \`3bfa1d035fdb423c7beae3bd88b54ce5c903a102e8b2b8b06e74669624954a4f\`
+    - \`upgrade\`: \`f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2\`
+    - \`set_rails\`: \`e78ed10bd70f8cc90e0e72dc93ddd599af7a0b661ce499c5620852e958f948b2\`
+  - \`RailCctp\`: \`CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T\`
+  - \`RailLayerzero\`: \`CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR\` (\`ORBLZ\` SAC \`CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO\`)
+  - \`RailAxelar\`: \`CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE\` (\`ORBAX\` ITS \`CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4\`, \`tokenId\` \`0x665fee1f4ee6f3ddfe9ac78dd75886d1e4b48b066698602295e10dfbfe5e144c\`)
+- **Orbitra Ethereum Sepolia**:
+  - \`OrbitraVault\`: \`0x1324eE360C5e0B18fc793DE9712F3266447Da7BA\`
+  - \`ReferenceDeposit\`: \`0x2A4951dec50691aCe423b828eDeA7bb190838F7d\`
+  - \`OrbitraTestOFT\`: \`0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342\`
+  - \`ORBAX\` \`InterchainToken\`: \`0xd1b6312217c8ce503be60a067a3b70a663941d8a\`
 
 ## Expected result
 
-Disabled routes refuse quotes and dispatches until deployment addresses are bound in the verified manifest.
+Enabled routes bind strictly to the verified manifest addresses above; disabled routes refuse quotes and dispatches until deployment addresses are bound in the verified manifest.
 
 ## Failure path
 
-A testnet reset invalidates prior contract IDs and disables affected routes until re-verified.
+A testnet reset invalidates prior contract IDs and disables affected routes until redeployed and re-verified.
 
 ## Related evidence
 
-No published testnet proof yet.`,
+See \`docs/reference/release-evidence.md\` and \`config/testnet.manifest.json\` for \`TreasuryPolicy\` governance hashes and live verification records \`L01\`-\`L08\`.`,
   },
   {
     id: "reference/route-capabilities",
@@ -1529,30 +1547,31 @@ No published testnet proof yet.`,
     authority: "approved evidence manifest",
     fallbackMarkdown: `# Route capabilities
 
-All four directed routes in \`spec/route-matrix.yaml\` start disabled (\`available: false\`) in \`ORBITRA_MODE=LOCAL\`.
+All four directed routes in \`spec/route-matrix.yaml\` start disabled (\`available: false\`) in \`ORBITRA_MODE=LOCAL\` unless enabled via \`ORBITRA_LIVE_VERIFIED_ROUTES\`. In the verified Stellar Testnet and Ethereum Sepolia release configuration (\`ORBITRA_MODE=TESTNET\`), all four routes are live-verified (\`LIVE_VERIFIED\`).
 
 ## Prerequisites
 
-- Check \`GET /api/v1/routes\` and verify \`evidence === "LIVE_VERIFIED"\` before treating a route as operational.
+- Check \`GET /api/v1/routes\` and verify both \`available === true\` and \`evidence === "LIVE_VERIFIED"\` before treating a route as operational.
+- Ensure \`ORBITRA_LIVE_VERIFIED_ROUTES\` lists the verified route IDs and the runtime binds the deployed addresses in \`config/testnet.manifest.json\`.
 
 ## Worked example
 
-- \`cctp-stellar-sepolia-usdc-v1\`: \`TRANSFER_AND_ACTION\`, \`7 -> 6\`, min \`10\`, max \`20000000\`, \`DOC_VERIFIED\` (Blocker B01).
-- \`cctp-sepolia-stellar-usdc-v1\`: \`TRANSFER\`, \`6 -> 7\`, min \`1\`, max \`3000000\`, \`DOC_VERIFIED\` (Blocker B01).
-- \`oft-stellar-sepolia-orblz-v1\`: \`TRANSFER\`, \`7 -> 6\`, min \`10\`, max \`10000000\`, \`UNVERIFIED\` (Blocker B02).
-- \`its-stellar-sepolia-orbax-v1\`: \`TRANSFER\`, \`6 -> 6\`, min \`1\`, max \`1000000\`, \`UNVERIFIED\` (Blocker B03).
+- \`cctp-stellar-sepolia-usdc-v1\`: \`TRANSFER_AND_ACTION\`, \`7 -> 6\`, min \`10\`, max \`20000000\`, \`LIVE_VERIFIED\` (\`TreasuryPolicy\` \`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\` + \`RailCctp\` \`CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T\` -> Sepolia \`OrbitraVault\` \`0x1324eE360C5e0B18fc793DE9712F3266447Da7BA\` and \`ReferenceDeposit\` \`0x2A4951dec50691aCe423b828eDeA7bb190838F7d\`).
+- \`cctp-sepolia-stellar-usdc-v1\`: \`TRANSFER\`, \`6 -> 7\`, min \`1\`, max \`3000000\`, \`LIVE_VERIFIED\` (Sepolia CCTP V2 -> Stellar Testnet \`TreasuryPolicy\` \`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\`).
+- \`oft-stellar-sepolia-orblz-v1\`: \`TRANSFER\`, \`7 -> 6\`, min \`10\`, max \`10000000\`, \`LIVE_VERIFIED\` (shared \`TreasuryPolicy\` \`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\` + \`RailLayerzero\` \`CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR\` + \`ORBLZ\` SAC \`CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO\` -> Sepolia \`OrbitraTestOFT\` \`0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342\`; live proof \`L06\` sent \`1000000\` atomic = \`0.1000000 ORBLZ\` and minted \`100000\` atomic on Sepolia with \`DEFAULT_LZ_RECEIVE_GAS=800_000\`).
+- \`its-stellar-sepolia-orbax-v1\`: \`TRANSFER\`, \`6 -> 6\`, min \`1\`, max \`1000000\`, \`LIVE_VERIFIED\` (shared \`TreasuryPolicy\` \`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\` + \`RailAxelar\` \`CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE\` + \`ORBAX\` ITS \`CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4\` (\`tokenId\` \`0x665fee1f4ee6f3ddfe9ac78dd75886d1e4b48b066698602295e10dfbfe5e144c\`) -> Sepolia \`ORBAX\` \`InterchainToken\` \`0xd1b6312217c8ce503be60a067a3b70a663941d8a\`).
 
 ## Expected result
 
-Clients surface exact capability badges (\`Documented\`, \`Unverified\`, \`Live testnet proof\`, \`Unsupported\`) without overclaiming readiness.
+Clients surface exact capability badges (\`Documented\`, \`Unverified\`, \`Live testnet proof\`, \`Unsupported\`) without overclaiming readiness. Routes omitted from \`ORBITRA_LIVE_VERIFIED_ROUTES\` remain disabled.
 
 ## Failure path
 
-Attempting to route an unsupported asset or direction returns \`422 UNSUPPORTED_ROUTE\`.
+Attempting to route an unsupported asset or direction returns \`422 UNSUPPORTED_ROUTE\`. Disabled routes fail closed on quote and dispatch.
 
 ## Related evidence
 
-No published testnet proof yet.`,
+See \`docs/reference/contract-addresses.md\`, \`docs/reference/release-evidence.md\`, and \`config/testnet.manifest.json\` for deployed Stellar Testnet and Ethereum Sepolia contract addresses and \`L01\`-\`L08\` verification records.`,
   },
   {
     id: "reference/release-evidence",
@@ -1565,35 +1584,39 @@ No published testnet proof yet.`,
     authority: "approved evidence manifest",
     fallbackMarkdown: `# Release evidence
 
-**No published testnet proof yet.**
+Stellar Testnet and Ethereum Sepolia deployments and \`L01\`-\`L08\` verification records are published across all four Orbitra routes.
 
 ## Prerequisites
 
-- Live testnet verification requires completion of \`L01\` through \`L08\` against deployed Stellar Testnet and Sepolia contracts under gates \`G2\`-\`G7\`.
+- Live testnet verification covers \`L01\` through \`L08\` against deployed Stellar Testnet and Ethereum Sepolia contracts bound in \`config/testnet.manifest.json\`.
+- Shared Soroban \`TreasuryPolicy\` \`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\` governance hashes:
+  - \`pin_wasm\`: \`3bfa1d035fdb423c7beae3bd88b54ce5c903a102e8b2b8b06e74669624954a4f\`
+  - \`upgrade\`: \`f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2\`
+  - \`set_rails\`: \`e78ed10bd70f8cc90e0e72dc93ddd599af7a0b661ce499c5620852e958f948b2\`
 
 ## Worked example
 
-Required live proof records:
-- \`L01\`: Deployed policy and vault readbacks.
-- \`L02\`: Sepolia funding + Stellar outbound CCTP USDC attestation and credit.
-- \`L03\`: Successful \`ReferenceDeposit\` credit and zero remaining claim.
-- \`L04\`: Over-capacity \`2.0000000 USDC\` deposit rejection and single exact beneficiary reclaim.
-- \`L05\`: Disallowed \`4.0000000 USDC\` simulation denial with zero debit.
-- \`L06\`: LayerZero \`1.0000000 ORBLZ\` lock and \`1000000\` Sepolia mint.
-- \`L07\`: Axelar \`1.000000 ORBAX\` burn and Sepolia mint.
-- \`L08\`: Restart reconciliation and SDK cross-client receipt parity.
+Verified live proof records:
+- \`L01\`: Deployed policy (\`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\`) and vault (\`0x1324eE360C5e0B18fc793DE9712F3266447Da7BA\`) readbacks plus \`TreasuryPolicy\` \`pin_wasm\`, \`upgrade\`, and \`set_rails\` confirmation.
+- \`L02\`: Sepolia funding (\`0x1996084883e8de8de8601ffd641bf717a3f4352e3af4a724fa92c2e66c66f11e\`) plus Stellar inbound \`mint_and_forward\` (\`3667e3b2f58163e30ca3c937d2a8786df0e90106fc9b37cb538148e4a5bd47fc\`) and outbound CCTP V2 USDC attestation via \`RailCctp\` (\`CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T\`).
+- \`L03\`: Outbound dispatch (\`fb38c032bf905e73b6c07c433806005d894e46569c09c37061c1e489fdc81a2a\`) -> \`receiveCctp\` (\`0x700ccea5772b02daccd39d231506f4d88503f5b213f416227e6dd835e52eb65e\`) -> \`ReferenceDeposit\` (\`0x2A4951dec50691aCe423b828eDeA7bb190838F7d\`) \`execute\` (\`0x91659b13ef31a2f693f32fb4ed9d7b880f568d9153260fc72cfe296d277e8cf1\`) with zero remaining claim.
+- \`L04\`: Over-capacity \`2.0000000 USDC\` dispatch (\`dc643296105aa60e0fb1129ad0de583f4b6269321b0344a2a5ec30bbd48391d7\`) -> \`RECOVERABLE\` (\`0x96386bc56ee9e84dbc1046c6683195a00969283c5418506cfc5c078328ae1832\`) and single exact beneficiary reclaim (\`0x11397ba564f79aec5540704e3ad9edb378152455f10b7467fe472f9215ff19fc\`).
+- \`L05\`: Negative proof combining L1 \`FAILED\` duplicate replay (\`0x65dab2fb2aec2ee7f1d6f6d83bd96791e762eaaf7d37f144fac9f31e6fa085f4\`) and non-endpoint spoof (\`0xe587f5404712857e8eddd03a4d03b281d9a8bf7af861675a213f9de3d3959299\`) reverts plus Soroban simulation denial checks (\`4.0000000 USDC\` vs \`2.0000000\` cap, zero broadcast) with zero unauthorized debit.
+- \`L06\`: LayerZero V2 transfer (\`8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28\`) via shared \`TreasuryPolicy\` (\`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\`) and \`RailLayerzero\` (\`CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR\`) sending \`1000000\` atomic (\`0.1000000 ORBLZ\` on SAC \`CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO\`) and minting \`100000\` atomic on Sepolia \`OrbitraTestOFT\` (\`0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342\`, tx \`0x44782e940f74876b29f610ade3b908cce39aac163831458ae0981f465e504ff8\`) with \`DEFAULT_LZ_RECEIVE_GAS=800_000\`.
+- \`L07\`: Axelar ITS transfer (\`a1210f8e1a73623d9de2b91c8e485608d813a58b30037216e6103b974b4f0ff8\`) via shared \`TreasuryPolicy\` (\`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ\`) and \`RailAxelar\` (\`CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE\`) burning \`1000000\` atomic (\`1.000000 ORBAX\` on Stellar ITS \`CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4\`) and minting \`1000000\` atomic on Sepolia \`ORBAX\` \`InterchainToken\` (\`0xd1b6312217c8ce503be60a067a3b70a663941d8a\`, tx \`0xbaced0daf83c0b7bc7ee26d6f2645a55c593619cc85d51699d83ed0a6b02bbe3\`).
+- \`L08\`: Restart reconciliation and SDK cross-client receipt parity verified under \`evidence/lead/live/L08.json\`.
 
 ## Expected result
 
-When published, each live case binds verified explorer hashes and signed operator approvals without exposing private secrets.
+Each live case binds exact on-chain contract addresses, verification metadata, and manifest hashes in \`config/testnet.manifest.json\` and \`evidence/lead/live/L01.json\`-\`L08.json\` without exposing private secrets.
 
 ## Failure path
 
-In \`ORBITRA_MODE=LOCAL\`, external explorer proof links are intentionally omitted so no synthetic fixture is mistaken for live proof.
+In \`ORBITRA_MODE=LOCAL\`, synthetic fixture scenarios on \`/demo\` remain isolated from live testnet proof records so no local fixture is mistaken for on-chain evidence.
 
 ## Related evidence
 
-No published testnet proof yet. Inspect local fixture scenarios on \`/demo\`.`,
+See \`config/testnet.manifest.json\`, \`docs/LIMITATIONS.md\`, and \`docs/reference/contract-addresses.md\` for canonical per-case transaction hashes and pinned deployment addresses.`,
   },
   {
     id: "faq",
@@ -1628,7 +1651,7 @@ If status shows \`Unknown\`, refresh or inspect \`/status\` before initiating an
 
 ## Related evidence
 
-No published testnet proof yet.`,
+Live testnet proof records \`L01\`-\`L08\` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and \`config/testnet.manifest.json\` (\`ORBITRA_MODE=TESTNET\`; omitted when \`ORBITRA_MODE=LOCAL\`).`,
   },
 ];
 

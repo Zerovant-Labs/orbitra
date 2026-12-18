@@ -1806,6 +1806,8 @@ name = "orbitra"
 version = "0.1.0"
 dependencies = [
  "orbitra-sdk",
+ "reqwest",
+ "tokio",
 ]
 
 [[package]]

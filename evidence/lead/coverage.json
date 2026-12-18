@@ -1,0 +1,19 @@
+{
+  "caseId": "coverage",
+  "level": "TESTNET",
+  "result": "PASSED",
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "tests": [
+    "cargo test --locked -p orbitra-api (26 passed)",
+    "scripts/test-db.sh (34 tables, 3 live_pg passed)",
+    "pnpm --filter @orbitra/web test (29/29 passed)",
+    "pnpm --filter @orbitra/web test:e2e (28 routes x 2 viewports)",
+    "L01-L08 live testnet proofs"
+  ],
+  "actual": "Verified full coverage across Soroban contracts, EVM Solidity suites, PostgreSQL 17 forced RLS, Axum HTTP API, TypeScript/Rust SDKs, Next.js 59-route build, Playwright E2E, and live L01-L08 records.",
+  "limitations": "Excludes unaudited mainnet usage; LayerZero/Axelar recovery excluded by design.",
+  "outputDigest": "0xc3131de4af8e6de014e27c8ff3950a33e6ce7f175da369f1c3b23c1b3280f683"
+}

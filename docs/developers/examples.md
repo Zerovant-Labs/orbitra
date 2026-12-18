@@ -22,4 +22,4 @@ Mixing `ORBLZ` or `ORBAX` balances into `USDC` totals fails reconciliation immed
 
 ## Related evidence
 
-No published testnet proof yet.
+Live testnet proof records `L01`-`L08` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and `config/testnet.manifest.json` (`ORBITRA_MODE=TESTNET`; omitted when `ORBITRA_MODE=LOCAL`).

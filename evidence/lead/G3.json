@@ -1,0 +1,18 @@
+{
+  "caseId": "G3",
+  "level": "TESTNET",
+  "result": "PASSED",
+  "actual": "Live execution verified on Circle CCTP V2 (L02, L03), LayerZero V2 OFT (L06), and Axelar ITS (L07).",
+  "tests": [
+    "L02",
+    "L03",
+    "L06",
+    "L07"
+  ],
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "limitations": "Public testnet environment only; unaudited prototype.",
+  "outputDigest": "0xe33e0062664151a7c77ff1e6a3c581a5eec390d51111ca019c56e098dbcd1808"
+}

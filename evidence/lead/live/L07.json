@@ -1,0 +1,30 @@
+{
+  "caseId": "L07",
+  "level": "TESTNET",
+  "result": "PASSED",
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "contractHashes": [
+    "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+    "CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE",
+    "0xd1b6312217c8ce503be60a067a3b70a663941d8a",
+    "CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4"
+  ],
+  "networks": [
+    "stellar:testnet",
+    "eip155:11155111"
+  ],
+  "txHashes": [
+    "a1210f8e1a73623d9de2b91c8e485608d813a58b30037216e6103b974b4f0ff8",
+    "0xbaced0daf83c0b7bc7ee26d6f2645a55c593619cc85d51699d83ed0a6b02bbe3"
+  ],
+  "tests": [
+    "L07::axelar-its-orbax-stellar-to-sepolia-delivered"
+  ],
+  "actual": "Verified Axelar ITS burn-and-mint transfer of 1000000 atomic (1.000000 ORBAX) via TreasuryPolicy and RailAxelar (a121...) relayed through two-hop Axelar Hub path to Sepolia ORBAX InterchainToken (0xbace...).",
+  "operatorApproval": "TESTNET_FOUNDER_AUTHORIZED",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "limitations": "TRANSFER only; relays via two-hop SendToHub path stellar-2026-q1-2 -> axelar -> ethereum-sepolia.",
+  "outputDigest": "0x462e23aceaa6a217eaa6052fb18dad99526e7536f618f5149244293f8b0ed97d"
+}

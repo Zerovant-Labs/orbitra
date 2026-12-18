@@ -23,6 +23,7 @@ import {
   WalletError,
   connectEvmWallet,
   connectStellarWallet,
+  isLikelySorobanTxXdr,
   parsePreparedEnvelope,
   subscribeWalletEvents,
   type Eip1193Provider,
@@ -32,6 +33,7 @@ import {
 
 export type Role = components["schemas"]["Role"];
 export type RouteId = components["schemas"]["RouteId"];
+export type RouteCapability = components["schemas"]["RouteCapability"];
 export type NetworkId = components["schemas"]["NetworkId"];
 export type Action = components["schemas"]["Action"];
 export type IntentStatus = components["schemas"]["Status"];
@@ -618,6 +620,10 @@ export interface WorkspaceState {
   intents: IntentBundle[];
   ledger: LedgerEntry[];
   audit: AuditEvent[];
+  routesCatalog?: RouteCapability[];
+  lastSimulationDecision?: Decision | null;
+  lastQuote?: Quote | null;
+  lastCreatedIntentId?: string | null;
   activePreparation: Prepared | null;
   pendingGovernanceContext: { kind: string; targetId?: string } | null;
   unknownTxHashes: Record<string, string>;
@@ -1256,6 +1262,45 @@ export function createInitialWorkspaceState(): WorkspaceState {
   };
 }
 
+function randomBytes32Hex(): string {
+  if (typeof globalThis.crypto?.getRandomValues === "function") {
+    const buf = new Uint8Array(32);
+    globalThis.crypto.getRandomValues(buf);
+    let hex = "0x";
+    for (let i = 0; i < buf.length; i++) {
+      hex += buf[i].toString(16).padStart(2, "0");
+    }
+    return hex;
+  }
+  return "0x" + Date.now().toString(16).padStart(64, "0");
+}
+
+function defaultTreasuryRoute(asset: string): RouteId {
+  if (asset.startsWith("eip155:11155111/")) {
+    return "cctp-sepolia-stellar-usdc-v1";
+  }
+  if (asset.includes("ORBLZ")) {
+    return "oft-stellar-sepolia-orblz-v1";
+  }
+  if (asset.includes("ORBAX")) {
+    return "its-stellar-sepolia-orbax-v1";
+  }
+  return "cctp-stellar-sepolia-usdc-v1";
+}
+
+function destAssetForRoute(route: RouteId): string {
+  if (route === "cctp-sepolia-stellar-usdc-v1") {
+    return FIXTURE_IDS.usdcStellarAsset;
+  }
+  if (route === "oft-stellar-sepolia-orblz-v1") {
+    return "eip155:11155111/erc20/0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342";
+  }
+  if (route === "its-stellar-sepolia-orbax-v1") {
+    return "eip155:11155111/erc20/0xd1b6312217c8ce503be60a067a3b70a663941d8a";
+  }
+  return FIXTURE_IDS.usdcSepoliaAsset;
+}
+
 export function buildReportSnapshot(state: WorkspaceState): Report {
   const treasuryLedger = state.ledger.filter((e) => e.treasuryId === state.activeTreasuryId);
   const treasuryAudit = state.audit.filter((e) => e.treasuryId === state.activeTreasuryId);
@@ -1395,6 +1440,119 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const hydrateWorkspaceFromApi = useCallback(
+    async (client: OrbitraSessionClient, treasuryHint?: string) => {
+      try {
+        const [routesPage, treasuriesPage] = await Promise.all([
+          client.listRoutes(undefined, 100).catch(() => ({ items: [] as RouteCapability[], next: "END" })),
+          client.listTreasuries(undefined, 100).catch(() => ({ items: [] as Treasury[], next: "END" })),
+        ]);
+        const liveTreasuries = treasuriesPage.items;
+        let selectedTreasuryId = "";
+        if (treasuryHint && liveTreasuries.some((t) => t.id === treasuryHint)) {
+          selectedTreasuryId = treasuryHint;
+        } else if (liveTreasuries.length > 0) {
+          selectedTreasuryId = liveTreasuries[0].id;
+        }
+
+        if (!selectedTreasuryId) {
+          setState((prev) => ({
+            ...prev,
+            routesCatalog: routesPage.items.length > 0 ? routesPage.items : prev.routesCatalog,
+            treasuries: liveTreasuries,
+            lastObservedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+          }));
+          return;
+        }
+
+        const [
+          accountsPage,
+          balancesPage,
+          policiesPage,
+          delegationsPage,
+          proposalsPage,
+          intentsPage,
+          ledgerPage,
+          auditPage,
+        ] = await Promise.all([
+          client.listAccounts(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as AccountBinding[], next: "END" })),
+          client.listBalances(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as Balance[], next: "END" })),
+          client.listPolicies(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as PolicyVersion[], next: "END" })),
+          client.listDelegations(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as Delegation[], next: "END" })),
+          client.listAgentProposals(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as AgentProposal[], next: "END" })),
+          client.listIntents(selectedTreasuryId, undefined, 25).catch(() => ({ items: [] as Intent[], next: "END" })),
+          client.listLedger(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as LedgerEntry[], next: "END" })),
+          client.listAuditEvents(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as AuditEvent[], next: "END" })),
+        ]);
+
+        const defaultPolicy =
+          policiesPage.items.find((p) => p.state === "ACTIVE") ?? policiesPage.items[0] ?? null;
+
+        const bundles: IntentBundle[] = await Promise.all(
+          intentsPage.items.map(async (intent) => {
+            const [tlRes, rcptRes, recRes] = await Promise.all([
+              client.fetchTimeline(intent.id).catch(() => ({ items: [] as Transition[], next: "END" })),
+              client.fetchReceipt(intent.id).catch(() => null),
+              client.getRecovery(intent.id).catch(() => ({
+                claims: [],
+                mayRetry: false,
+                mayReclaim: false,
+                reason: "Recovery unavailable.",
+              })),
+            ]);
+            const pol = policiesPage.items.find((p) => p.id === intent.policyId) ?? defaultPolicy;
+            const receipt =
+              rcptRes && rcptRes.status === 200 && "actual" in rcptRes.body
+                ? rcptRes.body
+                : null;
+            const route = pol?.rules.routes[0] ?? defaultTreasuryRoute(pol?.rules.asset ?? "");
+            const asset = pol?.rules.asset ?? FIXTURE_IDS.usdcStellarAsset;
+            const beneficiary = pol?.rules.beneficiaries[0] ?? FIXTURE_IDS.sepoliaBeneficiary;
+            const action = pol?.rules.actions[0] ?? "REFERENCE_DEPOSIT";
+            const totalRemaining = recRes.claims
+              .reduce((acc, c) => acc + BigInt(c.remaining || "0"), BigInt(0))
+              .toString();
+            return {
+              intent,
+              route,
+              asset,
+              destinationAsset: destAssetForRoute(route),
+              sourceGross: receipt?.actual ?? pol?.rules.perIntent ?? "0",
+              actualFee: receipt?.fee ?? "0",
+              actualCredit: receipt?.actual ?? "0",
+              claimRemaining: totalRemaining,
+              beneficiary,
+              action,
+              summary: `Live intent ${intent.status} (${intent.digest.slice(0, 12)}...).`,
+              timeline: tlRes.items,
+              receipt,
+              recovery: recRes,
+            };
+          })
+        );
+
+        setState((prev) => ({
+          ...prev,
+          routesCatalog: routesPage.items.length > 0 ? routesPage.items : prev.routesCatalog,
+          activeTreasuryId: selectedTreasuryId,
+          treasuries: liveTreasuries,
+          accounts: accountsPage.items,
+          balances: balancesPage.items,
+          policies: policiesPage.items,
+          delegations: delegationsPage.items,
+          proposals: proposalsPage.items,
+          intents: bundles,
+          ledger: ledgerPage.items,
+          audit: auditPage.items,
+          lastObservedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+        }));
+      } catch {
+        // Keep last state when backend snapshot fetch fails
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     if (!hydrated || typeof window === "undefined" || typeof document === "undefined") {
       return;
@@ -1430,10 +1588,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         if (!client) {
           return;
         }
-        const caps = await client.requestJson<{ mode: "LOCAL" | "TESTNET" }>(
-          "GET",
-          "/api/v1/capabilities"
-        );
+        const caps = await client.listCapabilities();
         if (cancelled) {
           return;
         }
@@ -1446,7 +1601,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         setState((prev) => ({
           ...prev,
           mode:
-            caps.data.mode === "TESTNET" || runtimeMode === "TESTNET"
+            caps.mode === "TESTNET" || runtimeMode === "TESTNET"
               ? "TESTNET"
               : prev.mode,
           backendReachable: true,
@@ -1458,6 +1613,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           sessionAuthenticated: restored.identity ? true : prev.sessionAuthenticated,
           toast: restored.pending ? restored.message : prev.toast,
         }));
+        if (restored.identity) {
+          await hydrateWorkspaceFromApi(client, restored.pending?.treasuryId);
+        }
       } catch {
         // Preserve offline LOCAL workspace gracefully when API probe is unavailable
       }
@@ -1465,7 +1623,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [hydrated, getSessionClient]);
+  }, [hydrated, getSessionClient, hydrateWorkspaceFromApi]);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -1657,13 +1815,24 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshObservations = useCallback(() => {
+    const client = getSessionClient();
+    if (state.backendReachable && state.sessionAuthenticated && client) {
+      void hydrateWorkspaceFromApi(client, state.activeTreasuryId);
+      return;
+    }
     setState((prev) => ({
       ...prev,
       simulatedState: prev.simulatedState === "stale" ? "normal" : prev.simulatedState,
       lastObservedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
       balances: prev.balances.map((b) => ({ ...b, stale: false })),
     }));
-  }, []);
+  }, [
+    getSessionClient,
+    hydrateWorkspaceFromApi,
+    state.activeTreasuryId,
+    state.backendReachable,
+    state.sessionAuthenticated,
+  ]);
 
   const verifyChallenge = useCallback((walletAddress: string, kind: "SEP10" | "SIWE"): ActionGuardResult => {
     if (!isValidAddress(walletAddress)) {
@@ -1702,6 +1871,27 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           nextStep: "Provide treasury name and disjoint valid admin/operator addresses.",
         };
       }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        void (async () => {
+          try {
+            const prep = await client.createTreasury({
+              name: name.trim(),
+              admins,
+              operators,
+            });
+            setState((prev) => ({
+              ...prev,
+              activePreparation: prep,
+              pendingGovernanceContext: { kind: "CREATE_TREASURY", targetId: name.trim() },
+            }));
+          } catch (err) {
+            const msg = err instanceof SessionError ? err.message : "Failed to create treasury preparation.";
+            setState((prev) => ({ ...prev, toast: msg }));
+          }
+        })();
+        return g;
+      }
       const prep: Prepared = {
         id: `00000000-0000-4000-8000-${String(Date.now()).slice(-12).padStart(12, "0")}`,
         phase: "CREATE",
@@ -1718,7 +1908,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }));
       return g;
     },
-    [guard, state.activeAddress]
+    [getSessionClient, guard, state.activeAddress, state.backendReachable, state.sessionAuthenticated]
   );
 
   const linkAccountAddress = useCallback(
@@ -1734,6 +1924,95 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           reason: "Check the highlighted fields.",
           nextStep: "Enter a valid Stellar G/C address or lowercase 0x EVM address.",
         };
+      }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        const treasuryId = state.activeTreasuryId;
+        const orgId = client.getCurrentIdentity()?.user.orgId ?? FIXTURE_IDS.orgId;
+        void (async () => {
+          try {
+            let binding: AccountBinding;
+            if (network === "eip155:11155111") {
+              const eth = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
+              if (!eth) {
+                throw new WalletError(
+                  "WALLET_UNAVAILABLE",
+                  SCREEN_STATES.disconnected,
+                  "Connect an EIP-1193 wallet on Sepolia to prove account ownership."
+                );
+              }
+              binding = await client.bindSepoliaAccountWithSiwe({
+                treasuryId,
+                orgId,
+                address: address.trim(),
+                chainId: "0xaa36a7",
+                signSiweChallenge: async (payload) => {
+                  const sig = await eth.request({
+                    method: "personal_sign",
+                    params: [payload, address.trim()],
+                  });
+                  return String(sig ?? "");
+                },
+              });
+            } else {
+              const ch = await client.requestChallenge({
+                orgId,
+                wallet: address.trim(),
+                kind: "SEP10",
+              });
+              const freighter = (
+                window as unknown as {
+                  freighterApi?: FreighterLikeProvider & {
+                    signMessage?: (
+                      msg: string,
+                      opts?: { address?: string; networkPassphrase?: string }
+                    ) => Promise<{ signedMessage?: string; error?: string } | string>;
+                  };
+                }
+              ).freighterApi;
+              let sig = "";
+              if (freighter?.signMessage) {
+                const res = await freighter.signMessage(ch.payload, {
+                  address: address.trim(),
+                  networkPassphrase: "Test SDF Network ; September 2015",
+                });
+                sig = typeof res === "string" ? res : res.signedMessage ?? "";
+              } else if (freighter?.signTransaction) {
+                const res = await freighter.signTransaction(ch.payload, {
+                  address: address.trim(),
+                  networkPassphrase: "Test SDF Network ; September 2015",
+                });
+                sig = typeof res === "string" ? res : res.signedTxXdr ?? "";
+              }
+              if (!sig) {
+                throw new WalletError(
+                  "USER_REJECTED",
+                  SCREEN_STATES.rejected,
+                  "Authorize SEP-10 signature in Freighter to link this account."
+                );
+              }
+              binding = await client.linkAccount(treasuryId, {
+                address: address.trim(),
+                network,
+                proof: { challengeId: ch.id, signature: sig },
+              });
+            }
+            setState((prev) => ({
+              ...prev,
+              accounts: [binding, ...prev.accounts.filter((a) => a.id !== binding.id)],
+              toast: TOAST_COPY.recorded,
+            }));
+          } catch (err) {
+            const msg =
+              err instanceof SessionError
+                ? err.message
+                : err instanceof WalletError
+                ? err.displayMessage
+                : "Failed to link account.";
+            setState((prev) => ({ ...prev, toast: msg }));
+          }
+        })();
+        return g;
       }
       const newBinding: AccountBinding = {
         id: `00000000-0000-4000-8000-${String(state.accounts.length + 20).padStart(12, "0")}`,
@@ -1751,7 +2030,14 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }));
       return g;
     },
-    [guard, state.accounts.length, state.activeTreasuryId]
+    [
+      getSessionClient,
+      guard,
+      state.accounts.length,
+      state.activeTreasuryId,
+      state.backendReachable,
+      state.sessionAuthenticated,
+    ]
   );
 
   const unlinkAccountAddress = useCallback(
@@ -1768,6 +2054,26 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           nextStep: "Enter an audit reason before unlinking.",
         };
       }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        const treasuryId = state.activeTreasuryId;
+        void (async () => {
+          try {
+            await client.unlinkAccount(treasuryId, accountId);
+            setState((prev) => ({
+              ...prev,
+              accounts: prev.accounts.map((acc) =>
+                acc.id === accountId ? { ...acc, enabled: false } : acc
+              ),
+              toast: TOAST_COPY.recorded,
+            }));
+          } catch (err) {
+            const msg = err instanceof SessionError ? err.message : "Failed to unlink account.";
+            setState((prev) => ({ ...prev, toast: msg }));
+          }
+        })();
+        return g;
+      }
       setState((prev) => ({
         ...prev,
         accounts: prev.accounts.map((acc) => (acc.id === accountId ? { ...acc, enabled: false } : acc)),
@@ -1775,7 +2081,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }));
       return g;
     },
-    [guard]
+    [getSessionClient, guard, state.activeTreasuryId, state.backendReachable, state.sessionAuthenticated]
   );
 
   const createPolicyDraft = useCallback(
@@ -1792,6 +2098,24 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           reason: validation.errors.join(" "),
           nextStep: "Edit the highlighted policy rules in native atomic units.",
         };
+      }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        const treasuryId = state.activeTreasuryId;
+        void (async () => {
+          try {
+            const created = await client.createPolicy(treasuryId, { rules });
+            setState((prev) => ({
+              ...prev,
+              policies: [created, ...prev.policies.filter((p) => p.id !== created.id)],
+              toast: TOAST_COPY.recorded,
+            }));
+          } catch (err) {
+            const msg = err instanceof SessionError ? err.message : "Failed to create policy draft.";
+            setState((prev) => ({ ...prev, toast: msg }));
+          }
+        })();
+        return g;
       }
       const nextVersion = Math.max(0, ...state.policies.map((p) => p.version)) + 1;
       const created: PolicyVersion = {
@@ -1810,7 +2134,14 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }));
       return g;
     },
-    [guard, state.policies, state.activeTreasuryId]
+    [
+      getSessionClient,
+      guard,
+      state.policies,
+      state.activeTreasuryId,
+      state.backendReachable,
+      state.sessionAuthenticated,
+    ]
   );
 
   const simulatePolicyRules = useCallback(
@@ -1840,6 +2171,31 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           },
         };
       }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        const account =
+          state.accounts.find((a) => a.treasuryId === state.activeTreasuryId && a.enabled) ??
+          state.accounts[0];
+        if (account) {
+          void (async () => {
+            try {
+              const decision = await client.simulatePolicy(state.activeTreasuryId, policyId, {
+                treasuryId: state.activeTreasuryId,
+                accountId: account.id,
+                route: policy.rules.routes[0] ?? "cctp-stellar-sepolia-usdc-v1",
+                asset: policy.rules.asset,
+                gross,
+                beneficiary: policy.rules.beneficiaries[0] ?? FIXTURE_IDS.sepoliaBeneficiary,
+                action: policy.rules.actions[0] ?? "REFERENCE_DEPOSIT",
+              });
+              setState((prev) => ({ ...prev, lastSimulationDecision: decision }));
+            } catch (err) {
+              const msg = err instanceof SessionError ? err.message : "Policy simulation failed.";
+              setState((prev) => ({ ...prev, toast: msg }));
+            }
+          })();
+        }
+      }
       const grossNum = BigInt(gross);
       const allowed =
         grossNum <= BigInt(policy.rules.perIntent) &&
@@ -1850,13 +2206,21 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         decision: {
           allowed,
           reasons: allowed
-            ? ["Fixture simulation passed against displayed balances and limits."]
+            ? ["Simulation preview passed against displayed balances and limits."]
             : ["POLICY_DENIED: Requested gross exceeds policy perIntent, daily, or exposure limit."],
           snapshot: FIXTURE_IDS.zeroHash,
         },
       };
     },
-    [guard, state.policies]
+    [
+      getSessionClient,
+      guard,
+      state.accounts,
+      state.activeTreasuryId,
+      state.backendReachable,
+      state.policies,
+      state.sessionAuthenticated,
+    ]
   );
 
   const preparePolicyPhase = useCallback(
@@ -1864,6 +2228,31 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       const op: OperationId = phase === "ACTIVATE" ? "activate" : "revokePolicy";
       const g = guard(op, { expectedNetwork: "stellar:testnet" });
       if (!g.allowed) {
+        return g;
+      }
+      const pol = state.policies.find((p) => p.id === policyId);
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client && pol) {
+        void (async () => {
+          try {
+            const prep =
+              phase === "ACTIVATE"
+                ? await client.activatePolicy(state.activeTreasuryId, policyId, {
+                    digest: pol.digest,
+                  })
+                : await client.revokePolicy(state.activeTreasuryId, policyId, {
+                    digest: pol.digest,
+                  });
+            setState((prev) => ({
+              ...prev,
+              activePreparation: prep,
+              pendingGovernanceContext: { kind: phase, targetId: policyId },
+            }));
+          } catch (err) {
+            const msg = err instanceof SessionError ? err.message : "Failed to prepare policy phase.";
+            setState((prev) => ({ ...prev, toast: msg }));
+          }
+        })();
         return g;
       }
       const prep: Prepared = {
@@ -1882,7 +2271,15 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }));
       return g;
     },
-    [guard, state.activeAddress]
+    [
+      getSessionClient,
+      guard,
+      state.activeAddress,
+      state.activeTreasuryId,
+      state.backendReachable,
+      state.policies,
+      state.sessionAuthenticated,
+    ]
   );
 
   const grantDelegation = useCallback(
@@ -1898,6 +2295,30 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           reason: "Check the highlighted fields.",
           nextStep: "Specify agent UUID, route, asset, positive atomic cap, and expiry.",
         };
+      }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        const treasuryId = state.activeTreasuryId;
+        void (async () => {
+          try {
+            const prep = await client.createDelegation(treasuryId, {
+              userId: userId.trim(),
+              route,
+              asset,
+              cap,
+              expiresAt,
+            });
+            setState((prev) => ({
+              ...prev,
+              activePreparation: prep,
+              pendingGovernanceContext: { kind: "DELEGATE", targetId: prep.id },
+            }));
+          } catch (err) {
+            const msg = err instanceof SessionError ? err.message : "Failed to prepare delegation.";
+            setState((prev) => ({ ...prev, toast: msg }));
+          }
+        })();
+        return g;
       }
       const prep: Prepared = {
         id: `00000000-0000-4000-8000-${String(Date.now()).slice(-12).padStart(12, "0")}`,
@@ -1927,13 +2348,39 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }));
       return g;
     },
-    [guard, state.activeAddress, state.activeTreasuryId, state.delegations.length]
+    [
+      getSessionClient,
+      guard,
+      state.activeAddress,
+      state.activeTreasuryId,
+      state.backendReachable,
+      state.delegations.length,
+      state.sessionAuthenticated,
+    ]
   );
 
   const revokeDelegation = useCallback(
     (delegationId: string): ActionGuardResult => {
       const g = guard("revokeDelegation", { expectedNetwork: "stellar:testnet" });
       if (!g.allowed) {
+        return g;
+      }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        const treasuryId = state.activeTreasuryId;
+        void (async () => {
+          try {
+            const prep = await client.revokeDelegation(treasuryId, delegationId);
+            setState((prev) => ({
+              ...prev,
+              activePreparation: prep,
+              pendingGovernanceContext: { kind: "REMOVE", targetId: delegationId },
+            }));
+          } catch (err) {
+            const msg = err instanceof SessionError ? err.message : "Failed to prepare revocation.";
+            setState((prev) => ({ ...prev, toast: msg }));
+          }
+        })();
         return g;
       }
       const prep: Prepared = {
@@ -1952,7 +2399,14 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }));
       return g;
     },
-    [guard, state.activeAddress]
+    [
+      getSessionClient,
+      guard,
+      state.activeAddress,
+      state.activeTreasuryId,
+      state.backendReachable,
+      state.sessionAuthenticated,
+    ]
   );
 
   const generateAgentProposal = useCallback(
@@ -1978,6 +2432,29 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           nextStep: "Lower target amount within the granted proposal ceiling.",
         };
       }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        const treasuryId = state.activeTreasuryId;
+        void (async () => {
+          try {
+            const prop = await client.proposePlan(treasuryId, {
+              delegationId,
+              accountId,
+              beneficiary,
+              target,
+            });
+            setState((prev) => ({
+              ...prev,
+              proposals: [prop, ...prev.proposals.filter((p) => p.id !== prop.id)],
+              toast: TOAST_COPY.recorded,
+            }));
+          } catch (err) {
+            const msg = err instanceof SessionError ? err.message : "Failed to submit agent proposal.";
+            setState((prev) => ({ ...prev, toast: msg }));
+          }
+        })();
+        return g;
+      }
       const prop: AgentProposal = {
         id: `00000000-0000-4000-8000-${String(state.proposals.length + 80).padStart(12, "0")}`,
         orgId: FIXTURE_IDS.orgId,
@@ -1996,7 +2473,16 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }));
       return g;
     },
-    [guard, state.delegations, state.proposals.length, state.activeTreasuryId, state.quotes]
+    [
+      getSessionClient,
+      guard,
+      state.delegations,
+      state.proposals.length,
+      state.activeTreasuryId,
+      state.quotes,
+      state.backendReachable,
+      state.sessionAuthenticated,
+    ]
   );
 
   const requestQuote = useCallback(
@@ -2021,6 +2507,34 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             nextStep: "Check atomic units (reject 7th-digit dust) and beneficiary address.",
           },
         };
+      }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        const treasuryId = state.activeTreasuryId;
+        void (async () => {
+          try {
+            const liveQuote = await client.requestQuote({
+              treasuryId,
+              accountId,
+              route,
+              asset,
+              gross,
+              beneficiary: beneficiary.trim(),
+              action,
+            });
+            setState((prev) => ({
+              ...prev,
+              quotes: [liveQuote, ...prev.quotes],
+              lastQuote: liveQuote,
+              simulatedState: prev.simulatedState === "expired" ? "normal" : prev.simulatedState,
+              toast: TOAST_COPY.recorded,
+            }));
+          } catch (err) {
+            const msg = err instanceof SessionError ? err.message : "Quote request failed.";
+            setState((prev) => ({ ...prev, toast: msg }));
+          }
+        })();
+        return { guard: g };
       }
       const msgUnits = BigInt(gross) / 10n;
       const feeEst = 50000n;
@@ -2074,6 +2588,51 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             nextStep: "Request a new quote.",
           },
         };
+      }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        const treasuryId = state.activeTreasuryId;
+        const nonce = randomBytes32Hex();
+        void (async () => {
+          try {
+            const created = await client.createIntent(treasuryId, {
+              quoteId,
+              policyId,
+              nonce,
+            });
+            const bundle: IntentBundle = {
+              intent: created,
+              route: quote.route,
+              asset: quote.asset,
+              destinationAsset: quote.destinationAsset,
+              sourceGross: quote.gross,
+              actualFee: quote.fee,
+              actualCredit: quote.minimum,
+              claimRemaining: "0",
+              beneficiary: quote.beneficiary,
+              action: quote.action,
+              summary: `Live intent ${created.status} on ${quote.route}.`,
+              timeline: [],
+              receipt: null,
+              recovery: {
+                claims: [],
+                mayRetry: false,
+                mayReclaim: false,
+                reason: "Intent created.",
+              },
+            };
+            setState((prev) => ({
+              ...prev,
+              intents: [bundle, ...prev.intents.filter((i) => i.intent.id !== created.id)],
+              lastCreatedIntentId: created.id,
+              toast: TOAST_COPY.recorded,
+            }));
+          } catch (err) {
+            const msg = err instanceof SessionError ? err.message : "Failed to create intent.";
+            setState((prev) => ({ ...prev, toast: msg }));
+          }
+        })();
+        return { guard: g };
       }
       const id = `00000000-0000-4000-8000-${String(state.intents.length + 300).padStart(12, "0")}`;
       const bundle: IntentBundle = {
@@ -2136,6 +2695,36 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           },
         };
       }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        void (async () => {
+          try {
+            const decision = await client.evaluateIntent(intentId, {
+              digest: bundle.intent.digest,
+            });
+            const updatedIntent = await client.fetchIntent(intentId).catch(() => null);
+            const tl = await client.fetchTimeline(intentId).catch(() => ({ items: [] as Transition[], next: "END" }));
+            setState((prev) => ({
+              ...prev,
+              lastSimulationDecision: decision,
+              intents: prev.intents.map((item) =>
+                item.intent.id === intentId
+                  ? {
+                      ...item,
+                      intent: updatedIntent ?? item.intent,
+                      timeline: tl.items.length > 0 ? tl.items : item.timeline,
+                    }
+                  : item
+              ),
+              toast: TOAST_COPY.recorded,
+            }));
+          } catch (err) {
+            const msg = err instanceof SessionError ? err.message : "Intent evaluation failed.";
+            setState((prev) => ({ ...prev, toast: msg }));
+          }
+        })();
+        return { guard: g };
+      }
       const policy = state.policies.find((p) => p.id === bundle.intent.policyId);
       const allowed = policy ? BigInt(bundle.sourceGross) <= BigInt(policy.rules.perIntent) : false;
       const nextStatus: IntentStatus = allowed ? "AWAITING_APPROVAL" : "DENIED";
@@ -2187,7 +2776,11 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           ? "reclaim"
           : "prepare";
       const expectedNetwork: NetworkId =
-        phase === "RETRY" || phase === "RECLAIM" ? "eip155:11155111" : "stellar:testnet";
+        phase === "RETRY" ||
+        phase === "RECLAIM" ||
+        (phase === "DISPATCH" && bundle?.route === "cctp-sepolia-stellar-usdc-v1")
+          ? "eip155:11155111"
+          : "stellar:testnet";
 
       const g = guard(op, {
         expectedNetwork,
@@ -2199,6 +2792,41 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         bypassPause: phase === "RETRY" || phase === "RECLAIM",
       });
       if (!g.allowed) {
+        return g;
+      }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client && bundle) {
+        void (async () => {
+          try {
+            let prep: Prepared;
+            if (phase === "APPROVE") {
+              prep = await client.approveIntent(intentId, {
+                digest: bundle.intent.digest,
+                approve: approveDecision,
+              });
+            } else if (phase === "RETRY") {
+              prep = await client.retryIntent(intentId, { digest: bundle.intent.digest });
+            } else if (phase === "RECLAIM") {
+              prep = await client.reclaimIntent(intentId, { digest: bundle.intent.digest });
+            } else {
+              prep = await client.prepareIntent(intentId, {
+                phase,
+                digest: bundle.intent.digest,
+              });
+            }
+            setState((prev) => ({
+              ...prev,
+              activePreparation: prep,
+              pendingGovernanceContext: {
+                kind: approveDecision ? "INTENT" : "REJECT_APPROVAL",
+                targetId: intentId,
+              },
+            }));
+          } catch (err) {
+            const msg = err instanceof SessionError ? err.message : "Failed to prepare intent phase.";
+            setState((prev) => ({ ...prev, toast: msg }));
+          }
+        })();
         return g;
       }
       const prep: Prepared = {
@@ -2240,6 +2868,19 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           nextStep: "Enter a cancellation reason.",
         };
       }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        void (async () => {
+          try {
+            await client.cancelIntent(intentId, { reason: reason.trim() });
+            await hydrateWorkspaceFromApi(client, state.activeTreasuryId);
+          } catch (err) {
+            const msg = err instanceof SessionError ? err.message : "Cancellation failed.";
+            setState((prev) => ({ ...prev, toast: msg }));
+          }
+        })();
+        return g;
+      }
       setState((prev) => ({
         ...prev,
         intents: prev.intents.map((item) =>
@@ -2276,6 +2917,30 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         bypassPause: true,
       });
       if (!g.allowed) {
+        return g;
+      }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        const treasuryId = state.activeTreasuryId;
+        const digest =
+          state.policies.find((p) => p.treasuryId === treasuryId && p.state === "ACTIVE")?.digest ??
+          state.policies[0]?.digest ??
+          FIXTURE_IDS.zeroHash;
+        void (async () => {
+          try {
+            const prep = pause
+              ? await client.pauseTreasury(treasuryId, { digest })
+              : await client.resumeTreasury(treasuryId, { digest });
+            setState((prev) => ({
+              ...prev,
+              activePreparation: prep,
+              pendingGovernanceContext: { kind: pause ? "PAUSE" : "RESUME", targetId: treasuryId },
+            }));
+          } catch (err) {
+            const msg = err instanceof SessionError ? err.message : "Pause/resume preparation failed.";
+            setState((prev) => ({ ...prev, toast: msg }));
+          }
+        })();
         return g;
       }
       const prep: Prepared = {
@@ -2635,6 +3300,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             activeNetwork: kind === "SIWE" ? "eip155:11155111" : "stellar:testnet",
             toast: `Authenticated session for ${identity.user.wallet}.`,
           }));
+          await hydrateWorkspaceFromApi(client);
           return { allowed: true, reason: "", nextStep: "" };
         } catch (err) {
           if (err instanceof SessionError) {
@@ -2665,6 +3331,14 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       if (prepared.network === "stellar:testnet") {
         const freighter = (window as unknown as { freighterApi?: FreighterLikeProvider }).freighterApi;
         if (freighter?.signTransaction && prepared.unsigned !== "Zml4dHVyZQ==") {
+          const envelope = parsePreparedEnvelope(prepared.unsigned);
+          if (state.mode === "TESTNET" && envelope.format !== "XDR" && !isLikelySorobanTxXdr(prepared.unsigned)) {
+            throw new WalletError(
+              "TAMPERED_PREPARATION",
+              "Stellar wallet requires a valid Soroban TransactionEnvelope XDR payload in TESTNET mode.",
+              "Request a fresh TESTNET Soroban XDR preparation before signing."
+            );
+          }
           const signed = await freighter.signTransaction(prepared.unsigned, {
             address: prepared.signer,
             networkPassphrase: "Test SDF Network ; September 2015",
@@ -2678,7 +3352,6 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               signed.error
             );
           }
-          const envelope = parsePreparedEnvelope(prepared.unsigned);
           if (envelope.digest && /^0x[0-9a-f]{64}$/i.test(envelope.digest)) {
             return { outcome: "CONFIRMED", txHash: envelope.digest.toLowerCase() };
           }
@@ -2697,14 +3370,30 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       const eth = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
       if (eth && prepared.unsigned !== "Zml4dHVyZQ==") {
         const envelope = parsePreparedEnvelope(prepared.unsigned);
+        const to = envelope.to ?? envelope.contractTarget;
+        if (!to) {
+          throw new WalletError(
+            "TAMPERED_PREPARATION",
+            "EVM preparation envelope is missing a target contract address.",
+            "Discard this preparation and request a fresh one."
+          );
+        }
+        const txParams: Record<string, string> = {
+          from: prepared.signer,
+          to,
+        };
+        if (envelope.data) {
+          txParams.data = envelope.data;
+        }
+        if (envelope.value) {
+          txParams.value = envelope.value;
+        }
+        if (envelope.chainId) {
+          txParams.chainId = envelope.chainId;
+        }
         const txHashRaw = await eth.request({
           method: "eth_sendTransaction",
-          params: [
-            {
-              from: prepared.signer,
-              to: envelope.contractTarget,
-            },
-          ],
+          params: [txParams],
         });
         const txHash = String(txHashRaw ?? "");
         if (/^0x[0-9a-f]{64}$/i.test(txHash)) {
@@ -2730,9 +3419,11 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
 
   const submitPreparedReferenceToApi = useCallback(
     async (payload: { preparationId: string; network: NetworkId; txHash: string }) => {
-      if (typeof window !== "undefined" && state.pendingGovernanceContext?.kind === "INTENT" && state.pendingGovernanceContext.targetId) {
+      const ctxKind = state.pendingGovernanceContext?.kind;
+      const targetId = state.pendingGovernanceContext?.targetId;
+      if (typeof window !== "undefined" && ctxKind === "INTENT" && targetId) {
         savePendingIntentSnapshot(window.sessionStorage, {
-          intentId: state.pendingGovernanceContext.targetId,
+          intentId: targetId,
           treasuryId: state.activeTreasuryId,
           preparationId: payload.preparationId,
           txHash: payload.txHash,
@@ -2741,24 +3432,36 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         });
       }
       const client = getSessionClient();
-      if (
-        state.backendReachable &&
-        client &&
-        state.pendingGovernanceContext?.kind === "INTENT" &&
-        state.pendingGovernanceContext.targetId
-      ) {
-        await client.submitIntentReference({
-          intentId: state.pendingGovernanceContext.targetId,
-          preparationId: payload.preparationId,
-          network: payload.network,
-          txHash: payload.txHash,
-        });
-        if (typeof window !== "undefined") {
-          clearPendingIntentSnapshot(window.sessionStorage);
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        if (ctxKind === "INTENT" && targetId) {
+          await client.submitIntentReference({
+            intentId: targetId,
+            preparationId: payload.preparationId,
+            network: payload.network,
+            txHash: payload.txHash,
+          });
+          if (typeof window !== "undefined") {
+            clearPendingIntentSnapshot(window.sessionStorage);
+          }
+          await hydrateWorkspaceFromApi(client, state.activeTreasuryId);
+        } else {
+          await client.submitPreparationTransaction({
+            preparationId: payload.preparationId,
+            network: payload.network,
+            txHash: payload.txHash,
+          });
+          await hydrateWorkspaceFromApi(client, state.activeTreasuryId);
         }
       }
     },
-    [getSessionClient, state.activeTreasuryId, state.backendReachable, state.pendingGovernanceContext]
+    [
+      getSessionClient,
+      hydrateWorkspaceFromApi,
+      state.activeTreasuryId,
+      state.backendReachable,
+      state.pendingGovernanceContext,
+      state.sessionAuthenticated,
+    ]
   );
 
   const recordUnknownSubmission = useCallback(

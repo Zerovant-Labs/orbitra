@@ -1,0 +1,35 @@
+{
+  "caseId": "L01",
+  "level": "TESTNET",
+  "result": "PASSED",
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "contractHashes": [
+    "TreasuryPolicy:CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ:3bfa1d035fdb423c7beae3bd88b54ce5c903a102e8b2b8b06e74669624954a4f",
+    "RailCctp:CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T:9416fd672f30b60fd2a6637f083516bfca0bb85d943da3987efaa3912501edfc",
+    "RailLayerzero:CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR:0b17947f33ff00fbdda4627a65638efca1e754d1d82a1c7de06064384f5eeaa5",
+    "RailAxelar:CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE:91751ec82b740bd7037b10d4107916e28041d54cf3a23485486405f675e88fa8",
+    "OrbitraVault:0x1324eE360C5e0B18fc793DE9712F3266447Da7BA",
+    "ReferenceDeposit:0x2A4951dec50691aCe423b828eDeA7bb190838F7d",
+    "OrbitraTestOFT:0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342",
+    "ORBAX:0xd1b6312217c8ce503be60a067a3b70a663941d8a"
+  ],
+  "networks": [
+    "stellar:testnet",
+    "eip155:11155111"
+  ],
+  "txHashes": [
+    "f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2",
+    "e78ed10bd70f8cc90e0e72dc93ddd599af7a0b661ce499c5620852e958f948b2"
+  ],
+  "tests": [
+    "L01::soroban-contract-instance-readback",
+    "L01::policy-governance-upgrade-set-rails"
+  ],
+  "actual": "Verified live Soroban contract WASM hashes for TreasuryPolicy (3bfa1d...), RailCctp (9416fd...), RailLayerzero (0b1794...), and RailAxelar (91751e...) match target/wasm32v1-none/release/*.wasm, paired with Sepolia contracts and pin_wasm/upgrade/set_rails txs.",
+  "operatorApproval": "TESTNET_FOUNDER_AUTHORIZED",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "limitations": "Public testnet only; shared TreasuryPolicy governance controlled by single test admin key.",
+  "outputDigest": "0x08c42eb7d093d497c8d8f73eb3aad33a8e815e53c68f618e6f17d31923b1eab2"
+}

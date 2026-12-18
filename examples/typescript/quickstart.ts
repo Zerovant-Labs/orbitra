@@ -41,6 +41,25 @@ function createLocalClient(initialPollStep: number, targetIntentId: string): Orb
         webhooks: false,
       });
     }
+    if (method === "GET" && url.pathname === "/api/v1/routes") {
+      return jsonResponse(200, {
+        items: [
+          {
+            route: "cctp-stellar-sepolia-usdc-v1",
+            source: "stellar:testnet",
+            destination: "eip155:11155111",
+            asset: STELLAR_USDC,
+            destinationAsset: SEPOLIA_USDC,
+            actions: ["REFERENCE_DEPOSIT"],
+            evidence: "DOC_VERIFIED",
+            available: true,
+            reason: "Fixture CCTP route enabled",
+            checkedAt: "2026-12-18T12:00:00Z",
+          },
+        ],
+        next: "END",
+      });
+    }
     if (method === "POST" && url.pathname === "/api/v1/quotes") {
       return jsonResponse(201, {
         id: UUID_QUOTE,
@@ -155,31 +174,125 @@ function createLocalClient(initialPollStep: number, targetIntentId: string): Orb
   });
 }
 
+function createResolvedClient(
+  initialPollStep: number,
+  targetIntentId: string,
+): { client: Orbitra; isLive: boolean; baseUrl: string } {
+  const apiUrl = process.env.ORBITRA_API_URL?.trim();
+  if (apiUrl) {
+    const cookie = process.env.ORBITRA_SESSION_COOKIE?.trim();
+    const csrf = (process.env.ORBITRA_CSRF_TOKEN?.trim() || CSRF_TOKEN) as `0x${string}`;
+    const customFetch: typeof globalThis.fetch = async (input, init) => {
+      const headers = new Headers(init?.headers);
+      if (cookie && !headers.has("cookie")) {
+        headers.set("cookie", cookie);
+      }
+      return globalThis.fetch(input, { ...init, headers });
+    };
+    return {
+      client: new Orbitra({
+        baseUrl: apiUrl,
+        csrf,
+        fetch: customFetch,
+      }),
+      isLive: true,
+      baseUrl: apiUrl,
+    };
+  }
+  return {
+    client: createLocalClient(initialPollStep, targetIntentId),
+    isLive: false,
+    baseUrl: "http://127.0.0.1:8080",
+  };
+}
+
+async function runHealth(): Promise<void> {
+  const { client, isLive, baseUrl } = createResolvedClient(0, UUID_INTENT);
+  const ready = await client.ready();
+  const caps = await client.capabilities();
+  console.log(
+    JSON.stringify({
+      command: "health",
+      live: isLive,
+      baseUrl,
+      readyStatus: getResponseStatus(ready) ?? 200,
+      mode: caps.mode,
+      version: caps.version,
+      spec: caps.spec,
+    }),
+  );
+}
+
+async function runRoutes(): Promise<void> {
+  const { client, isLive, baseUrl } = createResolvedClient(0, UUID_INTENT);
+  const page = await client.routes({ query: { limit: 20 } });
+  console.log(
+    JSON.stringify({
+      command: "routes",
+      live: isLive,
+      baseUrl,
+      count: page.items.length,
+      routes: page.items.map((item) => ({
+        route: item.route,
+        available: item.available,
+        evidence: item.evidence,
+      })),
+    }),
+  );
+}
+
 async function runQuickstart(): Promise<void> {
   let fakeNowMs = 1_797_595_200_000;
-  const client = createLocalClient(0, UUID_INTENT);
+  const { client, isLive, baseUrl } = createResolvedClient(0, UUID_INTENT);
 
   const ready = await client.ready();
   const caps = await client.capabilities();
+
+  const treasuryId = process.env.ORBITRA_TREASURY_ID?.trim();
+  const accountId = process.env.ORBITRA_ACCOUNT_ID?.trim();
+  const policyId = process.env.ORBITRA_POLICY_ID?.trim();
+  const sessionCookie = process.env.ORBITRA_SESSION_COOKIE?.trim();
+  if (isLive && (!treasuryId || !accountId || !policyId || !sessionCookie)) {
+    const routesPage = await client.routes({ query: { limit: 20 } });
+    console.log(
+      JSON.stringify({
+        command: "quickstart",
+        live: true,
+        readOnly: true,
+        baseUrl,
+        mode: caps.mode,
+        readyStatus: getResponseStatus(ready) ?? 200,
+        routesCount: routesPage.items.length,
+        note: "Set ORBITRA_TREASURY_ID, ORBITRA_ACCOUNT_ID, ORBITRA_POLICY_ID, and ORBITRA_SESSION_COOKIE to submit live intents",
+      }),
+    );
+    return;
+  }
+
+  const targetTreasury = treasuryId || UUID_TREASURY;
+  const targetAccount = accountId || UUID_ACCOUNT;
+  const targetPolicy = policyId || UUID_POLICY;
+  const targetBeneficiary = process.env.ORBITRA_BENEFICIARY?.trim() || SEPOLIA_BEN;
+
   const quote = await client.quote({
     headers: { "Idempotency-Key": "11111111-1111-4111-8111-111111111111" },
     body: {
-      treasuryId: UUID_TREASURY,
-      accountId: UUID_ACCOUNT,
+      treasuryId: targetTreasury,
+      accountId: targetAccount,
       route: "cctp-stellar-sepolia-usdc-v1",
       asset: STELLAR_USDC,
       gross: "10000000",
-      beneficiary: SEPOLIA_BEN,
+      beneficiary: targetBeneficiary,
       action: "REFERENCE_DEPOSIT",
     },
   });
 
   const intent = await client.createIntent({
-    path: { treasuryId: UUID_TREASURY },
+    path: { treasuryId: targetTreasury },
     headers: { "Idempotency-Key": "22222222-2222-4222-8222-222222222222" },
     body: {
       quoteId: quote.id,
-      policyId: UUID_POLICY,
+      policyId: targetPolicy,
       nonce: HASH_NONCE,
     },
   });
@@ -187,10 +300,14 @@ async function runQuickstart(): Promise<void> {
   const snapshot = await pollIntent(client, {
     intentId: intent.id,
     fetchReceipt: true,
-    nowMs: () => fakeNowMs,
-    sleep: async (ms) => {
-      fakeNowMs += ms;
-    },
+    ...(isLive
+      ? {}
+      : {
+          nowMs: () => fakeNowMs,
+          sleep: async (ms: number) => {
+            fakeNowMs += ms;
+          },
+        }),
   });
 
   if (!snapshot.intent || snapshot.stopReason !== "TERMINAL") {
@@ -215,7 +332,7 @@ async function runQuickstart(): Promise<void> {
 }
 
 async function runInspect(intentId: string): Promise<void> {
-  const client = createLocalClient(2, intentId);
+  const { client } = createResolvedClient(2, intentId);
   const intent = await client.intent({ path: { intentId } });
   const timeline = await client.timeline({ path: { intentId }, query: { limit: 20 } });
   const receipt = await client.receipt({ path: { intentId } });
@@ -241,7 +358,11 @@ async function runInspect(intentId: string): Promise<void> {
 }
 
 const cliArgs = process.argv.slice(2);
-if (cliArgs[0] === "inspect" || cliArgs.includes("--inspect")) {
+if (cliArgs[0] === "health" || cliArgs.includes("--health")) {
+  await runHealth();
+} else if (cliArgs[0] === "routes" || cliArgs.includes("--routes")) {
+  await runRoutes();
+} else if (cliArgs[0] === "inspect" || cliArgs.includes("--inspect")) {
   const targetIntentId = cliArgs[1] && !cliArgs[1].startsWith("-") ? cliArgs[1] : UUID_INTENT;
   await runInspect(targetIntentId);
 } else {

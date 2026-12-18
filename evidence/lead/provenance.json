@@ -1,0 +1,17 @@
+{
+  "caseId": "provenance",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "specSumsDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "tests": [
+    "scripts/provenance.sh",
+    "spec/SHA256SUMS checksum verification"
+  ],
+  "actual": "Verified spec/SHA256SUMS integrity matches manifest.specDigest (e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691) alongside Cargo.lock and pnpm-lock.yaml digests.",
+  "limitations": "Spec files immutable under frozen R2.1 release baseline.",
+  "outputDigest": "0x8ef8c080b2e5a80fab5fe5e0d1864224b40fd1c6dc4604f480402b0c0abcbbd6"
+}

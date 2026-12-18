@@ -1,19 +1,38 @@
+x-orbitra-rail-env: &orbitra-rail-env
+  ORBITRA_MODE: ${ORBITRA_MODE:-LOCAL}
+  ORBITRA_MANIFEST: ${ORBITRA_MANIFEST:-/etc/orbitra/config/testnet.manifest.json}
+  ORBITRA_VAULT_EVM: ${ORBITRA_VAULT_EVM:-0x1324eE360C5e0B18fc793DE9712F3266447Da7BA}
+  ORBITRA_REFERENCE_DEPOSIT_EVM: ${ORBITRA_REFERENCE_DEPOSIT_EVM:-0x2A4951dec50691aCe423b828eDeA7bb190838F7d}
+  ORBITRA_LIVE_CAPABILITY_PROBE: ${ORBITRA_LIVE_CAPABILITY_PROBE:-1}
+  ORBITRA_LIVE_VERIFIED_ROUTES: ${ORBITRA_LIVE_VERIFIED_ROUTES:-cctp-stellar-sepolia-usdc-v1,cctp-sepolia-stellar-usdc-v1,oft-stellar-sepolia-orblz-v1,its-stellar-sepolia-orbax-v1}
+  ORBITRA_LZ_OFT_CONTRACT: ${ORBITRA_LZ_OFT_CONTRACT:-CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR}
+  ORBITRA_LZ_ENDPOINT: ${ORBITRA_LZ_ENDPOINT:-CALTBA5S6GRJEHAXFP45LGGLKWWAF7HTZCPNUBUJF2HWWRRLQNV35AIV}
+  ORBITRA_LZ_SEPOLIA_OFT: ${ORBITRA_LZ_SEPOLIA_OFT:-0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342}
+  ORBITRA_LZ_SCAN_URL: ${ORBITRA_LZ_SCAN_URL:-https://scan-testnet.layerzero-api.com}
+  ORBITRA_AXELAR_ITS_CONTRACT: ${ORBITRA_AXELAR_ITS_CONTRACT:-CC7LAC4S7KAPIM26WKWFSOXWLNLSG7EXTC2EVY2H2UPKSTX3Z2A7M5YP}
+  ORBITRA_AXELAR_TOKEN_ID: ${ORBITRA_AXELAR_TOKEN_ID:-0x665fee1f4ee6f3ddfe9ac78dd75886d1e4b48b066698602295e10dfbfe5e144c}
+  ORBITRA_AXELARSCAN_URL: ${ORBITRA_AXELARSCAN_URL:-https://testnet.api.axelarscan.io}
+  ORBITRA_SOROBAN_RPC_URL: ${ORBITRA_SOROBAN_RPC_URL:-https://soroban-testnet.stellar.org}
+  ORBITRA_SEPOLIA_RPC_URL: ${ORBITRA_SEPOLIA_RPC_URL:-https://ethereum-sepolia-rpc.publicnode.com}
+  ORBITRA_IRIS_URL: ${ORBITRA_IRIS_URL:-https://iris-api-sandbox.circle.com}
+
 services:
   db:
     image: docker.io/library/postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
     environment:
-      POSTGRES_DB: orbitra_fixture
-      POSTGRES_USER: orbitra_fixture
-      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: ${POSTGRES_DB:-orbitra_fixture}
+      POSTGRES_USER: ${POSTGRES_USER:-orbitra_fixture}
+      POSTGRES_HOST_AUTH_METHOD: ${POSTGRES_HOST_AUTH_METHOD:-trust}
     ports:
       - 127.0.0.1:${ORBITRA_DB_PORT:-5432}:5432
     volumes:
       - dbdata:/var/lib/postgresql/data
     healthcheck:
-      test: [CMD-SHELL, pg_isready -U orbitra_fixture -d orbitra_fixture]
+      test: [CMD-SHELL, "pg_isready -U ${POSTGRES_USER:-orbitra_fixture} -d ${POSTGRES_DB:-orbitra_fixture}"]
       interval: 3s
       timeout: 3s
       retries: 20
+
   api:
     profiles: [foundation]
     depends_on:
@@ -24,20 +43,31 @@ services:
       dockerfile: infra/release/api.Dockerfile
     read_only: true
     environment:
+      <<: *orbitra-rail-env
       ORBITRA_CONTAINER: "1"
-      ORBITRA_MODE: ${ORBITRA_MODE:-LOCAL}
       DATABASE_URL: ${DATABASE_URL:-postgres://orbitra_fixture@db:5432/orbitra_fixture}
-      ORBITRA_MANIFEST: ${ORBITRA_MANIFEST:-/etc/orbitra/config/testnet.manifest.json}
       ORBITRA_ORIGIN: ${ORBITRA_ORIGIN:-http://localhost:3000}
-      ORBITRA_VAULT_EVM: ${ORBITRA_VAULT_EVM:-0x1324eE360C5e0B18fc793DE9712F3266447Da7BA}
-      ORBITRA_REFERENCE_DEPOSIT_EVM: ${ORBITRA_REFERENCE_DEPOSIT_EVM:-0x2A4951dec50691aCe423b828eDeA7bb190838F7d}
-      ORBITRA_LIVE_CAPABILITY_PROBE: ${ORBITRA_LIVE_CAPABILITY_PROBE:-1}
-      ORBITRA_LIVE_VERIFIED_ROUTES: ${ORBITRA_LIVE_VERIFIED_ROUTES:-cctp-stellar-sepolia-usdc-v1,cctp-sepolia-stellar-usdc-v1}
-      ORBITRA_SOROBAN_RPC_URL: ${ORBITRA_SOROBAN_RPC_URL:-https://soroban-testnet.stellar.org}
-      ORBITRA_SEPOLIA_RPC_URL: ${ORBITRA_SEPOLIA_RPC_URL:-https://ethereum-sepolia-rpc.publicnode.com}
-      ORBITRA_IRIS_URL: ${ORBITRA_IRIS_URL:-https://iris-api-sandbox.circle.com}
     ports:
       - 127.0.0.1:${ORBITRA_API_PORT:-8080}:8080
+
+  indexer:
+    profiles: [foundation]
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_started
+    build:
+      context: .
+      dockerfile: infra/release/indexer.Dockerfile
+    read_only: true
+    environment:
+      <<: *orbitra-rail-env
+      ORBITRA_DATABASE_URL: ${ORBITRA_DATABASE_URL:-postgres://orbitra_fixture@db:5432/orbitra_fixture}
+      ORBITRA_ORG_ID: ${ORBITRA_ORG_ID:-00000000-0000-4000-8000-000000000010}
+      ORBITRA_POLL_SECS: ${ORBITRA_POLL_SECS:-15}
+    command: ["--poll-secs", "${ORBITRA_POLL_SECS:-15}"]
+
   web:
     profiles: [foundation]
     depends_on:
@@ -55,5 +85,17 @@ services:
       ORBITRA_ORIGIN: ${ORBITRA_ORIGIN:-http://localhost:3000}
     ports:
       - 127.0.0.1:${ORBITRA_WEB_PORT:-3000}:3000
+
+  caddy:
+    profiles: [foundation]
+    image: docker.io/library/caddy:2.8.4-alpine
+    depends_on:
+      - api
+      - web
+    volumes:
+      - ./infra/release/Caddyfile:/etc/caddy/Caddyfile:ro
+    ports:
+      - 127.0.0.1:${ORBITRA_GATEWAY_PORT:-8000}:8000
+
 volumes:
   dbdata:

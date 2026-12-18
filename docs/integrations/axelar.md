@@ -1,24 +1,25 @@
 # Axelar ITS
 
-Axelar Interchain Token Service (ITS) transfers valueless 6-decimal `ORBAX` from `stellar-2026-q1-2` to `ethereum-sepolia`.
+Axelar Interchain Token Service (ITS) moves test `ORBAX` from `stellar-2026-q1-2` to `ethereum-sepolia` via the two-hop Axelar Hub path on route `its-stellar-sepolia-orbax-v1` (`TRANSFER`, `6 -> 6`, min `1`, max `1000000`, `LIVE_VERIFIED`).
 
 ## Prerequisites
 
-- Native interchain token manager type `0` with `100000000` initial subunits and deterministic salt `SHA-256("ORBITRA/ITS/1" + epoch)`.
-- `is_trusted_chain("ethereum-sepolia")` verified with exact casing.
+- Verified Axelar Stellar Testnet contracts: ITS `CC7LAC4S7KAPIM26WKWFSOXWLNLSG7EXTC2EVY2H2UPKSTX3Z2A7M5YP` and Gateway `CB2JYOOZPHO43R57TC5PXV22QICKIDC5NKRF62BZG2J6JYFUIQPIAYY3`.
+- Shared Soroban `TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ` upgraded and bound to `RailAxelar` (`pin_wasm` `3bfa1d035fdb423c7beae3bd88b54ce5c903a102e8b2b8b06e74669624954a4f`, `upgrade` `f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2`, `set_rails` `e78ed10bd70f8cc90e0e72dc93ddd599af7a0b661ce499c5620852e958f948b2`).
+- Deployed Orbitra Axelar contracts: Soroban `RailAxelar` `CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE`, Stellar `ORBAX` ITS token `CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4` (`tokenId` `0x665fee1f4ee6f3ddfe9ac78dd75886d1e4b48b066698602295e10dfbfe5e144c`), and Sepolia `ORBAX` `InterchainToken` `0xd1b6312217c8ce503be60a067a3b70a663941d8a`.
 
 ## Worked example
 
-Calling `interchain_transfer` burns `1000000` `ORBAX` on Stellar and pays operator XLM GasToken; destination Hub execution mints `1000000` `ORBAX` on Sepolia.
+In live proof `L07`, shared `TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ` dispatches through `RailAxelar` (`CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE`), burning `1000000` atomic (`1.000000 ORBAX`) on Stellar ITS (`CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4`) with `6 -> 6` decimal parity (`SendToHub` via Axelar Hub).
 
 ## Expected result
 
-Deduplication uses source chain, gateway message ID, and destination command ID plus actual ERC-20 balance delta.
+Axelar ITS approves and executes the interchain transfer on Ethereum Sepolia, minting `1000000` atomic (`1.000000 ORBAX`) on `InterchainToken` `0xd1b6312217c8ce503be60a067a3b70a663941d8a`.
 
 ## Failure path
 
-A gateway approval without ITS token mint stays pending; unexpected token managers or stale chain registries disable the route immediately.
+Out-of-range amounts (`< 1` or `> 1000000`), unsupported directions (`422 UNSUPPORTED_ROUTE`), or disabled route state fail closed without burning `ORBAX`. Invalid gateway proofs or unauthorized callers revert on L1.
 
 ## Related evidence
 
-No published testnet proof yet. External Axelarscan links are omitted in local mode.
+Live testnet proof `L07` verifies Stellar `ORBAX` burn and Sepolia `InterchainToken` mint through shared `TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`. See `docs/reference/release-evidence.md`, `docs/reference/contract-addresses.md`, and `config/testnet.manifest.json`.

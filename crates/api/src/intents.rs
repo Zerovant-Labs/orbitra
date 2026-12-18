@@ -1,5 +1,5 @@
 use crate::auth::{
-    base64_encode, format_utc_rfc3339, hex_prefixed, is_valid_address, is_valid_amount,
+    base64_encode, format_utc_rfc3339, hex_lower, hex_prefixed, is_valid_address, is_valid_amount,
     is_valid_asset_id, is_valid_hash, is_valid_stellar_strkey, is_valid_uuid_v4, parse_json_body,
     sha256, ApiError, AuthState, Permission,
 };
@@ -1105,7 +1105,19 @@ pub async fn prepare_intent(
                     .or_else(|| t_row.admins.first())
                     .cloned()
                     .unwrap_or_else(|| ctx.session.user.wallet.clone()),
-                NetworkId::Eip15511155111 => q_row.quote.beneficiary.clone(),
+                NetworkId::Eip15511155111 => s
+                    .accounts
+                    .get(&q_row.quote.account_id)
+                    .filter(|a| a.binding.network == NetworkId::Eip15511155111)
+                    .map(|a| a.binding.address.clone())
+                    .filter(|a| a.starts_with("0x"))
+                    .unwrap_or_else(|| {
+                        if backend.config.rails.funding_source_eoa.starts_with("0x") {
+                            backend.config.rails.funding_source_eoa.clone()
+                        } else {
+                            q_row.quote.beneficiary.clone()
+                        }
+                    }),
             };
             let quote_hash = parse_hex32(&q_row.quote_hash).unwrap_or([0u8; 32]);
             (agg, q_row.quote, quote_hash, t_row, signer)
@@ -1233,7 +1245,24 @@ pub async fn prepare_intent(
                 .or_else(|| t_row.admins.first())
                 .cloned()
                 .unwrap_or_else(|| ctx.session.user.wallet.clone()),
-            NetworkId::Eip15511155111 => quote.beneficiary.clone(),
+            NetworkId::Eip15511155111 => {
+                if body.phase == Phase::Dispatch {
+                    s.accounts
+                        .get(&quote.account_id)
+                        .filter(|a| a.binding.network == NetworkId::Eip15511155111)
+                        .map(|a| a.binding.address.clone())
+                        .filter(|a| a.starts_with("0x"))
+                        .unwrap_or_else(|| {
+                            if backend.config.rails.funding_source_eoa.starts_with("0x") {
+                                backend.config.rails.funding_source_eoa.clone()
+                            } else {
+                                quote.beneficiary.clone()
+                            }
+                        })
+                } else {
+                    quote.beneficiary.clone()
+                }
+            }
         };
         let nonce = hex_prefixed(&sha256(
             format!("prepare:{intent_id}:{:?}:{prep_id}", body.phase).as_bytes(),
@@ -1737,8 +1766,34 @@ pub async fn retry_intent(
         )) {
             return Err(state_conflict(trace_id));
         }
-        let unsigned_b64 =
-            base64_encode(format!("TX:RETRY:{intent_id}:{attempt}:{}", body.digest).as_bytes());
+        let unsigned_b64 = if dst_net == NetworkId::Eip15511155111 {
+            let selector = orbitra_rail_cctp::prepare::keccak256(b"execute(bytes32,uint32)");
+            let digest_bytes = parse_hex32(&body.digest).unwrap_or([0u8; 32]);
+            let mut calldata = Vec::with_capacity(68);
+            calldata.extend_from_slice(&selector[..4]);
+            calldata.extend_from_slice(&digest_bytes);
+            let mut attempt_word = [0u8; 32];
+            attempt_word[28..32].copy_from_slice(&attempt.to_be_bytes());
+            calldata.extend_from_slice(&attempt_word);
+            let vault_addr = format!("0x{}", hex_lower(&backend.config.rails.vault_evm));
+            crate::rails::encode_evm_json_envelope(
+                network_str(&dst_net),
+                &signer,
+                &vault_addr,
+                "execute",
+                "0xaa36a7",
+                &calldata,
+                &body.digest,
+                None,
+                None,
+                None,
+                None,
+                Some(&nonce),
+                None,
+            )
+        } else {
+            base64_encode(format!("TX:RETRY:{intent_id}:{attempt}:{}", body.digest).as_bytes())
+        };
         let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
         let expires_at = format_utc_rfc3339(expires_at_secs);
         let prepared = Prepared {
@@ -1874,8 +1929,31 @@ pub async fn reclaim_intent(
         )) {
             return Err(state_conflict(trace_id));
         }
-        let unsigned_b64 =
-            base64_encode(format!("TX:RECLAIM:{intent_id}:{}", body.digest).as_bytes());
+        let unsigned_b64 = if dst_net == NetworkId::Eip15511155111 {
+            let selector = orbitra_rail_cctp::prepare::keccak256(b"reclaim(bytes32)");
+            let digest_bytes = parse_hex32(&body.digest).unwrap_or([0u8; 32]);
+            let mut calldata = Vec::with_capacity(36);
+            calldata.extend_from_slice(&selector[..4]);
+            calldata.extend_from_slice(&digest_bytes);
+            let vault_addr = format!("0x{}", hex_lower(&backend.config.rails.vault_evm));
+            crate::rails::encode_evm_json_envelope(
+                network_str(&dst_net),
+                &signer,
+                &vault_addr,
+                "reclaim",
+                "0xaa36a7",
+                &calldata,
+                &body.digest,
+                None,
+                None,
+                None,
+                None,
+                Some(&nonce),
+                None,
+            )
+        } else {
+            base64_encode(format!("TX:RECLAIM:{intent_id}:{}", body.digest).as_bytes())
+        };
         let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
         let expires_at = format_utc_rfc3339(expires_at_secs);
         let prepared = Prepared {

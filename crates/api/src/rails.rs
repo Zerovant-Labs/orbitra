@@ -1,4 +1,6 @@
-use crate::auth::{format_utc_rfc3339, ApiError};
+use crate::auth::{
+    base64_decode, base64_encode, format_utc_rfc3339, hex_lower, hex_prefixed, ApiError,
+};
 use crate::treasury::{
     parse_evm_bytes, BackendConfig, IntentAggregate, TreasuryRow, DEFAULT_REFERENCE_DEPOSIT_EVM,
     ORBAX_ASSET_ID, ORBLZ_DEST_ASSET_ID, ORBLZ_SOURCE_ASSET_ID, SEPOLIA_USDC_ASSET_ID,
@@ -12,10 +14,10 @@ use orbitra_rail_axelar::observe::compute_command_id as axelar_command_id;
 use orbitra_rail_axelar::rpc::{AxelarRpcConfig, LiveItsRail, DEFAULT_AXELARSCAN_TESTNET_URL};
 use orbitra_rail_axelar::{ItsPrepareFixtureParams, ItsRail};
 use orbitra_rail_cctp::message::{
-    base64_encode as cctp_b64, hex_encode_prefixed as cctp_hex_prefixed, parse_evm_address_hex,
-    stellar_testnet_network_hash, SEPOLIA_DOMAIN, SEPOLIA_MESSENGER,
-    STANDARD_MIN_FINALITY_THRESHOLD, STELLAR_FORWARDER, STELLAR_MESSENGER, STELLAR_TESTNET_DOMAIN,
-    STELLAR_USDC_SAC,
+    base64_encode as cctp_b64, decode_stellar_strkey, hex_encode_prefixed as cctp_hex_prefixed,
+    parse_evm_address_hex, stellar_testnet_network_hash, StellarAddressKind, SEPOLIA_DOMAIN,
+    SEPOLIA_MESSENGER, STANDARD_MIN_FINALITY_THRESHOLD, STELLAR_FORWARDER, STELLAR_MESSENGER,
+    STELLAR_TESTNET_DOMAIN, STELLAR_USDC_SAC,
 };
 use orbitra_rail_cctp::prepare::{
     prepare_burn, prepare_funding, OutboundBurnConfig, PrepareFundingParams,
@@ -434,6 +436,412 @@ pub async fn fetch_live_quote_fees(
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DecodedBinaryEvmCall {
+    pub chain_id: u64,
+    pub to: String,
+    pub calldata: Vec<u8>,
+}
+
+pub fn decode_binary_evm_call(unsigned_b64: &str) -> Option<DecodedBinaryEvmCall> {
+    let raw = base64_decode(unsigned_b64)?;
+    const MAGIC: &[u8] = b"EVM/CALL/1\0";
+    if !raw.starts_with(MAGIC) || raw.len() < MAGIC.len() + 8 + 20 + 4 {
+        return None;
+    }
+    let mut off = MAGIC.len();
+    let chain_id = u64::from_be_bytes(raw[off..off + 8].try_into().ok()?);
+    off += 8;
+    let to = format!("0x{}", hex_lower(&raw[off..off + 20]));
+    off += 20;
+    let len = u32::from_be_bytes(raw[off..off + 4].try_into().ok()?) as usize;
+    off += 4;
+    if raw.len() != off.checked_add(len)? {
+        return None;
+    }
+    Some(DecodedBinaryEvmCall {
+        chain_id,
+        to,
+        calldata: raw[off..].to_vec(),
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn encode_evm_json_envelope(
+    network: &str,
+    signer: &str,
+    contract_target: &str,
+    method: &str,
+    chain_id_hex: &str,
+    calldata: &[u8],
+    digest: &str,
+    recipient: Option<&str>,
+    gross: Option<&str>,
+    minimum: Option<&str>,
+    fee_cap: Option<&str>,
+    nonce: Option<&str>,
+    deadline: Option<&str>,
+) -> String {
+    let to = contract_target.to_ascii_lowercase();
+    let mut obj = serde_json::Map::new();
+    obj.insert(
+        "network".to_owned(),
+        serde_json::Value::String(network.to_owned()),
+    );
+    obj.insert(
+        "signer".to_owned(),
+        serde_json::Value::String(signer.to_owned()),
+    );
+    obj.insert(
+        "contractTarget".to_owned(),
+        serde_json::Value::String(to.clone()),
+    );
+    obj.insert(
+        "method".to_owned(),
+        serde_json::Value::String(method.to_owned()),
+    );
+    obj.insert("to".to_owned(), serde_json::Value::String(to));
+    obj.insert(
+        "data".to_owned(),
+        serde_json::Value::String(format!("0x{}", hex_lower(calldata))),
+    );
+    obj.insert(
+        "value".to_owned(),
+        serde_json::Value::String("0x0".to_owned()),
+    );
+    obj.insert(
+        "chainId".to_owned(),
+        serde_json::Value::String(chain_id_hex.to_owned()),
+    );
+    obj.insert(
+        "digest".to_owned(),
+        serde_json::Value::String(digest.to_owned()),
+    );
+    if let Some(v) = recipient {
+        obj.insert(
+            "recipient".to_owned(),
+            serde_json::Value::String(v.to_owned()),
+        );
+    }
+    if let Some(v) = gross {
+        obj.insert("gross".to_owned(), serde_json::Value::String(v.to_owned()));
+    }
+    if let Some(v) = minimum {
+        obj.insert(
+            "minimum".to_owned(),
+            serde_json::Value::String(v.to_owned()),
+        );
+    }
+    if let Some(v) = fee_cap {
+        obj.insert("feeCap".to_owned(), serde_json::Value::String(v.to_owned()));
+    }
+    if let Some(v) = nonce {
+        obj.insert("nonce".to_owned(), serde_json::Value::String(v.to_owned()));
+    }
+    if let Some(v) = deadline {
+        obj.insert(
+            "deadline".to_owned(),
+            serde_json::Value::String(v.to_owned()),
+        );
+    }
+    let json_bytes = serde_json::Value::Object(obj).to_string();
+    base64_encode(json_bytes.as_bytes())
+}
+
+fn push_xdr_opaque(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+    out.extend_from_slice(bytes);
+    let rem = bytes.len() % 4;
+    if rem != 0 {
+        out.extend_from_slice(&vec![0u8; 4 - rem]);
+    }
+}
+
+fn push_sc_address(out: &mut Vec<u8>, addr: &str) -> Option<()> {
+    out.extend_from_slice(&18u32.to_be_bytes()); // SCV_ADDRESS
+    if addr.starts_with('G') {
+        let pk = decode_stellar_strkey(addr, Some(StellarAddressKind::Account)).ok()?;
+        out.extend_from_slice(&0u32.to_be_bytes()); // SC_ADDRESS_TYPE_ACCOUNT
+        out.extend_from_slice(&0u32.to_be_bytes()); // PUBLIC_KEY_TYPE_ED25519
+        out.extend_from_slice(&pk);
+        Some(())
+    } else if addr.starts_with('C') {
+        let cid = decode_stellar_strkey(addr, Some(StellarAddressKind::Contract)).ok()?;
+        out.extend_from_slice(&1u32.to_be_bytes()); // SC_ADDRESS_TYPE_CONTRACT
+        out.extend_from_slice(&cid);
+        Some(())
+    } else {
+        None
+    }
+}
+
+fn push_sc_symbol(out: &mut Vec<u8>, sym: &str) {
+    out.extend_from_slice(&15u32.to_be_bytes()); // SCV_SYMBOL
+    push_xdr_opaque(out, sym.as_bytes());
+}
+
+fn push_sc_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.extend_from_slice(&13u32.to_be_bytes()); // SCV_BYTES
+    push_xdr_opaque(out, bytes);
+}
+
+fn push_sc_u32(out: &mut Vec<u8>, v: u32) {
+    out.extend_from_slice(&3u32.to_be_bytes()); // SCV_U32
+    out.extend_from_slice(&v.to_be_bytes());
+}
+
+fn push_sc_u64(out: &mut Vec<u8>, v: u64) {
+    out.extend_from_slice(&5u32.to_be_bytes()); // SCV_U64
+    out.extend_from_slice(&v.to_be_bytes());
+}
+
+fn push_sc_i128(out: &mut Vec<u8>, v: i128) {
+    out.extend_from_slice(&10u32.to_be_bytes()); // SCV_I128
+    out.extend_from_slice(&((v >> 64) as i64).to_be_bytes());
+    out.extend_from_slice(&(v as u64).to_be_bytes());
+}
+
+fn encode_bound_intent_scval(bound: &orbitra_rail_common::BoundIntent) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(1024);
+    out.extend_from_slice(&17u32.to_be_bytes()); // SCV_MAP
+    out.extend_from_slice(&1u32.to_be_bytes()); // SCMap *map present
+    out.extend_from_slice(&22u32.to_be_bytes()); // 22 sorted fields
+
+    push_sc_symbol(&mut out, "action");
+    push_sc_u32(&mut out, bound.action);
+
+    push_sc_symbol(&mut out, "beneficiary");
+    push_sc_bytes(&mut out, &bound.beneficiary);
+
+    push_sc_symbol(&mut out, "chain_id");
+    push_sc_u64(&mut out, bound.chain_id);
+
+    push_sc_symbol(&mut out, "deadline");
+    push_sc_u64(&mut out, bound.deadline);
+
+    push_sc_symbol(&mut out, "destination_asset");
+    push_sc_bytes(&mut out, bound.destination_asset.as_bytes());
+
+    push_sc_symbol(&mut out, "epoch");
+    push_sc_bytes(&mut out, &bound.epoch);
+
+    push_sc_symbol(&mut out, "fee_cap");
+    push_sc_i128(&mut out, bound.fee_cap);
+
+    push_sc_symbol(&mut out, "grant_id");
+    push_sc_bytes(&mut out, &bound.grant_id);
+
+    push_sc_symbol(&mut out, "gross");
+    push_sc_i128(&mut out, bound.gross);
+
+    push_sc_symbol(&mut out, "handler");
+    push_sc_bytes(&mut out, &bound.handler);
+
+    push_sc_symbol(&mut out, "minimum");
+    push_sc_i128(&mut out, bound.minimum);
+
+    push_sc_symbol(&mut out, "native_cap");
+    push_sc_i128(&mut out, bound.native_cap);
+
+    push_sc_symbol(&mut out, "network_hash");
+    push_sc_bytes(&mut out, &bound.network_hash);
+
+    push_sc_symbol(&mut out, "nonce");
+    push_sc_bytes(&mut out, &bound.nonce);
+
+    push_sc_symbol(&mut out, "org");
+    push_sc_bytes(&mut out, &bound.org);
+
+    push_sc_symbol(&mut out, "policy_hash");
+    push_sc_bytes(&mut out, &bound.policy_hash);
+
+    push_sc_symbol(&mut out, "proposer");
+    push_sc_address(&mut out, &bound.proposer)?;
+
+    push_sc_symbol(&mut out, "quote_hash");
+    push_sc_bytes(&mut out, &bound.quote_hash);
+
+    push_sc_symbol(&mut out, "route");
+    push_sc_u32(&mut out, bound.route);
+
+    push_sc_symbol(&mut out, "source_asset");
+    push_sc_bytes(&mut out, bound.source_asset.as_bytes());
+
+    push_sc_symbol(&mut out, "treasury");
+    push_sc_address(&mut out, &bound.treasury)?;
+
+    push_sc_symbol(&mut out, "version");
+    push_sc_u32(&mut out, bound.version);
+
+    Some(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_soroban_dispatch_tx_xdr(
+    signer_pk: &[u8; 32],
+    fee: u32,
+    seq_num: i64,
+    contract_id: &[u8; 32],
+    operator_scval: &[u8],
+    intent_scval: &[u8],
+    auth_entries: &[Vec<u8>],
+    soroban_data: Option<&[u8]>,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(512 + operator_scval.len() + intent_scval.len());
+    out.extend_from_slice(&2u32.to_be_bytes()); // ENVELOPE_TYPE_TX
+    out.extend_from_slice(&0u32.to_be_bytes()); // KEY_TYPE_ED25519
+    out.extend_from_slice(signer_pk);
+    out.extend_from_slice(&fee.to_be_bytes());
+    out.extend_from_slice(&seq_num.to_be_bytes());
+    out.extend_from_slice(&0u32.to_be_bytes()); // PRECOND_NONE
+    out.extend_from_slice(&0u32.to_be_bytes()); // MEMO_NONE
+    out.extend_from_slice(&1u32.to_be_bytes()); // operations len = 1
+    out.extend_from_slice(&0u32.to_be_bytes()); // op sourceAccount = None
+    out.extend_from_slice(&24u32.to_be_bytes()); // INVOKE_HOST_FUNCTION
+    out.extend_from_slice(&0u32.to_be_bytes()); // HOST_FUNCTION_TYPE_INVOKE_CONTRACT
+    out.extend_from_slice(&1u32.to_be_bytes()); // SC_ADDRESS_TYPE_CONTRACT
+    out.extend_from_slice(contract_id);
+    push_xdr_opaque(&mut out, b"dispatch");
+    out.extend_from_slice(&2u32.to_be_bytes()); // args len = 2
+    out.extend_from_slice(operator_scval);
+    out.extend_from_slice(intent_scval);
+    out.extend_from_slice(&(auth_entries.len() as u32).to_be_bytes());
+    for entry in auth_entries {
+        out.extend_from_slice(entry);
+    }
+    if let Some(ext_bytes) = soroban_data {
+        out.extend_from_slice(&1u32.to_be_bytes());
+        out.extend_from_slice(ext_bytes);
+    } else {
+        out.extend_from_slice(&0u32.to_be_bytes());
+    }
+    out.extend_from_slice(&0u32.to_be_bytes()); // signatures len = 0
+    out
+}
+
+pub async fn try_prepare_soroban_xdr(
+    soroban_rpc_url: &str,
+    signer: &str,
+    treasury_contract: &str,
+    bound: &orbitra_rail_common::BoundIntent,
+) -> Option<String> {
+    let url = soroban_rpc_url.trim();
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return None;
+    }
+    let signer_pk = decode_stellar_strkey(signer, Some(StellarAddressKind::Account)).ok()?;
+    let contract_id =
+        decode_stellar_strkey(treasury_contract, Some(StellarAddressKind::Contract)).ok()?;
+    let mut operator_scval = Vec::with_capacity(44);
+    push_sc_address(&mut operator_scval, signer)?;
+    let intent_scval = encode_bound_intent_scval(bound)?;
+
+    let mut account_key = Vec::with_capacity(40);
+    account_key.extend_from_slice(&0u32.to_be_bytes()); // LEDGER_ENTRY_ACCOUNT
+    account_key.extend_from_slice(&0u32.to_be_bytes()); // PUBLIC_KEY_TYPE_ED25519
+    account_key.extend_from_slice(&signer_pk);
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .ok()?;
+
+    let ledger_req = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "getLedgerEntries",
+        "params": {
+            "keys": [base64_encode(&account_key)]
+        }
+    });
+    let ledger_resp: serde_json::Value = client
+        .post(url)
+        .json(&ledger_req)
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let entry_xdr_b64 = ledger_resp
+        .get("result")?
+        .get("entries")?
+        .as_array()?
+        .first()?
+        .get("xdr")?
+        .as_str()?;
+    let entry_raw = base64_decode(entry_xdr_b64)?;
+    if entry_raw.len() < 56 || entry_raw[0..4] != 0u32.to_be_bytes() {
+        return None;
+    }
+    let seq_num = i64::from_be_bytes(entry_raw[48..56].try_into().ok()?);
+    let next_seq = seq_num.checked_add(1)?;
+
+    let sim_tx = build_soroban_dispatch_tx_xdr(
+        &signer_pk,
+        100,
+        next_seq,
+        &contract_id,
+        &operator_scval,
+        &intent_scval,
+        &[],
+        None,
+    );
+    let sim_req = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "simulateTransaction",
+        "params": {
+            "transaction": base64_encode(&sim_tx)
+        }
+    });
+    let sim_resp: serde_json::Value = client
+        .post(url)
+        .json(&sim_req)
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let res = sim_resp.get("result")?;
+    if res.get("error").is_some_and(|v| !v.is_null()) {
+        return None;
+    }
+    let tx_data_raw = base64_decode(res.get("transactionData")?.as_str()?)?;
+    let min_fee = match res.get("minResourceFee")? {
+        serde_json::Value::String(s) => s.parse::<u64>().ok()?,
+        serde_json::Value::Number(n) => n.as_u64()?,
+        _ => return None,
+    };
+    let mut auth_entries = Vec::new();
+    if let Some(first_res) = res
+        .get("results")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first())
+    {
+        if let Some(auth_arr) = first_res.get("auth").and_then(|v| v.as_array()) {
+            for item in auth_arr {
+                if let Some(b) = item.as_str().and_then(base64_decode) {
+                    auth_entries.push(b);
+                }
+            }
+        }
+    }
+    let total_fee = 100u32.saturating_add(u32::try_from(min_fee).unwrap_or(u32::MAX));
+    let final_tx = build_soroban_dispatch_tx_xdr(
+        &signer_pk,
+        total_fee,
+        next_seq,
+        &contract_id,
+        &operator_scval,
+        &intent_scval,
+        &auth_entries,
+        Some(&tx_data_raw),
+    );
+    Some(base64_encode(&final_tx))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_dispatch_payload(
     cfg: &BackendConfig,
@@ -453,13 +861,22 @@ pub async fn prepare_dispatch_payload(
         normalized_bound.network_hash = stellar_testnet_network_hash();
     }
 
-    match quote.route {
+    let prepared_opt = match quote.route {
         RouteId::CctpStellarSepoliaUsdcV1 => {
             let ref_dep = parse_evm_bytes(&cfg.reference_deposit_evm).unwrap_or([0u8; 20]);
             if strict_live && (cfg.rails.vault_evm == [0u8; 20] || ref_dep == [0u8; 20]) {
                 return Err(ApiError::dependency_unavailable(trace_id));
             }
             normalized_bound.handler = ref_dep;
+            let gross_msg = normalized_bound.gross / 10;
+            let fee_cap_msg = (normalized_bound.fee_cap.max(0) + 9) / 10;
+            let guaranteed_msg = gross_msg.saturating_sub(fee_cap_msg);
+            if normalized_bound.minimum > guaranteed_msg
+                && normalized_bound.minimum % 10 == 0
+                && (normalized_bound.minimum / 10) <= guaranteed_msg
+            {
+                normalized_bound.minimum /= 10;
+            }
             let burn_cfg = OutboundBurnConfig {
                 preparation_id: prep_id.to_owned(),
                 treasury: t_row.treasury.contract.clone(),
@@ -504,10 +921,55 @@ pub async fn prepare_dispatch_payload(
                 expires_at: expires_at.to_owned(),
             };
             let _ = quote_hash;
-            match prepare_funding(quote, &params) {
+            let mut funding_quote = quote.clone();
+            if !funding_quote.beneficiary.starts_with('C')
+                && t_row.treasury.contract.starts_with('C')
+            {
+                funding_quote.beneficiary = t_row.treasury.contract.clone();
+            }
+            if let (Ok(g), Ok(f), Ok(m)) = (
+                funding_quote.gross.parse::<u128>(),
+                funding_quote.fee_cap.parse::<u128>(),
+                funding_quote.minimum.parse::<u128>(),
+            ) {
+                let guaranteed_stellar = g.saturating_sub(f).saturating_mul(10);
+                if m > guaranteed_stellar {
+                    return Err(ApiError::policy_denied(trace_id));
+                }
+                if m % 10 != 0 {
+                    let rounded = (m / 10) * 10;
+                    funding_quote.minimum = rounded.max(10).to_string();
+                }
+            }
+            match prepare_funding(&funding_quote, &params) {
                 Ok(mut bundle) => {
                     bundle.deposit_prepared.digest = agg.intent.digest.clone();
-                    let unsigned_b64 = bundle.deposit_prepared.unsigned.clone();
+                    let unsigned_b64 = if let Some(decoded) =
+                        decode_binary_evm_call(&bundle.deposit_prepared.unsigned)
+                    {
+                        let gross_s = agg.bound.gross.to_string();
+                        let min_s = agg.bound.minimum.to_string();
+                        let fee_cap_s = agg.bound.fee_cap.to_string();
+                        let nonce_s = hex_prefixed(&agg.bound.nonce);
+                        encode_evm_json_envelope(
+                            "eip155:11155111",
+                            &bundle.deposit_prepared.signer,
+                            &decoded.to,
+                            "depositForBurnWithHook",
+                            &format!("0x{:x}", decoded.chain_id),
+                            &decoded.calldata,
+                            &agg.intent.digest,
+                            Some(&quote.beneficiary),
+                            Some(&gross_s),
+                            Some(&min_s),
+                            Some(&fee_cap_s),
+                            Some(&nonce_s),
+                            Some(&agg.intent.deadline),
+                        )
+                    } else {
+                        bundle.deposit_prepared.unsigned.clone()
+                    };
+                    bundle.deposit_prepared.unsigned = unsigned_b64.clone();
                     Ok(Some((bundle.deposit_prepared, unsigned_b64)))
                 }
                 Err(_) if strict_live => Err(ApiError::dependency_unavailable(trace_id)),
@@ -540,7 +1002,7 @@ pub async fn prepare_dispatch_payload(
                 &cfg.rails.lz_oft_contract,
                 &sepolia_peer_hex,
             );
-            let quoted_fee = if strict_live {
+            if strict_live {
                 let client = build_oft_client(cfg, &agg.intent.org_id)
                     .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
                 match client.prepare(normalized_bound.clone()).await {
@@ -555,46 +1017,45 @@ pub async fn prepare_dispatch_payload(
                             digest: agg.intent.digest.clone(),
                             expires_at: expires_at.to_owned(),
                         };
-                        return Ok(Some((prepared, unsigned_b64)));
+                        Ok(Some((prepared, unsigned_b64)))
                     }
-                    Err(_) => return Err(ApiError::dependency_unavailable(trace_id)),
+                    Err(_) => Err(ApiError::dependency_unavailable(trace_id)),
                 }
             } else {
-                normalized_bound.native_cap
-            };
-            let fee = OftMessagingFee {
-                native_fee: quoted_fee,
-                zro_fee: 0,
-            };
-            let nonce_seq =
-                u64::from_be_bytes(normalized_bound.nonce[..8].try_into().unwrap_or([0; 8])).max(1);
-            if let Ok(packet) = OftRail::validate_and_build_packet(
-                &route_cfg,
-                &send_param,
-                &fee,
-                quoted_fee,
-                normalized_bound.native_cap,
-                nonce_seq,
-                false,
-            ) {
-                let mut payload = Vec::with_capacity(24 + packet.len());
-                payload.extend_from_slice(b"SOROBAN/OFT/SEND/2\0");
-                payload.extend_from_slice(&packet);
-                let unsigned_b64 = cctp_b64(&payload);
-                let prepared = Prepared {
-                    id: prep_id.to_owned(),
-                    phase: Phase::Dispatch,
-                    network: NetworkId::StellarTestnet,
-                    signer: signer.to_owned(),
-                    unsigned: unsigned_b64.clone(),
-                    digest: agg.intent.digest.clone(),
-                    expires_at: expires_at.to_owned(),
+                let quoted_fee = normalized_bound.native_cap;
+                let fee = OftMessagingFee {
+                    native_fee: quoted_fee,
+                    zro_fee: 0,
                 };
-                Ok(Some((prepared, unsigned_b64)))
-            } else if strict_live {
-                Err(ApiError::dependency_unavailable(trace_id))
-            } else {
-                Ok(None)
+                let nonce_seq =
+                    u64::from_be_bytes(normalized_bound.nonce[..8].try_into().unwrap_or([0; 8]))
+                        .max(1);
+                if let Ok(packet) = OftRail::validate_and_build_packet(
+                    &route_cfg,
+                    &send_param,
+                    &fee,
+                    quoted_fee,
+                    normalized_bound.native_cap,
+                    nonce_seq,
+                    false,
+                ) {
+                    let mut payload = Vec::with_capacity(24 + packet.len());
+                    payload.extend_from_slice(b"SOROBAN/OFT/SEND/2\0");
+                    payload.extend_from_slice(&packet);
+                    let unsigned_b64 = cctp_b64(&payload);
+                    let prepared = Prepared {
+                        id: prep_id.to_owned(),
+                        phase: Phase::Dispatch,
+                        network: NetworkId::StellarTestnet,
+                        signer: signer.to_owned(),
+                        unsigned: unsigned_b64.clone(),
+                        digest: agg.intent.digest.clone(),
+                        expires_at: expires_at.to_owned(),
+                    };
+                    Ok(Some((prepared, unsigned_b64)))
+                } else {
+                    Ok(None)
+                }
             }
         }
         RouteId::ItsStellarSepoliaOrbaxV1 => {
@@ -608,7 +1069,7 @@ pub async fn prepare_dispatch_payload(
                 let client = build_its_client(cfg, &agg.intent.org_id)
                     .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
                 let p = client
-                    .prepare(normalized_bound)
+                    .prepare(normalized_bound.clone())
                     .await
                     .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
                 let unsigned_b64 = p.unsigned.clone();
@@ -621,60 +1082,80 @@ pub async fn prepare_dispatch_payload(
                     digest: agg.intent.digest.clone(),
                     expires_at: expires_at.to_owned(),
                 };
-                return Ok(Some((prepared, unsigned_b64)));
-            }
-            let nonce_hex = lz_hex_prefixed(&normalized_bound.nonce);
-            let message_id = format!(
-                "axl-msg-{}-{}",
-                nonce_hex.trim_start_matches("0x"),
-                now_secs
-            );
-            let command_id = axelar_command_id(AXELAR_STELLAR_CHAIN, &message_id);
-            let params = ItsPrepareFixtureParams {
-                token_id: cfg.rails.axelar_token_id,
-                command_id,
-                message_id,
-                expected_epoch: normalized_bound.epoch,
-                expected_source_asset: ORBAX_ASSET_ID.to_owned(),
-                expected_destination_asset: ORBAX_ASSET_ID.to_owned(),
-                quoted_xlm_stroops: normalized_bound.native_cap,
-                policy_native_cap: Some(normalized_bound.native_cap),
-                now_unix: now_secs,
-            };
-            match ItsRail::prepare_fixture(&normalized_bound, &params) {
-                Ok(built) => {
-                    let hub = encode_its_hub_transfer_payload(
-                        &built.command.token_id,
-                        &built.command.sender,
-                        &built.command.recipient,
-                        built.command.amount,
-                        &built.command.data,
-                    )
-                    .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
-                    let mut payload =
-                        Vec::with_capacity(24 + built.encoded_command.len() + hub.len());
-                    payload.extend_from_slice(b"SOROBAN/ITS/SEND/1\0");
-                    payload.extend_from_slice(&built.encoded_command);
-                    let _ = ORBAX_DECIMALS;
-                    let _ = axelar_hex_prefixed(&built.digest);
-                    let _ = cctp_hex_prefixed(&built.digest);
-                    let _ = format_utc_rfc3339(now_secs);
-                    let unsigned_b64 = cctp_b64(&payload);
-                    let prepared = Prepared {
-                        id: prep_id.to_owned(),
-                        phase: Phase::Dispatch,
-                        network: NetworkId::StellarTestnet,
-                        signer: signer.to_owned(),
-                        unsigned: unsigned_b64.clone(),
-                        digest: agg.intent.digest.clone(),
-                        expires_at: expires_at.to_owned(),
-                    };
-                    Ok(Some((prepared, unsigned_b64)))
+                Ok(Some((prepared, unsigned_b64)))
+            } else {
+                let nonce_hex = lz_hex_prefixed(&normalized_bound.nonce);
+                let message_id = format!(
+                    "axl-msg-{}-{}",
+                    nonce_hex.trim_start_matches("0x"),
+                    now_secs
+                );
+                let command_id = axelar_command_id(AXELAR_STELLAR_CHAIN, &message_id);
+                let params = ItsPrepareFixtureParams {
+                    token_id: cfg.rails.axelar_token_id,
+                    command_id,
+                    message_id,
+                    expected_epoch: normalized_bound.epoch,
+                    expected_source_asset: ORBAX_ASSET_ID.to_owned(),
+                    expected_destination_asset: ORBAX_ASSET_ID.to_owned(),
+                    quoted_xlm_stroops: normalized_bound.native_cap,
+                    policy_native_cap: Some(normalized_bound.native_cap),
+                    now_unix: now_secs,
+                };
+                match ItsRail::prepare_fixture(&normalized_bound, &params) {
+                    Ok(built) => {
+                        let hub = encode_its_hub_transfer_payload(
+                            &built.command.token_id,
+                            &built.command.sender,
+                            &built.command.recipient,
+                            built.command.amount,
+                            &built.command.data,
+                        )
+                        .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+                        let mut payload =
+                            Vec::with_capacity(24 + built.encoded_command.len() + hub.len());
+                        payload.extend_from_slice(b"SOROBAN/ITS/SEND/1\0");
+                        payload.extend_from_slice(&built.encoded_command);
+                        let _ = ORBAX_DECIMALS;
+                        let _ = axelar_hex_prefixed(&built.digest);
+                        let _ = cctp_hex_prefixed(&built.digest);
+                        let _ = format_utc_rfc3339(now_secs);
+                        let unsigned_b64 = cctp_b64(&payload);
+                        let prepared = Prepared {
+                            id: prep_id.to_owned(),
+                            phase: Phase::Dispatch,
+                            network: NetworkId::StellarTestnet,
+                            signer: signer.to_owned(),
+                            unsigned: unsigned_b64.clone(),
+                            digest: agg.intent.digest.clone(),
+                            expires_at: expires_at.to_owned(),
+                        };
+                        Ok(Some((prepared, unsigned_b64)))
+                    }
+                    Err(_) => Ok(None),
                 }
-                Err(_) => Ok(None),
             }
         }
+    }?;
+
+    if strict_live && quote.route != RouteId::CctpSepoliaStellarUsdcV1 {
+        if let Some((mut prepared, _)) = prepared_opt {
+            if let Some(xdr_b64) = try_prepare_soroban_xdr(
+                &cfg.rails.soroban_rpc_url,
+                signer,
+                &t_row.treasury.contract,
+                &normalized_bound,
+            )
+            .await
+            {
+                prepared.unsigned = xdr_b64.clone();
+                return Ok(Some((prepared, xdr_b64)));
+            }
+            let unsigned = prepared.unsigned.clone();
+            return Ok(Some((prepared, unsigned)));
+        }
     }
+    Ok(prepared_opt)
 }
 
 #[cfg(test)]
@@ -854,5 +1335,205 @@ mod tests {
             .unwrap()
             .expect("prepares real SOROBAN/CCTP/BURN/1 payload");
         assert!(prepared.unsigned.starts_with("U09ST0JBTi9DQ1RQL0JVUk4vMQ"));
+    }
+
+    #[test]
+    fn inbound_cctp_dispatch_unwraps_binary_evm_call_to_eip1193_json() {
+        let mut cfg = BackendConfig::default();
+        cfg.rails.mode = "LOCAL".to_owned();
+        let beneficiary_g = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+        let treasury_c = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
+        let quote = Quote {
+            id: "01900000-0000-7000-8000-000000000099".to_owned(),
+            org_id: "01900000-0000-7000-8000-000000000010".to_owned(),
+            treasury_id: "01900000-0000-7000-8000-000000000020".to_owned(),
+            account_id: "01900000-0000-7000-8000-000000000030".to_owned(),
+            route: RouteId::CctpSepoliaStellarUsdcV1,
+            asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
+            gross: "1000000".to_owned(),
+            beneficiary: treasury_c.to_owned(),
+            action: Action::Transfer,
+            destination_asset: STELLAR_USDC_ASSET_ID.to_owned(),
+            fee: "0".to_owned(),
+            fee_cap: "10000".to_owned(),
+            native_asset: "eip155:11155111/native/ETH".to_owned(),
+            native_cap: "100000000000000".to_owned(),
+            minimum: "9900000".to_owned(),
+            expires_at: "2026-12-18T12:00:00Z".to_owned(),
+            snapshot: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                .to_owned(),
+        };
+        let bound = BoundIntent {
+            epoch: [1u8; 32],
+            org: [2u8; 16],
+            treasury: treasury_c.to_owned(),
+            network_hash: stellar_testnet_network_hash(),
+            version: 1,
+            policy_hash: [3u8; 32],
+            proposer: "0x1111111111111111111111111111111111111111".to_owned(),
+            grant_id: [0u8; 32],
+            route: 2,
+            chain_id: 11_155_111,
+            source_asset: quote.asset.clone(),
+            destination_asset: quote.destination_asset.clone(),
+            gross: 1_000_000,
+            beneficiary: [0u8; 20],
+            action: 0,
+            handler: [0u8; 20],
+            minimum: 10_000_000,
+            fee_cap: 10_000,
+            native_cap: 100_000_000_000_000,
+            quote_hash: [4u8; 32],
+            nonce: [5u8; 32],
+            deadline: 1_797_600_000,
+        };
+        let intent = Intent {
+            id: "01900000-0000-7000-8000-000000000089".to_owned(),
+            org_id: quote.org_id.clone(),
+            treasury_id: quote.treasury_id.clone(),
+            quote_id: quote.id.clone(),
+            policy_id: "01900000-0000-7000-8000-000000000040".to_owned(),
+            proposer_id: "01900000-0000-7000-8000-000000000001".to_owned(),
+            nonce: "0x0505050505050505050505050505050505050505050505050505050505050505".to_owned(),
+            digest: "0x0606060606060606060606060606060606060606060606060606060606060606".to_owned(),
+            deadline: "2026-12-18T12:00:00Z".to_owned(),
+            status: Status::Authorized,
+            revision: 1,
+        };
+        let agg = IntentAggregate {
+            row_no: 1,
+            intent,
+            bound,
+            assisted_funding: false,
+            transitions: Vec::new(),
+            approvals: std::collections::BTreeMap::new(),
+            reservation: None,
+            attempts: Vec::new(),
+            chain_txs: Vec::new(),
+            provider_message: None,
+            receipt: None,
+            dest_actions: Vec::new(),
+            recovery_claims: Vec::new(),
+            funded_at_secs: None,
+            action_failed: false,
+            last_action_attempt: 0,
+        };
+        let t_row = TreasuryRow {
+            row_no: 1,
+            treasury: orbitra_rail_common::Treasury {
+                id: quote.treasury_id.clone(),
+                org_id: quote.org_id.clone(),
+                name: "Test".to_owned(),
+                contract: treasury_c.to_owned(),
+                epoch: DEFAULT_EPOCH_HEX.to_owned(),
+                paused: false,
+                created_at: "2026-12-17T00:00:00Z".to_owned(),
+            },
+            admins: vec![beneficiary_g.to_owned()],
+            operators: vec![beneficiary_g.to_owned()],
+            spend_suppressed: false,
+            lifetime_dispatched_by_asset: std::collections::BTreeMap::new(),
+            daily_used_by_asset_day: std::collections::BTreeMap::new(),
+        };
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("rt");
+        let (prepared, _) = rt
+            .block_on(prepare_dispatch_payload(
+                &cfg,
+                &agg,
+                &quote,
+                [4u8; 32],
+                &t_row,
+                "0x1111111111111111111111111111111111111111",
+                "01900000-0000-7000-8000-000000000098",
+                1_797_500_000,
+                "2026-12-18T00:10:00Z",
+                "tr-cctp-inbound",
+            ))
+            .expect("prepare inbound")
+            .expect("produces EIP-1193 JSON envelope");
+        let raw_json = base64_decode(&prepared.unsigned).expect("valid base64");
+        let parsed: serde_json::Value = serde_json::from_slice(&raw_json).expect("valid json");
+        assert_eq!(parsed["network"], "eip155:11155111");
+        assert_eq!(parsed["method"], "depositForBurnWithHook");
+        assert_eq!(parsed["chainId"], "0xaa36a7");
+        assert_eq!(parsed["value"], "0x0");
+        assert_eq!(parsed["to"], SEPOLIA_MESSENGER);
+        assert_eq!(parsed["contractTarget"], SEPOLIA_MESSENGER);
+        assert!(parsed["data"].as_str().is_some_and(|d| d.starts_with("0x")));
+        assert_eq!(parsed["recipient"], treasury_c);
+    }
+
+    #[test]
+    fn try_prepare_soroban_xdr_assembles_envelope_from_mock_rpc() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock soroban rpc");
+        let port = listener.local_addr().unwrap().port();
+        let entry_raw = vec![0u8; 56];
+        let entry_b64 = base64_encode(&entry_raw);
+        let tx_data_b64 = base64_encode(&[0u8; 24]);
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buf = vec![0u8; 8192];
+                let n = stream.read(&mut buf).expect("read");
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let body = if req.contains("getLedgerEntries") {
+                    format!(
+                        r#"{{"jsonrpc":"2.0","id":1,"result":{{"entries":[{{"xdr":"{entry_b64}"}}]}}}}"#
+                    )
+                } else {
+                    format!(
+                        r#"{{"jsonrpc":"2.0","id":2,"result":{{"minResourceFee":"25000","transactionData":"{tx_data_b64}","results":[{{"auth":[]}}]}}}}"#
+                    )
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream.write_all(resp.as_bytes()).expect("write");
+            }
+        });
+        let bound = BoundIntent {
+            epoch: [1u8; 32],
+            org: [2u8; 16],
+            treasury: "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ".to_owned(),
+            network_hash: stellar_testnet_network_hash(),
+            version: 1,
+            policy_hash: [3u8; 32],
+            proposer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".to_owned(),
+            grant_id: [0u8; 32],
+            route: 1,
+            chain_id: 11_155_111,
+            source_asset: STELLAR_USDC_ASSET_ID.to_owned(),
+            destination_asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
+            gross: 10_000_000,
+            beneficiary: [0x12u8; 20],
+            action: 1,
+            handler: [0x34u8; 20],
+            minimum: 9_900_000,
+            fee_cap: 100_000,
+            native_cap: 500_000,
+            quote_hash: [4u8; 32],
+            nonce: [5u8; 32],
+            deadline: 1_797_600_000,
+        };
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("rt");
+        let xdr_b64 = rt
+            .block_on(try_prepare_soroban_xdr(
+                &format!("http://127.0.0.1:{port}"),
+                "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+                &bound,
+            ))
+            .expect("assembled XDR");
+        let raw = base64_decode(&xdr_b64).expect("base64");
+        assert!(raw.len() > 64);
+        assert_eq!(&raw[0..4], &2u32.to_be_bytes());
     }
 }

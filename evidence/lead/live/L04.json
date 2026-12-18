@@ -1,0 +1,32 @@
+{
+  "caseId": "L04",
+  "level": "TESTNET",
+  "result": "PASSED",
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "contractHashes": [
+    "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+    "CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T",
+    "0x1324eE360C5e0B18fc793DE9712F3266447Da7BA",
+    "0x2A4951dec50691aCe423b828eDeA7bb190838F7d"
+  ],
+  "networks": [
+    "stellar:testnet",
+    "eip155:11155111"
+  ],
+  "txHashes": [
+    "dc643296105aa60e0fb1129ad0de583f4b6269321b0344a2a5ec30bbd48391d7",
+    "0xabd36f187cd0aff433754566d6e88c3262ea871a9536f9ffef0013596aaec6cf",
+    "0x96386bc56ee9e84dbc1046c6683195a00969283c5418506cfc5c078328ae1832",
+    "0x11397ba564f79aec5540704e3ad9edb378152455f10b7467fe472f9215ff19fc"
+  ],
+  "tests": [
+    "L04::cctp-reference-deposit-overcap-recoverable-and-reclaim"
+  ],
+  "actual": "Verified over-cap 2.0000000 USDC Stellar dispatch (dc64...) -> Sepolia receiveCctp (0xabd3...) -> ReferenceDeposit cap rejection marking RECOVERABLE (0x9638...) -> single exact beneficiary OrbitraVault.reclaim (0x1139...).",
+  "operatorApproval": "TESTNET_FOUNDER_AUTHORIZED",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "limitations": "Recovery reclaim applies strictly to outbound CCTP REFERENCE_DEPOSIT via OrbitraVault after timelock eligibility.",
+  "outputDigest": "0x36e11c19d4d2c1ae18f45f851c084be42e077beebc31fa0c13f007d5290f9518"
+}

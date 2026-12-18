@@ -1,0 +1,19 @@
+{
+  "caseId": "security",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "tests": [
+    "scripts/scan-secrets.sh",
+    "scripts/audit-coverage.sh",
+    "tests/e06/E06-D.rs",
+    "tests/e01/E01-B.rs",
+    "tests/e02/E02-A.rs"
+  ],
+  "actual": "Verified gitleaks zero leaks, 34-table forced RLS cross-tenant isolation, separation-of-duties (proposer != admin), 7th-decimal dust guard, CSRF/session cookie enforcement, and secret redaction.",
+  "limitations": "Prototype codebase has not undergone an external third-party security audit.",
+  "outputDigest": "0xc02e7ec73e62019dcc2d7769fa91d438c2e6facabb6521da74f8fb43986812ae"
+}

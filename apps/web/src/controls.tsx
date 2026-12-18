@@ -1134,6 +1134,12 @@ export function PoliciesView() {
   const [simDecision, setSimDecision] = useState<Decision | null>(null);
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
 
+  useEffect(() => {
+    if (state.lastSimulationDecision) {
+      setSimDecision(state.lastSimulationDecision);
+    }
+  }, [state.lastSimulationDecision]);
+
   const scopedPolicies = state.policies.filter((p) => p.treasuryId === state.activeTreasuryId);
   const activePolicies = scopedPolicies.filter((p) => p.state === "ACTIVE");
   const draftPolicies = scopedPolicies.filter((p) => p.state !== "ACTIVE");
@@ -1751,6 +1757,33 @@ export function TransferForm() {
   const [decision, setDecision] = useState<Decision | null>(null);
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
 
+  useEffect(() => {
+    const firstValid =
+      state.accounts.find((a) => a.treasuryId === state.activeTreasuryId && a.enabled) ??
+      state.accounts[0];
+    if (firstValid && !state.accounts.some((a) => a.id === accountId && a.enabled)) {
+      setAccountId(firstValid.id);
+    }
+  }, [state.accounts, state.activeTreasuryId, accountId]);
+
+  useEffect(() => {
+    if (state.lastQuote) {
+      setQuote(state.lastQuote);
+    }
+  }, [state.lastQuote]);
+
+  useEffect(() => {
+    if (state.lastCreatedIntentId) {
+      setCreatedIntentId(state.lastCreatedIntentId);
+    }
+  }, [state.lastCreatedIntentId]);
+
+  useEffect(() => {
+    if (state.lastSimulationDecision) {
+      setDecision(state.lastSimulationDecision);
+    }
+  }, [state.lastSimulationDecision]);
+
   const activePolicy =
     state.policies.find((p) => p.treasuryId === state.activeTreasuryId && p.state === "ACTIVE") ??
     state.policies[0];
@@ -1788,7 +1821,9 @@ export function TransferForm() {
           <label htmlFor="nt-asset" className="orb-label">Source asset</label>
           <select id="nt-asset" className="orb-select" value={asset} onChange={(e) => setAsset(e.target.value)}>
             <option value={FIXTURE_IDS.usdcStellarAsset}>Stellar Testnet USDC (7 decimals)</option>
+            <option value={FIXTURE_IDS.usdcSepoliaAsset}>Sepolia USDC (6 decimals)</option>
             <option value={FIXTURE_IDS.orblzAsset}>ORBLZ (7 decimals)</option>
+            <option value="stellar:testnet/credit/ORBAX:CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4">ORBAX (7 decimals)</option>
           </select>
         </div>
       </section>
@@ -1799,6 +1834,7 @@ export function TransferForm() {
           <label htmlFor="nt-route" className="orb-label">Directed route</label>
           <select id="nt-route" className="orb-select" value={route} onChange={(e) => setRoute(e.target.value as RouteId)}>
             <option value="cctp-stellar-sepolia-usdc-v1">cctp-stellar-sepolia-usdc-v1 (Stellar -&gt; Sepolia)</option>
+            <option value="cctp-sepolia-stellar-usdc-v1">cctp-sepolia-stellar-usdc-v1 (Sepolia -&gt; Stellar)</option>
             <option value="oft-stellar-sepolia-orblz-v1">oft-stellar-sepolia-orblz-v1 (Stellar -&gt; Sepolia)</option>
             <option value="its-stellar-sepolia-orbax-v1">its-stellar-sepolia-orbax-v1 (Stellar -&gt; Sepolia)</option>
           </select>
