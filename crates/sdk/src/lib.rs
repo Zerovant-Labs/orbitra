@@ -3314,7 +3314,7 @@ mod tests {
     }
 
     fn fixture_root() -> BTreeMap<String, json::Value> {
-        let raw = include_str!("../../../planning/interfaces/fixtures/http.json");
+        let raw = include_str!("../../../spec/fixtures/http.json");
         match json::parse(raw).expect("valid http.json") {
             json::Value::Object(m) => m,
             _ => panic!("expected root object in http.json"),

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { LifecycleChoreography } from "../../src/ecosystem";
 import { getCanonicalUrl, getOrbitraMode } from "../../src/docs";
 
 export const metadata: Metadata = {
@@ -12,6 +13,7 @@ export const metadata: Metadata = {
 
 export default function HowItWorksPage() {
   const mode = getOrbitraMode();
+  const isTestnet = mode === "TESTNET";
 
   return (
     <div className="orb-container">
@@ -19,7 +21,9 @@ export default function HowItWorksPage() {
         <header className="orb-hero-panel orb-span-full">
           <div className="orb-row-wrap">
             <span className="orb-chip orb-chip-accent">Workflow · {mode}</span>
-            <span className="orb-chip orb-chip-warning">Documented specification</span>
+            <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-warning"}>
+              {isTestnet ? "Live testnet proof · Circle CCTP V2" : "Documented specification"}
+            </span>
           </div>
           <h1 className="orb-hero-title">Follow a transfer</h1>
           <p className="orb-lead">
@@ -34,6 +38,10 @@ export default function HowItWorksPage() {
             </Link>
           </div>
         </header>
+
+        <div className="orb-span-full">
+          <LifecycleChoreography />
+        </div>
 
         <div className="orb-rail-nav">
           <nav className="orb-panel" aria-label="Transfer stages">
@@ -89,9 +97,13 @@ export default function HowItWorksPage() {
           <section className="orb-panel">
             <h3>Verification notice</h3>
             <p className="orb-muted">
-              No published testnet proof yet. Walkthrough stages currently reflect frozen local specifications and scenario fixtures.
+              {isTestnet
+                ? "Circle CCTP V2 end-to-end execution (L02-L04, L08) verified on Stellar Testnet and Ethereum Sepolia."
+                : "No published testnet proof yet. Walkthrough stages currently reflect frozen local specifications and scenario fixtures."}
             </p>
-            <span className="orb-chip orb-chip-unknown">Live proof unavailable</span>
+            <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
+              {isTestnet ? "CCTP V2 live verified" : "Live proof unavailable"}
+            </span>
           </section>
         </aside>
       </div>

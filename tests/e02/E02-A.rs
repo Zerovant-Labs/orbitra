@@ -621,7 +621,7 @@ fn t_007_double_entry_replay_and_conservation_by_asset() {
 fn golden_scenarios_match_pinned_fixtures_and_worked_examples() {
     // 1. success.json
     {
-        let raw = include_str!("../../planning/interfaces/fixtures/success.json");
+        let raw = include_str!("../../spec/fixtures/success.json");
         let id = extract_json_str(raw, "id");
         let expected_status = extract_json_str(raw, "status");
         let gross: u128 = extract_json_str(raw, "sourceGross").parse().unwrap();
@@ -732,7 +732,7 @@ fn golden_scenarios_match_pinned_fixtures_and_worked_examples() {
 
     // 2. denial.json
     {
-        let raw = include_str!("../../planning/interfaces/fixtures/denial.json");
+        let raw = include_str!("../../spec/fixtures/denial.json");
         let id = extract_json_str(raw, "id");
         let gross: u128 = extract_json_str(raw, "sourceGross").parse().unwrap();
         let mut st =
@@ -777,7 +777,7 @@ fn golden_scenarios_match_pinned_fixtures_and_worked_examples() {
 
     // 3. pending.json (DELAYED after 30 minutes)
     {
-        let raw = include_str!("../../planning/interfaces/fixtures/pending.json");
+        let raw = include_str!("../../spec/fixtures/pending.json");
         let id = extract_json_str(raw, "id");
         let gross: u128 = extract_json_str(raw, "sourceGross").parse().unwrap();
         let mut st =
@@ -837,7 +837,7 @@ fn golden_scenarios_match_pinned_fixtures_and_worked_examples() {
 
     // 4. recoverable.json
     {
-        let raw = include_str!("../../planning/interfaces/fixtures/recoverable.json");
+        let raw = include_str!("../../spec/fixtures/recoverable.json");
         let id = extract_json_str(raw, "id");
         let gross: u128 = extract_json_str(raw, "sourceGross").parse().unwrap();
         let fee: u128 = extract_json_str(raw, "actualFee").parse().unwrap();
@@ -934,7 +934,7 @@ fn golden_scenarios_match_pinned_fixtures_and_worked_examples() {
 
     // 5. reconciliation.json (RECLAIMED ending)
     {
-        let raw = include_str!("../../planning/interfaces/fixtures/reconciliation.json");
+        let raw = include_str!("../../spec/fixtures/reconciliation.json");
         let id = extract_json_str(raw, "id");
         let gross: u128 = extract_json_str(raw, "sourceGross").parse().unwrap();
         let fee: u128 = extract_json_str(raw, "actualFee").parse().unwrap();
@@ -1053,7 +1053,7 @@ fn golden_scenarios_match_pinned_fixtures_and_worked_examples() {
 
     // 6. unknown.json (SUBMISSION_UNKNOWN beats wall-clock expiry)
     {
-        let raw = include_str!("../../planning/interfaces/fixtures/unknown.json");
+        let raw = include_str!("../../spec/fixtures/unknown.json");
         let id = extract_json_str(raw, "id");
         let gross: u128 = extract_json_str(raw, "sourceGross").parse().unwrap();
         let mut st =

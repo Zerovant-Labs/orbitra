@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CodeBlockPanel } from "../error";
+import { CodeBlockPanel } from "../../src/components/widgets";
 import { API_VERSION, getCanonicalUrl, getOrbitraMode } from "../../src/docs";
 
 export const metadata: Metadata = {
@@ -31,6 +31,7 @@ GET /api/v1/routes`;
 
 export default function DevelopersPage() {
   const mode = getOrbitraMode();
+  const isTestnet = mode === "TESTNET";
 
   return (
     <div className="orb-container">
@@ -38,7 +39,9 @@ export default function DevelopersPage() {
         <header className="orb-hero-panel orb-span-full">
           <div className="orb-row-wrap">
             <span className="orb-chip orb-chip-accent">API {API_VERSION} · {mode}</span>
-            <span className="orb-chip orb-chip-unknown">No published testnet proof yet.</span>
+            <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
+              {isTestnet ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."}
+            </span>
           </div>
           <h1 className="orb-hero-title">Build with Orbitra</h1>
           <p className="orb-lead">
@@ -97,7 +100,7 @@ export default function DevelopersPage() {
           <section id="dev-examples" className="orb-panel" aria-labelledby="dev-examples-h">
             <h2 id="dev-examples-h">Examples</h2>
             <p>
-              Review deterministic worked accounting examples and canonical HTTP fixture vectors under <code className="orb-mono">planning/interfaces/fixtures/</code>.
+              Review deterministic worked accounting examples and canonical HTTP fixture vectors under <code className="orb-mono">spec/fixtures/</code>.
             </p>
             <div className="orb-row-wrap">
               <Link href="/docs/developers/examples" className="orb-btn orb-btn-secondary">
@@ -115,7 +118,9 @@ export default function DevelopersPage() {
               Monorepo workspace target: <code className="orb-mono">Zerovant-Labs/orbitra</code> (<code className="orb-mono">apps/web</code>, <code className="orb-mono">packages/sdk</code>, <code className="orb-mono">packages/generated-types</code>, <code className="orb-mono">crates/*</code>, <code className="orb-mono">contracts/*</code>).
             </p>
             <p className="orb-muted">
-              Public repository link unavailable until publication verification.
+              {isTestnet
+                ? "Connected to live TESTNET manifest routes (/api/v1/capabilities and /api/v1/routes)."
+                : "Public repository link unavailable until publication verification."}
             </p>
           </section>
         </div>
@@ -124,9 +129,13 @@ export default function DevelopersPage() {
           <section className="orb-panel">
             <h3>Schema pinning</h3>
             <p className="orb-muted">
-              Generated from <code className="orb-mono">planning/interfaces/openapi.yaml</code> (<code className="orb-mono">{API_VERSION}</code>). No unverified remote proof links are published.
+              {isTestnet
+                ? <>Generated from <code className="orb-mono">spec/openapi.yaml</code> (<code className="orb-mono">{API_VERSION}</code>). Live Circle CCTP V2 contracts verified on Stellar Testnet and Sepolia.</>
+                : <>Generated from <code className="orb-mono">spec/openapi.yaml</code> (<code className="orb-mono">{API_VERSION}</code>). No unverified remote proof links are published.</>}
             </p>
-            <span className="orb-chip orb-chip-warning">Foundation stub · LOCAL</span>
+            <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-warning"}>
+              {isTestnet ? "Live API · TESTNET" : "Foundation stub · LOCAL"}
+            </span>
           </section>
         </aside>
       </div>

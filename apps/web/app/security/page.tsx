@@ -100,9 +100,13 @@ export default function SecurityPage() {
         <aside className="orb-rail-context" aria-label="Evidence status">
           <section className="orb-panel">
             <h3>Release integrity</h3>
-            <span className="orb-chip orb-chip-unknown">No published testnet proof yet.</span>
+            <span className={mode === "TESTNET" ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
+              {mode === "TESTNET" ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."}
+            </span>
             <p className="orb-muted">
-              Artifact checksums, bytecode readbacks, and explorer proofs require G0-G7 sign-off before publication.
+              {mode === "TESTNET"
+                ? "Circle CCTP V2 contracts verified on Stellar Testnet and Ethereum Sepolia. No independent audit."
+                : "Artifact checksums, bytecode readbacks, and explorer proofs require G0-G7 sign-off before publication."}
             </p>
           </section>
         </aside>

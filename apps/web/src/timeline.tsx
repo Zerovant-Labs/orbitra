@@ -22,6 +22,9 @@ export function StatusChip({
 
   return (
     <span className={`orb-chip orb-chip-${tone}`}>
+      {(tone === "accent" || tone === "success") ? (
+        <span className={`orb-beacon orb-beacon-${tone}`} aria-hidden="true" />
+      ) : null}
       <span aria-hidden="true" className="orb-mono">[{icon}]</span>
       <span>{label}</span>
     </span>
@@ -106,7 +109,7 @@ export function EvidenceTimeline({
   }
 
   return (
-    <ol className="orb-stack-12" aria-label="Evidence timeline" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+    <ol className="orb-timeline-list" aria-label="Evidence timeline">
       {transitions.map((item) => {
         const displayLabel = TIMELINE_LABELS[item.next] ?? item.next;
         const chain = inferChainForMachine(item.machine, item.next);
@@ -115,8 +118,7 @@ export function EvidenceTimeline({
         return (
           <li
             key={`${item.id}-${item.revision}`}
-            className="orb-panel"
-            style={{ padding: "var(--orb-space-16)" }}
+            className="orb-panel orb-reactive-card orb-timeline-item"
             aria-label={accessibleName}
           >
             <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>

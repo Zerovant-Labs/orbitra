@@ -1,6 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { FIXTURE_SCENARIOS, getCanonicalUrl, getOrbitraMode } from "../../src/docs";
+import { InteractiveSettlementReplay } from "../../src/ecosystem";
+import {
+  FIXTURE_SCENARIOS,
+  LIVE_TESTNET_CONTRACTS,
+  LIVE_TESTNET_PROOFS,
+  getCanonicalUrl,
+  getOrbitraMode,
+} from "../../src/docs";
 
 export const metadata: Metadata = {
   title: "Inspect a testnet settlement | Orbitra",
@@ -12,6 +19,7 @@ export const metadata: Metadata = {
 
 export default function DemoPage() {
   const mode = getOrbitraMode();
+  const isTestnet = mode === "TESTNET";
   const successScenario = FIXTURE_SCENARIOS[0];
   const reclaimScenario = FIXTURE_SCENARIOS[2];
 
@@ -21,7 +29,9 @@ export default function DemoPage() {
         <header className="orb-hero-panel orb-span-full">
           <div className="orb-row-wrap">
             <span className="orb-chip orb-chip-accent">Environment: {mode}</span>
-            <span className="orb-chip orb-chip-unknown">No published testnet proof yet.</span>
+            <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
+              {isTestnet ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."}
+            </span>
           </div>
           <h1 className="orb-hero-title">Inspect a testnet settlement</h1>
           <p className="orb-lead">
@@ -53,20 +63,68 @@ export default function DemoPage() {
         <div className="orb-rail-primary">
           <section id="demo-env" className="orb-panel" aria-labelledby="demo-env-h">
             <h2 id="demo-env-h">Environment</h2>
-            <p>
-              Orbitra is running in local fixture mode (<code className="orb-mono">ORBITRA_MODE={mode}</code>). Testnet deployment manifests and live provider transactions have not been executed or published yet.
-            </p>
-            <span className="orb-chip orb-chip-warning">Local fixture preview · Not live testnet data</span>
+            {isTestnet ? (
+              <>
+                <p>
+                  Orbitra is running in live testnet mode (<code className="orb-mono">ORBITRA_MODE={mode}</code>) against Stellar Testnet (<code className="orb-mono">stellar:testnet</code>) and Ethereum Sepolia (<code className="orb-mono">eip155:11155111</code>).
+                </p>
+                <span className="orb-chip orb-chip-success">Live testnet telemetry · Circle CCTP V2 operational</span>
+              </>
+            ) : (
+              <>
+                <p>
+                  Orbitra is running in local fixture mode (<code className="orb-mono">ORBITRA_MODE={mode}</code>). Testnet deployment manifests and live provider transactions have not been executed or published yet.
+                </p>
+                <span className="orb-chip orb-chip-warning">Local fixture preview · Not live testnet data</span>
+              </>
+            )}
           </section>
 
           <section id="demo-hashes" className="orb-panel" aria-labelledby="demo-hashes-h">
             <h2 id="demo-hashes-h">Verified hashes</h2>
-            <div className="orb-alert orb-alert-unknown">
-              <strong>No published testnet proof yet.</strong>
-              <p>
-                Live transaction hashes and external explorer links are omitted until live gates L01 through L08 pass and operator proofs are signed.
-              </p>
-            </div>
+            {isTestnet ? (
+              <div className="orb-stack-16">
+                <div className="orb-alert" role="status">
+                  <strong>Live testnet proof verified on Stellar Testnet and Ethereum Sepolia.</strong>
+                  <p>
+                    Deployed contracts and recorded CCTP V2 settlements (L01 upgrade, L02 funding, L03 ReferenceDeposit COMPLETED, L04 over-cap RECLAIMED, and L1 FAILED replay check).
+                  </p>
+                </div>
+                <div className="orb-table-wrap" tabIndex={0} role="region" aria-label="Verified testnet transactions">
+                  <table className="orb-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Gate</th>
+                        <th scope="col">Network</th>
+                        <th scope="col">Transaction / Proof</th>
+                        <th scope="col">Detail</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {LIVE_TESTNET_PROOFS.map((item) => (
+                        <tr key={item.id}>
+                          <td><span className="orb-chip orb-chip-success">{item.id}</span></td>
+                          <td><span className="orb-code-id">{item.chain}</span></td>
+                          <td>
+                            <a href={item.explorerUrl} target="_blank" rel="noreferrer" className="orb-footer-link">
+                              <span className="orb-code-id">{item.txHash}</span>
+                            </a>
+                          </td>
+                          <td>{item.detail}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : (
+              <div className="orb-alert orb-alert-unknown">
+                <strong>No published testnet proof yet.</strong>
+                <p>
+                  Live transaction hashes and external explorer links are omitted until live gates L01 through L08 pass and operator proofs are signed.
+                </p>
+              </div>
+            )}
           </section>
 
           <section id="demo-action" className="orb-panel" aria-labelledby="demo-action-h">
@@ -105,6 +163,8 @@ export default function DemoPage() {
             </ol>
           </section>
 
+          <InteractiveSettlementReplay scenarios={FIXTURE_SCENARIOS} />
+
           <section id="demo-replay" className="orb-panel" aria-labelledby="demo-replay-h">
             <h2 id="demo-replay-h">Replay guide</h2>
             <p>
@@ -123,17 +183,37 @@ export default function DemoPage() {
 
         <aside className="orb-rail-context" aria-label="Fixture inventory">
           <section className="orb-panel">
-            <h3>Fixture summary</h3>
-            <ul className="orb-stack-8">
-              {FIXTURE_SCENARIOS.map((item) => (
-                <li key={item.id}>
-                  <strong>{item.status}</strong>: <span className="orb-num">{item.sourceGross}</span> gross / <span className="orb-num">{item.actualCredit}</span> credit
-                </li>
-              ))}
-            </ul>
-            <p className="orb-muted">
-              All values above are synthetic local fixtures, not published testnet evidence.
-            </p>
+            <h3>{isTestnet ? "Live contract registry" : "Fixture summary"}</h3>
+            {isTestnet ? (
+              <>
+                <ul className="orb-stack-8">
+                  {LIVE_TESTNET_CONTRACTS.map((item) => (
+                    <li key={item.address}>
+                      <strong>{item.label}:</strong>{" "}
+                      <a href={item.explorerUrl} target="_blank" rel="noreferrer" className="orb-footer-link">
+                        <span className="orb-code-id">{item.address}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+                <p className="orb-muted">
+                  Interactive replay scenarios below mirror these exact atomic bounds.
+                </p>
+              </>
+            ) : (
+              <>
+                <ul className="orb-stack-8">
+                  {FIXTURE_SCENARIOS.map((item) => (
+                    <li key={item.id}>
+                      <strong>{item.status}</strong>: <span className="orb-num">{item.sourceGross}</span> gross / <span className="orb-num">{item.actualCredit}</span> credit
+                    </li>
+                  ))}
+                </ul>
+                <p className="orb-muted">
+                  All values above are synthetic local fixtures, not published testnet evidence.
+                </p>
+              </>
+            )}
           </section>
         </aside>
       </div>

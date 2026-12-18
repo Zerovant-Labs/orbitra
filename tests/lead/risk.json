@@ -95,5 +95,18 @@
     "jobs": [
       "BLOCK_UNMAPPED"
     ]
+  },
+  {
+    "case": "delete-legacy-planning-and-agents",
+    "files": [
+      "planning/README.md",
+      "AGENTS.md"
+    ],
+    "semantic": "DELETE",
+    "expected": "C2",
+    "jobs": [
+      "critical-spec",
+      "critical-release"
+    ]
   }
 ]

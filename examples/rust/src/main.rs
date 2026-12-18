@@ -304,3 +304,14 @@ fn main() -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quickstart_and_inspect_run_cleanly_on_local_transport() {
+        run_quickstart().expect("quickstart example flow must succeed on local transport");
+        run_inspect(UUID_INTENT).expect("inspect example flow must succeed on local transport");
+    }
+}

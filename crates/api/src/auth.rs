@@ -28,7 +28,7 @@ pub const SESSION_IDLE_TTL_SECS: u64 = 900;
 pub const SESSION_ABS_TTL_SECS: u64 = 28_800;
 pub const IDEMPOTENCY_TTL_SECS: u64 = 604_800;
 
-const SHA256_SUMS_BYTES: &[u8] = include_bytes!("../../../planning/SHA256SUMS");
+const SHA256_SUMS_BYTES: &[u8] = include_bytes!("../../../spec/SHA256SUMS");
 const DEFAULT_SPEC_FALLBACK_HEX: &str =
     "0x0000000000000000000000000000000000000000000000000000000000000001";
 
@@ -344,6 +344,17 @@ impl AuthState {
             std::env::var("ORBITRA_ORIGIN").unwrap_or_else(|_| "http://localhost:3000".to_owned());
         let state = Self::empty(origin);
         state.seed_local_fixture();
+        state
+    }
+
+    pub fn from_testnet_env(spec_digest: String) -> Self {
+        let origin =
+            std::env::var("ORBITRA_ORIGIN").unwrap_or_else(|_| "http://localhost:3000".to_owned());
+        let mut state = Self::empty(origin);
+        state.mode = Mode::Testnet;
+        if is_valid_hash(&spec_digest) {
+            state.spec_digest = spec_digest;
+        }
         state
     }
 

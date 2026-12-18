@@ -11,14 +11,14 @@ use orbitra_rail_common::{
     ErrorCode, EvidenceLevel, NetworkId, NewIntent, Phase, PlanRequest, PolicyState, PolicyVersion,
     Prepare, Quote, Role, RouteCapability, RouteId, Rules, Status, Submit, Treasury, User,
 };
-use orbitra_sdk::{
-    ApproveRequest, Client, CreateIntentRequest, HttpRequest, HttpResponse, IntentConfirmRequest,
-    MutationHeaders, OrbitraError, PrepareRequest, ReceiptOutcome, SubmitRequest, Transport,
-};
 use orbitra_sdk::poll::{
     derive_idempotency_key, poll_intent, poll_intent_default, IdempotencyGuard, IntentPoller,
     PollOptions, PollRuntime, PollStopReason, SystemPollRuntime, POLL_BACKOFF_AFTER_MS,
     POLL_FAST_INTERVAL_MS, POLL_MAX_DURATION_MS, POLL_SLOW_INTERVAL_MS,
+};
+use orbitra_sdk::{
+    ApproveRequest, Client, CreateIntentRequest, HttpRequest, HttpResponse, IntentConfirmRequest,
+    MutationHeaders, OrbitraError, PrepareRequest, ReceiptOutcome, SubmitRequest, Transport,
 };
 
 const ORG_ID: &str = "00000000-0000-4000-8000-000000000001";
@@ -506,7 +506,9 @@ fn t_027_poll_intent_cadence_backoff_30m_timeout_hidden_tab_and_manual_resume() 
     assert_eq!(sleeps[23], POLL_FAST_INTERVAL_MS);
     assert_eq!(sleeps[24], POLL_SLOW_INTERVAL_MS);
     assert!(sleeps.iter().sum::<u64>() == POLL_MAX_DURATION_MS);
-    assert!(POLL_BACKOFF_AFTER_MS == 120_000);
+    const {
+        assert!(POLL_BACKOFF_AFTER_MS == 120_000);
+    }
 
     // Manual resume resets timer and completes once status reaches COMPLETED
     *status_state.borrow_mut() = Status::Completed;

@@ -1,6 +1,7 @@
 pub mod command;
 pub mod observe;
 pub mod registration;
+pub mod rpc;
 
 use command::{
     compute_native_cap_ceiling, decode_stellar_strkey, frozen_sepolia_its, frozen_stellar_its,

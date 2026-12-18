@@ -4,7 +4,7 @@ All API failures return the canonical `Error` schema (`code`, `message`, `nextSt
 
 ## Prerequisites
 
-- Error text comes verbatim from `planning/interfaces/errors.yaml`.
+- Error text comes verbatim from `spec/errors.yaml`.
 
 ## Worked example
 

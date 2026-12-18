@@ -8,3 +8,6 @@ publish.workspace = true
 
 [dependencies]
 orbitra-rail-common.workspace = true
+
+[dev-dependencies]
+orbitra-agent.workspace = true

@@ -66,6 +66,7 @@ impl FromRef<AppState> for AuthState {
 pub struct BackendConfig {
     pub epoch: String,
     pub reference_deposit_evm: String,
+    pub rails: crate::rails::ApiRailConfig,
 }
 
 impl Default for BackendConfig {
@@ -74,9 +75,14 @@ impl Default for BackendConfig {
             Ok(v) if is_valid_hash(&v) => v,
             _ => DEFAULT_EPOCH_HEX.to_owned(),
         };
+        let reference_deposit_evm = match std::env::var("ORBITRA_REFERENCE_DEPOSIT_EVM") {
+            Ok(v) if is_valid_evm_address(v.trim()) => v.trim().to_ascii_lowercase(),
+            _ => DEFAULT_REFERENCE_DEPOSIT_EVM.to_owned(),
+        };
         Self {
             epoch,
-            reference_deposit_evm: DEFAULT_REFERENCE_DEPOSIT_EVM.to_owned(),
+            reference_deposit_evm,
+            rails: crate::rails::ApiRailConfig::default(),
         }
     }
 }
@@ -290,6 +296,7 @@ impl BackendStore {
 pub struct BackendState {
     pub config: BackendConfig,
     pub store: Arc<RwLock<BackendStore>>,
+    pub pg: Option<crate::pg::PgStore>,
 }
 
 impl BackendState {
@@ -297,7 +304,16 @@ impl BackendState {
         Self {
             config: BackendConfig::default(),
             store: Arc::new(RwLock::new(BackendStore::default())),
+            pg: None,
         }
+    }
+
+    pub async fn connect_pg(&mut self, database_url: &str) -> Result<usize, String> {
+        let store = crate::pg::PgStore::connect(database_url).await?;
+        store.ensure_schema().await?;
+        let hydrated = store.hydrate_store(self).await?;
+        self.pg = Some(store);
+        Ok(hydrated)
     }
 
     pub fn from_env() -> Self {

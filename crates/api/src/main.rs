@@ -1,6 +1,8 @@
 pub mod auth;
 pub mod health;
 pub mod intents;
+pub mod pg;
+pub mod rails;
 pub mod reports;
 pub mod treasury;
 
@@ -368,13 +370,16 @@ async fn assets(
 }
 
 async fn routes(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     RawQuery(raw_query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
     let q = parse_page_query(raw_query.as_deref(), "routes", false, &trace_id)?;
-    let checked_at = format_utc_rfc3339(state.now_secs());
-    let all = manifest_routes(checked_at);
+    let checked_at = format_utc_rfc3339(state.auth.now_secs());
+    let all = match state.backend {
+        Some(ref backend) => rails::resolve_route_capabilities(&backend.config, &checked_at).await,
+        None => manifest_routes(checked_at),
+    };
     if q.offset > all.len() {
         return Err(ApiError::invalid_request(trace_id));
     }
@@ -1766,6 +1771,7 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
     Router::new()
         .route("/healthz", get(health))
         .route("/readyz", get(health::ready))
+        .route("/metrics", get(health::metrics))
         .route("/api/v1/capabilities", get(capabilities))
         .route("/api/v1/networks", get(networks))
         .route("/api/v1/assets", get(assets))
@@ -1858,13 +1864,293 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
             post(record_transaction),
         )
         .fallback(fallback_not_found)
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            persist_after_mutation,
+        ))
         .with_state(state)
 }
 
-fn local_bind(mode: &str, slot: &str, container: bool) -> Result<SocketAddr, &'static str> {
-    if mode != "LOCAL" {
-        return Err("the foundation supports only ORBITRA_MODE=LOCAL");
+async fn persist_after_mutation(
+    State(state): State<AppState>,
+    request: Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let is_mutation = !matches!(
+        *request.method(),
+        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+    );
+    let response = next.run(request).await;
+    if is_mutation && response.status().as_u16() < 400 {
+        if let Some(backend) = &state.backend {
+            if let Some(pg) = &backend.pg {
+                if let Err(err) = pg.sync_from_backend(backend).await {
+                    let trace_id = state.auth.next_trace_id();
+                    let mut resp = ApiError::dependency_unavailable(trace_id).into_response();
+                    apply_private_headers(resp.headers_mut());
+                    let _ = err;
+                    return resp;
+                }
+            }
+        }
     }
+    response
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OrbitraMode {
+    Local,
+    Testnet,
+}
+
+impl OrbitraMode {
+    fn parse(raw: &str) -> Result<Self, &'static str> {
+        match raw.trim() {
+            "LOCAL" => Ok(Self::Local),
+            "TESTNET" => Ok(Self::Testnet),
+            _ => Err("ORBITRA_MODE must be LOCAL or TESTNET"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TestnetRuntimeExtension {
+    soroban_rpc_url: Option<String>,
+    sepolia_rpc_url: Option<String>,
+    iris_base_url: Option<String>,
+    lz_scan_base_url: Option<String>,
+    axelarscan_base_url: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TestnetManifest {
+    mode: String,
+    revision: String,
+    epoch: String,
+    spec_digest: String,
+    routes_enabled: Vec<String>,
+    #[serde(default)]
+    runtime: Option<TestnetRuntimeExtension>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct TestnetEnv {
+    manifest_path: Option<String>,
+    database_url: Option<String>,
+    seed_demo: Option<String>,
+    soroban_rpc_url: Option<String>,
+    sepolia_rpc_url: Option<String>,
+}
+
+impl TestnetEnv {
+    fn from_process() -> Self {
+        Self {
+            manifest_path: std::env::var("ORBITRA_MANIFEST").ok(),
+            database_url: std::env::var("DATABASE_URL").ok(),
+            seed_demo: std::env::var("ORBITRA_SEED_DEMO").ok(),
+            soroban_rpc_url: std::env::var("ORBITRA_SOROBAN_RPC_URL").ok(),
+            sepolia_rpc_url: std::env::var("ORBITRA_SEPOLIA_RPC_URL").ok(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TestnetConfig {
+    revision: String,
+    epoch: String,
+    spec_digest: String,
+    routes_enabled: Vec<String>,
+    database_url: String,
+    soroban_rpc_url: Option<String>,
+    sepolia_rpc_url: Option<String>,
+    iris_base_url: Option<String>,
+    lz_scan_base_url: Option<String>,
+    axelarscan_base_url: Option<String>,
+}
+
+impl TestnetConfig {
+    fn summary(&self) -> String {
+        format!(
+            concat!(
+                "mode=TESTNET revision={} epoch={} spec_digest={} routes={} ",
+                "soroban_rpc={} sepolia_rpc={} iris={} lz_scan={} axelarscan={}"
+            ),
+            self.revision,
+            self.epoch,
+            self.spec_digest,
+            self.routes_enabled.len(),
+            self.soroban_rpc_url.is_some(),
+            self.sepolia_rpc_url.is_some(),
+            self.iris_base_url.is_some(),
+            self.lz_scan_base_url.is_some(),
+            self.axelarscan_base_url.is_some(),
+        )
+    }
+}
+
+fn is_lower_hex(s: &str, expected_len: usize) -> bool {
+    s.len() == expected_len && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn is_postgres_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.bytes().any(|b| b.is_ascii_whitespace()) {
+        return false;
+    }
+    let rest = trimmed
+        .strip_prefix("postgres://")
+        .or_else(|| trimmed.strip_prefix("postgresql://"));
+    rest.is_some_and(|tail| !tail.is_empty())
+}
+
+fn is_http_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.bytes().any(|b| b.is_ascii_whitespace()) {
+        return false;
+    }
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"));
+    rest.is_some_and(|tail| !tail.is_empty() && !tail.starts_with('/'))
+}
+
+fn is_truthy_flag(raw: Option<&str>) -> bool {
+    raw.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true"))
+}
+
+fn resolve_optional_url(
+    name: &str,
+    env_val: Option<&str>,
+    manifest_val: Option<&str>,
+) -> Result<Option<String>, String> {
+    let chosen = env_val
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| manifest_val.map(str::trim).filter(|s| !s.is_empty()));
+    match chosen {
+        Some(url) if is_http_url(url) => Ok(Some(url.to_owned())),
+        Some(_) => Err(format!("{name} must be a valid http:// or https:// URL")),
+        None => Ok(None),
+    }
+}
+
+fn validate_testnet_manifest(
+    manifest_json: &str,
+    env: &TestnetEnv,
+) -> Result<TestnetConfig, String> {
+    if is_truthy_flag(env.seed_demo.as_deref()) {
+        return Err("ORBITRA_SEED_DEMO=1 is forbidden in TESTNET mode".to_owned());
+    }
+
+    let database_url = env
+        .database_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "DATABASE_URL is required in TESTNET mode".to_owned())?;
+    if !is_postgres_url(database_url) {
+        return Err(
+            "DATABASE_URL in TESTNET mode must start with postgres:// or postgresql://".to_owned(),
+        );
+    }
+
+    let manifest: TestnetManifest = serde_json::from_str(manifest_json)
+        .map_err(|err| format!("invalid TESTNET manifest JSON: {err}"))?;
+
+    if manifest.mode != "TESTNET" {
+        return Err("TESTNET manifest mode must be TESTNET".to_owned());
+    }
+    if manifest.revision != "R2.1" {
+        return Err("TESTNET manifest revision must be R2.1".to_owned());
+    }
+    if !manifest
+        .epoch
+        .strip_prefix("0x")
+        .is_some_and(|rest| is_lower_hex(rest, 64))
+    {
+        return Err("TESTNET manifest epoch must match ^0x[a-f0-9]{64}$".to_owned());
+    }
+    if !is_lower_hex(&manifest.spec_digest, 64) {
+        return Err("TESTNET manifest specDigest must match ^[a-f0-9]{64}$".to_owned());
+    }
+
+    let mut seen_routes = std::collections::BTreeSet::new();
+    for route in &manifest.routes_enabled {
+        let trimmed = route.trim();
+        if trimmed.is_empty()
+            || trimmed != route
+            || trimmed.bytes().any(|b| b.is_ascii_whitespace())
+        {
+            return Err("TESTNET manifest routesEnabled contains an invalid route".to_owned());
+        }
+        if !seen_routes.insert(trimmed.to_owned()) {
+            return Err("TESTNET manifest routesEnabled contains duplicate routes".to_owned());
+        }
+    }
+
+    let runtime = manifest.runtime.unwrap_or_default();
+    let soroban_rpc_url = resolve_optional_url(
+        "ORBITRA_SOROBAN_RPC_URL",
+        env.soroban_rpc_url.as_deref(),
+        runtime.soroban_rpc_url.as_deref(),
+    )?;
+    let sepolia_rpc_url = resolve_optional_url(
+        "ORBITRA_SEPOLIA_RPC_URL",
+        env.sepolia_rpc_url.as_deref(),
+        runtime.sepolia_rpc_url.as_deref(),
+    )?;
+    let iris_base_url =
+        resolve_optional_url("irisBaseUrl", None, runtime.iris_base_url.as_deref())?;
+    let lz_scan_base_url =
+        resolve_optional_url("lzScanBaseUrl", None, runtime.lz_scan_base_url.as_deref())?;
+    let axelarscan_base_url = resolve_optional_url(
+        "axelarscanBaseUrl",
+        None,
+        runtime.axelarscan_base_url.as_deref(),
+    )?;
+
+    if !manifest.routes_enabled.is_empty()
+        && (soroban_rpc_url.is_none() || sepolia_rpc_url.is_none())
+    {
+        return Err(
+            "enabled TESTNET routes require ORBITRA_SOROBAN_RPC_URL and ORBITRA_SEPOLIA_RPC_URL"
+                .to_owned(),
+        );
+    }
+
+    Ok(TestnetConfig {
+        revision: manifest.revision,
+        epoch: manifest.epoch,
+        spec_digest: manifest.spec_digest,
+        routes_enabled: manifest.routes_enabled,
+        database_url: database_url.to_owned(),
+        soroban_rpc_url,
+        sepolia_rpc_url,
+        iris_base_url,
+        lz_scan_base_url,
+        axelarscan_base_url,
+    })
+}
+
+fn load_testnet_config(env: &TestnetEnv) -> Result<TestnetConfig, String> {
+    if is_truthy_flag(env.seed_demo.as_deref()) {
+        return Err("ORBITRA_SEED_DEMO=1 is forbidden in TESTNET mode".to_owned());
+    }
+    let manifest_path = env
+        .manifest_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "ORBITRA_MANIFEST is required in TESTNET mode".to_owned())?;
+    let manifest_json = std::fs::read_to_string(manifest_path)
+        .map_err(|err| format!("failed to read ORBITRA_MANIFEST ({manifest_path}): {err}"))?;
+    validate_testnet_manifest(&manifest_json, env)
+}
+
+fn local_bind(mode: &str, slot: &str, container: bool) -> Result<SocketAddr, &'static str> {
+    let _parsed = OrbitraMode::parse(mode)?;
     let slot: u16 = slot.parse().map_err(|_| "invalid ORBITRA_SLOT")?;
     if slot > 8 {
         return Err("ORBITRA_SLOT must be 0 through 8");
@@ -1915,20 +2201,77 @@ pub fn seed_local_demo_state(backend: &BackendState) {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let bind = local_bind(
-        &std::env::var("ORBITRA_MODE").unwrap_or_else(|_| "LOCAL".into()),
-        &std::env::var("ORBITRA_SLOT").unwrap_or_else(|_| "0".into()),
-        std::env::var("ORBITRA_CONTAINER").as_deref() == Ok("1"),
-    )?;
-    let listener = tokio::net::TcpListener::bind(bind).await?;
-    let auth = AuthState::from_env();
-    let backend = BackendState::from_env();
-    if std::env::var("ORBITRA_SEED_DEMO").as_deref() == Ok("1") {
-        seed_local_demo_state(&backend);
+    let mode_raw = std::env::var("ORBITRA_MODE").unwrap_or_else(|_| "LOCAL".into());
+    let slot_raw = std::env::var("ORBITRA_SLOT").unwrap_or_else(|_| "0".into());
+    let container = std::env::var("ORBITRA_CONTAINER").as_deref() == Ok("1");
+    let mode = OrbitraMode::parse(&mode_raw)?;
+    let bind = local_bind(&mode_raw, &slot_raw, container)?;
+
+    match mode {
+        OrbitraMode::Local => {
+            let listener = tokio::net::TcpListener::bind(bind).await?;
+            let auth = AuthState::from_env();
+            let mut backend = BackendState::from_env();
+            if let Ok(database_url) = std::env::var("DATABASE_URL") {
+                let trimmed = database_url.trim();
+                if !trimmed.is_empty() {
+                    backend
+                        .connect_pg(trimmed)
+                        .await
+                        .map_err(std::io::Error::other)?;
+                }
+            }
+            if std::env::var("ORBITRA_SEED_DEMO").as_deref() == Ok("1") {
+                seed_local_demo_state(&backend);
+                if let Some(pg) = &backend.pg {
+                    pg.sync_from_backend(&backend)
+                        .await
+                        .map_err(std::io::Error::other)?;
+                }
+            }
+            auth.set_ready(true);
+            let app = router_with_backend(auth, Some(backend));
+            axum::serve(listener, app).await?;
+        }
+        OrbitraMode::Testnet => {
+            let env = TestnetEnv::from_process();
+            let config = load_testnet_config(&env).map_err(std::io::Error::other)?;
+            let listener = tokio::net::TcpListener::bind(bind).await?;
+            let prefixed_digest = if config.spec_digest.starts_with("0x") {
+                config.spec_digest.clone()
+            } else {
+                format!("0x{}", config.spec_digest)
+            };
+            let auth = AuthState::from_testnet_env(prefixed_digest);
+            let mut backend = BackendState::from_env();
+            backend.config.epoch = config.epoch.clone();
+            backend.config.rails.mode = "TESTNET".to_owned();
+            backend.config.rails.routes_enabled = config.routes_enabled.iter().cloned().collect();
+            if let Some(ref url) = config.soroban_rpc_url {
+                backend.config.rails.soroban_rpc_url = url.clone();
+            }
+            if let Some(ref url) = config.sepolia_rpc_url {
+                backend.config.rails.sepolia_rpc_url = url.clone();
+            }
+            if let Some(ref url) = config.iris_base_url {
+                backend.config.rails.iris_base_url = url.clone();
+            }
+            if let Some(ref url) = config.lz_scan_base_url {
+                backend.config.rails.lz_scan_base_url = url.clone();
+            }
+            if let Some(ref url) = config.axelarscan_base_url {
+                backend.config.rails.axelarscan_base_url = url.clone();
+            }
+            backend
+                .connect_pg(&config.database_url)
+                .await
+                .map_err(std::io::Error::other)?;
+            eprintln!("orbitra-api {}", config.summary());
+            auth.set_ready(true);
+            let app = router_with_backend(auth, Some(backend));
+            axum::serve(listener, app).await?;
+        }
     }
-    auth.set_ready(true);
-    let app = router_with_backend(auth, Some(backend));
-    axum::serve(listener, app).await?;
     Ok(())
 }
 
@@ -1937,10 +2280,192 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_accepts_local_slots() {
+    fn accepts_local_and_testnet_slots_and_rejects_invalid_modes() {
         assert_eq!(local_bind("LOCAL", "8", false).unwrap().port(), 8088);
+        assert_eq!(local_bind("TESTNET", "1", false).unwrap().port(), 8081);
+        assert_eq!(local_bind("TESTNET", "1", true).unwrap().port(), 8080);
         assert!(local_bind("LOCAL", "9", false).is_err());
-        assert!(local_bind("TESTNET", "1", true).is_err());
+        assert!(local_bind("MAINNET", "1", true).is_err());
+    }
+}
+
+#[cfg(test)]
+mod testnet_mode_tests {
+    use super::*;
+
+    fn valid_epoch() -> String {
+        format!("0x{}", "a".repeat(64))
+    }
+
+    fn valid_digest() -> String {
+        "0123456789abcdef".repeat(4)
+    }
+
+    fn base_manifest_json() -> String {
+        serde_json::json!({
+            "mode": "TESTNET",
+            "revision": "R2.1",
+            "epoch": valid_epoch(),
+            "specDigest": valid_digest(),
+            "routesEnabled": []
+        })
+        .to_string()
+    }
+
+    fn base_env() -> TestnetEnv {
+        TestnetEnv {
+            manifest_path: Some("/tmp/unused.json".to_owned()),
+            database_url: Some("postgres://orbitra:secret@127.0.0.1:5432/orbitra".to_owned()),
+            seed_demo: None,
+            soroban_rpc_url: Some("https://soroban-testnet.stellar.org".to_owned()),
+            sepolia_rpc_url: Some("https://rpc.sepolia.org".to_owned()),
+        }
+    }
+
+    #[test]
+    fn orbitra_mode_accepts_local_and_testnet_and_rejects_others() {
+        assert_eq!(OrbitraMode::parse("LOCAL"), Ok(OrbitraMode::Local));
+        assert_eq!(OrbitraMode::parse("TESTNET"), Ok(OrbitraMode::Testnet));
+        assert!(OrbitraMode::parse("MAINNET").is_err());
+        assert!(OrbitraMode::parse("").is_err());
+    }
+
+    #[test]
+    fn testnet_manifest_accepts_valid_schema_and_runtime_override() {
+        let cfg = validate_testnet_manifest(&base_manifest_json(), &base_env())
+            .expect("valid manifest should load");
+        assert_eq!(cfg.revision, "R2.1");
+        assert!(cfg.routes_enabled.is_empty());
+        assert_eq!(
+            cfg.soroban_rpc_url.as_deref(),
+            Some("https://soroban-testnet.stellar.org")
+        );
+
+        let unlocked = serde_json::json!({
+            "mode": "TESTNET",
+            "revision": "R2.1",
+            "epoch": valid_epoch(),
+            "specDigest": valid_digest(),
+            "routesEnabled": ["cctp", "layerzero", "axelar"],
+            "runtime": {
+                "sorobanRpcUrl": "https://manifest-soroban.example.org",
+                "sepoliaRpcUrl": "https://manifest-sepolia.example.org",
+                "irisBaseUrl": "https://iris-api-sandbox.circle.com"
+            }
+        })
+        .to_string();
+        let mut env = base_env();
+        env.database_url = Some("postgresql://orbitra@db.internal:5432/testnet".to_owned());
+        let cfg = validate_testnet_manifest(&unlocked, &env).expect("unlocked testnet valid");
+        assert_eq!(cfg.routes_enabled, vec!["cctp", "layerzero", "axelar"]);
+        assert_eq!(
+            cfg.soroban_rpc_url.as_deref(),
+            Some("https://soroban-testnet.stellar.org")
+        );
+        assert_eq!(
+            cfg.iris_base_url.as_deref(),
+            Some("https://iris-api-sandbox.circle.com")
+        );
+    }
+
+    #[test]
+    fn testnet_fails_closed_on_seed_demo_and_database_url() {
+        let mut env = base_env();
+        env.seed_demo = Some("1".to_owned());
+        assert!(validate_testnet_manifest(&base_manifest_json(), &env).is_err());
+
+        let mut env = base_env();
+        env.database_url = None;
+        assert!(validate_testnet_manifest(&base_manifest_json(), &env).is_err());
+
+        let mut env = base_env();
+        env.database_url = Some("sqlite:///tmp/local.db".to_owned());
+        assert!(validate_testnet_manifest(&base_manifest_json(), &env).is_err());
+    }
+
+    #[test]
+    fn testnet_fails_closed_on_invalid_manifest_fields() {
+        let env = base_env();
+
+        let bad_mode = serde_json::json!({
+            "mode": "LOCAL",
+            "revision": "R2.1",
+            "epoch": valid_epoch(),
+            "specDigest": valid_digest(),
+            "routesEnabled": []
+        })
+        .to_string();
+        assert!(validate_testnet_manifest(&bad_mode, &env).is_err());
+
+        let bad_revision = serde_json::json!({
+            "mode": "TESTNET",
+            "revision": "R2.0",
+            "epoch": valid_epoch(),
+            "specDigest": valid_digest(),
+            "routesEnabled": []
+        })
+        .to_string();
+        assert!(validate_testnet_manifest(&bad_revision, &env).is_err());
+
+        let upper_epoch = serde_json::json!({
+            "mode": "TESTNET",
+            "revision": "R2.1",
+            "epoch": format!("0x{}", "A".repeat(64)),
+            "specDigest": valid_digest(),
+            "routesEnabled": []
+        })
+        .to_string();
+        assert!(validate_testnet_manifest(&upper_epoch, &env).is_err());
+
+        let prefixed_digest = serde_json::json!({
+            "mode": "TESTNET",
+            "revision": "R2.1",
+            "epoch": valid_epoch(),
+            "specDigest": format!("0x{}", valid_digest()),
+            "routesEnabled": []
+        })
+        .to_string();
+        assert!(validate_testnet_manifest(&prefixed_digest, &env).is_err());
+
+        let extra_field = serde_json::json!({
+            "mode": "TESTNET",
+            "revision": "R2.1",
+            "epoch": valid_epoch(),
+            "specDigest": valid_digest(),
+            "routesEnabled": [],
+            "unexpected": true
+        })
+        .to_string();
+        assert!(validate_testnet_manifest(&extra_field, &env).is_err());
+
+        let routes_without_rpcs = serde_json::json!({
+            "mode": "TESTNET",
+            "revision": "R2.1",
+            "epoch": valid_epoch(),
+            "specDigest": valid_digest(),
+            "routesEnabled": ["cctp"]
+        })
+        .to_string();
+        let mut missing_rpc_env = base_env();
+        missing_rpc_env.soroban_rpc_url = None;
+        assert!(validate_testnet_manifest(&routes_without_rpcs, &missing_rpc_env).is_err());
+    }
+
+    #[test]
+    fn load_testnet_config_reads_manifest_file_and_fails_on_missing_path() {
+        let mut env = base_env();
+        env.manifest_path = None;
+        assert!(load_testnet_config(&env).is_err());
+
+        let path = std::env::temp_dir().join(format!(
+            "orbitra-testnet-manifest-{}.json",
+            std::process::id()
+        ));
+        std::fs::write(&path, base_manifest_json()).expect("write temp manifest");
+        env.manifest_path = Some(path.to_string_lossy().into_owned());
+        let loaded = load_testnet_config(&env);
+        let _ = std::fs::remove_file(&path);
+        assert!(loaded.is_ok());
     }
 }
 

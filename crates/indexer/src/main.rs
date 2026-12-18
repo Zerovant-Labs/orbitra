@@ -1,5 +1,7 @@
 pub mod ingest;
 pub mod outbox;
+pub mod pg;
+pub mod rpc;
 
 pub use ingest::{
     clear_wal, derive_scoped_hash, format_utc_rfc3339, ingest, ingest_pg, load_wal_records,
@@ -14,11 +16,39 @@ pub use outbox::{
 use orbitra_rail_common::{Action, DomainError, NetworkId, RouteId};
 use std::{path::PathBuf, process::ExitCode};
 
-fn run_cli(args: &[String]) -> Result<(), String> {
-    let mode = std::env::var("ORBITRA_MODE").unwrap_or_else(|_| "LOCAL".to_owned());
-    if mode != "LOCAL" {
-        return Err(DomainError::Unavailable.to_string());
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OrbitraMode {
+    Local,
+    Testnet,
+}
+
+impl OrbitraMode {
+    fn parse(raw: &str) -> Result<Self, DomainError> {
+        match raw.trim() {
+            "LOCAL" => Ok(Self::Local),
+            "TESTNET" => Ok(Self::Testnet),
+            _ => Err(DomainError::Unavailable),
+        }
     }
+}
+
+fn validate_cli_mode(mode_raw: &str, seed_demo: Option<&str>) -> Result<OrbitraMode, String> {
+    let mode = OrbitraMode::parse(mode_raw).map_err(|err| err.to_string())?;
+    let demo_enabled =
+        seed_demo.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true"));
+    match mode {
+        OrbitraMode::Local => Ok(mode),
+        OrbitraMode::Testnet if demo_enabled => Err(DomainError::Unavailable.to_string()),
+        OrbitraMode::Testnet => Ok(mode),
+    }
+}
+
+mod daemon;
+
+fn run_cli(args: &[String]) -> Result<(), String> {
+    let mode_raw = std::env::var("ORBITRA_MODE").unwrap_or_else(|_| "LOCAL".to_owned());
+    let seed_demo = std::env::var("ORBITRA_SEED_DEMO").ok();
+    let _mode = validate_cli_mode(&mode_raw, seed_demo.as_deref())?;
     if args.is_empty() {
         return Err(DomainError::Unavailable.to_string());
     }
@@ -130,6 +160,113 @@ fn run_cli(args: &[String]) -> Result<(), String> {
                 clear_wal(&wal_path).map_err(|e| e.to_string())?;
             }
             Ok(())
+        }
+        "probe-rpc" => {
+            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio runtime: {e}"))?;
+            let poller = rpc::RpcPoller::new(rpc::RpcPollerConfig::default())?;
+            let results = rt.block_on(poller.probe_public_testnets());
+            let json_out =
+                serde_json::to_string_pretty(&results).map_err(|e| format!("json encode: {e}"))?;
+            println!("{json_out}");
+            Ok(())
+        }
+        "lease-sqlx" => {
+            let db_url = std::env::var("DATABASE_URL")
+                .map_err(|_| "DATABASE_URL is required for lease-sqlx".to_owned())?;
+            let trimmed = db_url.trim();
+            if trimmed.is_empty() {
+                return Err("DATABASE_URL must not be empty".to_owned());
+            }
+            let org_id = arg_val(args, "--org")?;
+            let consumer = arg_val(args, "--consumer")?;
+            let now_secs: u64 = match opt_arg_val(args, "--now") {
+                Some(v) => v.parse().map_err(|_| "invalid --now".to_owned())?,
+                None => std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs(),
+            };
+            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio runtime: {e}"))?;
+            rt.block_on(async {
+                let pg = pg::PgIndexerStore::connect(trimmed).await?;
+                pg.ensure_schema().await?;
+                match pg.lease_outbox_sqlx(&org_id, &consumer, now_secs).await? {
+                    Some(leased) => {
+                        println!(
+                            "LEASED:{}:{}:{}",
+                            leased.job.id, leased.job.topic, leased.leased_until
+                        );
+                    }
+                    None => println!("EMPTY"),
+                }
+                Ok::<(), String>(())
+            })
+        }
+        "daemon" => {
+            let cfg = daemon::DaemonConfig::from_env_and_args(&args[1..])?;
+            let rt = tokio::runtime::Runtime::new()
+                .map_err(|e| format!("failed to build tokio runtime: {e}"))?;
+            rt.block_on(daemon::run_daemon(&cfg))
+        }
+        "poll-once" => {
+            let db_url = std::env::var("DATABASE_URL")
+                .map_err(|_| "DATABASE_URL is required for poll-once".to_owned())?;
+            let trimmed = db_url.trim();
+            if trimmed.is_empty() {
+                return Err("DATABASE_URL must not be empty".to_owned());
+            }
+            let org_id = arg_val(args, "--org")?;
+            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio runtime: {e}"))?;
+            rt.block_on(async {
+                let pg = pg::PgIndexerStore::connect(trimmed).await?;
+                pg.ensure_schema().await?;
+                let poller = rpc::RpcPoller::new(rpc::RpcPollerConfig::default())?;
+                let probes = poller.probe_public_testnets().await;
+                let now_secs = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs();
+                let updated_at = format_utc_rfc3339(now_secs);
+                let mut persisted_height: Option<String> = None;
+                let mut checkpoint_hash: Option<String> = None;
+                if let Some(soroban) = probes
+                    .iter()
+                    .find(|p| p.name == "soroban-testnet" && p.reachable)
+                {
+                    if let Some(seq_str) = soroban
+                        .detail
+                        .split_whitespace()
+                        .find_map(|tok| tok.strip_prefix("ledger="))
+                        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+                    {
+                        let blk_hash = derive_scoped_hash(b"SOROBAN_LEDGER", &[seq_str]);
+                        let cp = orbitra_rail_common::IndexerCheckpoint {
+                            id: "00000000-0000-4000-8000-000000000901".to_owned(),
+                            org_id: org_id.clone(),
+                            network: NetworkId::StellarTestnet,
+                            stream: "soroban:events".to_owned(),
+                            height: seq_str.to_owned(),
+                            block_hash: blk_hash.clone(),
+                            cursor: format!("{seq_str}-0"),
+                            updated_at: updated_at.clone(),
+                        };
+                        pg.upsert_checkpoint_sqlx(&cp).await?;
+                        persisted_height = Some(seq_str.to_owned());
+                        checkpoint_hash = Some(blk_hash);
+                    }
+                }
+                let out = serde_json::json!({
+                    "orgId": org_id,
+                    "updatedAt": updated_at,
+                    "persistedHeight": persisted_height,
+                    "checkpointHash": checkpoint_hash,
+                    "probes": probes,
+                });
+                let json_out =
+                    serde_json::to_string_pretty(&out).map_err(|e| format!("json encode: {e}"))?;
+                println!("{json_out}");
+                Ok::<(), String>(())
+            })
         }
         _ => Err(DomainError::Unavailable.to_string()),
     }
@@ -289,5 +426,36 @@ mod tests {
     #[test]
     fn bare_cli_fails_closed() {
         assert!(run_cli(&[]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod mode_tests {
+    use super::*;
+
+    #[test]
+    fn indexer_mode_allows_local_and_testnet_and_fails_closed_otherwise() {
+        assert_eq!(validate_cli_mode("LOCAL", None), Ok(OrbitraMode::Local));
+        assert_eq!(
+            validate_cli_mode("LOCAL", Some("1")),
+            Ok(OrbitraMode::Local)
+        );
+        assert_eq!(validate_cli_mode("TESTNET", None), Ok(OrbitraMode::Testnet));
+        assert_eq!(
+            validate_cli_mode("TESTNET", Some("0")),
+            Ok(OrbitraMode::Testnet)
+        );
+        assert_eq!(
+            validate_cli_mode("TESTNET", Some("1")),
+            Err(DomainError::Unavailable.to_string())
+        );
+        assert_eq!(
+            validate_cli_mode("MAINNET", None),
+            Err(DomainError::Unavailable.to_string())
+        );
+        assert_eq!(
+            validate_cli_mode("", None),
+            Err(DomainError::Unavailable.to_string())
+        );
     }
 }

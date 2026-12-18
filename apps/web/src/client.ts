@@ -7,10 +7,28 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import type { components } from "@orbitra/generated-types";
+import {
+  OrbitraSessionClient,
+  SessionError,
+  clearPendingIntentSnapshot,
+  restoreIntentAfterReload,
+  savePendingIntentSnapshot,
+} from "./session";
+import {
+  WalletError,
+  connectEvmWallet,
+  connectStellarWallet,
+  parsePreparedEnvelope,
+  subscribeWalletEvents,
+  type Eip1193Provider,
+  type FreighterLikeProvider,
+  type SubmitReferenceResult,
+} from "./wallet";
 
 export type Role = components["schemas"]["Role"];
 export type RouteId = components["schemas"]["RouteId"];
@@ -293,6 +311,7 @@ export interface ActionGuardResult {
   errorCode?: string;
   reason: string;
   nextStep: string;
+  address?: string;
 }
 
 export function evaluateActionGuard(
@@ -579,14 +598,15 @@ export interface IntentBundle {
 }
 
 export interface WorkspaceState {
-  mode: "LOCAL";
+  mode: "LOCAL" | "TESTNET";
+  backendReachable: boolean;
   role: Role;
   walletConnected: boolean;
   sessionAuthenticated: boolean;
   activeNetwork: NetworkId;
   activeAddress: string;
   simulatedState: "normal" | ScreenStateKey;
-  theme: "light" | "dark" | "system";
+  theme: "ember" | "dark";
   activeTreasuryId: string;
   treasuries: Treasury[];
   accounts: AccountBinding[];
@@ -600,6 +620,8 @@ export interface WorkspaceState {
   audit: AuditEvent[];
   activePreparation: Prepared | null;
   pendingGovernanceContext: { kind: string; targetId?: string } | null;
+  unknownTxHashes: Record<string, string>;
+  discardedPreparationReason: string | null;
   toast: string | null;
   lastError: ApiError | null;
   lastObservedAt: string;
@@ -1005,13 +1027,14 @@ export function createInitialWorkspaceState(): WorkspaceState {
 
   return {
     mode: "LOCAL",
+    backendReachable: false,
     role: "ADMIN",
     walletConnected: true,
     sessionAuthenticated: true,
     activeNetwork: "stellar:testnet",
     activeAddress: FIXTURE_IDS.stellarAdmin,
     simulatedState: "normal",
-    theme: "system",
+    theme: "ember",
     activeTreasuryId: FIXTURE_IDS.primaryTreasuryId,
     treasuries: [
       {
@@ -1225,6 +1248,8 @@ export function createInitialWorkspaceState(): WorkspaceState {
     ],
     activePreparation: null,
     pendingGovernanceContext: null,
+    unknownTxHashes: {},
+    discardedPreparationReason: null,
     toast: null,
     lastError: null,
     lastObservedAt: "2026-12-18T12:00:00Z",
@@ -1250,7 +1275,7 @@ export interface TreasuryContextValue {
   setWalletConnected: (connected: boolean) => void;
   setActiveNetwork: (network: NetworkId) => void;
   setSimulatedState: (sim: "normal" | ScreenStateKey) => void;
-  setTheme: (theme: "light" | "dark" | "system") => void;
+  setTheme: (theme: "ember" | "dark") => void;
   switchTreasury: (treasuryId: string) => void;
   refreshObservations: () => void;
   clearToast: () => void;
@@ -1273,6 +1298,31 @@ export interface TreasuryContextValue {
   toggleTreasuryPause: (pause: boolean) => ActionGuardResult;
   signPreparedOperation: () => void;
   rejectPreparedOperation: () => void;
+  connectBrowserWallet: (preferredKind?: "SEP10" | "SIWE") => Promise<ActionGuardResult>;
+  issueWalletChallenge: (
+    walletAddress: string,
+    kind: "SEP10" | "SIWE"
+  ) => Promise<{ guard: ActionGuardResult; challengeId?: string; payload?: string }>;
+  verifyWalletSession: (
+    walletAddress: string,
+    kind: "SEP10" | "SIWE",
+    challengeId?: string,
+    challengePayload?: string
+  ) => Promise<ActionGuardResult>;
+  signAndBroadcastPrepared: (
+    prepared: Prepared
+  ) => Promise<{ outcome: "CONFIRMED" | "UNKNOWN"; txHash: string }>;
+  submitPreparedReferenceToApi: (payload: {
+    preparationId: string;
+    network: NetworkId;
+    txHash: string;
+  }) => Promise<void>;
+  recordUnknownSubmission: (info: {
+    preparationId: string;
+    txHash: string;
+    message: string;
+  }) => void;
+  confirmPreparedWithWallet: (result: SubmitReferenceResult) => void;
   signOutSession: () => void;
   resetFixtures: () => void;
 }
@@ -1292,14 +1342,50 @@ const STORAGE_KEY = "orbitra.local.workspace.v1";
 export function TreasuryProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<WorkspaceState>(() => createInitialWorkspaceState());
   const [hydrated, setHydrated] = useState(false);
+  const sessionClientRef = useRef<OrbitraSessionClient | null>(null);
+
+  const getSessionClient = useCallback((): OrbitraSessionClient | null => {
+    if (typeof window === "undefined") {
+      return null;
+    }
+    if (!sessionClientRef.current) {
+      sessionClientRef.current = new OrbitraSessionClient({
+        baseUrl: window.location.origin,
+        origin: window.location.origin,
+        storage: window.sessionStorage,
+        onSessionExpired: () => {
+          setState((prev) => ({
+            ...prev,
+            sessionAuthenticated: false,
+            activePreparation: null,
+            toast: SCREEN_STATES.disconnected,
+          }));
+        },
+      });
+    }
+    return sessionClientRef.current;
+  }, []);
 
   useEffect(() => {
     try {
       const saved = window.sessionStorage.getItem(STORAGE_KEY);
       if (saved) {
-        const parsed = JSON.parse(saved) as WorkspaceState;
-        if (parsed && parsed.mode === "LOCAL" && Array.isArray(parsed.treasuries)) {
-          setState(parsed);
+        const parsed = JSON.parse(saved) as Partial<WorkspaceState>;
+        if (
+          parsed &&
+          (parsed.mode === "LOCAL" || parsed.mode === "TESTNET") &&
+          Array.isArray(parsed.treasuries)
+        ) {
+          const normalizedTheme = parsed.theme === "dark" ? "dark" : "ember";
+          setState((prev) => ({
+            ...prev,
+            ...parsed,
+            mode: parsed.mode === "TESTNET" ? "TESTNET" : "LOCAL",
+            backendReachable: Boolean(parsed.backendReachable),
+            unknownTxHashes: parsed.unknownTxHashes ?? {},
+            discardedPreparationReason: parsed.discardedPreparationReason ?? null,
+            theme: normalizedTheme,
+          }));
         }
       }
     } catch {
@@ -1307,6 +1393,96 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     } finally {
       setHydrated(true);
     }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated || typeof window === "undefined" || typeof document === "undefined") {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        let apiConfigured =
+          document.documentElement.getAttribute("data-orbitra-api") === "configured";
+        let runtimeMode = document.documentElement.getAttribute("data-orbitra-mode");
+        if (!apiConfigured) {
+          const rtRes = await window
+            .fetch("/api/runtime", { credentials: "same-origin" })
+            .catch(() => null);
+          if (cancelled || !rtRes || !rtRes.ok) {
+            return;
+          }
+          const rt = (await rtRes.json().catch(() => null)) as
+            | { mode?: "LOCAL" | "TESTNET"; apiConfigured?: boolean }
+            | null;
+          if (cancelled || !rt) {
+            return;
+          }
+          apiConfigured = Boolean(rt.apiConfigured);
+          if (rt.mode) {
+            runtimeMode = rt.mode;
+          }
+        }
+        if (!apiConfigured) {
+          return;
+        }
+        const client = getSessionClient();
+        if (!client) {
+          return;
+        }
+        const caps = await client.requestJson<{ mode: "LOCAL" | "TESTNET" }>(
+          "GET",
+          "/api/v1/capabilities"
+        );
+        if (cancelled) {
+          return;
+        }
+        const restored = await restoreIntentAfterReload(client, window.sessionStorage, {
+          stopOnRecoverable: true,
+        });
+        if (cancelled) {
+          return;
+        }
+        setState((prev) => ({
+          ...prev,
+          mode:
+            caps.data.mode === "TESTNET" || runtimeMode === "TESTNET"
+              ? "TESTNET"
+              : prev.mode,
+          backendReachable: true,
+          role: restored.identity ? restored.identity.user.role : prev.role,
+          activeAddress: restored.identity
+            ? restored.identity.user.wallet
+            : prev.activeAddress,
+          walletConnected: restored.identity ? true : prev.walletConnected,
+          sessionAuthenticated: restored.identity ? true : prev.sessionAuthenticated,
+          toast: restored.pending ? restored.message : prev.toast,
+        }));
+      } catch {
+        // Preserve offline LOCAL workspace gracefully when API probe is unavailable
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, getSessionClient]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const evmProvider = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
+    return subscribeWalletEvents(evmProvider, {
+      onDiscardUnsigned: (reason) => {
+        setState((prev) => ({
+          ...prev,
+          activePreparation: null,
+          pendingGovernanceContext: null,
+          discardedPreparationReason: reason,
+          toast: reason,
+        }));
+      },
+    });
   }, []);
 
   useEffect(() => {
@@ -1324,11 +1500,12 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     if (typeof document === "undefined") {
       return;
     }
-    const root = document.documentElement;
-    if (state.theme === "system") {
-      root.removeAttribute("data-theme");
-    } else {
-      root.setAttribute("data-theme", state.theme);
+    const next = state.theme === "dark" ? "dark" : "ember";
+    document.documentElement.setAttribute("data-theme", next);
+    try {
+      window.localStorage.setItem("orbitra-hero-light", next);
+    } catch {
+      /* Ignore storage unavailable */
     }
   }, [state.theme]);
 
@@ -1365,15 +1542,76 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  const setWalletConnected = useCallback((connected: boolean) => {
-    setState((prev) => ({
-      ...prev,
-      walletConnected: connected,
-      sessionAuthenticated: connected && prev.role !== "PUBLIC",
-      activePreparation: null,
-      toast: connected ? prev.toast : TOAST_COPY.disconnected,
-    }));
-  }, []);
+  const setWalletConnected = useCallback(
+    (connected: boolean) => {
+      if (!connected) {
+        setState((prev) => ({
+          ...prev,
+          walletConnected: false,
+          sessionAuthenticated: false,
+          activePreparation: null,
+          toast: TOAST_COPY.disconnected,
+        }));
+        return;
+      }
+      if (typeof window !== "undefined") {
+        const w = window as unknown as {
+          freighterApi?: FreighterLikeProvider;
+          ethereum?: Eip1193Provider;
+        };
+        if (state.mode === "TESTNET" || Boolean(w.freighterApi || w.ethereum)) {
+          void (async () => {
+            const kind: "SEP10" | "SIWE" =
+              state.activeNetwork === "eip155:11155111" ? "SIWE" : "SEP10";
+            try {
+              const res =
+                kind === "SEP10"
+                  ? await connectStellarWallet()
+                  : await connectEvmWallet();
+              setState((prev) => ({
+                ...prev,
+                walletConnected: true,
+                sessionAuthenticated: prev.role !== "PUBLIC",
+                activeNetwork: res.network,
+                activeAddress: res.address,
+                activePreparation: null,
+                discardedPreparationReason: null,
+                toast: `Connected ${res.address} via browser wallet.`,
+              }));
+            } catch (err) {
+              if (err instanceof WalletError && err.code === "WALLET_UNAVAILABLE" && state.mode === "LOCAL") {
+                setState((prev) => ({
+                  ...prev,
+                  walletConnected: true,
+                  sessionAuthenticated: prev.role !== "PUBLIC",
+                  activePreparation: null,
+                  toast: "Local fixture wallet connected.",
+                }));
+                return;
+              }
+              const msg =
+                err instanceof WalletError ? err.displayMessage : SCREEN_STATES.disconnected;
+              setState((prev) => ({
+                ...prev,
+                walletConnected: false,
+                sessionAuthenticated: false,
+                toast: msg,
+              }));
+            }
+          })();
+          return;
+        }
+      }
+      setState((prev) => ({
+        ...prev,
+        walletConnected: true,
+        sessionAuthenticated: prev.role !== "PUBLIC",
+        activePreparation: null,
+        toast: prev.toast,
+      }));
+    },
+    [state.activeNetwork, state.mode]
+  );
 
   const setActiveNetwork = useCallback((network: NetworkId) => {
     setState((prev) => ({
@@ -1395,7 +1633,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  const setTheme = useCallback((theme: "light" | "dark" | "system") => {
+  const setTheme = useCallback((theme: "ember" | "dark") => {
     setState((prev) => ({ ...prev, theme, toast: TOAST_COPY.saved }));
   }, []);
 
@@ -2174,15 +2412,389 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOutSession = useCallback(() => {
+    const client = getSessionClient();
+    if (state.backendReachable && client) {
+      void client.logout().catch(() => {});
+    }
     setState((prev) => ({
       ...prev,
       walletConnected: false,
       sessionAuthenticated: false,
       activePreparation: null,
       pendingGovernanceContext: null,
+      discardedPreparationReason: null,
       toast: TOAST_COPY.disconnected,
     }));
-  }, []);
+  }, [getSessionClient, state.backendReachable]);
+
+  const connectBrowserWallet = useCallback(
+    async (preferredKind?: "SEP10" | "SIWE"): Promise<ActionGuardResult> => {
+      const kind: "SEP10" | "SIWE" =
+        preferredKind ?? (state.activeNetwork === "eip155:11155111" ? "SIWE" : "SEP10");
+      try {
+        const connected =
+          kind === "SEP10" ? await connectStellarWallet() : await connectEvmWallet();
+        setState((prev) => ({
+          ...prev,
+          walletConnected: true,
+          sessionAuthenticated: prev.role !== "PUBLIC",
+          activeNetwork: connected.network,
+          activeAddress: connected.address,
+          activePreparation: null,
+          discardedPreparationReason: null,
+          lastError: null,
+          toast: `Connected ${connected.address} via browser wallet.`,
+        }));
+        return {
+          allowed: true,
+          reason: "",
+          nextStep: "",
+          address: connected.address,
+        };
+      } catch (err) {
+        if (err instanceof WalletError) {
+          if (err.code === "WALLET_UNAVAILABLE" && state.mode === "LOCAL") {
+            setState((prev) => ({
+              ...prev,
+              walletConnected: true,
+              sessionAuthenticated: prev.role !== "PUBLIC",
+              activePreparation: null,
+              discardedPreparationReason: null,
+              toast: "Local fixture wallet connected.",
+            }));
+            return {
+              allowed: true,
+              reason: "",
+              nextStep: "",
+              address: state.activeAddress,
+            };
+          }
+          return {
+            allowed: false,
+            stateKey:
+              err.code === "NETWORK_MISMATCH"
+                ? "network"
+                : err.code === "USER_REJECTED"
+                ? "rejected"
+                : err.code === "INVALID_SIGNER" || err.code === "SEED_OR_MUXED_REJECTED"
+                ? "forbidden"
+                : "disconnected",
+            errorCode: err.code === "NETWORK_MISMATCH" ? "NETWORK_MISMATCH" : "UNAUTHENTICATED",
+            reason: err.displayMessage,
+            nextStep: err.nextStep,
+          };
+        }
+        return {
+          allowed: false,
+          stateKey: "disconnected",
+          errorCode: "UNAUTHENTICATED",
+          reason: SCREEN_STATES.disconnected,
+          nextStep: "Unlock your browser wallet extension and retry.",
+        };
+      }
+    },
+    [state.activeNetwork, state.mode]
+  );
+
+  const issueWalletChallenge = useCallback(
+    async (
+      walletAddress: string,
+      kind: "SEP10" | "SIWE"
+    ): Promise<{ guard: ActionGuardResult; challengeId?: string; payload?: string }> => {
+      if (!isValidAddress(walletAddress)) {
+        return {
+          guard: {
+            allowed: false,
+            stateKey: "error",
+            errorCode: "INVALID_REQUEST",
+            reason: "Check the highlighted fields.",
+            nextStep: "Enter a valid Stellar StrKey or lowercase EVM address.",
+          },
+        };
+      }
+      const client = getSessionClient();
+      if (state.backendReachable && client) {
+        try {
+          const ch = await client.requestChallenge({
+            orgId: FIXTURE_IDS.orgId,
+            wallet: walletAddress.trim(),
+            kind,
+          });
+          return {
+            guard: { allowed: true, reason: "", nextStep: "" },
+            challengeId: ch.id,
+            payload: ch.payload,
+          };
+        } catch (err) {
+          if (err instanceof SessionError) {
+            return {
+              guard: {
+                allowed: false,
+                stateKey: "error",
+                errorCode: "DEPENDENCY_UNAVAILABLE",
+                reason: err.message,
+                nextStep: err.nextStep,
+              },
+            };
+          }
+        }
+      }
+      return {
+        guard: { allowed: true, reason: "", nextStep: "" },
+        challengeId: "local-challenge",
+        payload: "Orbitra LOCAL SEP-10 challenge",
+      };
+    },
+    [getSessionClient, state.backendReachable]
+  );
+
+  const verifyWalletSession = useCallback(
+    async (
+      walletAddress: string,
+      kind: "SEP10" | "SIWE",
+      challengeId?: string,
+      challengePayload?: string
+    ): Promise<ActionGuardResult> => {
+      if (!isValidAddress(walletAddress)) {
+        return {
+          allowed: false,
+          stateKey: "error",
+          errorCode: "INVALID_REQUEST",
+          reason: "Check the highlighted fields.",
+          nextStep: "Enter a valid Stellar StrKey or lowercase EVM address.",
+        };
+      }
+      const client = getSessionClient();
+      if (state.backendReachable && client && challengeId && challengeId !== "local-challenge") {
+        try {
+          let signature = "";
+          if (kind === "SIWE") {
+            const eth = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
+            if (!eth) {
+              return {
+                allowed: false,
+                stateKey: "disconnected",
+                errorCode: "UNAUTHENTICATED",
+                reason: SCREEN_STATES.disconnected,
+                nextStep: "Connect an EIP-1193 wallet on Sepolia before signing SIWE proof.",
+              };
+            }
+            const signed = await eth.request({
+              method: "personal_sign",
+              params: [challengePayload ?? challengeId, walletAddress.trim()],
+            });
+            signature = String(signed ?? "");
+          } else {
+            const freighter = (
+              window as unknown as {
+                freighterApi?: FreighterLikeProvider & {
+                  signMessage?: (
+                    msg: string,
+                    opts?: { address?: string; networkPassphrase?: string }
+                  ) => Promise<{ signedMessage?: string; error?: string } | string>;
+                };
+              }
+            ).freighterApi;
+            if (freighter?.signMessage) {
+              const res = await freighter.signMessage(challengePayload ?? challengeId, {
+                address: walletAddress.trim(),
+                networkPassphrase: "Test SDF Network ; September 2015",
+              });
+              signature =
+                typeof res === "string"
+                  ? res
+                  : res.signedMessage ?? "";
+            } else if (freighter?.signTransaction && challengePayload) {
+              const res = await freighter.signTransaction(challengePayload, {
+                address: walletAddress.trim(),
+                networkPassphrase: "Test SDF Network ; September 2015",
+              });
+              signature =
+                typeof res === "string" ? res : res.signedTxXdr ?? "";
+            }
+          }
+          if (!signature) {
+            return {
+              allowed: false,
+              stateKey: "rejected",
+              errorCode: "INVALID_PROOF",
+              reason: SCREEN_STATES.rejected,
+              nextStep: "Sign the authentication challenge in your browser wallet.",
+            };
+          }
+          const identity = await client.verifySep10Session({
+            challengeId,
+            signature,
+          });
+          setState((prev) => ({
+            ...prev,
+            walletConnected: true,
+            sessionAuthenticated: true,
+            role: identity.user.role,
+            activeAddress: identity.user.wallet,
+            activeNetwork: kind === "SIWE" ? "eip155:11155111" : "stellar:testnet",
+            toast: `Authenticated session for ${identity.user.wallet}.`,
+          }));
+          return { allowed: true, reason: "", nextStep: "" };
+        } catch (err) {
+          if (err instanceof SessionError) {
+            return {
+              allowed: false,
+              stateKey: err.status === 403 ? "forbidden" : "error",
+              errorCode: "INVALID_PROOF",
+              reason: err.message,
+              nextStep: err.nextStep,
+            };
+          }
+          return {
+            allowed: false,
+            stateKey: "rejected",
+            errorCode: "INVALID_PROOF",
+            reason: SCREEN_STATES.rejected,
+            nextStep: "Retry signing the challenge in your wallet.",
+          };
+        }
+      }
+      return verifyChallenge(walletAddress, kind);
+    },
+    [getSessionClient, state.backendReachable, verifyChallenge]
+  );
+
+  const signAndBroadcastPrepared = useCallback(
+    async (prepared: Prepared): Promise<{ outcome: "CONFIRMED" | "UNKNOWN"; txHash: string }> => {
+      if (prepared.network === "stellar:testnet") {
+        const freighter = (window as unknown as { freighterApi?: FreighterLikeProvider }).freighterApi;
+        if (freighter?.signTransaction && prepared.unsigned !== "Zml4dHVyZQ==") {
+          const signed = await freighter.signTransaction(prepared.unsigned, {
+            address: prepared.signer,
+            networkPassphrase: "Test SDF Network ; September 2015",
+          });
+          if (typeof signed !== "string" && signed?.error) {
+            throw new WalletError(
+              /reject|cancel|declin/i.test(signed.error) ? "USER_REJECTED" : "SUBMIT_FAILED",
+              /reject|cancel|declin/i.test(signed.error)
+                ? SCREEN_STATES.rejected
+                : SCREEN_STATES.error,
+              signed.error
+            );
+          }
+          const envelope = parsePreparedEnvelope(prepared.unsigned);
+          if (envelope.digest && /^0x[0-9a-f]{64}$/i.test(envelope.digest)) {
+            return { outcome: "CONFIRMED", txHash: envelope.digest.toLowerCase() };
+          }
+          return { outcome: "CONFIRMED", txHash: prepared.digest };
+        }
+        if (state.mode === "TESTNET") {
+          throw new WalletError(
+            "WALLET_UNAVAILABLE",
+            SCREEN_STATES.disconnected,
+            "Connect Freighter on Stellar Testnet to sign and broadcast this transaction."
+          );
+        }
+        return { outcome: "CONFIRMED", txHash: prepared.digest };
+      }
+
+      const eth = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
+      if (eth && prepared.unsigned !== "Zml4dHVyZQ==") {
+        const envelope = parsePreparedEnvelope(prepared.unsigned);
+        const txHashRaw = await eth.request({
+          method: "eth_sendTransaction",
+          params: [
+            {
+              from: prepared.signer,
+              to: envelope.contractTarget,
+            },
+          ],
+        });
+        const txHash = String(txHashRaw ?? "");
+        if (/^0x[0-9a-f]{64}$/i.test(txHash)) {
+          return { outcome: "CONFIRMED", txHash: txHash.toLowerCase() };
+        }
+        throw new WalletError(
+          "SUBMISSION_UNKNOWN",
+          SCREEN_STATES.unknown,
+          "Wallet returned without a 32-byte transaction hash. Inspect wallet activity."
+        );
+      }
+      if (state.mode === "TESTNET") {
+        throw new WalletError(
+          "WALLET_UNAVAILABLE",
+          SCREEN_STATES.disconnected,
+          "Connect an EIP-1193 wallet on Sepolia to sign and broadcast this transaction."
+        );
+      }
+      return { outcome: "CONFIRMED", txHash: prepared.digest };
+    },
+    [state.mode]
+  );
+
+  const submitPreparedReferenceToApi = useCallback(
+    async (payload: { preparationId: string; network: NetworkId; txHash: string }) => {
+      if (typeof window !== "undefined" && state.pendingGovernanceContext?.kind === "INTENT" && state.pendingGovernanceContext.targetId) {
+        savePendingIntentSnapshot(window.sessionStorage, {
+          intentId: state.pendingGovernanceContext.targetId,
+          treasuryId: state.activeTreasuryId,
+          preparationId: payload.preparationId,
+          txHash: payload.txHash,
+          submissionUnknown: false,
+          savedAt: new Date().toISOString(),
+        });
+      }
+      const client = getSessionClient();
+      if (
+        state.backendReachable &&
+        client &&
+        state.pendingGovernanceContext?.kind === "INTENT" &&
+        state.pendingGovernanceContext.targetId
+      ) {
+        await client.submitIntentReference({
+          intentId: state.pendingGovernanceContext.targetId,
+          preparationId: payload.preparationId,
+          network: payload.network,
+          txHash: payload.txHash,
+        });
+        if (typeof window !== "undefined") {
+          clearPendingIntentSnapshot(window.sessionStorage);
+        }
+      }
+    },
+    [getSessionClient, state.activeTreasuryId, state.backendReachable, state.pendingGovernanceContext]
+  );
+
+  const recordUnknownSubmission = useCallback(
+    (info: { preparationId: string; txHash: string; message: string }) => {
+      if (
+        typeof window !== "undefined" &&
+        state.pendingGovernanceContext?.kind === "INTENT" &&
+        state.pendingGovernanceContext.targetId
+      ) {
+        savePendingIntentSnapshot(window.sessionStorage, {
+          intentId: state.pendingGovernanceContext.targetId,
+          treasuryId: state.activeTreasuryId,
+          preparationId: info.preparationId,
+          txHash: info.txHash,
+          submissionUnknown: true,
+          savedAt: new Date().toISOString(),
+        });
+      }
+      setState((prev) => ({
+        ...prev,
+        unknownTxHashes: {
+          ...prev.unknownTxHashes,
+          [info.preparationId]: info.txHash,
+        },
+        toast: info.message,
+      }));
+    },
+    [state.activeTreasuryId, state.pendingGovernanceContext]
+  );
+
+  const confirmPreparedWithWallet = useCallback(
+    (_result: SubmitReferenceResult) => {
+      signPreparedOperation();
+    },
+    [signPreparedOperation]
+  );
 
   const resetFixtures = useCallback(() => {
     try {
@@ -2227,6 +2839,13 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       toggleTreasuryPause,
       signPreparedOperation,
       rejectPreparedOperation,
+      connectBrowserWallet,
+      issueWalletChallenge,
+      verifyWalletSession,
+      signAndBroadcastPrepared,
+      submitPreparedReferenceToApi,
+      recordUnknownSubmission,
+      confirmPreparedWithWallet,
       signOutSession,
       resetFixtures,
     }),
@@ -2261,6 +2880,13 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       toggleTreasuryPause,
       signPreparedOperation,
       rejectPreparedOperation,
+      connectBrowserWallet,
+      issueWalletChallenge,
+      verifyWalletSession,
+      signAndBroadcastPrepared,
+      submitPreparedReferenceToApi,
+      recordUnknownSubmission,
+      confirmPreparedWithWallet,
       signOutSession,
       resetFixtures,
     ]

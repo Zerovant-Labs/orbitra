@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CodeBlockPanel, DocsSearchClient } from "../../error";
+import { CodeBlockPanel, DocsSearchClient } from "../../../src/components/widgets";
 import {
   API_VERSION,
   DOC_ENTRIES,
@@ -108,7 +108,9 @@ export default async function DocsPage({
           <header className="orb-hero-panel">
             <div className="orb-row-wrap">
               <span className="orb-chip orb-chip-accent">{loaded.spec.section}</span>
-              <span className="orb-chip orb-chip-unknown">No published testnet proof yet.</span>
+              <span className={mode === "TESTNET" ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
+                {mode === "TESTNET" ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."}
+              </span>
               <span className="orb-chip orb-chip-warning">
                 {loaded.loadedFromDisk ? `Source: ${loaded.spec.sourceFile}` : `Planning fallback (${loaded.spec.sourceFile})`}
               </span>

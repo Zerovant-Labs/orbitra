@@ -11,7 +11,9 @@ export type Mode = components["schemas"]["Mode"];
 export const API_VERSION = "1.0.0";
 
 export function getOrbitraMode(): Mode {
-  return process.env.NEXT_PUBLIC_ORBITRA_MODE === "TESTNET" ? "TESTNET" : "LOCAL";
+  return (process.env.ORBITRA_MODE ?? process.env.NEXT_PUBLIC_ORBITRA_MODE) === "TESTNET"
+    ? "TESTNET"
+    : "LOCAL";
 }
 
 export function getCanonicalOrigin(): string {
@@ -215,6 +217,173 @@ export const CANONICAL_ROUTES: readonly CanonicalRouteEntry[] = [
   },
 ];
 
+export interface LiveTestnetContract {
+  label: string;
+  chain: NetworkId;
+  address: string;
+  explorerUrl: string;
+  detail: string;
+}
+
+export interface LiveTestnetProof {
+  id: string;
+  label: string;
+  chain: NetworkId;
+  txHash: string;
+  explorerUrl: string;
+  detail: string;
+}
+
+export const LIVE_TESTNET_CONTRACTS: readonly LiveTestnetContract[] = [
+  {
+    label: "Soroban TreasuryPolicy",
+    chain: "stellar:testnet",
+    address: "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+    explorerUrl: "https://stellar.expert/explorer/testnet/contract/CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+    detail: "Enforces caps, approvals, nonces, and CCTP cross-contract spend authorization",
+  },
+  {
+    label: "Soroban RailCctp",
+    chain: "stellar:testnet",
+    address: "CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T",
+    explorerUrl: "https://stellar.expert/explorer/testnet/contract/CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T",
+    detail: "Encodes ORB1 hooks and invokes Circle TokenMessengerMinter deposit_for_burn_with_hook",
+  },
+  {
+    label: "Sepolia OrbitraVault",
+    chain: "eip155:11155111",
+    address: "0x1324eE360C5e0B18fc793DE9712F3266447Da7BA",
+    explorerUrl: "https://sepolia.etherscan.io/address/0x1324eE360C5e0B18fc793DE9712F3266447Da7BA",
+    detail: "Receives Circle CCTP mints, verifies ORB1 hooks, and segregates reclaimable claim slots",
+  },
+  {
+    label: "Sepolia ReferenceDeposit",
+    chain: "eip155:11155111",
+    address: "0x2A4951dec50691aCe423b828eDeA7bb190838F7d",
+    explorerUrl: "https://sepolia.etherscan.io/address/0x2A4951dec50691aCe423b828eDeA7bb190838F7d",
+    detail: "Capped destination deposit target proving both COMPLETED execution and over-cap RECOVERABLE reclaim",
+  },
+  {
+    label: "Sepolia OrbitraTestOFT (B02 pending)",
+    chain: "eip155:11155111",
+    address: "0x869a0707429f7d77A23B15978d460Db8EbfE24b8",
+    explorerUrl: "https://sepolia.etherscan.io/address/0x869a0707429f7d77A23B15978d460Db8EbfE24b8",
+    detail: "Deployed on Sepolia; disabled until Stellar LayerZero endpoint 3-arg send wiring resolves (B02)",
+  },
+];
+
+export const LIVE_TESTNET_PROOFS: readonly LiveTestnetProof[] = [
+  {
+    id: "L01-UPGRADE",
+    label: "TreasuryPolicy live WASM upgrade",
+    chain: "stellar:testnet",
+    txHash: "b7a62c68c14875782a89bff2d61d500be4cf225f1dec155cb88ed2f9743feb21",
+    explorerUrl: "https://stellar.expert/explorer/testnet/tx/b7a62c68c14875782a89bff2d61d500be4cf225f1dec155cb88ed2f9743feb21",
+    detail: "In-place upgrade to WASM dc0a2894d4a809dcdc7f41ac24014116429a24039f1ff78f4eea8e6014f79cf6",
+  },
+  {
+    id: "L02-BURN",
+    label: "Inbound funding burn (Sepolia -> Stellar)",
+    chain: "eip155:11155111",
+    txHash: "0x1996084883e8de8de8601ffd641bf717a3f4352e3af4a724fa92c2e66c66f11e",
+    explorerUrl: "https://sepolia.etherscan.io/tx/0x1996084883e8de8de8601ffd641bf717a3f4352e3af4a724fa92c2e66c66f11e",
+    detail: "Standard Forwarder burn (domain 0 -> 27) funding TreasuryPolicy with 3.0000000 USDC",
+  },
+  {
+    id: "L02-MINT",
+    label: "Inbound Stellar mint_and_forward",
+    chain: "stellar:testnet",
+    txHash: "3667e3b2f58163e30ca3c937d2a8786df0e90106fc9b37cb538148e4a5bd47fc",
+    explorerUrl: "https://stellar.expert/explorer/testnet/tx/3667e3b2f58163e30ca3c937d2a8786df0e90106fc9b37cb538148e4a5bd47fc",
+    detail: "Credited 3.0000000 test USDC (0 fee) to TreasuryPolicy contract CBLCHD...4AZ",
+  },
+  {
+    id: "L03-DISPATCH",
+    label: "Outbound COMPLETED dispatch (1.0000000 USDC)",
+    chain: "stellar:testnet",
+    txHash: "fb38c032bf905e73b6c07c433806005d894e46569c09c37061c1e489fdc81a2a",
+    explorerUrl: "https://stellar.expert/explorer/testnet/tx/fb38c032bf905e73b6c07c433806005d894e46569c09c37061c1e489fdc81a2a",
+    detail: "Digest 0xf83ec7...76cc8 reserved and burned via CCTP domain 27 -> 0",
+  },
+  {
+    id: "L03-EXECUTE",
+    label: "Outbound Vault receiveCctp + execute COMPLETED",
+    chain: "eip155:11155111",
+    txHash: "0x91659b13ef31a2f693f32fb4ed9d7b880f568d9153260fc72cfe296d277e8cf1",
+    explorerUrl: "https://sepolia.etherscan.io/tx/0x91659b13ef31a2f693f32fb4ed9d7b880f568d9153260fc72cfe296d277e8cf1",
+    detail: "OrbitraVault funded ReferenceDeposit (after receiveCctp 0x700cce...eb65e; withdrawn via 0x32b568...fe7f)",
+  },
+  {
+    id: "L04-REJECT",
+    label: "Over-cap ReferenceDeposit RECOVERABLE",
+    chain: "eip155:11155111",
+    txHash: "0x96386bc56ee9e84dbc1046c6683195a00969283c5418506cfc5c078328ae1832",
+    explorerUrl: "https://sepolia.etherscan.io/tx/0x96386bc56ee9e84dbc1046c6683195a00969283c5418506cfc5c078328ae1832",
+    detail: "2.0000000 USDC dispatch dc6432...1d7 exceeded 1.000000 cap; vault transitioned claim to RECOVERABLE",
+  },
+  {
+    id: "L04-RECLAIM",
+    label: "Beneficiary reclaim 100% net funds",
+    chain: "eip155:11155111",
+    txHash: "0x11397ba564f79aec5540704e3ad9edb378152455f10b7467fe472f9215ff19fc",
+    explorerUrl: "https://sepolia.etherscan.io/tx/0x11397ba564f79aec5540704e3ad9edb378152455f10b7467fe472f9215ff19fc",
+    detail: "Beneficiary recovered claim while source CCTP burn stayed final",
+  },
+  {
+    id: "ADV-REPLAY",
+    label: "Adversarial CCTP replay rejection (L1 FAILED)",
+    chain: "eip155:11155111",
+    txHash: "0x65dab2fb2aec2ee7f1d6f6d83bd96791e762eaaf7d37f144fac9f31e6fa085f4",
+    explorerUrl: "https://sepolia.etherscan.io/tx/0x65dab2fb2aec2ee7f1d6f6d83bd96791e762eaaf7d37f144fac9f31e6fa085f4",
+    detail: "Duplicate receiveCctp call reverted on Sepolia (status 0x0)",
+  },
+];
+
+export function getCanonicalRoutes(mode: Mode = getOrbitraMode()): CanonicalRouteEntry[] {
+  if (mode !== "TESTNET") {
+    return [...CANONICAL_ROUTES];
+  }
+  return CANONICAL_ROUTES.map((entry) => {
+    if (
+      entry.capability.route === "cctp-stellar-sepolia-usdc-v1" ||
+      entry.capability.route === "cctp-sepolia-stellar-usdc-v1"
+    ) {
+      return {
+        ...entry,
+        capability: {
+          ...entry.capability,
+          evidence: "LIVE_VERIFIED",
+          available: true,
+          reason: "Live verified on Stellar Testnet & Ethereum Sepolia (L02-L04, L08).",
+        },
+        blocker: "Cleared (CCTP V2 live on Stellar Testnet <-> Sepolia)",
+      };
+    }
+    if (entry.capability.route === "oft-stellar-sepolia-orblz-v1") {
+      return {
+        ...entry,
+        capability: {
+          ...entry.capability,
+          evidence: "UNVERIFIED",
+          available: false,
+          reason:
+            "Disabled in manifest. Blocker B02: Sepolia OrbitraTestOFT deployed (0x869a...24b8); Stellar Endpoint CALTBA5S... requires updated 3-arg send signature.",
+        },
+      };
+    }
+    return {
+      ...entry,
+      capability: {
+        ...entry.capability,
+        evidence: "UNVERIFIED",
+        available: false,
+        reason:
+          "Disabled in manifest. Blocker B03: Stellar Axelar ITS CC7LAC4S... fails on Testnet with Missing Entry __InterchainTokenServiceMigrationData.",
+      },
+    };
+  });
+}
+
 export interface FixtureScenario {
   id: string;
   label: string;
@@ -347,7 +516,7 @@ Orbitra is the policy-controlled, recoverable settlement layer for cross-chain t
 
 ## Prerequisites
 
-- Run \`ORBITRA_MODE=LOCAL\` with pinned \`config/local.json\` and deterministic fixtures under \`planning/interfaces/fixtures/\`.
+- Run \`ORBITRA_MODE=LOCAL\` with pinned \`config/local.json\` and deterministic fixtures under \`spec/fixtures/\`.
 - No live testnet proof is published yet (\`No published testnet proof yet.\`).
 
 ## Worked example
@@ -901,7 +1070,7 @@ Orbitra exposes OpenAPI \`3.1.0\` JSON endpoints (\`API 1.0.0\`) over same-origi
 
 ## Expected result
 
-Responses conform strictly to \`planning/interfaces/openapi.yaml\` and \`packages/generated-types\`.
+Responses conform strictly to \`spec/openapi.yaml\` and \`packages/generated-types\`.
 
 ## Failure path
 
@@ -909,7 +1078,7 @@ Reusing an \`Idempotency-Key\` with a changed body returns \`409 IDEMPOTENCY_MIS
 
 ## Related evidence
 
-No published testnet proof yet. Reference fixtures live in \`planning/interfaces/fixtures/http.json\`.`,
+No published testnet proof yet. Reference fixtures live in \`spec/fixtures/http.json\`.`,
   },
   {
     id: "developers/sdk",
@@ -1014,7 +1183,7 @@ All API failures return the canonical \`Error\` schema (\`code\`, \`message\`, \
 
 ## Prerequisites
 
-- Error text comes verbatim from \`planning/interfaces/errors.yaml\`.
+- Error text comes verbatim from \`spec/errors.yaml\`.
 
 ## Worked example
 
@@ -1055,7 +1224,7 @@ No published testnet proof yet.`,
     authority: "OpenAPI, SDK and errors",
     fallbackMarkdown: `# Worked examples
 
-Deterministic scenario fixtures under \`planning/interfaces/fixtures/\` exercise success, denial, pending delay, recoverable failure, reclaim, and unknown submission states.
+Deterministic scenario fixtures under \`spec/fixtures/\` exercise success, denial, pending delay, recoverable failure, reclaim, and unknown submission states.
 
 ## Prerequisites
 
@@ -1307,7 +1476,7 @@ No published testnet proof yet.`,
     authority: "approved evidence manifest",
     fallbackMarkdown: `# Route capabilities
 
-All four directed routes in \`planning/integrations/route-matrix.yaml\` start disabled (\`available: false\`) in \`ORBITRA_MODE=LOCAL\`.
+All four directed routes in \`spec/route-matrix.yaml\` start disabled (\`available: false\`) in \`ORBITRA_MODE=LOCAL\`.
 
 ## Prerequisites
 
@@ -1438,7 +1607,7 @@ function findRepoRoot(): string {
     path.resolve(cwd, "../../.."),
   ];
   for (const candidate of candidates) {
-    if (fs.existsSync(path.join(candidate, "planning", "SHA256SUMS"))) {
+    if (fs.existsSync(path.join(candidate, "spec", "SHA256SUMS"))) {
       return candidate;
     }
   }
