@@ -22,4 +22,4 @@ If target is already met (`deficit = 0`), observation is stale, or the grant was
 
 ## Related evidence
 
-No published testnet proof yet. See `ORB-REQ-026` and `ORB-REQ-027`.
+Live testnet proof records `L01`-`L08` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and `config/testnet.manifest.json` (`ORBITRA_MODE=TESTNET`; omitted when `ORBITRA_MODE=LOCAL`).

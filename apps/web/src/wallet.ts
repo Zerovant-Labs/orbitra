@@ -450,10 +450,15 @@ export function subscribeWalletEvents(
 }
 
 export interface ParsedPreparedEnvelope {
-  readonly format: "FIXTURE" | "JSON" | "RAW";
+  readonly format: "FIXTURE" | "JSON" | "XDR" | "RAW";
   readonly network?: NetworkId;
   readonly signer?: string;
   readonly contractTarget?: string;
+  readonly to?: string;
+  readonly data?: string;
+  readonly value?: string;
+  readonly chainId?: string;
+  readonly txXdr?: string;
   readonly method?: string;
   readonly recipient?: string;
   readonly gross?: string;
@@ -464,23 +469,75 @@ export interface ParsedPreparedEnvelope {
   readonly digest?: string;
 }
 
-function decodeBase64Utf8(payload: string): string | null {
+function decodeBase64Bytes(payload: string): Uint8Array | null {
   try {
+    const clean = payload.trim();
+    if (!clean || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(clean)) {
+      return null;
+    }
+    let std = clean.replace(/-/g, "+").replace(/_/g, "/");
+    while (std.length % 4 !== 0) {
+      std += "=";
+    }
     if (typeof Buffer !== "undefined") {
-      return Buffer.from(payload, "base64").toString("utf8");
+      return new Uint8Array(Buffer.from(std, "base64"));
     }
     if (typeof atob === "function") {
-      const bin = atob(payload);
+      const bin = atob(std);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) {
         bytes[i] = bin.charCodeAt(i);
       }
-      return new TextDecoder().decode(bytes);
+      return bytes;
     }
   } catch {
     return null;
   }
   return null;
+}
+
+function decodeBase64Utf8(payload: string): string | null {
+  const bytes = decodeBase64Bytes(payload);
+  if (!bytes) {
+    return null;
+  }
+  try {
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+function bytesToHexPrefixed(bytes: Uint8Array): string {
+  let out = "0x";
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+export function isLikelySorobanTxXdr(unsignedPayload: string): boolean {
+  const bytes = decodeBase64Bytes(unsignedPayload);
+  if (!bytes || bytes.length < 48) {
+    return false;
+  }
+  const asciiPrefix = new TextDecoder().decode(bytes.subarray(0, Math.min(bytes.length, 16)));
+  if (
+    asciiPrefix.startsWith("SOROBAN/") ||
+    asciiPrefix.startsWith("TX:") ||
+    asciiPrefix.startsWith("XDR:") ||
+    asciiPrefix.startsWith("oft:") ||
+    asciiPrefix.startsWith("axl") ||
+    asciiPrefix.startsWith("EVM/") ||
+    asciiPrefix.startsWith("{") ||
+    asciiPrefix.startsWith("0x") ||
+    asciiPrefix === "fixture"
+  ) {
+    return false;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const envType = view.getUint32(0, false);
+  return envType === 2 || envType === 5;
 }
 
 export function parsePreparedEnvelope(unsignedPayload: string): ParsedPreparedEnvelope {
@@ -491,6 +548,33 @@ export function parsePreparedEnvelope(unsignedPayload: string): ParsedPreparedEn
       "Prepared payload is empty.",
       "Request a fresh preparation before signing."
     );
+  }
+  const rawBytes = decodeBase64Bytes(trimmed);
+  if (rawBytes && rawBytes.length >= 43) {
+    const magic = new TextDecoder().decode(rawBytes.subarray(0, 11));
+    if (magic === "EVM/CALL/1\0") {
+      const view = new DataView(rawBytes.buffer, rawBytes.byteOffset, rawBytes.byteLength);
+      const chainIdHi = view.getUint32(11, false);
+      const chainIdLo = view.getUint32(15, false);
+      const chainIdBig = (BigInt(chainIdHi) << BigInt(32)) | BigInt(chainIdLo);
+      const toAddr = bytesToHexPrefixed(rawBytes.subarray(19, 39));
+      const dataLen = view.getUint32(39, false);
+      if (43 + dataLen <= rawBytes.length) {
+        const calldata = bytesToHexPrefixed(rawBytes.subarray(43, 43 + dataLen));
+        return {
+          format: "JSON",
+          network: SEPOLIA_NETWORK,
+          contractTarget: toAddr,
+          to: toAddr,
+          data: calldata,
+          value: "0x0",
+          chainId: `0x${chainIdBig.toString(16)}`,
+        };
+      }
+    }
+  }
+  if (isLikelySorobanTxXdr(trimmed)) {
+    return { format: "XDR", txXdr: trimmed };
   }
   const decoded = decodeBase64Utf8(trimmed);
   if (decoded === null) {
@@ -518,11 +602,17 @@ export function parsePreparedEnvelope(unsignedPayload: string): ParsedPreparedEn
       );
     }
     const obj = parsed as Record<string, unknown>;
+    const to = typeof obj.to === "string" ? obj.to : typeof obj.contractTarget === "string" ? obj.contractTarget : undefined;
+    const contractTarget = typeof obj.contractTarget === "string" ? obj.contractTarget : to;
     return {
       format: "JSON",
       network: typeof obj.network === "string" ? (obj.network as NetworkId) : undefined,
       signer: typeof obj.signer === "string" ? obj.signer : undefined,
-      contractTarget: typeof obj.contractTarget === "string" ? obj.contractTarget : undefined,
+      contractTarget,
+      to,
+      data: typeof obj.data === "string" ? obj.data : undefined,
+      value: typeof obj.value === "string" ? obj.value : undefined,
+      chainId: typeof obj.chainId === "string" ? obj.chainId : undefined,
       method: typeof obj.method === "string" ? obj.method : undefined,
       recipient: typeof obj.recipient === "string" ? obj.recipient : undefined,
       gross: typeof obj.gross === "string" ? obj.gross : undefined,

@@ -1,0 +1,30 @@
+{
+  "caseId": "L06",
+  "level": "TESTNET",
+  "result": "PASSED",
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "contractHashes": [
+    "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+    "CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR",
+    "0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342",
+    "CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO"
+  ],
+  "networks": [
+    "stellar:testnet",
+    "eip155:11155111"
+  ],
+  "txHashes": [
+    "8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28",
+    "0x44782e940f74876b29f610ade3b908cce39aac163831458ae0981f465e504ff8"
+  ],
+  "tests": [
+    "L06::layerzero-v2-oft-orblz-stellar-to-sepolia-delivered"
+  ],
+  "actual": "Verified LayerZero V2 OFT lock-and-mint transfer of 1000000 atomic (0.1000000 ORBLZ on SAC CBLUMD...) via TreasuryPolicy and RailLayerzero (8b16...) delivered autonomously to Sepolia OrbitraTestOFT (0x4478..., 100000 atomic minted) with DEFAULT_LZ_RECEIVE_GAS=800000.",
+  "operatorApproval": "TESTNET_FOUNDER_AUTHORIZED",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "limitations": "TRANSFER only; relies on LayerZero Testnet DVN and Executor availability.",
+  "outputDigest": "0xfc00cf0532571d46d76c825a602b6e8b88e44a8a070e8ddd874d699600aaf26f"
+}

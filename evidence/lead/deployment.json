@@ -1,0 +1,28 @@
+{
+  "caseId": "deployment",
+  "level": "TESTNET",
+  "result": "PASSED",
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "contracts": [
+    "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+    "CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T",
+    "CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR",
+    "CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE",
+    "0x1324eE360C5e0B18fc793DE9712F3266447Da7BA",
+    "0x2A4951dec50691aCe423b828eDeA7bb190838F7d",
+    "0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342",
+    "0xd1b6312217c8ce503be60a067a3b70a663941d8a"
+  ],
+  "publicUrl": "https://orbitra.79-137-204-191.nip.io",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "tests": [
+    "compose.yaml config validation",
+    "config/testnet.manifest.json schema",
+    "live L01 contract readback"
+  ],
+  "actual": "Deployed updated Linux release orbitra-api, orbitra-indexer, and Next.js 16.5.1 web bundle to 79.137.204.191 (https://orbitra.79-137-204-191.nip.io), hydrated orbitra_testnet PG17 across 34 forced-RLS tables, ran orbitra-indexer daemon --once, and verified HTTP 200 across API and web routes plus live Rust/TS SDK probes.",
+  "limitations": "Public TESTNET VPS deployment on 79.137.204.191 only; PostgreSQL 17 host + container run testnet data without real-value assets.",
+  "outputDigest": "0x47e70568d682a1205347812a15e212e83cb6fbcd2bf8f7de3b772537a19c0943"
+}

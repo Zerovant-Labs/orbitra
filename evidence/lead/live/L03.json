@@ -1,0 +1,32 @@
+{
+  "caseId": "L03",
+  "level": "TESTNET",
+  "result": "PASSED",
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "contractHashes": [
+    "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+    "CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T",
+    "0x1324eE360C5e0B18fc793DE9712F3266447Da7BA",
+    "0x2A4951dec50691aCe423b828eDeA7bb190838F7d"
+  ],
+  "networks": [
+    "stellar:testnet",
+    "eip155:11155111"
+  ],
+  "txHashes": [
+    "fb38c032bf905e73b6c07c433806005d894e46569c09c37061c1e489fdc81a2a",
+    "0x700ccea5772b02daccd39d231506f4d88503f5b213f416227e6dd835e52eb65e",
+    "0x91659b13ef31a2f693f32fb4ed9d7b880f568d9153260fc72cfe296d277e8cf1",
+    "0x32b56805c4ef5521b10e00c2c866daaa51db789016ece0cfd5d7c62d5456fe7f"
+  ],
+  "tests": [
+    "L03::cctp-stellar-sepolia-reference-deposit-completed"
+  ],
+  "actual": "Verified outbound 1.0000000 USDC dispatch on Stellar (fb38...) -> Circle Iris attestation -> Sepolia OrbitraVault.receiveCctp (0x700c...) -> ReferenceDeposit.execute (0x9165...) -> withdraw (0x32b5...) settling with COMPLETED status and zero remaining reclaim.",
+  "operatorApproval": "TESTNET_FOUNDER_AUTHORIZED",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "limitations": "Testnet USDC only; Circle Iris sandbox attestation latency applies.",
+  "outputDigest": "0x674f12588fa872871ee063351174d81ecae7f450910c06fc7ccd206ce4ddb3b7"
+}

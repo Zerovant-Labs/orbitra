@@ -26,4 +26,4 @@ Mainnet routes, USDT0, exact-output quotes, and arbitrary GMP calls are unsuppor
 
 ## Related evidence
 
-No published testnet proof yet. Inspect route status on `/integrations`.
+Live testnet proof records `L01`-`L08` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and `config/testnet.manifest.json` (`ORBITRA_MODE=TESTNET`; omitted when `ORBITRA_MODE=LOCAL`).

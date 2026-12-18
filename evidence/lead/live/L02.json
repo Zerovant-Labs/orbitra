@@ -1,0 +1,31 @@
+{
+  "caseId": "L02",
+  "level": "TESTNET",
+  "result": "PASSED",
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "contractHashes": [
+    "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+    "CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T",
+    "0x1324eE360C5e0B18fc793DE9712F3266447Da7BA"
+  ],
+  "networks": [
+    "stellar:testnet",
+    "eip155:11155111"
+  ],
+  "txHashes": [
+    "0x1996084883e8de8de8601ffd641bf717a3f4352e3af4a724fa92c2e66c66f11e",
+    "3667e3b2f58163e30ca3c937d2a8786df0e90106fc9b37cb538148e4a5bd47fc",
+    "0x880219d93b6e2f02b3ea83417363349d2df709a2ed7c1b25775e951e34105148",
+    "4f3db6847737caf30be3cddeea7683cfe9f79cd162590cef6da96a4501d51763"
+  ],
+  "tests": [
+    "L02::cctp-sepolia-stellar-inbound-mint-and-forward"
+  ],
+  "actual": "Verified Circle CCTP V2 Sepolia->Stellar inbound funding burn (0x1996...) -> Stellar mint_and_forward (3667...) and Fast Transfer burn (0x8802...) -> Stellar mint (4f3d...) into treasury.",
+  "operatorApproval": "TESTNET_FOUNDER_AUTHORIZED",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "limitations": "Inbound CCTP funding transfer route has no downstream reclaim fallback on destination failure.",
+  "outputDigest": "0x84a6490101addb0a6ae15722705ddcb6fb92c7d83e740b5060e6dc7c348b5949"
+}

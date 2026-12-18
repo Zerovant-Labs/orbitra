@@ -1,0 +1,18 @@
+{
+  "caseId": "G6",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "actual": "Web TypeScript typecheck, Next.js 59-route build, 29/29 unit/contract tests, and Playwright E2E across 28 routes x 2 viewports passed.",
+  "tests": [
+    "pnpm --filter @orbitra/web typecheck",
+    "pnpm --filter @orbitra/web build",
+    "pnpm --filter @orbitra/web test",
+    "pnpm --filter @orbitra/web test:e2e"
+  ],
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "limitations": "Offline deterministic verification; live RPC isolated in L01-L08.",
+  "outputDigest": "0x30c746297dddd5cc2741e666dd1358ee12af3b535914bb05051dceb8a49373e1"
+}

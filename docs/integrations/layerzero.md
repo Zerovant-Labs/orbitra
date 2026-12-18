@@ -1,24 +1,26 @@
 # LayerZero OFT V2
 
-LayerZero OFT V2 locks `ORBLZ` on `stellar:testnet` (EID `40600`) and mints 6-decimal `ORBLZ` on Sepolia (EID `40161`).
+LayerZero OFT V2 moves test `ORBLZ` from Stellar Testnet (EID `40600`) to Ethereum Sepolia (EID `40161`) on route `oft-stellar-sepolia-orblz-v1` (`TRANSFER`, `7 -> 6`, min `10`, max `10000000`, `LIVE_VERIFIED`).
 
 ## Prerequisites
 
-- Exactly `100.0000000 ORBLZ` issued to the isolated test treasury; zero discretionary mint on Sepolia.
-- Verified bilateral peers, working DVNs, and `zro_fee = 0` native XLM quote.
+- Verified LayerZero V2 endpoints: Stellar Testnet `CALTBA5S6GRJEHAXFP45LGGLKWWAF7HTZCPNUBUJF2HWWRRLQNV35AIV` and Ethereum Sepolia `0x6edce65403992e310a62460808c4b910d972f10f`.
+- Shared Soroban `TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ` upgraded and bound to `RailLayerzero` (`pin_wasm` `3bfa1d035fdb423c7beae3bd88b54ce5c903a102e8b2b8b06e74669624954a4f`, `upgrade` `f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2`, `set_rails` `e78ed10bd70f8cc90e0e72dc93ddd599af7a0b661ce499c5620852e958f948b2`).
+- Deployed Orbitra LayerZero contracts: Soroban `RailLayerzero` `CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR`, Stellar `ORBLZ` SAC `CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO`, and Sepolia `OrbitraTestOFT` `0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342`.
+- Default destination execution gas configured to `DEFAULT_LZ_RECEIVE_GAS=800_000`.
 
 ## Worked example
 
-Locking `10000000` Stellar subunits (7 decimals) emits `PacketSent` with GUID and mints exactly `1000000` Sepolia units (6 decimals).
+In live proof `L06`, shared `TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ` dispatches through `RailLayerzero` (`CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR`), sending `1000000` atomic (`0.1000000 ORBLZ` on 7-decimal SAC `CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO`) with `DEFAULT_LZ_RECEIVE_GAS=800_000`.
 
 ## Expected result
 
-Escrow locked balance equals remote OFT supply plus verified in-flight units.
+LayerZero V2 delivers the cross-chain message to Sepolia `OrbitraTestOFT` (`0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342`), scaling `7 -> 6` decimals and minting `100000` atomic (`0.100000 ORBLZ`) to the recipient.
 
 ## Failure path
 
-Unknown peers, dead DVNs, dust amounts, or unauthorized mint attempts keep the route disabled without emitting a packet.
+Amounts with 7th-digit dust (not divisible by `10`), out-of-range amounts (`< 10` or `> 10000000`), or unsupported directions (`422 UNSUPPORTED_ROUTE`) are rejected before dispatch. Non-endpoint delivery calls (`0xe587f5404712857e8eddd03a4d03b281d9a8bf7af861675a213f9de3d3959299`) and replay attempts revert on L1, and insufficient receive gas or disabled route state fails closed.
 
 ## Related evidence
 
-No published testnet proof yet. External scan links are omitted in local mode.
+Live testnet proof `L06` verifies the `0.1000000 ORBLZ` (`1000000` atomic) -> `100000` Sepolia mint through shared `TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`. See `docs/reference/release-evidence.md`, `docs/reference/contract-addresses.md`, and `config/testnet.manifest.json`.

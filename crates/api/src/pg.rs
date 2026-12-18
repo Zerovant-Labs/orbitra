@@ -94,22 +94,38 @@ impl PgStore {
     }
 
     pub async fn ensure_schema(&self) -> Result<(), String> {
-        let existing: Option<String> =
-            sqlx::query_scalar("SELECT to_regclass('public.orb_organization')::text")
-                .fetch_one(&self.pool)
-                .await
-                .map_err(|e| format!("schema check failed: {e}"))?;
-        if existing.is_none() {
-            sqlx::raw_sql(MIGRATION_0001_SQL)
-                .execute(&self.pool)
-                .await
-                .map_err(|e| format!("apply 0001_foundation.sql failed: {e}"))?;
-            sqlx::raw_sql(MIGRATION_0002_SQL)
-                .execute(&self.pool)
-                .await
-                .map_err(|e| format!("apply 0002_projection.sql failed: {e}"))?;
+        let mut conn = self
+            .pool
+            .acquire()
+            .await
+            .map_err(|e| format!("acquire schema lock conn: {e}"))?;
+        sqlx::query("SELECT pg_advisory_lock(7421901)")
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| format!("schema advisory lock failed: {e}"))?;
+        let res = async {
+            let existing: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_organization')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check failed: {e}"))?;
+            if existing.is_none() {
+                sqlx::raw_sql(MIGRATION_0001_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0001_foundation.sql failed: {e}"))?;
+                sqlx::raw_sql(MIGRATION_0002_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0002_projection.sql failed: {e}"))?;
+            }
+            Ok(())
         }
-        Ok(())
+        .await;
+        let _ = sqlx::query("SELECT pg_advisory_unlock(7421901)")
+            .execute(&mut *conn)
+            .await;
+        res
     }
 
     pub async fn bootstrap_org(&self, org: &Organization) -> Result<(), String> {
@@ -576,8 +592,16 @@ impl PgStore {
             .map_err(|e| format!("insert orb_ledger_entry {}: {e}", le.id))?;
         }
 
+        let synced_treasury_ids: BTreeSet<&str> = snap
+            .treasuries
+            .iter()
+            .map(|t| t.treasury.id.as_str())
+            .collect();
         for row in &snap.audit {
             let ae = &row.event;
+            if !synced_treasury_ids.contains(ae.treasury_id.as_str()) {
+                continue;
+            }
             sqlx::query(
                 "INSERT INTO orb_audit_event (id, org_id, treasury_id, actor, kind, evidence_id, previous, digest, trace_id, occurred_at) \
                  VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9::uuid, $10::timestamptz) \

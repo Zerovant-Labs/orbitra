@@ -1,0 +1,18 @@
+{
+  "caseId": "G1",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "sha": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "actual": "Core domain, settlement reducer, Soroban policy, and PostgreSQL 17 RLS foundation green.",
+  "tests": [
+    "scripts/verify-worker.sh E01",
+    "scripts/verify-worker.sh E02",
+    "scripts/test-db.sh"
+  ],
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "limitations": "Offline deterministic verification; live RPC isolated in L01-L08.",
+  "outputDigest": "0xf79969a05a25d5cd7dbd64efb8d5052c72aef49bfcbbfb0fcbe9efb4373f38b6"
+}

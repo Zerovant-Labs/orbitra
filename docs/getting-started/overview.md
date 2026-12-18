@@ -21,4 +21,4 @@ If an API or database projection diverges from finalized chain events, state mov
 
 ## Related evidence
 
-No published testnet proof yet. External deployment proofs are omitted until L01-L08 completion.
+Live testnet proof records `L01`-`L08` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and `config/testnet.manifest.json` (`ORBITRA_MODE=TESTNET`; omitted when `ORBITRA_MODE=LOCAL`).

@@ -1,0 +1,44 @@
+{
+  "caseId": "L05",
+  "level": "TESTNET",
+  "result": "PASSED",
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "contractHashes": [
+    "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+    "0x1324eE360C5e0B18fc793DE9712F3266447Da7BA",
+    "0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342"
+  ],
+  "networks": [
+    "stellar:testnet",
+    "eip155:11155111"
+  ],
+  "txHashes": [
+    "0x65dab2fb2aec2ee7f1d6f6d83bd96791e762eaaf7d37f144fac9f31e6fa085f4",
+    "0xe587f5404712857e8eddd03a4d03b281d9a8bf7af861675a213f9de3d3959299"
+  ],
+  "sorobanSimulation": {
+    "contractId": "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+    "ledgerSequence": 6317915,
+    "closeTime": 1797613230,
+    "policyVersion": 4,
+    "zeroBroadcast": true,
+    "commandMode": "stellar contract invoke --send=no",
+    "contractErrors": [
+      "approve(gross=40000001) -> HostError: Error(Contract, #6) [Amount / 7th-decimal dust]",
+      "approve(minimum=50000 < rules.minimum=100000) -> HostError: Error(Contract, #7) [Budget]",
+      "reserve(gross=40000000 unapproved) -> HostError: Error(Contract, #8) [Approval]"
+    ]
+  },
+  "tests": [
+    "L05::sepolia-l1-failed-duplicate-replay-revert",
+    "L05::sepolia-l1-failed-non-endpoint-lzreceive-revert",
+    "L05::soroban-readonly-simulation-send-no-policy-denials"
+  ],
+  "actual": "Verified L1 FAILED reverts on Sepolia (duplicate replay 0x65da... and non-endpoint spoof 0xe587...) plus live read-only Soroban --send=no simulations at ledger 6317915 returning ContractError #6 (Amount dust), #7 (Budget below minimum), and #8 (missing Approval) with zero broadcast.",
+  "operatorApproval": "TESTNET_FOUNDER_AUTHORIZED",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "limitations": "Soroban checks executed read-only via --send=no against active Policy(4) without submitting paid failed Stellar transactions.",
+  "outputDigest": "0x07126cbdf1af4b972853ac67a81c0aeedf414483c34860bf0d0538f7e95d7825"
+}

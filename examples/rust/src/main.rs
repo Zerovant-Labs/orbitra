@@ -50,6 +50,15 @@ impl Transport for LocalQuickstartTransport {
                 ),
             });
         }
+        if req.method == HttpMethod::Get && req.url.contains("/api/v1/routes") {
+            return Ok(HttpResponse {
+                status: 200,
+                headers,
+                body: format!(
+                    "{{\"items\":[{{\"route\":\"cctp-stellar-sepolia-usdc-v1\",\"source\":\"stellar:testnet\",\"destination\":\"eip155:11155111\",\"asset\":\"{STELLAR_USDC}\",\"destinationAsset\":\"{SEPOLIA_USDC}\",\"actions\":[\"REFERENCE_DEPOSIT\"],\"evidence\":\"DOC_VERIFIED\",\"available\":true,\"reason\":\"Fixture CCTP route enabled\",\"checkedAt\":\"2026-12-18T12:00:00Z\"}}],\"next\":\"END\"}}"
+                ),
+            });
+        }
         if req.method == HttpMethod::Post && req.url.ends_with("/api/v1/quotes") {
             return Ok(HttpResponse {
                 status: 201,
@@ -159,40 +168,229 @@ impl PollRuntime for FakeClock {
     }
 }
 
-fn run_quickstart() -> Result<(), OrbitraError> {
+struct LiveHttpTransport {
+    runtime: tokio::runtime::Runtime,
+    client: reqwest::Client,
+    session_cookie: Option<String>,
+}
+
+impl LiveHttpTransport {
+    fn from_env() -> Result<Self, OrbitraError> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|err| OrbitraError::unavailable(format!("tokio init failed: {err}")))?;
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(20))
+            .build()
+            .map_err(|err| OrbitraError::unavailable(format!("reqwest init failed: {err}")))?;
+        let session_cookie = std::env::var("ORBITRA_SESSION_COOKIE")
+            .ok()
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty());
+        Ok(Self {
+            runtime,
+            client,
+            session_cookie,
+        })
+    }
+}
+
+impl Transport for LiveHttpTransport {
+    fn send(&self, req: HttpRequest) -> Result<HttpResponse, OrbitraError> {
+        self.runtime.block_on(async {
+            let method = match req.method {
+                HttpMethod::Get => reqwest::Method::GET,
+                HttpMethod::Post => reqwest::Method::POST,
+                HttpMethod::Delete => reqwest::Method::DELETE,
+            };
+            let mut builder = self.client.request(method, &req.url);
+            for (k, v) in req.headers {
+                builder = builder.header(&k, &v);
+            }
+            if let Some(cookie) = &self.session_cookie {
+                builder = builder.header("cookie", cookie);
+            }
+            if let Some(body) = req.body {
+                builder = builder
+                    .header("content-type", "application/json")
+                    .body(body);
+            }
+            let res = builder
+                .send()
+                .await
+                .map_err(|err| OrbitraError::unavailable(format!("HTTP request failed: {err}")))?;
+            let status = res.status().as_u16();
+            let mut headers = BTreeMap::new();
+            for (k, v) in res.headers() {
+                if let Ok(val) = v.to_str() {
+                    headers.insert(k.as_str().to_ascii_lowercase(), val.to_owned());
+                }
+            }
+            let body = res.text().await.map_err(|err| {
+                OrbitraError::unavailable(format!("HTTP body read failed: {err}"))
+            })?;
+            Ok(HttpResponse {
+                status,
+                headers,
+                body,
+            })
+        })
+    }
+}
+
+enum ExampleTransport {
+    Local(LocalQuickstartTransport),
+    Live(LiveHttpTransport),
+}
+
+impl Transport for ExampleTransport {
+    fn send(&self, req: HttpRequest) -> Result<HttpResponse, OrbitraError> {
+        match self {
+            Self::Local(inner) => inner.send(req),
+            Self::Live(inner) => inner.send(req),
+        }
+    }
+}
+
+fn env_opt(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+}
+
+fn build_transport_and_base_url(
+    poll_step: u32,
+    target_intent_id: &str,
+) -> Result<(String, ExampleTransport, bool), OrbitraError> {
+    if let Some(api_url) = env_opt("ORBITRA_API_URL") {
+        let transport = LiveHttpTransport::from_env()?;
+        return Ok((api_url, ExampleTransport::Live(transport), true));
+    }
     let transport = LocalQuickstartTransport {
-        poll_step: Cell::new(0),
-        target_intent_id: UUID_INTENT.to_owned(),
+        poll_step: Cell::new(poll_step),
+        target_intent_id: target_intent_id.to_owned(),
     };
-    let client = Client::new("http://127.0.0.1:8080", &transport)?.with_csrf(CSRF_TOKEN);
+    Ok((
+        "http://127.0.0.1:8080".to_owned(),
+        ExampleTransport::Local(transport),
+        false,
+    ))
+}
+
+fn run_health() -> Result<(), OrbitraError> {
+    let (base_url, transport, is_live) = build_transport_and_base_url(0, UUID_INTENT)?;
+    let client = Client::new(base_url.clone(), &transport)?;
+    let ready = client.ready()?;
+    let caps = client.capabilities()?;
+    println!(
+        "{{\"command\":\"health\",\"live\":{},\"baseUrl\":\"{}\",\"readyStatus\":{},\"mode\":\"{:?}\",\"version\":\"{}\",\"spec\":\"{}\"}}",
+        is_live,
+        base_url,
+        ready.status(),
+        caps.mode,
+        caps.version,
+        caps.spec
+    );
+    Ok(())
+}
+
+fn run_routes() -> Result<(), OrbitraError> {
+    let (base_url, transport, is_live) = build_transport_and_base_url(0, UUID_INTENT)?;
+    let client = Client::new(base_url.clone(), &transport)?;
+    let page = client.routes(PageQuery {
+        cursor: None,
+        limit: Some(20),
+    })?;
+    let ids = page
+        .body
+        .items
+        .iter()
+        .map(|item| {
+            format!(
+                "{{\"route\":\"{}\",\"available\":{},\"evidence\":\"{:?}\"}}",
+                serde_route_str(&item.route),
+                item.available,
+                item.evidence
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    println!(
+        "{{\"command\":\"routes\",\"live\":{},\"baseUrl\":\"{}\",\"count\":{},\"routes\":[{}]}}",
+        is_live,
+        base_url,
+        page.body.items.len(),
+        ids
+    );
+    Ok(())
+}
+
+fn serde_route_str(route: &RouteId) -> &'static str {
+    match route {
+        RouteId::CctpStellarSepoliaUsdcV1 => "cctp-stellar-sepolia-usdc-v1",
+        RouteId::CctpSepoliaStellarUsdcV1 => "cctp-sepolia-stellar-usdc-v1",
+        RouteId::OftStellarSepoliaOrblzV1 => "oft-stellar-sepolia-orblz-v1",
+        RouteId::ItsStellarSepoliaOrbaxV1 => "its-stellar-sepolia-orbax-v1",
+    }
+}
+
+fn run_quickstart() -> Result<(), OrbitraError> {
+    let (base_url, transport, is_live) = build_transport_and_base_url(0, UUID_INTENT)?;
+    let csrf = env_opt("ORBITRA_CSRF_TOKEN").unwrap_or_else(|| CSRF_TOKEN.to_owned());
+    let client = Client::new(base_url.clone(), &transport)?.with_csrf(csrf);
 
     let ready = client.ready()?;
     let caps = client.capabilities()?;
+
+    if is_live
+        && (env_opt("ORBITRA_TREASURY_ID").is_none() || env_opt("ORBITRA_SESSION_COOKIE").is_none())
+    {
+        let page = client.routes(PageQuery {
+            cursor: None,
+            limit: Some(20),
+        })?;
+        println!(
+            "{{\"command\":\"quickstart\",\"live\":true,\"readOnly\":true,\"baseUrl\":\"{}\",\"mode\":\"{:?}\",\"readyStatus\":{},\"routesCount\":{},\"note\":\"Set ORBITRA_TREASURY_ID, ORBITRA_ACCOUNT_ID, ORBITRA_POLICY_ID, and ORBITRA_SESSION_COOKIE to submit live intents\"}}",
+            base_url,
+            caps.mode,
+            ready.status(),
+            page.body.items.len()
+        );
+        return Ok(());
+    }
+
+    let treasury_id = env_opt("ORBITRA_TREASURY_ID").unwrap_or_else(|| UUID_TREASURY.to_owned());
+    let account_id = env_opt("ORBITRA_ACCOUNT_ID").unwrap_or_else(|| UUID_ACCOUNT.to_owned());
+    let policy_id = env_opt("ORBITRA_POLICY_ID").unwrap_or_else(|| UUID_POLICY.to_owned());
+    let beneficiary = env_opt("ORBITRA_BENEFICIARY").unwrap_or_else(|| SEPOLIA_BEN.to_owned());
+
     let quote = client.quote(RequestQuote {
         headers: MutationHeaders {
             idempotency_key: Some("11111111-1111-4111-8111-111111111111".to_owned()),
             csrf: None,
         },
         body: QuoteRequest {
-            treasury_id: UUID_TREASURY.to_owned(),
-            account_id: UUID_ACCOUNT.to_owned(),
+            treasury_id: treasury_id.clone(),
+            account_id,
             route: RouteId::CctpStellarSepoliaUsdcV1,
             asset: STELLAR_USDC.to_owned(),
             gross: "10000000".to_owned(),
-            beneficiary: SEPOLIA_BEN.to_owned(),
+            beneficiary,
             action: Action::ReferenceDeposit,
         },
     })?;
 
     let intent = client.create_intent(CreateIntentRequest {
-        treasury_id: UUID_TREASURY.to_owned(),
+        treasury_id,
         headers: MutationHeaders {
             idempotency_key: Some("22222222-2222-4222-8222-222222222222".to_owned()),
             csrf: None,
         },
         body: NewIntent {
             quote_id: quote.id.clone(),
-            policy_id: UUID_POLICY.to_owned(),
+            policy_id,
             nonce: HASH_NONCE.to_owned(),
         },
     })?;
@@ -200,7 +398,15 @@ fn run_quickstart() -> Result<(), OrbitraError> {
     let clock = FakeClock {
         now_ms: Cell::new(1_797_595_200_000),
     };
-    let snapshot = poll_intent(&client, PollOptions::new(intent.id.clone()), clock)?;
+    let snapshot = if is_live {
+        poll_intent(
+            &client,
+            PollOptions::new(intent.id.clone()),
+            orbitra_sdk::poll::SystemPollRuntime,
+        )?
+    } else {
+        poll_intent(&client, PollOptions::new(intent.id.clone()), clock)?
+    };
     if snapshot.stop_reason != PollStopReason::Terminal {
         return Err(OrbitraError::invalid_request(
             "Quickstart poll did not reach Terminal",
@@ -244,11 +450,9 @@ fn status_label(status: orbitra_sdk::Status) -> &'static str {
 }
 
 fn run_inspect(intent_id: &str) -> Result<(), OrbitraError> {
-    let transport = LocalQuickstartTransport {
-        poll_step: Cell::new(2),
-        target_intent_id: intent_id.to_owned(),
-    };
-    let client = Client::new("http://127.0.0.1:8080", &transport)?.with_csrf(CSRF_TOKEN);
+    let (base_url, transport, _) = build_transport_and_base_url(2, intent_id)?;
+    let csrf = env_opt("ORBITRA_CSRF_TOKEN").unwrap_or_else(|| CSRF_TOKEN.to_owned());
+    let client = Client::new(base_url, &transport)?.with_csrf(csrf);
 
     let intent_res = client.intent(IntentRequest {
         intent_id: intent_id.to_owned(),
@@ -288,6 +492,8 @@ fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let outcome = match args.next().as_deref() {
         None | Some("quickstart") => run_quickstart(),
+        Some("health") | Some("--health") => run_health(),
+        Some("routes") | Some("--routes") => run_routes(),
         Some("inspect") | Some("--inspect") => {
             let target = args.next().unwrap_or_else(|| UUID_INTENT.to_owned());
             run_inspect(&target)
@@ -308,10 +514,49 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
 
     #[test]
-    fn quickstart_and_inspect_run_cleanly_on_local_transport() {
+    fn quickstart_health_routes_and_inspect_run_cleanly_on_local_transport() {
+        run_health().expect("health example flow must succeed on local transport");
+        run_routes().expect("routes example flow must succeed on local transport");
         run_quickstart().expect("quickstart example flow must succeed on local transport");
         run_inspect(UUID_INTENT).expect("inspect example flow must succeed on local transport");
+    }
+
+    #[test]
+    fn live_http_transport_talks_to_loopback_http_server() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+        let srv = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buf = [0u8; 2048];
+                let n = stream.read(&mut buf).expect("read");
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let body = if req.contains("GET /readyz ") {
+                    "{\"status\":\"OK\",\"checkedAt\":\"2026-12-18T12:00:00Z\"}".to_owned()
+                } else {
+                    format!(
+                        "{{\"mode\":\"TESTNET\",\"version\":\"1.0.0\",\"spec\":\"{HASH_SPEC}\",\"webhooks\":false}}"
+                    )
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream.write_all(resp.as_bytes()).expect("write");
+            }
+        });
+        let transport = LiveHttpTransport::from_env().expect("live transport");
+        let client = Client::new(format!("http://{addr}"), &transport).expect("live client");
+        assert_eq!(client.ready().expect("ready").status(), 200);
+        assert_eq!(
+            client.capabilities().expect("caps").mode,
+            orbitra_sdk::Mode::Testnet
+        );
+        srv.join().expect("server thread");
     }
 }

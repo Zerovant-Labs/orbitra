@@ -22,4 +22,4 @@ Any attempt to alter route, action, signer, or beneficiary after approval fails 
 
 ## Related evidence
 
-No published testnet proof yet. See `ORB-REQ-002`, `ORB-REQ-003`, and `ORB-REQ-004`.
+Live testnet proof records `L01`-`L08` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and `config/testnet.manifest.json` (`ORBITRA_MODE=TESTNET`; omitted when `ORBITRA_MODE=LOCAL`).
