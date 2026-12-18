@@ -9,9 +9,9 @@ use crate::treasury::{
 use orbitra_rail_common::{
     AccountBinding, Action, AgentProposal, Approval, ApprovalState, AttemptState, AuditEvent,
     BalanceObservation, BoundIntent, Bucket, ChainTransaction, ClaimState, Delegation,
-    DestinationAction, ExecutionAttempt, Id, Intent, LedgerEntry, Machine, NetworkId,
-    Organization, Outcome, Phase, PolicyState, PolicyVersion, ProofKind, ProviderMessage, Quote,
-    Receipt, RecoveryClaim, Reservation, ReservationState, Role, RouteId, Rules, Status, Transition,
+    DestinationAction, ExecutionAttempt, Id, Intent, LedgerEntry, Machine, NetworkId, Organization,
+    Outcome, Phase, PolicyState, PolicyVersion, ProofKind, ProviderMessage, Quote, Receipt,
+    RecoveryClaim, Reservation, ReservationState, Role, RouteId, Rules, Status, Transition,
     Treasury, User,
 };
 use serde::{de::DeserializeOwned, Serialize};
@@ -58,10 +58,7 @@ fn bytes_to_hex32_or_utf8(bytes: &[u8]) -> String {
     }
 }
 
-async fn normalize_tx(
-    tx: &mut Transaction<'_, Postgres>,
-    org_id: &str,
-) -> Result<(), String> {
+async fn normalize_tx(tx: &mut Transaction<'_, Postgres>, org_id: &str) -> Result<(), String> {
     sqlx::query("SELECT set_config('orbitra.org', $1, true)")
         .bind(org_id)
         .execute(&mut **tx)
@@ -150,7 +147,10 @@ impl PgStore {
 
     pub async fn sync_from_backend(&self, backend: &BackendState) -> Result<(), String> {
         let (orgs, users, snapshot_by_org) = {
-            let guard = backend.store.read().map_err(|_| "backend read lock poisoned".to_owned())?;
+            let guard = backend
+                .store
+                .read()
+                .map_err(|_| "backend read lock poisoned".to_owned())?;
             let orgs: Vec<Organization> = guard.orgs.values().cloned().collect();
             let users: Vec<User> = guard.users.values().cloned().collect();
             let mut by_org: BTreeMap<Id, OrgSnapshot> = BTreeMap::new();
@@ -243,7 +243,8 @@ impl PgStore {
         for row in &snap.policies {
             let p = &row.policy;
             let state = enum_to_db_str(&p.state)?;
-            let rules_json = serde_json::to_string(&p.rules).map_err(|e| format!("rules json: {e}"))?;
+            let rules_json =
+                serde_json::to_string(&p.rules).map_err(|e| format!("rules json: {e}"))?;
             sqlx::query(
                 "INSERT INTO orb_policy_version (id, org_id, treasury_id, version, rules, digest, state) \
                  VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb, $6, $7) \
@@ -628,7 +629,8 @@ impl PgStore {
 
         for ch in &snap.link_challenges {
             let kind = enum_to_db_str(&ch.kind)?;
-            let digest_bytes = sha256(format!("{}:{}:{}", ch.id, ch.wallet, ch.payload_b64).as_bytes()).to_vec();
+            let digest_bytes =
+                sha256(format!("{}:{}:{}", ch.id, ch.wallet, ch.payload_b64).as_bytes()).to_vec();
             let expires_at = format_utc_rfc3339(ch.expires_at);
             sqlx::query(
                 "INSERT INTO orb_challenge (id, org_id, wallet, kind, digest, expires_at, used) \
@@ -647,7 +649,9 @@ impl PgStore {
             .map_err(|e| format!("upsert orb_challenge {}: {e}", ch.id))?;
         }
 
-        tx.commit().await.map_err(|e| format!("commit sync tx: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit sync tx: {e}"))?;
         Ok(())
     }
 
@@ -672,7 +676,14 @@ impl PgStore {
             let id: String = row.get("id");
             let name: String = row.get("name");
             let created_at: String = row.get("created_at");
-            loaded.orgs.insert(id.clone(), Organization { id, name, created_at });
+            loaded.orgs.insert(
+                id.clone(),
+                Organization {
+                    id,
+                    name,
+                    created_at,
+                },
+            );
         }
 
         for row in user_rows {
@@ -804,7 +815,11 @@ impl PgStore {
                     observed_at: r.get("observed_at"),
                 };
                 loaded.balances.insert(
-                    (obs.org_id.clone(), obs.account_id.clone(), obs.asset.clone()),
+                    (
+                        obs.org_id.clone(),
+                        obs.account_id.clone(),
+                        obs.asset.clone(),
+                    ),
                     BalanceObsRow { row_no, obs },
                 );
             }
@@ -1446,7 +1461,9 @@ impl PgStore {
                 let credit: Bucket = enum_from_db_str(r.get::<&str, _>("credit"))?;
                 let org: String = r.get("org_id");
                 let pkey: String = r.get("posting_key");
-                loaded.ledger_posting_keys.insert((org.clone(), pkey.clone()));
+                loaded
+                    .ledger_posting_keys
+                    .insert((org.clone(), pkey.clone()));
                 loaded.ledger.push(LedgerRow {
                     row_no,
                     entry: LedgerEntry {
@@ -1478,7 +1495,9 @@ impl PgStore {
                 let org: String = r.get("org_id");
                 let tid: String = r.get("treasury_id");
                 let digest: String = r.get("digest");
-                loaded.audit_heads.insert((org.clone(), tid.clone()), digest.clone());
+                loaded
+                    .audit_heads
+                    .insert((org.clone(), tid.clone()), digest.clone());
                 loaded.audit.push(AuditRow {
                     row_no,
                     event: AuditEvent {
@@ -1496,7 +1515,9 @@ impl PgStore {
                 });
             }
 
-            tx.commit().await.map_err(|e| format!("commit hydrate tx: {e}"))?;
+            tx.commit()
+                .await
+                .map_err(|e| format!("commit hydrate tx: {e}"))?;
         }
 
         // Reconstruct treasury dispatched usage and attempt sequences for cap enforcement parity
@@ -1548,7 +1569,10 @@ impl PgStore {
         }
 
         let count = loaded.orgs.len();
-        let mut guard = backend.store.write().map_err(|_| "backend write lock poisoned".to_owned())?;
+        let mut guard = backend
+            .store
+            .write()
+            .map_err(|_| "backend write lock poisoned".to_owned())?;
         *guard = loaded;
         Ok(count)
     }
@@ -1560,27 +1584,25 @@ impl PgStore {
             .await
             .map_err(|e| format!("begin rls check tx: {e}"))?;
         normalize_tx(&mut tx, org_a).await?;
-        let leaked_treasuries: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM orb_treasury WHERE org_id = $1::uuid",
-        )
-        .bind(org_b)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| format!("rls treasury query: {e}"))?;
-        let leaked_intents: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM orb_intent WHERE org_id = $1::uuid",
-        )
-        .bind(org_b)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| format!("rls intent query: {e}"))?;
-        let _proj_count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM orb_balance_projection",
-        )
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| format!("rls balance_projection query: {e}"))?;
-        tx.commit().await.map_err(|e| format!("commit rls tx: {e}"))?;
+        let leaked_treasuries: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM orb_treasury WHERE org_id = $1::uuid")
+                .bind(org_b)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|e| format!("rls treasury query: {e}"))?;
+        let leaked_intents: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM orb_intent WHERE org_id = $1::uuid")
+                .bind(org_b)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|e| format!("rls intent query: {e}"))?;
+        let _proj_count: i64 = sqlx::query_scalar("SELECT count(*) FROM orb_balance_projection")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| format!("rls balance_projection query: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit rls tx: {e}"))?;
         Ok(leaked_treasuries == 0 && leaked_intents == 0)
     }
 }
@@ -1734,13 +1756,20 @@ fn reconstruct_bound_intent(
         .map(|q| network_str(&q.account_network))
         .unwrap_or("stellar:testnet");
 
+    let network_hash = if network_tag == "stellar:testnet" {
+        crate::rails::stellar_testnet_passphrase_hash()
+    } else {
+        parse_hex32(&derive_scoped_hash(b"ORBITRA/NET/1", &[network_tag])).unwrap_or([0u8; 32])
+    };
+    let deadline_secs = crate::treasury::parse_rfc3339_utc_seconds(&intent.deadline).unwrap_or(0);
+
     BoundIntent {
         epoch: parse_hex32(epoch_hex).unwrap_or([0u8; 32]),
         org: parse_uuid_bytes(&intent.org_id).unwrap_or([0u8; 16]),
         treasury: t_row
             .map(|t| t.treasury.contract.clone())
             .unwrap_or_default(),
-        network_hash: parse_hex32(&derive_scoped_hash(b"NETWORK", &[network_tag])).unwrap_or([0u8; 32]),
+        network_hash,
         version: p_row.map(|p| p.policy.version).unwrap_or(1),
         policy_hash: p_row
             .and_then(|p| parse_hex32(&p.policy.digest))
@@ -1778,7 +1807,7 @@ fn reconstruct_bound_intent(
             .and_then(|q| parse_hex32(&q.quote_hash))
             .unwrap_or([0u8; 32]),
         nonce: parse_hex32(&intent.nonce).unwrap_or([0u8; 32]),
-        deadline: 0,
+        deadline: deadline_secs,
     }
 }
 
@@ -1789,7 +1818,7 @@ fn parse_evm_addr20(addr: &str) -> Option<[u8; 20]> {
     }
     let bytes = raw.as_bytes();
     let mut out = [0u8; 20];
-    for (idx, chunk) in bytes.chunks_exact(2).enumerate() {
+    for (idx, chunk) in bytes.as_chunks::<2>().0.iter().enumerate() {
         let hi = (chunk[0] as char).to_digit(16)? as u8;
         let lo = (chunk[1] as char).to_digit(16)? as u8;
         out[idx] = (hi << 4) | lo;
@@ -1905,7 +1934,8 @@ mod tests {
                 org_id: org_b.to_owned(),
                 name: "Beta Treasury".to_owned(),
                 contract: "CBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2K".to_owned(),
-                epoch: "0x2222222222222222222222222222222222222222222222222222222222222222".to_owned(),
+                epoch: "0x2222222222222222222222222222222222222222222222222222222222222222"
+                    .to_owned(),
                 paused: false,
                 created_at: "2026-12-17T00:00:00Z".to_owned(),
             },
@@ -1963,7 +1993,8 @@ mod tests {
             let mut s = backend.store.write().unwrap();
             let row_no = s.alloc_row_no();
             let asset_id = "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".to_owned();
-            let dest_asset_id = "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238".to_owned();
+            let dest_asset_id =
+                "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238".to_owned();
             s.quotes.insert(
                 q_a.to_owned(),
                 QuoteRow {
@@ -1985,9 +2016,13 @@ mod tests {
                         native_cap: "500000".to_owned(),
                         minimum: "990000".to_owned(),
                         expires_at: "2026-12-18T00:00:00Z".to_owned(),
-                        snapshot: "0x4444444444444444444444444444444444444444444444444444444444444444".to_owned(),
+                        snapshot:
+                            "0x4444444444444444444444444444444444444444444444444444444444444444"
+                                .to_owned(),
                     },
-                    quote_hash: "0x4444444444444444444444444444444444444444444444444444444444444444".to_owned(),
+                    quote_hash:
+                        "0x4444444444444444444444444444444444444444444444444444444444444444"
+                            .to_owned(),
                     account_network: NetworkId::StellarTestnet,
                 },
             );
@@ -2001,7 +2036,8 @@ mod tests {
                     delegation_id: del_a.to_owned(),
                     quote_id: q_a.to_owned(),
                     reason: "rebalance Sepolia deficit".to_owned(),
-                    snapshot: "0x4545454545454545454545454545454545454545454545454545454545454545".to_owned(),
+                    snapshot: "0x4545454545454545454545454545454545454545454545454545454545454545"
+                        .to_owned(),
                     target: "10000000".to_owned(),
                     created_at: "2026-12-17T00:01:00Z".to_owned(),
                 },
@@ -2018,8 +2054,10 @@ mod tests {
                 quote_id: q_a.to_owned(),
                 policy_id: pol_a.to_owned(),
                 proposer_id: user_a.to_owned(),
-                nonce: "0x5555555555555555555555555555555555555555555555555555555555555555".to_owned(),
-                digest: "0x6666666666666666666666666666666666666666666666666666666666666666".to_owned(),
+                nonce: "0x5555555555555555555555555555555555555555555555555555555555555555"
+                    .to_owned(),
+                digest: "0x6666666666666666666666666666666666666666666666666666666666666666"
+                    .to_owned(),
                 deadline: "2026-12-18T12:00:00Z".to_owned(),
                 status: Status::Recoverable,
                 revision: 2,
@@ -2042,7 +2080,9 @@ mod tests {
                         actor: "CHAIN".to_owned(),
                         r#type: "orbitra.proposal.dispatched.v1".to_owned(),
                         revision: 1,
-                        evidence_id: "0x7777777777777777777777777777777777777777777777777777777777777777".to_owned(),
+                        evidence_id:
+                            "0x7777777777777777777777777777777777777777777777777777777777777777"
+                                .to_owned(),
                         attempt: 1,
                         effective_at: "2026-12-17T00:02:00Z".to_owned(),
                         observed_at: "2026-12-17T00:02:00Z".to_owned(),
@@ -2055,9 +2095,12 @@ mod tests {
                         intent_id: int_a.to_owned(),
                         phase: Phase::Dispatch,
                         sequence: 1,
-                        signer: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF".to_owned(),
+                        signer: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+                            .to_owned(),
                         network: NetworkId::StellarTestnet,
-                        unsigned_hash: "0x8888888888888888888888888888888888888888888888888888888888888888".to_owned(),
+                        unsigned_hash:
+                            "0x8888888888888888888888888888888888888888888888888888888888888888"
+                                .to_owned(),
                         expires_at: "2026-12-17T00:05:00Z".to_owned(),
                         state: AttemptState::Finalized,
                     }],
@@ -2066,9 +2109,13 @@ mod tests {
                             id: tx_src_a.to_owned(),
                             org_id: org_a.to_owned(),
                             network: NetworkId::StellarTestnet,
-                            tx_hash: "0x9999999999999999999999999999999999999999999999999999999999999991".to_owned(),
+                            tx_hash:
+                                "0x9999999999999999999999999999999999999999999999999999999999999991"
+                                    .to_owned(),
                             height: "6286384".to_owned(),
-                            block_hash: "0x9999999999999999999999999999999999999999999999999999999999999992".to_owned(),
+                            block_hash:
+                                "0x9999999999999999999999999999999999999999999999999999999999999992"
+                                    .to_owned(),
                             result: Outcome::Confirmed,
                             fee_asset: "stellar:testnet/native/XLM".to_owned(),
                             fee: "100".to_owned(),
@@ -2078,9 +2125,13 @@ mod tests {
                             id: tx_dst_a.to_owned(),
                             org_id: org_a.to_owned(),
                             network: NetworkId::Eip15511155111,
-                            tx_hash: "0x9999999999999999999999999999999999999999999999999999999999999993".to_owned(),
+                            tx_hash:
+                                "0x9999999999999999999999999999999999999999999999999999999999999993"
+                                    .to_owned(),
                             height: "7000100".to_owned(),
-                            block_hash: "0x9999999999999999999999999999999999999999999999999999999999999994".to_owned(),
+                            block_hash:
+                                "0x9999999999999999999999999999999999999999999999999999999999999994"
+                                    .to_owned(),
                             result: Outcome::Failed,
                             fee_asset: "eip155:11155111/native/ETH".to_owned(),
                             fee: "21000".to_owned(),
@@ -2093,8 +2144,12 @@ mod tests {
                         intent_id: int_a.to_owned(),
                         route: RouteId::CctpStellarSepoliaUsdcV1,
                         source_tx_id: tx_src_a.to_owned(),
-                        message_key: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(),
-                        payload_hash: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".to_owned(),
+                        message_key:
+                            "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                                .to_owned(),
+                        payload_hash:
+                            "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                                .to_owned(),
                         outcome: Outcome::Confirmed,
                     }),
                     receipt: Some(Receipt {
@@ -2143,17 +2198,24 @@ mod tests {
                     phase: Phase::Dispatch,
                     signer: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF".to_owned(),
                     network: NetworkId::StellarTestnet,
-                    nonce: "0x5555555555555555555555555555555555555555555555555555555555555555".to_owned(),
-                    digest: "0x6666666666666666666666666666666666666666666666666666666666666666".to_owned(),
+                    nonce: "0x5555555555555555555555555555555555555555555555555555555555555555"
+                        .to_owned(),
+                    digest: "0x6666666666666666666666666666666666666666666666666666666666666666"
+                        .to_owned(),
                     unsigned_b64: "WERSOkRJU1BBVENI".to_owned(),
                     expires_at: "2026-12-17T00:05:00Z".to_owned(),
                     expires_at_secs: 1_797_465_900,
-                    tx_hash: Some("0x9999999999999999999999999999999999999999999999999999999999999991".to_owned()),
+                    tx_hash: Some(
+                        "0x9999999999999999999999999999999999999999999999999999999999999991"
+                            .to_owned(),
+                    ),
                     closed: true,
                     action: GovernanceAction::IntentPhase {
                         intent_id: int_a.to_owned(),
                         phase: Phase::Dispatch,
-                        digest: "0x6666666666666666666666666666666666666666666666666666666666666666".to_owned(),
+                        digest:
+                            "0x6666666666666666666666666666666666666666666666666666666666666666"
+                                .to_owned(),
                     },
                 },
             );
@@ -2171,15 +2233,26 @@ mod tests {
             );
         }
 
-        pg.sync_from_backend(&backend).await.expect("sync to postgres");
+        pg.sync_from_backend(&backend)
+            .await
+            .expect("sync to postgres");
         pg.ping().await.expect("pg ping");
-        assert!(pg.verify_rls_isolation(org_a, org_b).await.expect("rls a->b"));
-        assert!(pg.verify_rls_isolation(org_b, org_a).await.expect("rls b->a"));
+        assert!(pg
+            .verify_rls_isolation(org_a, org_b)
+            .await
+            .expect("rls a->b"));
+        assert!(pg
+            .verify_rls_isolation(org_b, org_a)
+            .await
+            .expect("rls b->a"));
 
         // Drop in-memory state and recover completely from PostgreSQL
         drop(backend);
         let mut recovered = BackendState::empty();
-        recovered.connect_pg(&db_url).await.expect("reconnect & hydrate");
+        recovered
+            .connect_pg(&db_url)
+            .await
+            .expect("reconnect & hydrate");
         let guard = recovered.store.read().unwrap();
         assert_eq!(guard.orgs.len(), 2);
         assert!(guard.treasuries.contains_key(tr_a));

@@ -15,7 +15,7 @@ Orbitra exposes OpenAPI `3.1.0` JSON endpoints (`API 1.0.0`) over same-origin HT
 
 ## Expected result
 
-Responses conform strictly to `planning/interfaces/openapi.yaml` and `packages/generated-types`.
+Responses conform strictly to `spec/openapi.yaml` and `packages/generated-types`.
 
 ## Failure path
 
@@ -23,4 +23,4 @@ Reusing an `Idempotency-Key` with a changed body returns `409 IDEMPOTENCY_MISMAT
 
 ## Related evidence
 
-No published testnet proof yet. Reference fixtures live in `planning/interfaces/fixtures/http.json`.
+No published testnet proof yet. Reference fixtures live in `spec/fixtures/http.json`.

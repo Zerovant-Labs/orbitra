@@ -1820,7 +1820,11 @@ name = "orbitra-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "orbitra-rail-axelar",
+ "orbitra-rail-cctp",
  "orbitra-rail-common",
+ "orbitra-rail-layerzero",
+ "reqwest",
  "serde",
  "serde_json",
  "sqlx",
@@ -1838,7 +1842,10 @@ dependencies = [
 name = "orbitra-indexer"
 version = "0.1.0"
 dependencies = [
+ "orbitra-rail-axelar",
+ "orbitra-rail-cctp",
  "orbitra-rail-common",
+ "orbitra-rail-layerzero",
  "reqwest",
  "serde",
  "serde_json",

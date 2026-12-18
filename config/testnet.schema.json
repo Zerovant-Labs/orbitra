@@ -6,7 +6,30 @@
     "revision": {"const": "R2.1"},
     "epoch": {"type": "string", "pattern": "^0x[a-f0-9]{64}$"},
     "specDigest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-    "routesEnabled": {"type": "array", "maxItems": 0}
+    "routesEnabled": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "cctp-stellar-sepolia-usdc-v1",
+          "cctp-sepolia-stellar-usdc-v1",
+          "oft-stellar-sepolia-orblz-v1",
+          "its-stellar-sepolia-orbax-v1"
+        ]
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "properties": {
+        "sorobanRpcUrl": {"type": "string", "pattern": "^https?://[^\\s]+$"},
+        "sepoliaRpcUrl": {"type": "string", "pattern": "^https?://[^\\s]+$"},
+        "irisBaseUrl": {"type": "string", "pattern": "^https?://[^\\s]+$"},
+        "lzScanBaseUrl": {"type": "string", "pattern": "^https?://[^\\s]+$"},
+        "axelarscanBaseUrl": {"type": "string", "pattern": "^https?://[^\\s]+$"}
+      },
+      "additionalProperties": false
+    }
   },
   "required": ["mode", "revision", "epoch", "specDigest", "routesEnabled"],
   "additionalProperties": false

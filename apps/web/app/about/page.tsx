@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { OrbitraLockup } from "../../src/components/brand";
 import { getCanonicalUrl, getOrbitraMode } from "../../src/docs";
 
 export const metadata: Metadata = {
@@ -17,21 +18,30 @@ export default function AboutPage() {
     <div className="orb-container">
       <div className="orb-grid">
         <header className="orb-hero-panel orb-span-full">
-          <div className="orb-row-wrap">
-            <span className="orb-chip orb-chip-accent">Zerovant Labs · {mode}</span>
-            <span className="orb-chip orb-chip-unknown">No published testnet proof yet.</span>
-          </div>
-          <h1 className="orb-hero-title">About Orbitra</h1>
-          <p className="orb-lead">
-            Zerovant Labs built Orbitra for Stellar Hacks Full Orbit. The project is independent.
-          </p>
-          <div className="orb-row-wrap">
-            <Link href="/product" className="orb-btn orb-btn-primary">
-              Explore the product
-            </Link>
-            <Link href="/demo" className="orb-btn orb-btn-secondary">
-              Inspect testnet demo
-            </Link>
+          <div className="orb-hero-split">
+            <div className="orb-stack-16">
+              <div className="orb-row-wrap">
+                <span className="orb-chip orb-chip-accent">Zerovant Labs · {mode}</span>
+                <span className={mode === "TESTNET" ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
+                  {mode === "TESTNET" ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."}
+                </span>
+              </div>
+              <h1 className="orb-hero-title">About Orbitra</h1>
+              <p className="orb-lead">
+                Zerovant Labs built Orbitra for Stellar Hacks Full Orbit. The project is independent.
+              </p>
+              <div className="orb-row-wrap">
+                <Link href="/product" className="orb-btn orb-btn-primary">
+                  Explore the product
+                </Link>
+                <Link href="/demo" className="orb-btn orb-btn-secondary">
+                  Inspect testnet demo
+                </Link>
+              </div>
+            </div>
+            <div className="orb-brand-showcase">
+              <OrbitraLockup height={220} title="Orbitra" />
+            </div>
           </div>
         </header>
 

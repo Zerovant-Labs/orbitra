@@ -1,0 +1,15 @@
+{
+  "mode": "TESTNET",
+  "revision": "R2.1",
+  "epoch": "0x1111111111111111111111111111111111111111111111111111111111111111",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "routesEnabled": [
+    "cctp-stellar-sepolia-usdc-v1",
+    "cctp-sepolia-stellar-usdc-v1"
+  ],
+  "runtime": {
+    "sorobanRpcUrl": "https://soroban-testnet.stellar.org",
+    "sepoliaRpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
+    "irisBaseUrl": "https://iris-api-sandbox.circle.com"
+  }
+}

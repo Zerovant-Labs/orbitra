@@ -1,7 +1,14 @@
 const ALLOWED_UPSTREAM_PROTOCOLS = new Set(["http:", "https:"]);
+const ALLOWED_HTTP_UPSTREAM_HOSTS = new Set([
+  "127.0.0.1",
+  "localhost",
+  "::1",
+  "[::1]",
+  "api",
+]);
 
-function resolveUpstreamOrigin(): URL | null {
-  const raw = process.env.ORBITRA_API_UPSTREAM?.trim();
+export function parseUpstreamOrigin(rawValue: string | undefined | null): URL | null {
+  const raw = rawValue?.trim();
   if (!raw) {
     return null;
   }
@@ -10,10 +17,12 @@ function resolveUpstreamOrigin(): URL | null {
     if (!ALLOWED_UPSTREAM_PROTOCOLS.has(parsed.protocol)) {
       return null;
     }
+    if (parsed.username !== "" || parsed.password !== "") {
+      return null;
+    }
     if (
       parsed.protocol === "http:" &&
-      parsed.hostname !== "127.0.0.1" &&
-      parsed.hostname !== "localhost"
+      !ALLOWED_HTTP_UPSTREAM_HOSTS.has(parsed.hostname.toLowerCase())
     ) {
       return null;
     }
@@ -21,6 +30,13 @@ function resolveUpstreamOrigin(): URL | null {
   } catch {
     return null;
   }
+}
+
+export function resolveUpstreamOrigin(): URL | null {
+  const raw =
+    process.env.ORBITRA_API_UPSTREAM?.trim() ||
+    process.env.ORBITRA_API_URL?.trim();
+  return parseUpstreamOrigin(raw);
 }
 
 const FORWARD_REQUEST_HEADERS = [

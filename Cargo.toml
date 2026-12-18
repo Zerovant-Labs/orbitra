@@ -18,7 +18,10 @@ sqlx = { version = "=0.9.0", default-features = false, features = ["runtime-toki
 tokio = { version = "=1.54.2", features = ["macros", "net", "rt-multi-thread", "time"] }
 soroban-sdk = "=25.3.0"
 orbitra-agent = { path = "crates/agent" }
+orbitra-rail-axelar = { path = "crates/rail-axelar" }
+orbitra-rail-cctp = { path = "crates/rail-cctp" }
 orbitra-rail-common = { path = "crates/rail-common" }
+orbitra-rail-layerzero = { path = "crates/rail-layerzero" }
 orbitra-sdk = { path = "crates/sdk" }
 
 [profile.release]

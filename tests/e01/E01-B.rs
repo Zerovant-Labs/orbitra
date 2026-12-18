@@ -127,7 +127,9 @@ impl SimKey {
             | DataKey::Epoch
             | DataKey::Rails
             | DataKey::Current
-            | DataKey::Paused => panic!("instance keys are not stored in persistent storage"),
+            | DataKey::Paused
+            | DataKey::ActiveWasm
+            | DataKey::PrevWasm => panic!("instance keys are not stored in persistent storage"),
         }
     }
 }
@@ -196,6 +198,15 @@ enum EventRecord {
         route: u32,
         gross: i128,
     },
+    WasmPinned {
+        wasm_hash: [u8; 32],
+    },
+    Upgraded {
+        wasm_hash: [u8; 32],
+    },
+    RolledBack {
+        wasm_hash: [u8; 32],
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -245,6 +256,9 @@ struct SimBackend {
     epoch: Option<BytesN<32>>,
     current_version: u32,
     paused: bool,
+    active_wasm: Option<BytesN<32>>,
+    prev_wasm: Option<BytesN<32>>,
+    wasm_updates: StdVec<[u8; 32]>,
     instance_live_until: u32,
     persistent: BTreeMap<SimKey, PersistentEntry>,
     archived: BTreeMap<SimKey, PersistentEntry>,
@@ -274,6 +288,9 @@ impl SimBackend {
             epoch: None,
             current_version: 0,
             paused: false,
+            active_wasm: None,
+            prev_wasm: None,
+            wasm_updates: StdVec::new(),
             instance_live_until: 100 + TTL_EXTEND_TO_LEDGERS,
             persistent: BTreeMap::new(),
             archived: BTreeMap::new(),
@@ -918,6 +935,62 @@ impl PolicyBackend for SimBackend {
                 digest: digest.to_array(),
                 route,
                 gross,
+            },
+        ));
+    }
+
+    fn get_active_wasm(&self) -> Result<Option<BytesN<32>>, ContractError> {
+        Ok(self.active_wasm.clone())
+    }
+
+    fn set_active_wasm(&mut self, hash: &BytesN<32>) -> Result<(), ContractError> {
+        self.active_wasm = Some(hash.clone());
+        Ok(())
+    }
+
+    fn get_prev_wasm(&self) -> Result<Option<BytesN<32>>, ContractError> {
+        Ok(self.prev_wasm.clone())
+    }
+
+    fn set_prev_wasm(&mut self, hash: Option<&BytesN<32>>) -> Result<(), ContractError> {
+        self.prev_wasm = hash.cloned();
+        Ok(())
+    }
+
+    fn update_contract_wasm(&mut self, hash: &BytesN<32>) -> Result<(), ContractError> {
+        self.wasm_updates.push(hash.to_array());
+        Ok(())
+    }
+
+    fn emit_wasm_pinned(&mut self, wasm_hash: BytesN<32>) {
+        self.meter.events_bytes = self.meter.events_bytes.saturating_add(64);
+        self.events.push((
+            "orb1",
+            "WasmPinned",
+            EventRecord::WasmPinned {
+                wasm_hash: wasm_hash.to_array(),
+            },
+        ));
+    }
+
+    fn emit_upgraded(&mut self, wasm_hash: BytesN<32>) {
+        self.meter.events_bytes = self.meter.events_bytes.saturating_add(64);
+        self.events.push((
+            "orb1",
+            "Upgraded",
+            EventRecord::Upgraded {
+                wasm_hash: wasm_hash.to_array(),
+            },
+        ));
+    }
+
+    fn emit_rolled_back(&mut self, wasm_hash: BytesN<32>) {
+        self.meter.events_bytes = self.meter.events_bytes.saturating_add(64);
+        self.events.push((
+            "orb1",
+            "RolledBack",
+            EventRecord::RolledBack {
+                wasm_hash: wasm_hash.to_array(),
             },
         ));
     }

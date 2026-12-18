@@ -1,4 +1,5 @@
 use soroban_sdk::{
+    auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     contracterror, contractevent, contracttype, Address, Bytes, BytesN, Env, IntoVal, InvokeError,
     Symbol, Val, Vec,
 };
@@ -158,6 +159,8 @@ pub enum DataKey {
     Rails,
     Current,
     Paused,
+    ActiveWasm,
+    PrevWasm,
     Policy(u32),
     PolicyHash(u32),
     Revoked(u32),
@@ -253,6 +256,27 @@ pub struct Dispatched {
     pub digest: BytesN<32>,
     pub route: u32,
     pub gross: i128,
+}
+
+#[contractevent(topics = ["orb1", "WasmPinned"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(non_snake_case)]
+pub struct WasmPinned {
+    pub wasmHash: BytesN<32>,
+}
+
+#[contractevent(topics = ["orb1", "Upgraded"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(non_snake_case)]
+pub struct Upgraded {
+    pub wasmHash: BytesN<32>,
+}
+
+#[contractevent(topics = ["orb1", "RolledBack"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(non_snake_case)]
+pub struct RolledBack {
+    pub wasmHash: BytesN<32>,
 }
 
 /// Abstracts Soroban host storage, ledger, auth, resource ceiling checks, and event emission
@@ -370,6 +394,15 @@ pub trait PolicyBackend {
     fn emit_revoked(&mut self, version: u32);
     fn emit_removed(&mut self, grant_id: BytesN<32>);
     fn emit_dispatched(&mut self, digest: BytesN<32>, route: u32, gross: i128);
+
+    fn get_active_wasm(&self) -> Result<Option<BytesN<32>>, ContractError>;
+    fn set_active_wasm(&mut self, hash: &BytesN<32>) -> Result<(), ContractError>;
+    fn get_prev_wasm(&self) -> Result<Option<BytesN<32>>, ContractError>;
+    fn set_prev_wasm(&mut self, hash: Option<&BytesN<32>>) -> Result<(), ContractError>;
+    fn update_contract_wasm(&mut self, hash: &BytesN<32>) -> Result<(), ContractError>;
+    fn emit_wasm_pinned(&mut self, wasm_hash: BytesN<32>);
+    fn emit_upgraded(&mut self, wasm_hash: BytesN<32>);
+    fn emit_rolled_back(&mut self, wasm_hash: BytesN<32>);
 }
 
 /// Real Soroban `Env` backend used by all contract entrypoints in WASM and on-chain execution.
@@ -750,20 +783,22 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
     ) -> Result<(), ContractError> {
         let treasury = self.current_contract_address();
         let mut args: Vec<Val> = Vec::new(self.env);
+        let mut cctp_cleanup: Option<(Address, Address, u32)> = None;
         let method_name = match intent.route {
             ROUTE_CCTP_OUT => {
-                args.push_back(treasury.into_val(self.env));
+                cctp_cleanup = Some(prepare_cctp_burn_auth(self.env, &treasury, rail, intent)?);
+                args.push_back(treasury.clone().into_val(self.env));
                 args.push_back(intent.clone().into_val(self.env));
                 "burn"
             }
             ROUTE_OFT_OUT => {
-                args.push_back(treasury.into_val(self.env));
+                args.push_back(treasury.clone().into_val(self.env));
                 args.push_back(intent.clone().into_val(self.env));
                 args.push_back(operator.clone().into_val(self.env));
                 "send_oft"
             }
             ROUTE_ITS_OUT => {
-                args.push_back(treasury.into_val(self.env));
+                args.push_back(treasury.clone().into_val(self.env));
                 args.push_back(intent.clone().into_val(self.env));
                 args.push_back(operator.clone().into_val(self.env));
                 "send_its"
@@ -776,7 +811,13 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             args,
         ) {
             Ok(Ok(_)) => Ok(()),
-            _ => Err(ContractError::Provider),
+            _ => {
+                if let Some((token, provider, live_until)) = cctp_cleanup {
+                    let _ =
+                        invoke_token_approve(self.env, &token, &treasury, &provider, 0, live_until);
+                }
+                Err(ContractError::Provider)
+            }
         }
     }
 
@@ -797,6 +838,58 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             digest,
             route,
             gross,
+        }
+        .publish(self.env);
+    }
+
+    fn get_active_wasm(&self) -> Result<Option<BytesN<32>>, ContractError> {
+        Ok(get_active_wasm(self.env))
+    }
+
+    fn set_active_wasm(&mut self, hash: &BytesN<32>) -> Result<(), ContractError> {
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::ActiveWasm, hash);
+        Ok(())
+    }
+
+    fn get_prev_wasm(&self) -> Result<Option<BytesN<32>>, ContractError> {
+        Ok(get_prev_wasm(self.env))
+    }
+
+    fn set_prev_wasm(&mut self, hash: Option<&BytesN<32>>) -> Result<(), ContractError> {
+        match hash {
+            Some(h) => self.env.storage().instance().set(&DataKey::PrevWasm, h),
+            None => self.env.storage().instance().remove(&DataKey::PrevWasm),
+        }
+        Ok(())
+    }
+
+    fn update_contract_wasm(&mut self, hash: &BytesN<32>) -> Result<(), ContractError> {
+        self.env
+            .deployer()
+            .update_current_contract_wasm(hash.clone());
+        Ok(())
+    }
+
+    fn emit_wasm_pinned(&mut self, wasm_hash: BytesN<32>) {
+        WasmPinned {
+            wasmHash: wasm_hash,
+        }
+        .publish(self.env);
+    }
+
+    fn emit_upgraded(&mut self, wasm_hash: BytesN<32>) {
+        Upgraded {
+            wasmHash: wasm_hash,
+        }
+        .publish(self.env);
+    }
+
+    fn emit_rolled_back(&mut self, wasm_hash: BytesN<32>) {
+        RolledBack {
+            wasmHash: wasm_hash,
         }
         .publish(self.env);
     }
@@ -895,6 +988,14 @@ pub fn is_paused(env: &Env) -> bool {
         .instance()
         .get(&DataKey::Paused)
         .unwrap_or(false)
+}
+
+pub fn get_active_wasm(env: &Env) -> Option<BytesN<32>> {
+    env.storage().instance().get(&DataKey::ActiveWasm)
+}
+
+pub fn get_prev_wasm(env: &Env) -> Option<BytesN<32>> {
+    env.storage().instance().get(&DataKey::PrevWasm)
 }
 
 pub fn is_admin(env: &Env, addr: &Address) -> bool {
@@ -1480,4 +1581,114 @@ pub fn validate_proposer_and_grant_with_backend<B: PolicyBackend>(
         return Err(ContractError::Budget);
     }
     Ok(())
+}
+
+const CCTP_CONFIG_LEN: u32 = 196;
+
+fn invoke_rail_view_address(
+    env: &Env,
+    rail: &Address,
+    name: &str,
+) -> Result<Address, ContractError> {
+    match env.try_invoke_contract::<Address, InvokeError>(
+        rail,
+        &Symbol::new(env, name),
+        Vec::new(env),
+    ) {
+        Ok(Ok(addr)) => Ok(addr),
+        _ => Err(ContractError::Provider),
+    }
+}
+
+fn invoke_rail_view_bytes(env: &Env, rail: &Address, name: &str) -> Result<Bytes, ContractError> {
+    match env.try_invoke_contract::<Bytes, InvokeError>(
+        rail,
+        &Symbol::new(env, name),
+        Vec::new(env),
+    ) {
+        Ok(Ok(bytes)) => Ok(bytes),
+        _ => Err(ContractError::Provider),
+    }
+}
+
+fn invoke_token_approve(
+    env: &Env,
+    token: &Address,
+    treasury: &Address,
+    spender: &Address,
+    amount: i128,
+    live_until: u32,
+) -> Result<(), ContractError> {
+    let mut args: Vec<Val> = Vec::new(env);
+    args.push_back(treasury.clone().into_val(env));
+    args.push_back(spender.clone().into_val(env));
+    args.push_back(amount.into_val(env));
+    args.push_back(live_until.into_val(env));
+    match env.try_invoke_contract::<Val, InvokeError>(token, &Symbol::new(env, "approve"), args) {
+        Ok(Ok(_)) => Ok(()),
+        _ => Err(ContractError::Provider),
+    }
+}
+
+fn prepare_cctp_burn_auth(
+    env: &Env,
+    treasury: &Address,
+    rail: &Address,
+    intent: &BoundIntent,
+) -> Result<(Address, Address, u32), ContractError> {
+    let provider = invoke_rail_view_address(env, rail, "provider")?;
+    let token = invoke_rail_view_address(env, rail, "token")?;
+    let raw_cfg = invoke_rail_view_bytes(env, rail, "config")?;
+    if raw_cfg.len() != CCTP_CONFIG_LEN {
+        return Err(ContractError::Provider);
+    }
+
+    let mut cfg_buf = [0u8; CCTP_CONFIG_LEN as usize];
+    raw_cfg.copy_into_slice(&mut cfg_buf);
+
+    let destination_domain =
+        u32::from_be_bytes([cfg_buf[12], cfg_buf[13], cfg_buf[14], cfg_buf[15]]);
+    let min_finality_threshold =
+        u32::from_be_bytes([cfg_buf[24], cfg_buf[25], cfg_buf[26], cfg_buf[27]]);
+
+    let mut vault_arr = [0u8; 32];
+    vault_arr[12..32].copy_from_slice(&cfg_buf[28..48]);
+    let vault_b32 = BytesN::from_array(env, &vault_arr);
+
+    let digest = compute_intent_digest(env, intent)?;
+    let mut hook_buf = [0u8; 92];
+    hook_buf[0..4].copy_from_slice(b"ORB1");
+    hook_buf[4..36].copy_from_slice(&digest.to_array());
+    hook_buf[36..56].copy_from_slice(&intent.beneficiary.to_array());
+    hook_buf[56..76].copy_from_slice(&cfg_buf[48..68]);
+    hook_buf[76..92].copy_from_slice(&(intent.minimum as u128).to_be_bytes());
+    let orb1_hook = Bytes::from_slice(env, &hook_buf);
+
+    let live_until = env.ledger().sequence().saturating_add(10);
+    invoke_token_approve(env, &token, treasury, &provider, intent.gross, live_until)?;
+
+    let mut messenger_args: Vec<Val> = Vec::new(env);
+    messenger_args.push_back(treasury.clone().into_val(env));
+    messenger_args.push_back(intent.gross.into_val(env));
+    messenger_args.push_back(destination_domain.into_val(env));
+    messenger_args.push_back(vault_b32.clone().into_val(env));
+    messenger_args.push_back(token.clone().into_val(env));
+    messenger_args.push_back(vault_b32.into_val(env));
+    messenger_args.push_back(intent.fee_cap.into_val(env));
+    messenger_args.push_back(min_finality_threshold.into_val(env));
+    messenger_args.push_back(orb1_hook.into_val(env));
+
+    env.authorize_as_current_contract(Vec::from_array(
+        env,
+        [InvokerContractAuthEntry::Contract(SubContractInvocation {
+            context: ContractContext {
+                contract: provider.clone(),
+                fn_name: Symbol::new(env, "deposit_for_burn_with_hook"),
+                args: messenger_args,
+            },
+            sub_invocations: Vec::new(env),
+        })],
+    ));
+
+    Ok((token, provider, live_until))
 }

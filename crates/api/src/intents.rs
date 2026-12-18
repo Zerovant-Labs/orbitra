@@ -190,6 +190,7 @@ fn check_intent_access<'a>(
         .ok_or_else(|| ApiError::not_found(trace_id))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_quote_for_request(
     s: &BackendStore,
     backend: &BackendState,
@@ -197,6 +198,7 @@ fn build_quote_for_request(
     quote_id: String,
     req: &QuoteRequest,
     now: u64,
+    live_fees: Option<crate::rails::LiveQuoteFees>,
     trace_id: &str,
 ) -> Result<QuoteRow, ApiError> {
     let acc = s
@@ -214,7 +216,11 @@ fn build_quote_for_request(
     if gross == 0 {
         return Err(ApiError::invalid_amount(trace_id));
     }
-    let spec = resolve_route_spec(req, gross, trace_id)?;
+    let mut spec = resolve_route_spec(req, gross, trace_id)?;
+    if let Some(fees) = live_fees {
+        spec.fee = fees.token_fee;
+        spec.native_cap = fees.native_cap;
+    }
     if acc.binding.network != spec.source_network || req.asset != spec.source_asset {
         return Err(unsupported_route(trace_id));
     }
@@ -360,13 +366,29 @@ pub async fn create_quote(
         return Ok(cached);
     }
 
+    let live_fees =
+        match crate::rails::fetch_live_quote_fees(&backend.config, &body, &ctx.session.user.org_id)
+            .await
+        {
+            Ok(v) => v,
+            Err(_) => return Err(ApiError::dependency_unavailable(trace_id)),
+        };
+
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let quote_id = auth.new_uuid();
     let quote = {
         let mut s = backend.store.write().expect("backend write lock");
-        let mut row =
-            build_quote_for_request(&s, backend, &t_row, quote_id.clone(), &body, now, trace_id)?;
+        let mut row = build_quote_for_request(
+            &s,
+            backend,
+            &t_row,
+            quote_id.clone(),
+            &body,
+            now,
+            live_fees,
+            trace_id,
+        )?;
         row.row_no = s.alloc_row_no();
         let quote = row.quote.clone();
         let q_hash = row.quote_hash.clone();
@@ -603,11 +625,15 @@ pub async fn create_intent(
         let epoch = parse_hex32(&t_row.treasury.epoch)
             .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
         let org_uuid = parse_uuid_bytes(&ctx.session.user.org_id).unwrap_or([0u8; 16]);
-        let network_hash = parse_hex32(&derive_scoped_hash(
-            b"ORBITRA/NET/1",
-            &[network_str(&quote_row.account_network)],
-        ))
-        .unwrap_or([0u8; 32]);
+        let network_hash = if quote_row.account_network == NetworkId::StellarTestnet {
+            crate::rails::stellar_testnet_passphrase_hash()
+        } else {
+            parse_hex32(&derive_scoped_hash(
+                b"ORBITRA/NET/1",
+                &[network_str(&quote_row.account_network)],
+            ))
+            .unwrap_or([0u8; 32])
+        };
         let policy_hash = parse_hex32(&pol_row.policy.digest).unwrap_or([0u8; 32]);
         let grant_id = parse_hex32(&grant_id_str).unwrap_or([0u8; 32]);
         let beneficiary_bytes =
@@ -1050,6 +1076,57 @@ pub async fn prepare_intent(
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
+    let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
+    let expires_at = format_utc_rfc3339(expires_at_secs);
+
+    let live_dispatch = if body.phase == Phase::Dispatch {
+        let snap = {
+            let s = backend.store.read().expect("backend read lock");
+            let agg =
+                check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?.clone();
+            if body.digest != agg.intent.digest {
+                return Err(state_conflict(trace_id));
+            }
+            let t_row = s
+                .treasuries
+                .get(&agg.intent.treasury_id)
+                .cloned()
+                .ok_or_else(|| ApiError::not_found(trace_id))?;
+            let q_row = s
+                .quotes
+                .get(&agg.intent.quote_id)
+                .cloned()
+                .ok_or_else(|| ApiError::not_found(trace_id))?;
+            let (src_net, _) = route_networks(&q_row.quote.route);
+            let signer = match src_net {
+                NetworkId::StellarTestnet => t_row
+                    .operators
+                    .first()
+                    .or_else(|| t_row.admins.first())
+                    .cloned()
+                    .unwrap_or_else(|| ctx.session.user.wallet.clone()),
+                NetworkId::Eip15511155111 => q_row.quote.beneficiary.clone(),
+            };
+            let quote_hash = parse_hex32(&q_row.quote_hash).unwrap_or([0u8; 32]);
+            (agg, q_row.quote, quote_hash, t_row, signer)
+        };
+        crate::rails::prepare_dispatch_payload(
+            &backend.config,
+            &snap.0,
+            &snap.1,
+            snap.2,
+            &snap.3,
+            &snap.4,
+            &prep_id,
+            now,
+            &expires_at,
+            trace_id,
+        )
+        .await?
+    } else {
+        None
+    };
+
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
         let (
@@ -1168,25 +1245,28 @@ pub async fn prepare_intent(
         )) {
             return Err(state_conflict(trace_id));
         }
-        let unsigned_b64 = base64_encode(
-            format!(
-                "TX:{:?}:{}:{}:{}",
-                body.phase, t_row.treasury.contract, body.digest, attempt_seq
-            )
-            .as_bytes(),
-        );
-        let unsigned_hash = hex_prefixed(&sha256(unsigned_b64.as_bytes()));
-        let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
-        let expires_at = format_utc_rfc3339(expires_at_secs);
-        let prepared = Prepared {
-            id: prep_id.clone(),
-            phase: body.phase.clone(),
-            network: prep_network.clone(),
-            signer: signer.clone(),
-            unsigned: unsigned_b64.clone(),
-            digest: body.digest.clone(),
-            expires_at: expires_at.clone(),
+        let (unsigned_b64, prepared) = if let Some((prep_from_rail, raw_b64)) = live_dispatch {
+            (raw_b64, prep_from_rail)
+        } else {
+            let unsigned_b64 = base64_encode(
+                format!(
+                    "TX:{:?}:{}:{}:{}",
+                    body.phase, t_row.treasury.contract, body.digest, attempt_seq
+                )
+                .as_bytes(),
+            );
+            let prepared = Prepared {
+                id: prep_id.clone(),
+                phase: body.phase.clone(),
+                network: prep_network.clone(),
+                signer: signer.clone(),
+                unsigned: unsigned_b64.clone(),
+                digest: body.digest.clone(),
+                expires_at: expires_at.clone(),
+            };
+            (unsigned_b64, prepared)
         };
+        let unsigned_hash = hex_prefixed(&sha256(unsigned_b64.as_bytes()));
         if let Some(agg) = s.intents.get_mut(intent_id) {
             agg.attempts.push(ExecutionAttempt {
                 id: prep_id.clone(),
@@ -2112,8 +2192,16 @@ pub async fn propose_plan(
             beneficiary: body.beneficiary.clone(),
             action: Action::Transfer,
         };
-        let mut quote_row =
-            build_quote_for_request(&s, backend, &t_row, quote_id.clone(), &q_req, now, trace_id)?;
+        let mut quote_row = build_quote_for_request(
+            &s,
+            backend,
+            &t_row,
+            quote_id.clone(),
+            &q_req,
+            now,
+            None,
+            trace_id,
+        )?;
         quote_row.row_no = s.alloc_row_no();
         let snapshot = quote_row.quote.snapshot.clone();
         s.quotes.insert(quote_id.clone(), quote_row);

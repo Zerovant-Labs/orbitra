@@ -6,7 +6,10 @@ use std::prelude::rust_2021::*;
 use std::string::ToString;
 use std::vec::Vec as StdVec;
 
-use super::dispatch::{exec_dispatch, exec_remove, exec_revoke, exec_set_pause};
+use super::dispatch::{
+    exec_dispatch, exec_pin_wasm, exec_remove, exec_revoke, exec_rollback, exec_set_pause,
+    exec_upgrade,
+};
 use super::storage::{
     compute_intent_digest, BoundIntent, ContractError, Grant, PolicyBackend, Rules, StoredGrant,
     ACTION_REFERENCE_DEPOSIT, OUTCOME_ABSENT, OUTCOME_DISPATCHED, OUTCOME_HELD, ROUTE_CCTP_OUT,
@@ -36,6 +39,9 @@ struct IsolatedBackend {
     epoch: BytesN<32>,
     current_version: u32,
     paused: bool,
+    active_wasm: Option<BytesN<32>>,
+    prev_wasm: Option<BytesN<32>>,
+    wasm_updates: StdVec<[u8; 32]>,
     policies: BTreeMap<u32, Rules>,
     policy_hashes: BTreeMap<u32, BytesN<32>>,
     revoked: BTreeMap<u32, bool>,
@@ -77,6 +83,9 @@ impl IsolatedBackend {
             epoch,
             current_version: 0,
             paused: false,
+            active_wasm: None,
+            prev_wasm: None,
+            wasm_updates: StdVec::new(),
             policies: BTreeMap::new(),
             policy_hashes: BTreeMap::new(),
             revoked: BTreeMap::new(),
@@ -411,6 +420,33 @@ impl PolicyBackend for IsolatedBackend {
     fn emit_dispatched(&mut self, _digest: BytesN<32>, _route: u32, _gross: i128) {
         self.events.push("Dispatched");
     }
+    fn get_active_wasm(&self) -> Result<Option<BytesN<32>>, ContractError> {
+        Ok(self.active_wasm.clone())
+    }
+    fn set_active_wasm(&mut self, hash: &BytesN<32>) -> Result<(), ContractError> {
+        self.active_wasm = Some(hash.clone());
+        Ok(())
+    }
+    fn get_prev_wasm(&self) -> Result<Option<BytesN<32>>, ContractError> {
+        Ok(self.prev_wasm.clone())
+    }
+    fn set_prev_wasm(&mut self, hash: Option<&BytesN<32>>) -> Result<(), ContractError> {
+        self.prev_wasm = hash.cloned();
+        Ok(())
+    }
+    fn update_contract_wasm(&mut self, hash: &BytesN<32>) -> Result<(), ContractError> {
+        self.wasm_updates.push(hash.to_array());
+        Ok(())
+    }
+    fn emit_wasm_pinned(&mut self, _wasm_hash: BytesN<32>) {
+        self.events.push("WasmPinned");
+    }
+    fn emit_upgraded(&mut self, _wasm_hash: BytesN<32>) {
+        self.events.push("Upgraded");
+    }
+    fn emit_rolled_back(&mut self, _wasm_hash: BytesN<32>) {
+        self.events.push("RolledBack");
+    }
 }
 
 fn addr(env: &Env, s: &str) -> Address {
@@ -725,4 +761,65 @@ fn t005_dispatch_commits_atomically_prevents_replay_and_rolls_back_on_rail_error
         deadline,
     );
     assert!(exec_approve(&mut backend, admin1, extra_intent, deadline).is_ok());
+}
+
+#[test]
+fn t006_admin_gated_pin_upgrade_and_rollback() {
+    let (env, mut backend, _rules, admin1, op1, agent1, _rail) = setup_harness();
+    let wasm_v1 = BytesN::from_array(&env, &[0x11u8; 32]);
+    let wasm_v2 = BytesN::from_array(&env, &[0x22u8; 32]);
+    let zero_hash = BytesN::from_array(&env, &[0u8; 32]);
+
+    assert_eq!(
+        exec_pin_wasm(&mut backend, op1.clone(), wasm_v1.clone()),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(
+        exec_upgrade(&mut backend, agent1.clone(), wasm_v2.clone()),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(exec_rollback(&mut backend, op1), Err(ContractError::Auth));
+    assert_eq!(
+        exec_pin_wasm(&mut backend, admin1.clone(), zero_hash.clone()),
+        Err(ContractError::State)
+    );
+    assert_eq!(
+        exec_rollback(&mut backend, admin1.clone()),
+        Err(ContractError::State)
+    );
+
+    exec_pin_wasm(&mut backend, admin1.clone(), wasm_v1.clone()).unwrap();
+    assert_eq!(backend.active_wasm.as_ref(), Some(&wasm_v1));
+    assert_eq!(backend.prev_wasm, None);
+    assert_eq!(backend.events.last().copied(), Some("WasmPinned"));
+    assert_eq!(
+        exec_pin_wasm(&mut backend, admin1.clone(), wasm_v1.clone()),
+        Err(ContractError::State)
+    );
+
+    assert_eq!(
+        exec_upgrade(&mut backend, admin1.clone(), zero_hash),
+        Err(ContractError::State)
+    );
+    assert_eq!(
+        exec_upgrade(&mut backend, admin1.clone(), wasm_v1.clone()),
+        Err(ContractError::State)
+    );
+
+    exec_upgrade(&mut backend, admin1.clone(), wasm_v2.clone()).unwrap();
+    assert_eq!(backend.active_wasm.as_ref(), Some(&wasm_v2));
+    assert_eq!(backend.prev_wasm.as_ref(), Some(&wasm_v1));
+    assert_eq!(backend.wasm_updates, std::vec![[0x22u8; 32]]);
+    assert_eq!(backend.events.last().copied(), Some("Upgraded"));
+
+    exec_rollback(&mut backend, admin1.clone()).unwrap();
+    assert_eq!(backend.active_wasm.as_ref(), Some(&wasm_v1));
+    assert_eq!(backend.prev_wasm, None);
+    assert_eq!(backend.wasm_updates, std::vec![[0x22u8; 32], [0x11u8; 32]]);
+    assert_eq!(backend.events.last().copied(), Some("RolledBack"));
+
+    assert_eq!(
+        exec_rollback(&mut backend, admin1),
+        Err(ContractError::State)
+    );
 }

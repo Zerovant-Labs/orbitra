@@ -79,6 +79,81 @@ pub fn exec_remove<B: PolicyBackend>(
     Ok(())
 }
 
+pub fn exec_pin_wasm<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    current_wasm_hash: BytesN<32>,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    backend.check_resource_bounds(32, 64)?;
+
+    if is_zero_b32(&current_wasm_hash) {
+        return Err(ContractError::State);
+    }
+    if backend.get_active_wasm()?.is_some() {
+        return Err(ContractError::State);
+    }
+
+    backend.set_active_wasm(&current_wasm_hash)?;
+    backend.extend_instance_ttl();
+    backend.emit_wasm_pinned(current_wasm_hash);
+    Ok(())
+}
+
+pub fn exec_upgrade<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    new_wasm_hash: BytesN<32>,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    backend.check_resource_bounds(32, 64)?;
+
+    if is_zero_b32(&new_wasm_hash) {
+        return Err(ContractError::State);
+    }
+    if let Some(current) = backend.get_active_wasm()? {
+        if current == new_wasm_hash {
+            return Err(ContractError::State);
+        }
+        backend.set_prev_wasm(Some(&current))?;
+    }
+
+    backend.set_active_wasm(&new_wasm_hash)?;
+    backend.update_contract_wasm(&new_wasm_hash)?;
+    backend.extend_instance_ttl();
+    backend.emit_upgraded(new_wasm_hash);
+    Ok(())
+}
+
+pub fn exec_rollback<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    backend.check_resource_bounds(32, 64)?;
+
+    let prev = backend.get_prev_wasm()?.ok_or(ContractError::State)?;
+    if is_zero_b32(&prev) {
+        return Err(ContractError::State);
+    }
+
+    backend.set_active_wasm(&prev)?;
+    backend.set_prev_wasm(None)?;
+    backend.update_contract_wasm(&prev)?;
+    backend.extend_instance_ttl();
+    backend.emit_rolled_back(prev);
+    Ok(())
+}
+
 pub fn exec_dispatch<B: PolicyBackend>(
     backend: &mut B,
     operator: Address,

@@ -41,6 +41,18 @@ async fn scope_rls(tx: &mut Transaction<'_, Postgres>, org_id: &str) -> Result<(
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct InboxRecord<'a> {
+    pub id: &'a str,
+    pub org_id: &'a str,
+    pub network: &'a NetworkId,
+    pub event_key: &'a str,
+    pub payload_hash: &'a str,
+    pub height: u64,
+    pub position: i32,
+    pub observed_at: &'a str,
+}
+
 impl PgIndexerStore {
     pub async fn connect(database_url: &str) -> Result<Self, String> {
         let pool = PgPoolOptions::new()
@@ -75,7 +87,11 @@ impl PgIndexerStore {
     }
 
     pub async fn upsert_checkpoint_sqlx(&self, cp: &IndexerCheckpoint) -> Result<(), String> {
-        let mut tx = self.pool.begin().await.map_err(|e| format!("begin cp tx: {e}"))?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("begin cp tx: {e}"))?;
         scope_rls(&mut tx, &cp.org_id).await?;
         let net = network_db_str(&cp.network);
         sqlx::query(
@@ -98,40 +114,38 @@ impl PgIndexerStore {
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("upsert_checkpoint_sqlx: {e}"))?;
-        tx.commit().await.map_err(|e| format!("commit cp tx: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit cp tx: {e}"))?;
         Ok(())
     }
 
-    pub async fn insert_inbox_sqlx(
-        &self,
-        id: &str,
-        org_id: &str,
-        network: &NetworkId,
-        event_key: &str,
-        payload_hash: &str,
-        height: u64,
-        position: i32,
-        observed_at: &str,
-    ) -> Result<bool, String> {
-        let mut tx = self.pool.begin().await.map_err(|e| format!("begin inbox tx: {e}"))?;
-        scope_rls(&mut tx, org_id).await?;
+    pub async fn insert_inbox_sqlx(&self, rec: &InboxRecord<'_>) -> Result<bool, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("begin inbox tx: {e}"))?;
+        scope_rls(&mut tx, rec.org_id).await?;
         let res = sqlx::query(
             "INSERT INTO orb_inbox (id, org_id, network, event_key, payload_hash, height, position, observed_at) \
              VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::numeric(38,0), $7, $8::timestamptz) \
              ON CONFLICT (org_id, network, event_key) DO NOTHING",
         )
-        .bind(id)
-        .bind(org_id)
-        .bind(network_db_str(network))
-        .bind(event_key)
-        .bind(payload_hash)
-        .bind(height.to_string())
-        .bind(position)
-        .bind(observed_at)
+        .bind(rec.id)
+        .bind(rec.org_id)
+        .bind(network_db_str(rec.network))
+        .bind(rec.event_key)
+        .bind(rec.payload_hash)
+        .bind(rec.height.to_string())
+        .bind(rec.position)
+        .bind(rec.observed_at)
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("insert_inbox_sqlx: {e}"))?;
-        tx.commit().await.map_err(|e| format!("commit inbox tx: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit inbox tx: {e}"))?;
         Ok(res.rows_affected() > 0)
     }
 
@@ -145,7 +159,11 @@ impl PgIndexerStore {
         let lease_until_secs = now_secs.saturating_add(LEASE_DURATION_SECS);
         let lease_until_rfc3339 = format_utc_rfc3339(lease_until_secs);
 
-        let mut tx = self.pool.begin().await.map_err(|e| format!("begin lease tx: {e}"))?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("begin lease tx: {e}"))?;
         scope_rls(&mut tx, org_id).await?;
 
         let row_opt = sqlx::query(
@@ -177,7 +195,9 @@ impl PgIndexerStore {
         .await
         .map_err(|e| format!("lease_outbox_sqlx: {e}"))?;
 
-        tx.commit().await.map_err(|e| format!("commit lease tx: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit lease tx: {e}"))?;
 
         let Some(r) = row_opt else {
             return Ok(None);
@@ -215,8 +235,14 @@ mod tests {
 
     #[test]
     fn outcome_and_network_mappings_match_migrations() {
-        assert_eq!(network_db_str(&NetworkId::StellarTestnet), "stellar:testnet");
-        assert_eq!(network_db_str(&NetworkId::Eip15511155111), "eip155:11155111");
+        assert_eq!(
+            network_db_str(&NetworkId::StellarTestnet),
+            "stellar:testnet"
+        );
+        assert_eq!(
+            network_db_str(&NetworkId::Eip15511155111),
+            "eip155:11155111"
+        );
         assert_eq!(outcome_from_db("PENDING").unwrap(), Outcome::Pending);
         assert_eq!(epoch_default_rfc3339(), "1970-01-01T00:00:00Z");
     }
@@ -249,37 +275,40 @@ mod tests {
             network: NetworkId::StellarTestnet,
             stream: "soroban:events".to_owned(),
             height: "6286384".to_owned(),
-            block_hash: "0x1111111111111111111111111111111111111111111111111111111111111111".to_owned(),
+            block_hash: "0x1111111111111111111111111111111111111111111111111111111111111111"
+                .to_owned(),
             cursor: "6286384-1".to_owned(),
             updated_at: "2026-12-17T00:00:00Z".to_owned(),
         };
-        pg.upsert_checkpoint_sqlx(&cp).await.expect("upsert checkpoint");
+        pg.upsert_checkpoint_sqlx(&cp)
+            .await
+            .expect("upsert checkpoint");
 
         let ev_key = "0x2222222222222222222222222222222222222222222222222222222222222222";
         let inserted_1 = pg
-            .insert_inbox_sqlx(
-                inbox_id,
+            .insert_inbox_sqlx(&InboxRecord {
+                id: inbox_id,
                 org_id,
-                &NetworkId::StellarTestnet,
-                ev_key,
-                ev_key,
-                6_286_384,
-                0,
-                "2026-12-17T00:00:00Z",
-            )
+                network: &NetworkId::StellarTestnet,
+                event_key: ev_key,
+                payload_hash: ev_key,
+                height: 6_286_384,
+                position: 0,
+                observed_at: "2026-12-17T00:00:00Z",
+            })
             .await
             .expect("first inbox insert");
         let inserted_2 = pg
-            .insert_inbox_sqlx(
-                inbox_id,
+            .insert_inbox_sqlx(&InboxRecord {
+                id: inbox_id,
                 org_id,
-                &NetworkId::StellarTestnet,
-                ev_key,
-                ev_key,
-                6_286_384,
-                0,
-                "2026-12-17T00:00:00Z",
-            )
+                network: &NetworkId::StellarTestnet,
+                event_key: ev_key,
+                payload_hash: ev_key,
+                height: 6_286_384,
+                position: 0,
+                observed_at: "2026-12-17T00:00:00Z",
+            })
             .await
             .expect("duplicate inbox dedup");
         assert!(inserted_1);

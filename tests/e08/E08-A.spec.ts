@@ -256,26 +256,24 @@ describe("E08-A design tokens, safety, and shell", () => {
   test("design-system.md light/dark tokens, grid, tabular-nums, and reduced-motion rules exist in theme.css", () => {
     const css = fs.readFileSync(path.join(WEB_DIR, "app/theme.css"), "utf8");
     const requiredTokens = [
-      "#F6F8FA",
-      "#09131C",
-      "#FFFFFF",
-      "#10212E",
-      "#112333",
-      "#F4F8FC",
-      "#44596B",
-      "#B5C6D6",
-      "#718496",
-      "#698398",
-      "#005C58",
-      "#62E1CD",
-      "#116238",
-      "#78E4A3",
-      "#804100",
+      "#0d0708",
+      "#09090b",
+      "#161012",
+      "#121215",
+      "#F5F0EB",
+      "#F4F4F5",
+      "#C2B8B3",
+      "#A1A1AA",
+      "#7A6E70",
+      "#52525B",
+      "#FF8A4C",
+      "#E4E4E7",
+      "#EAE4DD",
+      "#FAFAFA",
       "#FFD183",
-      "#A21D32",
       "#FFADB8",
-      "#485568",
-      "#BDC7D5",
+      "#C9BFBA",
+      "#D4D4D8",
       "tabular-nums",
       "ui-monospace",
       "system-ui",
@@ -297,9 +295,11 @@ describe("E08-A design tokens, safety, and shell", () => {
     const layoutSrc = fs.readFileSync(path.join(WEB_DIR, "app/layout.tsx"), "utf8");
     const errorSrc = fs.readFileSync(path.join(WEB_DIR, "app/error.tsx"), "utf8");
 
-    assert.match(errorSrc, /viewBox="0 0 32 32"/);
-    assert.match(errorSrc, /strokeWidth="2"/);
-    assert.match(errorSrc, /<rect/);
+    const brandSrc = fs.readFileSync(path.join(WEB_DIR, "src/brand.ts"), "utf8");
+    assert.match(errorSrc, /OrbitraMark/);
+    assert.match(errorSrc, /OrbitraWordmark/);
+    assert.match(brandSrc, /export const MARK_PATHS/);
+    assert.match(brandSrc, /export const WORDMARK_PATHS/);
     assert.match(layoutSrc, /href="#main-content"/);
 
     const expectedHeaderLabels = [
@@ -350,18 +350,47 @@ describe("E08-A design tokens, safety, and shell", () => {
 });
 
 describe("E08-A documentation registry, disk fallback, search, and XSS sanitization", () => {
-  test("maps all 29 canonical documentation slugs from docs-information-architecture.md in order", () => {
-    const iaText = fs.readFileSync(
-      path.join(REPO_ROOT, "planning/ux/docs-information-architecture.md"),
-      "utf8"
-    );
-    const expectedPaths = Array.from(iaText.matchAll(/\|\s*(docs\/[^|\s]+\.md)\s*\|/g), (m) => m[1]);
+  test("maps all 29 canonical documentation slugs in order and matches docs/ on disk", () => {
+    const expectedPaths = [
+      "docs/index.md",
+      "docs/getting-started/overview.md",
+      "docs/getting-started/quickstart.md",
+      "docs/getting-started/testnet-setup.md",
+      "docs/concepts/treasury.md",
+      "docs/concepts/policies.md",
+      "docs/concepts/agents-and-authorization.md",
+      "docs/concepts/intent-lifecycle.md",
+      "docs/concepts/settlement-and-recovery.md",
+      "docs/concepts/money-fees-and-finality.md",
+      "docs/integrations/overview.md",
+      "docs/integrations/cctp.md",
+      "docs/integrations/layerzero.md",
+      "docs/integrations/axelar.md",
+      "docs/integrations/wallets.md",
+      "docs/developers/api-reference.md",
+      "docs/developers/sdk.md",
+      "docs/developers/events-webhooks.md",
+      "docs/developers/errors.md",
+      "docs/developers/examples.md",
+      "docs/operators/local-development.md",
+      "docs/operators/deployment.md",
+      "docs/operators/monitoring-and-recovery.md",
+      "docs/security/trust-model.md",
+      "docs/security/limitations.md",
+      "docs/reference/contract-addresses.md",
+      "docs/reference/route-capabilities.md",
+      "docs/reference/release-evidence.md",
+      "docs/faq.md",
+    ];
     assert.equal(expectedPaths.length, 29);
     assert.equal(DOC_ENTRIES.length, 29);
     assert.deepEqual(
       DOC_ENTRIES.map((d) => d.sourceFile),
       expectedPaths
     );
+    for (const rel of expectedPaths) {
+      assert.equal(fs.existsSync(path.join(REPO_ROOT, rel)), true, `Missing canonical doc ${rel}`);
+    }
 
     for (const entry of DOC_ENTRIES) {
       const loaded = loadDocBySlug([...entry.slug]);
@@ -386,7 +415,7 @@ describe("E08-A documentation registry, disk fallback, search, and XSS sanitizat
     assert.ok(fallbackDoc);
     assert.equal(fallbackDoc.loadedFromDisk, false, "uncreated docs/* must cleanly fall back");
     assert.ok(fallbackDoc.markdown.includes("## Prerequisites"));
-    assert.equal(resolveDocSpec(["..", "AGENTS.md"]), null);
+    assert.equal(resolveDocSpec(["..", "README.md"]), null);
     assert.equal(resolveDocSpec(["unknown", "slug"]), null);
   });
 
@@ -413,7 +442,7 @@ describe("E08-A documentation registry, disk fallback, search, and XSS sanitizat
       "data:text/html,<script>alert(1)</script>",
       "vbscript:msgbox(1)",
       "//evil.example.com/phish",
-      "../../AGENTS.md",
+      "../../README.md",
       "https://sepolia.etherscan.io/tx/0x01",
       "https://stellar.expert/explorer/testnet/tx/abc",
     ];

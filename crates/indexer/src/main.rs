@@ -16,11 +16,39 @@ pub use outbox::{
 use orbitra_rail_common::{Action, DomainError, NetworkId, RouteId};
 use std::{path::PathBuf, process::ExitCode};
 
-fn run_cli(args: &[String]) -> Result<(), String> {
-    let mode = std::env::var("ORBITRA_MODE").unwrap_or_else(|_| "LOCAL".to_owned());
-    if mode != "LOCAL" {
-        return Err(DomainError::Unavailable.to_string());
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OrbitraMode {
+    Local,
+    Testnet,
+}
+
+impl OrbitraMode {
+    fn parse(raw: &str) -> Result<Self, DomainError> {
+        match raw.trim() {
+            "LOCAL" => Ok(Self::Local),
+            "TESTNET" => Ok(Self::Testnet),
+            _ => Err(DomainError::Unavailable),
+        }
     }
+}
+
+fn validate_cli_mode(mode_raw: &str, seed_demo: Option<&str>) -> Result<OrbitraMode, String> {
+    let mode = OrbitraMode::parse(mode_raw).map_err(|err| err.to_string())?;
+    let demo_enabled =
+        seed_demo.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true"));
+    match mode {
+        OrbitraMode::Local => Ok(mode),
+        OrbitraMode::Testnet if demo_enabled => Err(DomainError::Unavailable.to_string()),
+        OrbitraMode::Testnet => Ok(mode),
+    }
+}
+
+mod daemon;
+
+fn run_cli(args: &[String]) -> Result<(), String> {
+    let mode_raw = std::env::var("ORBITRA_MODE").unwrap_or_else(|_| "LOCAL".to_owned());
+    let seed_demo = std::env::var("ORBITRA_SEED_DEMO").ok();
+    let _mode = validate_cli_mode(&mode_raw, seed_demo.as_deref())?;
     if args.is_empty() {
         return Err(DomainError::Unavailable.to_string());
     }
@@ -173,6 +201,12 @@ fn run_cli(args: &[String]) -> Result<(), String> {
                 }
                 Ok::<(), String>(())
             })
+        }
+        "daemon" => {
+            let cfg = daemon::DaemonConfig::from_env_and_args(&args[1..])?;
+            let rt = tokio::runtime::Runtime::new()
+                .map_err(|e| format!("failed to build tokio runtime: {e}"))?;
+            rt.block_on(daemon::run_daemon(&cfg))
         }
         "poll-once" => {
             let db_url = std::env::var("DATABASE_URL")
@@ -392,5 +426,36 @@ mod tests {
     #[test]
     fn bare_cli_fails_closed() {
         assert!(run_cli(&[]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod mode_tests {
+    use super::*;
+
+    #[test]
+    fn indexer_mode_allows_local_and_testnet_and_fails_closed_otherwise() {
+        assert_eq!(validate_cli_mode("LOCAL", None), Ok(OrbitraMode::Local));
+        assert_eq!(
+            validate_cli_mode("LOCAL", Some("1")),
+            Ok(OrbitraMode::Local)
+        );
+        assert_eq!(validate_cli_mode("TESTNET", None), Ok(OrbitraMode::Testnet));
+        assert_eq!(
+            validate_cli_mode("TESTNET", Some("0")),
+            Ok(OrbitraMode::Testnet)
+        );
+        assert_eq!(
+            validate_cli_mode("TESTNET", Some("1")),
+            Err(DomainError::Unavailable.to_string())
+        );
+        assert_eq!(
+            validate_cli_mode("MAINNET", None),
+            Err(DomainError::Unavailable.to_string())
+        );
+        assert_eq!(
+            validate_cli_mode("", None),
+            Err(DomainError::Unavailable.to_string())
+        );
     }
 }

@@ -97,12 +97,24 @@ export function EcosystemTopology({
   const spotlight = usePointerSpotlight();
   const labelId = useId();
 
-  const activeRail: RailKey =
+    const activeRail: RailKey =
     hoveredNode === "cctp" || hoveredNode === "layerzero" || hoveredNode === "axelar"
       ? hoveredNode
       : selectedRail;
-  const meta = RAIL_TOPOLOGIES[activeRail];
-  const matchedRoute = routes.find((r) => r.capability.route === meta.routeId);
+  const baseMeta = RAIL_TOPOLOGIES[activeRail];
+  const matchedRoute = routes.find((r) => r.capability.route === baseMeta.routeId);
+  const meta: RailTopologyMeta =
+    mode === "TESTNET" && activeRail === "cctp"
+      ? {
+          ...baseMeta,
+          blocker: "LIVE_VERIFIED · Stellar CBLCHD... <-> Sepolia 0x1324eE... (L02-L04, L08)",
+        }
+      : matchedRoute && !matchedRoute.capability.available && mode === "TESTNET"
+        ? {
+            ...baseMeta,
+            blocker: `${matchedRoute.blocker} (${baseMeta.key.toUpperCase()} disabled in manifest)`,
+          }
+        : baseMeta;
 
   function nodeRelation(node: NodeId): "active" | "connected" | "dimmed" {
     if (hoveredNode === node || (!hoveredNode && node === selectedRail)) {

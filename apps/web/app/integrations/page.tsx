@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { NetworkRouteFilter } from "../error";
-import { CANONICAL_ROUTES, getCanonicalUrl, getOrbitraMode } from "../../src/docs";
+import { NetworkRouteFilter } from "../../src/components/widgets";
+import {
+  LIVE_TESTNET_CONTRACTS,
+  getCanonicalRoutes,
+  getCanonicalUrl,
+  getOrbitraMode,
+} from "../../src/docs";
 
 export const metadata: Metadata = {
   title: "Supported routes | Orbitra",
@@ -13,6 +18,8 @@ export const metadata: Metadata = {
 
 export default function IntegrationsPage() {
   const mode = getOrbitraMode();
+  const isTestnet = mode === "TESTNET";
+  const routes = getCanonicalRoutes(mode);
 
   return (
     <div className="orb-container">
@@ -20,7 +27,9 @@ export default function IntegrationsPage() {
         <header className="orb-hero-panel orb-span-full">
           <div className="orb-row-wrap">
             <span className="orb-chip orb-chip-accent">Testnet routes · {mode}</span>
-            <span className="orb-chip orb-chip-unknown">No published testnet proof yet.</span>
+            <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
+              {isTestnet ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."}
+            </span>
           </div>
           <h1 className="orb-hero-title">Supported routes</h1>
           <p className="orb-lead">
@@ -37,7 +46,7 @@ export default function IntegrationsPage() {
         </header>
 
         <div className="orb-span-full">
-          <NetworkRouteFilter routes={CANONICAL_ROUTES} />
+          <NetworkRouteFilter routes={routes} mode={mode} />
         </div>
 
         <section
@@ -62,7 +71,9 @@ export default function IntegrationsPage() {
         >
           <h2 id="integrations-refs-heading">References</h2>
           <p>
-            Pinned upstream specifications and contract manifests are documented internally; external live explorer proof links remain omitted until verified testnet evidence is published.
+            {isTestnet
+              ? "Live Circle CCTP V2 deployments on Stellar Testnet and Ethereum Sepolia are linked below; LayerZero OFT (B02) and Axelar ITS (B03) remain gated."
+              : "Pinned upstream specifications and contract manifests are documented internally; external live explorer proof links remain omitted until verified testnet evidence is published."}
           </p>
           <div className="orb-stack-8">
             <Link href="/docs/integrations/cctp" className="orb-footer-link">Circle CCTP V2 integration</Link>
@@ -70,9 +81,21 @@ export default function IntegrationsPage() {
             <Link href="/docs/integrations/axelar" className="orb-footer-link">Axelar ITS integration</Link>
             <Link href="/docs/reference/contract-addresses" className="orb-footer-link">Pinned contract addresses</Link>
           </div>
-          <p className="orb-muted">
-            No published testnet proof yet. External explorer URLs are unavailable in local mode.
-          </p>
+          {isTestnet ? (
+            <ul className="orb-stack-8">
+              {LIVE_TESTNET_CONTRACTS.map((item) => (
+                <li key={item.address}>
+                  <a href={item.explorerUrl} target="_blank" rel="noreferrer" className="orb-footer-link">
+                    {item.label}: <code className="orb-mono">{item.address}</code>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="orb-muted">
+              No published testnet proof yet. External explorer URLs are unavailable in local mode.
+            </p>
+          )}
         </section>
       </div>
     </div>

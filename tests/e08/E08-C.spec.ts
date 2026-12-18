@@ -9,6 +9,11 @@ import { fileURLToPath } from "node:url";
 import crypto from "node:crypto";
 
 import * as wallet from "../../apps/web/src/wallet.ts";
+import {
+  parseUpstreamOrigin,
+  proxyOrbitraApi,
+  resolveUpstreamOrigin,
+} from "../../apps/web/src/upstream.ts";
 
 const RESOLVE_HOOK_SOURCE = `
 export async function resolve(specifier, context, nextResolve) {
@@ -1058,20 +1063,91 @@ describe("E08-C (ORB-REQ-031 / INV-031 / T-031) - Wallet, Session, Confirm & Liv
           `Forbidden external explorer link in HTML on ${route}`,
         );
       }
-    } finally {
-      if (!exited) {
-        child.kill("SIGTERM");
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(() => {
-            if (!exited) child.kill("SIGKILL");
-            resolve();
-          }, 3_000);
-          child.once("exit", () => {
-            clearTimeout(timer);
-            resolve();
+      } finally {
+        if (!exited) {
+          child.kill("SIGTERM");
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(() => {
+              if (!exited) child.kill("SIGKILL");
+              resolve();
+            }, 3_000);
+            child.once("exit", () => {
+              clearTimeout(timer);
+              resolve();
+            });
           });
-        });
+        }
       }
+    });
+
+  it("wires WorkspaceConfirmationHost, browser wallets, and API session hooks in /app", () => {
+    const controlsSource = fs.readFileSync(
+      path.join(WEB_DIR, "src/controls.tsx"),
+      "utf8",
+    );
+    const clientSource = fs.readFileSync(
+      path.join(WEB_DIR, "src/client.ts"),
+      "utf8",
+    );
+    const layoutSource = fs.readFileSync(
+      path.join(WEB_DIR, "app/layout.tsx"),
+      "utf8",
+    );
+
+    assert.match(controlsSource, /WalletConfirmationDialog/);
+    assert.match(controlsSource, /WorkspaceConfirmationHost/);
+    assert.match(controlsSource, /connectBrowserWallet/);
+    assert.match(controlsSource, /verifyWalletSession/);
+    assert.match(clientSource, /OrbitraSessionClient/);
+    assert.match(clientSource, /connectStellarWallet/);
+    assert.match(clientSource, /connectEvmWallet/);
+    assert.match(clientSource, /subscribeWalletEvents/);
+    assert.match(clientSource, /restoreIntentAfterReload/);
+    assert.match(clientSource, /\/api\/runtime/);
+    assert.match(clientSource, /data-orbitra-api/);
+    assert.match(layoutSource, /data-orbitra-api/);
+    assert.match(layoutSource, /ORBITRA_API_UPSTREAM/);
+    assert.equal(layoutSource.includes("process.env.ORBITRA_API_UPSTREAM ?? \"http"), false);
+  });
+
+  it("allows Compose internal http://api:8080 upstream while rejecting untrusted http hosts", async () => {
+    assert.equal(parseUpstreamOrigin(undefined), null);
+    assert.equal(parseUpstreamOrigin(""), null);
+    assert.equal(parseUpstreamOrigin("ftp://127.0.0.1:8080"), null);
+    assert.equal(parseUpstreamOrigin("http://evil.example:8080"), null);
+    assert.equal(parseUpstreamOrigin("http://169.254.169.254/latest"), null);
+    assert.equal(parseUpstreamOrigin("http://user:pass@localhost:8080"), null);
+
+    assert.equal(parseUpstreamOrigin("http://127.0.0.1:8080")?.origin, "http://127.0.0.1:8080");
+    assert.equal(parseUpstreamOrigin("http://localhost:8080")?.origin, "http://localhost:8080");
+    assert.equal(parseUpstreamOrigin("http://api:8080")?.origin, "http://api:8080");
+    assert.equal(parseUpstreamOrigin("https://api.orbitra.example")?.origin, "https://api.orbitra.example");
+
+    const prevUpstream = process.env.ORBITRA_API_UPSTREAM;
+    const prevUrl = process.env.ORBITRA_API_URL;
+    try {
+      process.env.ORBITRA_API_UPSTREAM = "";
+      process.env.ORBITRA_API_URL = "";
+      assert.equal(resolveUpstreamOrigin(), null);
+      const unconfigured = await proxyOrbitraApi(
+        new Request("http://127.0.0.1:3000/healthz"),
+        "/healthz",
+      );
+      assert.equal(unconfigured.status, 503);
+      const payload = (await unconfigured.json()) as { traceId: string };
+      assert.equal(payload.traceId, "web-proxy-unconfigured");
+
+      process.env.ORBITRA_API_UPSTREAM = "http://api:8080";
+      assert.equal(resolveUpstreamOrigin()?.origin, "http://api:8080");
+
+      process.env.ORBITRA_API_UPSTREAM = "";
+      process.env.ORBITRA_API_URL = "http://127.0.0.1:18080";
+      assert.equal(resolveUpstreamOrigin()?.origin, "http://127.0.0.1:18080");
+    } finally {
+      if (prevUpstream === undefined) delete process.env.ORBITRA_API_UPSTREAM;
+      else process.env.ORBITRA_API_UPSTREAM = prevUpstream;
+      if (prevUrl === undefined) delete process.env.ORBITRA_API_URL;
+      else process.env.ORBITRA_API_URL = prevUrl;
     }
   });
 });

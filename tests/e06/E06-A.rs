@@ -18,9 +18,10 @@ use orbitra_rail_common::{
     Reason, Role, RouteId, Rules, Submit, User, Verify,
 };
 use std::{
+    fs,
     io::{Read, Write},
-    net::{SocketAddr, TcpStream},
-    path::PathBuf,
+    net::{SocketAddr, TcpListener, TcpStream},
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
 };
@@ -72,18 +73,383 @@ const ID_B_PREP: &str = "22222222-2222-4222-8222-600000000001";
 const IDEM_1: &str = "33333333-3333-4333-8333-000000000001";
 const IDEM_2: &str = "33333333-3333-4333-8333-000000000002";
 
-struct PgContainer {
-    id: String,
+enum PgBackend {
+    Docker {
+        container_id: String,
+    },
+    Host {
+        bin_dir: PathBuf,
+        root_dir: PathBuf,
+        data_dir: PathBuf,
+        port: u16,
+    },
 }
 
-impl Drop for PgContainer {
+enum CleanupTarget {
+    Docker(String),
+    Host { root_dir: PathBuf, port: u16 },
+}
+
+impl PgBackend {
+    fn clone_info(&self) -> CleanupTarget {
+        match self {
+            PgBackend::Docker { container_id } => CleanupTarget::Docker(container_id.clone()),
+            PgBackend::Host { root_dir, port, .. } => CleanupTarget::Host {
+                root_dir: root_dir.clone(),
+                port: *port,
+            },
+        }
+    }
+}
+
+struct TestPgDb {
+    backend: PgBackend,
+}
+
+impl Drop for TestPgDb {
     fn drop(&mut self) {
-        if !self.id.is_empty() {
-            let _ = Command::new("docker")
-                .args(["rm", "--force", &self.id])
+        match &self.backend {
+            PgBackend::Docker { container_id } => {
+                if !container_id.is_empty() {
+                    let _ = Command::new("docker")
+                        .args(["rm", "--force", container_id])
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                }
+            }
+            PgBackend::Host {
+                bin_dir,
+                root_dir,
+                data_dir,
+                ..
+            } => {
+                if data_dir.join("postmaster.pid").exists() {
+                    let pg_ctl = host_pg_exe(bin_dir, "pg_ctl");
+                    let _ = Command::new(pg_ctl)
+                        .args([
+                            "-D",
+                            &data_dir.to_string_lossy(),
+                            "-m",
+                            "fast",
+                            "-w",
+                            "stop",
+                        ])
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                }
+                let _ = fs::remove_dir_all(root_dir);
+            }
+        }
+    }
+}
+
+fn host_pg_exe(bin_dir: &Path, tool: &str) -> PathBuf {
+    let exe_name = if cfg!(windows) {
+        format!("{tool}.exe")
+    } else {
+        tool.to_owned()
+    };
+    bin_dir.join(exe_name)
+}
+
+fn find_host_pg17_bin() -> Option<PathBuf> {
+    if std::env::var("ORBITRA_PG_DOCKER").as_deref() == Ok("1") {
+        return None;
+    }
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(env_bin) = std::env::var("ORBITRA_PG_BIN") {
+        if !env_bin.trim().is_empty() {
+            candidates.push(PathBuf::from(env_bin.trim()));
+        }
+    }
+    for fixed in [
+        "/usr/lib/postgresql/17/bin",
+        "/opt/homebrew/opt/postgresql@17/bin",
+        "/usr/local/opt/postgresql@17/bin",
+        r"E:\Program Files\PostgreSQL\17\bin",
+        r"D:\Program Files\PostgreSQL\17\bin",
+        r"C:\Program Files\PostgreSQL\17\bin",
+    ] {
+        candidates.push(PathBuf::from(fixed));
+    }
+    if let Ok(path_env) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_env) {
+            candidates.push(dir);
+        }
+    }
+    for dir in candidates {
+        let initdb = host_pg_exe(&dir, "initdb");
+        let pg_ctl = host_pg_exe(&dir, "pg_ctl");
+        let postgres = host_pg_exe(&dir, "postgres");
+        let psql = host_pg_exe(&dir, "psql");
+        if initdb.is_file() && pg_ctl.is_file() && postgres.is_file() && psql.is_file() {
+            if let Ok(out) = Command::new(&postgres).arg("--version").output() {
+                if out.status.success() && String::from_utf8_lossy(&out.stdout).contains(" 17.") {
+                    return Some(dir);
+                }
+            }
+        }
+    }
+    None
+}
+
+impl TestPgDb {
+    fn start() -> Self {
+        if let Some(bin_dir) = find_host_pg17_bin() {
+            return Self::start_host(bin_dir);
+        }
+        Self::start_docker()
+    }
+
+    fn start_host(bin_dir: PathBuf) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port for host PG17");
+        let port = listener.local_addr().expect("ephemeral local_addr").port();
+        drop(listener);
+
+        let root_dir =
+            std::env::temp_dir().join(format!("orbitra-e06a-pg17-{}-{}", std::process::id(), port));
+        let _ = fs::remove_dir_all(&root_dir);
+        fs::create_dir_all(&root_dir).expect("create temp dir for host PG17");
+        let data_dir = root_dir.join("data");
+        let log_file = root_dir.join("server.log");
+
+        let initdb_out = Command::new(host_pg_exe(&bin_dir, "initdb"))
+            .args([
+                "-U",
+                "postgres",
+                "-A",
+                "trust",
+                "--encoding=UTF8",
+                "--locale=C",
+                "-D",
+                &data_dir.to_string_lossy(),
+            ])
+            .stdin(Stdio::null())
+            .output()
+            .expect("spawn host PG17 initdb");
+        assert!(
+            initdb_out.status.success(),
+            "host PG17 initdb failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&initdb_out.stdout),
+            String::from_utf8_lossy(&initdb_out.stderr)
+        );
+
+        {
+            let conf_path = data_dir.join("postgresql.conf");
+            let mut conf = fs::OpenOptions::new()
+                .append(true)
+                .open(&conf_path)
+                .expect("open postgresql.conf");
+            writeln!(
+                conf,
+                "\nlisten_addresses = '127.0.0.1'\nunix_socket_directories = ''\nport = {port}"
+            )
+            .expect("append host PG17 config");
+            conf.sync_all().expect("flush postgresql.conf");
+        }
+
+        let guard = Self {
+            backend: PgBackend::Host {
+                bin_dir: bin_dir.clone(),
+                root_dir: root_dir.clone(),
+                data_dir: data_dir.clone(),
+                port,
+            },
+        };
+
+        let pg_ctl_log_path = root_dir.join("pg_ctl.log");
+        let pg_ctl_out_file = fs::File::create(&pg_ctl_log_path).expect("create pg_ctl log file");
+        let pg_ctl_err_file = pg_ctl_out_file
+            .try_clone()
+            .expect("clone pg_ctl log file handle");
+
+        let start_status = Command::new(host_pg_exe(&bin_dir, "pg_ctl"))
+            .args([
+                "-D",
+                &data_dir.to_string_lossy(),
+                "-l",
+                &log_file.to_string_lossy(),
+                "-w",
+                "start",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(pg_ctl_out_file))
+            .stderr(Stdio::from(pg_ctl_err_file))
+            .status()
+            .expect("spawn host PG17 pg_ctl start");
+        if !start_status.success() {
+            let log_body = fs::read_to_string(&log_file).unwrap_or_default();
+            let ctl_body = fs::read_to_string(&pg_ctl_log_path).unwrap_or_default();
+            panic!(
+                "host PG17 pg_ctl start failed (status={start_status}): ctl={ctl_body} log={log_body}"
+            );
+        }
+
+        let probe = guard.exec_psql("SELECT 1;");
+        if probe.as_deref() != Ok("1") {
+            let log_body = fs::read_to_string(&log_file).unwrap_or_default();
+            let ctl_body = fs::read_to_string(&pg_ctl_log_path).unwrap_or_default();
+            panic!(
+                "host PG17 readiness probe failed: probe={probe:?} ctl={ctl_body} log={log_body}"
+            );
+        }
+        guard
+    }
+
+    fn start_docker() -> Self {
+        let run_out = Command::new("docker")
+            .args([
+                "run",
+                "--rm",
+                "-d",
+                "--network",
+                "none",
+                "-e",
+                "POSTGRES_HOST_AUTH_METHOD=trust",
+                PG_IMAGE,
+            ])
+            .output()
+            .expect("start postgres 17 container");
+        assert!(
+            run_out.status.success(),
+            "docker run failed: {}",
+            String::from_utf8_lossy(&run_out.stderr)
+        );
+        let container_id = String::from_utf8_lossy(&run_out.stdout).trim().to_owned();
+        assert!(!container_id.is_empty(), "container id must be non-empty");
+        let guard = Self {
+            backend: PgBackend::Docker {
+                container_id: container_id.clone(),
+            },
+        };
+
+        let mut ready = false;
+        for _ in 0..60 {
+            let status = Command::new("docker")
+                .args([
+                    "exec",
+                    &container_id,
+                    "pg_isready",
+                    "-U",
+                    "postgres",
+                    "-d",
+                    "postgres",
+                    "-h",
+                    "127.0.0.1",
+                ])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .status();
+                .status()
+                .expect("run pg_isready");
+            if status.success() {
+                ready = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        assert!(ready, "postgres 17 container did not become ready in time");
+        guard
+    }
+
+    fn exec_psql(&self, sql: &str) -> Result<String, String> {
+        let mut child = match &self.backend {
+            PgBackend::Docker { container_id } => Command::new("docker")
+                .args([
+                    "exec",
+                    "-i",
+                    container_id,
+                    "psql",
+                    "-XAtq",
+                    "-U",
+                    "postgres",
+                    "-d",
+                    "postgres",
+                    "-v",
+                    "ON_ERROR_STOP=1",
+                ])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(|e| format!("failed to spawn docker exec psql: {e}"))?,
+            PgBackend::Host { bin_dir, port, .. } => Command::new(host_pg_exe(bin_dir, "psql"))
+                .args([
+                    "-XAtq",
+                    "-h",
+                    "127.0.0.1",
+                    "-p",
+                    &port.to_string(),
+                    "-U",
+                    "postgres",
+                    "-d",
+                    "postgres",
+                    "-v",
+                    "ON_ERROR_STOP=1",
+                ])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(|e| format!("failed to spawn host psql: {e}"))?,
+        };
+
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(sql.as_bytes())
+                .map_err(|e| format!("failed to write SQL to psql stdin: {e}"))?;
+        }
+
+        let output = child
+            .wait_with_output()
+            .map_err(|e| format!("failed to wait on psql: {e}"))?;
+        if output.status.success() {
+            Ok(String::from_utf8_lossy(&output.stdout)
+                .replace("\r\n", "\n")
+                .trim()
+                .to_owned())
+        } else {
+            Err(format!(
+                "psql failed (status={}): stdout={} stderr={}",
+                output.status,
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            ))
+        }
+    }
+
+    fn verify_cleaned_up(self) {
+        match self.backend.clone_info() {
+            CleanupTarget::Docker(removed_id) => {
+                drop(self);
+                let inspect_after = Command::new("docker")
+                    .args(["inspect", &removed_id])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .expect("docker inspect after cleanup");
+                assert!(
+                    !inspect_after.success(),
+                    "disposable postgres container must be removed after test"
+                );
+            }
+            CleanupTarget::Host { root_dir, port } => {
+                drop(self);
+                assert!(
+                    TcpStream::connect_timeout(
+                        &SocketAddr::from(([127, 0, 0, 1], port)),
+                        Duration::from_millis(200),
+                    )
+                    .is_err(),
+                    "disposable host postgres server must stop listening on port {port}"
+                );
+                assert!(
+                    !root_dir.exists(),
+                    "disposable host postgres directory {} must be removed",
+                    root_dir.display()
+                );
+            }
         }
     }
 }
@@ -97,48 +463,6 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-fn docker_exec_psql(container: &str, sql: &str) -> Result<String, String> {
-    let mut child = Command::new("docker")
-        .args([
-            "exec",
-            "-i",
-            container,
-            "psql",
-            "-XAtq",
-            "-U",
-            "postgres",
-            "-d",
-            "postgres",
-            "-v",
-            "ON_ERROR_STOP=1",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("failed to spawn docker exec psql: {e}"))?;
-
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(sql.as_bytes())
-            .map_err(|e| format!("failed to write SQL to psql stdin: {e}"))?;
-    }
-
-    let output = child
-        .wait_with_output()
-        .map_err(|e| format!("failed to wait on psql: {e}"))?;
-    if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
-    } else {
-        Err(format!(
-            "psql failed (status={}): stdout={} stderr={}",
-            output.status,
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        ))
-    }
-}
-
 #[test]
 fn t_021_fresh_db_rls_views_and_composite_fk_isolation() {
     let root = repo_root();
@@ -147,62 +471,17 @@ fn t_021_fresh_db_rls_views_and_composite_fk_isolation() {
     let sql_0002 = std::fs::read_to_string(root.join("migrations/0002_projection.sql"))
         .expect("read 0002_projection.sql");
 
-    let run_out = Command::new("docker")
-        .args([
-            "run",
-            "--rm",
-            "-d",
-            "--network",
-            "none",
-            "-e",
-            "POSTGRES_HOST_AUTH_METHOD=trust",
-            PG_IMAGE,
-        ])
-        .output()
-        .expect("start postgres 17 container");
-    assert!(
-        run_out.status.success(),
-        "docker run failed: {}",
-        String::from_utf8_lossy(&run_out.stderr)
-    );
-    let container_id = String::from_utf8_lossy(&run_out.stdout).trim().to_owned();
-    assert!(!container_id.is_empty(), "container id must be non-empty");
-    let guard = PgContainer {
-        id: container_id.clone(),
-    };
+    let guard = TestPgDb::start();
 
-    let mut ready = false;
-    for _ in 0..60 {
-        let status = Command::new("docker")
-            .args([
-                "exec",
-                &guard.id,
-                "pg_isready",
-                "-U",
-                "postgres",
-                "-d",
-                "postgres",
-                "-h",
-                "127.0.0.1",
-            ])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .expect("run pg_isready");
-        if status.success() {
-            ready = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(500));
-    }
-    assert!(ready, "postgres 17 container did not become ready in time");
-
-    docker_exec_psql(&guard.id, &sql_0001).expect("apply 0001_foundation.sql");
-    docker_exec_psql(&guard.id, &sql_0002).expect("apply 0002_projection.sql");
+    guard
+        .exec_psql(&sql_0001)
+        .expect("apply 0001_foundation.sql");
+    guard
+        .exec_psql(&sql_0002)
+        .expect("apply 0002_projection.sql");
 
     // 1. Verify all 34 tables have forced RLS enabled.
-    let rls_count = docker_exec_psql(
-        &guard.id,
+    let rls_count = guard.exec_psql(
         "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity AND c.relforcerowsecurity;",
     )
@@ -210,22 +489,22 @@ fn t_021_fresh_db_rls_views_and_composite_fk_isolation() {
     assert_eq!(rls_count, "34", "expected 34 forced-RLS tables");
 
     // 2. Verify partial indexes orb_active, orb_head, orb_nonce, orb_ready exist.
-    let idx_names = docker_exec_psql(
-        &guard.id,
-        "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' \
+    let idx_names = guard
+        .exec_psql(
+            "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' \
          AND indexname IN ('orb_active', 'orb_head', 'orb_nonce', 'orb_ready') ORDER BY indexname;",
-    )
-    .expect("check partial indexes");
+        )
+        .expect("check partial indexes");
     assert_eq!(idx_names, "orb_active\norb_head\norb_nonce\norb_ready");
 
     // 3. Verify all 3 projection views have security_invoker=true.
-    let view_opts = docker_exec_psql(
-        &guard.id,
-        "SELECT c.relname || ':' || COALESCE(array_to_string(c.reloptions, ','), '') \
+    let view_opts = guard
+        .exec_psql(
+            "SELECT c.relname || ':' || COALESCE(array_to_string(c.reloptions, ','), '') \
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
          WHERE n.nspname = 'public' AND c.relkind = 'v' ORDER BY c.relname;",
-    )
-    .expect("check projection views");
+        )
+        .expect("check projection views");
     assert_eq!(
         view_opts,
         "orb_balance_projection:security_invoker=true\n\
@@ -281,12 +560,12 @@ INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_
   ('22222222-2222-4222-8222-b00000000001', '{ORG_B}', 'observe.source', '{HASH_2}', '{ID_B_INTENT}', '2026-12-18T12:00:00Z', '1970-01-01T00:00:00Z', 0, 'PENDING');
 "#
     );
-    docker_exec_psql(&guard.id, &seed_sql).expect("seed two tenants");
+    guard.exec_psql(&seed_sql).expect("seed two tenants");
 
     // 5. As orbitra_runtime without orbitra.org set, all tables and views must return 0 rows.
-    let unset_counts = docker_exec_psql(
-        &guard.id,
-        "BEGIN; SET LOCAL ROLE orbitra_runtime; \
+    let unset_counts = guard
+        .exec_psql(
+            "BEGIN; SET LOCAL ROLE orbitra_runtime; \
          SELECT (SELECT count(*) FROM orb_organization) || ',' || \
                 (SELECT count(*) FROM orb_treasury) || ',' || \
                 (SELECT count(*) FROM orb_intent) || ',' || \
@@ -294,16 +573,15 @@ INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_
                 (SELECT count(*) FROM orb_intent_timeline_projection) || ',' || \
                 (SELECT count(*) FROM orb_outbox_queue_projection); \
          COMMIT;",
-    )
-    .expect("query without orbitra.org");
+        )
+        .expect("query without orbitra.org");
     assert_eq!(
         unset_counts, "0,0,0,0,0,0",
         "expected empty reads when orbitra.org is unset"
     );
 
     // 6. As orbitra_runtime with orbitra.org = ORG_A, verify zero ORG_B rows leak across tables and views.
-    let org_a_check = docker_exec_psql(
-        &guard.id,
+    let org_a_check = guard.exec_psql(
         &format!(
             "BEGIN; SET LOCAL ROLE orbitra_runtime; SELECT set_config('orbitra.org', '{ORG_A}', true); \
              SELECT (SELECT count(*) FROM orb_organization) || ',' || \
@@ -326,8 +604,7 @@ INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_
     );
 
     // 7. As orbitra_runtime with orbitra.org = ORG_B, verify zero ORG_A rows leak.
-    let org_b_check = docker_exec_psql(
-        &guard.id,
+    let org_b_check = guard.exec_psql(
         &format!(
             "BEGIN; SET LOCAL ROLE orbitra_runtime; SELECT set_config('orbitra.org', '{ORG_B}', true); \
              SELECT (SELECT count(*) FROM orb_organization WHERE id = '{ORG_B}') || ',' || \
@@ -345,8 +622,7 @@ INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_
     );
 
     // 8. Composite FK must reject cross-tenant insert even under superuser (RLS bypassed).
-    let cross_fk_err = docker_exec_psql(
-        &guard.id,
+    let cross_fk_err = guard.exec_psql(
         &format!(
             "INSERT INTO orb_policy_version (id, org_id, treasury_id, version, rules, digest, state) VALUES \
              ('11111111-1111-4111-8111-c00000000001', '{ORG_A}', '{ID_B_TREASURY}', 99, \
@@ -361,8 +637,7 @@ INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_
     );
 
     // 9. RLS WITH CHECK must reject inserting foreign org_id under orbitra_runtime.
-    let rls_write_err = docker_exec_psql(
-        &guard.id,
+    let rls_write_err = guard.exec_psql(
         &format!(
             "BEGIN; SET LOCAL ROLE orbitra_runtime; SELECT set_config('orbitra.org', '{ORG_A}', true); \
              INSERT INTO orb_treasury (id, org_id, name, contract, epoch, paused, created_at) VALUES \
@@ -378,8 +653,7 @@ INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_
     );
 
     // 10. H webhook tables have no grants to orbitra_runtime.
-    let webhook_err = docker_exec_psql(
-        &guard.id,
+    let webhook_err = guard.exec_psql(
         "BEGIN; SET LOCAL ROLE orbitra_runtime; SELECT count(*) FROM orb_webhook_subscription; COMMIT;",
     )
     .expect_err("webhook table must deny orbitra_runtime");
@@ -388,19 +662,8 @@ INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_
         "expected permission denied on webhook table, got: {webhook_err}"
     );
 
-    // 11. Verify cleanup removes the container cleanly.
-    let removed_id = guard.id.clone();
-    drop(guard);
-    let inspect_after = Command::new("docker")
-        .args(["inspect", &removed_id])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .expect("docker inspect after cleanup");
-    assert!(
-        !inspect_after.success(),
-        "disposable postgres container must be removed after test"
-    );
+    // 11. Verify cleanup removes the container or stops the host cluster cleanly.
+    guard.verify_cleaned_up();
 }
 
 struct HttpResp {

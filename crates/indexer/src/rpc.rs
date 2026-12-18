@@ -276,7 +276,13 @@ impl RpcPoller {
 
         // 4. Axelarscan Testnet (read-only searchGMP query)
         let ax_url = format!("{DEFAULT_AXELARSCAN_URL}/gmp/searchGMP");
-        match self.http.post(&ax_url).json(&json!({"size": 1})).send().await {
+        match self
+            .http
+            .post(&ax_url)
+            .json(&json!({"size": 1}))
+            .send()
+            .await
+        {
             Ok(r) => {
                 let code = r.status().as_u16();
                 results.push(EndpointProbeResult {
@@ -358,11 +364,17 @@ mod tests {
         })
         .unwrap();
 
-        let ledger = poller.soroban_latest_ledger().await.expect("soroban ledger after 503 retry");
+        let ledger = poller
+            .soroban_latest_ledger()
+            .await
+            .expect("soroban ledger after 503 retry");
         assert_eq!(ledger.sequence, 6_286_400);
         assert_eq!(ledger.protocol_version, 25);
 
-        let block = poller.sepolia_verified_finalized_block().await.expect("dual RPC agreement");
+        let block = poller
+            .sepolia_verified_finalized_block()
+            .await
+            .expect("dual RPC agreement");
         assert_eq!(block.number, 0x6acfc0);
 
         let mismatch = poller.sepolia_verified_finalized_block().await.unwrap_err();

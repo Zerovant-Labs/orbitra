@@ -1,11 +1,40 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import { register } from "node:module";
 import net from "node:net";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import {
+import type { ActionGuardInput } from "../../apps/web/src/client.ts";
+
+const RESOLVE_HOOK_SOURCE = `
+export async function resolve(specifier, context, nextResolve) {
+  if (
+    context.parentURL &&
+    context.parentURL.includes("/apps/web/src/") &&
+    specifier.startsWith("./") &&
+    !specifier.endsWith(".ts") &&
+    !specifier.endsWith(".tsx") &&
+    !specifier.endsWith(".js") &&
+    !specifier.endsWith(".json")
+  ) {
+    try {
+      return await nextResolve(specifier + ".ts", context);
+    } catch {
+      return nextResolve(specifier, context);
+    }
+  }
+  return nextResolve(specifier, context);
+}
+`;
+
+register(
+  `data:text/javascript;charset=utf-8,${encodeURIComponent(RESOLVE_HOOK_SOURCE)}`,
+  import.meta.url
+);
+
+const {
   buildReportSnapshot,
   canRoleSatisfyPermission,
   createInitialWorkspaceState,
@@ -24,8 +53,7 @@ import {
   TIMELINE_LABELS,
   TOAST_COPY,
   validateRulesOrder,
-  type ActionGuardInput,
-} from "../../apps/web/src/client.ts";
+} = await import("../../apps/web/src/client.ts");
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

@@ -192,7 +192,7 @@ fn t_026_rfc3339_and_deterministic_snapshot_hash() {
 
 #[test]
 fn t_026_bounded_deficit_cctp_7_to_6_matches_http_fixture() {
-    let http_json = include_str!("../../planning/interfaces/fixtures/http.json");
+    let http_json = include_str!("../../spec/fixtures/http.json");
     assert!(http_json.contains("\"route\": \"cctp-stellar-sepolia-usdc-v1\""));
     assert!(http_json.contains("\"gross\": \"10000000\""));
     assert!(http_json.contains("\"fee\": \"50000\""));

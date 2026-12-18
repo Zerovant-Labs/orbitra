@@ -20,11 +20,14 @@ import {
   type Balance,
   type Decision,
   type NetworkId,
+  type Prepared,
   type Quote,
   type Role,
   type RouteId,
   type ScreenStateKey,
 } from "./client";
+import { WalletConfirmationDialog } from "./confirm";
+import type { Eip1193Provider } from "./wallet";
 import { EvidenceTimeline, StatusChip, WorkspaceFeedbackBanner, statusToneForIntent } from "./timeline";
 
 const APP_NAV_ITEMS: readonly { label: string; href: string }[] = [
@@ -319,10 +322,17 @@ export function WorkspaceFrame({
           </div>
           <h1>{title}</h1>
           <p className="orb-lead">{description}</p>
-          <div className="orb-alert orb-alert-warning" role="status">
-            <strong>Local fixture workspace</strong>
+          <div
+            className={state.mode === "TESTNET" ? "orb-alert" : "orb-alert orb-alert-warning"}
+            role="status"
+          >
+            <strong>
+              {state.mode === "TESTNET" ? "Live testnet workspace" : "Local fixture workspace"}
+            </strong>
             <p className="orb-muted">
-              Running deterministic fixtures in ORBITRA_MODE=LOCAL. No live testnet funds move and no published testnet proof exists yet.
+              {state.mode === "TESTNET"
+                ? "Running in ORBITRA_MODE=TESTNET against /api/v1 on Stellar Testnet and Ethereum Sepolia (Circle CCTP V2 active)."
+                : "Running deterministic fixtures in ORBITRA_MODE=LOCAL. No live testnet funds move and no published testnet proof exists yet."}
             </p>
           </div>
         </header>
@@ -519,8 +529,67 @@ export function WorkspaceFrame({
         </div>
       </div>
 
-      <WalletReviewModal />
+      <WorkspaceConfirmationHost />
     </div>
+  );
+}
+
+function WorkspaceConfirmationHost() {
+  const {
+    state,
+    signAndBroadcastPrepared,
+    submitPreparedReferenceToApi,
+    confirmPreparedWithWallet,
+    recordUnknownSubmission,
+    rejectPreparedOperation,
+    setToast,
+  } = useTreasury();
+
+  const rawPrepared = state.activePreparation;
+  if (!rawPrepared) {
+    return null;
+  }
+
+  let prepared: Prepared = rawPrepared;
+  if (state.mode === "LOCAL" && rawPrepared.unsigned === "Zml4dHVyZQ==") {
+    const expMs = Date.parse(rawPrepared.expiresAt);
+    if (!Number.isFinite(expMs) || expMs <= Date.now() + 30_000) {
+      prepared = {
+        ...rawPrepared,
+        expiresAt: new Date(Date.now() + 300_000).toISOString().replace(/\.\d{3}Z$/, "Z"),
+      };
+    }
+  }
+
+  const intentBundle =
+    state.pendingGovernanceContext?.kind === "INTENT" && state.pendingGovernanceContext.targetId
+      ? state.intents.find((i) => i.intent.id === state.pendingGovernanceContext?.targetId) ?? null
+      : null;
+  const evmProvider =
+    typeof window !== "undefined"
+      ? (window as unknown as { ethereum?: Eip1193Provider }).ethereum ?? null
+      : null;
+
+  return (
+    <WalletConfirmationDialog
+      prepared={prepared}
+      expected={{
+        network: prepared.network,
+        signer: prepared.signer,
+        digest: prepared.digest,
+      }}
+      assetLabel={intentBundle?.asset}
+      amountDisplay={intentBundle ? `${intentBundle.sourceGross} atomic units` : undefined}
+      beneficiaryDisplay={intentBundle?.beneficiary}
+      eip1193Provider={evmProvider}
+      existingUnknownTxHash={state.unknownTxHashes[prepared.id] ?? null}
+      signAndBroadcast={signAndBroadcastPrepared}
+      recordSubmittedReference={submitPreparedReferenceToApi}
+      onConfirmed={confirmPreparedWithWallet}
+      onUnknownRecorded={recordUnknownSubmission}
+      onCancel={rejectPreparedOperation}
+      onDiscardUnsigned={(reason) => setToast(reason)}
+    />
   );
 }
 
@@ -667,10 +736,20 @@ export function OnboardingView() {
     const params = new URLSearchParams(window.location.search);
     setReturnTo(sanitizeReturnPath(params.get("returnTo")));
   }, []);
-  const { state, guard, verifyChallenge, createTreasuryDraft, linkAccountAddress } = useTreasury();
+  const {
+    state,
+    guard,
+    connectBrowserWallet,
+    issueWalletChallenge,
+    verifyWalletSession,
+    createTreasuryDraft,
+    linkAccountAddress,
+  } = useTreasury();
 
   const [challengeIssued, setChallengeIssued] = useState(false);
-  const [walletAddr, setWalletAddr] = useState<string>(FIXTURE_IDS.stellarAdmin);
+  const [challengeId, setChallengeId] = useState<string | undefined>(undefined);
+  const [challengePayload, setChallengePayload] = useState<string | undefined>(undefined);
+  const [walletAddr, setWalletAddr] = useState<string>(state.activeAddress || FIXTURE_IDS.stellarAdmin);
   const [treasuryName, setTreasuryName] = useState("Operations Treasury");
   const [adminAddr, setAdminAddr] = useState<string>(FIXTURE_IDS.stellarAdmin);
   const [operatorAddr, setOperatorAddr] = useState<string>(FIXTURE_IDS.stellarOperator);
@@ -704,7 +783,26 @@ export function OnboardingView() {
           <button
             type="button"
             className="orb-btn orb-btn-secondary"
-            onClick={() => setChallengeIssued(true)}
+            onClick={() => {
+              void (async () => {
+                const walletRes = await connectBrowserWallet("SEP10");
+                if (!walletRes.allowed) {
+                  setFeedback(walletRes);
+                  return;
+                }
+                const targetAddr = walletRes.address ?? walletAddr;
+                if (walletRes.address && walletRes.address !== walletAddr) {
+                  setWalletAddr(walletRes.address);
+                }
+                const ch = await issueWalletChallenge(targetAddr, "SEP10");
+                setFeedback(ch.guard);
+                if (ch.guard.allowed) {
+                  setChallengeId(ch.challengeId);
+                  setChallengePayload(ch.payload);
+                  setChallengeIssued(true);
+                }
+              })();
+            }}
           >
             Connect wallet
           </button>
@@ -713,11 +811,18 @@ export function OnboardingView() {
             className="orb-btn orb-btn-primary"
             disabled={!challengeIssued}
             onClick={() => {
-              const res = verifyChallenge(walletAddr, "SEP10");
-              setFeedback(res);
-              if (res.allowed && returnTo !== "/app") {
-                router.push(returnTo);
-              }
+              void (async () => {
+                const res = await verifyWalletSession(
+                  walletAddr,
+                  "SEP10",
+                  challengeId,
+                  challengePayload
+                );
+                setFeedback(res);
+                if (res.allowed && returnTo !== "/app") {
+                  router.push(returnTo);
+                }
+              })();
             }}
           >
             Verify wallet
@@ -1910,9 +2015,54 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
 
       <section className="orb-panel" aria-labelledby="td-proof-h">
         <h2 id="td-proof-h">Proof</h2>
-        <p className="orb-muted">
-          No published testnet proof yet. External explorer links are omitted in local fixture mode.
-        </p>
+        {state.mode === "TESTNET" ? (
+          (() => {
+            const unknownHash = state.unknownTxHashes[bundle.intent.id];
+            const proofHashes = Array.from(
+              new Set(
+                [
+                  unknownHash,
+                  ...bundle.timeline.map((item) => item.evidenceId),
+                ].filter((v): v is string => Boolean(v && v.length >= 16))
+              )
+            );
+            return proofHashes.length > 0 ? (
+              <ul className="orb-stack-8">
+                {proofHashes.map((hash) => {
+                  const isEvm = hash.startsWith("0x");
+                  const isTx = /^(0x)?[0-9a-f]{64}$/i.test(hash);
+                  return (
+                    <li key={hash} className="orb-row-wrap">
+                      <span className="orb-code-id">{hash}</span>
+                      {isTx ? (
+                        <a
+                          href={
+                            isEvm
+                              ? `https://sepolia.etherscan.io/tx/${hash}`
+                              : `https://stellar.expert/explorer/testnet/tx/${hash}`
+                          }
+                          target="_blank"
+                          rel="noreferrer"
+                          className="orb-footer-link"
+                        >
+                          Explorer
+                        </a>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="orb-muted">
+                Live testnet intent active. External explorer links appear after broadcast confirmation.
+              </p>
+            );
+          })()
+        ) : (
+          <p className="orb-muted">
+            No published testnet proof yet. External explorer links are omitted in local fixture mode.
+          </p>
+        )}
       </section>
 
       <section className="orb-panel" aria-labelledby="td-action-h">
@@ -2339,10 +2489,9 @@ export function SettingsView() {
             id="set-theme-select"
             className="orb-select"
             value={state.theme}
-            onChange={(e) => setTheme(e.target.value as "light" | "dark" | "system")}
+            onChange={(e) => setTheme(e.target.value as "ember" | "dark")}
           >
-            <option value="system">System default</option>
-            <option value="light">Light</option>
+            <option value="ember">Ember</option>
             <option value="dark">Dark</option>
           </select>
         </div>
@@ -2351,7 +2500,7 @@ export function SettingsView() {
             type="button"
             className="orb-btn orb-btn-secondary"
             onClick={() =>
-              setTheme(state.theme === "dark" ? "light" : "dark")
+              setTheme(state.theme === "dark" ? "ember" : "dark")
             }
           >
             Change theme

@@ -1,6 +1,6 @@
 # Route capabilities
 
-All four directed routes in `planning/integrations/route-matrix.yaml` start disabled (`available: false`) in `ORBITRA_MODE=LOCAL`.
+All four directed routes in `spec/route-matrix.yaml` start disabled (`available: false`) in `ORBITRA_MODE=LOCAL`.
 
 ## Prerequisites
 

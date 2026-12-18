@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CANONICAL_ROUTES, getCanonicalUrl, getOrbitraMode } from "../../src/docs";
+import { getCanonicalRoutes, getCanonicalUrl, getOrbitraMode } from "../../src/docs";
 
 export const metadata: Metadata = {
   title: "One treasury. Multiple chains. | Orbitra",
@@ -12,6 +12,9 @@ export const metadata: Metadata = {
 
 export default function ProductPage() {
   const mode = getOrbitraMode();
+  const isTestnet = mode === "TESTNET";
+  const routes = getCanonicalRoutes(mode);
+  const enabledCount = routes.filter((r) => r.capability.available).length;
 
   return (
     <div className="orb-container">
@@ -19,7 +22,9 @@ export default function ProductPage() {
         <header className="orb-hero-panel orb-span-full">
           <div className="orb-row-wrap">
             <span className="orb-chip orb-chip-accent">Product · {mode}</span>
-            <span className="orb-chip orb-chip-unknown">No published testnet proof yet.</span>
+            <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
+              {isTestnet ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."}
+            </span>
           </div>
           <h1 className="orb-hero-title">One treasury. Multiple chains.</h1>
           <p className="orb-lead">
@@ -95,14 +100,18 @@ export default function ProductPage() {
           <section className="orb-panel">
             <h3>Route readiness</h3>
             <p className="orb-muted">
-              {CANONICAL_ROUTES.length} documented testnet routes configured; 0 currently enabled in {mode} mode.
+              {routes.length} documented testnet routes configured; {enabledCount} currently enabled in {mode} mode.
             </p>
-            <span className="orb-chip orb-chip-unknown">Unavailable until G2-G4</span>
+            <span className={enabledCount > 0 ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
+              {enabledCount > 0 ? "CCTP V2 operational" : "Unavailable until G2-G4"}
+            </span>
           </section>
           <section className="orb-panel">
             <h3>Related pages</h3>
             <Link href="/security" className="orb-footer-link">Security model</Link>
-            <Link href="/demo" className="orb-footer-link">Inspect fixture settlement</Link>
+            <Link href="/demo" className="orb-footer-link">
+              {isTestnet ? "Inspect live testnet proof" : "Inspect fixture settlement"}
+            </Link>
           </section>
         </aside>
       </div>

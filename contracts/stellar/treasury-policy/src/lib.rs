@@ -60,6 +60,29 @@ impl TreasuryPolicy {
         dispatch::exec_remove(&mut backend, admin, grant_id)
     }
 
+    pub fn pin_wasm(
+        env: Env,
+        admin: Address,
+        current_wasm_hash: BytesN<32>,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_pin_wasm(&mut backend, admin, current_wasm_hash)
+    }
+
+    pub fn upgrade(
+        env: Env,
+        admin: Address,
+        new_wasm_hash: BytesN<32>,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_upgrade(&mut backend, admin, new_wasm_hash)
+    }
+
+    pub fn rollback(env: Env, admin: Address) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_rollback(&mut backend, admin)
+    }
+
     pub fn approve(
         env: Env,
         admin: Address,
@@ -113,6 +136,14 @@ impl TreasuryPolicy {
     pub fn budget(env: Env, asset: Bytes, day: u64) -> Result<(i128, i128, i128), ContractError> {
         let backend = SorobanBackend::new(&env);
         exec_budget(&backend, asset, day)
+    }
+
+    pub fn active_wasm(env: Env) -> Option<BytesN<32>> {
+        storage::get_active_wasm(&env)
+    }
+
+    pub fn prev_wasm(env: Env) -> Option<BytesN<32>> {
+        storage::get_prev_wasm(&env)
     }
 }
 

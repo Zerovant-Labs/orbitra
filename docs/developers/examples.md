@@ -1,6 +1,6 @@
 # Worked examples
 
-Deterministic scenario fixtures under `planning/interfaces/fixtures/` exercise success, denial, pending delay, recoverable failure, reclaim, and unknown submission states.
+Deterministic scenario fixtures under `spec/fixtures/` exercise success, denial, pending delay, recoverable failure, reclaim, and unknown submission states.
 
 ## Prerequisites
 

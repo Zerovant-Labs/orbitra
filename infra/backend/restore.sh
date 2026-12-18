@@ -190,8 +190,8 @@ cmd_backup() {
   done
 
   pg_dump --schema-only --no-owner --dbname="$dsn" --file="$out_dir/schema.sql"
-  pg_dump --data-only --inserts --no-owner --no-privileges --dbname="$dsn" --file="$out_dir/data.sql"
-  pg_dump --format=custom --no-owner --no-privileges --dbname="$dsn" --file="$out_dir/orbitra.dump"
+  pg_dump --data-only --inserts --no-owner --dbname="$dsn" --file="$out_dir/data.sql"
+  pg_dump --format=custom --no-owner --dbname="$dsn" --file="$out_dir/orbitra.dump"
 
   local c_treasuries c_intents c_ledger c_audit c_checkpoints seq hash
   c_treasuries="$(query_live_table_count "$dsn" "orb_treasury")"
@@ -379,6 +379,9 @@ cmd_verify() {
 
   verify_checksums_strict "$backup_dir"
   verify_schema_and_manifest_parity "$backup_dir"
+  if [[ "$MOCK_MODE" != "1" && -f "$backup_dir/orbitra.dump" ]] && command -v pg_restore >/dev/null 2>&1; then
+    pg_restore --list "$backup_dir/orbitra.dump" >/dev/null
+  fi
   log_info "verified backup checksums, schema, row counts, and indexer_checkpoints parity in $backup_dir"
 }
 

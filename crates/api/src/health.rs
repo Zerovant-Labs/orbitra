@@ -129,7 +129,9 @@ pub fn evaluate_ready(
     (http_status, response, summary)
 }
 
-async fn build_readiness(state: &AppState) -> (StatusCode, HealthResponse, HealthSummary, ReadinessInput) {
+async fn build_readiness(
+    state: &AppState,
+) -> (StatusCode, HealthResponse, HealthSummary, ReadinessInput) {
     let checked_at = format_utc_rfc3339(state.auth.now_secs());
     let auth_ready = state.auth.is_ready();
 
