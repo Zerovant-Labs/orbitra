@@ -2,6 +2,12 @@
 pragma solidity 0.8.30;
 
 contract OrbitraTestOFT {
+    struct Origin {
+        uint32 srcEid;
+        bytes32 sender;
+        uint64 nonce;
+    }
+
     string public constant name = "Orbitra Test OFT";
     string public constant symbol = "ORBLZ";
     uint8 public constant decimals = 6;
@@ -53,10 +59,35 @@ contract OrbitraTestOFT {
         if (_delegate == address(0)) revert InvalidDelegate();
         endpoint = _endpoint;
         delegate = _delegate;
+        if (_endpoint.code.length > 0) {
+            (bool ok, ) = _endpoint.call(
+                abi.encodeWithSignature("setDelegate(address)", _delegate)
+            );
+            if (!ok) revert InvalidEndpoint();
+        }
     }
 
     function foundationStatus() external pure {
         revert Unavailable();
+    }
+
+    function oAppVersion() external pure returns (uint64 senderVersion, uint64 receiverVersion) {
+        return (1, 1);
+    }
+
+    function peers(uint32 _eid) external view returns (bytes32) {
+        return _eid == STELLAR_EID ? peerStellar : bytes32(0);
+    }
+
+    function allowInitializePath(Origin calldata _origin) external view returns (bool) {
+        return
+            _origin.srcEid == STELLAR_EID &&
+            peerStellar != bytes32(0) &&
+            _origin.sender == peerStellar;
+    }
+
+    function nextNonce(uint32, bytes32) external pure returns (uint64) {
+        return 0;
     }
 
     function setPeer(bytes32 _peerStellar) external {
@@ -68,25 +99,25 @@ contract OrbitraTestOFT {
     }
 
     function lzReceive(
-        uint32 srcEid,
-        bytes32 sender,
-        uint64 nonce,
-        bytes32 guid,
-        bytes calldata message
-    ) external {
+        Origin calldata _origin,
+        bytes32 _guid,
+        bytes calldata _message,
+        address,
+        bytes calldata
+    ) external payable {
         if (msg.sender != endpoint) revert InvalidEndpoint();
-        if (srcEid != STELLAR_EID) revert InvalidSrcEid();
-        if (peerStellar == bytes32(0) || sender != peerStellar) revert InvalidPeer();
-        if (nonce == 0 || nonce <= lastNonce) revert InvalidNonce();
-        if (guid == bytes32(0) || processedGuids[guid]) revert ReplayDetected();
+        if (_origin.srcEid != STELLAR_EID) revert InvalidSrcEid();
+        if (peerStellar == bytes32(0) || _origin.sender != peerStellar) revert InvalidPeer();
+        if (_origin.nonce == 0 || _origin.nonce <= lastNonce) revert InvalidNonce();
+        if (_guid == bytes32(0) || processedGuids[_guid]) revert ReplayDetected();
 
-        (address recipient, uint256 amount) = _decodeMessage(message);
+        (address recipient, uint256 amount) = _decodeMessage(_message);
 
-        lastNonce = nonce;
-        processedGuids[guid] = true;
+        lastNonce = _origin.nonce;
+        processedGuids[_guid] = true;
 
         _mint(recipient, amount);
-        emit OFTReceived(guid, srcEid, recipient, amount, amount);
+        emit OFTReceived(_guid, _origin.srcEid, recipient, amount, amount);
     }
 
     function transfer(address to, uint256 value) external returns (bool) {

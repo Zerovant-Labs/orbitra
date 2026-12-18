@@ -128,6 +128,68 @@ pub fn compute_command_id(source_chain: &str, message_id: &str) -> B32 {
     keccak256(&preimage)
 }
 
+fn find_top_json_field<'a>(src: &'a str, key: &str) -> Option<&'a str> {
+    let bytes = src.as_bytes();
+    let mut i = 0usize;
+    let mut depth = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => {
+                let str_start = i + 1;
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i += 2;
+                    } else if bytes[i] == b'"' {
+                        break;
+                    } else {
+                        i += 1;
+                    }
+                }
+                let str_end = i;
+                if i < bytes.len() {
+                    i += 1;
+                }
+                if depth == 1 && &src[str_start..str_end] == key {
+                    let after = src[i..].trim_start();
+                    if let Some(val) = after.strip_prefix(':') {
+                        return Some(val.trim_start());
+                    }
+                }
+            }
+            b'{' | b'[' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' | b']' => {
+                depth = depth.saturating_sub(1);
+                i += 1;
+            }
+            _ => {
+                i += 1;
+            }
+        }
+    }
+    None
+}
+
+fn extract_top_json_str(src: &str, key: &str) -> Option<String> {
+    let (mut out, mut esc) = (String::new(), false);
+    for ch in find_top_json_field(src, key)?.strip_prefix('"')?.chars() {
+        if esc {
+            out.push(ch);
+            esc = false;
+        } else if ch == '\\' {
+            esc = true;
+        } else if ch == '"' {
+            return Some(out);
+        } else {
+            out.push(ch);
+        }
+    }
+    None
+}
+
 fn find_json_field<'a>(src: &'a str, key: &str) -> Option<&'a str> {
     let needle = format!("\"{key}\"");
     let mut rest = src;
@@ -158,27 +220,104 @@ fn extract_json_str(src: &str, key: &str) -> Option<String> {
     None
 }
 
+fn extract_first_array_obj<'a>(src: &'a str, key: &str) -> Option<&'a str> {
+    let val = find_json_field(src, key)?;
+    let arr_body = val.strip_prefix('[')?.trim_start();
+    if !arr_body.starts_with('{') {
+        return None;
+    }
+    let (mut depth, mut in_str, mut esc) = (0usize, false, false);
+    for (idx, ch) in arr_body.char_indices() {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_str = true,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&arr_body[..=idx]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn extract_json_obj<'a>(src: &'a str, key: &str) -> Option<&'a str> {
+    let val = find_json_field(src, key)?;
+    if !val.starts_with('{') {
+        return None;
+    }
+    let (mut depth, mut in_str, mut esc) = (0usize, false, false);
+    for (idx, ch) in val.char_indices() {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_str = true,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&val[..=idx]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 pub fn parse_axelar_gmp_fixture_json(input: &str) -> Result<AxelarGmpFixture, ObserveAxelarError> {
     let trimmed = input.trim();
     if !trimmed.starts_with('{') || !trimmed.ends_with('}') {
         return Err(ObserveAxelarError::MalformedFixture("expected JSON object"));
     }
-    let source_chain = extract_json_str(trimmed, "sourceChain")
-        .or_else(|| extract_json_str(trimmed, "chain"))
+    let entry = extract_first_array_obj(trimmed, "data").unwrap_or(trimmed);
+    let source_chain = extract_json_str(entry, "sourceChain")
+        .or_else(|| extract_json_obj(entry, "call").and_then(|c| extract_json_str(c, "chain")))
+        .or_else(|| extract_json_str(entry, "chain"))
         .ok_or(ObserveAxelarError::MissingField("sourceChain"))?;
-    let destination_chain = extract_json_str(trimmed, "destinationChain")
+    let destination_chain = extract_json_obj(entry, "interchain_transfer")
+        .and_then(|it| extract_json_str(it, "destinationChain"))
+        .or_else(|| {
+            extract_json_obj(entry, "executed").and_then(|ex| extract_json_str(ex, "chain"))
+        })
+        .or_else(|| extract_json_str(entry, "destinationChain"))
         .ok_or(ObserveAxelarError::MissingField("destinationChain"))?;
-    let message_id = extract_json_str(trimmed, "messageId")
-        .or_else(|| extract_json_str(trimmed, "id"))
+    let message_id = extract_top_json_str(entry, "messageId")
+        .or_else(|| extract_top_json_str(entry, "message_id"))
+        .or_else(|| extract_top_json_str(entry, "id"))
+        .or_else(|| extract_json_str(entry, "messageId"))
+        .or_else(|| extract_json_str(entry, "id"))
         .ok_or(ObserveAxelarError::MissingField("messageId"))?;
-    let status_raw =
-        extract_json_str(trimmed, "status").ok_or(ObserveAxelarError::MissingField("status"))?;
+    let status_raw = extract_top_json_str(entry, "status")
+        .or_else(|| extract_top_json_str(entry, "simplified_status"))
+        .or_else(|| extract_json_str(entry, "status"))
+        .ok_or(ObserveAxelarError::MissingField("status"))?;
     let status = AxelarGmpStatus::parse(&status_raw)?;
-    let command_id = extract_json_str(trimmed, "commandId");
+    let command_id = extract_json_str(entry, "commandId");
     if let Some(ref cid) = command_id {
         parse_hex32(cid)?;
     }
-    let payload_hash = extract_json_str(trimmed, "payloadHash");
+    let payload_hash = extract_json_str(entry, "payloadHash");
     if let Some(ref ph) = payload_hash {
         parse_hex32(ph)?;
     }

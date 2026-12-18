@@ -1,10 +1,10 @@
 use soroban_sdk::{Address, BytesN, Vec};
 
 use crate::storage::{
-    compute_intent_digest, estimate_intent_bytes, is_zero_b32, validate_intent_with_backend,
-    validate_proposer_and_grant_with_backend, BoundIntent, ContractError, PolicyBackend,
-    OUTCOME_DISPATCHED, OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT,
-    SECONDS_PER_DAY,
+    compute_intent_digest, ensure_disjoint, estimate_intent_bytes, is_zero_b32,
+    validate_intent_with_backend, validate_proposer_and_grant_with_backend, validate_unique_set,
+    BoundIntent, ContractError, PolicyBackend, MAX_RAILS, OUTCOME_DISPATCHED, OUTCOME_HELD,
+    ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY,
 };
 
 pub fn exec_set_pause<B: PolicyBackend>(
@@ -154,6 +154,34 @@ pub fn exec_rollback<B: PolicyBackend>(
     Ok(())
 }
 
+pub fn exec_set_rails<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    rails: Vec<Address>,
+) -> Result<(), ContractError> {
+    let admins = backend.get_admins()?;
+    if !admins.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+
+    validate_unique_set(&rails, 1, MAX_RAILS, ContractError::Route)?;
+    let operators = backend.get_operators()?;
+    ensure_disjoint(&admins, &rails, ContractError::Auth)?;
+    ensure_disjoint(&operators, &rails, ContractError::Auth)?;
+    if rails.contains(backend.current_contract_address()) {
+        return Err(ContractError::Route);
+    }
+
+    let est_bytes = rails.len().saturating_mul(64).saturating_add(64);
+    backend.check_resource_bounds(32, est_bytes)?;
+
+    backend.set_rails(&rails)?;
+    backend.extend_instance_ttl();
+    backend.emit_rails_updated(rails.len());
+    Ok(())
+}
+
 pub fn exec_dispatch<B: PolicyBackend>(
     backend: &mut B,
     operator: Address,
@@ -289,7 +317,7 @@ pub fn exec_dispatch<B: PolicyBackend>(
     Ok(())
 }
 
-fn resolve_rail(rails: &Vec<Address>, route: u32) -> Result<Address, ContractError> {
+pub fn resolve_rail(rails: &Vec<Address>, route: u32) -> Result<Address, ContractError> {
     let idx: Option<u32> = match (rails.len(), route) {
         (1, ROUTE_CCTP_OUT) => Some(0),
         (2, ROUTE_CCTP_OUT) => Some(0),

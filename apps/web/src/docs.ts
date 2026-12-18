@@ -240,7 +240,7 @@ export const LIVE_TESTNET_CONTRACTS: readonly LiveTestnetContract[] = [
     chain: "stellar:testnet",
     address: "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
     explorerUrl: "https://stellar.expert/explorer/testnet/contract/CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
-    detail: "Enforces caps, approvals, nonces, and CCTP cross-contract spend authorization",
+    detail: "Enforces caps, approvals, nonces, and multi-rail cross-contract spend authorization",
   },
   {
     label: "Soroban RailCctp",
@@ -248,6 +248,20 @@ export const LIVE_TESTNET_CONTRACTS: readonly LiveTestnetContract[] = [
     address: "CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T",
     explorerUrl: "https://stellar.expert/explorer/testnet/contract/CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T",
     detail: "Encodes ORB1 hooks and invokes Circle TokenMessengerMinter deposit_for_burn_with_hook",
+  },
+  {
+    label: "Soroban RailLayerzero",
+    chain: "stellar:testnet",
+    address: "CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR",
+    explorerUrl: "https://stellar.expert/explorer/testnet/contract/CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR",
+    detail: "Quotes CALTBA5S... native fees (800k lzReceive gas), escrows ORBLZ SAC, and sends 3-arg OFT packets",
+  },
+  {
+    label: "Soroban RailAxelar",
+    chain: "stellar:testnet",
+    address: "CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE",
+    explorerUrl: "https://stellar.expert/explorer/testnet/contract/CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE",
+    detail: "Encodes SendToHub interchain_transfer payloads, pays XLM gas, and burns ORBAX via CC7LAC4S...",
   },
   {
     label: "Sepolia OrbitraVault",
@@ -264,22 +278,29 @@ export const LIVE_TESTNET_CONTRACTS: readonly LiveTestnetContract[] = [
     detail: "Capped destination deposit target proving both COMPLETED execution and over-cap RECOVERABLE reclaim",
   },
   {
-    label: "Sepolia OrbitraTestOFT (B02 pending)",
+    label: "Sepolia OrbitraTestOFT (ORBLZ)",
     chain: "eip155:11155111",
-    address: "0x869a0707429f7d77A23B15978d460Db8EbfE24b8",
-    explorerUrl: "https://sepolia.etherscan.io/address/0x869a0707429f7d77A23B15978d460Db8EbfE24b8",
-    detail: "Deployed on Sepolia; disabled until Stellar LayerZero endpoint 3-arg send wiring resolves (B02)",
+    address: "0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342",
+    explorerUrl: "https://sepolia.etherscan.io/address/0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342",
+    detail: "EndpointV2-wired OFT peer minting 6-decimal ORBLZ upon LayerZero Labs DVN + Executor delivery",
+  },
+  {
+    label: "Sepolia ORBAX InterchainToken",
+    chain: "eip155:11155111",
+    address: "0xd1b6312217c8ce503be60a067a3b70a663941d8a",
+    explorerUrl: "https://sepolia.etherscan.io/address/0xd1b6312217c8ce503be60a067a3b70a663941d8a",
+    detail: "Canonical Axelar ITS remote InterchainToken paired with Stellar CAI6IJKN... via Axelar Hub",
   },
 ];
 
 export const LIVE_TESTNET_PROOFS: readonly LiveTestnetProof[] = [
   {
     id: "L01-UPGRADE",
-    label: "TreasuryPolicy live WASM upgrade",
+    label: "TreasuryPolicy WASM upgrade & multi-rail wiring",
     chain: "stellar:testnet",
-    txHash: "b7a62c68c14875782a89bff2d61d500be4cf225f1dec155cb88ed2f9743feb21",
-    explorerUrl: "https://stellar.expert/explorer/testnet/tx/b7a62c68c14875782a89bff2d61d500be4cf225f1dec155cb88ed2f9743feb21",
-    detail: "In-place upgrade to WASM dc0a2894d4a809dcdc7f41ac24014116429a24039f1ff78f4eea8e6014f79cf6",
+    txHash: "f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2",
+    explorerUrl: "https://stellar.expert/explorer/testnet/tx/f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2",
+    detail: "Upgraded CBLCH... to WASM 3bfa1d03...4a4f and wired [CCTP, LZ OFT 800k, Axelar ITS] via set_rails e78ed10b...48b2",
   },
   {
     id: "L02-BURN",
@@ -330,12 +351,44 @@ export const LIVE_TESTNET_PROOFS: readonly LiveTestnetProof[] = [
     detail: "Beneficiary recovered claim while source CCTP burn stayed final",
   },
   {
+    id: "L06-DISPATCH",
+    label: "LayerZero OFT V2 dispatch (1.0000000 ORBLZ)",
+    chain: "stellar:testnet",
+    txHash: "8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28",
+    explorerUrl: "https://testnet.layerzeroscan.com/tx/8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28",
+    detail: "Escrowed 1000000 ORBLZ on Stellar, paid 1822946 XLM stroops, emitted GUID 0xff83dad1...7cf1 (EID 40600 -> 40161)",
+  },
+  {
+    id: "L06-DELIVERED",
+    label: "LayerZero Executor Sepolia lzReceive DELIVERED",
+    chain: "eip155:11155111",
+    txHash: "0x44782e940f74876b29f610ade3b908cce39aac163831458ae0981f465e504ff8",
+    explorerUrl: "https://sepolia.etherscan.io/tx/0x44782e940f74876b29f610ade3b908cce39aac163831458ae0981f465e504ff8",
+    detail: "Autonomous Executor delivery minted 100000 atomic ORBLZ on OrbitraTestOFT (0x48b4f4...8342)",
+  },
+  {
+    id: "L07-DISPATCH",
+    label: "Axelar ITS burn & SendToHub dispatch (1.000000 ORBAX)",
+    chain: "stellar:testnet",
+    txHash: "a1210f8e1a73623d9de2b91c8e485608d813a58b30037216e6103b974b4f0ff8",
+    explorerUrl: "https://testnet.axelarscan.io/gmp/a1210f8e1a73623d9de2b91c8e485608d813a58b30037216e6103b974b4f0ff8",
+    detail: "Burned 1000000 ORBAX via CC7LAC4S... and paid 3000000 XLM stroops toward Axelar Hub",
+  },
+  {
+    id: "L07-DELIVERED",
+    label: "Axelar ITS 2-hop Sepolia mint executed",
+    chain: "eip155:11155111",
+    txHash: "0xbaced0daf83c0b7bc7ee26d6f2645a55c593619cc85d51699d83ed0a6b02bbe3",
+    explorerUrl: "https://sepolia.etherscan.io/tx/0xbaced0daf83c0b7bc7ee26d6f2645a55c593619cc85d51699d83ed0a6b02bbe3",
+    detail: "Following Axelar Hub child 0xb0f2afaf...-341372336 minted 1000000 atomic ORBAX on Sepolia",
+  },
+  {
     id: "ADV-REPLAY",
-    label: "Adversarial CCTP replay rejection (L1 FAILED)",
+    label: "Adversarial CCTP & OFT spoof rejection (L1 FAILED)",
     chain: "eip155:11155111",
     txHash: "0x65dab2fb2aec2ee7f1d6f6d83bd96791e762eaaf7d37f144fac9f31e6fa085f4",
     explorerUrl: "https://sepolia.etherscan.io/tx/0x65dab2fb2aec2ee7f1d6f6d83bd96791e762eaaf7d37f144fac9f31e6fa085f4",
-    detail: "Duplicate receiveCctp call reverted on Sepolia (status 0x0)",
+    detail: "Duplicate receiveCctp (0x65dab2...5f4) and non-endpoint OrbitraTestOFT.lzReceive (0xe587f5...9299) reverted on Sepolia",
   },
 ];
 
@@ -364,22 +417,22 @@ export function getCanonicalRoutes(mode: Mode = getOrbitraMode()): CanonicalRout
         ...entry,
         capability: {
           ...entry.capability,
-          evidence: "UNVERIFIED",
-          available: false,
-          reason:
-            "Disabled in manifest. Blocker B02: Sepolia OrbitraTestOFT deployed (0x869a...24b8); Stellar Endpoint CALTBA5S... requires updated 3-arg send signature.",
+          evidence: "LIVE_VERIFIED",
+          available: true,
+          reason: "Live verified on Stellar Testnet & Ethereum Sepolia (L06 DELIVERED via CAERXR7A... -> 0x48b4f4...8342).",
         },
+        blocker: "Cleared (LayerZero OFT V2 live on Stellar Testnet -> Sepolia)",
       };
     }
     return {
       ...entry,
       capability: {
         ...entry.capability,
-        evidence: "UNVERIFIED",
-        available: false,
-        reason:
-          "Disabled in manifest. Blocker B03: Stellar Axelar ITS CC7LAC4S... fails on Testnet with Missing Entry __InterchainTokenServiceMigrationData.",
+        evidence: "LIVE_VERIFIED",
+        available: true,
+        reason: "Live verified on Stellar Testnet & Ethereum Sepolia (L07 2-hop ITS Hub -> 0xd1b631...1d8a).",
       },
+      blocker: "Cleared (Axelar ITS live on Stellar Testnet -> Sepolia)",
     };
   });
 }
@@ -972,7 +1025,7 @@ Unknown peers, dead DVNs, dust amounts, or unauthorized mint attempts keep the r
 
 ## Related evidence
 
-No published testnet proof yet. External scan links are omitted pending Blocker B02.`,
+No published testnet proof yet. External scan links are omitted in local mode.`,
   },
   {
     id: "integrations/axelar",
@@ -1006,7 +1059,7 @@ A gateway approval without ITS token mint stays pending; unexpected token manage
 
 ## Related evidence
 
-No published testnet proof yet. External Axelarscan links are omitted pending Blocker B03.`,
+No published testnet proof yet. External Axelarscan links are omitted in local mode.`,
   },
   {
     id: "integrations/wallets",

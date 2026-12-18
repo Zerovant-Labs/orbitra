@@ -404,7 +404,7 @@ export function TeamTabs() {
 
 export function ProofStamp({ mode }: { mode: string }) {
   const isTestnet = mode === "TESTNET";
-  const verifiedGates = new Set([0, 1, 2, 3, 4, 7]);
+  const verifiedGates = new Set([0, 1, 2, 3, 4, 5, 6, 7]);
   return (
     <div className="orb-v-proof">
       <dl>
@@ -423,7 +423,7 @@ export function ProofStamp({ mode }: { mode: string }) {
         <div>
           <dt>Live proofs</dt>
           <dd>
-            <code>{isTestnet ? "6 / 8" : "0 / 8"}</code>
+            <code>{isTestnet ? "8 / 8" : "0 / 8"}</code>
           </dd>
         </div>
       </dl>
@@ -431,7 +431,7 @@ export function ProofStamp({ mode }: { mode: string }) {
         className="orb-v-proof-cells"
         aria-label={
           isTestnet
-            ? "Live proofs L01 to L08: L01-L05 and L08 verified on CCTP V2, L06-L07 gated on B02/B03"
+            ? "Live proofs L01 to L08: verified across CCTP V2, LayerZero OFT V2, and Axelar ITS"
             : "Live proofs L01 to L08: none published"
         }
       >
@@ -441,7 +441,7 @@ export function ProofStamp({ mode }: { mode: string }) {
             ? `L0${k + 1}: not published`
             : verified
               ? `L0${k + 1}: live verified`
-              : `L0${k + 1}: gated (${k === 5 ? "B02 LayerZero" : "B03 Axelar"})`;
+              : `L0${k + 1}: pending`;
           return (
             <span key={k} data-verified={verified ? "true" : "false"} title={gateTitle}>
               L0{k + 1}

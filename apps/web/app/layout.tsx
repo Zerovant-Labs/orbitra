@@ -96,13 +96,13 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <div className="orb-row-wrap">
                 <span className="orb-chip orb-chip-accent">Environment: {mode}</span>
                 <span className={mode === "TESTNET" ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
-                  {mode === "TESTNET" ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."}
+                  {mode === "TESTNET" ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
                 </span>
                 <span className="orb-chip orb-chip-warning">Test assets only · No independent audit</span>
               </div>
               <p className="orb-muted">
                 {mode === "TESTNET"
-                  ? "Zerovant Labs built Orbitra for Stellar Hacks Full Orbit. Live testnet proof covers Circle CCTP V2 on Stellar Testnet and Ethereum Sepolia (contracts verified in /demo)."
+                  ? "Zerovant Labs built Orbitra for Stellar Hacks Full Orbit. Live testnet proof covers Circle CCTP V2, LayerZero OFT V2, and Axelar ITS on Stellar Testnet and Ethereum Sepolia (contracts verified in /demo)."
                   : "Zerovant Labs built Orbitra for Stellar Hacks Full Orbit. External repository, explorer proof, and security reporting links are omitted and unavailable until publication verification."}
               </p>
             </div>

@@ -1,8 +1,11 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, Address,
-    Bytes, BytesN, Env, String,
+    auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
+    symbol_short,
+    token::TokenClient,
+    Address, Bytes, BytesN, Env, IntoVal, String, Vec,
 };
 
 const CONFIG_VERSION: u32 = 1;
@@ -117,6 +120,9 @@ mod its_client {
 
     #[contractclient(name = "InterchainTokenServiceClient")]
     pub trait InterchainTokenService {
+        fn gas_service(env: Env) -> Address;
+        fn its_hub_chain_name(env: Env) -> String;
+        fn its_hub_address(env: Env) -> String;
         fn interchain_transfer(
             env: Env,
             caller: Address,
@@ -149,6 +155,8 @@ trait ItsInvoker {
 
 struct LiveIts<'a> {
     provider: &'a Address,
+    token: &'a Address,
+    operator: &'a Address,
 }
 
 impl ItsInvoker for LiveIts<'_> {
@@ -163,9 +171,79 @@ impl ItsInvoker for LiveIts<'_> {
         data: Option<Bytes>,
         gas_token: Option<Token>,
     ) {
+        let self_addr = env.current_contract_address();
+        let Some(ref gas) = gas_token else {
+            panic_with_error!(env, Error::Fee);
+        };
+
+        TokenClient::new(env, self.token).transfer(caller, &self_addr, &amount);
+        TokenClient::new(env, &gas.address).transfer(self.operator, &self_addr, &gas.amount);
+
         let client = InterchainTokenServiceClient::new(env, self.provider);
+        let gas_service = client.gas_service();
+        let hub_chain = client.its_hub_chain_name();
+        let hub_address = client.its_hub_address();
+
+        let payload = match encode_send_to_hub_interchain_transfer(
+            env,
+            token_id,
+            &self_addr,
+            destination_chain,
+            destination_address,
+            amount,
+            &data,
+        ) {
+            Ok(p) => p,
+            Err(err) => panic_with_error!(env, err),
+        };
+
+        let empty_bytes = Bytes::new(env);
+        let burn_auth = InvokerContractAuthEntry::Contract(SubContractInvocation {
+            context: ContractContext {
+                contract: self.token.clone(),
+                fn_name: symbol_short!("burn"),
+                args: Vec::from_array(env, [self_addr.clone().into_val(env), amount.into_val(env)]),
+            },
+            sub_invocations: Vec::new(env),
+        });
+        let xlm_transfer_sub = InvokerContractAuthEntry::Contract(SubContractInvocation {
+            context: ContractContext {
+                contract: gas.address.clone(),
+                fn_name: symbol_short!("transfer"),
+                args: Vec::from_array(
+                    env,
+                    [
+                        self_addr.clone().into_val(env),
+                        gas_service.clone().into_val(env),
+                        gas.amount.into_val(env),
+                    ],
+                ),
+            },
+            sub_invocations: Vec::new(env),
+        });
+        let pay_gas_auth = InvokerContractAuthEntry::Contract(SubContractInvocation {
+            context: ContractContext {
+                contract: gas_service,
+                fn_name: soroban_sdk::Symbol::new(env, "pay_gas"),
+                args: Vec::from_array(
+                    env,
+                    [
+                        self.provider.clone().into_val(env),
+                        hub_chain.into_val(env),
+                        hub_address.into_val(env),
+                        payload.into_val(env),
+                        self_addr.clone().into_val(env),
+                        gas.clone().into_val(env),
+                        empty_bytes.into_val(env),
+                    ],
+                ),
+            },
+            sub_invocations: Vec::from_array(env, [xlm_transfer_sub]),
+        });
+        env.authorize_as_current_contract(Vec::from_array(env, [burn_auth, pay_gas_auth]));
+
         client.interchain_transfer(
-            caller,
+            &self_addr,
             token_id,
             destination_chain,
             destination_address,
@@ -174,6 +252,100 @@ impl ItsInvoker for LiveIts<'_> {
             &gas_token,
         );
     }
+}
+
+fn push_u256_u32(dst: &mut Bytes, v: u32) {
+    let mut word = [0u8; 32];
+    word[28..32].copy_from_slice(&v.to_be_bytes());
+    dst.extend_from_slice(&word);
+}
+
+fn push_u256_u128(dst: &mut Bytes, v: u128) {
+    let mut word = [0u8; 32];
+    word[16..32].copy_from_slice(&v.to_be_bytes());
+    dst.extend_from_slice(&word);
+}
+
+fn push_abi_bytes(dst: &mut Bytes, data: &Bytes) {
+    let len = data.len();
+    push_u256_u32(dst, len);
+    if len > 0 {
+        dst.append(data);
+        let rem = len % 32;
+        if rem != 0 {
+            let pad = 32 - rem;
+            let zeros = [0u8; 32];
+            dst.extend_from_slice(&zeros[..pad as usize]);
+        }
+    }
+}
+
+fn abi_encoded_bytes_len(len: u32) -> u32 {
+    32 + len.div_ceil(32) * 32
+}
+
+fn encode_send_to_hub_interchain_transfer(
+    env: &Env,
+    token_id: &BytesN<32>,
+    caller: &Address,
+    destination_chain: &String,
+    destination_address: &Bytes,
+    amount: i128,
+    data: &Option<Bytes>,
+) -> Result<Bytes, Error> {
+    if amount <= 0 {
+        return Err(Error::Amount);
+    }
+    let amount_u128 = u128::try_from(amount).map_err(|_| Error::Amount)?;
+
+    let caller_str = caller.to_string();
+    let caller_len = caller_str.len();
+    if caller_len != 56 {
+        return Err(Error::Auth);
+    }
+    let mut caller_buf = [0u8; 56];
+    caller_str.copy_into_slice(&mut caller_buf);
+    let source_addr_bytes = Bytes::from_slice(env, &caller_buf);
+
+    let chain_len = destination_chain.len();
+    if chain_len == 0 || chain_len > 64 {
+        return Err(Error::Route);
+    }
+    let mut chain_buf = [0u8; 64];
+    destination_chain.copy_into_slice(&mut chain_buf[..chain_len as usize]);
+    let chain_bytes = Bytes::from_slice(env, &chain_buf[..chain_len as usize]);
+
+    let extra_data = match data {
+        Some(d) => d.clone(),
+        None => Bytes::new(env),
+    };
+
+    // InterchainTransfer.abi_encode_params(): (uint256=0, bytes32, bytes, bytes, uint256, bytes)
+    let src_off: u32 = 6 * 32;
+    let dst_off: u32 = src_off + abi_encoded_bytes_len(source_addr_bytes.len());
+    let data_off: u32 = dst_off + abi_encoded_bytes_len(destination_address.len());
+
+    let mut inner = Bytes::new(env);
+    push_u256_u32(&mut inner, 0);
+    inner.append(&Bytes::from_slice(env, &token_id.to_array()));
+    push_u256_u32(&mut inner, src_off);
+    push_u256_u32(&mut inner, dst_off);
+    push_u256_u128(&mut inner, amount_u128);
+    push_u256_u32(&mut inner, data_off);
+    push_abi_bytes(&mut inner, &source_addr_bytes);
+    push_abi_bytes(&mut inner, destination_address);
+    push_abi_bytes(&mut inner, &extra_data);
+
+    // SendToHub.abi_encode_params(): (uint256=3, string, bytes)
+    let chain_off: u32 = 3 * 32;
+    let msg_off: u32 = chain_off + abi_encoded_bytes_len(chain_bytes.len());
+    let mut outer = Bytes::new(env);
+    push_u256_u32(&mut outer, 3);
+    push_u256_u32(&mut outer, chain_off);
+    push_u256_u32(&mut outer, msg_off);
+    push_abi_bytes(&mut outer, &chain_bytes);
+    push_abi_bytes(&mut outer, &inner);
+    Ok(outer)
 }
 
 #[contract]
@@ -221,6 +393,8 @@ impl RailAxelar {
 
         let mut live = LiveIts {
             provider: &stored_provider,
+            token: &stored_token,
+            operator: &operator,
         };
         let event = execute_its_with(
             &env,
@@ -963,6 +1137,84 @@ mod tests {
                 &Bytes::from_slice(&env, &bad_salt),
             ),
             Err(Error::Evidence)
+        );
+    }
+
+    #[test]
+    fn encode_send_to_hub_interchain_transfer_matches_axelar_abi_layout() {
+        let env = Env::default();
+        let caller = Address::from_string(&String::from_str(&env, STELLAR_ITS_ADDRESS));
+        let token_id_arr = [0x88u8; 32];
+        let token_id = BytesN::from_array(&env, &token_id_arr);
+        let dest_chain = String::from_str(&env, TRUSTED_DEST_CHAIN);
+        let dest_addr = Bytes::from_slice(&env, &[0x12u8; 20]);
+
+        let encoded = encode_send_to_hub_interchain_transfer(
+            &env,
+            &token_id,
+            &caller,
+            &dest_chain,
+            &dest_addr,
+            1_000_000,
+            &None,
+        )
+        .unwrap();
+
+        // Outer SendToHub(3, "ethereum-sepolia", bytes[384]) = 96 header + 64 chain + 32 len + 384 inner = 576 bytes
+        assert_eq!(encoded.len(), 576);
+        let mut raw = [0u8; 576];
+        encoded.copy_into_slice(&mut raw);
+
+        // Outer SendToHub header words
+        assert_eq!(raw[31], 3); // MessageType::SendToHub
+        assert_eq!(u32::from_be_bytes([raw[60], raw[61], raw[62], raw[63]]), 96);
+        assert_eq!(
+            u32::from_be_bytes([raw[92], raw[93], raw[94], raw[95]]),
+            160
+        );
+        assert_eq!(
+            u32::from_be_bytes([raw[124], raw[125], raw[126], raw[127]]),
+            16
+        );
+        assert_eq!(&raw[128..144], b"ethereum-sepolia");
+        assert_eq!(
+            u32::from_be_bytes([raw[188], raw[189], raw[190], raw[191]]),
+            384
+        );
+
+        // Inner InterchainTransfer(0, tokenId, src[56], dst[20], amount, data[0])
+        let inner = &raw[192..576];
+        assert_eq!(&inner[0..32], &[0u8; 32]); // MessageType::InterchainTransfer
+        assert_eq!(&inner[32..64], &token_id_arr);
+        assert_eq!(
+            u32::from_be_bytes([inner[92], inner[93], inner[94], inner[95]]),
+            192
+        );
+        assert_eq!(
+            u32::from_be_bytes([inner[124], inner[125], inner[126], inner[127]]),
+            288
+        );
+        assert_eq!(
+            u128::from_be_bytes(inner[144..160].try_into().unwrap()),
+            1_000_000u128
+        );
+        assert_eq!(
+            u32::from_be_bytes([inner[188], inner[189], inner[190], inner[191]]),
+            352
+        );
+        assert_eq!(
+            u32::from_be_bytes([inner[220], inner[221], inner[222], inner[223]]),
+            56
+        );
+        assert_eq!(&inner[224..280], STELLAR_ITS_ADDRESS.as_bytes());
+        assert_eq!(
+            u32::from_be_bytes([inner[316], inner[317], inner[318], inner[319]]),
+            20
+        );
+        assert_eq!(&inner[320..340], &[0x12u8; 20]);
+        assert_eq!(
+            u32::from_be_bytes([inner[380], inner[381], inner[382], inner[383]]),
+            0
         );
     }
 }

@@ -101,11 +101,11 @@ export default function SecurityPage() {
           <section className="orb-panel">
             <h3>Release integrity</h3>
             <span className={mode === "TESTNET" ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
-              {mode === "TESTNET" ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."}
+              {mode === "TESTNET" ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
             </span>
             <p className="orb-muted">
               {mode === "TESTNET"
-                ? "Circle CCTP V2 contracts verified on Stellar Testnet and Ethereum Sepolia. No independent audit."
+                ? "CCTP V2, LayerZero OFT V2, and Axelar ITS contracts verified on Stellar Testnet and Ethereum Sepolia. No independent audit."
                 : "Artifact checksums, bytecode readbacks, and explorer proofs require G0-G7 sign-off before publication."}
             </p>
           </section>

@@ -45,7 +45,7 @@ pub const OFT_PACKET_LEN: usize = PACKET_HEADER_LEN + GUID_LEN + OFT_MSG_BASE_LE
 pub const LZ_OPTIONS_TYPE_3: u16 = 3;
 pub const EXECUTOR_WORKER_ID: u8 = 1;
 pub const OPTION_TYPE_LZRECEIVE: u8 = 1;
-pub const DEFAULT_LZRECEIVE_GAS: u128 = 200_000;
+pub const DEFAULT_LZRECEIVE_GAS: u128 = 800_000;
 pub const DEFAULT_LZRECEIVE_VALUE: u128 = 0;
 pub const ORBITRA_LZRECEIVE_OPTIONS_LEN: usize = 22;
 
@@ -667,13 +667,13 @@ pub fn decode_type3_lz_receive_options(raw: &[u8]) -> Result<LzReceiveOption, La
 pub fn validate_orbitra_lz_receive_options(raw: &[u8]) -> Result<LzReceiveOption, LayerZeroError> {
     if raw.len() != ORBITRA_LZRECEIVE_OPTIONS_LEN {
         return Err(LayerZeroError::InvalidOptions(
-            "Orbitra Type 3 options must be exact 22-byte lzReceive(200000, 0)",
+            "Orbitra Type 3 options must be exact 22-byte lzReceive(800000, 0)",
         ));
     }
     let parsed = decode_type3_lz_receive_options(raw)?;
     if parsed.gas != DEFAULT_LZRECEIVE_GAS {
         return Err(LayerZeroError::InvalidOptions(
-            "Orbitra Type 3 lzReceive gas must equal 200000",
+            "Orbitra Type 3 lzReceive gas must equal 800000",
         ));
     }
     if parsed.value != DEFAULT_LZRECEIVE_VALUE {

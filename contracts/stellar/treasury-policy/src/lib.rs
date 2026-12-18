@@ -145,6 +145,15 @@ impl TreasuryPolicy {
     pub fn prev_wasm(env: Env) -> Option<BytesN<32>> {
         storage::get_prev_wasm(&env)
     }
+
+    pub fn set_rails(env: Env, admin: Address, rails: Vec<Address>) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_set_rails(&mut backend, admin, rails)
+    }
+
+    pub fn rails(env: Env) -> Vec<Address> {
+        storage::get_rails(&env)
+    }
 }
 
 pub fn exec_constructor<B: PolicyBackend>(

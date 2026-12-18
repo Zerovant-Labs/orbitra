@@ -104,17 +104,12 @@ export function EcosystemTopology({
   const baseMeta = RAIL_TOPOLOGIES[activeRail];
   const matchedRoute = routes.find((r) => r.capability.route === baseMeta.routeId);
   const meta: RailTopologyMeta =
-    mode === "TESTNET" && activeRail === "cctp"
+    mode === "TESTNET" && matchedRoute
       ? {
           ...baseMeta,
-          blocker: "LIVE_VERIFIED · Stellar CBLCHD... <-> Sepolia 0x1324eE... (L02-L04, L08)",
+          blocker: matchedRoute.blocker,
         }
-      : matchedRoute && !matchedRoute.capability.available && mode === "TESTNET"
-        ? {
-            ...baseMeta,
-            blocker: `${matchedRoute.blocker} (${baseMeta.key.toUpperCase()} disabled in manifest)`,
-          }
-        : baseMeta;
+      : baseMeta;
 
   function nodeRelation(node: NodeId): "active" | "connected" | "dimmed" {
     if (hoveredNode === node || (!hoveredNode && node === selectedRail)) {

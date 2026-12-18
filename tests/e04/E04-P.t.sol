@@ -4,6 +4,12 @@ pragma solidity 0.8.30;
 import {OrbitraTestOFT} from "../../contracts/external/rail-layerzero/OrbitraTestOFT.sol";
 
 contract MockLzEndpoint {
+    address public lastDelegate;
+
+    function setDelegate(address _delegate) external {
+        lastDelegate = _delegate;
+    }
+
     function relay(
         OrbitraTestOFT oft,
         uint32 srcEid,
@@ -12,7 +18,13 @@ contract MockLzEndpoint {
         bytes32 guid,
         bytes calldata message
     ) external {
-        oft.lzReceive(srcEid, sender, nonce, guid, message);
+        oft.lzReceive(
+            OrbitraTestOFT.Origin({srcEid: srcEid, sender: sender, nonce: nonce}),
+            guid,
+            message,
+            address(this),
+            bytes("")
+        );
     }
 }
 
@@ -33,7 +45,13 @@ contract Attacker {
         bytes32 guid,
         bytes calldata message
     ) external {
-        oft.lzReceive(srcEid, sender, nonce, guid, message);
+        oft.lzReceive(
+            OrbitraTestOFT.Origin({srcEid: srcEid, sender: sender, nonce: nonce}),
+            guid,
+            message,
+            address(this),
+            bytes("")
+        );
     }
 }
 
@@ -87,6 +105,36 @@ contract E04PTest {
             abi.encodeWithSelector(OrbitraTestOFT.foundationStatus.selector)
         );
         _assertRevertSelector(ok, ret, OrbitraTestOFT.Unavailable.selector);
+    }
+
+    function testOAppV2InterfaceGettersAndAllowInitializePath() external {
+        MockLzEndpoint mockEndpoint = new MockLzEndpoint();
+        OrbitraTestOFT oft = new OrbitraTestOFT(address(mockEndpoint), address(this));
+
+        require(oft.peers(STELLAR_EID) == bytes32(0), "initial peer must be zero");
+        require(
+            !oft.allowInitializePath(
+                OrbitraTestOFT.Origin({srcEid: STELLAR_EID, sender: STELLAR_PEER, nonce: 1})
+            ),
+            "path must not allow init before peer"
+        );
+        oft.setPeer(STELLAR_PEER);
+        require(oft.peers(STELLAR_EID) == STELLAR_PEER, "peer getter mismatch");
+        require(oft.nextNonce(STELLAR_EID, STELLAR_PEER) == 0, "unordered nextNonce must be 0");
+        (uint64 senderVer, uint64 receiverVer) = oft.oAppVersion();
+        require(senderVer == 1 && receiverVer == 1, "unexpected oAppVersion");
+        require(
+            oft.allowInitializePath(
+                OrbitraTestOFT.Origin({srcEid: STELLAR_EID, sender: STELLAR_PEER, nonce: 1})
+            ),
+            "valid path must allow init"
+        );
+        require(
+            !oft.allowInitializePath(
+                OrbitraTestOFT.Origin({srcEid: STELLAR_EID, sender: WRONG_PEER, nonce: 1})
+            ),
+            "wrong peer must not allow init"
+        );
     }
 
     function testZeroInitialSupplyAndNoArbitraryMint() external {
@@ -155,11 +203,11 @@ contract E04PTest {
         (bool delegateLzOk, bytes memory delegateLzRet) = address(oft).call(
             abi.encodeWithSelector(
                 OrbitraTestOFT.lzReceive.selector,
-                STELLAR_EID,
-                STELLAR_PEER,
-                uint64(1),
+                OrbitraTestOFT.Origin({srcEid: STELLAR_EID, sender: STELLAR_PEER, nonce: 1}),
                 GUID_1,
-                payload
+                payload,
+                address(this),
+                bytes("")
             )
         );
         _assertRevertSelector(
@@ -324,7 +372,30 @@ contract E04PTest {
         TokenHolder alice = new TokenHolder();
         TokenHolder bob = new TokenHolder();
 
+        require(oft.peers(STELLAR_EID) == bytes32(0), "initial peer must be zero");
+        require(
+            !oft.allowInitializePath(
+                OrbitraTestOFT.Origin({srcEid: STELLAR_EID, sender: STELLAR_PEER, nonce: 1})
+            ),
+            "path must not allow init before peer"
+        );
         oft.setPeer(STELLAR_PEER);
+        require(oft.peers(STELLAR_EID) == STELLAR_PEER, "peer getter mismatch");
+        require(oft.nextNonce(STELLAR_EID, STELLAR_PEER) == 0, "unordered nextNonce must be 0");
+        (uint64 senderVer, uint64 receiverVer) = oft.oAppVersion();
+        require(senderVer == 1 && receiverVer == 1, "unexpected oAppVersion");
+        require(
+            oft.allowInitializePath(
+                OrbitraTestOFT.Origin({srcEid: STELLAR_EID, sender: STELLAR_PEER, nonce: 1})
+            ),
+            "valid path must allow init"
+        );
+        require(
+            !oft.allowInitializePath(
+                OrbitraTestOFT.Origin({srcEid: STELLAR_EID, sender: WRONG_PEER, nonce: 1})
+            ),
+            "wrong peer must not allow init"
+        );
 
         bytes memory payload1 = _encodePayload(address(alice), 25_500_000);
         mockEndpoint.relay(oft, STELLAR_EID, STELLAR_PEER, 1, GUID_1, payload1);

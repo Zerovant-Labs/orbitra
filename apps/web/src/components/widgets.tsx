@@ -149,7 +149,7 @@ export function NetworkRouteFilter({
             <h2 id="integrations-filter-heading">Network filter</h2>
             <p className="orb-muted" aria-live="polite">
               {enabledCount > 0
-                ? `Showing ${filtered.length} of ${liveRoutes.length} testnet routes (${enabledCount} active via CCTP V2; LayerZero B02 and Axelar B03 remain gated).`
+                ? `Showing ${filtered.length} of ${liveRoutes.length} testnet routes (${enabledCount} active across CCTP V2, LayerZero OFT V2, and Axelar ITS).`
                 : `Showing ${filtered.length} of ${liveRoutes.length} documented testnet routes. All routes remain unavailable until live proof closes.`}
             </p>
           </div>
@@ -504,7 +504,7 @@ export function LiveStatusConsole({
         <div className="orb-row-wrap">
           <span className="orb-chip orb-chip-accent">Mode: {mode}</span>
           <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
-            {isTestnet ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."}
+            {isTestnet ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
           </span>
         </div>
         <button
@@ -561,7 +561,7 @@ export function LiveStatusConsole({
         <h2 id="status-routes-heading">Route availability</h2>
         <p className="orb-muted">
           {isTestnet
-            ? "Circle CCTP V2 routes are enabled by signed TESTNET manifest; LayerZero OFT (B02) and Axelar ITS (B03) remain gated."
+            ? "All four directed routes (Circle CCTP V2, LayerZero OFT V2, Axelar ITS) are enabled by the signed TESTNET manifest."
             : "Local configuration disables all cross-chain routes until live testnet proof and operator sign-off are published."}
         </p>
         <div
@@ -617,7 +617,7 @@ export function LiveStatusConsole({
         <h2 id="status-incidents-heading">Incident notes</h2>
         <p>
           {isTestnet
-            ? "Circle CCTP V2 is operational on Stellar Testnet and Ethereum Sepolia (L01-L04, L08 verified). LayerZero OFT (B02) and Axelar ITS (B03) remain disabled in manifest pending testnet endpoint updates."
+            ? "All four directed routes across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are operational on Stellar Testnet and Ethereum Sepolia (L01-L08 verified)."
             : "No published testnet proof yet. Open release blockers B01 through B04 gate Circle CCTP, LayerZero OFT, Axelar ITS, and host verification."}
         </p>
       </section>

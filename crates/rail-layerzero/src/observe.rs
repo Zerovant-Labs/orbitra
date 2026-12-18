@@ -116,6 +116,100 @@ pub struct OftObservationResult {
     pub facts: Vec<RailFact>,
 }
 
+fn find_top_json_field<'a>(src: &'a str, key: &str) -> Option<&'a str> {
+    let bytes = src.as_bytes();
+    let mut i = 0usize;
+    let mut depth = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => {
+                let str_start = i + 1;
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i += 2;
+                    } else if bytes[i] == b'"' {
+                        break;
+                    } else {
+                        i += 1;
+                    }
+                }
+                let str_end = i;
+                if i < bytes.len() {
+                    i += 1;
+                }
+                if depth == 1 && &src[str_start..str_end] == key {
+                    let after = src[i..].trim_start();
+                    if let Some(val) = after.strip_prefix(':') {
+                        return Some(val.trim_start());
+                    }
+                }
+            }
+            b'{' | b'[' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' | b']' => {
+                depth = depth.saturating_sub(1);
+                i += 1;
+            }
+            _ => {
+                i += 1;
+            }
+        }
+    }
+    None
+}
+
+fn extract_top_json_str(src: &str, key: &str) -> Option<String> {
+    let (mut out, mut esc) = (String::new(), false);
+    for ch in find_top_json_field(src, key)?.strip_prefix('"')?.chars() {
+        if esc {
+            out.push(ch);
+            esc = false;
+        } else if ch == '\\' {
+            esc = true;
+        } else if ch == '"' {
+            return Some(out);
+        } else {
+            out.push(ch);
+        }
+    }
+    None
+}
+
+fn extract_top_json_obj<'a>(src: &'a str, key: &str) -> Option<&'a str> {
+    let val = find_top_json_field(src, key)?;
+    if !val.starts_with('{') {
+        return None;
+    }
+    let (mut depth, mut in_str, mut esc) = (0usize, false, false);
+    for (idx, ch) in val.char_indices() {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_str = true,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&val[..=idx]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 fn find_json_field<'a>(src: &'a str, key: &str) -> Option<&'a str> {
     let needle = format!("\"{key}\"");
     let mut rest = src;
@@ -152,13 +246,14 @@ fn extract_json_u32(src: &str, key: &str) -> Option<u32> {
     (n > 0).then(|| val[..n].parse().ok()).flatten()
 }
 
-fn extract_json_obj<'a>(src: &'a str, key: &str) -> Option<&'a str> {
+fn extract_first_array_obj<'a>(src: &'a str, key: &str) -> Option<&'a str> {
     let val = find_json_field(src, key)?;
-    if !val.starts_with('{') {
+    let arr_body = val.strip_prefix('[')?.trim_start();
+    if !arr_body.starts_with('{') {
         return None;
     }
     let (mut depth, mut in_str, mut esc) = (0usize, false, false);
-    for (idx, ch) in val.char_indices() {
+    for (idx, ch) in arr_body.char_indices() {
         if in_str {
             if esc {
                 esc = false;
@@ -175,7 +270,7 @@ fn extract_json_obj<'a>(src: &'a str, key: &str) -> Option<&'a str> {
             '}' => {
                 depth -= 1;
                 if depth == 0 {
-                    return Some(&val[..=idx]);
+                    return Some(&arr_body[..=idx]);
                 }
             }
             _ => {}
@@ -189,23 +284,32 @@ pub fn parse_lz_scan_fixture_json(input: &str) -> Result<LzScanFixture, LzObserv
     if !trimmed.starts_with('{') || !trimmed.ends_with('}') {
         return Err(LzObserveError::MalformedFixture("expected JSON object"));
     }
-    let guid = extract_json_str(trimmed, "guid").ok_or(LzObserveError::MissingField("guid"))?;
+    let entry = extract_first_array_obj(trimmed, "data").unwrap_or(trimmed);
+    let guid = extract_top_json_str(entry, "guid")
+        .or_else(|| extract_json_str(entry, "guid"))
+        .ok_or(LzObserveError::MissingField("guid"))?;
     parse_hex32(&guid)?;
-    let src_eid =
-        extract_json_u32(trimmed, "srcEid").ok_or(LzObserveError::MissingField("srcEid"))?;
-    let dst_eid =
-        extract_json_u32(trimmed, "dstEid").ok_or(LzObserveError::MissingField("dstEid"))?;
-    let status_raw = extract_json_str(trimmed, "status")
-        .or_else(|| extract_json_obj(trimmed, "status").and_then(|o| extract_json_str(o, "name")))
+    let pathway = extract_top_json_obj(entry, "pathway");
+    let src_eid = pathway
+        .and_then(|p| extract_json_u32(p, "srcEid"))
+        .or_else(|| extract_json_u32(entry, "srcEid"))
+        .ok_or(LzObserveError::MissingField("srcEid"))?;
+    let dst_eid = pathway
+        .and_then(|p| extract_json_u32(p, "dstEid"))
+        .or_else(|| extract_json_u32(entry, "dstEid"))
+        .ok_or(LzObserveError::MissingField("dstEid"))?;
+    let status_raw = extract_top_json_obj(entry, "status")
+        .and_then(|o| extract_json_str(o, "name"))
+        .or_else(|| extract_top_json_str(entry, "status"))
         .ok_or(LzObserveError::MissingField("status"))?;
     let status = LzDeliveryStatus::parse(&status_raw)?;
-    let src_tx_hash = extract_json_str(trimmed, "srcTxHash").or_else(|| {
-        extract_json_obj(trimmed, "source").and_then(|o| extract_json_str(o, "txHash"))
+    let src_tx_hash = extract_top_json_str(entry, "srcTxHash").or_else(|| {
+        extract_top_json_obj(entry, "source").and_then(|o| extract_json_str(o, "txHash"))
     });
-    let dst_tx_hash = extract_json_str(trimmed, "dstTxHash").or_else(|| {
-        extract_json_obj(trimmed, "destination").and_then(|o| extract_json_str(o, "txHash"))
+    let dst_tx_hash = extract_top_json_str(entry, "dstTxHash").or_else(|| {
+        extract_top_json_obj(entry, "destination").and_then(|o| extract_json_str(o, "txHash"))
     });
-    let payload_hash = extract_json_str(trimmed, "payloadHash");
+    let payload_hash = extract_json_str(entry, "payloadHash");
     Ok(LzScanFixture {
         guid,
         src_eid,
@@ -500,5 +604,17 @@ mod tests {
                 && res.dispute_code == Some("LZ_EID_MISMATCH")
                 && matches!(&res.facts[2], RailFact::Dispute(_))
         );
+    }
+
+    #[test]
+    fn parse_lz_scan_nested_status_does_not_shadow_top_level_delivered() {
+        let json = format!(
+            r#"{{"data":[{{"pathway":{{"srcEid":40600,"dstEid":40161}},"source":{{"status":"SUCCEEDED","tx":{{"txHash":"0xsrc"}}}},"destination":{{"tx":{{"txHash":"0xdst"}},"status":"SUCCEEDED"}},"guid":"{GUID}","status":{{"name":"DELIVERED","message":"Executor transaction confirmed"}}}}]}}"#
+        );
+        let parsed = parse_lz_scan_fixture_json(&json).expect("top-level DELIVERED");
+        assert_eq!(parsed.status, LzDeliveryStatus::Delivered);
+        assert_eq!(parsed.src_eid, 40600);
+        assert_eq!(parsed.dst_eid, 40161);
+        assert_eq!(parsed.dst_tx_hash.as_deref(), Some("0xdst"));
     }
 }
