@@ -306,7 +306,25 @@ def run_home_interactions(browser, base_url: str) -> None:
                 "Role tab failed to activate"
             )
 
-        print("[PASS] Home interactive suite (assets, Ember/Dark toggle, rail/stage/role tabs, hero bounds)", flush=True)
+        # Interactive /app/policies & /app/transfers/new route & dust checks
+        page.goto(f"{base_url}/app/policies", wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_timeout(120)
+        assert page.locator("#pol-sim-gross").count() == 1, "Policies simulation input missing"
+        assert "Simulation" in page.inner_text("main"), "Policies simulation section missing"
+
+        page.goto(f"{base_url}/app/transfers/new", wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_timeout(120)
+        route_options = page.locator("#nt-route option").all_text_contents()
+        assert any("cctp-sepolia-stellar-usdc-v1" in opt for opt in route_options), (
+            f"Missing inbound CCTP route option in TransferForm: {route_options}"
+        )
+        page.fill("#nt-gross", "10000001")
+        page.wait_for_timeout(60)
+        assert "seventh-digit dust" in page.inner_text("main"), (
+            "Seventh-digit dust guard warning did not render interactively"
+        )
+
+        print("[PASS] Home + /app interactive suite (assets, Ember/Dark toggle, rail/stage/role tabs, policies, new transfer)", flush=True)
     finally:
         context.close()
 

@@ -12,14 +12,45 @@ import { SCREEN_STATES } from "./client";
 
 export type Ack = components["schemas"]["Ack"];
 export type AccountBinding = components["schemas"]["AccountBinding"];
+export type AgentProposal = components["schemas"]["AgentProposal"];
+export type ApprovalRequest = components["schemas"]["ApprovalRequest"];
+export type AuditEvent = components["schemas"]["AuditEvent"];
+export type Balance = components["schemas"]["Balance"];
+export type Bind = components["schemas"]["Bind"];
+export type Capabilities = components["schemas"]["Capabilities"];
 export type Challenge = components["schemas"]["Challenge"];
+export type Confirm = components["schemas"]["Confirm"];
+export type CreateTreasury = components["schemas"]["CreateTreasury"];
+export type Decision = components["schemas"]["Decision"];
+export type Delegation = components["schemas"]["Delegation"];
 export type Identity = components["schemas"]["Identity"];
 export type Intent = components["schemas"]["Intent"];
+export type LedgerEntry = components["schemas"]["LedgerEntry"];
+export type NewDelegation = components["schemas"]["NewDelegation"];
+export type NewIntent = components["schemas"]["NewIntent"];
+export type NewPolicy = components["schemas"]["NewPolicy"];
+export type PlanRequest = components["schemas"]["PlanRequest"];
+export type PolicyVersion = components["schemas"]["PolicyVersion"];
+export type Prepare = components["schemas"]["Prepare"];
+export type Prepared = components["schemas"]["Prepared"];
+export type Quote = components["schemas"]["Quote"];
+export type QuoteRequest = components["schemas"]["QuoteRequest"];
+export type Reason = components["schemas"]["Reason"];
 export type Receipt = components["schemas"]["Receipt"];
+export type Recovery = components["schemas"]["Recovery"];
+export type Report = components["schemas"]["Report"];
+export type RouteCapability = components["schemas"]["RouteCapability"];
 export type Status = components["schemas"]["Status"];
+export type Submit = components["schemas"]["Submit"];
 export type Transition = components["schemas"]["Transition"];
+export type Treasury = components["schemas"]["Treasury"];
 export type User = components["schemas"]["User"];
 export type ApiError = components["schemas"]["Error"];
+
+export interface PageResult<T> {
+  readonly items: T[];
+  readonly next: string;
+}
 
 export const POLL_FAST_INTERVAL_MS = 5_000;
 export const POLL_BACKOFF_AFTER_MS = 120_000;
@@ -569,6 +600,493 @@ export class OrbitraSessionClient {
         },
         requiresCsrf: true,
         idempotencyKey: params.idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  private pageQuery(cursor?: string, limit?: number): string {
+    const params = new URLSearchParams();
+    if (cursor) {
+      params.set("cursor", cursor);
+    }
+    if (limit !== undefined) {
+      params.set("limit", String(limit));
+    }
+    const qs = params.toString();
+    return qs ? `?${qs}` : "";
+  }
+
+  async listCapabilities(): Promise<Capabilities> {
+    const { data } = await this.requestJson<Capabilities>("GET", "/api/v1/capabilities");
+    return data;
+  }
+
+  async listRoutes(cursor?: string, limit?: number): Promise<PageResult<RouteCapability>> {
+    const { data } = await this.requestJson<PageResult<RouteCapability>>(
+      "GET",
+      `/api/v1/routes${this.pageQuery(cursor, limit)}`
+    );
+    return data;
+  }
+
+  async listTreasuries(cursor?: string, limit?: number): Promise<PageResult<Treasury>> {
+    const { data } = await this.requestJson<PageResult<Treasury>>(
+      "GET",
+      `/api/v1/treasuries${this.pageQuery(cursor, limit)}`
+    );
+    return data;
+  }
+
+  async createTreasury(body: CreateTreasury, idempotencyKey?: string): Promise<Prepared> {
+    const { data } = await this.requestJson<Prepared>("POST", "/api/v1/treasuries", {
+      body,
+      requiresCsrf: true,
+      idempotencyKey,
+    });
+    return data;
+  }
+
+  async listAccounts(
+    treasuryId: string,
+    cursor?: string,
+    limit?: number
+  ): Promise<PageResult<AccountBinding>> {
+    const { data } = await this.requestJson<PageResult<AccountBinding>>(
+      "GET",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/accounts${this.pageQuery(cursor, limit)}`
+    );
+    return data;
+  }
+
+  async linkAccount(
+    treasuryId: string,
+    body: Bind,
+    idempotencyKey?: string
+  ): Promise<AccountBinding> {
+    const { data } = await this.requestJson<AccountBinding>(
+      "POST",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/accounts`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async unlinkAccount(
+    treasuryId: string,
+    accountId: string,
+    idempotencyKey?: string
+  ): Promise<Ack> {
+    const { data } = await this.requestJson<Ack>(
+      "DELETE",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/accounts/${encodeURIComponent(accountId)}`,
+      {
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async listBalances(
+    treasuryId: string,
+    cursor?: string,
+    limit?: number
+  ): Promise<PageResult<Balance>> {
+    const { data } = await this.requestJson<PageResult<Balance>>(
+      "GET",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/balances${this.pageQuery(cursor, limit)}`
+    );
+    return data;
+  }
+
+  async listPolicies(
+    treasuryId: string,
+    cursor?: string,
+    limit?: number
+  ): Promise<PageResult<PolicyVersion>> {
+    const { data } = await this.requestJson<PageResult<PolicyVersion>>(
+      "GET",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/policies${this.pageQuery(cursor, limit)}`
+    );
+    return data;
+  }
+
+  async createPolicy(
+    treasuryId: string,
+    body: NewPolicy,
+    idempotencyKey?: string
+  ): Promise<PolicyVersion> {
+    const { data } = await this.requestJson<PolicyVersion>(
+      "POST",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/policies`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async simulatePolicy(
+    treasuryId: string,
+    policyId: string,
+    body: QuoteRequest
+  ): Promise<Decision> {
+    const { data } = await this.requestJson<Decision>(
+      "POST",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/policies/${encodeURIComponent(policyId)}/simulate`,
+      {
+        body,
+        requiresCsrf: true,
+      }
+    );
+    return data;
+  }
+
+  async activatePolicy(
+    treasuryId: string,
+    policyId: string,
+    body: Confirm,
+    idempotencyKey?: string
+  ): Promise<Prepared> {
+    const { data } = await this.requestJson<Prepared>(
+      "POST",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/policies/${encodeURIComponent(policyId)}/activate`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async revokePolicy(
+    treasuryId: string,
+    policyId: string,
+    body: Confirm,
+    idempotencyKey?: string
+  ): Promise<Prepared> {
+    const { data } = await this.requestJson<Prepared>(
+      "POST",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/policies/${encodeURIComponent(policyId)}/revoke`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async listDelegations(
+    treasuryId: string,
+    cursor?: string,
+    limit?: number
+  ): Promise<PageResult<Delegation>> {
+    const { data } = await this.requestJson<PageResult<Delegation>>(
+      "GET",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/delegations${this.pageQuery(cursor, limit)}`
+    );
+    return data;
+  }
+
+  async createDelegation(
+    treasuryId: string,
+    body: NewDelegation,
+    idempotencyKey?: string
+  ): Promise<Prepared> {
+    const { data } = await this.requestJson<Prepared>(
+      "POST",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/delegations`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async revokeDelegation(
+    treasuryId: string,
+    delegationId: string,
+    idempotencyKey?: string
+  ): Promise<Prepared> {
+    const { data } = await this.requestJson<Prepared>(
+      "POST",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/delegations/${encodeURIComponent(delegationId)}/revoke`,
+      {
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async requestQuote(body: QuoteRequest, idempotencyKey?: string): Promise<Quote> {
+    const { data } = await this.requestJson<Quote>("POST", "/api/v1/quotes", {
+      body,
+      requiresCsrf: true,
+      idempotencyKey,
+    });
+    return data;
+  }
+
+  async listIntents(
+    treasuryId: string,
+    cursor?: string,
+    limit?: number
+  ): Promise<PageResult<Intent>> {
+    const { data } = await this.requestJson<PageResult<Intent>>(
+      "GET",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/intents${this.pageQuery(cursor, limit)}`
+    );
+    return data;
+  }
+
+  async createIntent(
+    treasuryId: string,
+    body: NewIntent,
+    idempotencyKey?: string
+  ): Promise<Intent> {
+    const { data } = await this.requestJson<Intent>(
+      "POST",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/intents`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async evaluateIntent(
+    intentId: string,
+    body: Confirm,
+    idempotencyKey?: string
+  ): Promise<Decision> {
+    const { data } = await this.requestJson<Decision>(
+      "POST",
+      `/api/v1/intents/${encodeURIComponent(intentId)}/evaluate`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async approveIntent(
+    intentId: string,
+    body: ApprovalRequest,
+    idempotencyKey?: string
+  ): Promise<Prepared> {
+    const { data } = await this.requestJson<Prepared>(
+      "POST",
+      `/api/v1/intents/${encodeURIComponent(intentId)}/approvals`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async prepareIntent(
+    intentId: string,
+    body: Prepare,
+    idempotencyKey?: string
+  ): Promise<Prepared> {
+    const { data } = await this.requestJson<Prepared>(
+      "POST",
+      `/api/v1/intents/${encodeURIComponent(intentId)}/prepare`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async submitPreparationTransaction(
+    params: Submit & { idempotencyKey?: string }
+  ): Promise<Ack> {
+    const { data } = await this.requestJson<Ack>(
+      "POST",
+      `/api/v1/preparations/${encodeURIComponent(params.preparationId)}/transactions`,
+      {
+        body: {
+          preparationId: params.preparationId,
+          network: params.network,
+          txHash: params.txHash,
+        },
+        requiresCsrf: true,
+        idempotencyKey: params.idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async cancelIntent(
+    intentId: string,
+    body: Reason,
+    idempotencyKey?: string
+  ): Promise<Ack> {
+    const { data } = await this.requestJson<Ack>(
+      "POST",
+      `/api/v1/intents/${encodeURIComponent(intentId)}/cancel`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async getRecovery(intentId: string): Promise<Recovery> {
+    const { data } = await this.requestJson<Recovery>(
+      "GET",
+      `/api/v1/intents/${encodeURIComponent(intentId)}/recovery`
+    );
+    return data;
+  }
+
+  async retryIntent(
+    intentId: string,
+    body: Confirm,
+    idempotencyKey?: string
+  ): Promise<Prepared> {
+    const { data } = await this.requestJson<Prepared>(
+      "POST",
+      `/api/v1/intents/${encodeURIComponent(intentId)}/retry`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async reclaimIntent(
+    intentId: string,
+    body: Confirm,
+    idempotencyKey?: string
+  ): Promise<Prepared> {
+    const { data } = await this.requestJson<Prepared>(
+      "POST",
+      `/api/v1/intents/${encodeURIComponent(intentId)}/reclaim`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async listLedger(
+    treasuryId: string,
+    cursor?: string,
+    limit?: number
+  ): Promise<PageResult<LedgerEntry>> {
+    const { data } = await this.requestJson<PageResult<LedgerEntry>>(
+      "GET",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/ledger${this.pageQuery(cursor, limit)}`
+    );
+    return data;
+  }
+
+  async listAuditEvents(
+    treasuryId: string,
+    cursor?: string,
+    limit?: number
+  ): Promise<PageResult<AuditEvent>> {
+    const { data } = await this.requestJson<PageResult<AuditEvent>>(
+      "GET",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/audit-events${this.pageQuery(cursor, limit)}`
+    );
+    return data;
+  }
+
+  async listReports(treasuryId: string, cursor?: string, limit?: number): Promise<Report> {
+    const { data } = await this.requestJson<Report>(
+      "GET",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/reports${this.pageQuery(cursor, limit)}`
+    );
+    return data;
+  }
+
+  async listAgentProposals(
+    treasuryId: string,
+    cursor?: string,
+    limit?: number
+  ): Promise<PageResult<AgentProposal>> {
+    const { data } = await this.requestJson<PageResult<AgentProposal>>(
+      "GET",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/agent-proposals${this.pageQuery(cursor, limit)}`
+    );
+    return data;
+  }
+
+  async proposePlan(
+    treasuryId: string,
+    body: PlanRequest,
+    idempotencyKey?: string
+  ): Promise<AgentProposal> {
+    const { data } = await this.requestJson<AgentProposal>(
+      "POST",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/agent-proposals`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async pauseTreasury(
+    treasuryId: string,
+    body: Confirm,
+    idempotencyKey?: string
+  ): Promise<Prepared> {
+    const { data } = await this.requestJson<Prepared>(
+      "POST",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/pause`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async resumeTreasury(
+    treasuryId: string,
+    body: Confirm,
+    idempotencyKey?: string
+  ): Promise<Prepared> {
+    const { data } = await this.requestJson<Prepared>(
+      "POST",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/resume`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
       }
     );
     return data;

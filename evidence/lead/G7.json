@@ -1,0 +1,16 @@
+{
+  "caseId": "G7",
+  "level": "TESTNET",
+  "result": "PASSED",
+  "actual": "Verified TESTNET manifest, 20/20 evidence bundle cross-checks, live VPS rollout (https://orbitra.79-137-204-191.nip.io), live Rust/TypeScript example probes, and release-check gate.",
+  "tests": [
+    "scripts/verify-evidence.mjs",
+    "scripts/release-check.sh"
+  ],
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "limitations": "Public TESTNET release candidate; unaudited prototype.",
+  "outputDigest": "0x310e67b7c872bd80ab16cb1957a7a873df81d014a5544b46e7f3fb53b2dd92cf"
+}

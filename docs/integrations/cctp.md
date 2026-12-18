@@ -1,16 +1,18 @@
 # Circle CCTP V2
 
-Circle CCTP V2 moves test USDC between Stellar Testnet (domain `27`) and Ethereum Sepolia (domain `0`) with Standard finality (`>= 2000`).
+Circle CCTP V2 moves test USDC between Stellar Testnet (domain `27`) and Ethereum Sepolia (domain `0`) with Standard finality (`>= 2000`). Both directed USDC routes (`cctp-stellar-sepolia-usdc-v1` and `cctp-sepolia-stellar-usdc-v1`) are live-verified on Stellar Testnet and Ethereum Sepolia.
 
 ## Prerequisites
 
-- Verified Stellar messenger `CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP` and Sepolia transmitter `0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275`.
+- Verified Stellar CCTP V2 contracts: Messenger `CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP`, Transmitter `CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY`, Forwarder `CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ`.
+- Verified Sepolia CCTP V2 contracts: Messenger `0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA`, Transmitter `0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275`.
+- Deployed Orbitra CCTP contracts: Soroban `TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`, Soroban `RailCctp` `CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T`, Sepolia `OrbitraVault` `0x1324eE360C5e0B18fc793DE9712F3266447Da7BA`, Sepolia `ReferenceDeposit` `0x2A4951dec50691aCe423b828eDeA7bb190838F7d`.
 - Temporary single-ledger SAC allowance granted to the pinned messenger and verified back to zero after burn.
 
 ## Worked example
 
-Outbound `deposit_for_burn_with_hook` passes the 92-byte `ORB1` hook targeting `OrbitraVault`.
-Inbound `mint_and_forward` delivers test USDC from Sepolia EOA directly to the Stellar treasury C-address.
+Outbound (`cctp-stellar-sepolia-usdc-v1`, `TRANSFER_AND_ACTION`, `7 -> 6`, min `10`, max `20000000`): `TreasuryPolicy` routes through `RailCctp` calling `deposit_for_burn_with_hook` with the 92-byte `ORB1` hook targeting `OrbitraVault` (`0x1324eE360C5e0B18fc793DE9712F3266447Da7BA`) and downstream `ReferenceDeposit` (`0x2A4951dec50691aCe423b828eDeA7bb190838F7d`).
+Inbound (`cctp-sepolia-stellar-usdc-v1`, `TRANSFER`, `6 -> 7`, min `1`, max `3000000`): `mint_and_forward` delivers test USDC from Sepolia directly to the Stellar `TreasuryPolicy` C-address `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`.
 
 ## Expected result
 
@@ -18,8 +20,8 @@ Inbound `mint_and_forward` delivers test USDC from Sepolia EOA directly to the S
 
 ## Failure path
 
-Preflight rejects wrong forwarder callers, stale fee quotes, or 7th-digit dust without burning USDC.
+Preflight rejects wrong forwarder callers, stale fee quotes, or 7th-digit dust without burning USDC. On Sepolia, non-endpoint callers and replay attempts revert on L1 (`L05`, paired with simulation checks), and over-capacity `ReferenceDeposit` rejections preserve exact single-beneficiary reclaim (`L04`).
 
 ## Related evidence
 
-No published testnet proof yet. External Circle Iris sandbox and explorer links are omitted in local mode (Blocker B01).
+Live testnet proofs `L01`-`L05` verify deployed contract readbacks, CCTP USDC attestation and credit, `ReferenceDeposit` execution, over-capacity reclaim, and negative L1 revert plus simulation checks. See `docs/reference/release-evidence.md` and `config/testnet.manifest.json`.

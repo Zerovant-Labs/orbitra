@@ -23,4 +23,4 @@ Reusing an `Idempotency-Key` with a changed body returns `409 IDEMPOTENCY_MISMAT
 
 ## Related evidence
 
-No published testnet proof yet. Reference fixtures live in `spec/fixtures/http.json`.
+Live testnet proof records `L01`-`L08` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and `config/testnet.manifest.json` (`ORBITRA_MODE=TESTNET`; omitted when `ORBITRA_MODE=LOCAL`).

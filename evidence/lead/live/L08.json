@@ -1,0 +1,35 @@
+{
+  "caseId": "L08",
+  "level": "TESTNET",
+  "result": "PASSED",
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "contractHashes": [
+    "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+    "0x1324eE360C5e0B18fc793DE9712F3266447Da7BA"
+  ],
+  "networks": [
+    "stellar:testnet",
+    "eip155:11155111"
+  ],
+  "txHashes": [
+    "fb38c032bf905e73b6c07c433806005d894e46569c09c37061c1e489fdc81a2a",
+    "dc643296105aa60e0fb1129ad0de583f4b6269321b0344a2a5ec30bbd48391d7"
+  ],
+  "reconciliation": {
+    "restartVerified": true,
+    "sdkParityVerified": true,
+    "postgresRlsTables": 34
+  },
+  "tests": [
+    "scripts/test-db.sh::34-tables-forced-rls",
+    "e06_d_tests::live_pg_e06_d_lifecycle_and_restart_hydration",
+    "E08-E::session-wallet-api-contract-suite"
+  ],
+  "actual": "Verified PostgreSQL 17 restart persistence locally (live_pg_e06_d_lifecycle_and_restart_hydration) and on live VPS orbitra_testnet (5 live intents L02/L03/L04/L06/L07, 12 confirmed chain txs, 5 receipts, 1 RECLAIMED claim, 10 ledger postings, 5 chained audits), orbitra-indexer daemon --once, systemd orbitra-api restart reload, and Rust/TS SDK live HTTPS parity.",
+  "operatorApproval": "TESTNET_FOUNDER_AUTHORIZED",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "limitations": "Public TESTNET environment only; live API mutation quickstart uses signed wallet session cookies while read-only health/routes run unauthenticated.",
+  "outputDigest": "0x3871b60829794fe176b1697058b0a64bc81ebcd301eaad6a5e4db200e210e268"
+}

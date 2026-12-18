@@ -1,0 +1,16 @@
+{
+  "caseId": "G0",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "actual": "Canonical OpenAPI, domain-types, transitions, fixtures, and spec/SHA256SUMS frozen and validated.",
+  "tests": [
+    "scripts/provenance.sh",
+    "scripts/check-schema.sh"
+  ],
+  "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
+  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "observedAt": "2026-12-18T17:00:30Z",
+  "limitations": "Offline deterministic verification; live RPC isolated in L01-L08.",
+  "outputDigest": "0xebaf51afec11ef72234aceb708a55d48ba54eda320d10ecf4cd30bb59f5cefc8"
+}

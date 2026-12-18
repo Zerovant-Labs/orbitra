@@ -1,0 +1,316 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { register } from "node:module";
+
+const RESOLVE_HOOK_SOURCE = `
+export async function resolve(specifier, context, nextResolve) {
+  if (
+    context.parentURL &&
+    context.parentURL.includes("/apps/web/src/") &&
+    specifier.startsWith("./") &&
+    !specifier.endsWith(".ts") &&
+    !specifier.endsWith(".tsx") &&
+    !specifier.endsWith(".js") &&
+    !specifier.endsWith(".json")
+  ) {
+    try {
+      return await nextResolve(specifier + ".ts", context);
+    } catch {
+      return nextResolve(specifier, context);
+    }
+  }
+  return nextResolve(specifier, context);
+}
+`;
+
+register(
+  `data:text/javascript;charset=utf-8,${encodeURIComponent(RESOLVE_HOOK_SOURCE)}`,
+  import.meta.url,
+);
+
+const session = await import("../../apps/web/src/session.ts");
+const wallet = await import("../../apps/web/src/wallet.ts");
+
+function makeJsonResponse(status: number, body: unknown, headers?: Record<string, string>) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "content-type": "application/json",
+      ...(headers ?? {}),
+    },
+  });
+}
+
+function buildMockSorobanTxXdr(bytesLen = 72): string {
+  const buf = new Uint8Array(bytesLen);
+  const view = new DataView(buf.buffer);
+  view.setUint32(0, 2, false); // ENVELOPE_TYPE_TX
+  view.setUint32(36, 100, false); // fee
+  view.setUint32(48, 1, false); // seqNum low word
+  return Buffer.from(buf).toString("base64");
+}
+
+function buildMockBinaryEvmCall(chainId: bigint, toHex: string, calldataHex: string): string {
+  const magic = Buffer.from("EVM/CALL/1\0", "utf8");
+  const chainBuf = Buffer.alloc(8);
+  chainBuf.writeBigUInt64BE(chainId, 0);
+  const toBuf = Buffer.from(toHex.replace(/^0x/, ""), "hex");
+  const dataBuf = Buffer.from(calldataHex.replace(/^0x/, ""), "hex");
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(dataBuf.length, 0);
+  return Buffer.concat([magic, chainBuf, toBuf, lenBuf, dataBuf]).toString("base64");
+}
+
+describe("E08-E: SessionClient full REST coverage + XDR & EIP-1193 calldata helpers", () => {
+  it("dispatches all authenticated /api/v1 endpoints with CSRF & Idempotency-Key", async () => {
+    const calls: Array<{
+      method: string;
+      path: string;
+      csrf: string | null;
+      idem: string | null;
+      body: unknown;
+    }> = [];
+
+    const orgId = "00000000-0000-4000-8000-000000000001";
+    const treasuryId = "00000000-0000-4000-8000-000000000010";
+    const accountId = "00000000-0000-4000-8000-000000000020";
+    const policyId = "00000000-0000-4000-8000-000000000030";
+    const delegationId = "00000000-0000-4000-8000-000000000040";
+    const intentId = "00000000-0000-4000-8000-000000000050";
+    const prepId = "00000000-0000-4000-8000-000000000060";
+    const digest = "0x" + "ab".repeat(32);
+    const walletG = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+    const evmAddr = "0x1212121212121212121212121212121212121212";
+    const csrfToken = "0x" + "cc".repeat(32);
+
+    const mockFetch: typeof globalThis.fetch = async (input, init) => {
+      const url = new URL(typeof input === "string" ? input : input.toString());
+      const hdrs = new Headers(init?.headers);
+      const method = (init?.method ?? "GET").toUpperCase();
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      calls.push({
+        method,
+        path: url.pathname + url.search,
+        csrf: hdrs.get("x-orbitra-csrf"),
+        idem: hdrs.get("idempotency-key"),
+        body,
+      });
+
+      if (url.pathname === "/api/v1/auth/verify") {
+        return makeJsonResponse(
+          200,
+          {
+            user: { id: orgId, orgId, wallet: walletG, role: "ADMIN", enabled: true },
+            expiresAt: "2027-01-01T00:00:00Z",
+          },
+          { "x-orbitra-csrf": csrfToken }
+        );
+      }
+      if (url.pathname === "/api/v1/capabilities") {
+        return makeJsonResponse(200, {
+          mode: "TESTNET",
+          version: "1.0.0",
+          spec: digest,
+          webhooks: false,
+        });
+      }
+      if (url.pathname.endsWith("/simulate") || url.pathname.endsWith("/evaluate")) {
+        return makeJsonResponse(200, { allowed: true, reasons: [], snapshot: digest });
+      }
+      if (url.pathname.endsWith("/recovery")) {
+        return makeJsonResponse(200, { claims: [], mayRetry: true, mayReclaim: false, reason: "ok" });
+      }
+      if (url.pathname.endsWith("/reports")) {
+        return makeJsonResponse(200, { asOf: "2026-12-18T12:00:00Z", ledger: [], audit: [], next: "END" });
+      }
+      if (
+        url.pathname === "/api/v1/treasuries" && method === "GET" ||
+        url.pathname.endsWith("/routes") ||
+        url.pathname.endsWith("/accounts") && method === "GET" ||
+        url.pathname.endsWith("/balances") ||
+        url.pathname.endsWith("/policies") && method === "GET" ||
+        url.pathname.endsWith("/delegations") && method === "GET" ||
+        url.pathname.endsWith("/intents") && method === "GET" ||
+        url.pathname.endsWith("/ledger") ||
+        url.pathname.endsWith("/audit-events") ||
+        url.pathname.endsWith("/agent-proposals") && method === "GET"
+      ) {
+        return makeJsonResponse(200, { items: [], next: "END" });
+      }
+      if (url.pathname.endsWith("/submit") || url.pathname.endsWith("/transactions") || url.pathname.endsWith("/cancel") || method === "DELETE") {
+        return makeJsonResponse(202, { id: prepId, accepted: true });
+      }
+      return makeJsonResponse(200, {
+        id: prepId,
+        phase: "DISPATCH",
+        network: "stellar:testnet",
+        signer: walletG,
+        unsigned: "Zml4dHVyZQ==",
+        digest,
+        expiresAt: "2026-12-20T00:00:00Z",
+      });
+    };
+
+    const client = new session.OrbitraSessionClient({
+      baseUrl: "https://orbitra.example.test",
+      fetchFn: mockFetch,
+    });
+    await client.verifySep10Session({
+      challengeId: orgId,
+      signature: "sig",
+      csrfToken,
+    });
+
+    await client.listCapabilities();
+    await client.listRoutes(undefined, 25);
+    await client.listTreasuries();
+    await client.createTreasury({ name: "Live Vault", admins: [walletG], operators: [walletG] });
+    await client.listAccounts(treasuryId);
+    await client.linkAccount(treasuryId, {
+      address: evmAddr,
+      network: "eip155:11155111",
+      proof: { challengeId: orgId, signature: "0xsig" },
+    });
+    await client.unlinkAccount(treasuryId, accountId);
+    await client.listBalances(treasuryId);
+    await client.listPolicies(treasuryId);
+    await client.createPolicy(treasuryId, {
+      rules: {
+        start: "2026-12-18T11:00:00Z",
+        end: "2026-12-25T12:00:00Z",
+        asset: "stellar:testnet/native/XLM",
+        routes: ["cctp-stellar-sepolia-usdc-v1"],
+        beneficiaries: [evmAddr],
+        actions: ["REFERENCE_DEPOSIT"],
+        perIntent: "20000000",
+        daily: "40000000",
+        exposure: "100000000",
+        feeCap: "500000",
+        nativeCap: "500000",
+        minimum: "990000",
+        threshold: 1,
+        approvers: [walletG],
+      },
+    });
+    await client.simulatePolicy(treasuryId, policyId, {
+      treasuryId,
+      accountId,
+      route: "cctp-stellar-sepolia-usdc-v1",
+      asset: "stellar:testnet/native/XLM",
+      gross: "10000000",
+      beneficiary: evmAddr,
+      action: "REFERENCE_DEPOSIT",
+    });
+    await client.activatePolicy(treasuryId, policyId, { digest });
+    await client.revokePolicy(treasuryId, policyId, { digest });
+    await client.listDelegations(treasuryId);
+    await client.createDelegation(treasuryId, {
+      userId: orgId,
+      route: "cctp-stellar-sepolia-usdc-v1",
+      asset: "stellar:testnet/native/XLM",
+      cap: "20000000",
+      expiresAt: "2026-12-25T12:00:00Z",
+    });
+    await client.revokeDelegation(treasuryId, delegationId);
+    await client.requestQuote({
+      treasuryId,
+      accountId,
+      route: "cctp-stellar-sepolia-usdc-v1",
+      asset: "stellar:testnet/native/XLM",
+      gross: "10000000",
+      beneficiary: evmAddr,
+      action: "REFERENCE_DEPOSIT",
+    });
+    await client.listIntents(treasuryId);
+    await client.createIntent(treasuryId, {
+      quoteId: orgId,
+      policyId,
+      nonce: digest,
+    });
+    await client.evaluateIntent(intentId, { digest });
+    await client.approveIntent(intentId, { digest, approve: true });
+    await client.prepareIntent(intentId, { phase: "DISPATCH", digest });
+    await client.submitPreparationTransaction({
+      preparationId: prepId,
+      network: "stellar:testnet",
+      txHash: digest,
+    });
+    await client.cancelIntent(intentId, { reason: "operator cancel" });
+    await client.getRecovery(intentId);
+    await client.retryIntent(intentId, { digest });
+    await client.reclaimIntent(intentId, { digest });
+    await client.listLedger(treasuryId);
+    await client.listAuditEvents(treasuryId);
+    await client.listReports(treasuryId);
+    await client.listAgentProposals(treasuryId);
+    await client.proposePlan(treasuryId, {
+      delegationId,
+      accountId,
+      beneficiary: evmAddr,
+      target: "10000000",
+    });
+    await client.pauseTreasury(treasuryId, { digest });
+    await client.resumeTreasury(treasuryId, { digest });
+
+    const mutCalls = calls.filter(
+      (c) => (c.method === "POST" || c.method === "DELETE") && !c.path.startsWith("/api/v1/auth/")
+    );
+    assert.ok(mutCalls.length >= 16);
+    for (const call of mutCalls) {
+      assert.equal(call.csrf, csrfToken, `missing CSRF on ${call.method} ${call.path}`);
+      assert.ok(call.idem && call.idem.length > 0, `missing Idempotency-Key on ${call.method} ${call.path}`);
+    }
+    assert.ok(calls.some((c) => c.method === "DELETE" && c.path === `/api/v1/treasuries/${treasuryId}/accounts/${accountId}`));
+    assert.ok(calls.some((c) => c.method === "POST" && c.path === `/api/v1/intents/${intentId}/retry`));
+    assert.ok(calls.some((c) => c.method === "POST" && c.path === `/api/v1/intents/${intentId}/reclaim`));
+    assert.ok(calls.some((c) => c.method === "GET" && c.path.includes("/routes?limit=25")));
+  });
+
+  it("parses JSON EIP-1193 calldata, binary EVM/CALL/1, and Soroban XDR envelopes safely", () => {
+    const jsonEnvB64 = Buffer.from(
+      JSON.stringify({
+        network: "eip155:11155111",
+        signer: "0x1212121212121212121212121212121212121212",
+        contractTarget: "0x1324ee360c5e0b18fc793de9712f3266447da7ba",
+        to: "0x1324ee360c5e0b18fc793de9712f3266447da7ba",
+        data: "0x12345678" + "aa".repeat(32),
+        value: "0x0",
+        chainId: "0xaa36a7",
+        method: "reclaim",
+        digest: "0x" + "11".repeat(32),
+      }),
+      "utf8"
+    ).toString("base64");
+    const parsedJson = wallet.parsePreparedEnvelope(jsonEnvB64);
+    assert.equal(parsedJson.format, "JSON");
+    assert.equal(parsedJson.to, "0x1324ee360c5e0b18fc793de9712f3266447da7ba");
+    assert.equal(parsedJson.chainId, "0xaa36a7");
+    assert.equal(parsedJson.value, "0x0");
+    assert.ok(parsedJson.data?.startsWith("0x12345678"));
+
+    const binaryEvmB64 = buildMockBinaryEvmCall(
+      11155111n,
+      "0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa",
+      "0xdeadbeef" + "00".repeat(32)
+    );
+    const parsedBin = wallet.parsePreparedEnvelope(binaryEvmB64);
+    assert.equal(parsedBin.format, "JSON");
+    assert.equal(parsedBin.to, "0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa");
+    assert.equal(parsedBin.chainId, "0xaa36a7");
+    assert.equal(parsedBin.data, "0xdeadbeef" + "00".repeat(32));
+
+    const validXdrB64 = buildMockSorobanTxXdr();
+    assert.equal(wallet.isLikelySorobanTxXdr(validXdrB64), true);
+    const parsedXdr = wallet.parsePreparedEnvelope(validXdrB64);
+    assert.equal(parsedXdr.format, "XDR");
+    assert.equal(parsedXdr.txXdr, validXdrB64);
+
+    for (const nonXdr of [
+      Buffer.from("TX:RESERVE:mock:0x01:1", "utf8").toString("base64"),
+      Buffer.from("SOROBAN/CCTP/BURN/1\0" + "A".repeat(64), "utf8").toString("base64"),
+      "Zml4dHVyZQ==",
+    ]) {
+      assert.equal(wallet.isLikelySorobanTxXdr(nonXdr), false);
+    }
+  });
+});
