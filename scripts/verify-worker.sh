@@ -112,13 +112,13 @@ run_rust_suite() {
   cargo fmt "${pkg_flags[@]}" -- --check
 
   echo "== [$label] cargo clippy (${crates[*]}) =="
-  cargo clippy --locked --offline "${pkg_flags[@]}" --all-targets -- -D warnings
+  cargo clippy --locked "${pkg_flags[@]}" --all-targets -- -D warnings
 
   echo "== [$label] cargo test (${crates[*]}) =="
   for crate in "${crates[@]}"; do
     local log_file
     log_file="$(mktemp)"
-    if ! cargo test --locked --offline -p "$crate" 2>&1 | tee "$log_file"; then
+    if ! cargo test --locked -p "$crate" 2>&1 | tee "$log_file"; then
       rm -f "$log_file"
       echo "ERROR: cargo test failed for $crate" >&2
       exit 1
@@ -278,7 +278,7 @@ check_workspace_test_counts() {
     [ -n "$pkg" ] || continue
     total_pkgs=$((total_pkgs + 1))
     local list_out
-    list_out="$(cargo test --locked --offline -p "$pkg" -- --list 2>&1)"
+    list_out="$(cargo test --locked -p "$pkg" -- --list 2>&1)"
     local count
     count="$(printf '%s\n' "$list_out" | node -e '
       const fs = require("node:fs");
