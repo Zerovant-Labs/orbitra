@@ -1,31 +1,586 @@
 #![no_std]
 
-use soroban_sdk::{contract, contracterror, contractimpl};
+pub mod dispatch;
+pub mod storage;
 
-#[contracterror]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(u32)]
-pub enum Error {
-    Unavailable = 14,
-}
+use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, Vec};
+
+use crate::storage::{
+    compute_intent_digest, compute_policy_digest, ensure_disjoint, estimate_intent_bytes,
+    estimate_rules_bytes, is_zero_b32, validate_intent_with_backend,
+    validate_proposer_and_grant_with_backend, validate_rules_with_admins, validate_unique_set,
+    BoundIntent, ContractError, Grant, PolicyBackend, Rules, SorobanBackend, StoredGrant,
+    MAX_ADMINS, MAX_ASSET_BYTES, MAX_ATOMIC_I128, MAX_OPERATORS, MAX_RAILS, OUTCOME_ABSENT,
+    OUTCOME_HELD, OUTCOME_VOID, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY,
+};
 
 #[contract]
-pub struct Foundation;
+pub struct TreasuryPolicy;
 
 #[contractimpl]
-impl Foundation {
-    /// An inert entrypoint for toolchain and artifact checks.
-    pub fn foundation_status() -> Result<(), Error> {
-        Err(Error::Unavailable)
+impl TreasuryPolicy {
+    pub fn __constructor(
+        env: Env,
+        admins: Vec<Address>,
+        operators: Vec<Address>,
+        epoch: BytesN<32>,
+        rails: Vec<Address>,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        exec_constructor(&mut backend, admins, operators, epoch, rails)
     }
+
+    pub fn activate(
+        env: Env,
+        admin: Address,
+        version: u32,
+        rules: Rules,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        exec_activate(&mut backend, admin, version, rules)
+    }
+
+    pub fn set_pause(env: Env, admin: Address, paused: bool) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_set_pause(&mut backend, admin, paused)
+    }
+
+    pub fn revoke(env: Env, admin: Address, version: u32) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_revoke(&mut backend, admin, version)
+    }
+
+    pub fn delegate(env: Env, admin: Address, grant: Grant) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        exec_delegate(&mut backend, admin, grant)
+    }
+
+    pub fn remove(env: Env, admin: Address, grant_id: BytesN<32>) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_remove(&mut backend, admin, grant_id)
+    }
+
+    pub fn pin_wasm(
+        env: Env,
+        admin: Address,
+        current_wasm_hash: BytesN<32>,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_pin_wasm(&mut backend, admin, current_wasm_hash)
+    }
+
+    pub fn upgrade(
+        env: Env,
+        admin: Address,
+        new_wasm_hash: BytesN<32>,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_upgrade(&mut backend, admin, new_wasm_hash)
+    }
+
+    pub fn rollback(env: Env, admin: Address) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_rollback(&mut backend, admin)
+    }
+
+    pub fn approve(
+        env: Env,
+        admin: Address,
+        intent: BoundIntent,
+        until: u64,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        exec_approve(&mut backend, admin, intent, until)
+    }
+
+    pub fn approve_funding(
+        env: Env,
+        admin: Address,
+        digest: BytesN<32>,
+        until: u64,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        exec_approve_funding(&mut backend, admin, digest, until)
+    }
+
+    pub fn reserve(env: Env, operator: Address, intent: BoundIntent) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        exec_reserve(&mut backend, operator, intent)
+    }
+
+    pub fn dispatch(env: Env, operator: Address, intent: BoundIntent) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_dispatch(&mut backend, operator, intent)
+    }
+
+    pub fn void(env: Env, admin: Address, digest: BytesN<32>) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        exec_void(&mut backend, admin, digest)
+    }
+
+    pub fn expire(env: Env, digest: BytesN<32>) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        exec_expire(&mut backend, digest)
+    }
+
+    pub fn policy(env: Env, version: u32) -> Result<Rules, ContractError> {
+        let backend = SorobanBackend::new(&env);
+        exec_policy(&backend, version)
+    }
+
+    pub fn outcome(env: Env, digest: BytesN<32>) -> Result<u32, ContractError> {
+        let backend = SorobanBackend::new(&env);
+        exec_outcome(&backend, digest)
+    }
+
+    pub fn budget(env: Env, asset: Bytes, day: u64) -> Result<(i128, i128, i128), ContractError> {
+        let backend = SorobanBackend::new(&env);
+        exec_budget(&backend, asset, day)
+    }
+
+    pub fn active_wasm(env: Env) -> Option<BytesN<32>> {
+        storage::get_active_wasm(&env)
+    }
+
+    pub fn prev_wasm(env: Env) -> Option<BytesN<32>> {
+        storage::get_prev_wasm(&env)
+    }
+}
+
+pub fn exec_constructor<B: PolicyBackend>(
+    backend: &mut B,
+    admins: Vec<Address>,
+    operators: Vec<Address>,
+    epoch: BytesN<32>,
+    rails: Vec<Address>,
+) -> Result<(), ContractError> {
+    validate_unique_set(&admins, 1, MAX_ADMINS, ContractError::Auth)?;
+    validate_unique_set(&operators, 1, MAX_OPERATORS, ContractError::Auth)?;
+    validate_unique_set(&rails, 1, MAX_RAILS, ContractError::Route)?;
+    ensure_disjoint(&admins, &operators, ContractError::Auth)?;
+    ensure_disjoint(&admins, &rails, ContractError::Auth)?;
+    ensure_disjoint(&operators, &rails, ContractError::Auth)?;
+
+    let first_admin = admins.get(0).ok_or(ContractError::Auth)?;
+    backend.require_auth(&first_admin)?;
+
+    let est_bytes = (admins.len() + operators.len() + rails.len())
+        .saturating_mul(64)
+        .saturating_add(64);
+    backend.check_resource_bounds(32, est_bytes)?;
+
+    backend.set_admins(&admins)?;
+    backend.set_operators(&operators)?;
+    backend.set_epoch(&epoch)?;
+    backend.set_rails(&rails)?;
+    backend.set_current_version(0)?;
+    backend.set_paused(false)?;
+    backend.extend_instance_ttl();
+
+    backend.emit_initialized(epoch);
+    Ok(())
+}
+
+pub fn exec_activate<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    version: u32,
+    rules: Rules,
+) -> Result<(), ContractError> {
+    let admins = backend.get_admins()?;
+    if !admins.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+
+    backend.check_resource_bounds(40, estimate_rules_bytes(&rules))?;
+
+    let current = backend.get_current_version()?;
+    let expected = current.checked_add(1).ok_or(ContractError::Version)?;
+    if version != expected || backend.has_policy(version)? {
+        return Err(ContractError::Version);
+    }
+
+    validate_rules_with_admins(&rules, &admins)?;
+
+    let epoch = backend.get_epoch()?;
+    let treasury = backend.current_contract_address();
+    let digest = compute_policy_digest(backend.env(), &epoch, &treasury, version, &rules);
+
+    backend.set_policy(version, &rules)?;
+    backend.set_policy_hash(version, &digest)?;
+    backend.set_revoked(version, false)?;
+    backend.set_current_version(version)?;
+    backend.extend_instance_ttl();
+
+    backend.emit_activated(version, digest);
+    Ok(())
+}
+
+pub fn exec_delegate<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    grant: Grant,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+
+    backend.check_resource_bounds(44, 160u32.saturating_add(grant.asset.len()))?;
+
+    if backend.is_paused()? {
+        return Err(ContractError::Paused);
+    }
+    if is_zero_b32(&grant.id) {
+        return Err(ContractError::State);
+    }
+    if backend.has_grant(&grant.id)? {
+        return Err(ContractError::Replay);
+    }
+    if backend.get_admins()?.contains(&grant.agent)
+        || backend.get_operators()?.contains(&grant.agent)
+        || grant.agent == backend.current_contract_address()
+    {
+        return Err(ContractError::Auth);
+    }
+    if grant.route != ROUTE_CCTP_OUT && grant.route != ROUTE_OFT_OUT && grant.route != ROUTE_ITS_OUT
+    {
+        return Err(ContractError::Route);
+    }
+    if grant.asset.is_empty() || grant.asset.len() > MAX_ASSET_BYTES {
+        return Err(ContractError::Route);
+    }
+    if grant.cap <= 0 || grant.cap > MAX_ATOMIC_I128 {
+        return Err(ContractError::Amount);
+    }
+    if grant.until <= backend.ledger_timestamp() {
+        return Err(ContractError::Expired);
+    }
+
+    let grant_id = grant.id.clone();
+    backend.set_grant(
+        &grant_id,
+        &StoredGrant {
+            grant,
+            revoked: false,
+        },
+    )?;
+    backend.extend_instance_ttl();
+
+    backend.emit_delegated(grant_id);
+    Ok(())
+}
+
+pub fn exec_approve<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    intent: BoundIntent,
+    until: u64,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+
+    backend.check_resource_bounds(112, estimate_intent_bytes(&intent))?;
+
+    if backend.is_paused()? {
+        return Err(ContractError::Paused);
+    }
+    if admin == intent.proposer {
+        return Err(ContractError::Auth);
+    }
+    if until != intent.deadline {
+        return Err(ContractError::State);
+    }
+
+    let current = backend.get_current_version()?;
+    if current == 0 || intent.version != current || backend.is_revoked(current)? {
+        return Err(ContractError::Version);
+    }
+    let rules = backend.get_policy(current)?.ok_or(ContractError::Version)?;
+    if !rules.approvers.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+
+    let expected_policy_hash = backend
+        .get_policy_hash(current)?
+        .ok_or(ContractError::Version)?;
+    if intent.policy_hash != expected_policy_hash {
+        return Err(ContractError::Evidence);
+    }
+
+    validate_intent_with_backend(backend, &intent, &rules)?;
+
+    let digest = compute_intent_digest(backend.env(), &intent)?;
+    if backend.has_nonce(&intent.nonce)?
+        || backend.get_outcome(&digest)? != OUTCOME_ABSENT
+        || backend.has_funding_used(&digest)?
+        || backend.has_approval(&digest, &admin)?
+    {
+        return Err(ContractError::Replay);
+    }
+
+    let now = backend.ledger_timestamp();
+    if until <= now || now < rules.start || now >= rules.end || intent.deadline > rules.end {
+        return Err(ContractError::Expired);
+    }
+
+    validate_proposer_and_grant_with_backend(backend, &intent, now)?;
+
+    backend.set_approval(&digest, &admin, until)?;
+    backend.extend_instance_ttl();
+
+    backend.emit_approved(digest, admin, until);
+    Ok(())
+}
+
+pub fn exec_approve_funding<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    digest: BytesN<32>,
+    until: u64,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+
+    backend.check_resource_bounds(112, 128)?;
+
+    if backend.is_paused()? {
+        return Err(ContractError::Paused);
+    }
+    if is_zero_b32(&digest) {
+        return Err(ContractError::Evidence);
+    }
+    if until <= backend.ledger_timestamp() {
+        return Err(ContractError::Expired);
+    }
+    if backend.has_funding_used(&digest)?
+        || backend.has_funding_approval(&digest, &admin)?
+        || backend.get_outcome(&digest)? != OUTCOME_ABSENT
+    {
+        return Err(ContractError::Replay);
+    }
+
+    backend.set_funding_approval(&digest, &admin, until)?;
+    backend.set_funding_used(&digest, true)?;
+    backend.extend_instance_ttl();
+
+    backend.emit_funding_approved(digest, admin, until);
+    Ok(())
+}
+
+pub fn exec_reserve<B: PolicyBackend>(
+    backend: &mut B,
+    operator: Address,
+    intent: BoundIntent,
+) -> Result<(), ContractError> {
+    if !backend.get_operators()?.contains(&operator) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&operator)?;
+
+    let asset_key_bytes = 24u32.saturating_add(intent.source_asset.len());
+    backend.check_resource_bounds(asset_key_bytes, estimate_intent_bytes(&intent))?;
+
+    if backend.is_paused()? {
+        return Err(ContractError::Paused);
+    }
+
+    let current = backend.get_current_version()?;
+    if current == 0 || intent.version != current || backend.is_revoked(current)? {
+        return Err(ContractError::Version);
+    }
+    let rules = backend.get_policy(current)?.ok_or(ContractError::Version)?;
+    let expected_policy_hash = backend
+        .get_policy_hash(current)?
+        .ok_or(ContractError::Version)?;
+    if intent.policy_hash != expected_policy_hash {
+        return Err(ContractError::Evidence);
+    }
+
+    validate_intent_with_backend(backend, &intent, &rules)?;
+
+    let digest = compute_intent_digest(backend.env(), &intent)?;
+    if backend.has_nonce(&intent.nonce)?
+        || backend.get_outcome(&digest)? != OUTCOME_ABSENT
+        || backend.has_funding_used(&digest)?
+    {
+        return Err(ContractError::Replay);
+    }
+
+    let now = backend.ledger_timestamp();
+    if now < rules.start || now >= rules.end {
+        return Err(ContractError::Expired);
+    }
+    if intent.deadline < now || intent.deadline > rules.end {
+        return Err(ContractError::Expired);
+    }
+    let day = now / SECONDS_PER_DAY;
+    let next_midnight = (day + 1)
+        .checked_mul(SECONDS_PER_DAY)
+        .ok_or(ContractError::Expired)?;
+    if intent.deadline > next_midnight {
+        return Err(ContractError::Expired);
+    }
+
+    validate_proposer_and_grant_with_backend(backend, &intent, now)?;
+
+    let mut valid_approvals: u32 = 0;
+    for approver in rules.approvers.iter() {
+        if approver == intent.proposer {
+            continue;
+        }
+        if let Some(until) = backend.get_approval(&digest, &approver)? {
+            if until == intent.deadline && until >= now {
+                valid_approvals = valid_approvals.saturating_add(1);
+            }
+        }
+    }
+    if valid_approvals < rules.threshold {
+        return Err(ContractError::Approval);
+    }
+
+    if intent.gross > rules.per_intent {
+        return Err(ContractError::Budget);
+    }
+    let used = backend.get_used(&intent.source_asset, day)?;
+    let held = backend.get_held(&intent.source_asset)?;
+    let lifetime = backend.get_lifetime(&intent.source_asset)?;
+    let new_held = held
+        .checked_add(intent.gross)
+        .ok_or(ContractError::Budget)?;
+    let new_daily = used.checked_add(new_held).ok_or(ContractError::Budget)?;
+    if new_daily > rules.daily {
+        return Err(ContractError::Budget);
+    }
+    let new_lifetime = lifetime
+        .checked_add(new_held)
+        .ok_or(ContractError::Budget)?;
+    if new_lifetime > rules.exposure {
+        return Err(ContractError::Budget);
+    }
+
+    let gross = intent.gross;
+    let asset = intent.source_asset.clone();
+    let nonce = intent.nonce.clone();
+    backend.set_hold(&digest, &intent)?;
+    backend.set_nonce(&nonce, &digest)?;
+    backend.set_outcome(&digest, OUTCOME_HELD)?;
+    backend.set_held(&asset, new_held)?;
+    backend.extend_instance_ttl();
+
+    backend.emit_held(digest, gross);
+    Ok(())
+}
+
+pub fn exec_void<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    digest: BytesN<32>,
+) -> Result<(), ContractError> {
+    let admins = backend.get_admins()?;
+    if !admins.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+
+    backend.check_resource_bounds(64, 128)?;
+
+    let status = backend.get_outcome(&digest)?;
+    if status == OUTCOME_HELD {
+        let hold = backend.get_hold(&digest)?.ok_or(ContractError::State)?;
+        let held = backend.get_held(&hold.source_asset)?;
+        let new_held = held.checked_sub(hold.gross).ok_or(ContractError::State)?;
+        backend.remove_hold(&digest)?;
+        backend.set_held(&hold.source_asset, new_held)?;
+        backend.extend_nonce_ttl(&hold.nonce)?;
+        backend.set_outcome(&digest, OUTCOME_VOID)?;
+        backend.extend_instance_ttl();
+
+        backend.emit_voided(digest);
+        return Ok(());
+    }
+
+    if status == OUTCOME_ABSENT {
+        let mut has_any_approval = backend.get_approval(&digest, &admin)?.is_some();
+        if !has_any_approval {
+            for a in admins.iter() {
+                if backend.get_approval(&digest, &a)?.is_some() {
+                    has_any_approval = true;
+                    break;
+                }
+            }
+        }
+        if !has_any_approval {
+            return Err(ContractError::State);
+        }
+        backend.set_outcome(&digest, OUTCOME_VOID)?;
+        backend.extend_instance_ttl();
+        backend.emit_voided(digest);
+        return Ok(());
+    }
+
+    Err(ContractError::State)
+}
+
+pub fn exec_expire<B: PolicyBackend>(
+    backend: &mut B,
+    digest: BytesN<32>,
+) -> Result<(), ContractError> {
+    backend.check_resource_bounds(64, 128)?;
+
+    let status = backend.get_outcome(&digest)?;
+    if status != OUTCOME_HELD {
+        return Err(ContractError::State);
+    }
+    let hold = backend.get_hold(&digest)?.ok_or(ContractError::State)?;
+    let now = backend.ledger_timestamp();
+    if now <= hold.deadline {
+        return Err(ContractError::State);
+    }
+    let held = backend.get_held(&hold.source_asset)?;
+    let new_held = held.checked_sub(hold.gross).ok_or(ContractError::State)?;
+    backend.remove_hold(&digest)?;
+    backend.set_held(&hold.source_asset, new_held)?;
+    backend.extend_nonce_ttl(&hold.nonce)?;
+    backend.set_outcome(&digest, OUTCOME_VOID)?;
+    backend.extend_instance_ttl();
+
+    backend.emit_released(digest);
+    Ok(())
+}
+
+pub fn exec_policy<B: PolicyBackend>(backend: &B, version: u32) -> Result<Rules, ContractError> {
+    backend.peek_policy(version)?.ok_or(ContractError::Version)
+}
+
+pub fn exec_outcome<B: PolicyBackend>(
+    backend: &B,
+    digest: BytesN<32>,
+) -> Result<u32, ContractError> {
+    backend.peek_outcome(&digest)
+}
+
+pub fn exec_budget<B: PolicyBackend>(
+    backend: &B,
+    asset: Bytes,
+    day: u64,
+) -> Result<(i128, i128, i128), ContractError> {
+    Ok((
+        backend.peek_used(&asset, day)?,
+        backend.peek_held(&asset)?,
+        backend.peek_lifetime(&asset)?,
+    ))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "../../../../tests/e01/E01-B.rs"]
+mod e01_b_tests;
 
-    #[test]
-    fn rejects_foundation_invocation() {
-        assert_eq!(Foundation::foundation_status(), Err(Error::Unavailable));
-    }
-}
+#[cfg(test)]
+#[path = "../../../../tests/e01/E01-C.rs"]
+mod e01_c_tests;

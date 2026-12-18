@@ -48,4 +48,4 @@ for name, fields in definitions["fields"].items():
         lines.append(f"    pub {rust_name}: {member},")
     lines += ["}", ""]
 
-Path(sys.argv[1]).write_text("\n".join(lines))
+Path(sys.argv[1]).write_text("\n".join(lines), encoding="utf-8", newline="\n")

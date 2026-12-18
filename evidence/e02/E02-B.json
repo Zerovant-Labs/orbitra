@@ -1,0 +1,30 @@
+{
+  "caseId": "E02-B",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "02175013e2564739a1962472f2e95690eb4947c1",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [
+    "0x389f8f730f0a53eb02aa82204b5ab5587df260722fe42bfffedfe701d7ffd368",
+    "0x841ee72332eec53999530af8893589db0a2a4815941104b2ca4e102e3d723c1a"
+  ],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-008",
+    "VaultAndReferenceDepositTest::testImmutablesAndDeploymentBinding",
+    "VaultAndReferenceDepositTest::testOneUsdcDepositAndWithdraw",
+    "VaultAndReferenceDepositTest::testTwoUsdcOverCapacityRejectedThenReclaimed",
+    "VaultAndReferenceDepositTest::testTimeoutEffectiveStateAndCompetingReclaimVsExecute",
+    "VaultAndReferenceDepositTest::testT008MalformedProofAndMismatchedCreditRollback",
+    "VaultAndReferenceDepositTest::testReentrancyOnExecuteBlocked",
+    "t_008_orb1_hook_and_cctp_envelope_vectors",
+    "abi_error_and_event_signatures_match_contract_spec"
+  ],
+  "actual": "cargo fmt --check, cargo clippy --locked -p orbitra-settlement --all-targets -- -D warnings, rustfmt --check tests/e02/E02-B.rs, forge fmt --check, bash scripts/verify-worker.sh E02, and standalone rustc test E02-B.rs exited 0: 6/6 Rust unit tests passed, 6/6 offline Forge tests (solc 0.8.30 cancun) passed covering ORB-REQ-008/INV-008/T-008, 1 USDC deposit+withdraw, 2 USDC over-cap 1500000 Orbitra(15) Rejected->reclaim, 86400s effective Recoverable state, malformed CCTP/ORB1/delta rollbacks, and reentrancy; 2/2 Rust ABI/hook vector tests passed.",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE:Founder/HostA-G1",
+  "observedAt": "2026-12-15T22:29:25Z",
+  "outputDigest": "0xb6c452ab4924d648ef56cb6600ec0ae8dfb1bc8a2c36b951dc36c4726662d7a3",
+  "limitations": "ORBITRA_MODE=LOCAL using Foundry local EVM and mock CCTP transmitter/USDC fixtures; live Sepolia deployment and L01-L04 proof remain gated on E01-B acceptance and B01/B04 approvals."
+}

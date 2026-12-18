@@ -1,0 +1,26 @@
+{
+  "caseId": "E01-A",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "1bffa23344001b47238989d20d0d0d33d89a99d6",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-001",
+    "e01_a_tests::t_001_amount_checked_grammar_and_overflow",
+    "e01_a_tests::t_001_reject_fractional_dust_and_precision_limits",
+    "e01_a_tests::t_001_u256_checked_math_and_oft_u64_bound",
+    "e01_a_tests::t_001_fee_ceilings_and_worked_examples",
+    "e01_a_tests::t_001_sha256_nist_vectors_and_strkey_checksums",
+    "e01_a_tests::t_001_bound_intent_digest_cross_client_deterministic_vector",
+    "e01_a_tests::t_001_domain_separated_policy_approve_grant_fund_and_quote_digests"
+  ],
+  "actual": "cargo fmt --check -p orbitra-domain, cargo clippy --locked -p orbitra-domain --all-targets -- -D warnings, and cargo test --locked -p orbitra-domain exited 0 with 7 passed, 0 failed, 0 ignored.",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE (Host A H0; B01-B04 gated)",
+  "observedAt": "2026-12-15T20:58:41Z",
+  "outputDigest": "0x395f1a458df1d0ecf8e4e1634c932c53af39dae1d36e47d244fddac2094399f8",
+  "limitations": "ORBITRA_MODE=LOCAL only; B01-B04 remain gated and no live testnet contracts or transactions were executed."
+}

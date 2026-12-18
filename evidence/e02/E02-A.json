@@ -1,0 +1,26 @@
+{
+  "caseId": "E02-A",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "31b37fb686be5343d611b0ce6359b432c583a45b",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-006",
+    "T-007",
+    "e02_a_tests::t_006_duplicate_reordered_and_missing_provider_events",
+    "e02_a_tests::t_007_double_entry_replay_and_conservation_by_asset",
+    "e02_a_tests::golden_scenarios_match_pinned_fixtures_and_worked_examples",
+    "e02_a_tests::reconciliation_required_timeout_retry_revert_and_policy_transitions",
+    "e02_a_tests::source_revert_and_transfer_only_assisted_route_and_available_balance",
+    "e02_a_tests::cancellation_expiry_dispute_conflict_and_sha256_determinism"
+  ],
+  "actual": "cargo fmt -p orbitra-settlement -- --check && cargo clippy --locked -p orbitra-settlement --all-targets -- -D warnings && bash scripts/verify-worker.sh E02 exited 0: 6 Rust unit tests passed (0 failed, 0 ignored) covering ORB-REQ-006/INV-006/T-006, ORB-REQ-007/INV-007/T-007, all 6 golden fixture JSON files, out-of-order inbox deferral, duplicate replay idempotency, CAS monotonicity, forced RECONCILIATION_REQUIRED, and per-asset double-entry conservation; 1 baseline Foundry test passed.",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE:Founder/HostA-G1",
+  "observedAt": "2026-12-15T21:19:12Z",
+  "outputDigest": "0x1927241708e8f8c132720226a2556767423040900a4664ffba29d2d6eba61159",
+  "limitations": "ORBITRA_MODE=LOCAL using pinned R2.1 planning fixtures only; live testnet deployments and B01-B04 provider evidence remain gated outside E02-A."
+}

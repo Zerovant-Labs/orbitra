@@ -16,22 +16,43 @@ services:
       retries: 20
   api:
     profiles: [foundation]
+    depends_on:
+      db:
+        condition: service_healthy
     build:
       context: .
       dockerfile: infra/release/api.Dockerfile
     read_only: true
     environment:
       ORBITRA_CONTAINER: "1"
-      ORBITRA_MODE: LOCAL
+      ORBITRA_MODE: ${ORBITRA_MODE:-LOCAL}
+      DATABASE_URL: ${DATABASE_URL:-postgres://orbitra_fixture@db:5432/orbitra_fixture}
+      ORBITRA_MANIFEST: ${ORBITRA_MANIFEST:-/etc/orbitra/config/testnet.manifest.json}
+      ORBITRA_ORIGIN: ${ORBITRA_ORIGIN:-http://localhost:3000}
+      ORBITRA_VAULT_EVM: ${ORBITRA_VAULT_EVM:-0x1324eE360C5e0B18fc793DE9712F3266447Da7BA}
+      ORBITRA_REFERENCE_DEPOSIT_EVM: ${ORBITRA_REFERENCE_DEPOSIT_EVM:-0x2A4951dec50691aCe423b828eDeA7bb190838F7d}
+      ORBITRA_LIVE_CAPABILITY_PROBE: ${ORBITRA_LIVE_CAPABILITY_PROBE:-1}
+      ORBITRA_LIVE_VERIFIED_ROUTES: ${ORBITRA_LIVE_VERIFIED_ROUTES:-cctp-stellar-sepolia-usdc-v1,cctp-sepolia-stellar-usdc-v1}
+      ORBITRA_SOROBAN_RPC_URL: ${ORBITRA_SOROBAN_RPC_URL:-https://soroban-testnet.stellar.org}
+      ORBITRA_SEPOLIA_RPC_URL: ${ORBITRA_SEPOLIA_RPC_URL:-https://ethereum-sepolia-rpc.publicnode.com}
+      ORBITRA_IRIS_URL: ${ORBITRA_IRIS_URL:-https://iris-api-sandbox.circle.com}
     ports:
       - 127.0.0.1:${ORBITRA_API_PORT:-8080}:8080
   web:
     profiles: [foundation]
+    depends_on:
+      - api
     build:
       context: .
       dockerfile: infra/release/web.Dockerfile
+      args:
+        ORBITRA_MODE: ${ORBITRA_MODE:-LOCAL}
     environment:
       NEXT_TELEMETRY_DISABLED: "1"
+      ORBITRA_MODE: ${ORBITRA_MODE:-LOCAL}
+      NEXT_PUBLIC_ORBITRA_MODE: ${ORBITRA_MODE:-LOCAL}
+      ORBITRA_API_UPSTREAM: ${ORBITRA_API_UPSTREAM:-http://api:8080}
+      ORBITRA_ORIGIN: ${ORBITRA_ORIGIN:-http://localhost:3000}
     ports:
       - 127.0.0.1:${ORBITRA_WEB_PORT:-3000}:3000
 volumes:

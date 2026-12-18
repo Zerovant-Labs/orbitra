@@ -1,0 +1,25 @@
+{
+  "caseId": "E07-B",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "7f8071533f0654c98c47820e38b2df904920d23e",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-027",
+    "t_027_revoked_agent_tries_approval_denied_with_immutable_audit",
+    "t_027_expired_grants_stale_quotes_and_declined_proposals_cannot_execute",
+    "t_027_poll_intent_cadence_backoff_30m_timeout_hidden_tab_and_manual_resume",
+    "t_027_timeline_deduplication_and_idempotency_guard",
+    "t_027_api_integration_planner_grant_create_intent_and_poll_receipt",
+    "packages/sdk/src/poll.ts#inline-runtime-check"
+  ],
+  "actual": "rustfmt --edition 2021 --check crates/agent/src/grants.rs crates/sdk/src/poll.rs tests/e07/E07-B.rs exited 0; cargo fmt --check -p orbitra-agent -p orbitra-sdk exited 0; cargo clippy --locked -p orbitra-agent -p orbitra-sdk -p orbitra --all-targets -- -D warnings exited 0; pnpm --filter @orbitra/sdk typecheck exited 0; bash scripts/verify-worker.sh E07 exited 0 (orbitra-agent: 10 passed, 0 failed; orbitra-sdk: 5 passed, 0 failed; @orbitra/sdk foundation.test.ts: 1 passed, 0 failed); rustc --edition 2021 --test -D warnings tests/e07/E07-B.rs compiled and ran 5 passed, 0 failed; inline node --experimental-strip-types check of packages/sdk/src/poll.ts passed (80 sleep intervals to 30m TIMEOUT, resume to TERMINAL receipt, HIDDEN_TAB stop, MANUAL_STOP, deterministic deriveIdempotencyKey, IdempotencyGuard replay and 409 IDEMPOTENCY_MISMATCH).",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE (Host A H0; B01-B04 gated)",
+  "observedAt": "2026-12-15T22:36:17Z",
+  "outputDigest": "0x6c356d11656af1bebd5bf0ec8721ab2345d28b8d65178cead5a2dd4de6b39983",
+  "limitations": "ORBITRA_MODE=LOCAL only; HTTP transport conformance uses planning/interfaces/fixtures/http.json and mock transports because E06-B live API server and B01-B04 testnet deployments remain gated. Because crates/agent/src/lib.rs, crates/sdk/src/lib.rs, and packages/sdk/src/index.ts are outside writeAllowlist['E07-B'], crate/package re-export wiring and Cargo test registration are deferred to integration; E07-B Rust code was compiled and verified directly via rustc --edition 2021 --test -D warnings tests/e07/E07-B.rs against Cargo-built .orbitra/target-7 artifacts."
+}

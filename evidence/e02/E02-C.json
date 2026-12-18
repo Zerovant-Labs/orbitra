@@ -1,0 +1,25 @@
+{
+  "caseId": "E02-C",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "814996cb4aa5bc71800b32607b2ac6062fd60d2f",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [
+    "0x389f8f730f0a53eb02aa82204b5ab5587df260722fe42bfffedfe701d7ffd368",
+    "0x841ee72332eec53999530af8893589db0a2a4815941104b2ca4e102e3d723c1a"
+  ],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-009",
+    "T-010",
+    "e02_c_tests::t009_recovery_claim_timelock_retry_and_mutual_exclusion",
+    "e02_c_tests::t010_reconcile_healthy_and_mismatch_scenarios"
+  ],
+  "actual": "cargo fmt --check -p orbitra-settlement, rustfmt --edition 2021 --check tests/e02/E02-C.rs, cargo clippy --locked -p orbitra-settlement --all-targets -- -D warnings, cargo test --locked -p orbitra-settlement (8 passed, 0 failed), and bash scripts/verify-worker.sh E02 (8 Rust settlement tests passed, 6 offline Forge tests passed) exited 0 in ORBITRA_MODE=LOCAL.",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE:Founder/HostA-G1",
+  "observedAt": "2026-12-16T13:20:00Z",
+  "outputDigest": "0x2474bba0eeb8b18d94e48ea5958ec0b775405efae0d1d7c596140011506af701",
+  "limitations": "ORBITRA_MODE=LOCAL only using local settlement state and mock chain observations; live Sepolia OrbitraVault/ReferenceDeposit indexing and alerts await G2-G4 testnet release."
+}

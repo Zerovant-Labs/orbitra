@@ -1,0 +1,198 @@
+use crate::message::{
+    SEPOLIA_DOMAIN, SEPOLIA_NATIVE_ASSET_ID, SEPOLIA_USDC_ASSET_ID,
+    STANDARD_MIN_FINALITY_THRESHOLD, STELLAR_NATIVE_ASSET_ID, STELLAR_TESTNET_DOMAIN,
+    STELLAR_USDC_ASSET_ID,
+};
+use crate::observe::{
+    extract_attestation_metadata, observe_circle, parse_attestation_fixture_json,
+    reconcile_fee_and_credit, AttestationReceipt, CircleObservationContext, ReceiveMessageLog,
+};
+use orbitra_rail_common::{Metadata, NetworkId, Outcome, RailFact, RouteId};
+
+fn sample_ctx(
+    route: RouteId,
+    beneficiary: &str,
+    burned: &str,
+    max_fee: &str,
+) -> CircleObservationContext {
+    CircleObservationContext {
+        org_id: "00000000-0000-4000-8000-000000000001".into(),
+        treasury_id: "00000000-0000-4000-8000-000000000010".into(),
+        intent_id: "00000000-0000-4000-8000-000000000020".into(),
+        route,
+        source_tx_id: "tx-src-01".into(),
+        source_tx_hash: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+        source_height: "9001".into(),
+        source_block_hash: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            .into(),
+        source_fee: "1000".into(),
+        message_id: "msg-01".into(),
+        receipt_id: "rcpt-01".into(),
+        incident_id: "inc-01".into(),
+        expected_beneficiary: beneficiary.into(),
+        expected_burned_amount: burned.into(),
+        max_fee: max_fee.into(),
+        observed_at: "2026-12-17T00:00:00Z".into(),
+    }
+}
+
+fn complete_iris_attestation() -> AttestationReceipt {
+    let fixture = r#"{
+      "messages": [{
+        "attestation": "0x11223344556677889900aabbccddeeff",
+        "message": "0x000000010000001b00000000cafebabe",
+        "eventNonce": "0x000000000000000000000000000000000000000000000000000000000000002a",
+        "cctpVersion": 2,
+        "status": "complete"
+      }]
+    }"#;
+    parse_attestation_fixture_json(fixture).expect("IRIS complete fixture must parse")
+}
+
+#[test]
+fn t013_reconciles_outbound_27_to_0_with_metadata_and_fee_deduction() {
+    let att = complete_iris_attestation();
+    let meta = extract_attestation_metadata(&att);
+    assert!(matches!(
+        meta,
+        Metadata::CircleV2 { nonce, attestation_hash }
+            if nonce == att.nonce && attestation_hash == att.attestation_hash
+    ));
+
+    let ctx = sample_ctx(
+        RouteId::CctpStellarSepoliaUsdcV1,
+        "0x1212121212121212121212121212121212121212",
+        "2500000",
+        "12000",
+    );
+    let recv = ReceiveMessageLog {
+        tx_id: "tx-dst-01".into(),
+        tx_hash: "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc".into(),
+        source_domain: STELLAR_TESTNET_DOMAIN,
+        destination_domain: SEPOLIA_DOMAIN,
+        nonce: att.nonce,
+        beneficiary: "0x1212121212121212121212121212121212121212".into(),
+        burned_amount: "2500000".into(),
+        amount_received: "2490000".into(),
+        fee_executed: "10000".into(),
+        finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
+        outcome: Outcome::Confirmed,
+    };
+
+    let out = observe_circle(&ctx, &att, &recv);
+    assert_eq!(out.facts.len(), 3);
+    assert!(matches!(
+        &out.facts[0],
+        RailFact::Source(s) if s.network == NetworkId::StellarTestnet && s.fee_asset == STELLAR_NATIVE_ASSET_ID
+    ));
+    assert!(matches!(
+        &out.facts[1],
+        RailFact::Message(m, Metadata::CircleV2 { nonce, attestation_hash })
+            if m.outcome == Outcome::Confirmed && *nonce == att.nonce && *attestation_hash == att.attestation_hash
+    ));
+    assert!(matches!(
+        &out.facts[2],
+        RailFact::Credit(c) if c.asset == SEPOLIA_USDC_ASSET_ID && c.actual == "2490000" && c.fee == "10000"
+    ));
+}
+
+#[test]
+fn t013_reconciles_inbound_0_to_27_with_6_to_7_decimal_scaling() {
+    let att = complete_iris_attestation();
+    let treasury = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+    let ctx = sample_ctx(
+        RouteId::CctpSepoliaStellarUsdcV1,
+        treasury,
+        "1000000",
+        "5000",
+    );
+    let recv = ReceiveMessageLog {
+        tx_id: "tx-dst-02".into(),
+        tx_hash: "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd".into(),
+        source_domain: SEPOLIA_DOMAIN,
+        destination_domain: STELLAR_TESTNET_DOMAIN,
+        nonce: att.nonce,
+        beneficiary: treasury.into(),
+        burned_amount: "1000000".into(),
+        amount_received: "996000".into(),
+        fee_executed: "4000".into(),
+        finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
+        outcome: Outcome::Confirmed,
+    };
+
+    let out = observe_circle(&ctx, &att, &recv);
+    assert_eq!(out.facts.len(), 3);
+    assert!(matches!(
+        &out.facts[0],
+        RailFact::Source(s) if s.network == NetworkId::Eip15511155111 && s.fee_asset == SEPOLIA_NATIVE_ASSET_ID
+    ));
+    assert!(matches!(
+        &out.facts[2],
+        RailFact::Credit(c) if c.asset == STELLAR_USDC_ASSET_ID && c.actual == "9960000" && c.fee == "40000"
+    ));
+}
+
+#[test]
+fn t013_rejects_incomplete_attestation_and_fee_overflow_and_disputes_tampering() {
+    let pending_fixture = r#"{"status":"pending_confirmations","attestation":"PENDING","message":"0x01","eventNonce":"0x0000000000000000000000000000000000000000000000000000000000000001"}"#;
+    assert!(parse_attestation_fixture_json(pending_fixture).is_err());
+
+    assert!(reconcile_fee_and_credit(
+        RouteId::CctpStellarSepoliaUsdcV1,
+        "1000000",
+        "980000",
+        "20000",
+        "10000",
+    )
+    .is_err());
+    assert!(reconcile_fee_and_credit(
+        RouteId::CctpStellarSepoliaUsdcV1,
+        "1000000",
+        "989999",
+        "10000",
+        "10000",
+    )
+    .is_err());
+
+    let att = complete_iris_attestation();
+    let ctx = sample_ctx(
+        RouteId::CctpStellarSepoliaUsdcV1,
+        "0x1212121212121212121212121212121212121212",
+        "2500000",
+        "12000",
+    );
+
+    let mut bad_nonce = att.clone();
+    bad_nonce.nonce[31] ^= 0xff;
+    let recv_ok = ReceiveMessageLog {
+        tx_id: "tx-dst-03".into(),
+        tx_hash: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".into(),
+        source_domain: STELLAR_TESTNET_DOMAIN,
+        destination_domain: SEPOLIA_DOMAIN,
+        nonce: att.nonce,
+        beneficiary: "0x1212121212121212121212121212121212121212".into(),
+        burned_amount: "2500000".into(),
+        amount_received: "2490000".into(),
+        fee_executed: "10000".into(),
+        finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
+        outcome: Outcome::Confirmed,
+    };
+    let nonce_dispute = observe_circle(&ctx, &bad_nonce, &recv_ok);
+    assert!(
+        matches!(&nonce_dispute.facts[2], RailFact::Dispute(i) if i.code == "CCTP_NONCE_MISMATCH")
+    );
+
+    let mut low_finality = recv_ok.clone();
+    low_finality.finality_threshold = 500;
+    let finality_dispute = observe_circle(&ctx, &att, &low_finality);
+    assert!(
+        matches!(&finality_dispute.facts[2], RailFact::Dispute(i) if i.code == "CCTP_FINALITY_TOO_LOW")
+    );
+
+    let mut failed_recv = recv_ok;
+    failed_recv.outcome = Outcome::Failed;
+    let failed_dispute = observe_circle(&ctx, &att, &failed_recv);
+    assert!(
+        matches!(&failed_dispute.facts[2], RailFact::Dispute(i) if i.code == "CCTP_RECEIVE_FAILED")
+    );
+}

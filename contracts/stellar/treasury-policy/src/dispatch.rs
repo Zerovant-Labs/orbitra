@@ -1,0 +1,309 @@
+use soroban_sdk::{Address, BytesN, Vec};
+
+use crate::storage::{
+    compute_intent_digest, estimate_intent_bytes, is_zero_b32, validate_intent_with_backend,
+    validate_proposer_and_grant_with_backend, BoundIntent, ContractError, PolicyBackend,
+    OUTCOME_DISPATCHED, OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT,
+    SECONDS_PER_DAY,
+};
+
+pub fn exec_set_pause<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    paused: bool,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    backend.check_resource_bounds(32, 64)?;
+
+    if backend.is_paused()? == paused {
+        return Err(ContractError::State);
+    }
+
+    backend.set_paused(paused)?;
+    backend.extend_instance_ttl();
+    backend.emit_pause_changed(paused);
+    Ok(())
+}
+
+pub fn exec_revoke<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    version: u32,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    backend.check_resource_bounds(40, 64)?;
+
+    let current = backend.get_current_version()?;
+    if version == 0 || version > current || !backend.has_policy(version)? {
+        return Err(ContractError::Version);
+    }
+    if backend.is_revoked(version)? {
+        return Err(ContractError::State);
+    }
+
+    backend.set_revoked(version, true)?;
+    backend.extend_instance_ttl();
+    backend.emit_revoked(version);
+    Ok(())
+}
+
+pub fn exec_remove<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    grant_id: BytesN<32>,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    backend.check_resource_bounds(40, 128)?;
+
+    if is_zero_b32(&grant_id) {
+        return Err(ContractError::Auth);
+    }
+    let mut stored = backend.get_grant(&grant_id)?.ok_or(ContractError::Auth)?;
+    if stored.revoked {
+        return Err(ContractError::State);
+    }
+
+    stored.revoked = true;
+    backend.set_grant(&grant_id, &stored)?;
+    backend.extend_instance_ttl();
+    backend.emit_removed(grant_id);
+    Ok(())
+}
+
+pub fn exec_pin_wasm<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    current_wasm_hash: BytesN<32>,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    backend.check_resource_bounds(32, 64)?;
+
+    if is_zero_b32(&current_wasm_hash) {
+        return Err(ContractError::State);
+    }
+    if backend.get_active_wasm()?.is_some() {
+        return Err(ContractError::State);
+    }
+
+    backend.set_active_wasm(&current_wasm_hash)?;
+    backend.extend_instance_ttl();
+    backend.emit_wasm_pinned(current_wasm_hash);
+    Ok(())
+}
+
+pub fn exec_upgrade<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    new_wasm_hash: BytesN<32>,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    backend.check_resource_bounds(32, 64)?;
+
+    if is_zero_b32(&new_wasm_hash) {
+        return Err(ContractError::State);
+    }
+    if let Some(current) = backend.get_active_wasm()? {
+        if current == new_wasm_hash {
+            return Err(ContractError::State);
+        }
+        backend.set_prev_wasm(Some(&current))?;
+    }
+
+    backend.set_active_wasm(&new_wasm_hash)?;
+    backend.update_contract_wasm(&new_wasm_hash)?;
+    backend.extend_instance_ttl();
+    backend.emit_upgraded(new_wasm_hash);
+    Ok(())
+}
+
+pub fn exec_rollback<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    backend.check_resource_bounds(32, 64)?;
+
+    let prev = backend.get_prev_wasm()?.ok_or(ContractError::State)?;
+    if is_zero_b32(&prev) {
+        return Err(ContractError::State);
+    }
+
+    backend.set_active_wasm(&prev)?;
+    backend.set_prev_wasm(None)?;
+    backend.update_contract_wasm(&prev)?;
+    backend.extend_instance_ttl();
+    backend.emit_rolled_back(prev);
+    Ok(())
+}
+
+pub fn exec_dispatch<B: PolicyBackend>(
+    backend: &mut B,
+    operator: Address,
+    intent: BoundIntent,
+) -> Result<(), ContractError> {
+    if !backend.get_operators()?.contains(&operator) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&operator)?;
+
+    let asset_key_bytes = 24u32.saturating_add(intent.source_asset.len());
+    backend.check_resource_bounds(asset_key_bytes, estimate_intent_bytes(&intent))?;
+
+    if backend.is_paused()? {
+        return Err(ContractError::Paused);
+    }
+
+    let current = backend.get_current_version()?;
+    if current == 0 || intent.version != current || backend.is_revoked(current)? {
+        return Err(ContractError::Version);
+    }
+    let rules = backend.get_policy(current)?.ok_or(ContractError::Version)?;
+    let expected_policy_hash = backend
+        .get_policy_hash(current)?
+        .ok_or(ContractError::Version)?;
+    if intent.policy_hash != expected_policy_hash {
+        return Err(ContractError::Evidence);
+    }
+
+    validate_intent_with_backend(backend, &intent, &rules)?;
+
+    let digest = compute_intent_digest(backend.env(), &intent)?;
+    if backend.get_outcome(&digest)? != OUTCOME_HELD {
+        return Err(ContractError::State);
+    }
+    let hold = backend.get_hold(&digest)?.ok_or(ContractError::State)?;
+    if hold != intent {
+        return Err(ContractError::Evidence);
+    }
+
+    let now = backend.ledger_timestamp();
+    if now < rules.start || now >= rules.end {
+        return Err(ContractError::Expired);
+    }
+    if intent.deadline < now || intent.deadline > rules.end {
+        return Err(ContractError::Expired);
+    }
+    let day = now / SECONDS_PER_DAY;
+    let next_midnight = (day + 1)
+        .checked_mul(SECONDS_PER_DAY)
+        .ok_or(ContractError::Expired)?;
+    if intent.deadline > next_midnight {
+        return Err(ContractError::Expired);
+    }
+
+    validate_proposer_and_grant_with_backend(backend, &intent, now)?;
+
+    let mut valid_approvals: u32 = 0;
+    for approver in rules.approvers.iter() {
+        if approver == intent.proposer {
+            continue;
+        }
+        if let Some(until) = backend.get_approval(&digest, &approver)? {
+            if until == intent.deadline && until >= now {
+                valid_approvals = valid_approvals.saturating_add(1);
+            }
+        }
+    }
+    if valid_approvals < rules.threshold {
+        return Err(ContractError::Approval);
+    }
+
+    let rails = backend.get_rails()?;
+    let rail = resolve_rail(&rails, intent.route)?;
+    if rail == backend.current_contract_address() {
+        return Err(ContractError::Provider);
+    }
+
+    if intent.gross > rules.per_intent {
+        return Err(ContractError::Budget);
+    }
+    let asset = intent.source_asset.clone();
+    let held = backend.get_held(&asset)?;
+    let new_held = held.checked_sub(intent.gross).ok_or(ContractError::State)?;
+    if new_held < 0 {
+        return Err(ContractError::State);
+    }
+
+    let used = backend.get_used(&asset, day)?;
+    let new_used = used
+        .checked_add(intent.gross)
+        .ok_or(ContractError::Budget)?;
+    if new_used
+        .checked_add(new_held)
+        .ok_or(ContractError::Budget)?
+        > rules.daily
+    {
+        return Err(ContractError::Budget);
+    }
+
+    let lifetime = backend.get_lifetime(&asset)?;
+    let new_lifetime = lifetime
+        .checked_add(intent.gross)
+        .ok_or(ContractError::Budget)?;
+    if new_lifetime
+        .checked_add(new_held)
+        .ok_or(ContractError::Budget)?
+        > rules.exposure
+    {
+        return Err(ContractError::Budget);
+    }
+
+    // Commit state prior to external rail call (CEI), and roll back explicitly
+    // on provider failure so hostless simulation harnesses stay atomic too.
+    backend.remove_hold(&digest)?;
+    backend.set_outcome(&digest, OUTCOME_DISPATCHED)?;
+    backend.set_held(&asset, new_held)?;
+    backend.set_used(&asset, day, new_used)?;
+    backend.set_lifetime(&asset, new_lifetime)?;
+
+    if let Err(err) = backend.dispatch_rail(&rail, &operator, &intent) {
+        let _ = backend.set_hold(&digest, &intent);
+        let _ = backend.set_outcome(&digest, OUTCOME_HELD);
+        let _ = backend.set_held(&asset, held);
+        let _ = backend.set_used(&asset, day, used);
+        let _ = backend.set_lifetime(&asset, lifetime);
+        return Err(err);
+    }
+
+    backend.extend_nonce_ttl(&intent.nonce)?;
+    backend.extend_instance_ttl();
+    backend.emit_dispatched(digest, intent.route, intent.gross);
+    Ok(())
+}
+
+fn resolve_rail(rails: &Vec<Address>, route: u32) -> Result<Address, ContractError> {
+    let idx: Option<u32> = match (rails.len(), route) {
+        (1, ROUTE_CCTP_OUT) => Some(0),
+        (2, ROUTE_CCTP_OUT) => Some(0),
+        (2, ROUTE_OFT_OUT) => Some(1),
+        (3, ROUTE_CCTP_OUT) => Some(0),
+        (3, ROUTE_OFT_OUT) => Some(1),
+        (3, ROUTE_ITS_OUT) => Some(2),
+        (4, ROUTE_CCTP_OUT) => Some(0),
+        (4, ROUTE_OFT_OUT) => Some(2),
+        (4, ROUTE_ITS_OUT) => Some(3),
+        _ => None,
+    };
+    match idx {
+        Some(i) => rails.get(i).ok_or(ContractError::Provider),
+        None => Err(ContractError::Route),
+    }
+}

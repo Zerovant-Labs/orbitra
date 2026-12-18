@@ -1,0 +1,868 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+use orbitra_rail_common::{Amount, AssetId, Bucket, ErrorCode, Hash, Id, LedgerEntry, Text, Time};
+
+pub const MAX_CANONICAL_AMOUNT: u128 = 99_999_999_999_999_999_999_999_999_999_999_999_999;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum LedgerError {
+    InvalidAmount(String),
+    InvalidIdentifier(&'static str),
+    ZeroAmount,
+    SameBucket(Bucket),
+    InvalidBucketFlow { debit: Bucket, credit: Bucket },
+    PostingConflict { posting_key: Hash },
+    AdjustmentInvalid(&'static str),
+    OriginalEntryNotFound { posting_key: Hash },
+    ConservationViolation { asset: AssetId, reason: String },
+    ArithmeticOverflow,
+}
+
+impl LedgerError {
+    pub const fn code(&self) -> ErrorCode {
+        match self {
+            Self::InvalidAmount(_) | Self::ZeroAmount => ErrorCode::InvalidAmount,
+            Self::InvalidIdentifier(_) | Self::AdjustmentInvalid(_) => ErrorCode::InvalidRequest,
+            Self::SameBucket(_)
+            | Self::InvalidBucketFlow { .. }
+            | Self::PostingConflict { .. }
+            | Self::OriginalEntryNotFound { .. }
+            | Self::ConservationViolation { .. } => ErrorCode::StateConflict,
+            Self::ArithmeticOverflow => ErrorCode::Internal,
+        }
+    }
+}
+
+impl fmt::Display for LedgerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidAmount(raw) => write!(f, "invalid canonical amount: {raw}"),
+            Self::InvalidIdentifier(field) => write!(f, "invalid identifier field: {field}"),
+            Self::ZeroAmount => write!(f, "ledger posting amount must be positive"),
+            Self::SameBucket(bucket) => {
+                write!(
+                    f,
+                    "debit and credit bucket cannot match: {}",
+                    bucket_name(bucket)
+                )
+            }
+            Self::InvalidBucketFlow { debit, credit } => write!(
+                f,
+                "disallowed bucket movement: credit {} -> debit {}",
+                bucket_name(credit),
+                bucket_name(debit)
+            ),
+            Self::PostingConflict { posting_key } => {
+                write!(f, "conflicting posting for key {posting_key}")
+            }
+            Self::AdjustmentInvalid(reason) => write!(f, "invalid adjustment: {reason}"),
+            Self::OriginalEntryNotFound { posting_key } => {
+                write!(f, "original posting key not found: {posting_key}")
+            }
+            Self::ConservationViolation { asset, reason } => {
+                write!(f, "conservation violation for {asset}: {reason}")
+            }
+            Self::ArithmeticOverflow => write!(f, "checked ledger arithmetic overflow"),
+        }
+    }
+}
+
+impl std::error::Error for LedgerError {}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PostingProposal {
+    pub org_id: Id,
+    pub treasury_id: Id,
+    pub asset: AssetId,
+    pub debit: Bucket,
+    pub credit: Bucket,
+    pub amount: Amount,
+    pub evidence_id: Hash,
+    pub posting_key: Hash,
+    pub occurred_at: Time,
+    pub entry_id: Option<Id>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdjustmentSpec {
+    pub org_id: Id,
+    pub treasury_id: Id,
+    pub original_posting_key: Hash,
+    pub reversal_posting_key: Hash,
+    pub replacement: PostingProposal,
+    pub reason: Text,
+    pub trace_id: Id,
+    pub first_reviewer_id: Id,
+    pub second_reviewer_id: Id,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct AssetTotals {
+    pub debit_total: u128,
+    pub credit_total: u128,
+    pub opening: i128,
+    pub free: i128,
+    pub held: i128,
+    pub transit: i128,
+    pub bridge: i128,
+    pub fees: i128,
+    pub claim: i128,
+    pub deposit: i128,
+    pub beneficiary: i128,
+    pub discrepancy: i128,
+}
+
+impl AssetTotals {
+    pub fn bucket(&self, bucket: &Bucket) -> i128 {
+        match bucket {
+            Bucket::Opening => self.opening,
+            Bucket::Free => self.free,
+            Bucket::Held => self.held,
+            Bucket::Transit => self.transit,
+            Bucket::Bridge => self.bridge,
+            Bucket::Fees => self.fees,
+            Bucket::Claim => self.claim,
+            Bucket::Deposit => self.deposit,
+            Bucket::Beneficiary => self.beneficiary,
+            Bucket::Discrepancy => self.discrepancy,
+        }
+    }
+
+    pub fn net_sum(&self) -> Option<i128> {
+        let mut acc = 0i128;
+        for val in [
+            self.opening,
+            self.free,
+            self.held,
+            self.transit,
+            self.bridge,
+            self.fees,
+            self.claim,
+            self.deposit,
+            self.beneficiary,
+            self.discrepancy,
+        ] {
+            acc = acc.checked_add(val)?;
+        }
+        Some(acc)
+    }
+
+    pub fn is_balanced(&self) -> bool {
+        self.debit_total == self.credit_total && self.net_sum() == Some(0)
+    }
+
+    fn apply(&mut self, debit: &Bucket, credit: &Bucket, amount: u128) -> Result<(), LedgerError> {
+        let signed = i128::try_from(amount).map_err(|_| LedgerError::ArithmeticOverflow)?;
+        self.debit_total = self
+            .debit_total
+            .checked_add(amount)
+            .ok_or(LedgerError::ArithmeticOverflow)?;
+        self.credit_total = self
+            .credit_total
+            .checked_add(amount)
+            .ok_or(LedgerError::ArithmeticOverflow)?;
+        *self.bucket_mut(debit) = self
+            .bucket_mut(debit)
+            .checked_add(signed)
+            .ok_or(LedgerError::ArithmeticOverflow)?;
+        *self.bucket_mut(credit) = self
+            .bucket_mut(credit)
+            .checked_sub(signed)
+            .ok_or(LedgerError::ArithmeticOverflow)?;
+        Ok(())
+    }
+
+    fn bucket_mut(&mut self, bucket: &Bucket) -> &mut i128 {
+        match bucket {
+            Bucket::Opening => &mut self.opening,
+            Bucket::Free => &mut self.free,
+            Bucket::Held => &mut self.held,
+            Bucket::Transit => &mut self.transit,
+            Bucket::Bridge => &mut self.bridge,
+            Bucket::Fees => &mut self.fees,
+            Bucket::Claim => &mut self.claim,
+            Bucket::Deposit => &mut self.deposit,
+            Bucket::Beneficiary => &mut self.beneficiary,
+            Bucket::Discrepancy => &mut self.discrepancy,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct LedgerState {
+    entries: Vec<LedgerEntry>,
+    by_posting_key: BTreeMap<(Id, Hash), usize>,
+    totals: BTreeMap<(Id, Id, AssetId), AssetTotals>,
+    adjusted_originals: BTreeSet<(Id, Hash)>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct PostOutcome {
+    pub applied: Vec<LedgerEntry>,
+    pub deduplicated: usize,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BridgePairCheck {
+    pub source_asset: AssetId,
+    pub destination_asset: AssetId,
+    pub source_decimals: u8,
+    pub destination_decimals: u8,
+    pub source_gross: u128,
+    pub destination_actual: u128,
+    pub destination_fee: u128,
+}
+
+impl LedgerState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn entries(&self) -> &[LedgerEntry] {
+        &self.entries
+    }
+
+    pub fn totals(&self, org_id: &str, treasury_id: &str, asset: &str) -> AssetTotals {
+        self.totals
+            .get(&(org_id.to_owned(), treasury_id.to_owned(), asset.to_owned()))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub fn all_totals(&self) -> &BTreeMap<(Id, Id, AssetId), AssetTotals> {
+        &self.totals
+    }
+
+    pub fn get_by_posting_key(&self, org_id: &str, posting_key: &str) -> Option<&LedgerEntry> {
+        let idx = self
+            .by_posting_key
+            .get(&(org_id.to_owned(), posting_key.to_owned()))?;
+        self.entries.get(*idx)
+    }
+
+    pub fn verify_conservation(&self) -> Result<(), LedgerError> {
+        for ((_, _, asset), totals) in &self.totals {
+            if !totals.is_balanced() {
+                return Err(LedgerError::ConservationViolation {
+                    asset: asset.clone(),
+                    reason: format!(
+                        "unbalanced debits ({}) vs credits ({}) or non-zero bucket sum",
+                        totals.debit_total, totals.credit_total
+                    ),
+                });
+            }
+            for (name, val) in [
+                ("held", totals.held),
+                ("transit", totals.transit),
+                ("fees", totals.fees),
+                ("claim", totals.claim),
+                ("deposit", totals.deposit),
+                ("beneficiary", totals.beneficiary),
+            ] {
+                if val < 0 {
+                    return Err(LedgerError::ConservationViolation {
+                        asset: asset.clone(),
+                        reason: format!("negative {name} bucket balance ({val})"),
+                    });
+                }
+            }
+            if totals.opening < 0 && totals.free < 0 {
+                return Err(LedgerError::ConservationViolation {
+                    asset: asset.clone(),
+                    reason: format!("free balance overdrawn ({})", totals.free),
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn post(
+    state: &mut LedgerState,
+    proposals: &[PostingProposal],
+) -> Result<PostOutcome, LedgerError> {
+    post_internal(state, proposals, false)
+}
+
+pub fn post_adjustment(
+    state: &mut LedgerState,
+    spec: AdjustmentSpec,
+) -> Result<PostOutcome, LedgerError> {
+    if !is_valid_uuid(&spec.org_id) {
+        return Err(LedgerError::InvalidIdentifier("org_id"));
+    }
+    if !is_valid_uuid(&spec.treasury_id) {
+        return Err(LedgerError::InvalidIdentifier("treasury_id"));
+    }
+    if !is_valid_uuid(&spec.trace_id) {
+        return Err(LedgerError::InvalidIdentifier("trace_id"));
+    }
+    if !is_valid_uuid(&spec.first_reviewer_id) {
+        return Err(LedgerError::InvalidIdentifier("first_reviewer_id"));
+    }
+    if !is_valid_uuid(&spec.second_reviewer_id) {
+        return Err(LedgerError::InvalidIdentifier("second_reviewer_id"));
+    }
+    if spec.first_reviewer_id == spec.second_reviewer_id {
+        return Err(LedgerError::AdjustmentInvalid(
+            "two distinct reviewers are required",
+        ));
+    }
+    if spec.reason.trim().is_empty() || spec.reason.len() > 256 {
+        return Err(LedgerError::AdjustmentInvalid(
+            "reason must be 1..=256 chars",
+        ));
+    }
+    if !is_valid_hash(&spec.original_posting_key) {
+        return Err(LedgerError::InvalidIdentifier("original_posting_key"));
+    }
+    if !is_valid_hash(&spec.reversal_posting_key) {
+        return Err(LedgerError::InvalidIdentifier("reversal_posting_key"));
+    }
+    if spec.original_posting_key == spec.reversal_posting_key
+        || spec.original_posting_key == spec.replacement.posting_key
+        || spec.reversal_posting_key == spec.replacement.posting_key
+    {
+        return Err(LedgerError::AdjustmentInvalid(
+            "original, reversal, and replacement posting keys must be distinct",
+        ));
+    }
+
+    let orig = state
+        .get_by_posting_key(&spec.org_id, &spec.original_posting_key)
+        .cloned()
+        .ok_or_else(|| LedgerError::OriginalEntryNotFound {
+            posting_key: spec.original_posting_key.clone(),
+        })?;
+
+    if orig.treasury_id != spec.treasury_id {
+        return Err(LedgerError::AdjustmentInvalid(
+            "original entry belongs to a different treasury",
+        ));
+    }
+    if spec.replacement.org_id != spec.org_id || spec.replacement.treasury_id != spec.treasury_id {
+        return Err(LedgerError::AdjustmentInvalid(
+            "replacement entry org/treasury mismatch",
+        ));
+    }
+
+    let adj_key = (spec.org_id.clone(), spec.original_posting_key.clone());
+    if state.adjusted_originals.contains(&adj_key) {
+        // Idempotent replay only if reversal and replacement both already exist identically.
+        let reversal_expected = PostingProposal {
+            org_id: orig.org_id.clone(),
+            treasury_id: orig.treasury_id.clone(),
+            asset: orig.asset.clone(),
+            debit: orig.credit.clone(),
+            credit: orig.debit.clone(),
+            amount: orig.amount.clone(),
+            evidence_id: spec.replacement.evidence_id.clone(),
+            posting_key: spec.reversal_posting_key.clone(),
+            occurred_at: spec.replacement.occurred_at.clone(),
+            entry_id: None,
+        };
+        return post_internal(state, &[reversal_expected, spec.replacement], true);
+    }
+
+    let reversal = PostingProposal {
+        org_id: orig.org_id,
+        treasury_id: orig.treasury_id,
+        asset: orig.asset,
+        debit: orig.credit,
+        credit: orig.debit,
+        amount: orig.amount,
+        evidence_id: spec.replacement.evidence_id.clone(),
+        posting_key: spec.reversal_posting_key,
+        occurred_at: spec.replacement.occurred_at.clone(),
+        entry_id: None,
+    };
+
+    let outcome = post_internal(state, &[reversal, spec.replacement], true)?;
+    state.adjusted_originals.insert(adj_key);
+    Ok(outcome)
+}
+
+fn post_internal(
+    state: &mut LedgerState,
+    proposals: &[PostingProposal],
+    allow_reversal_flow: bool,
+) -> Result<PostOutcome, LedgerError> {
+    let mut staged_entries: Vec<LedgerEntry> = Vec::new();
+    let mut staged_keys: BTreeMap<(Id, Hash), LedgerEntry> = BTreeMap::new();
+    let mut staged_totals = state.totals.clone();
+    let mut deduplicated = 0usize;
+
+    for proposal in proposals {
+        validate_proposal_fields(proposal, allow_reversal_flow)?;
+        let amount_val = parse_positive_amount(&proposal.amount)?;
+
+        let entry_id = match &proposal.entry_id {
+            Some(id) => {
+                if !is_valid_uuid(id) {
+                    return Err(LedgerError::InvalidIdentifier("entry_id"));
+                }
+                id.clone()
+            }
+            None => derive_entry_id(&proposal.org_id, &proposal.posting_key),
+        };
+
+        let candidate = LedgerEntry {
+            id: entry_id,
+            org_id: proposal.org_id.clone(),
+            treasury_id: proposal.treasury_id.clone(),
+            asset: proposal.asset.clone(),
+            debit: proposal.debit.clone(),
+            credit: proposal.credit.clone(),
+            amount: proposal.amount.clone(),
+            evidence_id: proposal.evidence_id.clone(),
+            posting_key: proposal.posting_key.clone(),
+            occurred_at: proposal.occurred_at.clone(),
+        };
+
+        let dedup_key = (proposal.org_id.clone(), proposal.posting_key.clone());
+        if let Some(&existing_idx) = state.by_posting_key.get(&dedup_key) {
+            let existing = &state.entries[existing_idx];
+            if entries_semantically_equal(existing, &candidate) {
+                deduplicated += 1;
+                continue;
+            }
+            return Err(LedgerError::PostingConflict {
+                posting_key: proposal.posting_key.clone(),
+            });
+        }
+        if let Some(existing) = staged_keys.get(&dedup_key) {
+            if entries_semantically_equal(existing, &candidate) {
+                deduplicated += 1;
+                continue;
+            }
+            return Err(LedgerError::PostingConflict {
+                posting_key: proposal.posting_key.clone(),
+            });
+        }
+
+        let totals_key = (
+            proposal.org_id.clone(),
+            proposal.treasury_id.clone(),
+            proposal.asset.clone(),
+        );
+        let asset_totals = staged_totals.entry(totals_key).or_default();
+        asset_totals.apply(&proposal.debit, &proposal.credit, amount_val)?;
+        if !asset_totals.is_balanced() {
+            return Err(LedgerError::ConservationViolation {
+                asset: proposal.asset.clone(),
+                reason: "double-entry debits and credits must match".to_owned(),
+            });
+        }
+
+        staged_keys.insert(dedup_key, candidate.clone());
+        staged_entries.push(candidate);
+    }
+
+    // Commit staged state atomically after all validations succeed.
+    for entry in &staged_entries {
+        let idx = state.entries.len();
+        state.entries.push(entry.clone());
+        state
+            .by_posting_key
+            .insert((entry.org_id.clone(), entry.posting_key.clone()), idx);
+    }
+    state.totals = staged_totals;
+
+    Ok(PostOutcome {
+        applied: staged_entries,
+        deduplicated,
+    })
+}
+
+fn validate_proposal_fields(
+    proposal: &PostingProposal,
+    allow_reversal_flow: bool,
+) -> Result<(), LedgerError> {
+    if !is_valid_uuid(&proposal.org_id) {
+        return Err(LedgerError::InvalidIdentifier("org_id"));
+    }
+    if !is_valid_uuid(&proposal.treasury_id) {
+        return Err(LedgerError::InvalidIdentifier("treasury_id"));
+    }
+    if proposal.asset.is_empty() || proposal.asset.len() > 150 {
+        return Err(LedgerError::InvalidIdentifier("asset"));
+    }
+    if !is_valid_hash(&proposal.evidence_id) {
+        return Err(LedgerError::InvalidIdentifier("evidence_id"));
+    }
+    if !is_valid_hash(&proposal.posting_key) {
+        return Err(LedgerError::InvalidIdentifier("posting_key"));
+    }
+    if !is_valid_rfc3339_utc(&proposal.occurred_at) {
+        return Err(LedgerError::InvalidIdentifier("occurred_at"));
+    }
+    if proposal.debit == proposal.credit {
+        return Err(LedgerError::SameBucket(proposal.debit.clone()));
+    }
+    if !allow_reversal_flow && !is_allowed_bucket_flow(&proposal.debit, &proposal.credit) {
+        return Err(LedgerError::InvalidBucketFlow {
+            debit: proposal.debit.clone(),
+            credit: proposal.credit.clone(),
+        });
+    }
+    Ok(())
+}
+
+fn entries_semantically_equal(a: &LedgerEntry, b: &LedgerEntry) -> bool {
+    a.org_id == b.org_id
+        && a.treasury_id == b.treasury_id
+        && a.asset == b.asset
+        && a.debit == b.debit
+        && a.credit == b.credit
+        && a.amount == b.amount
+        && a.evidence_id == b.evidence_id
+        && a.posting_key == b.posting_key
+}
+
+pub const fn is_allowed_bucket_flow(debit: &Bucket, credit: &Bucket) -> bool {
+    matches!(
+        (credit, debit),
+        (Bucket::Opening, Bucket::Free)
+            | (Bucket::Opening, Bucket::Discrepancy)
+            | (Bucket::Free, Bucket::Held)
+            | (Bucket::Free, Bucket::Transit)
+            | (Bucket::Free, Bucket::Fees)
+            | (Bucket::Free, Bucket::Discrepancy)
+            | (Bucket::Held, Bucket::Free)
+            | (Bucket::Held, Bucket::Transit)
+            | (Bucket::Transit, Bucket::Fees)
+            | (Bucket::Transit, Bucket::Bridge)
+            | (Bucket::Transit, Bucket::Discrepancy)
+            | (Bucket::Bridge, Bucket::Claim)
+            | (Bucket::Bridge, Bucket::Beneficiary)
+            | (Bucket::Bridge, Bucket::Free)
+            | (Bucket::Bridge, Bucket::Discrepancy)
+            | (Bucket::Claim, Bucket::Deposit)
+            | (Bucket::Claim, Bucket::Beneficiary)
+            | (Bucket::Discrepancy, Bucket::Free)
+            | (Bucket::Discrepancy, Bucket::Bridge)
+    )
+}
+
+pub fn verify_bridge_pair(pair: &BridgePairCheck) -> Result<(), LedgerError> {
+    if pair.source_gross == 0 || pair.destination_actual == 0 {
+        return Err(LedgerError::ZeroAmount);
+    }
+    let expected_dest_gross = scale_amount_exact(
+        pair.source_gross,
+        pair.source_decimals,
+        pair.destination_decimals,
+    )?;
+    let observed_dest_total = pair
+        .destination_actual
+        .checked_add(pair.destination_fee)
+        .ok_or(LedgerError::ArithmeticOverflow)?;
+    if observed_dest_total != expected_dest_gross {
+        return Err(LedgerError::ConservationViolation {
+            asset: pair.destination_asset.clone(),
+            reason: format!(
+                "cross-network bridge mismatch: expected {expected_dest_gross}, observed {} (actual {} + fee {})",
+                observed_dest_total, pair.destination_actual, pair.destination_fee
+            ),
+        });
+    }
+    Ok(())
+}
+
+pub fn scale_amount_exact(
+    amount: u128,
+    from_decimals: u8,
+    to_decimals: u8,
+) -> Result<u128, LedgerError> {
+    if from_decimals == to_decimals {
+        return Ok(amount);
+    }
+    if from_decimals > to_decimals {
+        let diff = u32::from(from_decimals - to_decimals);
+        let factor = 10u128
+            .checked_pow(diff)
+            .ok_or(LedgerError::ArithmeticOverflow)?;
+        if !amount.is_multiple_of(factor) {
+            return Err(LedgerError::InvalidAmount(format!(
+                "dust rejected: {amount} not divisible by 10^{diff}"
+            )));
+        }
+        Ok(amount / factor)
+    } else {
+        let diff = u32::from(to_decimals - from_decimals);
+        let factor = 10u128
+            .checked_pow(diff)
+            .ok_or(LedgerError::ArithmeticOverflow)?;
+        let scaled = amount
+            .checked_mul(factor)
+            .ok_or(LedgerError::ArithmeticOverflow)?;
+        if scaled > MAX_CANONICAL_AMOUNT {
+            return Err(LedgerError::InvalidAmount(scaled.to_string()));
+        }
+        Ok(scaled)
+    }
+}
+
+pub fn available_balance(
+    latest_finalized_spendable: u128,
+    still_held_gross: u128,
+    unreflected_finalized_debits: u128,
+) -> (u128, bool) {
+    let deductions = still_held_gross.saturating_add(unreflected_finalized_debits);
+    if latest_finalized_spendable < deductions {
+        (0, true)
+    } else {
+        (latest_finalized_spendable - deductions, false)
+    }
+}
+
+pub fn parse_canonical_amount(raw: &str) -> Result<u128, LedgerError> {
+    if raw.is_empty() || raw.len() > 38 {
+        return Err(LedgerError::InvalidAmount(raw.to_owned()));
+    }
+    let bytes = raw.as_bytes();
+    if bytes.len() > 1 && bytes[0] == b'0' {
+        return Err(LedgerError::InvalidAmount(raw.to_owned()));
+    }
+    if !bytes.iter().all(|b| b.is_ascii_digit()) {
+        return Err(LedgerError::InvalidAmount(raw.to_owned()));
+    }
+    let value = raw
+        .parse::<u128>()
+        .map_err(|_| LedgerError::InvalidAmount(raw.to_owned()))?;
+    if value > MAX_CANONICAL_AMOUNT {
+        return Err(LedgerError::InvalidAmount(raw.to_owned()));
+    }
+    Ok(value)
+}
+
+pub fn parse_positive_amount(raw: &str) -> Result<u128, LedgerError> {
+    let value = parse_canonical_amount(raw)?;
+    if value == 0 {
+        return Err(LedgerError::ZeroAmount);
+    }
+    Ok(value)
+}
+
+pub fn derive_posting_key(org_id: &str, subject_id: &str, leg: &str, evidence_id: &str) -> Hash {
+    let mut preimage =
+        Vec::with_capacity(64 + org_id.len() + subject_id.len() + leg.len() + evidence_id.len());
+    preimage.extend_from_slice(b"ORBITRA/POST/1\0");
+    push_len_prefixed(&mut preimage, org_id.as_bytes());
+    push_len_prefixed(&mut preimage, subject_id.as_bytes());
+    push_len_prefixed(&mut preimage, leg.as_bytes());
+    push_len_prefixed(&mut preimage, evidence_id.as_bytes());
+    hex_0x(&sha256(&preimage))
+}
+
+pub fn derive_entry_id(org_id: &str, posting_key: &str) -> Id {
+    let mut preimage = Vec::with_capacity(32 + org_id.len() + posting_key.len());
+    preimage.extend_from_slice(b"ORBITRA/ENTRY/1\0");
+    push_len_prefixed(&mut preimage, org_id.as_bytes());
+    push_len_prefixed(&mut preimage, posting_key.as_bytes());
+    uuid_v4_from_hash(&sha256(&preimage))
+}
+
+pub(crate) fn derive_scoped_uuid(domain: &[u8], parts: &[&str]) -> Id {
+    let mut preimage = Vec::with_capacity(64);
+    preimage.extend_from_slice(domain);
+    preimage.push(0);
+    for part in parts {
+        push_len_prefixed(&mut preimage, part.as_bytes());
+    }
+    uuid_v4_from_hash(&sha256(&preimage))
+}
+
+pub fn derive_scoped_hash(domain: &[u8], parts: &[&str]) -> Hash {
+    let mut preimage = Vec::with_capacity(64);
+    preimage.extend_from_slice(domain);
+    preimage.push(0);
+    for part in parts {
+        push_len_prefixed(&mut preimage, part.as_bytes());
+    }
+    hex_0x(&sha256(&preimage))
+}
+
+fn push_len_prefixed(out: &mut Vec<u8>, bytes: &[u8]) {
+    let len = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+    out.extend_from_slice(&len.to_be_bytes());
+    out.extend_from_slice(bytes);
+}
+
+fn uuid_v4_from_hash(digest: &[u8; 32]) -> Id {
+    let mut b = [0u8; 16];
+    b.copy_from_slice(&digest[..16]);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]
+    )
+}
+
+pub(crate) fn hex_0x(digest: &[u8; 32]) -> Hash {
+    let mut out = String::with_capacity(66);
+    out.push_str("0x");
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for byte in digest {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
+}
+
+pub(crate) fn is_valid_hash(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 66
+        && b[0] == b'0'
+        && b[1] == b'x'
+        && b[2..]
+            .iter()
+            .all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+pub(crate) fn is_valid_uuid(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 36 {
+        return false;
+    }
+    for (idx, &c) in b.iter().enumerate() {
+        if matches!(idx, 8 | 13 | 18 | 23) {
+            if c != b'-' {
+                return false;
+            }
+        } else if !matches!(c, b'0'..=b'9' | b'a'..=b'f') {
+            return false;
+        }
+    }
+    true
+}
+
+pub(crate) fn is_valid_rfc3339_utc(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 20 {
+        return false;
+    }
+    if b[4] != b'-'
+        || b[7] != b'-'
+        || b[10] != b'T'
+        || b[13] != b':'
+        || b[16] != b':'
+        || b[19] != b'Z'
+    {
+        return false;
+    }
+    for (idx, &c) in b.iter().enumerate() {
+        if matches!(idx, 4 | 7 | 10 | 13 | 16 | 19) {
+            continue;
+        }
+        if !c.is_ascii_digit() {
+            return false;
+        }
+    }
+    true
+}
+
+pub(crate) const fn bucket_name(bucket: &Bucket) -> &'static str {
+    match bucket {
+        Bucket::Opening => "opening",
+        Bucket::Free => "free",
+        Bucket::Held => "held",
+        Bucket::Transit => "transit",
+        Bucket::Bridge => "bridge",
+        Bucket::Fees => "fees",
+        Bucket::Claim => "claim",
+        Bucket::Deposit => "deposit",
+        Bucket::Beneficiary => "beneficiary",
+        Bucket::Discrepancy => "discrepancy",
+    }
+}
+
+pub(crate) fn sha256(data: &[u8]) -> [u8; 32] {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+
+    let mut state: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut padded = Vec::with_capacity((data.len() + 9).div_ceil(64) * 64);
+    padded.extend_from_slice(data);
+    padded.push(0x80);
+    while (padded.len() % 64) != 56 {
+        padded.push(0);
+    }
+    padded.extend_from_slice(&bit_len.to_be_bytes());
+
+    let (chunks, _) = padded.as_chunks::<64>();
+    for chunk in chunks {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let temp1 = h
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(maj);
+
+            h = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+
+        state[0] = state[0].wrapping_add(a);
+        state[1] = state[1].wrapping_add(b);
+        state[2] = state[2].wrapping_add(c);
+        state[3] = state[3].wrapping_add(d);
+        state[4] = state[4].wrapping_add(e);
+        state[5] = state[5].wrapping_add(f);
+        state[6] = state[6].wrapping_add(g);
+        state[7] = state[7].wrapping_add(h);
+    }
+
+    let mut out = [0u8; 32];
+    for (i, word) in state.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    out
+}

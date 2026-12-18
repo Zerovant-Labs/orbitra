@@ -1,0 +1,25 @@
+{
+  "caseId": "E03-A",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "52bb50ab389405b1010c95843a723dee08edb6ad",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-011",
+    "e03_a_tests::t_011_exact_7_to_6_conversion_no_rounding_and_dust_rejected",
+    "e03_a_tests::decode_v2_verifies_exact_big_endian_offsets_and_orb1_hook",
+    "e03_a_tests::decode_v2_verifies_inbound_c1_hook_exact_layout",
+    "e03_a_tests::rejects_domain_swap_wrong_messenger_caller_hook_and_fee_violations",
+    "e03_a_tests::circle_rail_local_capabilities_and_disabled_stubs",
+    "e03_a_tests::pure_rust_crypto_and_frozen_address_vectors_match"
+  ],
+  "actual": "cargo fmt --check -p orbitra-rail-cctp, cargo clippy --locked -p orbitra-rail-cctp --all-targets -- -D warnings, and cargo test --locked -p orbitra-rail-cctp passed (6/6 unit tests, 0 failed, 0 ignored) in ORBITRA_MODE=LOCAL. Verified exact 7-to-6 conversion (1234560 -> 123456), dust rejection, V2 big-endian header/BurnBody offsets, 92-byte ORB1 and 88-byte C1 hooks, domain-swap/messenger/caller/fee rejections, and disabled DocVerified CircleRail capabilities.",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE",
+  "observedAt": "2026-12-15T20:58:31Z",
+  "outputDigest": "0x50d3387372d02400c1fc4827e672059a813359f28d390b352970f7c50e4a833e",
+  "limitations": "ORBITRA_MODE=LOCAL only; routes remain disabled (available=false, DocVerified) pending B01 live bytecode provenance and E03-B live testnet observation."
+}

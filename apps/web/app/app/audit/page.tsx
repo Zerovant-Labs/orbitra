@@ -1,0 +1,16 @@
+import type { Metadata } from "next";
+import { AppShellProvider, AuditView } from "../../../src/controls";
+
+export const metadata: Metadata = {
+  title: "Audit history | Orbitra",
+  description: "Inspect who authorized each change and which evidence supports it.",
+  robots: { index: false, follow: false },
+};
+
+export default function AuditPage() {
+  return (
+    <AppShellProvider>
+      <AuditView />
+    </AppShellProvider>
+  );
+}

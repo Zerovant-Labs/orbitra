@@ -1,0 +1,33 @@
+{
+  "caseId": "E04-P",
+  "level": "LOCAL",
+  "result": "PASSED",
+  "commit": "e123428c6993403ad79f44e9e64b6e5116cf8cbe",
+  "specDigest": "23ce53cbd203b9cd321ef7d9a2b38abd0a0dcdcb7f3e58449300739839c3a697",
+  "configDigest": "0df2fd90e61088b6de0bfe3b2f9aa4328fabdadfab51dbb6ddc0995f6d115bbd",
+  "contractHashes": [
+    "0xce62d295d4031b90714261b9beea1b7a84b80a9448542b6138c9db89351059b0"
+  ],
+  "networks": [],
+  "txHashes": [],
+  "tests": [
+    "T-015",
+    "e04_p_tests::t_015_rejects_unbacked_arbitrary_mint_and_tracks_exact_locked_backing",
+    "e04_p_tests::t_015_rejects_dust_before_oft_conversion_or_packet_emission",
+    "e04_p_tests::t_015_peer_symmetry_between_stellar_32_byte_adapter_and_left_padded_evm_oft",
+    "soroban::tests::rejects_foundation_invocation",
+    "soroban::tests::rejects_dust_before_provider_call",
+    "soroban::tests::provider_failure_does_not_mutate_backing_or_emit_event",
+    "soroban::tests::valid_lock_updates_backing_and_emits_oft_locked",
+    "soroban::tests::rejects_invalid_endpoint_peer_and_payload_guards",
+    "E04PTest::testFoundationReportsUnavailable",
+    "E04PTest::testLzReceiveMintsExactBackingAndTracksRemoteSupply",
+    "E04PTest::testRejectsWrongSrcEidWrongPeerExtraDataAndReplay",
+    "E04PTest::testZeroInitialSupplyAndNoArbitraryMint"
+  ],
+  "actual": "cargo fmt --check -p orbitra-rail-layerzero -p orbitra-soroban-layerzero, cargo clippy --locked -p orbitra-rail-layerzero -p orbitra-soroban-layerzero --all-targets -- -D warnings, cargo build --locked --target wasm32v1-none --release -p orbitra-soroban-layerzero (wasm sha256 0xce62d295d4031b90714261b9beea1b7a84b80a9448542b6138c9db89351059b0), and bash scripts/verify-worker.sh E04 (9 passed in orbitra-rail-layerzero + 5 passed in orbitra-soroban-layerzero + 4 passed in Forge E04PTest, 0 failed, 0 skipped) passed in ORBITRA_MODE=LOCAL. Verified exact 7->6 dust rejection before packet emission, Soroban lock-only adapter backing accounting and atomic rollback on endpoint failure, EVM OrbitraTestOFT zero initial supply, no free mint, endpoint-only _lzReceive minting matching Stellar locked backing, peer symmetry, and replay protection.",
+  "operatorApproval": "LOCAL_FIXTURE_RELEASE",
+  "observedAt": "2026-12-16T09:25:27Z",
+  "outputDigest": "0x06288a6e9fd47a0e9bd0ab7125e336672a69424e7e556c40e8d963c0fa6779f1",
+  "limitations": "ORBITRA_MODE=LOCAL only; foundation_* stubs and remote LayerZero V2 Endpoint integration on Stellar Testnet / Ethereum Sepolia remain disabled pending B02 DVN/fee authority provenance and E04-B live testnet gate."
+}
