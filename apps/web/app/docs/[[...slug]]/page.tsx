@@ -109,7 +109,7 @@ export default async function DocsPage({
             <div className="orb-row-wrap">
               <span className="orb-chip orb-chip-accent">{loaded.spec.section}</span>
               <span className={mode === "TESTNET" ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
-                {mode === "TESTNET" ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."}
+                {mode === "TESTNET" ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
               </span>
               <span className="orb-chip orb-chip-warning">
                 {loaded.loadedFromDisk ? `Source: ${loaded.spec.sourceFile}` : `Planning fallback (${loaded.spec.sourceFile})`}

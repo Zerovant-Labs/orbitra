@@ -192,7 +192,7 @@ impl DaemonConfig {
                     stellar_endpoint: self.lz_stellar_endpoint.clone(),
                     dst_eid: SEPOLIA_EID,
                     org_id: tx.org_id.clone(),
-                    policy_native_cap: 500_000,
+                    policy_native_cap: 5_000_000,
                 })?;
                 rail.observe_live(tx).await
             }
@@ -206,7 +206,7 @@ impl DaemonConfig {
                     its_gateway: self.axelar_its_gateway.clone(),
                     token_id: self.axelar_token_id,
                     org_id: tx.org_id.clone(),
-                    policy_native_cap: 1_500_000,
+                    policy_native_cap: 5_000_000,
                 })?;
                 rail.observe_live(tx).await
             }

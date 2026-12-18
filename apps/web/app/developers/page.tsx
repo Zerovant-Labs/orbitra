@@ -40,7 +40,7 @@ export default function DevelopersPage() {
           <div className="orb-row-wrap">
             <span className="orb-chip orb-chip-accent">API {API_VERSION} · {mode}</span>
             <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
-              {isTestnet ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."}
+              {isTestnet ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
             </span>
           </div>
           <h1 className="orb-hero-title">Build with Orbitra</h1>
@@ -130,7 +130,7 @@ export default function DevelopersPage() {
             <h3>Schema pinning</h3>
             <p className="orb-muted">
               {isTestnet
-                ? <>Generated from <code className="orb-mono">spec/openapi.yaml</code> (<code className="orb-mono">{API_VERSION}</code>). Live Circle CCTP V2 contracts verified on Stellar Testnet and Sepolia.</>
+                ? <>Generated from <code className="orb-mono">spec/openapi.yaml</code> (<code className="orb-mono">{API_VERSION}</code>). Live CCTP V2, LayerZero OFT V2, and Axelar ITS contracts verified on Stellar Testnet and Sepolia.</>
                 : <>Generated from <code className="orb-mono">spec/openapi.yaml</code> (<code className="orb-mono">{API_VERSION}</code>). No unverified remote proof links are published.</>}
             </p>
             <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-warning"}>

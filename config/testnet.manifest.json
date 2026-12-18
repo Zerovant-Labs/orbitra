@@ -5,11 +5,15 @@
   "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
   "routesEnabled": [
     "cctp-stellar-sepolia-usdc-v1",
-    "cctp-sepolia-stellar-usdc-v1"
+    "cctp-sepolia-stellar-usdc-v1",
+    "oft-stellar-sepolia-orblz-v1",
+    "its-stellar-sepolia-orbax-v1"
   ],
   "runtime": {
     "sorobanRpcUrl": "https://soroban-testnet.stellar.org",
     "sepoliaRpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
-    "irisBaseUrl": "https://iris-api-sandbox.circle.com"
+    "irisBaseUrl": "https://iris-api-sandbox.circle.com",
+    "lzScanBaseUrl": "https://scan-testnet.layerzero-api.com",
+    "axelarscanBaseUrl": "https://testnet.api.axelarscan.io"
   }
 }

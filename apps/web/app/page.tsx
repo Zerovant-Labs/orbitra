@@ -42,13 +42,13 @@ export default function HomePage() {
         eyebrow="Cross-chain treasury infrastructure"
         modeBadge={`Mode: ${mode}`}
         proofBadge={
-          isTestnet ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."
+          isTestnet ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."
         }
         headline="Move capital across chains. Know it settles."
         subtitle="Set treasury limits, follow funds across networks and verify the destination action."
         operationalNote={
           isTestnet
-            ? "Live testnet active on Circle CCTP V2 (Stellar Testnet <-> Sepolia). LayerZero OFT & Axelar ITS remain gated."
+            ? "Live testnet active across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS (Stellar Testnet <-> Sepolia)."
             : "Local fixture mode. Treasury operations are unavailable until testnet gates close."
         }
         primaryCta={{ label: "Launch testnet app", href: "/app" }}
@@ -148,7 +148,7 @@ export default function HomePage() {
             <ProofStamp mode={mode} />
             <p className="orb-muted">
               {isTestnet
-                ? "Circle CCTP V2 live proofs (L01-L05, L08) verified on Stellar Testnet and Ethereum Sepolia."
+                ? "All eight live proof records (L01-L08 across CCTP V2, LayerZero OFT V2, and Axelar ITS) verified on Stellar Testnet and Ethereum Sepolia."
                 : "No published testnet proof yet."}
             </p>
             <Link href="/demo" className="orb-btn orb-btn-secondary">

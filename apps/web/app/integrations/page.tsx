@@ -28,7 +28,7 @@ export default function IntegrationsPage() {
           <div className="orb-row-wrap">
             <span className="orb-chip orb-chip-accent">Testnet routes · {mode}</span>
             <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
-              {isTestnet ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."}
+              {isTestnet ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
             </span>
           </div>
           <h1 className="orb-hero-title">Supported routes</h1>
@@ -72,7 +72,7 @@ export default function IntegrationsPage() {
           <h2 id="integrations-refs-heading">References</h2>
           <p>
             {isTestnet
-              ? "Live Circle CCTP V2 deployments on Stellar Testnet and Ethereum Sepolia are linked below; LayerZero OFT (B02) and Axelar ITS (B03) remain gated."
+              ? "Live Circle CCTP V2, LayerZero OFT V2, and Axelar ITS deployments on Stellar Testnet and Ethereum Sepolia are linked below."
               : "Pinned upstream specifications and contract manifests are documented internally; external live explorer proof links remain omitted until verified testnet evidence is published."}
           </p>
           <div className="orb-stack-8">

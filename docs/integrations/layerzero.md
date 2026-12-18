@@ -21,4 +21,4 @@ Unknown peers, dead DVNs, dust amounts, or unauthorized mint attempts keep the r
 
 ## Related evidence
 
-No published testnet proof yet. External scan links are omitted pending Blocker B02.
+No published testnet proof yet. External scan links are omitted in local mode.

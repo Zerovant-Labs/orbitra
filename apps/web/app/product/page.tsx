@@ -23,7 +23,7 @@ export default function ProductPage() {
           <div className="orb-row-wrap">
             <span className="orb-chip orb-chip-accent">Product · {mode}</span>
             <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
-              {isTestnet ? "Live testnet proof · Circle CCTP V2" : "No published testnet proof yet."}
+              {isTestnet ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
             </span>
           </div>
           <h1 className="orb-hero-title">One treasury. Multiple chains.</h1>
@@ -103,7 +103,7 @@ export default function ProductPage() {
               {routes.length} documented testnet routes configured; {enabledCount} currently enabled in {mode} mode.
             </p>
             <span className={enabledCount > 0 ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
-              {enabledCount > 0 ? "CCTP V2 operational" : "Unavailable until G2-G4"}
+              {enabledCount > 0 ? `${enabledCount} routes operational` : "Unavailable until G2-G4"}
             </span>
           </section>
           <section className="orb-panel">

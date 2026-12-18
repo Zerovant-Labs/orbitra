@@ -1,7 +1,8 @@
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
-    contracterror, contractevent, contracttype, Address, Bytes, BytesN, Env, IntoVal, InvokeError,
-    Symbol, Val, Vec,
+    contracterror, contractevent, contracttype, symbol_short,
+    token::TokenClient,
+    Address, Bytes, BytesN, Env, IntoVal, InvokeError, Symbol, Val, Vec,
 };
 
 pub const MAX_ADMINS: u32 = 8;
@@ -279,6 +280,12 @@ pub struct RolledBack {
     pub wasmHash: BytesN<32>,
 }
 
+#[contractevent(topics = ["orb1", "RailsUpdated"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RailsUpdated {
+    pub count: u32,
+}
+
 /// Abstracts Soroban host storage, ledger, auth, resource ceiling checks, and event emission
 /// so contract logic runs identically on-chain and inside hostless unit harnesses.
 pub trait PolicyBackend {
@@ -403,6 +410,7 @@ pub trait PolicyBackend {
     fn emit_wasm_pinned(&mut self, wasm_hash: BytesN<32>);
     fn emit_upgraded(&mut self, wasm_hash: BytesN<32>);
     fn emit_rolled_back(&mut self, wasm_hash: BytesN<32>);
+    fn emit_rails_updated(&mut self, _count: u32) {}
 }
 
 /// Real Soroban `Env` backend used by all contract entrypoints in WASM and on-chain execution.
@@ -784,6 +792,7 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
         let treasury = self.current_contract_address();
         let mut args: Vec<Val> = Vec::new(self.env);
         let mut cctp_cleanup: Option<(Address, Address, u32)> = None;
+        let mut token_balance_check: Option<(Address, i128)> = None;
         let method_name = match intent.route {
             ROUTE_CCTP_OUT => {
                 cctp_cleanup = Some(prepare_cctp_burn_auth(self.env, &treasury, rail, intent)?);
@@ -792,12 +801,18 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
                 "burn"
             }
             ROUTE_OFT_OUT => {
+                token_balance_check = Some(prepare_rail_token_transfer_auth(
+                    self.env, &treasury, rail, intent,
+                )?);
                 args.push_back(treasury.clone().into_val(self.env));
                 args.push_back(intent.clone().into_val(self.env));
                 args.push_back(operator.clone().into_val(self.env));
                 "send_oft"
             }
             ROUTE_ITS_OUT => {
+                token_balance_check = Some(prepare_rail_token_transfer_auth(
+                    self.env, &treasury, rail, intent,
+                )?);
                 args.push_back(treasury.clone().into_val(self.env));
                 args.push_back(intent.clone().into_val(self.env));
                 args.push_back(operator.clone().into_val(self.env));
@@ -810,7 +825,18 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             &Symbol::new(self.env, method_name),
             args,
         ) {
-            Ok(Ok(_)) => Ok(()),
+            Ok(Ok(_)) => {
+                if let Some((token, pre_bal)) = token_balance_check {
+                    let post_bal = TokenClient::new(self.env, &token).balance(&treasury);
+                    let expected = pre_bal
+                        .checked_sub(intent.gross)
+                        .ok_or(ContractError::Provider)?;
+                    if post_bal != expected {
+                        return Err(ContractError::Provider);
+                    }
+                }
+                Ok(())
+            }
             _ => {
                 if let Some((token, provider, live_until)) = cctp_cleanup {
                     let _ =
@@ -892,6 +918,10 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             wasmHash: wasm_hash,
         }
         .publish(self.env);
+    }
+
+    fn emit_rails_updated(&mut self, count: u32) {
+        RailsUpdated { count }.publish(self.env);
     }
 }
 
@@ -1691,4 +1721,33 @@ fn prepare_cctp_burn_auth(
     ));
 
     Ok((token, provider, live_until))
+}
+
+fn prepare_rail_token_transfer_auth(
+    env: &Env,
+    treasury: &Address,
+    rail: &Address,
+    intent: &BoundIntent,
+) -> Result<(Address, i128), ContractError> {
+    let token = invoke_rail_view_address(env, rail, "token")?;
+    let pre_bal = TokenClient::new(env, &token).balance(treasury);
+    env.authorize_as_current_contract(Vec::from_array(
+        env,
+        [InvokerContractAuthEntry::Contract(SubContractInvocation {
+            context: ContractContext {
+                contract: token.clone(),
+                fn_name: symbol_short!("transfer"),
+                args: Vec::from_array(
+                    env,
+                    [
+                        treasury.clone().into_val(env),
+                        rail.clone().into_val(env),
+                        intent.gross.into_val(env),
+                    ],
+                ),
+            },
+            sub_invocations: Vec::new(env),
+        })],
+    ));
+    Ok((token, pre_bal))
 }

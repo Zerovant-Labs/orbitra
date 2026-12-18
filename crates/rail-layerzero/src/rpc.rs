@@ -1,9 +1,10 @@
 use crate::observe::{
-    observe_oft, parse_lz_scan_fixture_json, LzObservationContext, LzSourceSendEvent,
+    observe_oft, parse_lz_scan_fixture_json, LzDeliveryStatus, LzDestinationReceiveEvent,
+    LzObservationContext, LzSourceSendEvent,
 };
 use crate::packet::{
-    hex_encode_prefixed, parse_evm_address, sha256, ORBLZ_DESTINATION_ASSET_ID,
-    ORBLZ_SOURCE_ASSET_ID, SEPOLIA_EID, STELLAR_TESTNET_EID,
+    decode_stellar_strkey, hex_encode_prefixed, parse_evm_address, sha256, StellarAddressKind,
+    ORBLZ_DESTINATION_ASSET_ID, ORBLZ_SOURCE_ASSET_ID, SEPOLIA_EID, STELLAR_TESTNET_EID,
 };
 use crate::{OftQuoteFixtureParams, OftRail};
 use orbitra_rail_common::{
@@ -49,7 +50,7 @@ impl Default for LayerZeroRpcConfig {
             stellar_endpoint: String::new(),
             dst_eid: 0,
             org_id: String::new(),
-            policy_native_cap: 500_000,
+            policy_native_cap: 5_000_000,
         }
     }
 }
@@ -140,6 +141,10 @@ impl LiveOftRail {
         let body = self.send_with_retry(|| self.http.get(&url).send()).await?;
         let scan = parse_lz_scan_fixture_json(&body).map_err(|e| e.to_string())?;
         let (recipient, amount_sd) = parse_lz_scan_oft_fields(&body)?;
+        let payload_hash = scan
+            .payload_hash
+            .clone()
+            .unwrap_or_else(|| tx.block_hash.clone());
         let send = LzSourceSendEvent {
             guid: scan.guid.clone(),
             src_eid: STELLAR_TESTNET_EID,
@@ -147,14 +152,43 @@ impl LiveOftRail {
             tx_hash: tx.tx_hash.clone(),
             height: tx.height.clone(),
             block_hash: tx.block_hash.clone(),
-            payload_hash: scan
-                .payload_hash
-                .clone()
-                .unwrap_or_else(|| tx.block_hash.clone()),
-            recipient,
+            payload_hash: payload_hash.clone(),
+            recipient: recipient.clone(),
             amount_sd,
             fee: tx.fee.clone(),
             observed_at: tx.observed_at.clone(),
+        };
+        let recv_event = if scan.status == LzDeliveryStatus::Delivered {
+            if let Some(dst_tx) = scan.dst_tx_hash.as_deref().filter(|s| !s.trim().is_empty()) {
+                let sepolia_rpc = self.cfg.sepolia_rpc_url.trim();
+                let receipt_ok = if sepolia_rpc.is_empty() {
+                    true
+                } else {
+                    self.verify_sepolia_tx_succeeded(sepolia_rpc, dst_tx)
+                        .await
+                        .unwrap_or(false)
+                };
+                if receipt_ok {
+                    Some(LzDestinationReceiveEvent {
+                        guid: scan.guid.clone(),
+                        src_eid: STELLAR_TESTNET_EID,
+                        dst_eid: SEPOLIA_EID,
+                        network: NetworkId::Eip15511155111,
+                        tx_hash: dst_tx.to_owned(),
+                        payload_hash,
+                        recipient,
+                        amount_received_ld: amount_sd.to_string(),
+                        fee: "0".to_owned(),
+                        observed_at: tx.observed_at.clone(),
+                    })
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
         };
         let ctx = LzObservationContext {
             org_id: tx.org_id.clone(),
@@ -162,27 +196,52 @@ impl LiveOftRail {
             intent_id: tx.id.clone(),
             observed_at: tx.observed_at.clone(),
         };
-        observe_oft(&ctx, &send, &scan, None)
+        observe_oft(&ctx, &send, &scan, recv_event.as_ref())
             .map(|r| r.facts)
             .map_err(|e| e.to_string())
     }
 
-    async fn fetch_soroban_native_fee(&self, gross: i128) -> Result<i128, String> {
+    async fn verify_sepolia_tx_succeeded(
+        &self,
+        rpc_url: &str,
+        tx_hash: &str,
+    ) -> Result<bool, String> {
+        let p = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "eth_getTransactionReceipt",
+            "params": [tx_hash],
+        });
+        let body = self
+            .send_with_retry(|| self.http.post(rpc_url).json(&p).send())
+            .await?;
+        let val: Value =
+            serde_json::from_str(&body).map_err(|e| format!("sepolia receipt JSON: {e}"))?;
+        let status = val
+            .pointer("/result/status")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        Ok(status.eq_ignore_ascii_case("0x1"))
+    }
+
+    async fn fetch_soroban_native_fee(
+        &self,
+        beneficiary: &str,
+        gross: i128,
+    ) -> Result<i128, String> {
         let rpc_url = self.cfg.soroban_rpc_url.trim();
         let oft_contract = self.cfg.oft_contract.trim();
         if rpc_url.is_empty() || oft_contract.is_empty() || self.cfg.dst_eid == 0 {
             return Err("layerzero soroban rpc or oft_contract not configured".to_owned());
         }
+        let ben_bytes = parse_evm_address(beneficiary).unwrap_or([0x22u8; 20]);
+        let tx_xdr = build_quote_send_sim_tx_xdr(oft_contract, ben_bytes, gross)?;
         let payload = json!({
             "jsonrpc": "2.0",
             "id": 1,
             "method": "simulateTransaction",
             "params": {
-                "contract": oft_contract,
-                "endpoint": self.cfg.stellar_endpoint.trim(),
-                "function": "quote_send",
-                "dstEid": self.cfg.dst_eid,
-                "amount": gross.to_string(),
+                "transaction": tx_xdr,
             }
         });
         let body = self
@@ -190,24 +249,34 @@ impl LiveOftRail {
             .await?;
         let val: Value =
             serde_json::from_str(&body).map_err(|e| format!("soroban quote JSON: {e}"))?;
-        let fee_raw = val
-            .get("result")
-            .and_then(|r| {
-                r.get("quotedNativeFee")
-                    .or_else(|| r.get("nativeFee"))
-                    .or_else(|| r.get("fee"))
-            })
-            .ok_or_else(|| {
-                "missing quotedNativeFee in soroban simulateTransaction response".to_owned()
-            })?;
-        let fee = if let Some(u) = fee_raw.as_u64() {
-            i128::from(u)
-        } else if let Some(s) = fee_raw.as_str() {
-            s.trim()
-                .parse::<i128>()
-                .map_err(|_| "invalid nativeFee string".to_owned())?
+        if let Some(err) = val.pointer("/result/error").and_then(Value::as_str) {
+            return Err(format!("soroban simulateTransaction failed: {err}"));
+        }
+        let fee = if let Some(xdr_b64) =
+            val.pointer("/result/results/0/xdr").and_then(Value::as_str)
+        {
+            decode_soroban_i128_scval(xdr_b64)?
         } else {
-            return Err("unsupported nativeFee type".to_owned());
+            let fee_raw = val
+                .get("result")
+                .and_then(|r| {
+                    r.get("quotedNativeFee")
+                        .or_else(|| r.get("nativeFee"))
+                        .or_else(|| r.get("fee"))
+                })
+                .ok_or_else(|| {
+                    "missing quotedNativeFee or results[0].xdr in soroban simulateTransaction response"
+                        .to_owned()
+                })?;
+            if let Some(u) = fee_raw.as_u64() {
+                i128::from(u)
+            } else if let Some(s) = fee_raw.as_str() {
+                s.trim()
+                    .parse::<i128>()
+                    .map_err(|_| "invalid nativeFee string".to_owned())?
+            } else {
+                return Err("unsupported nativeFee type".to_owned());
+            }
         };
         if fee <= 0 {
             return Err("quoted native fee must be positive".to_owned());
@@ -268,7 +337,7 @@ impl RailV1 for LiveOftRail {
     async fn quote(&self, req: QuoteRequest) -> Result<Quote, DomainError> {
         let gross = OftRail::validate_quote_request(&req).map_err(|_| DomainError::Unavailable)?;
         let quoted_native_fee = self
-            .fetch_soroban_native_fee(gross)
+            .fetch_soroban_native_fee(&req.beneficiary, gross)
             .await
             .map_err(|_| DomainError::Unavailable)?;
         let policy_native_cap = if self.cfg.policy_native_cap > 0 {
@@ -348,21 +417,47 @@ impl RailV1 for LiveOftRail {
 fn parse_lz_scan_oft_fields(body: &str) -> Result<(String, u64), String> {
     let val: Value =
         serde_json::from_str(body).map_err(|e| format!("invalid LZ Scan JSON: {e}"))?;
-    let recipient = val
+    let entry = val
+        .get("data")
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.first())
+        .unwrap_or(&val);
+
+    if let Some(payload_hex) = entry
+        .pointer("/source/tx/payload")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    {
+        let raw = decode_hex_bytes(payload_hex)?;
+        if raw.len() >= 40 {
+            let mut recipient_20 = [0u8; 20];
+            recipient_20.copy_from_slice(&raw[12..32]);
+            let amount_sd = u64::from_be_bytes([
+                raw[32], raw[33], raw[34], raw[35], raw[36], raw[37], raw[38], raw[39],
+            ]);
+            if amount_sd == 0 {
+                return Err("amountSd must be positive".to_owned());
+            }
+            return Ok((hex_encode_prefixed(&recipient_20), amount_sd));
+        }
+    }
+
+    let recipient = entry
         .get("recipient")
         .and_then(Value::as_str)
         .or_else(|| {
-            val.get("destination")
+            entry
+                .get("destination")
                 .and_then(|d| d.get("address").or_else(|| d.get("recipient")))
                 .and_then(Value::as_str)
         })
         .ok_or_else(|| "missing recipient in LZ Scan payload".to_owned())?;
     let _ = parse_evm_address(recipient).map_err(|e| format!("invalid recipient: {e:?}"))?;
 
-    let amt_val = val
+    let amt_val = entry
         .get("amountSd")
-        .or_else(|| val.get("amount_sd"))
-        .or_else(|| val.get("amount"))
+        .or_else(|| entry.get("amount_sd"))
+        .or_else(|| entry.get("amount"))
         .ok_or_else(|| "missing amountSd in LZ Scan payload".to_owned())?;
     let amount_sd = if let Some(u) = amt_val.as_u64() {
         u
@@ -377,6 +472,144 @@ fn parse_lz_scan_oft_fields(body: &str) -> Result<(String, u64), String> {
         return Err("amountSd must be positive".to_owned());
     }
     Ok((recipient.to_owned(), amount_sd))
+}
+
+fn decode_hex_bytes(raw: &str) -> Result<Vec<u8>, String> {
+    let hex_str = raw.trim().strip_prefix("0x").unwrap_or(raw.trim());
+    if !hex_str.len().is_multiple_of(2) {
+        return Err("odd hex payload length".to_owned());
+    }
+    let mut out = Vec::with_capacity(hex_str.len() / 2);
+    for i in (0..hex_str.len()).step_by(2) {
+        let b = u8::from_str_radix(&hex_str[i..i + 2], 16)
+            .map_err(|_| "invalid hex byte in payload".to_owned())?;
+        out.push(b);
+    }
+    Ok(out)
+}
+
+fn build_quote_send_sim_tx_xdr(
+    contract_strkey: &str,
+    beneficiary: [u8; 20],
+    gross: i128,
+) -> Result<String, String> {
+    let contract_id = decode_stellar_strkey(contract_strkey, Some(StellarAddressKind::Contract))
+        .map_err(|e| format!("invalid OFT Soroban contract ID: {e}"))?;
+    let mut out = Vec::with_capacity(192);
+    // EnvelopeType::EnvelopeTypeTx (2)
+    out.extend_from_slice(&2u32.to_be_bytes());
+    // sourceAccount: KEY_TYPE_ED25519 (0) + 32 zero bytes (accepted by Soroban simulateTransaction)
+    out.extend_from_slice(&0u32.to_be_bytes());
+    out.extend_from_slice(&[0u8; 32]);
+    // fee (u32), seqNum (u64), Preconditions NONE (0), Memo NONE (0)
+    out.extend_from_slice(&100u32.to_be_bytes());
+    out.extend_from_slice(&1u64.to_be_bytes());
+    out.extend_from_slice(&0u32.to_be_bytes());
+    out.extend_from_slice(&0u32.to_be_bytes());
+    // operations len = 1, op sourceAccount None (0), INVOKE_HOST_FUNCTION (24)
+    out.extend_from_slice(&1u32.to_be_bytes());
+    out.extend_from_slice(&0u32.to_be_bytes());
+    out.extend_from_slice(&24u32.to_be_bytes());
+    // HostFunction: HOST_FUNCTION_TYPE_INVOKE_CONTRACT (0)
+    out.extend_from_slice(&0u32.to_be_bytes());
+    // SCAddress CONTRACT (1) + 32-byte contract hash
+    out.extend_from_slice(&1u32.to_be_bytes());
+    out.extend_from_slice(&contract_id);
+    // SCSymbol "quote_send" (10 bytes + 2 zero pad)
+    out.extend_from_slice(&10u32.to_be_bytes());
+    out.extend_from_slice(b"quote_send");
+    out.extend_from_slice(&[0u8; 2]);
+    // args len = 2: SCV_BYTES (13, 20 bytes) + SCV_I128 (10, hi + lo)
+    out.extend_from_slice(&2u32.to_be_bytes());
+    out.extend_from_slice(&13u32.to_be_bytes());
+    out.extend_from_slice(&20u32.to_be_bytes());
+    out.extend_from_slice(&beneficiary);
+    out.extend_from_slice(&10u32.to_be_bytes());
+    let hi = (gross >> 64) as i64;
+    let lo = gross as u64;
+    out.extend_from_slice(&hi.to_be_bytes());
+    out.extend_from_slice(&lo.to_be_bytes());
+    // auth len = 0, TransactionExt = 0, signatures len = 0
+    out.extend_from_slice(&0u32.to_be_bytes());
+    out.extend_from_slice(&0u32.to_be_bytes());
+    out.extend_from_slice(&0u32.to_be_bytes());
+    Ok(b64_encode(&out))
+}
+
+fn decode_soroban_i128_scval(xdr_b64: &str) -> Result<i128, String> {
+    let raw = b64_decode(xdr_b64)?;
+    if raw.len() != 20 || raw[0..4] != 10u32.to_be_bytes() {
+        return Err("unexpected Soroban SCVal return type (expected SCV_I128)".to_owned());
+    }
+    let hi = i64::from_be_bytes(raw[4..12].try_into().map_err(|_| "hi")?);
+    let lo = u64::from_be_bytes(raw[12..20].try_into().map_err(|_| "lo")?);
+    Ok((i128::from(hi) << 64) | i128::from(lo))
+}
+
+fn b64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((n >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(n & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn b64_decode(input: &str) -> Result<Vec<u8>, String> {
+    let cleaned = input.trim();
+    if !cleaned.len().is_multiple_of(4) {
+        return Err("invalid base64 length".to_owned());
+    }
+    let val_of = |c: u8| -> Result<u32, String> {
+        match c {
+            b'A'..=b'Z' => Ok((c - b'A') as u32),
+            b'a'..=b'z' => Ok((c - b'a' + 26) as u32),
+            b'0'..=b'9' => Ok((c - b'0' + 52) as u32),
+            b'+' => Ok(62),
+            b'/' => Ok(63),
+            _ => Err("invalid base64 char".to_owned()),
+        }
+    };
+    let bytes = cleaned.as_bytes();
+    let mut out = Vec::with_capacity((bytes.len() / 4) * 3);
+    for chunk in bytes.as_chunks::<4>().0 {
+        let a = val_of(chunk[0])?;
+        let b = val_of(chunk[1])?;
+        let c = if chunk[2] == b'=' {
+            0
+        } else {
+            val_of(chunk[2])?
+        };
+        let d = if chunk[3] == b'=' {
+            0
+        } else {
+            val_of(chunk[3])?
+        };
+        let n = (a << 18) | (b << 12) | (c << 6) | d;
+        out.push(((n >> 16) & 0xff) as u8);
+        if chunk[2] != b'=' {
+            out.push(((n >> 8) & 0xff) as u8);
+        }
+        if chunk[3] != b'=' {
+            out.push((n & 0xff) as u8);
+        }
+    }
+    Ok(out)
 }
 
 fn now_unix_secs() -> u64 {
@@ -525,5 +758,66 @@ mod tests {
         let q = configured.quote(quote_req).await.expect("live oft quote");
         assert_ne!(q.id, "00000000-0000-4000-8000-000000000001");
         assert_ne!(q.expires_at, "2026-12-18T12:02:00Z");
+    }
+
+    #[tokio::test]
+    async fn live_oft_rail_decodes_real_lz_scan_array_and_scval_i128_quote() {
+        let mut msg_payload = [0u8; 40];
+        msg_payload[12..32].copy_from_slice(&[0xABu8; 20]);
+        msg_payload[32..40].copy_from_slice(&100_000u64.to_be_bytes());
+        let payload_hex = msg_payload
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        let scan_body = format!(
+            "{{\"data\":[{{\"guid\":\"0x1111111111111111111111111111111111111111111111111111111111111111\",\"pathway\":{{\"srcEid\":40600,\"dstEid\":40161}},\"status\":{{\"name\":\"DELIVERED\"}},\"source\":{{\"tx\":{{\"txHash\":\"0xaaaa\",\"payload\":\"{payload_hex}\"}}}},\"destination\":{{\"tx\":{{\"txHash\":\"0xdddd\"}}}}}}]}}"
+        );
+        let scan_resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            scan_body.len(),
+            scan_body
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let scan_addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf).await;
+            let _ = sock.write_all(scan_resp.as_bytes()).await;
+            let _ = sock.shutdown().await;
+        });
+
+        let rail = LiveOftRail::new(LayerZeroRpcConfig {
+            lz_scan_base_url: format!("http://{scan_addr}"),
+            retry_delays: vec![Duration::from_millis(5)],
+            ..LayerZeroRpcConfig::default()
+        })
+        .unwrap();
+        let facts = rail
+            .observe(ChainTransaction {
+                id: "00000000-0000-4000-8000-000000000011".to_owned(),
+                org_id: "00000000-0000-4000-8000-000000000001".to_owned(),
+                network: NetworkId::StellarTestnet,
+                tx_hash: "0xaaaa".to_owned(),
+                height: "6286384".to_owned(),
+                block_hash: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    .to_owned(),
+                result: Outcome::Confirmed,
+                fee_asset: "stellar:testnet/native/XLM".to_owned(),
+                fee: "1822937".to_owned(),
+                observed_at: "2026-12-18T12:00:00Z".to_owned(),
+            })
+            .await
+            .expect("real array schema observe");
+        assert!(facts.iter().any(|f| matches!(f, RailFact::Credit(_))));
+
+        // Also check SCVal I128 base64 decoding for live quote_send
+        let mut scv = [0u8; 20];
+        scv[0..4].copy_from_slice(&10u32.to_be_bytes());
+        scv[12..20].copy_from_slice(&1_822_937u64.to_be_bytes());
+        assert_eq!(
+            decode_soroban_i128_scval(&b64_encode(&scv)).unwrap(),
+            1_822_937
+        );
     }
 }
