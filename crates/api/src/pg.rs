@@ -74,6 +74,14 @@ async fn normalize_tx(tx: &mut Transaction<'_, Postgres>, org_id: &str) -> Resul
     Ok(())
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IndexerCheckpointHealth {
+    pub lag_secs: Option<u64>,
+    pub cursor_gap_detected: bool,
+    pub max_consecutive_failures: i32,
+    pub unresolved_dead_letters: usize,
+}
+
 impl PgStore {
     pub async fn connect(database_url: &str) -> Result<Self, String> {
         let pool = PgPoolOptions::new()
@@ -100,8 +108,11 @@ impl PgStore {
         &self,
         org_ids: &[String],
         now_secs: u64,
-    ) -> Result<(Option<u64>, bool), String> {
+    ) -> Result<IndexerCheckpointHealth, String> {
         let mut oldest_updated_secs: Option<u64> = None;
+        let mut any_cursor_gap = false;
+        let mut max_consecutive_failures: i32 = 0;
+        let mut unresolved_dead_letters: usize = 0;
         for org_id in org_ids {
             let mut tx = self
                 .pool
@@ -109,13 +120,27 @@ impl PgStore {
                 .await
                 .map_err(|e| format!("checkpoint health begin tx: {e}"))?;
             normalize_tx(&mut tx, org_id).await?;
-            let min_epoch: Option<i64> = sqlx::query_scalar(
-                "SELECT MIN(EXTRACT(EPOCH FROM updated_at))::bigint FROM orb_indexer_checkpoint WHERE org_id = $1::uuid",
+            let row = sqlx::query(
+                "SELECT MIN(EXTRACT(EPOCH FROM updated_at))::bigint AS min_epoch, \
+                        COALESCE(BOOL_OR(cursor_gap_detected), false) AS any_gap, \
+                        COALESCE(MAX(consecutive_failures), 0)::integer AS max_fail \
+                 FROM orb_indexer_checkpoint WHERE org_id = $1::uuid",
             )
             .bind(org_id)
             .fetch_one(&mut *tx)
             .await
             .map_err(|e| format!("checkpoint health query: {e}"))?;
+            let min_epoch: Option<i64> = row.get("min_epoch");
+            let gap: bool = row.get("any_gap");
+            let max_fail: i32 = row.get("max_fail");
+            let dlq_count: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*)::bigint FROM orb_dead_letter \
+                 WHERE org_id = $1::uuid AND resolved_at IS NULL",
+            )
+            .bind(org_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| format!("dead letter health query: {e}"))?;
             tx.commit()
                 .await
                 .map_err(|e| format!("checkpoint health commit: {e}"))?;
@@ -126,9 +151,18 @@ impl PgStore {
                     None => ts_u64,
                 });
             }
+            any_cursor_gap |= gap;
+            max_consecutive_failures = max_consecutive_failures.max(max_fail);
+            unresolved_dead_letters = unresolved_dead_letters
+                .saturating_add(usize::try_from(dlq_count.max(0)).unwrap_or(0));
         }
-        let lag = oldest_updated_secs.map(|ts| now_secs.saturating_sub(ts));
-        Ok((lag, false))
+        let lag_secs = oldest_updated_secs.map(|ts| now_secs.saturating_sub(ts));
+        Ok(IndexerCheckpointHealth {
+            lag_secs,
+            cursor_gap_detected: any_cursor_gap || max_consecutive_failures >= 3,
+            max_consecutive_failures,
+            unresolved_dead_letters,
+        })
     }
 
     pub async fn ensure_schema(&self) -> Result<(), String> {

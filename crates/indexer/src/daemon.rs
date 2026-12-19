@@ -19,6 +19,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const DEFAULT_POLL_SECS: u64 = 5;
 const DEFAULT_WORKER_ID: &str = "orbitra-indexer-daemon";
 const DAEMON_MAX_ATTEMPTS: i32 = 8;
+const CONSECUTIVE_FAILURE_GAP_THRESHOLD: i32 = 3;
+const MAX_SEPOLIA_REORG_SLACK: i64 = 5;
+const ZERO_HASH64: &str = "0x0000000000000000000000000000000000000000000000000000000000000000";
 const DEFAULT_LOCAL_VAULT_EVM: [u8; 20] = [0x22; 20];
 const DEFAULT_REFERENCE_DEPOSIT_EVM: [u8; 20] = [0x34; 20];
 const DEFAULT_LZ_ENDPOINT_STELLAR: &str =
@@ -214,38 +217,69 @@ impl DaemonConfig {
         }
     }
 
-    pub async fn poll_chain_tips(&self, http: &reqwest::Client) -> Vec<ChainTip> {
+    pub async fn poll_chain_tips_with_status(
+        &self,
+        http: &reqwest::Client,
+    ) -> (Vec<ChainTip>, Vec<TipFailure>) {
         let mut tips = Vec::new();
+        let mut failures = Vec::new();
         if !self.soroban_rpc_url.trim().is_empty() {
-            if let Ok(resp) = http
+            match http
                 .post(self.soroban_rpc_url.trim())
                 .timeout(self.request_timeout)
                 .json(&json!({"jsonrpc":"2.0","id":1,"method":"getLatestLedger"}))
                 .send()
                 .await
             {
-                if let Ok(val) = resp.json::<Value>().await {
-                    if let Some(seq) = val.pointer("/result/sequence").and_then(Value::as_u64) {
-                        let raw_hash = val
-                            .pointer("/result/id")
-                            .and_then(Value::as_str)
-                            .unwrap_or("");
-                        tips.push(ChainTip {
+                Ok(resp) if resp.status().is_success() => match resp.json::<Value>().await {
+                    Ok(val) => match val.pointer("/result/sequence").and_then(Value::as_u64) {
+                        Some(seq) => {
+                            let raw_hash = val
+                                .pointer("/result/id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("");
+                            tips.push(ChainTip {
+                                network: NetworkId::StellarTestnet,
+                                stream: "soroban-ledger".to_owned(),
+                                height: seq,
+                                finalized_height: Some(seq),
+                                block_hash: normalize_hash64(
+                                    raw_hash,
+                                    &format!("soroban-ledger:{seq}"),
+                                ),
+                                cursor: format!("ledger:{seq}"),
+                            });
+                        }
+                        None => failures.push(TipFailure {
                             network: NetworkId::StellarTestnet,
                             stream: "soroban-ledger".to_owned(),
-                            height: seq,
-                            block_hash: normalize_hash64(
-                                raw_hash,
-                                &format!("soroban-ledger:{seq}"),
-                            ),
-                            cursor: format!("ledger:{seq}"),
-                        });
-                    }
-                }
+                            error_code: "RPC_MISSING_HEIGHT".to_owned(),
+                        }),
+                    },
+                    Err(_) => failures.push(TipFailure {
+                        network: NetworkId::StellarTestnet,
+                        stream: "soroban-ledger".to_owned(),
+                        error_code: "RPC_PARSE_ERROR".to_owned(),
+                    }),
+                },
+                Ok(resp) => failures.push(TipFailure {
+                    network: NetworkId::StellarTestnet,
+                    stream: "soroban-ledger".to_owned(),
+                    error_code: format!("RPC_HTTP_{}", resp.status().as_u16()),
+                }),
+                Err(err) => failures.push(TipFailure {
+                    network: NetworkId::StellarTestnet,
+                    stream: "soroban-ledger".to_owned(),
+                    error_code: if err.is_timeout() {
+                        "RPC_TIMEOUT".to_owned()
+                    } else {
+                        "RPC_TRANSPORT_ERROR".to_owned()
+                    },
+                }),
             }
         }
         if !self.sepolia_rpc_url.trim().is_empty() {
-            if let Ok(resp) = http
+            match http
                 .post(self.sepolia_rpc_url.trim())
                 .timeout(self.request_timeout)
                 .json(&json!({
@@ -257,32 +291,94 @@ impl DaemonConfig {
                 .send()
                 .await
             {
-                if let Ok(val) = resp.json::<Value>().await {
-                    if let Some(num_hex) = val.pointer("/result/number").and_then(Value::as_str) {
-                        if let Ok(height) =
-                            u64::from_str_radix(num_hex.trim_start_matches("0x"), 16)
-                        {
-                            let raw_hash = val
-                                .pointer("/result/hash")
-                                .and_then(Value::as_str)
-                                .unwrap_or("");
-                            tips.push(ChainTip {
+                Ok(resp) if resp.status().is_success() => match resp.json::<Value>().await {
+                    Ok(val) => {
+                        match val
+                            .pointer("/result/number")
+                            .and_then(Value::as_str)
+                            .and_then(|num_hex| {
+                                u64::from_str_radix(num_hex.trim_start_matches("0x"), 16).ok()
+                            }) {
+                            Some(height) => {
+                                let raw_hash = val
+                                    .pointer("/result/hash")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("");
+                                let finalized_height = fetch_sepolia_finalized_height(
+                                    http,
+                                    self.sepolia_rpc_url.trim(),
+                                    self.request_timeout,
+                                )
+                                .await
+                                .map(|f| f.min(height));
+                                tips.push(ChainTip {
+                                    network: NetworkId::Eip15511155111,
+                                    stream: "sepolia-head".to_owned(),
+                                    height,
+                                    finalized_height,
+                                    block_hash: normalize_hash64(
+                                        raw_hash,
+                                        &format!("sepolia-head:{height}"),
+                                    ),
+                                    cursor: format!("block:{height}"),
+                                });
+                            }
+                            None => failures.push(TipFailure {
                                 network: NetworkId::Eip15511155111,
                                 stream: "sepolia-head".to_owned(),
-                                height,
-                                block_hash: normalize_hash64(
-                                    raw_hash,
-                                    &format!("sepolia-head:{height}"),
-                                ),
-                                cursor: format!("block:{height}"),
-                            });
+                                error_code: "RPC_MISSING_HEIGHT".to_owned(),
+                            }),
                         }
                     }
-                }
+                    Err(_) => failures.push(TipFailure {
+                        network: NetworkId::Eip15511155111,
+                        stream: "sepolia-head".to_owned(),
+                        error_code: "RPC_PARSE_ERROR".to_owned(),
+                    }),
+                },
+                Ok(resp) => failures.push(TipFailure {
+                    network: NetworkId::Eip15511155111,
+                    stream: "sepolia-head".to_owned(),
+                    error_code: format!("RPC_HTTP_{}", resp.status().as_u16()),
+                }),
+                Err(err) => failures.push(TipFailure {
+                    network: NetworkId::Eip15511155111,
+                    stream: "sepolia-head".to_owned(),
+                    error_code: if err.is_timeout() {
+                        "RPC_TIMEOUT".to_owned()
+                    } else {
+                        "RPC_TRANSPORT_ERROR".to_owned()
+                    },
+                }),
             }
         }
-        tips
+        (tips, failures)
     }
+}
+
+async fn fetch_sepolia_finalized_height(
+    http: &reqwest::Client,
+    rpc_url: &str,
+    timeout: Duration,
+) -> Option<u64> {
+    let resp = http
+        .post(rpc_url)
+        .timeout(timeout)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "eth_getBlockByNumber",
+            "params": ["finalized", false]
+        }))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let val = resp.json::<Value>().await.ok()?;
+    let num_hex = val.pointer("/result/number").and_then(Value::as_str)?;
+    u64::from_str_radix(num_hex.trim_start_matches("0x"), 16).ok()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -290,13 +386,22 @@ pub struct ChainTip {
     pub network: NetworkId,
     pub stream: String,
     pub height: u64,
+    pub finalized_height: Option<u64>,
     pub block_hash: String,
     pub cursor: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TipFailure {
+    pub network: NetworkId,
+    pub stream: String,
+    pub error_code: String,
 }
 
 #[derive(Clone, Debug)]
 struct LeasedJob {
     job_id: String,
+    topic: String,
     intent_id: String,
     treasury_id: String,
     route: RouteId,
@@ -308,10 +413,12 @@ struct LeasedJob {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DaemonCycleReport {
     pub checkpoints_upserted: usize,
+    pub checkpoint_failures: usize,
     pub jobs_leased: usize,
     pub facts_persisted: usize,
     pub jobs_settled: usize,
     pub jobs_requeued: usize,
+    pub dead_lettered: usize,
 }
 
 pub async fn run_daemon(cfg: &DaemonConfig) -> Result<(), String> {
@@ -334,13 +441,15 @@ pub async fn run_daemon_until(cfg: &DaemonConfig, stop: Arc<AtomicBool>) -> Resu
     while !stop.load(Ordering::Relaxed) {
         let report = run_sync_cycle(&pool, &http, cfg).await?;
         eprintln!(
-            "orbitra-indexer daemon cycle worker={} checkpoints={} leased={} facts={} settled={} requeued={}",
+            "orbitra-indexer daemon cycle worker={} checkpoints={} cp_failures={} leased={} facts={} settled={} requeued={} dead_lettered={}",
             cfg.worker_id,
             report.checkpoints_upserted,
+            report.checkpoint_failures,
             report.jobs_leased,
             report.facts_persisted,
             report.jobs_settled,
-            report.jobs_requeued
+            report.jobs_requeued,
+            report.dead_lettered
         );
         if cfg.once {
             break;
@@ -361,24 +470,29 @@ pub async fn run_sync_cycle(
     cfg: &DaemonConfig,
 ) -> Result<DaemonCycleReport, String> {
     let mut report = DaemonCycleReport::default();
-    let tips = cfg.poll_chain_tips(http).await;
+    let (tips, tip_failures) = cfg.poll_chain_tips_with_status(http).await;
 
     for org_id in &cfg.org_ids {
         upsert_org_checkpoints(pool, org_id, &tips).await?;
         report.checkpoints_upserted += tips.len();
+        record_checkpoint_failures(pool, org_id, &tip_failures).await?;
+        report.checkpoint_failures += tip_failures.len();
 
-        let jobs = lease_due_jobs(pool, org_id).await?;
+        let (jobs, lease_dlq) = lease_due_jobs(pool, org_id).await?;
         report.jobs_leased += jobs.len();
+        report.dead_lettered += lease_dlq;
 
         for job in jobs {
             let observed = cfg.observe_transaction(&job.route, &job.source_tx).await;
             match observed {
                 Ok(facts) => {
-                    let (persisted, terminal) =
+                    let (persisted, terminal, dlq) =
                         persist_job_facts(pool, org_id, &job, &facts).await?;
                     report.facts_persisted += persisted;
                     if terminal {
                         report.jobs_settled += 1;
+                    } else if dlq {
+                        report.dead_lettered += 1;
                     } else {
                         report.jobs_requeued += 1;
                     }
@@ -386,16 +500,105 @@ pub async fn run_sync_cycle(
                 Err(err) => {
                     eprintln!(
                         "orbitra-indexer observe_transaction deferred org={} intent={} err={}",
-                        org_id, job.intent_id, err
+                        org_id,
+                        job.intent_id,
+                        redact_error_detail(&err)
                     );
-                    requeue_job_with_backoff(pool, org_id, &job.job_id, job.attempts).await?;
-                    report.jobs_requeued += 1;
+                    let dlq = requeue_job_with_backoff(
+                        pool,
+                        org_id,
+                        &job.job_id,
+                        &job.topic,
+                        job.attempts,
+                        &err,
+                    )
+                    .await?;
+                    if dlq {
+                        report.dead_lettered += 1;
+                    } else {
+                        report.jobs_requeued += 1;
+                    }
                 }
             }
         }
     }
 
     Ok(report)
+}
+
+fn redact_error_detail(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(1024));
+    let mut redact_next = false;
+    for token in raw.split_whitespace() {
+        let lower = token.to_ascii_lowercase();
+        let redacted = if redact_next {
+            redact_next = false;
+            "[REDACTED]"
+        } else if lower == "bearer" || lower == "basic" {
+            redact_next = true;
+            token
+        } else if lower.contains("postgres://")
+            || lower.contains("postgresql://")
+            || lower.contains("token=")
+            || lower.contains("secret=")
+            || lower.contains("password=")
+            || lower.contains("apikey=")
+            || lower.contains("api_key=")
+        {
+            "[REDACTED]"
+        } else {
+            token
+        };
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(redacted);
+        if out.len() >= 1024 {
+            out.truncate(1024);
+            break;
+        }
+    }
+    if out.is_empty() {
+        "error".to_owned()
+    } else {
+        out
+    }
+}
+
+async fn insert_dead_letter(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    org_id: &str,
+    job_id: &str,
+    topic: &str,
+    attempts: i32,
+    error_code: &str,
+    raw_detail: &str,
+) -> Result<(), String> {
+    let dlq_id = deterministic_uuid("orb_dead_letter", &format!("{org_id}:OUTBOX:{job_id}"));
+    let safe_topic: String = if topic.trim().is_empty() {
+        "outbox".to_owned()
+    } else {
+        topic.trim().chars().take(256).collect()
+    };
+    let safe_code: String = error_code.trim().chars().take(128).collect();
+    let safe_detail = redact_error_detail(raw_detail);
+    sqlx::query(
+        "INSERT INTO orb_dead_letter \
+           (id, org_id, source_queue, job_id, topic, attempts, error_code, redacted_detail, occurred_at) \
+         VALUES ($1::uuid, $2::uuid, 'OUTBOX', $3::uuid, $4, $5, $6, $7, now()) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(&dlq_id)
+    .bind(org_id)
+    .bind(job_id)
+    .bind(&safe_topic)
+    .bind(attempts.max(0))
+    .bind(&safe_code)
+    .bind(&safe_detail)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| format!("insert orb_dead_letter failed: {e}"))?;
+    Ok(())
 }
 
 async fn upsert_org_checkpoints(
@@ -427,19 +630,44 @@ async fn upsert_org_checkpoints(
             &format!("{org_id}:{net}:{}", tip.stream),
         );
         let height_i64 = i64::try_from(tip.height).unwrap_or(i64::MAX);
+        let finalized_i64 = tip
+            .finalized_height
+            .map(|h| i64::try_from(h).unwrap_or(i64::MAX));
+        let reorg_slack = match tip.network {
+            NetworkId::StellarTestnet => 0i64,
+            NetworkId::Eip15511155111 => MAX_SEPOLIA_REORG_SLACK,
+        };
         sqlx::query(
-            "INSERT INTO orb_indexer_checkpoint (id, org_id, network, stream, height, block_hash, cursor, updated_at)
-             VALUES ($1::uuid, $2::uuid, $3, $4, $5::bigint::numeric(38,0), $6, $7, now())
-             ON CONFLICT (org_id, network, stream) DO UPDATE
-             SET height = GREATEST(orb_indexer_checkpoint.height, EXCLUDED.height),
-                 block_hash = CASE
-                   WHEN EXCLUDED.height >= orb_indexer_checkpoint.height THEN EXCLUDED.block_hash
-                   ELSE orb_indexer_checkpoint.block_hash
-                 END,
-                 cursor = CASE
-                   WHEN EXCLUDED.height >= orb_indexer_checkpoint.height THEN EXCLUDED.cursor
-                   ELSE orb_indexer_checkpoint.cursor
-                 END,
+            "INSERT INTO orb_indexer_checkpoint \
+               (id, org_id, network, stream, height, block_hash, cursor, updated_at, finalized_height, cursor_gap_detected, consecutive_failures, last_error_code) \
+             VALUES ($1::uuid, $2::uuid, $3, $4, $5::bigint::numeric(38,0), $6, $7, now(), $8::bigint::numeric(38,0), false, 0, NULL) \
+             ON CONFLICT (org_id, network, stream) DO UPDATE \
+             SET height = GREATEST(orb_indexer_checkpoint.height, EXCLUDED.height), \
+                 block_hash = CASE \
+                   WHEN EXCLUDED.height >= orb_indexer_checkpoint.height THEN EXCLUDED.block_hash \
+                   ELSE orb_indexer_checkpoint.block_hash \
+                 END, \
+                 cursor = CASE \
+                   WHEN EXCLUDED.height >= orb_indexer_checkpoint.height THEN EXCLUDED.cursor \
+                   ELSE orb_indexer_checkpoint.cursor \
+                 END, \
+                 finalized_height = CASE \
+                   WHEN EXCLUDED.finalized_height IS NULL THEN orb_indexer_checkpoint.finalized_height \
+                   WHEN orb_indexer_checkpoint.finalized_height IS NULL THEN EXCLUDED.finalized_height \
+                   ELSE GREATEST(orb_indexer_checkpoint.finalized_height, EXCLUDED.finalized_height) \
+                 END, \
+                 cursor_gap_detected = CASE \
+                   WHEN (EXCLUDED.height + $9::bigint) < orb_indexer_checkpoint.height THEN true \
+                   ELSE false \
+                 END, \
+                 consecutive_failures = CASE \
+                   WHEN (EXCLUDED.height + $9::bigint) < orb_indexer_checkpoint.height THEN orb_indexer_checkpoint.consecutive_failures + 1 \
+                   ELSE 0 \
+                 END, \
+                 last_error_code = CASE \
+                   WHEN (EXCLUDED.height + $9::bigint) < orb_indexer_checkpoint.height THEN 'CURSOR_REGRESSION' \
+                   ELSE NULL \
+                 END, \
                  updated_at = now()",
         )
         .bind(&ck_id)
@@ -449,6 +677,8 @@ async fn upsert_org_checkpoints(
         .bind(height_i64)
         .bind(&tip.block_hash)
         .bind(&tip.cursor)
+        .bind(finalized_i64)
+        .bind(reorg_slack)
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("upsert orb_indexer_checkpoint failed: {e}"))?;
@@ -460,7 +690,63 @@ async fn upsert_org_checkpoints(
     Ok(())
 }
 
-async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, String> {
+async fn record_checkpoint_failures(
+    pool: &PgPool,
+    org_id: &str,
+    failures: &[TipFailure],
+) -> Result<(), String> {
+    if failures.is_empty() {
+        return Ok(());
+    }
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| format!("checkpoint failure tx begin failed: {e}"))?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("checkpoint failure set_config failed: {e}"))?;
+    sqlx::query("SET LOCAL ROLE orbitra_runtime")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("checkpoint failure role failed: {e}"))?;
+
+    for f in failures {
+        let net = network_str(&f.network);
+        let ck_id = deterministic_uuid(
+            "orb_indexer_checkpoint",
+            &format!("{org_id}:{net}:{}", f.stream),
+        );
+        let safe_code: String = f.error_code.trim().chars().take(128).collect();
+        sqlx::query(
+            "INSERT INTO orb_indexer_checkpoint \
+               (id, org_id, network, stream, height, block_hash, cursor, updated_at, finalized_height, cursor_gap_detected, consecutive_failures, last_error_code) \
+             VALUES ($1::uuid, $2::uuid, $3, $4, 0, $5, 'uninitialized', now(), NULL, false, 1, $6) \
+             ON CONFLICT (org_id, network, stream) DO UPDATE \
+             SET consecutive_failures = orb_indexer_checkpoint.consecutive_failures + 1, \
+                 cursor_gap_detected = orb_indexer_checkpoint.cursor_gap_detected OR (orb_indexer_checkpoint.consecutive_failures + 1 >= $7), \
+                 last_error_code = EXCLUDED.last_error_code",
+        )
+        .bind(&ck_id)
+        .bind(org_id)
+        .bind(net)
+        .bind(&f.stream)
+        .bind(ZERO_HASH64)
+        .bind(&safe_code)
+        .bind(CONSECUTIVE_FAILURE_GAP_THRESHOLD)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("record checkpoint failure failed: {e}"))?;
+    }
+
+    tx.commit()
+        .await
+        .map_err(|e| format!("checkpoint failure commit failed: {e}"))?;
+    Ok(())
+}
+
+async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<(Vec<LeasedJob>, usize), String> {
     let mut tx = pool
         .begin()
         .await
@@ -477,6 +763,7 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, S
 
     let rows = sqlx::query(
         "SELECT j.id::text AS job_id,
+                j.topic AS topic,
                 j.subject_id::text AS intent_id,
                 j.attempts AS attempts,
                 i.treasury_id::text AS treasury_id,
@@ -523,8 +810,10 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, S
     .map_err(|e| format!("lease query failed: {e}"))?;
 
     let mut leased = Vec::new();
+    let mut dead_lettered = 0usize;
     for row in rows {
         let job_id: String = row.get("job_id");
+        let topic: String = row.get("topic");
         let intent_id: String = row.get("intent_id");
         let treasury_id: String = row.get("treasury_id");
         let intent_status: String = row.get("intent_status");
@@ -548,7 +837,8 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, S
         let ct_tx_hash: Option<String> = row.get("ct_tx_hash");
         let prep_tx_hash: Option<String> = row.get("prep_tx_hash");
         let Some(raw_tx_hash) = ct_tx_hash.or(prep_tx_hash) else {
-            if attempts.saturating_add(1) >= DAEMON_MAX_ATTEMPTS {
+            let next_attempts = attempts.saturating_add(1);
+            if next_attempts >= DAEMON_MAX_ATTEMPTS {
                 sqlx::query(
                     "UPDATE orb_outbox_job SET outcome = 'FAILED', lease_until = now() \
                      WHERE org_id = $1::uuid AND id = $2::uuid",
@@ -558,6 +848,17 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, S
                 .execute(&mut *tx)
                 .await
                 .map_err(|e| format!("dead-letter missing-tx job failed: {e}"))?;
+                insert_dead_letter(
+                    &mut tx,
+                    org_id,
+                    &job_id,
+                    &topic,
+                    next_attempts,
+                    "OUTBOX_MISSING_SOURCE_TX",
+                    "no source tx_hash found for outbox job after max attempts",
+                )
+                .await?;
+                dead_lettered += 1;
             }
             continue;
         };
@@ -594,6 +895,7 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, S
 
         leased.push(LeasedJob {
             job_id,
+            topic,
             intent_id,
             treasury_id,
             route,
@@ -606,7 +908,7 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, S
     tx.commit()
         .await
         .map_err(|e| format!("lease commit failed: {e}"))?;
-    Ok(leased)
+    Ok((leased, dead_lettered))
 }
 
 async fn persist_job_facts(
@@ -614,7 +916,7 @@ async fn persist_job_facts(
     org_id: &str,
     job: &LeasedJob,
     facts: &[RailFact],
-) -> Result<(usize, bool), String> {
+) -> Result<(usize, bool, bool), String> {
     let mut tx = pool
         .begin()
         .await
@@ -802,6 +1104,7 @@ async fn persist_job_facts(
         }
     }
 
+    let mut dead_lettered = false;
     if settled {
         sqlx::query(
             "UPDATE orb_outbox_job
@@ -824,6 +1127,17 @@ async fn persist_job_facts(
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("dead-letter orb_outbox_job failed: {e}"))?;
+        insert_dead_letter(
+            &mut tx,
+            org_id,
+            &job.job_id,
+            &job.topic,
+            job.attempts,
+            "OUTBOX_MAX_ATTEMPTS_UNSETTLED",
+            "outbox job exhausted max attempts without terminal settlement fact",
+        )
+        .await?;
+        dead_lettered = true;
     } else {
         let backoff_secs =
             i32::from(2i16.saturating_pow(u32::try_from(job.attempts.min(5)).unwrap_or(1))).min(60);
@@ -844,15 +1158,17 @@ async fn persist_job_facts(
     tx.commit()
         .await
         .map_err(|e| format!("persist commit failed: {e}"))?;
-    Ok((persisted, settled))
+    Ok((persisted, settled, dead_lettered))
 }
 
 async fn requeue_job_with_backoff(
     pool: &PgPool,
     org_id: &str,
     job_id: &str,
+    topic: &str,
     attempts: i32,
-) -> Result<(), String> {
+    err_detail: &str,
+) -> Result<bool, String> {
     let mut tx = pool
         .begin()
         .await
@@ -866,7 +1182,7 @@ async fn requeue_job_with_backoff(
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("requeue role failed: {e}"))?;
-    if attempts >= DAEMON_MAX_ATTEMPTS {
+    let dead_lettered = if attempts >= DAEMON_MAX_ATTEMPTS {
         sqlx::query(
             "UPDATE orb_outbox_job
              SET outcome = 'FAILED',
@@ -878,6 +1194,17 @@ async fn requeue_job_with_backoff(
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("dead-letter update failed: {e}"))?;
+        insert_dead_letter(
+            &mut tx,
+            org_id,
+            job_id,
+            topic,
+            attempts,
+            "OUTBOX_OBSERVE_FAILED",
+            err_detail,
+        )
+        .await?;
+        true
     } else {
         let backoff_secs =
             i32::from(2i16.saturating_pow(u32::try_from(attempts.min(5)).unwrap_or(1))).min(60);
@@ -893,11 +1220,12 @@ async fn requeue_job_with_backoff(
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("requeue update failed: {e}"))?;
-    }
+        false
+    };
     tx.commit()
         .await
         .map_err(|e| format!("requeue commit failed: {e}"))?;
-    Ok(())
+    Ok(dead_lettered)
 }
 
 async fn insert_inbox_event(
@@ -1273,10 +1601,13 @@ mod tests {
             request_timeout: Duration::from_secs(3),
         };
         let http = reqwest::Client::new();
-        let tips = cfg.poll_chain_tips(&http).await;
+        let (tips, tip_failures) = cfg.poll_chain_tips_with_status(&http).await;
+        assert!(tip_failures.is_empty(), "unexpected tip failures: {tip_failures:?}");
         assert_eq!(tips.len(), 2);
         assert_eq!(tips[0].height, 987_654);
+        assert_eq!(tips[0].finalized_height, Some(987_654));
         assert_eq!(tips[1].height, 7_500_000);
+        assert_eq!(tips[1].finalized_height, Some(7_500_000));
 
         let src_tx = ChainTransaction {
             id: "00000000-0000-4000-8000-000000000099".to_owned(),
@@ -1316,5 +1647,157 @@ mod tests {
             .any(|f| matches!(f, RailFact::Message(_, _))));
 
         handle.abort();
+    }
+
+    #[test]
+    fn redact_error_detail_strips_secrets_and_caps_length() {
+        let raw = "connect postgres://user:pass@127.0.0.1/db Bearer abc.def token=xyz secret=123 password=pw ok";
+        let out = redact_error_detail(raw);
+        assert!(!out.contains("pass@"));
+        assert!(!out.contains("abc.def"));
+        assert!(!out.contains("xyz"));
+        assert!(!out.contains("pw"));
+        assert!(out.contains("[REDACTED]"));
+        assert!(out.contains("ok"));
+
+        let long = "x".repeat(2000);
+        assert_eq!(redact_error_detail(&long).len(), 1024);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_w4b_checkpoint_gap_failures_and_dead_letter() {
+        let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
+            .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
+        let pg = crate::pg::PgIndexerStore::connect(&db_url)
+            .await
+            .expect("connect pg");
+        pg.ensure_schema().await.expect("apply migrations");
+
+        let org_id = "00000000-0000-4000-8000-0000000000d1";
+        let job_id = "00000000-0000-4000-8000-0000000000d2";
+        sqlx::query(
+            "INSERT INTO orb_organization (id, name, created_at) VALUES ($1::uuid, 'W4B Test Org', '2026-12-19T00:00:00Z') ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(org_id)
+        .execute(pg.pool())
+        .await
+        .expect("insert org");
+
+        let tip_ok = ChainTip {
+            network: NetworkId::StellarTestnet,
+            stream: "soroban-ledger".to_owned(),
+            height: 100,
+            finalized_height: Some(100),
+            block_hash: format!("0x{}", "11".repeat(32)),
+            cursor: "ledger:100".to_owned(),
+        };
+        upsert_org_checkpoints(pg.pool(), org_id, &[tip_ok])
+            .await
+            .expect("upsert tip 100");
+
+        let fail = TipFailure {
+            network: NetworkId::StellarTestnet,
+            stream: "soroban-ledger".to_owned(),
+            error_code: "RPC_TIMEOUT".to_owned(),
+        };
+        for _ in 0..3 {
+            record_checkpoint_failures(pg.pool(), org_id, std::slice::from_ref(&fail))
+                .await
+                .expect("record failure");
+        }
+
+        let mut tx = pg.pool().begin().await.expect("begin read tx");
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("SET LOCAL ROLE orbitra_runtime")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let row = sqlx::query(
+            "SELECT finalized_height::text, cursor_gap_detected, consecutive_failures, last_error_code \
+             FROM orb_indexer_checkpoint WHERE org_id = $1::uuid AND stream = 'soroban-ledger'",
+        )
+        .bind(org_id)
+        .fetch_one(&mut *tx)
+        .await
+        .expect("read checkpoint");
+        assert_eq!(row.get::<Option<String>, _>(0).as_deref(), Some("100"));
+        assert!(row.get::<bool, _>(1));
+        assert_eq!(row.get::<i32, _>(2), 3);
+        assert_eq!(row.get::<Option<String>, _>(3).as_deref(), Some("RPC_TIMEOUT"));
+        tx.commit().await.unwrap();
+
+        let dlq = requeue_job_with_backoff(
+            pg.pool(),
+            org_id,
+            job_id,
+            "observe",
+            DAEMON_MAX_ATTEMPTS,
+            "upstream postgres://secret@host failed",
+        )
+        .await
+        .expect("dead letter");
+        assert!(dlq);
+
+        let mut tx2 = pg.pool().begin().await.expect("begin dlq read tx");
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx2)
+            .await
+            .unwrap();
+        sqlx::query("SET LOCAL ROLE orbitra_runtime")
+            .execute(&mut *tx2)
+            .await
+            .unwrap();
+        let detail: String = sqlx::query_scalar(
+            "SELECT redacted_detail FROM orb_dead_letter WHERE org_id = $1::uuid AND job_id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(job_id)
+        .fetch_one(&mut *tx2)
+        .await
+        .expect("read dlq row");
+        assert!(!detail.contains("secret"));
+        assert!(detail.contains("[REDACTED]"));
+        tx2.commit().await.unwrap();
+
+        let tip_recover = ChainTip {
+            network: NetworkId::StellarTestnet,
+            stream: "soroban-ledger".to_owned(),
+            height: 101,
+            finalized_height: Some(101),
+            block_hash: format!("0x{}", "22".repeat(32)),
+            cursor: "ledger:101".to_owned(),
+        };
+        upsert_org_checkpoints(pg.pool(), org_id, &[tip_recover])
+            .await
+            .expect("recover tip 101");
+        let mut tx3 = pg.pool().begin().await.expect("begin recover read tx");
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx3)
+            .await
+            .unwrap();
+        sqlx::query("SET LOCAL ROLE orbitra_runtime")
+            .execute(&mut *tx3)
+            .await
+            .unwrap();
+        let rec_row = sqlx::query(
+            "SELECT cursor_gap_detected, consecutive_failures, last_error_code, finalized_height::text \
+             FROM orb_indexer_checkpoint WHERE org_id = $1::uuid AND stream = 'soroban-ledger'",
+        )
+        .bind(org_id)
+        .fetch_one(&mut *tx3)
+        .await
+        .expect("read recovered checkpoint");
+        assert!(!rec_row.get::<bool, _>(0));
+        assert_eq!(rec_row.get::<i32, _>(1), 0);
+        assert!(rec_row.get::<Option<String>, _>(2).is_none());
+        assert_eq!(rec_row.get::<Option<String>, _>(3).as_deref(), Some("101"));
+        tx3.commit().await.unwrap();
     }
 }
