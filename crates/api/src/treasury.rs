@@ -2821,6 +2821,46 @@ pub async fn revoke_policy(
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
+    let signer_preview = t_row
+        .admins
+        .first()
+        .cloned()
+        .unwrap_or_else(|| ctx.session.user.wallet.clone());
+    let testnet_unsigned_xdr = if auth.mode == orbitra_rail_common::Mode::Testnet {
+        let version_opt = {
+            let s = backend.store.read().expect("backend read lock");
+            s.policies
+                .get(policy_id)
+                .filter(|p| {
+                    p.policy.org_id == ctx.session.user.org_id
+                        && p.policy.treasury_id == treasury_id
+                        && matches!(p.policy.state, PolicyState::Active | PolicyState::Paused)
+                        && p.policy.digest == body.digest
+                })
+                .map(|p| p.policy.version)
+        };
+        let version = version_opt.unwrap_or(0);
+        if version > 0 {
+            let admin_sc = crate::rails::encode_sc_address(&signer_preview)
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            let ver_sc = crate::rails::encode_sc_u32(version);
+            Some(
+                crate::rails::try_prepare_soroban_invoke_xdr(
+                    &backend.config.rails.soroban_rpc_url,
+                    &signer_preview,
+                    &t_row.treasury.contract,
+                    "revoke",
+                    &[admin_sc, ver_sc],
+                )
+                .await
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?,
+            )
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
         let p_row = s
@@ -2837,11 +2877,7 @@ pub async fn revoke_policy(
             return Err(state_conflict(trace_id));
         }
 
-        let signer = t_row
-            .admins
-            .first()
-            .cloned()
-            .unwrap_or_else(|| ctx.session.user.wallet.clone());
+        let signer = signer_preview;
         let nonce = hex_prefixed(&sha256(
             format!("REVOKE_POLICY:{policy_id}:{prep_id}").as_bytes(),
         ));
@@ -2849,16 +2885,17 @@ pub async fn revoke_policy(
         if !s.active_nonces.insert(nkey) {
             return Err(state_conflict(trace_id));
         }
-        if auth.mode == orbitra_rail_common::Mode::Testnet {
-            return Err(ApiError::dependency_unavailable(trace_id));
-        }
-        let unsigned_b64 = base64_encode(
-            format!(
-                "XDR:REVOKE_POLICY:{}:{}:{}",
-                t_row.treasury.contract, p_row.version, body.digest
+        let unsigned_b64 = if auth.mode == orbitra_rail_common::Mode::Testnet {
+            testnet_unsigned_xdr.ok_or_else(|| ApiError::dependency_unavailable(trace_id))?
+        } else {
+            base64_encode(
+                format!(
+                    "XDR:REVOKE_POLICY:{}:{}:{}",
+                    t_row.treasury.contract, p_row.version, body.digest
+                )
+                .as_bytes(),
             )
-            .as_bytes(),
-        );
+        };
         let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
         let expires_at = format_utc_rfc3339(expires_at_secs);
         let prepared = Prepared {
@@ -3162,6 +3199,54 @@ pub async fn revoke_delegation(
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
+    let signer_preview = t_row
+        .admins
+        .first()
+        .cloned()
+        .unwrap_or_else(|| ctx.session.user.wallet.clone());
+    let testnet_unsigned_xdr = if auth.mode == orbitra_rail_common::Mode::Testnet {
+        let valid_target = {
+            let s = backend.store.read().expect("backend read lock");
+            s.delegations.get(delegation_id).is_some_and(|d| {
+                d.delegation.org_id == ctx.session.user.org_id
+                    && d.delegation.treasury_id == treasury_id
+                    && !d.delegation.revoked
+                    && d.grant_id == body.digest
+            })
+        };
+        if valid_target {
+            let grant_bytes = body
+                .digest
+                .strip_prefix("0x")
+                .filter(|h| h.len() == 64)
+                .and_then(|h| {
+                    let mut out = [0u8; 32];
+                    for (i, slot) in out.iter_mut().enumerate() {
+                        *slot = u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).ok()?;
+                    }
+                    Some(out)
+                })
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            let admin_sc = crate::rails::encode_sc_address(&signer_preview)
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            let gid_sc = crate::rails::encode_sc_bytes(&grant_bytes);
+            Some(
+                crate::rails::try_prepare_soroban_invoke_xdr(
+                    &backend.config.rails.soroban_rpc_url,
+                    &signer_preview,
+                    &t_row.treasury.contract,
+                    "remove",
+                    &[admin_sc, gid_sc],
+                )
+                .await
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?,
+            )
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
         let d_row = s
@@ -3176,11 +3261,7 @@ pub async fn revoke_delegation(
         if d_row.delegation.revoked || d_row.grant_id != body.digest {
             return Err(state_conflict(trace_id));
         }
-        let signer = t_row
-            .admins
-            .first()
-            .cloned()
-            .unwrap_or_else(|| ctx.session.user.wallet.clone());
+        let signer = signer_preview;
         let nonce = hex_prefixed(&sha256(
             format!("REMOVE_GRANT:{delegation_id}:{prep_id}").as_bytes(),
         ));
@@ -3188,16 +3269,17 @@ pub async fn revoke_delegation(
         if !s.active_nonces.insert(nkey) {
             return Err(state_conflict(trace_id));
         }
-        if auth.mode == orbitra_rail_common::Mode::Testnet {
-            return Err(ApiError::dependency_unavailable(trace_id));
-        }
-        let unsigned_b64 = base64_encode(
-            format!(
-                "XDR:REMOVE_GRANT:{}:{}",
-                t_row.treasury.contract, body.digest
+        let unsigned_b64 = if auth.mode == orbitra_rail_common::Mode::Testnet {
+            testnet_unsigned_xdr.ok_or_else(|| ApiError::dependency_unavailable(trace_id))?
+        } else {
+            base64_encode(
+                format!(
+                    "XDR:REMOVE_GRANT:{}:{}",
+                    t_row.treasury.contract, body.digest
+                )
+                .as_bytes(),
             )
-            .as_bytes(),
-        );
+        };
         let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
         let expires_at = format_utc_rfc3339(expires_at_secs);
         let prepared = Prepared {
@@ -3421,6 +3503,31 @@ async fn treasury_pause_resume(
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
+    let testnet_unsigned_xdr = if auth.mode == orbitra_rail_common::Mode::Testnet
+        && ((is_pause && !t_row.treasury.paused) || (!is_pause && t_row.treasury.paused))
+    {
+        let signer_preview = t_row
+            .admins
+            .first()
+            .cloned()
+            .unwrap_or_else(|| ctx.session.user.wallet.clone());
+        let admin_sc = crate::rails::encode_sc_address(&signer_preview)
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+        let paused_sc = crate::rails::encode_sc_bool(is_pause);
+        Some(
+            crate::rails::try_prepare_soroban_invoke_xdr(
+                &backend.config.rails.soroban_rpc_url,
+                &signer_preview,
+                &t_row.treasury.contract,
+                "set_pause",
+                &[admin_sc, paused_sc],
+            )
+            .await
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?,
+        )
+    } else {
+        None
+    };
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
         if is_pause && t_row.treasury.paused {
@@ -3478,18 +3585,19 @@ async fn treasury_pause_resume(
         if !s.active_nonces.insert(nkey) {
             return Err(state_conflict(trace_id));
         }
-        if auth.mode == orbitra_rail_common::Mode::Testnet {
-            return Err(ApiError::dependency_unavailable(trace_id));
-        }
-        let unsigned_b64 = base64_encode(
-            format!(
-                "XDR:{}:{}:{}",
-                op_name.to_uppercase(),
-                t_row.treasury.contract,
-                body.digest
+        let unsigned_b64 = if auth.mode == orbitra_rail_common::Mode::Testnet {
+            testnet_unsigned_xdr.ok_or_else(|| ApiError::dependency_unavailable(trace_id))?
+        } else {
+            base64_encode(
+                format!(
+                    "XDR:{}:{}:{}",
+                    op_name.to_uppercase(),
+                    t_row.treasury.contract,
+                    body.digest
+                )
+                .as_bytes(),
             )
-            .as_bytes(),
-        );
+        };
         let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
         let expires_at = format_utc_rfc3339(expires_at_secs);
         let prepared = Prepared {

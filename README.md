@@ -4,10 +4,18 @@ Policy-controlled, recoverable cross-chain treasury settlement between Stellar T
 
 Orbitra separates agent proposal from admin approval and enforces budget limits, fee ceilings, replay protection, and bounded reclaim semantics across three independent cross-chain rails.
 
-## Live Testnet Deployment (`ORBITRA_MODE=TESTNET`)
+## Testnet Status: Historical R2.1 vs Active R3 (`integration/r3`)
 
-- **Public Web & API:** [https://orbitra.79-137-204-191.nip.io](https://orbitra.79-137-204-191.nip.io) (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`)
-- **Runtime Config:** Bound to `config/testnet.manifest.json` (`revision = R2.1`, `specDigest = e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`) with `orbitra-api`, `orbitra-web`, `orbitra-indexer`, and PostgreSQL 17 (`orbitra_testnet`).
+- **Public Web & API (currently running `R2.1` / `9dd6083`):** [https://orbitra.79-137-204-191.nip.io](https://orbitra.79-137-204-191.nip.io) (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`)
+- **Status disclaimer:** Public testnet prototype; unaudited; test assets only (`USDC`, `ORBLZ`, `ORBAX`). No mainnet deployment or third-party security audit exists.
+- **R3 changes on `integration/r3` (pending VPS cutover and live browser proofs `L-R3-01..L-R3-13`):**
+  - Cryptographic wallet authentication via SEP-10 Ed25519 XDR and EIP-4361 SIWE (EIP-191 low-S), OS CSPRNG nonces, rate limiting, and restart-safe PostgreSQL 17 session/challenge/invite tables (`migrations/0003..0005`, `38/38` forced-RLS tables).
+  - Self-service organization registration, single-use expiring invitations (24h cap, `sha256` hash storage, plaintext shown once), organization switching with rotated CSRF token, and member listing (`/api/v1/auth/register/*`, `/api/v1/auth/invitations/*`, `/api/v1/auth/select-organization`, `/api/v1/organizations/{orgId}/*`).
+  - Backend Soroban broadcast relay with single-use `LEASED` concurrency guard and `HTTP 502 SUBMISSION_UNKNOWN` lock (`/api/v1/preparations/{id}`, `/api/v1/preparations/{id}/broadcast`), plus Soroban RPC `simulateTransaction` builders for `approve_funding`, `set_pause`, `revoke`, and `remove` (fail-closed `503` when RPC/contract unavailable).
+  - Individual browser wallet picker using `@creit.tech/stellar-wallets-kit@2.8.0` (Freighter, xBull, Hana, Albedo) and EIP-6963 EVM wallets (MetaMask, Rabby, Coinbase Wallet). WalletConnect and mobile QR are excluded under owner scope exception `SE-R3-01`.
+  - Honest indexer finality/gap telemetry and secret-redacted `orb_dead_letter` logging.
+  - Additive R3 OpenAPI 3.1 contract (`docs/developers/openapi-r3.yaml`), `@orbitra/sdk/r3` and `orbitra_sdk::r3`, `44` disk-backed `/docs` routes (including `docs/architecture/` and `docs/hackathon/`), and strict `scripts/verify-evidence-r3.mjs` validator.
+- **Runtime Config (`R2.1` baseline):** Bound to `config/testnet.manifest.json` (`revision = R2.1`, `specDigest = e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`) with `orbitra-api`, `orbitra-web`, `orbitra-indexer`, and PostgreSQL 17 (`orbitra_testnet`).
 
 ### Deployed Contracts
 
@@ -50,9 +58,10 @@ Orbitra separates agent proposal from admin approval and enforces budget limits,
 - `crates/`: Rust domain arithmetic (`orbitra-domain`), deterministic settlement reducer (`orbitra-settlement`), canonical wire DTOs (`orbitra-rail-common`), rail clients (`rail-cctp`, `rail-layerzero`, `rail-axelar`), Axum API (`orbitra-api`), indexer (`orbitra-indexer`), SDK (`orbitra-sdk`), and bounded agent runtime (`orbitra-agent`)
 - `packages/`: Generated OpenAPI TypeScript schemas (`@orbitra/generated-types`) and `@orbitra/sdk`
 - `apps/web/`: Next.js 16 web console, route explorer, interactive demo, and rendered documentation portal
-- `migrations/`: PostgreSQL 17 schema and views (`34` forced-RLS tables, `security_invoker` views)
-- `spec/`: Canonical OpenAPI, domain types, transition rules, route matrix, and frozen HTTP/event fixtures
-- `scripts/`: Toolchain checks, schema validation, bidirectional coverage audits, worker verification, and testnet harnesses (`scripts/testnet/`)
+- `migrations/`: PostgreSQL 17 schema and views (`38` forced-RLS tables across `0001..0005`, `security_invoker` views)
+- `spec/`: Frozen R2.1 OpenAPI, domain types, transition rules, route matrix, and HTTP/event fixtures
+- `docs/`: `44` disk-backed Markdown documentation pages, `docs/developers/openapi-r3.yaml`, `docs/architecture/`, and `docs/hackathon/`
+- `scripts/`: Toolchain checks, schema validation, R2.1 and R3 evidence validators (`verify-evidence.mjs`, `verify-evidence-r3.mjs`), bidirectional coverage audits, worker verification, and testnet harnesses (`scripts/testnet/`)
 
 ## Prerequisites
 
@@ -93,11 +102,12 @@ cargo build --release --target wasm32v1-none --locked --offline \
   -p orbitra-soroban-layerzero \
   -p orbitra-soroban-axelar
 
-# 6. Verify bidirectional coverage, risk classifier, provenance, and secret scans
+# 7. Verify bidirectional coverage, risk classifier, provenance, and secret scans
 bash scripts/audit-coverage.sh
 bash scripts/audit-coverage.sh --self-test
 bash scripts/test-classifier.sh
 bash scripts/provenance.sh
+node --test tests/e08/verify-evidence-r3.test.mjs
 bash scripts/scan-secrets.sh
 ```
 

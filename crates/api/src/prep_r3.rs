@@ -438,15 +438,27 @@ pub async fn prepare_funding(
         }
         None => now.saturating_add(PREP_TTL_SECS),
     };
-    if auth.mode == Mode::Testnet {
-        // Never emit synthetic XDR:* payloads in TESTNET mode. Real contract
-        // simulation for approve_funding requires verified per-treasury R3 deployment.
-        return Err(ApiError::dependency_unavailable(trace_id));
-    }
     let prep_id = auth.new_uuid();
     let nonce = hex_prefixed(&sha256(
         format!("FUND:{treasury_id}:{prep_id}:{}", body.amount).as_bytes(),
     ));
+    let digest_raw = sha256(
+        &[
+            b"ORBITRA/APPROVE_FUNDING/1\0".as_slice(),
+            ctx.session.user.org_id.as_bytes(),
+            b"\0",
+            treasury_id.as_bytes(),
+            b"\0",
+            t_row.treasury.contract.as_bytes(),
+            b"\0",
+            body.asset.as_bytes(),
+            b"\0",
+            body.amount.as_bytes(),
+            b"\0",
+            nonce.as_bytes(),
+        ]
+        .concat(),
+    );
     let digest = derive_scoped_hash(
         b"ORBITRA/APPROVE_FUNDING/1",
         &[
@@ -458,13 +470,31 @@ pub async fn prepare_funding(
             &nonce,
         ],
     );
-    let unsigned_b64 = base64_encode(
-        format!(
-            "LOCAL_SIM:APPROVE_FUNDING:{}:{}:{}:{}",
-            t_row.treasury.contract, body.asset, body.amount, digest
+    let unsigned_b64 = if auth.mode == Mode::Testnet {
+        // Attempt real Soroban RPC simulation for TreasuryPolicy::approve_funding.
+        // Fails closed (503) when RPC URL, contract StrKey, or simulation is unavailable.
+        let admin_sc = crate::rails::encode_sc_address(&body.signer)
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+        let digest_sc = crate::rails::encode_sc_bytes(&digest_raw);
+        let until_sc = crate::rails::encode_sc_u64(expires_at_secs);
+        crate::rails::try_prepare_soroban_invoke_xdr(
+            &backend.config.rails.soroban_rpc_url,
+            &body.signer,
+            &t_row.treasury.contract,
+            "approve_funding",
+            &[admin_sc, digest_sc, until_sc],
         )
-        .as_bytes(),
-    );
+        .await
+        .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?
+    } else {
+        base64_encode(
+            format!(
+                "LOCAL_SIM:APPROVE_FUNDING:{}:{}:{}:{}",
+                t_row.treasury.contract, body.asset, body.amount, digest
+            )
+            .as_bytes(),
+        )
+    };
     let expires_at = format_utc_rfc3339(expires_at_secs);
     let prepared = Prepared {
         id: prep_id.clone(),

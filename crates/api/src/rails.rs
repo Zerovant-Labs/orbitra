@@ -585,6 +585,11 @@ fn push_sc_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     push_xdr_opaque(out, bytes);
 }
 
+fn push_sc_bool(out: &mut Vec<u8>, v: bool) {
+    out.extend_from_slice(&0u32.to_be_bytes()); // SCV_BOOL
+    out.extend_from_slice(&(u32::from(v)).to_be_bytes());
+}
+
 fn push_sc_u32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&3u32.to_be_bytes()); // SCV_U32
     out.extend_from_slice(&v.to_be_bytes());
@@ -599,6 +604,63 @@ fn push_sc_i128(out: &mut Vec<u8>, v: i128) {
     out.extend_from_slice(&10u32.to_be_bytes()); // SCV_I128
     out.extend_from_slice(&((v >> 64) as i64).to_be_bytes());
     out.extend_from_slice(&(v as u64).to_be_bytes());
+}
+
+pub fn encode_sc_bool(v: bool) -> Vec<u8> {
+    let mut out = Vec::with_capacity(8);
+    push_sc_bool(&mut out, v);
+    out
+}
+
+pub fn encode_sc_u32(v: u32) -> Vec<u8> {
+    let mut out = Vec::with_capacity(8);
+    push_sc_u32(&mut out, v);
+    out
+}
+
+pub fn encode_sc_u64(v: u64) -> Vec<u8> {
+    let mut out = Vec::with_capacity(12);
+    push_sc_u64(&mut out, v);
+    out
+}
+
+pub fn encode_sc_bytes(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(8 + bytes.len());
+    push_sc_bytes(&mut out, bytes);
+    out
+}
+
+pub fn encode_sc_address(addr: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(44);
+    push_sc_address(&mut out, addr)?;
+    Some(out)
+}
+
+pub fn encode_sc_grant(
+    id: &[u8; 32],
+    agent: &str,
+    route: u32,
+    asset: &[u8],
+    cap: i128,
+    until: u64,
+) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(256);
+    out.extend_from_slice(&17u32.to_be_bytes()); // SCV_MAP
+    out.extend_from_slice(&1u32.to_be_bytes()); // SCMap *map present
+    out.extend_from_slice(&6u32.to_be_bytes()); // 6 sorted fields
+    push_sc_symbol(&mut out, "agent");
+    push_sc_address(&mut out, agent)?;
+    push_sc_symbol(&mut out, "asset");
+    push_sc_bytes(&mut out, asset);
+    push_sc_symbol(&mut out, "cap");
+    push_sc_i128(&mut out, cap);
+    push_sc_symbol(&mut out, "id");
+    push_sc_bytes(&mut out, id);
+    push_sc_symbol(&mut out, "route");
+    push_sc_u32(&mut out, route);
+    push_sc_symbol(&mut out, "until");
+    push_sc_u64(&mut out, until);
+    Some(out)
 }
 
 fn encode_bound_intent_scval(bound: &orbitra_rail_common::BoundIntent) -> Option<Vec<u8>> {
@@ -677,17 +739,18 @@ fn encode_bound_intent_scval(bound: &orbitra_rail_common::BoundIntent) -> Option
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_soroban_dispatch_tx_xdr(
+fn build_soroban_invoke_tx_xdr(
     signer_pk: &[u8; 32],
     fee: u32,
     seq_num: i64,
     contract_id: &[u8; 32],
-    operator_scval: &[u8],
-    intent_scval: &[u8],
+    fn_name: &str,
+    args: &[Vec<u8>],
     auth_entries: &[Vec<u8>],
     soroban_data: Option<&[u8]>,
 ) -> Vec<u8> {
-    let mut out = Vec::with_capacity(512 + operator_scval.len() + intent_scval.len());
+    let args_bytes: usize = args.iter().map(Vec::len).sum();
+    let mut out = Vec::with_capacity(512 + args_bytes);
     out.extend_from_slice(&2u32.to_be_bytes()); // ENVELOPE_TYPE_TX
     out.extend_from_slice(&0u32.to_be_bytes()); // KEY_TYPE_ED25519
     out.extend_from_slice(signer_pk);
@@ -701,10 +764,11 @@ fn build_soroban_dispatch_tx_xdr(
     out.extend_from_slice(&0u32.to_be_bytes()); // HOST_FUNCTION_TYPE_INVOKE_CONTRACT
     out.extend_from_slice(&1u32.to_be_bytes()); // SC_ADDRESS_TYPE_CONTRACT
     out.extend_from_slice(contract_id);
-    push_xdr_opaque(&mut out, b"dispatch");
-    out.extend_from_slice(&2u32.to_be_bytes()); // args len = 2
-    out.extend_from_slice(operator_scval);
-    out.extend_from_slice(intent_scval);
+    push_xdr_opaque(&mut out, fn_name.as_bytes());
+    out.extend_from_slice(&(args.len() as u32).to_be_bytes());
+    for arg in args {
+        out.extend_from_slice(arg);
+    }
     out.extend_from_slice(&(auth_entries.len() as u32).to_be_bytes());
     for entry in auth_entries {
         out.extend_from_slice(entry);
@@ -719,22 +783,23 @@ fn build_soroban_dispatch_tx_xdr(
     out
 }
 
-pub async fn try_prepare_soroban_xdr(
+pub async fn try_prepare_soroban_invoke_xdr(
     soroban_rpc_url: &str,
     signer: &str,
     treasury_contract: &str,
-    bound: &orbitra_rail_common::BoundIntent,
+    fn_name: &str,
+    args: &[Vec<u8>],
 ) -> Option<String> {
     let url = soroban_rpc_url.trim();
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return None;
     }
+    if fn_name.trim().is_empty() || fn_name.len() > 64 {
+        return None;
+    }
     let signer_pk = decode_stellar_strkey(signer, Some(StellarAddressKind::Account)).ok()?;
     let contract_id =
         decode_stellar_strkey(treasury_contract, Some(StellarAddressKind::Contract)).ok()?;
-    let mut operator_scval = Vec::with_capacity(44);
-    push_sc_address(&mut operator_scval, signer)?;
-    let intent_scval = encode_bound_intent_scval(bound)?;
 
     let mut account_key = Vec::with_capacity(40);
     account_key.extend_from_slice(&0u32.to_be_bytes()); // LEDGER_ENTRY_ACCOUNT
@@ -777,13 +842,13 @@ pub async fn try_prepare_soroban_xdr(
     let seq_num = i64::from_be_bytes(entry_raw[48..56].try_into().ok()?);
     let next_seq = seq_num.checked_add(1)?;
 
-    let sim_tx = build_soroban_dispatch_tx_xdr(
+    let sim_tx = build_soroban_invoke_tx_xdr(
         &signer_pk,
         100,
         next_seq,
         &contract_id,
-        &operator_scval,
-        &intent_scval,
+        fn_name,
+        args,
         &[],
         None,
     );
@@ -829,17 +894,35 @@ pub async fn try_prepare_soroban_xdr(
         }
     }
     let total_fee = 100u32.saturating_add(u32::try_from(min_fee).unwrap_or(u32::MAX));
-    let final_tx = build_soroban_dispatch_tx_xdr(
+    let final_tx = build_soroban_invoke_tx_xdr(
         &signer_pk,
         total_fee,
         next_seq,
         &contract_id,
-        &operator_scval,
-        &intent_scval,
+        fn_name,
+        args,
         &auth_entries,
         Some(&tx_data_raw),
     );
     Some(base64_encode(&final_tx))
+}
+
+pub async fn try_prepare_soroban_xdr(
+    soroban_rpc_url: &str,
+    signer: &str,
+    treasury_contract: &str,
+    bound: &orbitra_rail_common::BoundIntent,
+) -> Option<String> {
+    let operator_scval = encode_sc_address(signer)?;
+    let intent_scval = encode_bound_intent_scval(bound)?;
+    try_prepare_soroban_invoke_xdr(
+        soroban_rpc_url,
+        signer,
+        treasury_contract,
+        "dispatch",
+        &[operator_scval, intent_scval],
+    )
+    .await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1535,5 +1618,71 @@ mod tests {
         let raw = base64_decode(&xdr_b64).expect("base64");
         assert!(raw.len() > 64);
         assert_eq!(&raw[0..4], &2u32.to_be_bytes());
+    }
+
+    #[test]
+    fn try_prepare_soroban_invoke_xdr_supports_governance_and_funding_calls() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock soroban rpc");
+        let port = listener.local_addr().unwrap().port();
+        let entry_raw = vec![0u8; 56];
+        let entry_b64 = base64_encode(&entry_raw);
+        let tx_data_b64 = base64_encode(&[0u8; 24]);
+        std::thread::spawn(move || {
+            for _ in 0..10 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buf = vec![0u8; 8192];
+                let n = stream.read(&mut buf).expect("read");
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let body = if req.contains("getLedgerEntries") {
+                    format!(
+                        r#"{{"jsonrpc":"2.0","id":1,"result":{{"entries":[{{"xdr":"{entry_b64}"}}]}}}}"#
+                    )
+                } else {
+                    format!(
+                        r#"{{"jsonrpc":"2.0","id":2,"result":{{"minResourceFee":"18000","transactionData":"{tx_data_b64}","results":[{{"auth":[]}}]}}}}"#
+                    )
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream.write_all(resp.as_bytes()).expect("write");
+            }
+        });
+        let admin = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+        let contract = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
+        let url = format!("http://127.0.0.1:{port}");
+        let admin_sc = encode_sc_address(admin).expect("admin");
+        let grant_sc = encode_sc_grant(&[7u8; 32], admin, 1, b"USDC", 1_000_000, 1_800_000_000)
+            .expect("grant");
+        let cases: [(&str, Vec<Vec<u8>>); 5] = [
+            (
+                "approve_funding",
+                vec![
+                    admin_sc.clone(),
+                    encode_sc_bytes(&[9u8; 32]),
+                    encode_sc_u64(1_800_000_000),
+                ],
+            ),
+            ("set_pause", vec![admin_sc.clone(), encode_sc_bool(true)]),
+            ("revoke", vec![admin_sc.clone(), encode_sc_u32(2)]),
+            ("remove", vec![admin_sc.clone(), encode_sc_bytes(&[7u8; 32])]),
+            ("delegate", vec![admin_sc, grant_sc]),
+        ];
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("rt");
+        for (fn_name, args) in cases {
+            let xdr_b64 = rt
+                .block_on(try_prepare_soroban_invoke_xdr(
+                    &url, admin, contract, fn_name, &args,
+                ))
+                .expect("assembled governance XDR");
+            let raw = base64_decode(&xdr_b64).expect("base64");
+            assert_eq!(&raw[0..4], &2u32.to_be_bytes());
+            assert!(raw.windows(fn_name.len()).any(|w| w == fn_name.as_bytes()));
+        }
     }
 }
