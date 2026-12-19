@@ -1,0 +1,96 @@
+# Orbitra documentation
+
+Orbitra is policy-controlled, recoverable cross-chain treasury settlement on Stellar Testnet and Ethereum Sepolia. This is an unaudited testnet prototype; see [Limitations](LIMITATIONS.md).
+
+![Orbitra](assets/hero/orbitra-hero.svg)
+
+## Reading order for judges
+
+1. [Product overview](PRODUCT.md) - what Orbitra is and who it is for.
+2. [Architecture](ARCHITECTURE.md) - components and trust boundaries.
+3. [Treasury policies](TREASURY_POLICIES.md) and [Agent delegation](AGENT_DELEGATION.md) - how movement is controlled.
+4. [Settlement](SETTLEMENT.md) and [Recovery](RECOVERY.md) - delivered versus completed, and what happens on failure.
+5. [Supported routes](SUPPORTED_ROUTES.md) - the four routes and their evidence.
+6. [Demo guide](DEMO.md) - inspect the live proofs.
+7. [Security](SECURITY.md) and [Limitations](LIMITATIONS.md) - what is and is not claimed.
+
+## Getting Started
+
+| Page | Description |
+| :--- | :--- |
+| [Introduction](getting-started/overview.md) | Short overview of Orbitra. |
+| [Quickstart](getting-started/quickstart.md) | First API calls against a local or testnet stack. |
+| [Testnet setup](getting-started/testnet-setup.md) | Accounts, assets and configuration for testnet. |
+| [User guide](USER_GUIDE.md) | Step-by-step workflow and which surface (UI, API, SDK, contract) does what. |
+| [FAQ](faq.md) | Common questions. |
+| [Portal home](index.md) | Entry page of the documentation portal. |
+
+## Product
+
+| Page | Description |
+| :--- | :--- |
+| [Product overview](PRODUCT.md) | Positioning, capabilities and boundaries. |
+| [Use cases](USE_CASES.md) | Seven workflows with controls and implementation limits. |
+| [Treasury concepts](concepts/treasury.md) | Treasuries, accounts and authority. |
+| [Policy concepts](concepts/policies.md) | Spending policy summary and worked example. |
+| [Treasury policies](TREASURY_POLICIES.md) | Every policy field, lifecycle and error code. |
+| [Agents and authorization](concepts/agents-and-authorization.md) | Planner and grant summary. |
+| [Agent delegation](AGENT_DELEGATION.md) | Grants, proposals and exact-intent approval. |
+
+## Settlement
+
+| Page | Description |
+| :--- | :--- |
+| [Supported routes](SUPPORTED_ROUTES.md) | Directional route matrix and evidence. |
+| [Route capabilities](reference/route-capabilities.md) | Portal route reference. |
+| [Integrations overview](integrations/overview.md) | Providers at a glance. |
+| [Circle CCTP V2](integrations/cctp.md) | USDC routes, hook format and fees. |
+| [LayerZero OFT V2](integrations/layerzero.md) | `ORBLZ` outbound transfer. |
+| [Axelar ITS](integrations/axelar.md) | `ORBAX` outbound transfer. |
+| [Intent lifecycle](concepts/intent-lifecycle.md) | Intent states from draft to terminal. |
+| [Settlement](SETTLEMENT.md) | State machine, delivery versus settlement, reconciliation. |
+| [Settlement and recovery concepts](concepts/settlement-and-recovery.md) | Vault claim summary. |
+| [Recovery](RECOVERY.md) | Retry, reclaim, timelock and replay protection. |
+| [Money, fees and finality](concepts/money-fees-and-finality.md) | Atomic units, precision and fee rules. |
+
+## Developers
+
+| Page | Description |
+| :--- | :--- |
+| [Architecture](ARCHITECTURE.md) | Diagrams of components, flows and indexing. |
+| [Integration](INTEGRATION.md) | API, SDKs, examples and contract entrypoints. |
+| [API reference](developers/api-reference.md) | REST operations under `/api/v1`. |
+| [SDKs](developers/sdk.md) | TypeScript and Rust SDK usage. |
+| [Examples](developers/examples.md) | Runnable client examples. |
+| [Events and webhooks](developers/events-webhooks.md) | Event schemas and webhook status. |
+| [Errors](developers/errors.md) | Stable error codes. |
+| [Wallets](integrations/wallets.md) | Wallet and signing flows. |
+| [Contract addresses](reference/contract-addresses.md) | Deployed testnet contracts. |
+| [Local development](operators/local-development.md) | Run the stack locally. |
+| [Deployment](operators/deployment.md) | Operator deployment notes. |
+| [Monitoring and recovery](operators/monitoring-and-recovery.md) | Operations and incident handling. |
+
+## Trust & Verification
+
+| Page | Description |
+| :--- | :--- |
+| [Security](SECURITY.md) | Authority model and trust assumptions. |
+| [Trust model](security/trust-model.md) | Portal trust-model summary. |
+| [Security limitations](security/limitations.md) | Portal limitations summary. |
+| [Limitations](LIMITATIONS.md) | Verified boundaries and deployed contract facts. |
+| [Release evidence](reference/release-evidence.md) | Live proofs `L01`-`L08`. |
+| [Testing](TESTING.md) | Verification commands and evidence scope. |
+
+## Resources
+
+| Page | Description |
+| :--- | :--- |
+| [Demo guide](DEMO.md) | Reproducible walk-through for judges. |
+| [Roadmap](ROADMAP.md) | Shipped, in-flight and hypothetical work. |
+| [Glossary](GLOSSARY.md) | Term definitions. |
+| [Assets](assets/README.md) | Visual asset inventory and design rules. |
+| [Contributing](../CONTRIBUTING.md) | How to contribute. |
+| [Security policy](../SECURITY.md) | Vulnerability disclosure. |
+| [Changelog](../CHANGELOG.md) | Change history. |
+
+Back to the [repository README](../README.md).

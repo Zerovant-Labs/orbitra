@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Orbitra, OrbitraUnavailableError } from "@orbitra/sdk";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import type { CanonicalRouteEntry, DocSearchResult, Mode } from "../docs";
 
 export function CopyCodeButton({
@@ -47,20 +47,76 @@ export function CopyCodeButton({
 export function CodeBlockPanel({
   code,
   language,
+  children,
 }: {
   code: string;
   language: string;
+  children?: ReactNode;
 }) {
   return (
     <div className="orb-code-block">
       <div className="orb-code-header">
-        <span className="orb-mono">{language}</span>
+        <span className="orb-mono orb-code-lang">{language}</span>
         <CopyCodeButton text={code} label="Copy" />
       </div>
-      <pre className="orb-code-pre">
-        <code>{code}</code>
+      <pre className="orb-code-pre" tabIndex={0}>
+        <code>{children ?? code}</code>
       </pre>
     </div>
+  );
+}
+
+export function DocsToc({
+  items,
+  label,
+  spy = true,
+}: {
+  items: readonly { id: string; text: string; depth: 2 | 3 }[];
+  label: string;
+  spy?: boolean;
+}) {
+  const [active, setActive] = useState<string>("");
+
+  useEffect(() => {
+    // Headings are rendered by the shared markdown renderer without ids; assign
+    // the same deterministic ids the server used to build this list, by order.
+    const headings = Array.from(
+      document.querySelectorAll<HTMLElement>(".orb-docs-article h2, .orb-docs-article h3"),
+    );
+    headings.forEach((heading, index) => {
+      const item = items[index];
+      if (item && !heading.id) {
+        heading.id = item.id;
+      }
+    });
+    if (!spy || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.filter((entry) => entry.isIntersecting);
+        if (visible.length > 0) {
+          setActive(visible[0].target.id);
+        }
+      },
+      { rootMargin: "-80px 0px -70% 0px" },
+    );
+    headings.forEach((heading) => observer.observe(heading));
+    return () => observer.disconnect();
+  }, [items, spy]);
+
+  return (
+    <nav aria-label={label}>
+      <ul className="orb-docs-toc-list">
+        {items.map((item) => (
+          <li key={item.id} data-depth={item.depth}>
+            <a href={`#${item.id}`} aria-current={active === item.id ? "location" : undefined}>
+              {item.text}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }
 
@@ -646,8 +702,8 @@ export function DocsSearchClient({
     : [];
 
   return (
-    <section className="orb-panel" aria-labelledby="docs-search-heading">
-      <h2 id="docs-search-heading">Search</h2>
+    <section className="orb-panel orb-docs-search" aria-labelledby="docs-search-heading">
+      <h2 id="docs-search-heading" className="orb-docs-search-title">Search</h2>
       <div className="orb-field">
         <label htmlFor={inputId} className="orb-label">
           Search documentation by title or topic

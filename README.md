@@ -1,67 +1,231 @@
-# Orbitra
+<div align="center">
 
-**One treasury. Multiple chains.** Move capital. Verify outcomes.
+<img src="docs/assets/hero/orbitra-hero.svg" alt="Orbitra: one treasury, multiple chains. Policy-controlled, recoverable cross-chain treasury settlement on Stellar." width="100%">
 
-Orbitra is policy-controlled, recoverable settlement infrastructure for cross-chain treasury operations. It is not a bridge aggregator. A bridge tells you a transfer was delivered; Orbitra tells you whether the money you meant to move actually did its job, under rules your treasury approved in advance, and gives you a defined path when the last step fails.
+<br>
+
+**Policy-controlled, recoverable settlement for cross-chain treasury operations.**<br>
+Move capital. Verify outcomes.
+
+<br>
+
+[**Launch testnet app**](https://orbitra.79-137-204-191.nip.io/app) &nbsp;|&nbsp;
+[**Documentation**](docs/README.md) &nbsp;|&nbsp;
+[**Demo guide**](docs/DEMO.md) &nbsp;|&nbsp;
+[**On-chain evidence**](#on-chain-verification-evidence)
+
+<sub>Testnet prototype &nbsp;|&nbsp; Unaudited &nbsp;|&nbsp; Stellar Testnet + Ethereum Sepolia &nbsp;|&nbsp; Test assets only &nbsp;|&nbsp; [License](LICENSE)</sub>
+
+</div>
 
 > **Status: public testnet prototype (Stellar Testnet + Ethereum Sepolia). Unaudited. Test assets only. No mainnet.** Read [Limitations](docs/LIMITATIONS.md) before relying on any claim below.
 
-## 1. In 30 seconds
+---
 
-- **The problem:** moving funds across chains is easy to start and hard to trust. Funds can arrive but the business action that was supposed to use them can fail, and nobody is clearly allowed to move the money in the first place.
-- **What Orbitra does:** a treasury publishes a spending policy on-chain (assets, routes, recipients, caps, approvers). Every transfer must match that policy and be approved by named humans before it can leave. Funds arrive at a destination vault that applies a specific action and, if that action fails, holds the funds in a claim only the named beneficiary can retry or reclaim.
-- **What is proven today:** real USDC settlement in both directions via Circle CCTP V2, a controlled destination failure that ended in an on-chain reclaim, and test-token transfers over LayerZero OFT V2 and Axelar ITS. Transaction links are in [section 15](#15-on-chain-verification-evidence).
-- **What is not:** autonomous agent spending, mainnet, real funds, an audit, or recovery for every route. See [section 16](#16-security-model-and-limitations).
+## Orbitra in 30 seconds
 
-## 2. Links
+Orbitra is **policy-controlled cross-chain treasury and settlement infrastructure**. It is not a bridge aggregator.
 
-| What | Where |
-| :--- | :--- |
-| Live testnet app and API | [orbitra.79-137-204-191.nip.io](https://orbitra.79-137-204-191.nip.io) (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`) |
-| Demo guide (judges) | [docs/DEMO.md](docs/DEMO.md) |
-| Documentation portal | `/docs` on the live site; sources in [docs/](docs/) |
-| Verification evidence | [evidence/lead/live/](evidence/lead/live) (`L01`-`L08`), [config/testnet.manifest.json](config/testnet.manifest.json), [docs/TESTING.md](docs/TESTING.md) |
-| API contract | [spec/openapi.yaml](spec/openapi.yaml) |
+A bridge tells you a transfer was *delivered*. Orbitra tells you whether the money you meant to move actually did its job, under rules your treasury approved in advance, and gives you a defined path when the final step fails.
 
-Runtime config is bound to `config/testnet.manifest.json` (`revision = R2.1`, `specDigest = e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`) with `orbitra-api`, `orbitra-web`, `orbitra-indexer` and PostgreSQL 17.
+1. A treasury publishes a **spending policy** on-chain: asset, routes, recipients, caps, approvers.
+2. Every transfer must match that policy and be **approved by named humans** over the exact intent before it can leave.
+3. Funds land in a **segregated destination claim**. The business action runs separately, and if it fails the beneficiary can retry or reclaim the exact funded amount.
+4. An indexer and ledger record what happened. The database never grants authority.
 
-## 3. What Orbitra is
+<table>
+<tr>
+<td width="50%" valign="top">
 
-A treasury control plane plus settlement layer made of:
+**Without Orbitra**
 
-- a Soroban **TreasuryPolicy** contract that holds versioned spending rules, approvals, agent grants, budget reservations and dispatch;
-- three Soroban **rail contracts** (CCTP, LayerZero OFT, Axelar ITS) that only the policy contract can drive;
-- an EVM **OrbitraVault** and **ReferenceDeposit** on Sepolia that receive CCTP funds into a segregated claim, apply one supported destination action and support retry or reclaim;
-- an API, indexer and PostgreSQL projection for intents, timelines, ledger and audit history;
-- a web app, a TypeScript SDK (`packages/sdk`) and a Rust SDK (`crates/sdk`), plus a deterministic bounded planner (`crates/agent`).
+- "Delivered" is treated as "done"
+- Shared keys or off-chain checks any wallet can bypass
+- Agents either can sign everything or do nothing
+- A failed destination call strands funds with no owner
+- Fees, in-flight funds and 7-to-6 decimal rounding tracked by hand
 
-Deep dive: [docs/PRODUCT.md](docs/PRODUCT.md).
+</td>
+<td width="50%" valign="top">
 
-## 4. The real-world problem
+**With Orbitra**
 
-1. **Delivery is not settlement.** A bridge can report "delivered" while the invoice payment, deposit or contract call that was the reason for the transfer reverted.
-2. **Authority is vague.** Treasury teams share keys or rely on off-chain checks that an independent wallet can bypass.
-3. **Agents are risky.** Automation that can sign can drain; automation that cannot act is not useful.
-4. **Accounting is fragmented.** In-flight funds, fees, rounding between chains (7-decimal Stellar vs 6-decimal EVM USDC) and failed actions are tracked by hand.
+- Delivery and business outcome are separate, evidence-backed states
+- Limits enforced inside a Soroban contract, bound to the exact intent digest
+- Agents propose within a grant; humans authorize dispatch
+- Eligible failures sit in a beneficiary-only claim with retry and reclaim
+- Append-only ledger, audit events and reconciliation
 
-## 5. How Orbitra solves it
+</td>
+</tr>
+</table>
 
-| Problem | Orbitra mechanism | Where enforced |
-| :--- | :--- | :--- |
-| Unauthorized or oversized transfers | Versioned policy: asset, routes, beneficiaries, actions, per-intent, daily and cumulative caps, fee caps, minimum receipt, approval threshold | Soroban `TreasuryPolicy` |
-| Tampering after approval | Approvals bind to the exact intent digest (`ORBITRA/INTENT/1`); any change fails verification | Soroban `TreasuryPolicy` |
-| Agent overreach | Grants bound to one agent, route, asset, per-proposal cap and expiry; agents can only propose; humans approve the exact digest | Soroban `TreasuryPolicy`, `crates/agent` |
-| Delivered but not applied | Destination claim in `OrbitraVault`; action applied separately and verified by balance delta | Sepolia `OrbitraVault` |
-| Failed destination action | Retry, or beneficiary-only single reclaim of the exact funded amount | Sepolia `OrbitraVault` |
-| Unclear accounting | Indexer, append-only ledger and audit events; Postgres is a projection, never authority | `crates/indexer`, `migrations/` |
+---
 
-## 6. Target customers and use cases
+## What you can do today
 
-Treasury teams, fintech liquidity desks, DAOs, DeFi protocol treasuries, businesses paying suppliers across chains, developers embedding settlement through the API/SDK, and teams that want bounded agent proposals. Each workflow, with controls and exactly what is implemented today versus illustrative, is in [docs/USE_CASES.md](docs/USE_CASES.md):
+<table>
+<tr>
+<td width="33%" valign="top">
 
-cross-chain rebalancing, supplier payments, DAO treasury governance, fintech liquidity management, DeFi treasury operations, bounded agent operations, embedded settlement.
+**Define policy**<br>
+Versioned on-chain rules: one asset, routes, beneficiaries, actions, per-intent, daily and cumulative caps, fee and native caps, minimum receipt, approval threshold.
 
-## 7. Capability matrix
+</td>
+<td width="33%" valign="top">
+
+**Authorize exactly**<br>
+Approvers sign the intent digest (`ORBITRA/INTENT/1`). Change anything after approval and verification fails. The proposer cannot approve their own intent.
+
+</td>
+<td width="33%" valign="top">
+
+**Bound agents**<br>
+Grants limit an agent to one route, one asset, a per-proposal cap and an expiry. Agents propose; they cannot dispatch.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**Settle over three rails**<br>
+Circle CCTP V2 (USDC, both directions), LayerZero OFT V2 (`ORBLZ`) and Axelar ITS (`ORBAX`), outbound from Stellar to Sepolia.
+
+</td>
+<td valign="top">
+
+**Recover eligible failures**<br>
+On the outbound CCTP route a rejected destination action leaves funds in `OrbitraVault`. Only the beneficiary can retry or reclaim.
+
+</td>
+<td valign="top">
+
+**Reconcile**<br>
+Intent timelines, ledger, audit events and reports through the API and web app. PostgreSQL is a projection, not authority.
+
+</td>
+</tr>
+</table>
+
+Who it is for: treasury teams, fintech liquidity desks, DAOs, DeFi protocol treasuries, businesses paying suppliers across chains, and developers embedding settlement. See [use cases](docs/USE_CASES.md).
+
+<p align="center">
+<img src="docs/assets/diagrams/use-cases.svg" alt="Seven treasury use cases, marked as implemented or illustrative." width="100%">
+</p>
+
+---
+
+## How it works
+
+<p align="center">
+<img src="docs/assets/diagrams/settlement-lifecycle.svg" alt="Settlement lifecycle from intent and approval through reservation, source submission, provider delivery, destination receipt and action to COMPLETED, with DENIED, DELAYED and recovery branches." width="100%">
+</p>
+
+1. Admin signs in (Stellar SEP-10 session), opens a treasury and links Stellar and Sepolia accounts.
+2. Admin drafts a policy, simulates it and activates it on-chain as the next version.
+3. A member, or an agent holding a grant, proposes an **intent** (route, amount, beneficiary, action). The API requests a quote.
+4. The policy is evaluated deterministically. A denial stops here with a stable error.
+5. The required number of distinct approvers approve the exact intent digest in their wallets.
+6. The operator reserves budget and dispatches; the source transaction is prepared, signed and submitted.
+7. The indexer tracks source finality, provider delivery and destination receipt.
+8. On outbound CCTP the vault funds a claim and the action executes (`COMPLETED`); if it fails the intent becomes `RECOVERABLE` and the beneficiary can retry or `RECLAIM`.
+9. The ledger and audit history record amounts, fees and evidence.
+
+Statuses come from [`spec/domain-types.yaml`](spec/domain-types.yaml). Missing evidence is unknown, never success. Details: [User guide](docs/USER_GUIDE.md), [Settlement](docs/SETTLEMENT.md).
+
+### Policy engine
+
+<p align="center">
+<img src="docs/assets/diagrams/policy-engine.svg" alt="Policy version fields checked against each intent in the Soroban TreasuryPolicy contract, producing allow or deny outcomes." width="100%">
+</p>
+
+A policy version holds: start and expiry, one permitted asset, allowed routes, approved beneficiaries, allowed destination actions, a per-intent cap, a daily cap, a cumulative exposure ceiling, an absolute provider fee cap, a native-token (XLM) cap, a minimum settlement amount, an approval threshold and the authorized approvers. Exposure is cumulative, not released on completion, and fee caps are absolute amounts, not percentages. Full semantics: [Treasury policies](docs/TREASURY_POLICIES.md).
+
+### Agents propose, humans authorize
+
+<p align="center">
+<img src="docs/assets/diagrams/agent-approval.svg" alt="An agent with a grant proposes an intent; human approvers sign the exact digest; the operator reserves and dispatches. The agent cannot dispatch." width="100%">
+</p>
+
+The planner computes a deterministic deficit against a declared target and creates an explainable proposal. The contract re-checks the grant at approval, reservation and dispatch. A grant cap is a per-proposal cap, not a daily limit. There is no autonomous spending. See [Agent delegation](docs/AGENT_DELEGATION.md).
+
+---
+
+## Networks, assets and routes
+
+<p align="center">
+<img src="docs/assets/diagrams/network-topology.svg" alt="Stellar Testnet and Ethereum Sepolia connected by Circle CCTP, LayerZero and Axelar, with Orbitra contracts on each chain." width="100%">
+</p>
+
+<p align="center">
+<img src="docs/assets/diagrams/provider-routes.svg" alt="The four supported routes with direction, asset, operation, policy control and recovery support." width="100%">
+</p>
+
+All four routes are enabled in the testnet manifest and `LIVE_VERIFIED`.
+
+| Route ID | Direction | Provider | Asset | Operation | Policy-controlled | Recovery |
+| :--- | :--- | :--- | :--- | :--- | :---: | :--- |
+| `cctp-stellar-sepolia-usdc-v1` | Stellar to Sepolia (domain `27` to `0`) | Circle CCTP V2 | USDC | `TRANSFER_AND_ACTION` (`REFERENCE_DEPOSIT`) | Yes | Retry, then beneficiary reclaim |
+| `cctp-sepolia-stellar-usdc-v1` | Sepolia to Stellar (domain `0` to `27`) | Circle CCTP V2 | USDC | `TRANSFER` (assisted funding) | No (separate funding approval) | None |
+| `oft-stellar-sepolia-orblz-v1` | Stellar to Sepolia (EID `40600` to `40161`) | LayerZero OFT V2 | `ORBLZ` test token | `TRANSFER` | Yes | None |
+| `its-stellar-sepolia-orbax-v1` | Stellar to Sepolia | Axelar ITS | `ORBAX` test token | `TRANSFER` | Yes | None |
+
+Only CCTP carries USDC. LayerZero and Axelar move purpose-built test tokens, outbound only. Inbound funding is assisted and is not policy-controlled. Details: [Supported routes](docs/SUPPORTED_ROUTES.md).
+
+---
+
+## Settlement and recovery
+
+<p align="center">
+<img src="docs/assets/diagrams/success-vs-recovery.svg" alt="Side-by-side: a completed 1 USDC outbound settlement versus a 2 USDC over-cap destination rejection that is reclaimed by the beneficiary." width="100%">
+</p>
+
+Recovery applies **only** to funds that reached `OrbitraVault` on the outbound CCTP route. It is not a reversal of a bridge transfer: the burn and mint stay final. LayerZero, Axelar and inbound CCTP have no recovery path. Guides: [Settlement](docs/SETTLEMENT.md), [Recovery](docs/RECOVERY.md).
+
+---
+
+## Product
+
+### Screenshots
+
+Genuine captures of the live testnet deployment, unedited apart from compression. Public pages show real content. The `/app` workspace is shown in its **signed-out state** (no wallet was connected), so it demonstrates layout and navigation, not treasury data.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/assets/screenshots/home-desktop-dark.png" alt="Orbitra landing page with hero and interactive settlement graph." width="100%"><br>
+<sub><strong>Landing page.</strong> Hero and interactive settlement graph (<code>/</code>).</sub>
+</td>
+<td width="50%" valign="top">
+<img src="docs/assets/screenshots/integrations-desktop-dark.png" alt="Orbitra integrations page listing supported routes and providers." width="100%"><br>
+<sub><strong>Route explorer.</strong> Supported networks, assets and routes (<code>/integrations</code>).</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/assets/screenshots/product-desktop-dark.png" alt="Orbitra product page describing treasury, policy and settlement workflow." width="100%"><br>
+<sub><strong>Product overview.</strong> Policy, settlement and recovery (<code>/product</code>).</sub>
+</td>
+<td width="50%" valign="top">
+<img src="docs/assets/screenshots/demo-desktop-dark.png" alt="Orbitra demo page presenting the testnet walkthrough." width="100%"><br>
+<sub><strong>Demo.</strong> Testnet walkthrough and evidence (<code>/demo</code>).</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/assets/screenshots/app-policies-desktop-dark.png" alt="Orbitra app policies page in its signed-out state asking the user to connect a wallet." width="100%"><br>
+<sub><strong>Policies workspace, signed out.</strong> Requires a connected wallet and session (<code>/app/policies</code>).</sub>
+</td>
+<td width="50%" valign="top">
+<img src="docs/assets/screenshots/docs-policies-desktop-dark.png" alt="Orbitra documentation portal showing the spending policies page." width="100%"><br>
+<sub><strong>Documentation portal.</strong> Spending policies (<code>/docs/concepts/policies</code>).</sub>
+</td>
+</tr>
+</table>
+
+Signed-in views of the transfer, approval, recovery and ledger screens are not captured yet; see [docs/assets/screenshots/MANIFEST.md](docs/assets/screenshots/MANIFEST.md) for every capture and its exact state.
+
+### Capability matrix
 
 Legend: **Contract** = on-chain code in this repo; **API** = route in `crates/api`; **UI** = page in `apps/web`; **Live** = exercised on public testnet with recorded evidence; **Local** = covered by local tests only.
 
@@ -82,105 +246,36 @@ Legend: **Contract** = on-chain code in this repo; **API** = route in `crates/ap
 | Orbitra CLI | No | No | No | Not provided. Use SDKs, `examples/`, `stellar` CLI and `scripts/testnet/` |
 | Autonomous agent dispatch | No | No | No | Not supported |
 
-## 8. End-to-end workflow
+---
 
-1. Admin signs in (Stellar SEP-10 session) and creates or opens a treasury, linking Stellar and Sepolia accounts.
-2. Admin drafts a policy, simulates it, and activates it on-chain as the next version.
-3. A member, or an agent holding a grant, proposes an **intent** with a route, amount, beneficiary and action. The API requests a quote.
-4. The policy is evaluated deterministically; a denial stops here with a stable error.
-5. The required number of distinct approvers approve the exact intent digest in their wallets.
-6. The operator reserves budget and dispatches. The source transaction is prepared, signed and submitted.
-7. The indexer tracks source finality, provider delivery and destination receipt.
-8. On CCTP outbound the vault funds a claim, the action executes, and the intent becomes `COMPLETED`; if it fails it becomes `RECOVERABLE` and the beneficiary can retry or `RECLAIM`.
-9. The ledger and audit history record amounts, fees and evidence.
+## Architecture and security
 
-Step-by-step with who can do what: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
+<p align="center">
+<img src="docs/assets/diagrams/architecture.svg" alt="System architecture: web app, API, planner, indexer and PostgreSQL projection off-chain; Soroban policy and rail contracts and Sepolia vault on-chain; external providers." width="100%">
+</p>
 
-## 9. Treasury policy engine and governance
+<p align="center">
+<img src="docs/assets/diagrams/security-boundaries.svg" alt="Authorization and trust boundaries for admins, operator, agent, beneficiary, indexer and providers." width="100%">
+</p>
 
-A policy version contains: start and expiry, one permitted asset, allowed routes, approved beneficiaries, allowed destination actions, a per-intent cap, a daily cap, a cumulative exposure ceiling, an absolute provider fee cap, a native-token (XLM) cap, a minimum settlement amount, an approval threshold and the authorized approvers.
+- **Authority is on-chain.** PostgreSQL and the indexer never create spend permission or fabricate receipt.
+- **Humans authorize.** Agents propose; approvers sign the exact intent digest; the proposer cannot approve its own intent.
+- **Replay protection:** nonce and digest tracking on Stellar and `usedNonce`/`usedDigest` on the vault.
+- **Trust assumptions:** Circle attesters, LayerZero and Axelar infrastructure, Stellar and Sepolia RPC providers.
+- **Known limits:** a single test admin key controls the shared testnet policy contract (`L01`); unaudited; recovery on one route only; LayerZero and Axelar use test tokens; amounts must satisfy 7-to-6 decimal precision (`gross % 10 == 0`); features on the unmerged `integration/r3` branch (wallet picker, organization invites) are not documented here as shipped.
 
-Precise semantics (and common misreadings, such as exposure being cumulative rather than released, and fee caps being absolute amounts rather than percentages) are in [docs/TREASURY_POLICIES.md](docs/TREASURY_POLICIES.md).
+Read [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md) and [Limitations](docs/LIMITATIONS.md).
 
-## 10. Agent delegation and authorization boundaries
+---
 
-An agent address receives a **grant**: one route, one asset, a per-proposal amount cap and an expiry. The planner computes a deterministic deficit against a declared target and creates an explainable **proposal**. **The agent cannot dispatch.** A human approves the exact intent, and the contract checks the grant again at approval, reservation and dispatch. A grant cap is not a daily limit. See [docs/AGENT_DELEGATION.md](docs/AGENT_DELEGATION.md).
+## On-chain verification evidence
 
-## 11. Supported networks, assets and routes
+Runtime config is bound to `config/testnet.manifest.json` (`revision = R2.1`, `specDigest = e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`) with `orbitra-api`, `orbitra-web`, `orbitra-indexer` and PostgreSQL 17. Evidence JSON for each case lives in [`evidence/lead/live/`](evidence/lead/live). Every proof is testnet; none is a mainnet or real-value claim.
 
-Networks: `stellar:testnet` and `eip155:11155111` (Ethereum Sepolia). All four routes are enabled in the testnet manifest and `LIVE_VERIFIED`.
+<details>
+<summary><strong>Deployed contracts</strong> (6 Soroban, 4 EVM)</summary>
 
-| Route ID | Direction | Provider | Asset | Operation | Policy-controlled | Recovery |
-| :--- | :--- | :--- | :--- | :--- | :---: | :--- |
-| `cctp-stellar-sepolia-usdc-v1` | Stellar to Sepolia (domain `27` to `0`) | Circle CCTP V2 | USDC | `TRANSFER_AND_ACTION` (`REFERENCE_DEPOSIT`) | Yes | Retry, then beneficiary reclaim |
-| `cctp-sepolia-stellar-usdc-v1` | Sepolia to Stellar (domain `0` to `27`) | Circle CCTP V2 | USDC | `TRANSFER` (assisted funding) | No (separate funding approval) | None |
-| `oft-stellar-sepolia-orblz-v1` | Stellar to Sepolia (EID `40600` to `40161`) | LayerZero OFT V2 | `ORBLZ` test token | `TRANSFER` | Yes | None |
-| `its-stellar-sepolia-orbax-v1` | Stellar to Sepolia | Axelar ITS | `ORBAX` test token | `TRANSFER` | Yes | None |
-
-Only CCTP carries USDC. LayerZero and Axelar move purpose-built test tokens, and neither is bidirectional here. Details: [docs/SUPPORTED_ROUTES.md](docs/SUPPORTED_ROUTES.md).
-
-## 12. Settlement lifecycle and recovery
-
-Statuses (from `spec/domain-types.yaml`): `DRAFT`, `DENIED`, `AWAITING_APPROVAL`, `AUTHORIZED`, `RESERVED`, `PREPARED`, `SUBMISSION_UNKNOWN`, `SUBMITTED`, `FAILED_SOURCE`, `FINALIZED`, `PENDING`, `DELAYED`, `DELIVERED`, `RECEIVED`, `ACTION_PENDING`, `ACTION_FAILED`, `RECOVERABLE`, `RETRY_PENDING`, `COMPLETED`, `RECLAIMED`, `RECONCILIATION_REQUIRED`, `CANCELLED`, `EXPIRED`. Missing evidence is unknown, never success.
-
-Recovery applies **only** to funds that reached the Orbitra `OrbitraVault` on the outbound CCTP route. It is not a reversal of a bridge transfer, and LayerZero, Axelar and inbound CCTP have no recovery path. Guides: [docs/SETTLEMENT.md](docs/SETTLEMENT.md), [docs/RECOVERY.md](docs/RECOVERY.md).
-
-## 13. System architecture
-
-```mermaid
-flowchart LR
-  subgraph Human["Humans and wallets"]
-    ADM[Admins / approvers]
-    OPS[Operator]
-  end
-  subgraph Off["Off-chain, non-authoritative"]
-    WEB[apps/web]
-    API[orbitra-api]
-    PLAN[orbitra-agent planner]
-    IDX[orbitra-indexer]
-    PG[(PostgreSQL 17 projections)]
-  end
-  subgraph Stellar["Stellar Testnet, authoritative"]
-    POL[TreasuryPolicy]
-    RC[RailCctp]
-    RL[RailLayerzero]
-    RA[RailAxelar]
-  end
-  subgraph Providers["External providers"]
-    CCTP[Circle CCTP V2 + Iris]
-    LZ[LayerZero V2]
-    AX[Axelar ITS]
-  end
-  subgraph Sepolia["Ethereum Sepolia"]
-    VAULT[OrbitraVault]
-    REF[ReferenceDeposit]
-    OFT[OrbitraTestOFT]
-    ITK[ORBAX InterchainToken]
-  end
-  ADM --> WEB --> API
-  PLAN --> API
-  API --> PG
-  OPS --> POL
-  ADM -->|approve digest| POL
-  POL --> RC & RL & RA
-  RC --> CCTP --> VAULT --> REF
-  RL --> LZ --> OFT
-  RA --> AX --> ITK
-  IDX -->|observe| Stellar & Sepolia & Providers
-  IDX --> PG
-```
-
-Eight detailed diagrams are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-
-## 14. Live demonstration and screenshots
-
-[docs/DEMO.md](docs/DEMO.md) walks through treasury access, policy inspection, intent creation, approvals, a completed outbound USDC settlement, a policy rejection, a recoverable destination action and reclaim, inbound USDC funding, LayerZero and Axelar transfers, and history and reconciliation, noting for each step whether it runs in the UI, the API, or only by script or direct contract call.
-
-No application screenshots are committed yet. We do not substitute mock-ups; the demo guide lists the exact routes to capture.
-
-## 15. On-chain verification evidence
-
-### Deployed contracts
+<br>
 
 | Component | Network | Address |
 | :--- | :--- | :--- |
@@ -195,7 +290,12 @@ No application screenshots are committed yet. We do not substitute mock-ups; the
 | `OrbitraTestOFT` (EVM) | `eip155:11155111` | [`0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342`](https://sepolia.etherscan.io/address/0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342) |
 | `ORBAX` InterchainToken (EVM) | `eip155:11155111` | [`0xd1b6312217c8ce503be60a067a3b70a663941d8a`](https://sepolia.etherscan.io/address/0xd1b6312217c8ce503be60a067a3b70a663941d8a) |
 
-### Live verification (`L01`-`L08` + L1 adversarial proofs)
+</details>
+
+<details>
+<summary><strong>Live verification cases</strong> (<code>L01</code>-<code>L08</code> and L1 adversarial proofs)</summary>
+
+<br>
 
 - **`L01` Policy upgrade and multi-rail wiring:** WASM `3bfa1d035fdb423c7beae3bd88b54ce5c903a102e8b2b8b06e74669624954a4f` ([`f3cd5955...`](https://stellar.expert/explorer/testnet/tx/f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2)) and `set_rails` ([`e78ed10b...`](https://stellar.expert/explorer/testnet/tx/e78ed10bd70f8cc90e0e72dc93ddd599af7a0b661ce499c5620852e958f948b2))
 - **`L02` Sepolia -> Stellar USDC:** Standard burn [`0x1996084883e8de8de8601ffd641bf717a3f4352e3af4a724fa92c2e66c66f11e`](https://sepolia.etherscan.io/tx/0x1996084883e8de8de8601ffd641bf717a3f4352e3af4a724fa92c2e66c66f11e) -> `mint_and_forward` [`3667e3b2f58163e30ca3c937d2a8786df0e90106fc9b37cb538148e4a5bd47fc`](https://stellar.expert/explorer/testnet/tx/3667e3b2f58163e30ca3c937d2a8786df0e90106fc9b37cb538148e4a5bd47fc); Fast burn [`0x880219d93b6e2f02b3ea83417363349d2df709a2ed7c1b25775e951e34105148`](https://sepolia.etherscan.io/tx/0x880219d93b6e2f02b3ea83417363349d2df709a2ed7c1b25775e951e34105148) -> [`4f3db6847737caf30be3cddeea7683cfe9f79cd162590cef6da96a4501d51763`](https://stellar.expert/explorer/testnet/tx/4f3db6847737caf30be3cddeea7683cfe9f79cd162590cef6da96a4501d51763)
@@ -207,21 +307,20 @@ No application screenshots are committed yet. We do not substitute mock-ups; the
 - **`L08` API and reconciliation walkthrough** against the public testnet (see [evidence/lead/live/L08.json](evidence/lead/live/L08.json) for its stated limitations).
 - **Adversarial L1 `FAILED` enforcement:** duplicate `OrbitraVault.receiveCctp` [`0x65dab2fb...`](https://sepolia.etherscan.io/tx/0x65dab2fb2aec2ee7f1d6f6d83bd96791e762eaaf7d37f144fac9f31e6fa085f4) and non-endpoint `OrbitraTestOFT.lzReceive` [`0xe587f540...`](https://sepolia.etherscan.io/tx/0xe587f5404712857e8eddd03a4d03b281d9a8bf7af861675a213f9de3d3959299) reverted on Sepolia (`status 0x0`).
 
-Evidence JSON for each case lives in `evidence/lead/live/`. Every proof is testnet; none is a mainnet or real-value claim.
+</details>
 
-## 16. Security model and limitations
+---
 
-- **Authority is on-chain.** PostgreSQL and the indexer never create spend permission or fabricate receipt.
-- **Humans authorize.** Agents propose; approvers sign the exact intent digest; the proposer cannot approve its own intent.
-- **Replay protection:** nonce and digest tracking on Stellar and `usedNonce`/`usedDigest` on the vault.
-- **Trust assumptions:** Circle attesters, LayerZero and Axelar infrastructure, Stellar and Sepolia RPC providers.
-- **Known limits:** single test admin key controls the shared testnet policy contract (`L01`); unaudited; recovery only on one route; LayerZero and Axelar use test tokens; amounts must satisfy 7-to-6 decimal precision (`gross % 10 == 0`); features on the unmerged `integration/r3` branch (wallet picker, organization invites) are not documented here as shipped.
+## Developer quickstart
 
-Read [docs/SECURITY.md](docs/SECURITY.md) and [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
+<details open>
+<summary><strong>Prerequisites</strong></summary>
 
-## 17. Developer quickstart and integration
+<br>
 
-Prerequisites: Rust `1.100.1` with target `wasm32v1-none`; Node `v22.22.0` and `pnpm` `10.32.1`; Python `3.14`; Foundry `1.5.1` and `solc` `0.8.30`; PostgreSQL `17.10+` or Docker; `jq` and `gitleaks`.
+Rust `1.100.1` with target `wasm32v1-none`; Node `v22.22.0` and `pnpm` `10.32.1`; Python `3.14`; Foundry `1.5.1` and `solc` `0.8.30`; PostgreSQL `17.10+` or Docker; `jq` and `gitleaks`.
+
+</details>
 
 ```bash
 # Clean-clone verification, from the repository root
@@ -241,25 +340,37 @@ pnpm --filter @orbitra/web start
 # or: docker compose --profile foundation up --build
 ```
 
-Use the API from code with the in-repo SDKs (`@orbitra/sdk` is private and not published to npm) or the example clients in [examples/](examples/README.md) (`health`, `routes`, `quickstart`, `inspect`). Build Soroban WASM with `cargo build --release --target wasm32v1-none --locked --offline -p orbitra-treasury-policy -p orbitra-soroban-cctp -p orbitra-soroban-layerzero -p orbitra-soroban-axelar`. Live harnesses are in [scripts/testnet/README.md](scripts/testnet/README.md).
+Use the API from code with the in-repo SDKs (`@orbitra/sdk` is private and not published to npm) or the example clients in [examples/](examples/README.md) (`health`, `routes`, `quickstart`, `inspect`). Build Soroban WASM with:
 
-Guides: [docs/INTEGRATION.md](docs/INTEGRATION.md), [docs/TESTING.md](docs/TESTING.md).
+```bash
+cargo build --release --target wasm32v1-none --locked --offline \
+  -p orbitra-treasury-policy -p orbitra-soroban-cctp \
+  -p orbitra-soroban-layerzero -p orbitra-soroban-axelar
+```
 
-## 18. Roadmap, contribution and licensing
+Live harnesses: [scripts/testnet/README.md](scripts/testnet/README.md). Guides: [Integration](docs/INTEGRATION.md), [Testing](docs/TESTING.md).
 
-Roadmap with explicit non-commitments: [docs/ROADMAP.md](docs/ROADMAP.md). Contributions: [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md). Change history: [CHANGELOG.md](CHANGELOG.md).
-
-Licensed under [LICENSE](LICENSE). See [NOTICE](NOTICE) for third-party and dependency notices.
+---
 
 ## Repository layout
 
-- `contracts/stellar/`: Soroban contracts (`treasury-policy`, `rail-cctp`, `rail-layerzero`, `rail-axelar`)
-- `contracts/external/`: Solidity (`OrbitraVault`, `ReferenceDeposit`, `OrbitraTestOFT`)
-- `crates/`: domain, settlement reducer, rail clients, `orbitra-api`, `orbitra-indexer`, `orbitra-sdk`, `orbitra-agent`
-- `packages/`: `@orbitra/generated-types`, `@orbitra/sdk`
-- `apps/web/`: Next.js web console, docs portal and marketing site
-- `migrations/`, `spec/`, `config/`, `scripts/`, `evidence/`, `docs/`, `examples/`
+| Path | Contents |
+| :--- | :--- |
+| `contracts/stellar/` | Soroban contracts (`treasury-policy`, `rail-cctp`, `rail-layerzero`, `rail-axelar`) |
+| `contracts/external/` | Solidity (`OrbitraVault`, `ReferenceDeposit`, `OrbitraTestOFT`) |
+| `crates/` | domain, settlement reducer, rail clients, `orbitra-api`, `orbitra-indexer`, `orbitra-sdk`, `orbitra-agent` |
+| `packages/` | `@orbitra/generated-types`, `@orbitra/sdk` |
+| `apps/web/` | Next.js web console, docs portal and marketing site |
+| `migrations/`, `spec/`, `config/`, `scripts/`, `evidence/`, `docs/`, `examples/` | schema, canonical specs, runtime config, tooling, proofs, documentation, example clients |
 
-## Documentation index
+## Roadmap, contributing and license
 
-[Product](docs/PRODUCT.md) | [Use cases](docs/USE_CASES.md) | [User guide](docs/USER_GUIDE.md) | [Treasury policies](docs/TREASURY_POLICIES.md) | [Agent delegation](docs/AGENT_DELEGATION.md) | [Supported routes](docs/SUPPORTED_ROUTES.md) | [Settlement](docs/SETTLEMENT.md) | [Recovery](docs/RECOVERY.md) | [Architecture](docs/ARCHITECTURE.md) | [Integration](docs/INTEGRATION.md) | [Demo](docs/DEMO.md) | [Security](docs/SECURITY.md) | [Limitations](docs/LIMITATIONS.md) | [Testing](docs/TESTING.md) | [Roadmap](docs/ROADMAP.md)
+[Roadmap](docs/ROADMAP.md) | [Contributing](CONTRIBUTING.md) | [Security policy](SECURITY.md) | [Changelog](CHANGELOG.md)
+
+Licensed under [LICENSE](LICENSE). See [NOTICE](NOTICE) for third-party and dependency notices.
+
+## Documentation
+
+Start at the [documentation hub](docs/README.md), or jump to:
+
+[Product](docs/PRODUCT.md) | [Use cases](docs/USE_CASES.md) | [User guide](docs/USER_GUIDE.md) | [Treasury policies](docs/TREASURY_POLICIES.md) | [Agent delegation](docs/AGENT_DELEGATION.md) | [Supported routes](docs/SUPPORTED_ROUTES.md) | [Settlement](docs/SETTLEMENT.md) | [Recovery](docs/RECOVERY.md) | [Architecture](docs/ARCHITECTURE.md) | [Integration](docs/INTEGRATION.md) | [Demo](docs/DEMO.md) | [Security](docs/SECURITY.md) | [Limitations](docs/LIMITATIONS.md) | [Testing](docs/TESTING.md) | [Glossary](docs/GLOSSARY.md)

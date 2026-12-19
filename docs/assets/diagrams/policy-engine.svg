@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 620" width="800" height="620" role="img" aria-labelledby="ti de"><title id="ti">Orbitra policy engine</title><desc id="de">An outbound intent is checked against an immutable policy version inside the Soroban TreasuryPolicy contract. Each failed check reverts with a named error; success holds budget and allows dispatch.</desc><style>
+  .bg{fill:#0d0708}.surface{fill:#161012}.line{stroke:#7A6E70}.t{fill:#F5F0EB}.m{fill:#C2B8B3}
+  .acc{stroke:#FF8A4C}.accfill{fill:#FF8A4C}.okc{fill:#EAE4DD}.warnc{fill:#FFD183}.errc{fill:#FFADB8}
+  .errs{stroke:#FFADB8}
+  .sans{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .box{stroke-width:1.5}.hair{stroke-width:1;fill:none}.arrow{stroke-width:1.5;fill:none}
+  @media (prefers-color-scheme: light){
+    .bg{fill:#FBF8F5}.surface{fill:#FFFFFF}.line{stroke:#B9ADA7}.t{fill:#1C1412}.m{fill:#5E514D}
+    .acc{stroke:#C2410C}.accfill{fill:#C2410C}.okc{fill:#3F3A36}.warnc{fill:#8A5A00}.errc{fill:#B4233A}
+    .errs{stroke:#B4233A}
+  }
+</style><defs>
+  <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" class="accfill"/></marker>
+  <marker id="ahe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" class="errc"/></marker>
+</defs><rect width="800" height="620" class="bg"/>
+<text x="24" y="40" class="t sans" font-size="24" font-weight="700">Policy engine</text>
+<text x="24" y="64" class="m sans" font-size="15">Enforced on-chain in Soroban TreasuryPolicy, not in the UI or database</text>
+<rect x="24" y="90" width="232" height="470" rx="12" class="surface box line"/>
+<rect x="24" y="90" width="4" height="470" rx="2" class="accfill"/>
+<text x="44" y="120" class="t sans" font-size="17" font-weight="700">Policy version N</text>
+<text x="44" y="140" class="m sans" font-size="14">immutable once activated</text>
+<circle cx="48" cy="167" r="3" class="accfill"/>
+<text x="60" y="172" class="t mono" font-size="14">start / end</text>
+<circle cx="48" cy="195" r="3" class="accfill"/>
+<text x="60" y="200" class="t mono" font-size="14">asset (one per policy)</text>
+<circle cx="48" cy="223" r="3" class="accfill"/>
+<text x="60" y="228" class="t mono" font-size="14">routes</text>
+<circle cx="48" cy="251" r="3" class="accfill"/>
+<text x="60" y="256" class="t mono" font-size="14">beneficiaries</text>
+<circle cx="48" cy="279" r="3" class="accfill"/>
+<text x="60" y="284" class="t mono" font-size="14">actions</text>
+<circle cx="48" cy="307" r="3" class="accfill"/>
+<text x="60" y="312" class="t mono" font-size="14">per_intent</text>
+<circle cx="48" cy="335" r="3" class="accfill"/>
+<text x="60" y="340" class="t mono" font-size="14">daily</text>
+<circle cx="48" cy="363" r="3" class="accfill"/>
+<text x="60" y="368" class="t mono" font-size="14">exposure (cumulative)</text>
+<circle cx="48" cy="391" r="3" class="accfill"/>
+<text x="60" y="396" class="t mono" font-size="14">fee_cap (absolute)</text>
+<circle cx="48" cy="419" r="3" class="accfill"/>
+<text x="60" y="424" class="t mono" font-size="14">native_cap (XLM)</text>
+<circle cx="48" cy="447" r="3" class="accfill"/>
+<text x="60" y="452" class="t mono" font-size="14">minimum</text>
+<circle cx="48" cy="475" r="3" class="accfill"/>
+<text x="60" y="480" class="t mono" font-size="14">threshold</text>
+<circle cx="48" cy="503" r="3" class="accfill"/>
+<text x="60" y="508" class="t mono" font-size="14">approvers</text>
+<text x="44" y="548" class="m sans" font-size="14">New limits = new version</text>
+<path d="M256 325H296" class="arrow acc" marker-end="url(#ah)"/>
+<rect x="296" y="90" width="274" height="470" rx="12" class="surface box line"/>
+<text x="316" y="120" class="t sans" font-size="17" font-weight="700">Checks</text>
+<text x="316" y="140" class="m sans" font-size="14">approve, reserve, dispatch</text>
+<text x="316" y="176" class="t sans" font-size="14">now inside [start, end)</text>
+<text x="550" y="176" class="m mono" font-size="13" text-anchor="end">Expired</text>
+<line x1="316" y1="190" x2="550" y2="190" class="line hair" opacity="0.5"/>
+<text x="316" y="210" class="t sans" font-size="14">asset matches</text>
+<text x="550" y="210" class="m mono" font-size="13" text-anchor="end">Route</text>
+<line x1="316" y1="224" x2="550" y2="224" class="line hair" opacity="0.5"/>
+<text x="316" y="244" class="t sans" font-size="14">route allowed</text>
+<text x="550" y="244" class="m mono" font-size="13" text-anchor="end">Route</text>
+<line x1="316" y1="258" x2="550" y2="258" class="line hair" opacity="0.5"/>
+<text x="316" y="278" class="t sans" font-size="14">beneficiary allowed</text>
+<text x="550" y="278" class="m mono" font-size="13" text-anchor="end">Recipient</text>
+<line x1="316" y1="292" x2="550" y2="292" class="line hair" opacity="0.5"/>
+<text x="316" y="312" class="t sans" font-size="14">action allowed</text>
+<text x="550" y="312" class="m mono" font-size="13" text-anchor="end">Route</text>
+<line x1="316" y1="326" x2="550" y2="326" class="line hair" opacity="0.5"/>
+<text x="316" y="346" class="t sans" font-size="14">gross &lt;= per_intent</text>
+<text x="550" y="346" class="m mono" font-size="13" text-anchor="end">Budget</text>
+<line x1="316" y1="360" x2="550" y2="360" class="line hair" opacity="0.5"/>
+<text x="316" y="380" class="t sans" font-size="14">used + held &lt;= daily</text>
+<text x="550" y="380" class="m mono" font-size="13" text-anchor="end">Budget</text>
+<line x1="316" y1="394" x2="550" y2="394" class="line hair" opacity="0.5"/>
+<text x="316" y="414" class="t sans" font-size="14">lifetime + held &lt;= exposure</text>
+<text x="550" y="414" class="m mono" font-size="13" text-anchor="end">Budget</text>
+<line x1="316" y1="428" x2="550" y2="428" class="line hair" opacity="0.5"/>
+<text x="316" y="448" class="t sans" font-size="14">fee &lt;= fee_cap, native &lt;= cap</text>
+<text x="550" y="448" class="m mono" font-size="13" text-anchor="end">Fee</text>
+<line x1="316" y1="462" x2="550" y2="462" class="line hair" opacity="0.5"/>
+<text x="316" y="482" class="t sans" font-size="14">net &gt;= minimum</text>
+<text x="550" y="482" class="m mono" font-size="13" text-anchor="end">Amount</text>
+<line x1="316" y1="496" x2="550" y2="496" class="line hair" opacity="0.5"/>
+<text x="316" y="516" class="t sans" font-size="14">approvals &gt;= threshold</text>
+<text x="550" y="516" class="m mono" font-size="13" text-anchor="end">Approval</text>
+<path d="M570 215H610" class="arrow acc" marker-end="url(#ah)"/>
+<rect x="610" y="90" width="166" height="200" rx="12" class="surface box acc"/>
+<text x="626" y="120" class="t sans" font-size="16" font-weight="700">All checks pass</text>
+<text x="626" y="146" class="m sans" font-size="14">Budget held,</text>
+<text x="626" y="166" class="m sans" font-size="14">then dispatched</text>
+<text x="626" y="196" class="okc mono" font-size="14" font-weight="700">HELD</text>
+<text x="626" y="216" class="okc mono" font-size="14" font-weight="700">DISPATCHED</text>
+<text x="626" y="248" class="m sans" font-size="14">Rail contract runs</text>
+<text x="626" y="268" class="m sans" font-size="14">only after this</text>
+<path d="M570 430H610" class="arrow errs" marker-end="url(#ahe)"/>
+<rect x="610" y="330" width="166" height="230" rx="12" class="surface box errs"/>
+<text x="626" y="360" class="t sans" font-size="16" font-weight="700">Any check fails</text>
+<text x="626" y="386" class="m sans" font-size="14">Call reverts with</text>
+<text x="626" y="406" class="m sans" font-size="14">ContractError</text>
+<text x="626" y="436" class="errc sans" font-size="14" font-weight="700">No budget used</text>
+<text x="626" y="456" class="m sans" font-size="14">No approval</text>
+<text x="626" y="476" class="m sans" font-size="14">consumed</text>
+<text x="626" y="506" class="m sans" font-size="14">Pause or revoke</text>
+<text x="626" y="526" class="m sans" font-size="14">also blocks new</text>
+<text x="626" y="546" class="m sans" font-size="14">spend</text>
+<text x="24" y="596" class="m sans" font-size="14">Inbound CCTP funding is not policy-controlled; it uses single-use funding approvals.</text>
+</svg>
