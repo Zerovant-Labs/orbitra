@@ -7,6 +7,7 @@ pub mod org_r3;
 pub mod pg;
 pub mod prep_r3;
 pub mod rails;
+pub mod ratelimit;
 pub mod reports;
 pub mod treasury;
 
@@ -424,6 +425,13 @@ async fn challenge_endpoint(
 ) -> Result<Response, ApiError> {
     let trace_id = state.auth.next_trace_id();
     let headers = req.headers().clone();
+    ratelimit::check_rate_limit(
+        "auth_challenge",
+        &ratelimit::extract_client_key(&headers),
+        60,
+        std::time::Duration::from_secs(60),
+        &trace_id,
+    )?;
     let bytes = read_limited_body(req, &trace_id).await?;
     let resp = handle_challenge(&state.auth, &headers, &bytes, &trace_id).await?;
     let Some(ref backend) = state.backend else {
@@ -496,6 +504,13 @@ async fn verify_endpoint(
 ) -> Result<Response, ApiError> {
     let trace_id = state.auth.next_trace_id();
     let headers = req.headers().clone();
+    ratelimit::check_rate_limit(
+        "auth_verify",
+        &ratelimit::extract_client_key(&headers),
+        60,
+        std::time::Duration::from_secs(60),
+        &trace_id,
+    )?;
     let bytes = read_limited_body(req, &trace_id).await?;
     let challenge_id_opt = parse_json_body::<orbitra_rail_common::Verify>(&headers, &bytes, &trace_id)
         .await
@@ -1910,6 +1925,13 @@ async fn register_challenge_endpoint(
     req: Request,
 ) -> Result<Response, ApiError> {
     let trace_id = state.auth.next_trace_id();
+    ratelimit::check_rate_limit(
+        "auth_register",
+        &ratelimit::extract_client_key(req.headers()),
+        30,
+        std::time::Duration::from_secs(60),
+        &trace_id,
+    )?;
     let backend = state
         .backend
         .as_ref()
@@ -1922,6 +1944,13 @@ async fn register_verify_endpoint(
     req: Request,
 ) -> Result<Response, ApiError> {
     let trace_id = state.auth.next_trace_id();
+    ratelimit::check_rate_limit(
+        "auth_register",
+        &ratelimit::extract_client_key(req.headers()),
+        30,
+        std::time::Duration::from_secs(60),
+        &trace_id,
+    )?;
     let backend = state
         .backend
         .as_ref()
@@ -1934,6 +1963,13 @@ async fn invite_challenge_endpoint(
     req: Request,
 ) -> Result<Response, ApiError> {
     let trace_id = state.auth.next_trace_id();
+    ratelimit::check_rate_limit(
+        "auth_invite",
+        &ratelimit::extract_client_key(req.headers()),
+        30,
+        std::time::Duration::from_secs(60),
+        &trace_id,
+    )?;
     let backend = state
         .backend
         .as_ref()
@@ -1946,6 +1982,13 @@ async fn invite_accept_endpoint(
     req: Request,
 ) -> Result<Response, ApiError> {
     let trace_id = state.auth.next_trace_id();
+    ratelimit::check_rate_limit(
+        "auth_invite",
+        &ratelimit::extract_client_key(req.headers()),
+        30,
+        std::time::Duration::from_secs(60),
+        &trace_id,
+    )?;
     let backend = state
         .backend
         .as_ref()
@@ -2024,6 +2067,13 @@ async fn preparation_broadcast(
     req: Request,
 ) -> Result<Response, ApiError> {
     let trace_id = state.auth.next_trace_id();
+    ratelimit::check_rate_limit(
+        "prep_broadcast",
+        &ratelimit::extract_client_key(req.headers()),
+        30,
+        std::time::Duration::from_secs(60),
+        &trace_id,
+    )?;
     let backend = state
         .backend
         .as_ref()

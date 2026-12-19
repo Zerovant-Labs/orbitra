@@ -3390,38 +3390,62 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               throw new WalletError(
                 "SUBMIT_FAILED",
                 SCREEN_STATES.error,
-                "Freighter did not return signed transaction XDR."
+                "Wallet did not return signed transaction XDR."
               );
             }
-            const rpcUrl = "https://soroban-testnet.stellar.org";
-            const sendResp = await fetch(rpcUrl, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                jsonrpc: "2.0",
-                id: 1,
-                method: "sendTransaction",
-                params: { transaction: signedXdr },
-              }),
-              signal: AbortSignal.timeout(15000),
-            });
-            const sendJson = (await sendResp.json().catch(() => null)) as {
-              result?: { status?: string; hash?: string; errorResultXdr?: string };
-              error?: { message?: string };
-            } | null;
-            const txHash = sendJson?.result?.hash?.trim();
-            const status = sendJson?.result?.status?.toUpperCase();
-            if (!sendResp.ok || sendJson?.error || !txHash || status === "ERROR") {
+            const sessionClient = getSessionClient();
+            if (!sessionClient) {
+              throw new WalletError(
+                "SUBMIT_FAILED",
+                SCREEN_STATES.disconnected,
+                "Authenticate your session before relaying a signed transaction."
+              );
+            }
+            let relayRes: {
+              httpStatus: number;
+              result: { txHash: string; status: string; rpcStatus: string | null; nextStep: string | null };
+            };
+            try {
+              relayRes = await sessionClient.broadcastPreparation(prepared.id, {
+                signedTxXdr: signedXdr,
+                network: "stellar:testnet",
+              });
+            } catch (err) {
+              const status = (err as { status?: number })?.status;
+              if (status === 422 || status === 400 || status === 403 || status === 404 || status === 409) {
+                throw new WalletError(
+                  "SUBMIT_FAILED",
+                  SCREEN_STATES.error,
+                  (err as { message?: string })?.message ??
+                    "Signed transaction was rejected before broadcast."
+                );
+              }
+              throw new WalletError(
+                "SUBMISSION_UNKNOWN",
+                SCREEN_STATES.unknown,
+                "Do not send again. Checking the original transaction."
+              );
+            }
+            const rawHash = relayRes.result.txHash.trim().toLowerCase();
+            const normalizedHash = rawHash.startsWith("0x") ? rawHash : `0x${rawHash}`;
+            if (relayRes.httpStatus === 502 || relayRes.result.status === "SUBMISSION_UNKNOWN") {
+              throw new WalletError(
+                "SUBMISSION_UNKNOWN",
+                SCREEN_STATES.unknown,
+                relayRes.result.nextStep ?? "Do not send again. Checking the original transaction.",
+                normalizedHash
+              );
+            }
+            if (relayRes.result.status === "FAILED_SOURCE") {
               throw new WalletError(
                 "SUBMIT_FAILED",
                 SCREEN_STATES.error,
-                sendJson?.error?.message ??
-                  `Soroban RPC rejected signed transaction (${status ?? sendResp.status}).`
+                relayRes.result.nextStep ?? "Transaction failed at source RPC."
               );
             }
             return {
-              outcome: status === "SUCCESS" ? "CONFIRMED" : "UNKNOWN",
-              txHash: txHash.startsWith("0x") ? txHash.toLowerCase() : `0x${txHash.toLowerCase()}`,
+              outcome: relayRes.result.rpcStatus === "SUCCESS" ? "CONFIRMED" : "UNKNOWN",
+              txHash: normalizedHash,
             };
           }
           if (envelope.digest && /^0x[0-9a-f]{64}$/i.test(envelope.digest)) {
@@ -3486,7 +3510,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }
       return { outcome: "CONFIRMED", txHash: prepared.digest };
     },
-    [state.mode]
+    [getSessionClient, state.mode]
   );
 
   const submitPreparedReferenceToApi = useCallback(

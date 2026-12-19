@@ -505,32 +505,61 @@ pub async fn invitation_accept(
         trace_id,
     )?;
 
-    let binding = {
-        let cached = pending_invite_bindings()
-            .read()
-            .expect("invite binding read lock")
-            .get(&ch.id)
-            .cloned();
-        match cached {
-            Some(b) => {
-                if b.org_id != ch.org_id || b.wallet != ch.wallet || now > b.expires_at {
-                    return Err(ApiError::session_required(trace_id));
-                }
-                b
-            }
-            None => return Err(ApiError::session_required(trace_id)),
+    let cached_binding = pending_invite_bindings()
+        .read()
+        .expect("invite binding read lock")
+        .get(&ch.id)
+        .cloned();
+    if let Some(ref b) = cached_binding {
+        if b.org_id != ch.org_id || b.wallet != ch.wallet || now > b.expires_at {
+            return Err(ApiError::session_required(trace_id));
         }
-    };
+    }
+    if cached_binding.is_none() && backend.pg.is_none() {
+        return Err(ApiError::session_required(trace_id));
+    }
 
-    if let Some(ref pg) = backend.pg {
+    let consumed_pg = if let Some(ref pg) = backend.pg {
         let consumed = pg
             .consume_auth_challenge_r3(&ch.org_id, &ch.id, now)
             .await
             .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
-        if consumed.is_none() {
+        let Some((_, _, inv_id_opt)) = consumed else {
             return Err(ApiError::session_required(trace_id));
+        };
+        inv_id_opt
+    } else {
+        None
+    };
+
+    let binding = match cached_binding {
+        Some(b) => b,
+        None => {
+            let Some(ref pg) = backend.pg else {
+                return Err(ApiError::session_required(trace_id));
+            };
+            let Some(inv_id) = consumed_pg else {
+                return Err(ApiError::session_required(trace_id));
+            };
+            let Some((inv_wallet, inv_role)) = pg
+                .lookup_challenge_invite_role_r3(&ch.org_id, &inv_id)
+                .await
+                .map_err(|_| ApiError::dependency_unavailable(trace_id))?
+            else {
+                return Err(ApiError::session_required(trace_id));
+            };
+            if inv_wallet != ch.wallet {
+                return Err(ApiError::session_required(trace_id));
+            }
+            PendingInviteBinding {
+                invitation_id: inv_id,
+                org_id: ch.org_id.clone(),
+                wallet: ch.wallet.clone(),
+                role: inv_role,
+                expires_at: ch.expires_at,
+            }
         }
-    }
+    };
     if !auth.mark_challenge_used(&ch.id) {
         return Err(ApiError::session_required(trace_id));
     }

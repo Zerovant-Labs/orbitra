@@ -397,6 +397,37 @@ impl PgStore {
         Ok(row.map(|r| (r.get(0), r.get(1), r.get(2))))
     }
 
+    pub async fn lookup_challenge_invite_role_r3(
+        &self,
+        org_id: &str,
+        invitation_id: &str,
+    ) -> Result<Option<(String, Role)>, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("lookup_invite_role begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let row = sqlx::query(
+            "SELECT wallet, role FROM orb_invitation WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(invitation_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| format!("lookup_challenge_invite_role_r3: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("lookup_invite_role commit: {e}"))?;
+        match row {
+            Some(r) => {
+                let role: Role = enum_from_db_str(r.get::<&str, _>(1))?;
+                Ok(Some((r.get(0), role)))
+            }
+            None => Ok(None),
+        }
+    }
+
     pub async fn insert_session_r3(
         &self,
         token_hash: &[u8; 32],
