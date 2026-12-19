@@ -10,6 +10,8 @@ Orbitra runs locally in `ORBITRA_MODE=LOCAL` with isolated slot ports and offlin
 ## Worked example
 
 ```bash
+pnpm install
+pnpm --filter @orbitra/web dev   # http://localhost:3000
 bash scripts/doctor.sh E08
 bash scripts/verify-worker.sh E08
 ```

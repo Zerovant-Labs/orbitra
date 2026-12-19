@@ -5,7 +5,7 @@
 <br>
 
 **Policy-controlled, recoverable settlement for cross-chain treasury operations.**<br>
-Move capital. Verify outcomes.
+One treasury. Multiple chains. Verify every outcome.
 
 <br>
 
@@ -186,44 +186,39 @@ Recovery applies **only** to funds that reached `OrbitraVault` on the outbound C
 
 ## Product
 
+### Web app
+
+- **Landing page:** the headline "One treasury. Multiple chains. Verify every outcome." beside a clickable settlement trace with a tab per rail (CCTP V2, LayerZero OFT V2, Axelar ITS), from Stellar Testnet to Ethereum Sepolia. Base, Arbitrum and Optimism appear dimmed and labelled **not supported**.
+- **Preloader:** an animated chain network shown while a page loads, with Stellar Testnet and Ethereum Sepolia lit. The dimmed chains in it (Solana, Base, Arbitrum and others) are **not supported**. It is skipped with reduced motion or without JavaScript.
+- **Navigation:** a floating bar with links to Product, How it works, Integrations, Developers, Docs and Security, a search command menu (`⌘K` / `Ctrl+K`), a theme dial and "Launch testnet app". Narrow screens use a menu button.
+- **Themes and type:** warm dark (default) and warm cream light themes, remembered in the browser. Self-hosted Space Grotesk and DM Sans under the SIL Open Font License 1.1 ([notice](apps/web/public/fonts/NOTICE.txt)).
+
 ### Screenshots
 
-Genuine captures of the live testnet deployment, unedited apart from compression. Public pages show real content. The `/app` workspace is shown in its **signed-out state** (no wallet was connected), so it demonstrates layout and navigation, not treasury data.
+Genuine captures from a local run with fixture data, not live testnet evidence. [The manifest](docs/assets/screenshots/MANIFEST.md) records where and in what state each was taken.
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/home-desktop-dark.png" alt="Orbitra landing page with hero and interactive settlement graph." width="100%"><br>
-<sub><strong>Landing page.</strong> Hero and interactive settlement graph (<code>/</code>).</sub>
+<img src="docs/assets/screenshots/home-desktop-dark.png" alt="Orbitra landing page in the dark theme." width="100%"><br>
+<sub><strong>Landing page, dark.</strong> Hero and settlement trace (<code>/</code>).</sub>
 </td>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/integrations-desktop-dark.png" alt="Orbitra integrations page listing supported routes and providers." width="100%"><br>
-<sub><strong>Route explorer.</strong> Supported networks, assets and routes (<code>/integrations</code>).</sub>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<img src="docs/assets/screenshots/product-desktop-dark.png" alt="Orbitra product page describing treasury, policy and settlement workflow." width="100%"><br>
-<sub><strong>Product overview.</strong> Policy, settlement and recovery (<code>/product</code>).</sub>
-</td>
-<td width="50%" valign="top">
-<img src="docs/assets/screenshots/demo-desktop-dark.png" alt="Orbitra demo page presenting the testnet walkthrough." width="100%"><br>
-<sub><strong>Demo.</strong> Testnet walkthrough and evidence (<code>/demo</code>).</sub>
+<img src="docs/assets/screenshots/home-desktop-light.png" alt="Orbitra landing page in the light theme." width="100%"><br>
+<sub><strong>Landing page, light.</strong> Same page, light theme.</sub>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/app-policies-desktop-dark.png" alt="Orbitra app policies page in its signed-out state asking the user to connect a wallet." width="100%"><br>
-<sub><strong>Policies workspace, signed out.</strong> Requires a connected wallet and session (<code>/app/policies</code>).</sub>
+<img src="docs/assets/screenshots/app-overview-desktop-dark.png" alt="Orbitra app overview showing fixture data." width="100%"><br>
+<sub><strong>App overview.</strong> Fixture data (<code>/app</code>).</sub>
 </td>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/docs-policies-desktop-dark.png" alt="Orbitra documentation portal showing the spending policies page." width="100%"><br>
-<sub><strong>Documentation portal.</strong> Spending policies (<code>/docs/concepts/policies</code>).</sub>
+<img src="docs/assets/screenshots/home-mobile-dark.png" alt="Orbitra landing page on a phone-width screen." width="100%"><br>
+<sub><strong>Mobile.</strong> Landing page on a narrow screen.</sub>
 </td>
 </tr>
 </table>
-
-Signed-in views of the transfer, approval, recovery and ledger screens are not captured yet; see [docs/assets/screenshots/MANIFEST.md](docs/assets/screenshots/MANIFEST.md) for every capture and its exact state.
 
 ### Capability matrix
 

@@ -106,7 +106,7 @@ Both are token `TRANSFER` routes of test tokens (not USDC), Stellar to Sepolia o
 
 ## Screenshots
 
-No application screenshots are committed to this repository yet, and none are fabricated here. Capture genuine ones from the running testnet app at these routes:
+Application screenshots are committed under `docs/assets/screenshots/`. The manifest there marks which show the current UI; the others predate the web UI redesign. Capture fresh ones from the running app at these routes:
 
 - `/app` (overview)
 - `/app/policies` (active policy)
@@ -114,7 +114,7 @@ No application screenshots are committed to this repository yet, and none are fa
 - `/app/recovery` (claims)
 - `/app/ledger` (reconciliation)
 
-Brand assets only exist under `apps/web/public/brand/`.
+Brand assets are under `apps/web/public/brand/`.
 
 ## Deployed contract references
 

@@ -76,6 +76,7 @@ A failed destination action is not a reversed bridge transfer. Orbitra can only 
 - Private response headers and a session cookie with idle and absolute expiry (`crates/api/src/auth.rs`).
 - CSRF and origin checks, request body limits, and rate limits on auth.
 - Security headers in `infra/web/headers.conf` and `infra/release/Caddyfile`.
+- The web app runs small inline scripts before the bundle loads (theme selection and the preloader counter). The Content-Security-Policy in `infra/web/headers.conf` allows them through `script-src 'unsafe-inline'`; a stricter policy would need nonces or hashes for both.
 - Risk-based CI classification (`scripts/classify.py`, `config/ci-risk.json`) treats `docs/**` and contracts as critical. See [TESTING.md](TESTING.md).
 
 ## Mainnet

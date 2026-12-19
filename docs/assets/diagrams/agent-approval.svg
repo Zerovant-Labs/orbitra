@@ -1,19 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 640" width="800" height="640" role="img" aria-labelledby="ti de"><title id="ti">Agent proposal and human approval</title><desc id="de">An agent with an on-chain grant can only propose. A deterministic planner explains the proposal, humans build the intent and admin approvers sign its exact digest, and a human-controlled operator reserves and dispatches. The agent cannot dispatch.</desc><style>
-  .bg{fill:#0d0708}.surface{fill:#161012}.line{stroke:#7A6E70}.t{fill:#F5F0EB}.m{fill:#C2B8B3}
-  .acc{stroke:#FF8A4C}.accfill{fill:#FF8A4C}.okc{fill:#EAE4DD}.warnc{fill:#FFD183}.errc{fill:#FFADB8}
-  .errs{stroke:#FFADB8}
+  .bg{fill:#131110}.surface{fill:#1d1a18}.line{stroke:#5c524b}.t{fill:#f4f2ec}.m{fill:#aca49c}
+  .acc{stroke:#ffb27a}.accfill{fill:#ffb27a}.okc{fill:#82e3b8}.warnc{fill:#f6c97c}.errc{fill:#ff9e95}
+  .errs{stroke:#ff9e95}
   .sans{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
   .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
   .box{stroke-width:1.5}.hair{stroke-width:1;fill:none}.arrow{stroke-width:1.5;fill:none}
   @media (prefers-color-scheme: light){
-    .bg{fill:#FBF8F5}.surface{fill:#FFFFFF}.line{stroke:#B9ADA7}.t{fill:#1C1412}.m{fill:#5E514D}
-    .acc{stroke:#C2410C}.accfill{fill:#C2410C}.okc{fill:#3F3A36}.warnc{fill:#8A5A00}.errc{fill:#B4233A}
-    .errs{stroke:#B4233A}
+    .bg{fill:#f2ede4}.surface{fill:#f7f1e6}.line{stroke:#c6bbaa}.t{fill:#1c1d1f}.m{fill:#5b5e63}
+    .acc{stroke:#c4531b}.accfill{fill:#c4531b}.okc{fill:#13734d}.warnc{fill:#8a5300}.errc{fill:#b3313b}
+    .errs{stroke:#b3313b}
   }
-</style><defs>
+.dot{fill:#ffe9d6;fill-opacity:.11}.wash{opacity:.17}.w1{stop-color:#ff8a4c}.w2{stop-color:#8a63e0}.w3{stop-color:#2fb38f}@media (prefers-color-scheme: light){.dot{fill:#3b2f20;fill-opacity:.14}.wash{opacity:.55}.w1{stop-color:#ffc9a8}.w2{stop-color:#d3c6f5}.w3{stop-color:#bfe6d8}}
+</style>
+<defs><radialGradient id="w1" cx=".94" cy="0" r=".6"><stop offset="0" class="w1"/><stop offset="1" class="w1" stop-opacity="0"/></radialGradient><radialGradient id="w2" cx="0" cy=".38" r=".6"><stop offset="0" class="w2"/><stop offset="1" class="w2" stop-opacity="0"/></radialGradient><radialGradient id="w3" cx=".7" cy="1.05" r=".6"><stop offset="0" class="w3"/><stop offset="1" class="w3" stop-opacity="0"/></radialGradient><pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle class="dot" cx="1.5" cy="1.5" r="1.1"/></pattern></defs><defs>
   <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" class="accfill"/></marker>
   <marker id="ahe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" class="errc"/></marker>
-</defs><rect width="800" height="640" class="bg"/>
+</defs><rect class="bg" width="800" height="640" rx="22"/><rect class="wash" width="800" height="640" rx="22" fill="url(#w1)"/><rect class="wash" width="800" height="640" rx="22" fill="url(#w2)"/><rect class="wash" width="800" height="640" rx="22" fill="url(#w3)"/><rect width="800" height="640" rx="22" fill="url(#dots)"/>
 <text x="24" y="40" class="t sans" font-size="24" font-weight="700">Agents propose. Humans authorize.</text>
 <text x="24" y="64" class="m sans" font-size="15">No autonomous spending in the current release</text>
 <rect x="24" y="96" width="540" height="76" rx="12" class="surface box line"/>

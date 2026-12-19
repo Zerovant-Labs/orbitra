@@ -16,7 +16,8 @@ Repository-native SVGs and screenshots used by the root [README](../../README.md
 | `diagrams/architecture.svg` | System components and trust boundaries. |
 | `diagrams/security-boundaries.svg` | Authorization and security boundaries. |
 | `diagrams/use-cases.svg` | Treasury management use cases. |
-| `screenshots/` | Genuine application screenshots. |
+| `screenshots/` | Genuine application screenshots. Only four show the current UI; see [MANIFEST](screenshots/MANIFEST.md). |
+| `after/` | Docs portal captures from before the current UI redesign. |
 | `before/` | Before-redesign captures kept for review. |
 
 ## Editing

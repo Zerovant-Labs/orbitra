@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     default: "Orbitra",
     template: "%s",
   },
-  description: "Set treasury limits, follow funds across networks and verify the destination action.",
+  description: "Set your spending limits once. Orbitra moves funds between Stellar and Ethereum Sepolia, then confirms what happened on the other side.",
   openGraph: {
     title: "Orbitra | One treasury. Multiple chains.",
     description: "One treasury. Multiple chains. Verify every outcome.",
