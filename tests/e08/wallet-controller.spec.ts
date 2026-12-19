@@ -1,0 +1,310 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { register } from "node:module";
+
+const RESOLVE_HOOK_SOURCE = `
+export async function resolve(specifier, context, nextResolve) {
+  if (
+    context.parentURL &&
+    context.parentURL.includes("/apps/web/src/") &&
+    specifier.startsWith("./") &&
+    !specifier.endsWith(".ts") &&
+    !specifier.endsWith(".tsx") &&
+    !specifier.endsWith(".js") &&
+    !specifier.endsWith(".json")
+  ) {
+    try {
+      return await nextResolve(specifier + ".ts", context);
+    } catch {
+      return nextResolve(specifier, context);
+    }
+  }
+  return nextResolve(specifier, context);
+}
+`;
+
+register(
+  `data:text/javascript;charset=utf-8,${encodeURIComponent(RESOLVE_HOOK_SOURCE)}`,
+  import.meta.url
+);
+
+const ctrl = await import("../../apps/web/src/wallet-controller.ts");
+
+function makeFakeWindow(legacyEthereum?: unknown) {
+  const target = new EventTarget();
+  let activeListeners = 0;
+  return {
+    ethereum: legacyEthereum,
+    listenerCount: () => activeListeners,
+    addEventListener(type: string, listener: EventListener) {
+      activeListeners += 1;
+      target.addEventListener(type, listener);
+    },
+    removeEventListener(type: string, listener: EventListener) {
+      activeListeners = Math.max(0, activeListeners - 1);
+      target.removeEventListener(type, listener);
+    },
+    dispatchEvent(ev: Event) {
+      return target.dispatchEvent(ev);
+    },
+  };
+}
+
+function makeFakeEvmProvider(opts: {
+  address: string;
+  chainIdHex: string;
+  onSend?: () => void;
+}) {
+  const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
+  let chain = opts.chainIdHex;
+  let addr = opts.address;
+  return {
+    setChain: (c: string) => { chain = c; },
+    setAddress: (a: string) => { addr = a; },
+    emit: (event: string, ...args: unknown[]) => {
+      for (const fn of listeners.get(event) ?? []) fn(...args);
+    },
+    listenerCount: () => {
+      let n = 0;
+      for (const s of listeners.values()) n += s.size;
+      return n;
+    },
+    async request(args: { method: string; params?: unknown }) {
+      if (args.method === "eth_requestAccounts" || args.method === "eth_accounts") {
+        return [addr];
+      }
+      if (args.method === "eth_chainId") {
+        return chain;
+      }
+      if (args.method === "eth_sendTransaction") {
+        opts.onSend?.();
+        return "0x" + "aa".repeat(32);
+      }
+      throw new Error(`unexpected method ${args.method}`);
+    },
+    on(event: string, fn: (...args: unknown[]) => void) {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event)!.add(fn);
+    },
+    removeListener(event: string, fn: (...args: unknown[]) => void) {
+      listeners.get(event)?.delete(fn);
+    },
+  };
+}
+
+function makeFakeStellar(opts: {
+  address: string;
+  networkPassphrase: string;
+  onSign?: () => void;
+}) {
+  let initCalls = 0;
+  let unsubCalls = 0;
+  let subCb: ((ev: { address?: string; networkPassphrase?: string; disconnected?: boolean }) => void) | null = null;
+  let net = opts.networkPassphrase;
+  return {
+    initCalls: () => initCalls,
+    unsubCalls: () => unsubCalls,
+    setNetwork: (n: string) => { net = n; },
+    emitChange: (ev: { address?: string; networkPassphrase?: string; disconnected?: boolean }) => {
+      subCb?.(ev);
+    },
+    async initOnce() { initCalls += 1; },
+    async listSupported() {
+      return [
+        { id: "varial", name: "Freighter", isAvailable: true },
+        { id: "xbull", name: "xBull", isAvailable: true },
+        { id: "hana", name: "Hana", isAvailable: false },
+        { id: "albedo", name: "Albedo", isAvailable: true },
+        { id: "wallet-connect", name: "WalletConnect", isAvailable: true },
+      ];
+    },
+    async connect() { return { address: opts.address, networkPassphrase: net }; },
+    async getLiveState() { return { address: opts.address, networkPassphrase: net }; },
+    async signTransaction() {
+      opts.onSign?.();
+      return { signedTxXdr: "AAAA_SIGNED", signerAddress: opts.address };
+    },
+    async signMessage() {
+      opts.onSign?.();
+      return { signedMessage: "SIG", signerAddress: opts.address };
+    },
+    subscribe(cb: (ev: { address?: string; networkPassphrase?: string; disconnected?: boolean }) => void) {
+      subCb = cb;
+      return () => {
+        subCb = null;
+        unsubCalls += 1;
+      };
+    },
+    async disconnect() {},
+  };
+}
+
+const VALID_G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+const VALID_EVM = "0x1212121212121212121212121212121212121212";
+
+describe("W5-B OrbitraWalletController (SWK allowlist + EIP-6963 + SE-R3-01)", () => {
+  it("gates allowlist and drops legacy window.ethereum once an allowlisted EIP-6963 provider announces", async () => {
+    const legacy = makeFakeEvmProvider({ address: VALID_EVM, chainIdHex: "0xaa36a7" });
+    const win = makeFakeWindow(legacy);
+    const stellar = makeFakeStellar({ address: VALID_G, networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE });
+    const c = new ctrl.OrbitraWalletController({ window: win, stellar });
+
+    const list1 = await c.init();
+    assert.ok(list1.some((w) => w.id === "legacy-injected" && w.label === "Injected EVM Wallet"));
+    assert.equal(list1.some((w) => w.label.toLowerCase().includes("walletconnect")), false);
+    assert.equal(list1.filter((w) => w.ecosystem === "stellar").length, 4);
+
+    // Non-allowlisted RDNS is ignored
+    win.dispatchEvent(new CustomEvent("eip6963:announceProvider", {
+      detail: {
+        info: { uuid: "1", name: "Fake", icon: "", rdns: "com.evil.wallet" },
+        provider: legacy,
+      },
+    }));
+    assert.ok(c.getSnapshot().candidates.some((w) => w.id === "legacy-injected"));
+
+    // Allowlisted io.rabby replaces legacy fallback immediately
+    win.dispatchEvent(new CustomEvent("eip6963:announceProvider", {
+      detail: {
+        info: { uuid: "2", name: "Rabby", icon: "", rdns: "io.rabby" },
+        provider: legacy,
+      },
+    }));
+    const list2 = c.getSnapshot().candidates;
+    assert.equal(list2.some((w) => w.id === "legacy-injected"), false);
+    assert.ok(list2.some((w) => w.id === "io.rabby"));
+    c.dispose();
+  });
+
+  it("sanitizes untrusted EIP-6963 name and strips SVG/remote icons", async () => {
+    const win = makeFakeWindow();
+    const stellar = makeFakeStellar({ address: VALID_G, networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE });
+    const c = new ctrl.OrbitraWalletController({ window: win, stellar });
+    await c.init();
+
+    win.dispatchEvent(new CustomEvent("eip6963:announceProvider", {
+      detail: {
+        info: {
+          uuid: "mm-1",
+          name: "<script>alert(1)</script> MetaMask Super Long Brand Name Over 48 Characters",
+          icon: "data:image/svg+xml;base64,PHN2Zz4=",
+          rdns: "io.metamask",
+        },
+        provider: makeFakeEvmProvider({ address: VALID_EVM, chainIdHex: "0xaa36a7" }),
+      },
+    }));
+    const mm = c.getSnapshot().candidates.find((w) => w.id === "io.metamask");
+    assert.ok(mm);
+    assert.ok(mm.label.length <= 48);
+    assert.equal(mm.label.includes("<"), false);
+    assert.equal(mm.iconDataUri, null);
+    assert.equal(ctrl.sanitizeWalletIconDataUri("https://evil.test/x.png"), null);
+    c.dispose();
+  });
+
+  it("fails closed on NETWORK_MISMATCH before prompting either wallet", async () => {
+    let evmSends = 0;
+    let stellarSigns = 0;
+    const evm = makeFakeEvmProvider({ address: VALID_EVM, chainIdHex: "0xaa36a7", onSend: () => { evmSends += 1; } });
+    const win = makeFakeWindow();
+    const stellar = makeFakeStellar({
+      address: VALID_G,
+      networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE,
+      onSign: () => { stellarSigns += 1; },
+    });
+    const c = new ctrl.OrbitraWalletController({ window: win, stellar });
+    await c.init();
+    win.dispatchEvent(new CustomEvent("eip6963:announceProvider", {
+      detail: { info: { uuid: "1", name: "MetaMask", icon: "", rdns: "io.metamask" }, provider: evm },
+    }));
+
+    await c.connect("evm", "io.metamask");
+    c.setUnsignedPreparation({
+      preparationId: "p-evm",
+      ecosystem: "evm",
+      networkId: "eip155:11155111",
+      address: VALID_EVM,
+      payloadDigest: "0x" + "11".repeat(32),
+      payload: { kind: "evm-tx", to: VALID_EVM, data: "0x", valueHex: "0x0" },
+    });
+    evm.setChain("0x1");
+    await assert.rejects(() => c.signPrepared("p-evm"), /Switch wallet to Ethereum Sepolia/);
+    assert.equal(evmSends, 0);
+
+    await c.connect("stellar", "freighter");
+    c.setUnsignedPreparation({
+      preparationId: "p-xlm",
+      ecosystem: "stellar",
+      networkId: "stellar:testnet",
+      address: VALID_G,
+      payloadDigest: "0x" + "22".repeat(32),
+      payload: { kind: "stellar-xdr", unsignedXdr: "AAAA", networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE },
+    });
+    stellar.setNetwork("Public Global Stellar Network ; September 2015");
+    await assert.rejects(() => c.signPrepared("p-xlm"), /Switch wallet to Stellar Testnet/);
+    assert.equal(stellarSigns, 0);
+    c.dispose();
+  });
+
+  it("increments scopeEpoch and clears unsignedPreparation while preserving SUBMISSION_UNKNOWN evidence", async () => {
+    const evm = makeFakeEvmProvider({ address: VALID_EVM, chainIdHex: "0xaa36a7" });
+    const win = makeFakeWindow();
+    const stellar = makeFakeStellar({ address: VALID_G, networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE });
+    const c = new ctrl.OrbitraWalletController({ window: win, stellar });
+    await c.init();
+    win.dispatchEvent(new CustomEvent("eip6963:announceProvider", {
+      detail: { info: { uuid: "1", name: "MetaMask", icon: "", rdns: "io.metamask" }, provider: evm },
+    }));
+    await c.connect("evm", "io.metamask");
+    const epochBefore = c.getSnapshot().scopeEpoch;
+    c.setUnsignedPreparation({
+      preparationId: "p-1",
+      ecosystem: "evm",
+      networkId: "eip155:11155111",
+      address: VALID_EVM,
+      payloadDigest: "0x" + "11".repeat(32),
+      payload: { kind: "evm-tx", to: VALID_EVM, data: "0x", valueHex: "0x0" },
+    });
+    c.recordSubmissionUnknown({
+      intentId: "int-1",
+      ecosystem: "evm",
+      originAddress: VALID_EVM,
+      originNetworkId: "eip155:11155111",
+      txHashOrDigest: "0x" + "33".repeat(32),
+      recordedAtIso: "2026-12-19T00:00:00Z",
+      reason: "timeout",
+    });
+
+    evm.emit("accountsChanged", ["0x2222222222222222222222222222222222222222"]);
+    const after = c.getSnapshot();
+    assert.ok(after.scopeEpoch > epochBefore);
+    assert.equal(after.activeScope, null);
+    assert.equal(after.unsignedPreparation, null);
+    assert.equal(after.inFlightEvidence.length, 1);
+    assert.equal(after.inFlightEvidence[0].intentId, "int-1");
+    assert.equal(after.inFlightEvidence[0].originMismatch, true);
+    c.dispose();
+  });
+
+  it("cleans up listeners on dispose and rejects secret seed inputs without echoing them", async () => {
+    const win = makeFakeWindow();
+    const stellar = makeFakeStellar({ address: VALID_G, networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE });
+    const c = new ctrl.OrbitraWalletController({ window: win, stellar });
+    await c.init();
+    assert.equal(win.listenerCount(), 1);
+    c.dispose();
+    assert.equal(win.listenerCount(), 0);
+    assert.equal(stellar.unsubCalls(), 1);
+
+    const syntheticSeed = "S" + "A".repeat(55);
+    assert.throws(
+      () => ctrl.rejectSecretSeedInput(syntheticSeed),
+      (err: Error) => !err.message.includes(syntheticSeed)
+    );
+    const syntheticHex = "0x" + "ab".repeat(32);
+    assert.throws(
+      () => ctrl.rejectSecretSeedInput(syntheticHex),
+      (err: Error) => !err.message.includes(syntheticHex)
+    );
+  });
+});

@@ -1288,6 +1288,112 @@ export class OrbitraSessionClient {
     );
     return data;
   }
+
+  async registerChallenge(params: {
+    wallet: string;
+    orgName: string;
+    kind?: "SEP10";
+  }): Promise<Challenge> {
+    const { data } = await this.requestJson<Challenge>(
+      "POST",
+      "/api/v1/auth/register/challenge",
+      {
+        body: {
+          wallet: params.wallet,
+          orgName: params.orgName,
+          kind: params.kind ?? "SEP10",
+        },
+        requiresCsrf: false,
+      }
+    );
+    return data;
+  }
+
+  async registerVerify(params: {
+    challengeId: string;
+    signature: string;
+    orgName: string;
+  }): Promise<Identity> {
+    const { data, headers } = await this.requestJson<Identity>(
+      "POST",
+      "/api/v1/auth/register/verify",
+      {
+        body: {
+          challengeId: params.challengeId,
+          signature: params.signature,
+          orgName: params.orgName,
+        },
+        requiresCsrf: false,
+      }
+    );
+    this.#identity = data;
+    const responseCsrf = headers?.get("x-orbitra-csrf")?.trim();
+    if (responseCsrf) {
+      this.#csrf = responseCsrf;
+    }
+    if (this.#storage && this.#csrf) {
+      const meta: PersistedSessionMeta = {
+        user: data.user,
+        csrf: this.#csrf,
+        expiresAt: data.expiresAt,
+      };
+      this.#storage.setItem(SESSION_STORAGE_KEY, JSON.stringify(meta));
+    }
+    return data;
+  }
+
+  async inviteChallenge(params: {
+    orgId: string;
+    wallet: string;
+    inviteToken: string;
+    kind?: "SEP10";
+  }): Promise<Challenge> {
+    const { data } = await this.requestJson<Challenge>(
+      "POST",
+      "/api/v1/auth/invitations/challenge",
+      {
+        body: {
+          orgId: params.orgId,
+          wallet: params.wallet,
+          inviteToken: params.inviteToken,
+          kind: params.kind ?? "SEP10",
+        },
+        requiresCsrf: false,
+      }
+    );
+    return data;
+  }
+
+  async inviteAccept(params: {
+    challengeId: string;
+    signature: string;
+  }): Promise<Identity> {
+    const { data, headers } = await this.requestJson<Identity>(
+      "POST",
+      "/api/v1/auth/invitations/accept",
+      {
+        body: {
+          challengeId: params.challengeId,
+          signature: params.signature,
+        },
+        requiresCsrf: false,
+      }
+    );
+    this.#identity = data;
+    const responseCsrf = headers?.get("x-orbitra-csrf")?.trim();
+    if (responseCsrf) {
+      this.#csrf = responseCsrf;
+    }
+    if (this.#storage && this.#csrf) {
+      const meta: PersistedSessionMeta = {
+        user: data.user,
+        csrf: this.#csrf,
+        expiresAt: data.expiresAt,
+      };
+      this.#storage.setItem(SESSION_STORAGE_KEY, JSON.stringify(meta));
+    }
+    return data;
+  }
 }
 
 export type PollStopReason =

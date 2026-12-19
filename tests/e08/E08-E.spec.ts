@@ -462,4 +462,57 @@ describe("E08-E: SessionClient full REST coverage + XDR & EIP-1193 calldata help
     assert.equal(seen[3].csrf, csrf2);
     assert.ok(seen[3].idem && seen[4].idem && seen[6].idem && seen[7].idem);
   });
+
+  it("dispatches R3 self-service register and invite-accept auth routes and captures CSRF", async () => {
+    const orgId = "00000000-0000-4000-8000-000000000099";
+    const walletG = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+    const chId = "00000000-0000-4000-8000-000000000088";
+    const csrfReg = "0x" + "dd".repeat(32);
+    const csrfInv = "0x" + "ee".repeat(32);
+    const paths: string[] = [];
+
+    const mockFetch: typeof globalThis.fetch = async (input) => {
+      const url = new URL(typeof input === "string" ? input : input.toString());
+      paths.push(url.pathname);
+      if (url.pathname === "/api/v1/auth/register/challenge" || url.pathname === "/api/v1/auth/invitations/challenge") {
+        return makeJsonResponse(200, { id: chId, payload: "AAAA", expiresAt: "2027-01-01T00:00:00Z" });
+      }
+      if (url.pathname === "/api/v1/auth/register/verify") {
+        return makeJsonResponse(
+          201,
+          { user: { id: orgId, orgId, wallet: walletG, role: "ADMIN", enabled: true }, expiresAt: "2027-01-01T00:00:00Z" },
+          { "x-orbitra-csrf": csrfReg }
+        );
+      }
+      if (url.pathname === "/api/v1/auth/invitations/accept") {
+        return makeJsonResponse(
+          200,
+          { user: { id: orgId, orgId, wallet: walletG, role: "OPERATOR", enabled: true }, expiresAt: "2027-01-01T00:00:00Z" },
+          { "x-orbitra-csrf": csrfInv }
+        );
+      }
+      throw new Error(`Unexpected auth route ${url.pathname}`);
+    };
+
+    const client = new session.OrbitraSessionClient({
+      baseUrl: "https://orbitra.example.test",
+      fetchFn: mockFetch,
+      storage: null,
+    });
+    await client.registerChallenge({ wallet: walletG, orgName: "New Org" });
+    const reg = await client.registerVerify({ challengeId: chId, signature: "SIG", orgName: "New Org" });
+    assert.equal(reg.user.role, "ADMIN");
+    assert.equal(client.getCsrfToken(), csrfReg);
+
+    await client.inviteChallenge({ orgId, wallet: walletG, inviteToken: "0x" + "12".repeat(32) });
+    const acc = await client.inviteAccept({ challengeId: chId, signature: "SIG" });
+    assert.equal(acc.user.role, "OPERATOR");
+    assert.equal(client.getCsrfToken(), csrfInv);
+    assert.deepEqual(paths, [
+      "/api/v1/auth/register/challenge",
+      "/api/v1/auth/register/verify",
+      "/api/v1/auth/invitations/challenge",
+      "/api/v1/auth/invitations/accept",
+    ]);
+  });
 });
