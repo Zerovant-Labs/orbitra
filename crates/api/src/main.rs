@@ -2256,6 +2256,11 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .with_state(state)
 }
 
+fn pg_mutation_gate() -> &'static tokio::sync::Mutex<()> {
+    static GATE: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+    GATE.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
 async fn persist_after_mutation(
     State(state): State<AppState>,
     request: Request,
@@ -2265,15 +2270,21 @@ async fn persist_after_mutation(
         *request.method(),
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
     );
-    let rollback_snapshot = if is_mutation {
-        state.backend.as_ref().and_then(|backend| {
-            backend.pg.as_ref()?;
-            backend
-                .store
-                .read()
-                .ok()
-                .map(|guard| guard.clone())
-        })
+    let has_pg = state
+        .backend
+        .as_ref()
+        .is_some_and(|backend| backend.pg.is_some());
+    // Serialize PG-backed mutations so snapshot rollback cannot clobber a concurrent commit.
+    let _gate = if is_mutation && has_pg {
+        Some(pg_mutation_gate().lock().await)
+    } else {
+        None
+    };
+    let rollback_snapshot = if is_mutation && has_pg {
+        state
+            .backend
+            .as_ref()
+            .and_then(|backend| backend.store.read().ok().map(|guard| guard.clone()))
     } else {
         None
     };

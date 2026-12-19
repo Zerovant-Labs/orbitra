@@ -636,6 +636,15 @@ pub fn encode_sc_address(addr: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+fn push_sc_vec(out: &mut Vec<u8>, items: &[Vec<u8>]) {
+    out.extend_from_slice(&16u32.to_be_bytes()); // SCV_VEC
+    out.extend_from_slice(&1u32.to_be_bytes()); // SCVec *vec present
+    out.extend_from_slice(&(items.len() as u32).to_be_bytes());
+    for item in items {
+        out.extend_from_slice(item);
+    }
+}
+
 pub fn encode_sc_grant(
     id: &[u8; 32],
     agent: &str,
@@ -660,6 +669,67 @@ pub fn encode_sc_grant(
     push_sc_u32(&mut out, route);
     push_sc_symbol(&mut out, "until");
     push_sc_u64(&mut out, until);
+    Some(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn encode_sc_rules(
+    start: u64,
+    end: u64,
+    asset: &[u8],
+    routes: &[u32],
+    beneficiaries: &[Vec<u8>],
+    actions: &[u32],
+    per_intent: i128,
+    daily: i128,
+    exposure: i128,
+    fee_cap: i128,
+    native_cap: i128,
+    minimum: i128,
+    threshold: u32,
+    approvers: &[String],
+) -> Option<Vec<u8>> {
+    let action_sc: Vec<Vec<u8>> = actions.iter().map(|&v| encode_sc_u32(v)).collect();
+    let mut approver_sc = Vec::with_capacity(approvers.len());
+    for a in approvers {
+        approver_sc.push(encode_sc_address(a)?);
+    }
+    let ben_sc: Vec<Vec<u8>> = beneficiaries.iter().map(|b| encode_sc_bytes(b)).collect();
+    let route_sc: Vec<Vec<u8>> = routes.iter().map(|&v| encode_sc_u32(v)).collect();
+
+    let mut out = Vec::with_capacity(512);
+    out.extend_from_slice(&17u32.to_be_bytes()); // SCV_MAP
+    out.extend_from_slice(&1u32.to_be_bytes()); // SCMap *map present
+    out.extend_from_slice(&14u32.to_be_bytes()); // 14 exact alphabetically sorted fields
+
+    push_sc_symbol(&mut out, "actions");
+    push_sc_vec(&mut out, &action_sc);
+    push_sc_symbol(&mut out, "approvers");
+    push_sc_vec(&mut out, &approver_sc);
+    push_sc_symbol(&mut out, "asset");
+    push_sc_bytes(&mut out, asset);
+    push_sc_symbol(&mut out, "beneficiaries");
+    push_sc_vec(&mut out, &ben_sc);
+    push_sc_symbol(&mut out, "daily");
+    push_sc_i128(&mut out, daily);
+    push_sc_symbol(&mut out, "end");
+    push_sc_u64(&mut out, end);
+    push_sc_symbol(&mut out, "exposure");
+    push_sc_i128(&mut out, exposure);
+    push_sc_symbol(&mut out, "fee_cap");
+    push_sc_i128(&mut out, fee_cap);
+    push_sc_symbol(&mut out, "minimum");
+    push_sc_i128(&mut out, minimum);
+    push_sc_symbol(&mut out, "native_cap");
+    push_sc_i128(&mut out, native_cap);
+    push_sc_symbol(&mut out, "per_intent");
+    push_sc_i128(&mut out, per_intent);
+    push_sc_symbol(&mut out, "routes");
+    push_sc_vec(&mut out, &route_sc);
+    push_sc_symbol(&mut out, "start");
+    push_sc_u64(&mut out, start);
+    push_sc_symbol(&mut out, "threshold");
+    push_sc_u32(&mut out, threshold);
     Some(out)
 }
 
@@ -1628,7 +1698,7 @@ mod tests {
         let entry_b64 = base64_encode(&entry_raw);
         let tx_data_b64 = base64_encode(&[0u8; 24]);
         std::thread::spawn(move || {
-            for _ in 0..10 {
+            for _ in 0..12 {
                 let (mut stream, _) = listener.accept().expect("accept");
                 let mut buf = vec![0u8; 8192];
                 let n = stream.read(&mut buf).expect("read");
@@ -1656,7 +1726,24 @@ mod tests {
         let admin_sc = encode_sc_address(admin).expect("admin");
         let grant_sc = encode_sc_grant(&[7u8; 32], admin, 1, b"USDC", 1_000_000, 1_800_000_000)
             .expect("grant");
-        let cases: [(&str, Vec<Vec<u8>>); 5] = [
+        let rules_sc = encode_sc_rules(
+            1_797_000_000,
+            1_800_000_000,
+            b"USDC",
+            &[1],
+            &[vec![0x11; 20]],
+            &[1],
+            5_000_000,
+            10_000_000,
+            20_000_000,
+            100_000,
+            500_000,
+            10,
+            1,
+            &[admin.to_owned()],
+        )
+        .expect("rules");
+        let cases: [(&str, Vec<Vec<u8>>); 6] = [
             (
                 "approve_funding",
                 vec![
@@ -1668,7 +1755,11 @@ mod tests {
             ("set_pause", vec![admin_sc.clone(), encode_sc_bool(true)]),
             ("revoke", vec![admin_sc.clone(), encode_sc_u32(2)]),
             ("remove", vec![admin_sc.clone(), encode_sc_bytes(&[7u8; 32])]),
-            ("delegate", vec![admin_sc, grant_sc]),
+            ("delegate", vec![admin_sc.clone(), grant_sc]),
+            (
+                "activate",
+                vec![admin_sc, encode_sc_u32(1), rules_sc],
+            ),
         ];
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()

@@ -2687,6 +2687,98 @@ pub async fn activate_policy(
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
+    let signer_preview = t_row
+        .admins
+        .first()
+        .cloned()
+        .unwrap_or_else(|| ctx.session.user.wallet.clone());
+    let testnet_unsigned_xdr = if auth.mode == orbitra_rail_common::Mode::Testnet {
+        let target_opt = {
+            let s = backend.store.read().expect("backend read lock");
+            let competing_open = s.preparations.values().any(|p| {
+                !p.closed
+                    && p.org_id == ctx.session.user.org_id
+                    && p.treasury_id == treasury_id
+                    && p.phase == Phase::Activate
+                    && p.subject_id != policy_id
+            });
+            if competing_open {
+                None
+            } else {
+                s.policies
+                    .get(policy_id)
+                    .filter(|p| {
+                        p.policy.org_id == ctx.session.user.org_id
+                            && p.policy.treasury_id == treasury_id
+                            && p.policy.state == PolicyState::Draft
+                            && p.policy.digest == body.digest
+                    })
+                    .map(|p| (p.policy.version, p.policy.rules.clone()))
+            }
+        };
+        if let Some((version, rules)) = target_opt {
+            let start_s = parse_rfc3339_utc_seconds(&rules.start)
+                .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+            let end_s = parse_rfc3339_utc_seconds(&rules.end)
+                .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+            let route_ids: Vec<u32> = rules.routes.iter().map(route_code).collect();
+            let action_ids: Vec<u32> = rules.actions.iter().map(action_code).collect();
+            let bens: Vec<Vec<u8>> = rules
+                .beneficiaries
+                .iter()
+                .filter_map(|b| parse_evm_bytes(b).map(|arr| arr.to_vec()))
+                .collect();
+            if bens.len() != rules.beneficiaries.len() {
+                return Err(ApiError::dependency_unavailable(trace_id));
+            }
+            let parse_amt = |raw: &str| raw.parse::<i128>().ok();
+            let (Some(pi), Some(da), Some(ex), Some(fc), Some(nc), Some(mn)) = (
+                parse_amt(&rules.per_intent),
+                parse_amt(&rules.daily),
+                parse_amt(&rules.exposure),
+                parse_amt(&rules.fee_cap),
+                parse_amt(&rules.native_cap),
+                parse_amt(&rules.minimum),
+            ) else {
+                return Err(ApiError::dependency_unavailable(trace_id));
+            };
+            let admin_sc = crate::rails::encode_sc_address(&signer_preview)
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            let ver_sc = crate::rails::encode_sc_u32(version);
+            let rules_sc = crate::rails::encode_sc_rules(
+                start_s,
+                end_s,
+                rules.asset.as_bytes(),
+                &route_ids,
+                &bens,
+                &action_ids,
+                pi,
+                da,
+                ex,
+                fc,
+                nc,
+                mn,
+                rules.threshold,
+                &rules.approvers,
+            )
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            Some(
+                crate::rails::try_prepare_soroban_invoke_xdr(
+                    &backend.config.rails.soroban_rpc_url,
+                    &signer_preview,
+                    &t_row.treasury.contract,
+                    "activate",
+                    &[admin_sc, ver_sc, rules_sc],
+                )
+                .await
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?,
+            )
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
         let p_row = s
@@ -2712,11 +2804,7 @@ pub async fn activate_policy(
             return Err(state_conflict(trace_id));
         }
 
-        let signer = t_row
-            .admins
-            .first()
-            .cloned()
-            .unwrap_or_else(|| ctx.session.user.wallet.clone());
+        let signer = signer_preview;
         let nonce = hex_prefixed(&sha256(
             format!("ACTIVATE:{policy_id}:{prep_id}").as_bytes(),
         ));
@@ -2724,16 +2812,17 @@ pub async fn activate_policy(
         if !s.active_nonces.insert(nkey) {
             return Err(state_conflict(trace_id));
         }
-        if auth.mode == orbitra_rail_common::Mode::Testnet {
-            return Err(ApiError::dependency_unavailable(trace_id));
-        }
-        let unsigned_b64 = base64_encode(
-            format!(
-                "XDR:ACTIVATE:{}:{}:{}",
-                t_row.treasury.contract, p_row.version, body.digest
+        let unsigned_b64 = if auth.mode == orbitra_rail_common::Mode::Testnet {
+            testnet_unsigned_xdr.ok_or_else(|| ApiError::dependency_unavailable(trace_id))?
+        } else {
+            base64_encode(
+                format!(
+                    "XDR:ACTIVATE:{}:{}:{}",
+                    t_row.treasury.contract, p_row.version, body.digest
+                )
+                .as_bytes(),
             )
-            .as_bytes(),
-        );
+        };
         let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
         let expires_at = format_utc_rfc3339(expires_at_secs);
         let prepared = Prepared {
@@ -3057,6 +3146,66 @@ pub async fn create_delegation(
     let now_str = format_utc_rfc3339(now);
     let delegation_id = auth.new_uuid();
     let prep_id = auth.new_uuid();
+    let signer_preview = t_row
+        .admins
+        .first()
+        .cloned()
+        .unwrap_or_else(|| ctx.session.user.wallet.clone());
+    let org_bytes_opt = parse_uuid_bytes(&ctx.session.user.org_id);
+    let del_bytes_opt = parse_uuid_bytes(&delegation_id);
+    let grant_hash_opt = match (org_bytes_opt, del_bytes_opt) {
+        (Some(org_bytes), Some(del_bytes)) => {
+            let mut pre = Vec::with_capacity(48);
+            pre.extend_from_slice(b"ORBITRA/GRANT/1\0");
+            pre.extend_from_slice(&org_bytes);
+            pre.extend_from_slice(&del_bytes);
+            Some(sha256(&pre))
+        }
+        _ => None,
+    };
+    let testnet_unsigned_xdr = if auth.mode == orbitra_rail_common::Mode::Testnet {
+        let agent_wallet_opt = {
+            let s = backend.store.read().expect("backend read lock");
+            s.users
+                .get(&body.user_id)
+                .filter(|u| {
+                    u.org_id == ctx.session.user.org_id && u.role == Role::Agent && u.enabled
+                })
+                .map(|u| u.wallet.clone())
+        };
+        if let (Some(agent_wallet), Some(grant_bytes)) = (agent_wallet_opt, grant_hash_opt) {
+            let cap_i128 = body
+                .cap
+                .parse::<i128>()
+                .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+            let admin_sc = crate::rails::encode_sc_address(&signer_preview)
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            let grant_sc = crate::rails::encode_sc_grant(
+                &grant_bytes,
+                &agent_wallet,
+                route_code(&body.route),
+                body.asset.as_bytes(),
+                cap_i128,
+                exp_secs,
+            )
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            Some(
+                crate::rails::try_prepare_soroban_invoke_xdr(
+                    &backend.config.rails.soroban_rpc_url,
+                    &signer_preview,
+                    &t_row.treasury.contract,
+                    "delegate",
+                    &[admin_sc, grant_sc],
+                )
+                .await
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?,
+            )
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
         let agent_user = s
@@ -3069,21 +3218,10 @@ pub async fn create_delegation(
             return Err(ApiError::policy_denied(trace_id));
         }
 
-        let org_bytes = parse_uuid_bytes(&ctx.session.user.org_id)
-            .ok_or_else(|| ApiError::invalid_request(trace_id))?;
-        let del_bytes =
-            parse_uuid_bytes(&delegation_id).ok_or_else(|| ApiError::invalid_request(trace_id))?;
-        let mut pre = Vec::with_capacity(48);
-        pre.extend_from_slice(b"ORBITRA/GRANT/1\0");
-        pre.extend_from_slice(&org_bytes);
-        pre.extend_from_slice(&del_bytes);
-        let grant_id = hex_prefixed(&sha256(&pre));
+        let grant_hash = grant_hash_opt.ok_or_else(|| ApiError::invalid_request(trace_id))?;
+        let grant_id = hex_prefixed(&grant_hash);
 
-        let signer = t_row
-            .admins
-            .first()
-            .cloned()
-            .unwrap_or_else(|| ctx.session.user.wallet.clone());
+        let signer = signer_preview;
         let nonce = hex_prefixed(&sha256(
             format!("DELEGATE:{delegation_id}:{prep_id}").as_bytes(),
         ));
@@ -3091,16 +3229,17 @@ pub async fn create_delegation(
         if !s.active_nonces.insert(nkey) {
             return Err(state_conflict(trace_id));
         }
-        if auth.mode == orbitra_rail_common::Mode::Testnet {
-            return Err(ApiError::dependency_unavailable(trace_id));
-        }
-        let unsigned_b64 = base64_encode(
-            format!(
-                "XDR:DELEGATE:{}:{grant_id}:{}",
-                t_row.treasury.contract, agent_user.wallet
+        let unsigned_b64 = if auth.mode == orbitra_rail_common::Mode::Testnet {
+            testnet_unsigned_xdr.ok_or_else(|| ApiError::dependency_unavailable(trace_id))?
+        } else {
+            base64_encode(
+                format!(
+                    "XDR:DELEGATE:{}:{grant_id}:{}",
+                    t_row.treasury.contract, agent_user.wallet
+                )
+                .as_bytes(),
             )
-            .as_bytes(),
-        );
+        };
         let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
         let expires_at = format_utc_rfc3339(expires_at_secs);
         let prepared = Prepared {

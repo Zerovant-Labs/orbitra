@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useTreasury } from "../client";
 import {
   OrbitraWalletController,
   type SanitizedWalletCandidate,
@@ -22,12 +23,14 @@ export function WalletPickerPanel({
 }: {
   onConnected?: (address: string, ecosystem: "stellar" | "evm") => void;
 }) {
+  const { walletController: sharedController } = useTreasury();
   const ctrlRef = useRef<OrbitraWalletController | null>(null);
   const [snap, setSnap] = useState<WalletControllerSnapshot>(INITIAL_SNAPSHOT);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
-    const controller = new OrbitraWalletController();
+    const controller = sharedController ?? new OrbitraWalletController();
+    const ownsController = sharedController === null;
     ctrlRef.current = controller;
     let cancelled = false;
     const unsub = controller.subscribe((next) => {
@@ -35,18 +38,23 @@ export function WalletPickerPanel({
         setSnap(next);
       }
     });
-    void controller.init().then(() => {
-      if (!cancelled) {
-        setSnap(controller.getSnapshot());
-      }
-    });
+    setSnap(controller.getSnapshot());
+    if (ownsController || controller.getSnapshot().candidates.length === 0) {
+      void controller.init().then(() => {
+        if (!cancelled) {
+          setSnap(controller.getSnapshot());
+        }
+      });
+    }
     return () => {
       cancelled = true;
       unsub();
-      controller.dispose();
+      if (ownsController) {
+        controller.dispose();
+      }
       ctrlRef.current = null;
     };
-  }, []);
+  }, [sharedController]);
 
   async function handleConnect(candidate: SanitizedWalletCandidate) {
     const controller = ctrlRef.current;

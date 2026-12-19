@@ -664,7 +664,15 @@ export class OrbitraWalletController {
     this.#emit();
 
     if (scope.ecosystem === "stellar" && prep.payload.kind === "stellar-xdr") {
-      const live = await this.#stellar.getLiveState();
+      let live: { address: string; networkPassphrase: string };
+      try {
+        live = await this.#stellar.getLiveState();
+      } catch {
+        this.#status = "READY";
+        this.#lastError = { code: "SIGNING_FAILED", message: "Signing did not complete." };
+        this.#emit();
+        throw makeError("SIGNING_FAILED", "Signing did not complete.");
+      }
       if (live.networkPassphrase !== STELLAR_TESTNET_PASSPHRASE) {
         this.#status = "WRONG_NETWORK";
         this.#lastError = { code: "NETWORK_MISMATCH", message: "Switch wallet to Stellar Testnet." };
@@ -754,6 +762,134 @@ export class OrbitraWalletController {
 
     this.#status = "READY";
     throw makeError("NO_PREPARATION", "Preparation does not match active wallet ecosystem.");
+  }
+
+  async signStellarXdr(
+    unsignedXdr: string,
+    networkPassphrase: string = STELLAR_TESTNET_PASSPHRASE
+  ): Promise<{ signedTxXdr: string }> {
+    const scope = this.#activeScope;
+    if (!scope || scope.ecosystem !== "stellar") {
+      throw makeError("PROVIDER_UNAVAILABLE", "Connect a Stellar wallet before signing.");
+    }
+    if (!unsignedXdr || typeof unsignedXdr !== "string") {
+      throw makeError("NO_PREPARATION", "Missing unsigned Stellar XDR payload.");
+    }
+    const startEpoch = this.#scopeEpoch;
+    this.#status = "SIGNING";
+    this.#emit();
+
+    let live: { address: string; networkPassphrase: string };
+    try {
+      live = await this.#stellar.getLiveState();
+    } catch {
+      this.#status = "READY";
+      this.#lastError = { code: "SIGNING_FAILED", message: "Signing did not complete." };
+      this.#emit();
+      throw makeError("SIGNING_FAILED", "Signing did not complete.");
+    }
+    if (live.networkPassphrase !== STELLAR_TESTNET_PASSPHRASE) {
+      this.#status = "WRONG_NETWORK";
+      this.#lastError = { code: "NETWORK_MISMATCH", message: "Switch wallet to Stellar Testnet." };
+      this.#emit();
+      throw makeError("NETWORK_MISMATCH", "Switch wallet to Stellar Testnet.");
+    }
+    if (live.address !== scope.address || this.#scopeEpoch !== startEpoch) {
+      this.#invalidateScope("IDLE", { code: "SCOPE_CHANGED_MID_FLIGHT", message: "Wallet account changed." });
+      throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet account changed.");
+    }
+    try {
+      const res = await this.#stellar.signTransaction(unsignedXdr, {
+        address: scope.address,
+        networkPassphrase,
+      });
+      if (this.#scopeEpoch !== startEpoch) {
+        throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet scope changed during signing.");
+      }
+      if (res.signerAddress && res.signerAddress !== scope.address) {
+        throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Signer address mismatch.");
+      }
+      this.#status = "READY";
+      this.#emit();
+      return { signedTxXdr: res.signedTxXdr };
+    } catch (err) {
+      if ((err as WalletControllerError).code === "SCOPE_CHANGED_MID_FLIGHT") {
+        throw err;
+      }
+      const code = isUserRejected(err) ? "USER_REJECTED" : "SIGNING_FAILED";
+      this.#status = "READY";
+      this.#lastError = { code, message: "Signing did not complete." };
+      this.#emit();
+      throw makeError(code, "Signing did not complete.");
+    }
+  }
+
+  async signEvmPersonalMessage(messageUtf8: string): Promise<{ signature: string }> {
+    const scope = this.#activeScope;
+    if (!scope || scope.ecosystem !== "evm") {
+      throw makeError("PROVIDER_UNAVAILABLE", "Connect an EVM wallet before signing.");
+    }
+    if (!messageUtf8) {
+      throw makeError("NO_PREPARATION", "Missing message to sign.");
+    }
+    const provider = this.#resolveEvmProvider(scope.candidateId as EvmWalletId);
+    if (!provider) {
+      this.#invalidateScope("IDLE", { code: "PROVIDER_UNAVAILABLE", message: "EVM wallet unavailable." });
+      throw makeError("PROVIDER_UNAVAILABLE", "EVM wallet unavailable.");
+    }
+    const startEpoch = this.#scopeEpoch;
+    this.#status = "SIGNING";
+    this.#emit();
+
+    let chainRaw: unknown;
+    let accsRaw: unknown;
+    try {
+      chainRaw = await provider.request({ method: "eth_chainId" });
+      if (normalizeEvmChainIdHex(chainRaw) !== SEPOLIA_CHAIN_ID_HEX) {
+        this.#status = "WRONG_NETWORK";
+        this.#lastError = { code: "NETWORK_MISMATCH", message: "Switch wallet to Ethereum Sepolia." };
+        this.#emit();
+        throw makeError("NETWORK_MISMATCH", "Switch wallet to Ethereum Sepolia.");
+      }
+      accsRaw = await provider.request({ method: "eth_accounts" });
+    } catch (err) {
+      if ((err as WalletControllerError).code === "NETWORK_MISMATCH") {
+        throw err;
+      }
+      this.#status = "READY";
+      this.#lastError = { code: "SIGNING_FAILED", message: "Signing did not complete." };
+      this.#emit();
+      throw makeError("SIGNING_FAILED", "Signing did not complete.");
+    }
+    const liveAddr = Array.isArray(accsRaw) && typeof accsRaw[0] === "string" ? accsRaw[0].toLowerCase() : "";
+    if (liveAddr !== scope.address || this.#scopeEpoch !== startEpoch) {
+      this.#invalidateScope("IDLE", { code: "SCOPE_CHANGED_MID_FLIGHT", message: "Wallet account changed." });
+      throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet account changed.");
+    }
+    try {
+      const sig = await provider.request({
+        method: "personal_sign",
+        params: [messageUtf8, scope.address],
+      });
+      if (this.#scopeEpoch !== startEpoch) {
+        throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet scope changed during signing.");
+      }
+      if (typeof sig !== "string" || sig.length === 0) {
+        throw new Error("Empty signature");
+      }
+      this.#status = "READY";
+      this.#emit();
+      return { signature: sig };
+    } catch (err) {
+      if ((err as WalletControllerError).code === "SCOPE_CHANGED_MID_FLIGHT") {
+        throw err;
+      }
+      const code = isUserRejected(err) ? "USER_REJECTED" : "SIGNING_FAILED";
+      this.#status = "READY";
+      this.#lastError = { code, message: "Signing did not complete." };
+      this.#emit();
+      throw makeError(code, "Signing did not complete.");
+    }
   }
 
   recordSubmissionUnknown(entry: Omit<SubmissionUnknownRecord, "status">): void {

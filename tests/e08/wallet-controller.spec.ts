@@ -307,4 +307,92 @@ describe("W5-B OrbitraWalletController (SWK allowlist + EIP-6963 + SE-R3-01)", (
       (err: Error) => !err.message.includes(syntheticHex)
     );
   });
+
+  it("guards signStellarXdr and signEvmPersonalMessage against network mismatch, rejection, mid-flight switch, and thrown pre-checks", async () => {
+    let evmSignCalls = 0;
+    let stellarSignCalls = 0;
+    let failGetLiveState = false;
+    let rejectNext = false;
+    const evm = makeFakeEvmProvider({ address: VALID_EVM, chainIdHex: "0xaa36a7" });
+    const origReq = evm.request.bind(evm);
+    evm.request = async (args: { method: string; params?: unknown }) => {
+      if (args.method === "personal_sign") {
+        evmSignCalls += 1;
+        if (rejectNext) throw { code: 4001, message: "User rejected" };
+        return "0x" + "cc".repeat(65);
+      }
+      return origReq(args);
+    };
+
+    const stellar = makeFakeStellar({
+      address: VALID_G,
+      networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE,
+    });
+    const origGetLive = stellar.getLiveState.bind(stellar);
+    stellar.getLiveState = async () => {
+      if (failGetLiveState) throw new Error("extension locked");
+      return origGetLive();
+    };
+    const origSignTx = stellar.signTransaction.bind(stellar);
+    stellar.signTransaction = async () => {
+      stellarSignCalls += 1;
+      if (rejectNext) throw { code: 4001, message: "User declined" };
+      return origSignTx();
+    };
+
+    const win = makeFakeWindow();
+    const c = new ctrl.OrbitraWalletController({ window: win, stellar });
+    await c.init();
+    win.dispatchEvent(new CustomEvent("eip6963:announceProvider", {
+      detail: { info: { uuid: "mm-2", name: "MetaMask", icon: "", rdns: "io.metamask" }, provider: evm },
+    }));
+
+    // EVM happy path, user rejection, and wrong network
+    await c.connect("evm", "io.metamask");
+    const signedMsg = await c.signEvmPersonalMessage("Orbitra R3 challenge");
+    assert.equal(signedMsg.signature, "0x" + "cc".repeat(65));
+    assert.equal(c.getSnapshot().status, "READY");
+
+    rejectNext = true;
+    await assert.rejects(() => c.signEvmPersonalMessage("Orbitra R3 reject"), (e: { code?: string }) => e.code === "USER_REJECTED");
+    assert.equal(c.getSnapshot().status, "READY");
+    rejectNext = false;
+
+    evm.setChain("0x1");
+    await assert.rejects(() => c.signEvmPersonalMessage("Orbitra R3 wrong net"), (e: { code?: string }) => e.code === "NETWORK_MISMATCH");
+    assert.equal(c.getSnapshot().status, "WRONG_NETWORK");
+    assert.equal(evmSignCalls, 2);
+
+    // Stellar happy path, locked-extension throw recovery, rejection, and wrong network
+    await c.connect("stellar", "freighter");
+    const xdrRes = await c.signStellarXdr("AAAA_UNSIGNED");
+    assert.equal(xdrRes.signedTxXdr, "AAAA_SIGNED");
+    assert.equal(c.getSnapshot().status, "READY");
+
+    failGetLiveState = true;
+    await assert.rejects(() => c.signStellarXdr("AAAA_LOCKED"), (e: { code?: string }) => e.code === "SIGNING_FAILED");
+    assert.equal(c.getSnapshot().status, "READY");
+    failGetLiveState = false;
+
+    rejectNext = true;
+    await assert.rejects(() => c.signStellarXdr("AAAA_REJECT"), (e: { code?: string }) => e.code === "USER_REJECTED");
+    assert.equal(c.getSnapshot().status, "READY");
+    rejectNext = false;
+
+    stellar.setNetwork("Public Global Stellar Network ; September 2015");
+    await assert.rejects(() => c.signStellarXdr("AAAA_WRONG_NET"), (e: { code?: string }) => e.code === "NETWORK_MISMATCH");
+    assert.equal(c.getSnapshot().status, "WRONG_NETWORK");
+    assert.equal(stellarSignCalls, 2);
+
+    // Mid-flight account switch invalidates signing result cleanly
+    stellar.setNetwork(ctrl.STELLAR_TESTNET_PASSPHRASE);
+    await c.connect("stellar", "freighter");
+    stellar.signTransaction = async () => {
+      stellar.emitChange({ address: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5" });
+      return { signedTxXdr: "AAAA_STALE", signerAddress: VALID_G };
+    };
+    await assert.rejects(() => c.signStellarXdr("AAAA_MIDFLIGHT"), (e: { code?: string }) => e.code === "SCOPE_CHANGED_MID_FLIGHT");
+    assert.equal(c.getSnapshot().activeScope, null);
+    c.dispose();
+  });
 });

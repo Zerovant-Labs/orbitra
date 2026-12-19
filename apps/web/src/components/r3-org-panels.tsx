@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { components } from "@orbitra/generated-types";
 import { useTreasury } from "../client";
 import type { InvitationSummary, User } from "../session";
+import type { OrbitraWalletController } from "../wallet-controller";
 
 type Role = components["schemas"]["Role"];
 
@@ -28,13 +29,24 @@ function defaultInviteExpiryIso(): string {
   return new Date(Date.now() + 23 * 60 * 60 * 1000).toISOString();
 }
 
-async function signSep10Challenge(payloadXdr: string, wallet: string): Promise<string> {
+async function signSep10Challenge(
+  payloadXdr: string,
+  wallet: string,
+  controller: OrbitraWalletController | null
+): Promise<string> {
+  if (controller) {
+    const scope = controller.getSnapshot().activeScope;
+    if (scope?.ecosystem === "stellar" && scope.networkMatched) {
+      const res = await controller.signStellarXdr(payloadXdr, STELLAR_TESTNET_PASSPHRASE);
+      return res.signedTxXdr;
+    }
+  }
   const provider = (
     window as unknown as { freighterApi?: FreighterSignProvider }
   ).freighterApi;
   if (!provider?.signTransaction) {
     throw new Error(
-      "Connect a compatible Stellar browser wallet (Freighter) to sign the SEP-10 challenge."
+      "Connect a compatible Stellar browser wallet (Freighter, xBull, Hana, or Albedo) to sign the SEP-10 challenge."
     );
   }
   const signed = await provider.signTransaction(payloadXdr, {
@@ -58,7 +70,7 @@ export function R3OnboardingAccessPanel({
   walletAddress: string;
   onWalletUpdated?: (wallet: string) => void;
 }) {
-  const { state, getSessionClient, refreshWorkspace } = useTreasury();
+  const { state, getSessionClient, refreshWorkspace, walletController } = useTreasury();
 
   const [regOrgName, setRegOrgName] = useState("");
   const [regWallet, setRegWallet] = useState(walletAddress);
@@ -101,7 +113,7 @@ export function R3OnboardingAccessPanel({
         orgName: trimmedName,
         kind: "SEP10",
       });
-      const signedXdr = await signSep10Challenge(ch.payload, trimmedWallet);
+      const signedXdr = await signSep10Challenge(ch.payload, trimmedWallet, walletController);
       const identity = await client.registerVerify({
         challengeId: ch.id,
         signature: signedXdr,
@@ -143,7 +155,7 @@ export function R3OnboardingAccessPanel({
         inviteToken: trimmedToken,
         kind: "SEP10",
       });
-      const signedXdr = await signSep10Challenge(ch.payload, trimmedWallet);
+      const signedXdr = await signSep10Challenge(ch.payload, trimmedWallet, walletController);
       const identity = await client.inviteAccept({
         challengeId: ch.id,
         signature: signedXdr,
@@ -291,7 +303,7 @@ export function R3OnboardingAccessPanel({
 }
 
 export function R3OrgSettingsPanel() {
-  const { state, getSessionClient, refreshWorkspace } = useTreasury();
+  const { state, getSessionClient, refreshWorkspace, walletController } = useTreasury();
 
   const [switchOrgId, setSwitchOrgId] = useState("");
   const [activeOrgId, setActiveOrgId] = useState<string>("");

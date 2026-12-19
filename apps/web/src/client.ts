@@ -30,6 +30,7 @@ import {
   type FreighterLikeProvider,
   type SubmitReferenceResult,
 } from "./wallet";
+import { OrbitraWalletController } from "./wallet-controller";
 
 export type Role = components["schemas"]["Role"];
 export type RouteId = components["schemas"]["RouteId"];
@@ -1371,6 +1372,7 @@ export interface TreasuryContextValue {
   confirmPreparedWithWallet: (result: SubmitReferenceResult) => void;
   getSessionClient: () => OrbitraSessionClient | null;
   refreshWorkspace: (treasuryId?: string) => Promise<void>;
+  walletController: OrbitraWalletController | null;
   signOutSession: () => void;
   resetFixtures: () => void;
 }
@@ -1390,7 +1392,17 @@ const STORAGE_KEY = "orbitra.local.workspace.v1";
 export function TreasuryProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<WorkspaceState>(() => createInitialWorkspaceState());
   const [hydrated, setHydrated] = useState(false);
+  const [walletController, setWalletController] = useState<OrbitraWalletController | null>(null);
   const sessionClientRef = useRef<OrbitraSessionClient | null>(null);
+
+  useEffect(() => {
+    const ctrl = new OrbitraWalletController();
+    setWalletController(ctrl);
+    void ctrl.init();
+    return () => {
+      ctrl.dispose();
+    };
+  }, []);
 
   const getSessionClient = useCallback((): OrbitraSessionClient | null => {
     if (typeof window === "undefined") {
@@ -1980,6 +1992,11 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
                 address: address.trim(),
                 chainId: "0xaa36a7",
                 signSiweChallenge: async (payload) => {
+                  const scope = walletController?.getSnapshot().activeScope;
+                  if (walletController && scope?.ecosystem === "evm" && scope.networkMatched) {
+                    const res = await walletController.signEvmPersonalMessage(payload);
+                    return res.signature;
+                  }
                   const sig = await eth.request({
                     method: "personal_sign",
                     params: [payload, address.trim()],
@@ -2004,7 +2021,14 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
                 }
               ).freighterApi;
               let sig = "";
-              if (freighter?.signMessage) {
+              const ctrlScope = walletController?.getSnapshot().activeScope;
+              if (walletController && ctrlScope?.ecosystem === "stellar" && ctrlScope.networkMatched) {
+                const res = await walletController.signStellarXdr(
+                  ch.payload,
+                  "Test SDF Network ; September 2015"
+                );
+                sig = res.signedTxXdr;
+              } else if (freighter?.signMessage) {
                 const res = await freighter.signMessage(ch.payload, {
                   address: address.trim(),
                   networkPassphrase: "Test SDF Network ; September 2015",
@@ -3267,21 +3291,29 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         try {
           let signature = "";
           if (kind === "SIWE") {
-            const eth = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
-            if (!eth) {
-              return {
-                allowed: false,
-                stateKey: "disconnected",
-                errorCode: "UNAUTHENTICATED",
-                reason: SCREEN_STATES.disconnected,
-                nextStep: "Connect an EIP-1193 wallet on Sepolia before signing SIWE proof.",
-              };
+            const ctrlScope = walletController?.getSnapshot().activeScope;
+            if (walletController && ctrlScope?.ecosystem === "evm" && ctrlScope.networkMatched) {
+              const res = await walletController.signEvmPersonalMessage(
+                challengePayload ?? challengeId
+              );
+              signature = res.signature;
+            } else {
+              const eth = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
+              if (!eth) {
+                return {
+                  allowed: false,
+                  stateKey: "disconnected",
+                  errorCode: "UNAUTHENTICATED",
+                  reason: SCREEN_STATES.disconnected,
+                  nextStep: "Connect an EIP-1193 wallet on Sepolia before signing SIWE proof.",
+                };
+              }
+              const signed = await eth.request({
+                method: "personal_sign",
+                params: [challengePayload ?? challengeId, walletAddress.trim()],
+              });
+              signature = String(signed ?? "");
             }
-            const signed = await eth.request({
-              method: "personal_sign",
-              params: [challengePayload ?? challengeId, walletAddress.trim()],
-            });
-            signature = String(signed ?? "");
           } else {
             const freighter = (
               window as unknown as {
@@ -3293,7 +3325,19 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
                 };
               }
             ).freighterApi;
-            if (freighter?.signMessage) {
+            const ctrlScope = walletController?.getSnapshot().activeScope;
+            if (
+              walletController &&
+              ctrlScope?.ecosystem === "stellar" &&
+              ctrlScope.networkMatched &&
+              challengePayload
+            ) {
+              const res = await walletController.signStellarXdr(
+                challengePayload,
+                "Test SDF Network ; September 2015"
+              );
+              signature = res.signedTxXdr;
+            } else if (freighter?.signMessage) {
               const res = await freighter.signMessage(challengePayload ?? challengeId, {
                 address: walletAddress.trim(),
                 networkPassphrase: "Test SDF Network ; September 2015",
@@ -3362,8 +3406,11 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
   const signAndBroadcastPrepared = useCallback(
     async (prepared: Prepared): Promise<{ outcome: "CONFIRMED" | "UNKNOWN"; txHash: string }> => {
       if (prepared.network === "stellar:testnet") {
+        const ctrlScope = walletController?.getSnapshot().activeScope;
+        const hasCtrlStellar =
+          Boolean(walletController && ctrlScope?.ecosystem === "stellar" && ctrlScope.networkMatched);
         const freighter = (window as unknown as { freighterApi?: FreighterLikeProvider }).freighterApi;
-        if (freighter?.signTransaction && prepared.unsigned !== "Zml4dHVyZQ==") {
+        if ((hasCtrlStellar || freighter?.signTransaction) && prepared.unsigned !== "Zml4dHVyZQ==") {
           const envelope = parsePreparedEnvelope(prepared.unsigned);
           if (state.mode === "TESTNET" && envelope.format !== "XDR" && !isLikelySorobanTxXdr(prepared.unsigned)) {
             throw new WalletError(
@@ -3372,21 +3419,30 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               "Request a fresh TESTNET Soroban XDR preparation before signing."
             );
           }
-          const signed = await freighter.signTransaction(prepared.unsigned, {
-            address: prepared.signer,
-            networkPassphrase: "Test SDF Network ; September 2015",
-          });
-          if (typeof signed !== "string" && signed?.error) {
-            throw new WalletError(
-              /reject|cancel|declin/i.test(signed.error) ? "USER_REJECTED" : "SUBMIT_FAILED",
-              /reject|cancel|declin/i.test(signed.error)
-                ? SCREEN_STATES.rejected
-                : SCREEN_STATES.error,
-              signed.error
+          let signedXdr = "";
+          if (hasCtrlStellar && walletController) {
+            const ctrlRes = await walletController.signStellarXdr(
+              prepared.unsigned,
+              "Test SDF Network ; September 2015"
             );
+            signedXdr = ctrlRes.signedTxXdr;
+          } else if (freighter?.signTransaction) {
+            const signed = await freighter.signTransaction(prepared.unsigned, {
+              address: prepared.signer,
+              networkPassphrase: "Test SDF Network ; September 2015",
+            });
+            if (typeof signed !== "string" && signed?.error) {
+              throw new WalletError(
+                /reject|cancel|declin/i.test(signed.error) ? "USER_REJECTED" : "SUBMIT_FAILED",
+                /reject|cancel|declin/i.test(signed.error)
+                  ? SCREEN_STATES.rejected
+                  : SCREEN_STATES.error,
+                signed.error
+              );
+            }
+            signedXdr =
+              typeof signed === "string" ? signed : signed?.signedTxXdr ?? "";
           }
-          const signedXdr =
-            typeof signed === "string" ? signed : signed?.signedTxXdr ?? "";
           if (state.mode === "TESTNET") {
             if (!signedXdr) {
               throw new WalletError(
@@ -3658,6 +3714,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       confirmPreparedWithWallet,
       getSessionClient,
       refreshWorkspace,
+      walletController,
       signOutSession,
       resetFixtures,
     }),
@@ -3701,6 +3758,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       confirmPreparedWithWallet,
       getSessionClient,
       refreshWorkspace,
+      walletController,
       signOutSession,
       resetFixtures,
     ]
