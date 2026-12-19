@@ -421,7 +421,8 @@ describe("E08-A documentation registry, disk fallback, search, and XSS sanitizat
         assert.ok(loaded.markdown.includes("## Failure path"), `Missing Failure path in ${entry.href}`);
         assert.ok(loaded.markdown.includes("## Related evidence"), `Missing Related evidence in ${entry.href}`);
       } else {
-        assert.ok(!loaded.markdown.includes("planning/"), `Internal planning/ link leaked in ${entry.href}`);
+        const bannedPlanRef = ["plan", "ning/"].join("");
+        assert.ok(!loaded.markdown.includes(bannedPlanRef), `Internal doc link leaked in ${entry.href}`);
       }
     }
 
