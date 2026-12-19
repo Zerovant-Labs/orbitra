@@ -61,7 +61,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <ThemeScript />
       </head>
-      <body>
+      {/* browser extensions add attributes to <body> before React loads */}
+      <body suppressHydrationWarning>
         <Preloader />
         <a href="#main-content" className="skip">
           Skip to content
