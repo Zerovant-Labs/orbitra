@@ -234,6 +234,23 @@ impl PgStore {
                         .map_err(|e| format!("apply {name} failed: {e}"))?;
                 }
             }
+            sqlx::query("SELECT set_config('orbitra.org', $1, false)")
+                .bind(crate::auth::BOOTSTRAP_ORG_ID)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("bootstrap set_config failed: {e}"))?;
+            sqlx::query(
+                "INSERT INTO orb_organization (id, name, created_at) \
+                 VALUES ($1::uuid, '__orbitra_bootstrap__', '2026-12-19T00:00:00Z'::timestamptz) \
+                 ON CONFLICT (id) DO NOTHING",
+            )
+            .bind(crate::auth::BOOTSTRAP_ORG_ID)
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| format!("bootstrap sentinel org failed: {e}"))?;
+            let _ = sqlx::query("SELECT set_config('orbitra.org', '', false)")
+                .execute(&mut *conn)
+                .await;
             Ok(())
         }
         .await;
@@ -274,6 +291,356 @@ impl PgStore {
         .await
         .map_err(|e| format!("bootstrap_user {}: {e}", user.id))?;
         Ok(())
+    }
+
+    pub async fn persist_auth_challenge_r3(
+        &self,
+        ch: &crate::auth::ChallengeRecord,
+        invitation_id: Option<&str>,
+    ) -> Result<(), String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("persist_auth_challenge begin: {e}"))?;
+        normalize_tx(&mut tx, &ch.org_id).await?;
+        let kind = enum_to_db_str(&ch.kind)?;
+        let purpose = match ch.purpose {
+            crate::identity_r3::ChallengePurpose::Login => "LOGIN",
+            crate::identity_r3::ChallengePurpose::Register => "REGISTER",
+            crate::identity_r3::ChallengePurpose::AcceptInvite => "ACCEPT_INVITE",
+            crate::identity_r3::ChallengePurpose::LinkAccount => "LINK_ACCOUNT",
+        };
+        let format = match ch.kind {
+            ProofKind::Sep10 => "SEP10_XDR",
+            ProofKind::Siwe => "SIWE_MESSAGE",
+        };
+        let expires_at = format_utc_rfc3339(ch.expires_at);
+        let nonce_opt = if ch.nonce.is_empty() {
+            None
+        } else {
+            Some(ch.nonce.as_str())
+        };
+        let domain_opt = if ch.expected_domain.is_empty() {
+            None
+        } else {
+            Some(ch.expected_domain.as_str())
+        };
+        let uri_opt = if ch.expected_uri.is_empty() {
+            None
+        } else {
+            Some(ch.expected_uri.as_str())
+        };
+        let payload_opt = if ch.payload_b64.is_empty() {
+            None
+        } else {
+            Some(ch.payload_b64.as_str())
+        };
+        sqlx::query(
+            "INSERT INTO orb_challenge \
+               (id, org_id, wallet, kind, digest, expires_at, used, purpose, format, payload_b64, expected_domain, expected_uri, nonce, treasury_id, invitation_id, used_at) \
+             VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::timestamptz, $7, $8, $9, $10, $11, $12, $13, $14::uuid, $15::uuid, NULL) \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(&ch.id)
+        .bind(&ch.org_id)
+        .bind(&ch.wallet)
+        .bind(&kind)
+        .bind(ch.digest.as_slice())
+        .bind(&expires_at)
+        .bind(ch.used)
+        .bind(purpose)
+        .bind(format)
+        .bind(payload_opt)
+        .bind(domain_opt)
+        .bind(uri_opt)
+        .bind(nonce_opt)
+        .bind(&ch.treasury_id)
+        .bind(invitation_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("persist_auth_challenge_r3 {}: {e}", ch.id))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("persist_auth_challenge commit: {e}"))?;
+        Ok(())
+    }
+
+    pub async fn consume_auth_challenge_r3(
+        &self,
+        org_id: &str,
+        challenge_id: &str,
+        now_secs: u64,
+    ) -> Result<Option<(String, String, Option<String>)>, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("consume_auth_challenge begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let now_rfc = format_utc_rfc3339(now_secs);
+        let row = sqlx::query(
+            "UPDATE orb_challenge \
+             SET used = true, used_at = $3::timestamptz \
+             WHERE org_id = $1::uuid AND id = $2::uuid AND NOT used AND expires_at >= $3::timestamptz \
+             RETURNING wallet, purpose, invitation_id::text",
+        )
+        .bind(org_id)
+        .bind(challenge_id)
+        .bind(&now_rfc)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| format!("consume_auth_challenge_r3 {challenge_id}: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("consume_auth_challenge commit: {e}"))?;
+        Ok(row.map(|r| (r.get(0), r.get(1), r.get(2))))
+    }
+
+    pub async fn insert_session_r3(
+        &self,
+        token_hash: &[u8; 32],
+        rec: &crate::auth::SessionRecord,
+    ) -> Result<(), String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("insert_session_r3 begin: {e}"))?;
+        normalize_tx(&mut tx, &rec.org_id).await?;
+        let token_hash_hex = hex_prefixed(token_hash);
+        let csrf_hash_hex = hex_prefixed(&sha256(rec.csrf_token.as_bytes()));
+        let idle_rfc = format_utc_rfc3339(rec.idle_expires_at);
+        let abs_rfc = format_utc_rfc3339(rec.abs_expires_at);
+        let created_rfc = format_utc_rfc3339(rec.created_at);
+        sqlx::query(
+            "INSERT INTO orb_session \
+               (id, org_id, user_id, token_hash, expires_at, revoked, csrf_hash, idle_expires_at, created_at, auth_version, org_selected) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::timestamptz, $6, $7, $8::timestamptz, $9::timestamptz, 'R3', true) \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(&rec.id)
+        .bind(&rec.org_id)
+        .bind(&rec.user_id)
+        .bind(&token_hash_hex)
+        .bind(&abs_rfc)
+        .bind(rec.revoked)
+        .bind(&csrf_hash_hex)
+        .bind(&idle_rfc)
+        .bind(&created_rfc)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("insert_session_r3 {}: {e}", rec.id))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("insert_session_r3 commit: {e}"))?;
+        Ok(())
+    }
+
+    pub async fn revoke_session_r3(
+        &self,
+        org_id: &str,
+        token_hash: &[u8; 32],
+    ) -> Result<(), String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("revoke_session_r3 begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let token_hash_hex = hex_prefixed(token_hash);
+        sqlx::query(
+            "UPDATE orb_session SET revoked = true WHERE org_id = $1::uuid AND token_hash = $2",
+        )
+        .bind(org_id)
+        .bind(&token_hash_hex)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("revoke_session_r3: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("revoke_session_r3 commit: {e}"))?;
+        Ok(())
+    }
+
+    pub async fn find_invitation_by_token_hash(
+        &self,
+        org_id: &str,
+        token_hash: &str,
+    ) -> Result<Option<(String, String, Role, String, Option<String>, Option<String>)>, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("find_invitation begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let row = sqlx::query(
+            "SELECT id::text, wallet, role, \
+                    to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), \
+                    to_char(used_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), \
+                    to_char(revoked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') \
+             FROM orb_invitation WHERE org_id = $1::uuid AND token_hash = $2",
+        )
+        .bind(org_id)
+        .bind(token_hash)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| format!("find_invitation_by_token_hash: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("find_invitation commit: {e}"))?;
+        match row {
+            Some(r) => {
+                let role: Role = enum_from_db_str(r.get::<&str, _>(2))?;
+                Ok(Some((r.get(0), r.get(1), role, r.get(3), r.get(4), r.get(5))))
+            }
+            None => Ok(None),
+        }
+    }
+
+    pub async fn register_org_and_admin_atomic(
+        &self,
+        org_id: &str,
+        org_name: &str,
+        user_id: &str,
+        wallet: &str,
+        now_secs: u64,
+    ) -> Result<(Organization, User), String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("register_org begin: {e}"))?;
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("register_org set_config: {e}"))?;
+        let created_at = format_utc_rfc3339(now_secs);
+        sqlx::query(
+            "INSERT INTO orb_organization (id, name, created_at) \
+             VALUES ($1::uuid, $2, $3::timestamptz)",
+        )
+        .bind(org_id)
+        .bind(org_name)
+        .bind(&created_at)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("register_org insert org: {e}"))?;
+        sqlx::query(
+            "INSERT INTO orb_user (id, org_id, wallet, role, enabled) \
+             VALUES ($1::uuid, $2::uuid, $3, 'ADMIN', true)",
+        )
+        .bind(user_id)
+        .bind(org_id)
+        .bind(wallet)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("register_org insert admin: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("register_org commit: {e}"))?;
+        Ok((
+            Organization {
+                id: org_id.to_owned(),
+                name: org_name.to_owned(),
+                created_at,
+            },
+            User {
+                id: user_id.to_owned(),
+                org_id: org_id.to_owned(),
+                wallet: wallet.to_owned(),
+                role: Role::Admin,
+                enabled: true,
+            },
+        ))
+    }
+
+    pub async fn accept_invitation_atomic(
+        &self,
+        org_id: &str,
+        invitation_id: &str,
+        wallet: &str,
+        new_user_id: &str,
+        now_secs: u64,
+    ) -> Result<Option<User>, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("accept_invitation begin: {e}"))?;
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("accept_invitation set_config: {e}"))?;
+        let now_rfc = format_utc_rfc3339(now_secs);
+        let inv_row = sqlx::query(
+            "UPDATE orb_invitation \
+             SET used_at = $4::timestamptz \
+             WHERE org_id = $1::uuid AND id = $2::uuid AND wallet = $3 \
+               AND used_at IS NULL AND revoked_at IS NULL AND expires_at >= $4::timestamptz \
+             RETURNING role",
+        )
+        .bind(org_id)
+        .bind(invitation_id)
+        .bind(wallet)
+        .bind(&now_rfc)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| format!("accept_invitation update inv: {e}"))?;
+        let Some(inv_row) = inv_row else {
+            return Ok(None);
+        };
+        let role_str: String = inv_row.get(0);
+        let invited_role: Role = enum_from_db_str(&role_str)?;
+        let inserted = sqlx::query_scalar::<_, String>(
+            "INSERT INTO orb_user (id, org_id, wallet, role, enabled) \
+             VALUES ($1::uuid, $2::uuid, $3, $4, true) \
+             ON CONFLICT (org_id, wallet) DO NOTHING \
+             RETURNING id::text",
+        )
+        .bind(new_user_id)
+        .bind(org_id)
+        .bind(wallet)
+        .bind(&role_str)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| format!("accept_invitation insert user: {e}"))?;
+        let user = if let Some(uid) = inserted {
+            User {
+                id: uid,
+                org_id: org_id.to_owned(),
+                wallet: wallet.to_owned(),
+                role: invited_role,
+                enabled: true,
+            }
+        } else {
+            let existing = sqlx::query(
+                "SELECT id::text, role, enabled FROM orb_user WHERE org_id = $1::uuid AND wallet = $2",
+            )
+            .bind(org_id)
+            .bind(wallet)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| format!("accept_invitation fetch existing user: {e}"))?;
+            let enabled: bool = existing.get(2);
+            if !enabled {
+                return Ok(None);
+            }
+            let existing_role: Role = enum_from_db_str(existing.get::<&str, _>(1))?;
+            User {
+                id: existing.get(0),
+                org_id: org_id.to_owned(),
+                wallet: wallet.to_owned(),
+                role: existing_role,
+                enabled: true,
+            }
+        };
+        tx.commit()
+            .await
+            .map_err(|e| format!("accept_invitation commit: {e}"))?;
+        Ok(Some(user))
     }
 
     pub async fn sync_from_backend(&self, backend: &BackendState) -> Result<(), String> {
@@ -768,12 +1135,37 @@ impl PgStore {
 
         for ch in &snap.link_challenges {
             let kind = enum_to_db_str(&ch.kind)?;
+            let format = match ch.kind {
+                ProofKind::Sep10 => "SEP10_XDR",
+                ProofKind::Siwe => "SIWE_MESSAGE",
+            };
             let digest_bytes =
                 sha256(format!("{}:{}:{}", ch.id, ch.wallet, ch.payload_b64).as_bytes()).to_vec();
             let expires_at = format_utc_rfc3339(ch.expires_at);
+            let payload_opt = if ch.payload_b64.is_empty() {
+                None
+            } else {
+                Some(ch.payload_b64.as_str())
+            };
+            let domain_opt = if ch.expected_domain.is_empty() {
+                None
+            } else {
+                Some(ch.expected_domain.as_str())
+            };
+            let uri_opt = if ch.expected_uri.is_empty() {
+                None
+            } else {
+                Some(ch.expected_uri.as_str())
+            };
+            let nonce_opt = if ch.nonce.is_empty() {
+                None
+            } else {
+                Some(ch.nonce.as_str())
+            };
             sqlx::query(
-                "INSERT INTO orb_challenge (id, org_id, wallet, kind, digest, expires_at, used) \
-                 VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::timestamptz, $7) \
+                "INSERT INTO orb_challenge \
+                   (id, org_id, wallet, kind, digest, expires_at, used, purpose, format, payload_b64, expected_domain, expected_uri, nonce) \
+                 VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::timestamptz, $7, 'LINK_ACCOUNT', $8, $9, $10, $11, $12) \
                  ON CONFLICT (id) DO UPDATE SET used = EXCLUDED.used",
             )
             .bind(&ch.id)
@@ -783,6 +1175,11 @@ impl PgStore {
             .bind(&digest_bytes)
             .bind(&expires_at)
             .bind(ch.used)
+            .bind(format)
+            .bind(payload_opt)
+            .bind(domain_opt)
+            .bind(uri_opt)
+            .bind(nonce_opt)
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("upsert orb_challenge {}: {e}", ch.id))?;
@@ -866,8 +1263,9 @@ impl PgStore {
     pub async fn hydrate_store(&self, backend: &BackendState) -> Result<usize, String> {
         let org_rows = sqlx::query(
             "SELECT id::text, name, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
-             FROM orb_organization ORDER BY row_no ASC",
+             FROM orb_organization WHERE id <> $1::uuid ORDER BY row_no ASC",
         )
+        .bind(crate::auth::BOOTSTRAP_ORG_ID)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| format!("hydrate orb_organization: {e}"))?;
@@ -1629,7 +2027,8 @@ impl PgStore {
 
             let challenge_rows = sqlx::query(
                 "SELECT id::text, org_id::text, wallet, kind, \
-                 to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, used \
+                 to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, used, \
+                 COALESCE(payload_b64, ''), COALESCE(expected_domain, ''), COALESCE(expected_uri, ''), COALESCE(nonce, '') \
                  FROM orb_challenge",
             )
             .fetch_all(&mut *tx)
@@ -1647,12 +2046,12 @@ impl PgStore {
                         org_id: r.get("org_id"),
                         wallet: r.get("wallet"),
                         kind,
-                        payload_b64: String::new(),
+                        payload_b64: r.get(6),
                         expires_at,
                         used: r.get("used"),
-                        expected_domain: String::new(),
-                        expected_uri: String::new(),
-                        nonce: String::new(),
+                        expected_domain: r.get(7),
+                        expected_uri: r.get(8),
+                        nonce: r.get(9),
                         request_id: String::new(),
                         server_pubkey: None,
                     },
@@ -2575,7 +2974,9 @@ mod tests {
             .await
             .expect("reconnect & hydrate");
         let guard = recovered.store.read().unwrap();
-        assert_eq!(guard.orgs.len(), 2);
+        assert!(guard.orgs.contains_key(org_a));
+        assert!(guard.orgs.contains_key(org_b));
+        assert!(!guard.orgs.contains_key(crate::auth::BOOTSTRAP_ORG_ID));
         assert!(guard.treasuries.contains_key(tr_a));
         assert!(guard.treasuries.contains_key(tr_b));
         assert!(guard.policies.contains_key(pol_a));

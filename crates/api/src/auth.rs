@@ -28,6 +28,7 @@ pub const CHALLENGE_TTL_SECS: u64 = 120;
 pub const SESSION_IDLE_TTL_SECS: u64 = 900;
 pub const SESSION_ABS_TTL_SECS: u64 = 28_800;
 pub const IDEMPOTENCY_TTL_SECS: u64 = 604_800;
+pub const BOOTSTRAP_ORG_ID: &str = "00000000-0000-4000-8000-000000000000";
 
 const SHA256_SUMS_BYTES: &[u8] = include_bytes!("../../../spec/SHA256SUMS");
 const DEFAULT_SPEC_FALLBACK_HEX: &str =
@@ -400,11 +401,39 @@ impl AuthState {
             .is_some()
     }
 
-    fn auth_signing_secret(&self) -> Option<[u8; 32]> {
+    pub(crate) fn auth_signing_secret(&self) -> Option<[u8; 32]> {
         *self
             .auth_signing_secret
             .read()
             .expect("auth signing secret read lock")
+    }
+
+    pub fn store_challenge(&self, rec: ChallengeRecord) {
+        let mut store = self.store.write().expect("auth store write lock");
+        store.challenges.insert(rec.id.clone(), rec);
+    }
+
+    pub fn mark_challenge_used(&self, challenge_id: &str) -> bool {
+        let mut store = self.store.write().expect("auth store write lock");
+        if let Some(ch) = store.challenges.get_mut(challenge_id) {
+            if ch.used {
+                return false;
+            }
+            ch.used = true;
+            return true;
+        }
+        false
+    }
+
+    pub fn insert_session_record(&self, token_hash: [u8; 32], rec: SessionRecord) {
+        let mut store = self.store.write().expect("auth store write lock");
+        store.sessions_by_hash.insert(token_hash, rec);
+    }
+
+    pub fn session_record_by_token(&self, token: &str) -> Option<SessionRecord> {
+        let token_hash = sha256(token.as_bytes());
+        let store = self.store.read().expect("auth store read lock");
+        store.sessions_by_hash.get(&token_hash).cloned()
     }
 
     pub fn origin_domain(&self) -> &str {
@@ -647,7 +676,7 @@ impl AuthState {
         format_uuid_v4(&bytes[..16])
     }
 
-    fn random_32(&self) -> [u8; 32] {
+    pub(crate) fn random_32(&self) -> [u8; 32] {
         let mut out = [0u8; 32];
         getrandom::getrandom(&mut out).expect("OS CSPRNG unavailable");
         out
@@ -1101,6 +1130,9 @@ pub async fn handle_challenge(
     let req: ChallengeRequest = parse_json_body(headers, body_bytes, trace_id).await?;
     if !is_valid_uuid_v4(&req.org_id) {
         return Err(ApiError::invalid_request(trace_id));
+    }
+    if req.org_id == BOOTSTRAP_ORG_ID {
+        return Err(ApiError::not_found(trace_id));
     }
     match req.kind {
         ProofKind::Sep10 => {

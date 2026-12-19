@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod auth_r3;
 pub mod health;
 pub mod identity_r3;
 pub mod intents;
@@ -437,6 +438,11 @@ async fn challenge_endpoint(
         let exp = treasury::parse_rfc3339_utc_seconds(&ch.expires_at)
             .unwrap_or_else(|_| state.auth.now_secs().saturating_add(120));
         if let Some(rec) = state.auth.challenge_record(&ch.id) {
+            if let Some(ref pg) = backend.pg {
+                pg.persist_auth_challenge_r3(&rec, None)
+                    .await
+                    .map_err(|_| ApiError::dependency_unavailable(&trace_id))?;
+            }
             let request_id = format!("LINK_ACCOUNT:{}:{}", req_body.org_id, req_body.org_id);
             backend.record_challenge_r3(
                 ch.id,
@@ -468,24 +474,76 @@ async fn challenge_endpoint(
     ))
 }
 
+fn token_from_set_cookie(headers: &HeaderMap) -> Option<String> {
+    let prefix = format!("{}=", auth::SESSION_COOKIE_NAME);
+    for val in headers.get_all(header::SET_COOKIE) {
+        if let Ok(s) = val.to_str() {
+            if let Some(first) = s.split(';').next() {
+                if let Some(tok) = first.trim().strip_prefix(&prefix) {
+                    if !tok.is_empty() {
+                        return Some(tok.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 async fn verify_endpoint(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
     let headers = req.headers().clone();
     let bytes = read_limited_body(req, &trace_id).await?;
-    handle_verify(&state, &headers, &bytes, &trace_id).await
+    let challenge_id_opt = parse_json_body::<orbitra_rail_common::Verify>(&headers, &bytes, &trace_id)
+        .await
+        .ok()
+        .map(|v| v.challenge_id);
+    let resp = handle_verify(&state.auth, &headers, &bytes, &trace_id).await?;
+    if let Some(ref backend) = state.backend {
+        if let Some(ref pg) = backend.pg {
+            if let Some(tok) = token_from_set_cookie(resp.headers()) {
+                if let Some(sess_rec) = state.auth.session_record_by_token(&tok) {
+                    if let Some(ch_id) = challenge_id_opt.as_deref() {
+                        let _ = pg
+                            .consume_auth_challenge_r3(&sess_rec.org_id, ch_id, state.auth.now_secs())
+                            .await;
+                    }
+                    let tok_hash = auth::sha256(tok.as_bytes());
+                    pg.insert_session_r3(&tok_hash, &sess_rec)
+                        .await
+                        .map_err(|_| ApiError::dependency_unavailable(&trace_id))?;
+                }
+            }
+        }
+    }
+    Ok(resp)
 }
 
 async fn logout_endpoint(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
     let headers = req.headers().clone();
+    let prior_tok = auth::extract_session_token(&headers).ok().flatten();
+    let prior_org = prior_tok
+        .as_deref()
+        .and_then(|t| state.auth.session_record_by_token(t))
+        .map(|r| r.org_id);
     let bytes = read_limited_body(req, &trace_id).await?;
-    handle_logout(&state, &headers, &bytes, &trace_id)
+    let resp = handle_logout(&state.auth, &headers, &bytes, &trace_id)?;
+    if let (Some(ref backend), Some(tok), Some(org_id)) = (&state.backend, prior_tok, prior_org) {
+        if let Some(ref pg) = backend.pg {
+            let tok_hash = auth::sha256(tok.as_bytes());
+            pg.revoke_session_r3(&org_id, &tok_hash)
+                .await
+                .map_err(|_| ApiError::dependency_unavailable(&trace_id))?;
+        }
+    }
+    Ok(resp)
 }
 
 async fn me_endpoint(
@@ -1796,11 +1854,81 @@ async fn select_org_endpoint(
     req: Request,
 ) -> Result<Response, ApiError> {
     let trace_id = state.auth.next_trace_id();
+    let prior_tok = auth::extract_session_token(req.headers()).ok().flatten();
+    let prior_org = prior_tok
+        .as_deref()
+        .and_then(|t| state.auth.session_record_by_token(t))
+        .map(|r| r.org_id);
     let backend = state
         .backend
         .as_ref()
         .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
-    org_r3::select_organization(&state.auth, backend, req, &trace_id).await
+    let resp = org_r3::select_organization(&state.auth, backend, req, &trace_id).await?;
+    if let Some(ref pg) = backend.pg {
+        if let (Some(old_tok), Some(old_org)) = (prior_tok, prior_org) {
+            let old_hash = auth::sha256(old_tok.as_bytes());
+            pg.revoke_session_r3(&old_org, &old_hash)
+                .await
+                .map_err(|_| ApiError::dependency_unavailable(&trace_id))?;
+        }
+        if let Some(new_tok) = token_from_set_cookie(resp.headers()) {
+            if let Some(new_rec) = state.auth.session_record_by_token(&new_tok) {
+                let new_hash = auth::sha256(new_tok.as_bytes());
+                pg.insert_session_r3(&new_hash, &new_rec)
+                    .await
+                    .map_err(|_| ApiError::dependency_unavailable(&trace_id))?;
+            }
+        }
+    }
+    Ok(resp)
+}
+
+async fn register_challenge_endpoint(
+    State(state): State<AppState>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    auth_r3::register_challenge(&state.auth, backend, req, &trace_id).await
+}
+
+async fn register_verify_endpoint(
+    State(state): State<AppState>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    auth_r3::register_verify(&state.auth, backend, req, &trace_id).await
+}
+
+async fn invite_challenge_endpoint(
+    State(state): State<AppState>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    auth_r3::invitation_challenge(&state.auth, backend, req, &trace_id).await
+}
+
+async fn invite_accept_endpoint(
+    State(state): State<AppState>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    auth_r3::invitation_accept(&state.auth, backend, req, &trace_id).await
 }
 
 async fn org_members_list(
@@ -1924,6 +2052,22 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .route("/api/v1/auth/verify", post(verify_endpoint))
         .route("/api/v1/auth/logout", post(logout_endpoint))
         .route("/api/v1/auth/select-organization", post(select_org_endpoint))
+        .route(
+            "/api/v1/auth/register/challenge",
+            post(register_challenge_endpoint),
+        )
+        .route(
+            "/api/v1/auth/register/verify",
+            post(register_verify_endpoint),
+        )
+        .route(
+            "/api/v1/auth/invitations/challenge",
+            post(invite_challenge_endpoint),
+        )
+        .route(
+            "/api/v1/auth/invitations/accept",
+            post(invite_accept_endpoint),
+        )
         .route("/api/v1/me", get(me_endpoint))
         .route(
             "/api/v1/organizations/{orgId}/members",

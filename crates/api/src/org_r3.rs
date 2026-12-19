@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::auth::{
     apply_private_headers, extract_session_token, format_utc_rfc3339, hex_prefixed,
     is_valid_stellar_strkey, is_valid_uuid_v4, parse_json_body, sha256, ApiError, AuthState,
-    Permission, CSRF_HEADER, SESSION_COOKIE_NAME, SESSION_IDLE_TTL_SECS,
+    Permission, BOOTSTRAP_ORG_ID, CSRF_HEADER, SESSION_COOKIE_NAME, SESSION_IDLE_TTL_SECS,
 };
 use crate::treasury::{
     auth_mutation, auth_read, json_private_response, lookup_idem, parse_rfc3339_utc_seconds,
@@ -85,6 +85,9 @@ pub async fn select_organization(
     if !is_valid_uuid_v4(&body.org_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
+    if body.org_id == BOOTSTRAP_ORG_ID {
+        return Err(ApiError::forbidden(trace_id));
+    }
     let old_token = extract_session_token(&ctx.headers)
         .ok()
         .flatten()
@@ -121,6 +124,9 @@ pub async fn list_members(
     if !is_valid_uuid_v4(org_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
+    if org_id == BOOTSTRAP_ORG_ID {
+        return Err(ApiError::not_found(trace_id));
+    }
     if session.user.org_id != org_id {
         return Err(ApiError::not_found(trace_id));
     }
@@ -151,6 +157,9 @@ pub async fn list_invitations(
     if !is_valid_uuid_v4(org_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
+    if org_id == BOOTSTRAP_ORG_ID {
+        return Err(ApiError::not_found(trace_id));
+    }
     if session.user.org_id != org_id {
         return Err(ApiError::not_found(trace_id));
     }
@@ -177,6 +186,9 @@ pub async fn create_invitation(
     let ctx = auth_mutation(auth, backend, req, Permission::Admin, true, None, trace_id).await?;
     if !is_valid_uuid_v4(org_id) {
         return Err(ApiError::invalid_request(trace_id));
+    }
+    if org_id == BOOTSTRAP_ORG_ID {
+        return Err(ApiError::not_found(trace_id));
     }
     if ctx.session.user.org_id != org_id {
         return Err(ApiError::not_found(trace_id));
