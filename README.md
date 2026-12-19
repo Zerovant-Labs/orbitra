@@ -214,8 +214,8 @@ Genuine captures from a local run with fixture data, not live testnet evidence. 
 <sub><strong>App overview.</strong> Fixture data (<code>/app</code>).</sub>
 </td>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/home-mobile-dark.png" alt="Orbitra landing page on a phone-width screen." width="100%"><br>
-<sub><strong>Mobile.</strong> Landing page on a narrow screen.</sub>
+<img src="docs/assets/screenshots/integrations-desktop-dark.png" alt="Orbitra integrations page listing the three supported routes." width="100%"><br>
+<sub><strong>Route explorer.</strong> Supported routes and assets (<code>/integrations</code>).</sub>
 </td>
 </tr>
 </table>
