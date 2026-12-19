@@ -52,6 +52,65 @@ export interface PageResult<T> {
   readonly next: string;
 }
 
+export interface InvitationSummary {
+  readonly id: string;
+  readonly orgId: string;
+  readonly wallet: string;
+  readonly role: components["schemas"]["Role"];
+  readonly expiresAt: string;
+  readonly usedAt: string | null;
+  readonly revokedAt: string | null;
+  readonly createdAt: string;
+}
+
+export interface CreateInvitationRequest {
+  readonly wallet: string;
+  readonly role: components["schemas"]["Role"];
+  readonly expiresAt: string;
+}
+
+export interface CreatedInvitation {
+  readonly invitation: InvitationSummary;
+  readonly token: string;
+}
+
+export interface PreparationDetail {
+  readonly id: string;
+  readonly orgId: string;
+  readonly treasuryId: string;
+  readonly subjectId: string;
+  readonly phase: components["schemas"]["Phase"];
+  readonly network: NetworkId;
+  readonly signer: string;
+  readonly unsigned: string;
+  readonly digest: string;
+  readonly status: string;
+  readonly expiresAt: string;
+  readonly txHash: string | null;
+  readonly closed: boolean;
+}
+
+export interface BroadcastRequest {
+  readonly signedTxXdr: string;
+  readonly network: NetworkId;
+}
+
+export interface BroadcastResponse {
+  readonly preparationId: string;
+  readonly txHash: string;
+  readonly status: string;
+  readonly rpcStatus: string | null;
+  readonly nextStep: string | null;
+}
+
+export interface PrepareFundingRequest {
+  readonly network: NetworkId;
+  readonly asset: string;
+  readonly amount: string;
+  readonly signer: string;
+  readonly until?: string;
+}
+
 export const POLL_FAST_INTERVAL_MS = 5_000;
 export const POLL_BACKOFF_AFTER_MS = 120_000;
 export const POLL_SLOW_INTERVAL_MS = 30_000;
@@ -294,6 +353,7 @@ export class OrbitraSessionClient {
       body?: unknown;
       requiresCsrf?: boolean;
       idempotencyKey?: string;
+      acceptStatuses?: readonly number[];
     }
   ): Promise<{ status: number; data: T; headers: Headers }> {
     const basePath =
@@ -360,7 +420,10 @@ export class OrbitraSessionClient {
       });
     }
 
-    if (response.status >= 200 && response.status < 300) {
+    if (
+      (response.status >= 200 && response.status < 300) ||
+      (options?.acceptStatuses?.includes(response.status) ?? false)
+    ) {
       return { status: response.status, data: parsed as T, headers: response.headers };
     }
 
@@ -1090,6 +1153,133 @@ export class OrbitraSessionClient {
     const { data } = await this.requestJson<Prepared>(
       "POST",
       `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/resume`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async selectOrganization(orgId: string, idempotencyKey?: string): Promise<Identity> {
+    const { data, headers } = await this.requestJson<Identity>(
+      "POST",
+      "/api/v1/auth/select-organization",
+      {
+        body: { orgId },
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    this.#identity = data;
+    const rotatedCsrf = headers?.get("x-orbitra-csrf")?.trim();
+    if (rotatedCsrf) {
+      this.#csrf = rotatedCsrf;
+    }
+    if (this.#storage && this.#csrf) {
+      const meta: PersistedSessionMeta = {
+        user: data.user,
+        csrf: this.#csrf,
+        expiresAt: data.expiresAt,
+      };
+      this.#storage.setItem(SESSION_STORAGE_KEY, JSON.stringify(meta));
+    }
+    return data;
+  }
+
+  async listOrgMembers(orgId: string): Promise<{ items: User[] }> {
+    const { data } = await this.requestJson<{ items: User[] }>(
+      "GET",
+      `/api/v1/organizations/${encodeURIComponent(orgId)}/members`
+    );
+    return data;
+  }
+
+  async listOrgInvitations(orgId: string): Promise<{ items: InvitationSummary[] }> {
+    const { data } = await this.requestJson<{ items: InvitationSummary[] }>(
+      "GET",
+      `/api/v1/organizations/${encodeURIComponent(orgId)}/invitations`
+    );
+    return data;
+  }
+
+  async createOrgInvitation(
+    orgId: string,
+    body: CreateInvitationRequest,
+    idempotencyKey?: string
+  ): Promise<CreatedInvitation> {
+    const { data } = await this.requestJson<CreatedInvitation>(
+      "POST",
+      `/api/v1/organizations/${encodeURIComponent(orgId)}/invitations`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async revokeOrgInvitation(
+    orgId: string,
+    invitationId: string,
+    idempotencyKey?: string
+  ): Promise<InvitationSummary> {
+    const { data } = await this.requestJson<InvitationSummary>(
+      "DELETE",
+      `/api/v1/organizations/${encodeURIComponent(orgId)}/invitations/${encodeURIComponent(invitationId)}`,
+      {
+        requiresCsrf: true,
+        idempotencyKey,
+      }
+    );
+    return data;
+  }
+
+  async getPreparation(preparationId: string): Promise<PreparationDetail> {
+    const { data } = await this.requestJson<PreparationDetail>(
+      "GET",
+      `/api/v1/preparations/${encodeURIComponent(preparationId)}`
+    );
+    return data;
+  }
+
+  async broadcastPreparation(
+    preparationId: string,
+    body: BroadcastRequest,
+    idempotencyKey?: string
+  ): Promise<{ httpStatus: number; result: BroadcastResponse }> {
+    const { status, data } = await this.requestJson<BroadcastResponse>(
+      "POST",
+      `/api/v1/preparations/${encodeURIComponent(preparationId)}/broadcast`,
+      {
+        body,
+        requiresCsrf: true,
+        idempotencyKey,
+        acceptStatuses: [502],
+      }
+    );
+    if (status === 502 && data.status !== "SUBMISSION_UNKNOWN") {
+      throw new SessionError(502, {
+        code: "DEPENDENCY_UNAVAILABLE",
+        message: "Broadcast outcome unresolved.",
+        nextStep: "Do not send again. Checking the original transaction.",
+        retryable: false,
+        traceId: ZERO_TRACE,
+      });
+    }
+    return { httpStatus: status, result: data };
+  }
+
+  async prepareFunding(
+    treasuryId: string,
+    body: PrepareFundingRequest,
+    idempotencyKey?: string
+  ): Promise<Prepared> {
+    const { data } = await this.requestJson<Prepared>(
+      "POST",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/funding/prepare`,
       {
         body,
         requiresCsrf: true,

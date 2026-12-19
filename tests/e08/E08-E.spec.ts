@@ -313,4 +313,153 @@ describe("E08-E: SessionClient full REST coverage + XDR & EIP-1193 calldata help
       assert.equal(wallet.isLikelySorobanTxXdr(nonXdr), false);
     }
   });
+
+  it("dispatches all 8 R3 routes, rotates CSRF on selectOrganization, and preserves SUBMISSION_UNKNOWN 502", async () => {
+    const orgA = "00000000-0000-4000-8000-000000000001";
+    const orgB = "00000000-0000-4000-8000-000000000002";
+    const treasuryId = "00000000-0000-4000-8000-000000000010";
+    const inviteId = "00000000-0000-4000-8000-000000000020";
+    const prepId = "00000000-0000-4000-8000-000000000030";
+    const walletG = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+    const digest = "0x" + "11".repeat(32);
+    const csrf1 = "0x" + "aa".repeat(32);
+    const csrf2 = "0x" + "bb".repeat(32);
+    const seen: Array<{ method: string; path: string; csrf: string | null; idem: string | null }> = [];
+
+    const mockFetch: typeof globalThis.fetch = async (input, init) => {
+      const url = new URL(typeof input === "string" ? input : input.toString());
+      const hdrs = new Headers(init?.headers);
+      const method = (init?.method ?? "GET").toUpperCase();
+      seen.push({
+        method,
+        path: url.pathname,
+        csrf: hdrs.get("x-orbitra-csrf"),
+        idem: hdrs.get("idempotency-key"),
+      });
+
+      if (url.pathname === "/api/v1/auth/select-organization") {
+        return makeJsonResponse(
+          200,
+          {
+            user: { id: orgB, orgId: orgB, wallet: walletG, role: "OPERATOR", enabled: true },
+            expiresAt: "2027-01-01T00:00:00Z",
+          },
+          { "x-orbitra-csrf": csrf2 }
+        );
+      }
+      if (url.pathname.endsWith("/members")) {
+        return makeJsonResponse(200, { items: [] });
+      }
+      if (url.pathname.endsWith("/invitations") && method === "GET") {
+        return makeJsonResponse(200, { items: [] });
+      }
+      if (url.pathname.endsWith("/invitations") && method === "POST") {
+        return makeJsonResponse(201, {
+          invitation: {
+            id: inviteId,
+            orgId: orgB,
+            wallet: walletG,
+            role: "OPERATOR",
+            expiresAt: "2026-12-20T00:00:00Z",
+            usedAt: null,
+            revokedAt: null,
+            createdAt: "2026-12-19T00:00:00Z",
+          },
+          token: "0x" + "99".repeat(32),
+        });
+      }
+      if (url.pathname.endsWith(`/invitations/${inviteId}`) && method === "DELETE") {
+        return makeJsonResponse(200, {
+          id: inviteId,
+          orgId: orgB,
+          wallet: walletG,
+          role: "OPERATOR",
+          expiresAt: "2026-12-20T00:00:00Z",
+          usedAt: null,
+          revokedAt: "2026-12-19T01:00:00Z",
+          createdAt: "2026-12-19T00:00:00Z",
+        });
+      }
+      if (url.pathname === `/api/v1/preparations/${prepId}` && method === "GET") {
+        return makeJsonResponse(200, {
+          id: prepId,
+          orgId: orgB,
+          treasuryId,
+          subjectId: treasuryId,
+          phase: "APPROVE",
+          network: "stellar:testnet",
+          signer: walletG,
+          unsigned: buildMockSorobanTxXdr(),
+          digest,
+          status: "PREPARED",
+          expiresAt: "2026-12-19T02:00:00Z",
+          txHash: null,
+          closed: false,
+        });
+      }
+      if (url.pathname === `/api/v1/preparations/${prepId}/broadcast`) {
+        return makeJsonResponse(502, {
+          preparationId: prepId,
+          txHash: digest,
+          status: "SUBMISSION_UNKNOWN",
+          rpcStatus: null,
+          nextStep: "Do not send again. Checking the original transaction.",
+        });
+      }
+      if (url.pathname === `/api/v1/treasuries/${treasuryId}/funding/prepare`) {
+        return makeJsonResponse(200, {
+          id: prepId,
+          phase: "APPROVE",
+          network: "stellar:testnet",
+          signer: walletG,
+          unsigned: buildMockSorobanTxXdr(),
+          digest,
+          expiresAt: "2026-12-19T02:00:00Z",
+        });
+      }
+      throw new Error(`Unexpected R3 request ${method} ${url.pathname}`);
+    };
+
+    const client = new session.OrbitraSessionClient({
+      baseUrl: "https://orbitra.example.test",
+      fetchFn: mockFetch,
+      storage: null,
+      csrf: csrf1,
+    });
+
+    const switched = await client.selectOrganization(orgB);
+    assert.equal(switched.user.orgId, orgB);
+    assert.equal(client.getCsrfToken(), csrf2);
+    await client.listOrgMembers(orgB);
+    await client.listOrgInvitations(orgB);
+    const created = await client.createOrgInvitation(orgB, {
+      wallet: walletG,
+      role: "OPERATOR",
+      expiresAt: "2026-12-20T00:00:00Z",
+    });
+    assert.equal(created.invitation.id, inviteId);
+    const revoked = await client.revokeOrgInvitation(orgB, inviteId);
+    assert.ok(revoked.revokedAt);
+    const detail = await client.getPreparation(prepId);
+    assert.equal(detail.id, prepId);
+    const bcast = await client.broadcastPreparation(prepId, {
+      signedTxXdr: buildMockSorobanTxXdr(),
+      network: "stellar:testnet",
+    });
+    assert.equal(bcast.httpStatus, 502);
+    assert.equal(bcast.result.status, "SUBMISSION_UNKNOWN");
+    assert.ok(bcast.result.nextStep?.includes("Do not send again."));
+    const prep = await client.prepareFunding(treasuryId, {
+      network: "stellar:testnet",
+      asset: "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      amount: "10000000",
+      signer: walletG,
+    });
+    assert.equal(prep.id, prepId);
+
+    assert.equal(seen[0].csrf, csrf1);
+    assert.equal(seen.length, 8);
+    assert.equal(seen[3].csrf, csrf2);
+    assert.ok(seen[3].idem && seen[4].idem && seen[6].idem && seen[7].idem);
+  });
 });
