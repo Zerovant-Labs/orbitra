@@ -1369,6 +1369,8 @@ export interface TreasuryContextValue {
     message: string;
   }) => void;
   confirmPreparedWithWallet: (result: SubmitReferenceResult) => void;
+  getSessionClient: () => OrbitraSessionClient | null;
+  refreshWorkspace: (treasuryId?: string) => Promise<void>;
   signOutSession: () => void;
   resetFixtures: () => void;
 }
@@ -3595,6 +3597,15 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     [signPreparedOperation]
   );
 
+  const refreshWorkspace = useCallback(
+    async (treasuryId?: string) => {
+      const client = getSessionClient();
+      if (!client) return;
+      await hydrateWorkspaceFromApi(client, treasuryId);
+    },
+    [getSessionClient, hydrateWorkspaceFromApi]
+  );
+
   const resetFixtures = useCallback(() => {
     try {
       if (typeof window !== "undefined") {
@@ -3645,6 +3656,8 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       submitPreparedReferenceToApi,
       recordUnknownSubmission,
       confirmPreparedWithWallet,
+      getSessionClient,
+      refreshWorkspace,
       signOutSession,
       resetFixtures,
     }),
@@ -3686,6 +3699,8 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       submitPreparedReferenceToApi,
       recordUnknownSubmission,
       confirmPreparedWithWallet,
+      getSessionClient,
+      refreshWorkspace,
       signOutSession,
       resetFixtures,
     ]

@@ -28,6 +28,7 @@ import {
 } from "./client";
 import { WalletConfirmationDialog } from "./confirm";
 import { WalletPickerPanel } from "./components/wallet-panel";
+import { R3OnboardingAccessPanel, R3OrgSettingsPanel } from "./components/r3-org-panels";
 import type { Eip1193Provider } from "./wallet";
 import { EvidenceTimeline, StatusChip, WorkspaceFeedbackBanner, statusToneForIntent } from "./timeline";
 
@@ -830,6 +831,11 @@ export function OnboardingView() {
             setBindAddr(addr);
           }
         }}
+      />
+
+      <R3OnboardingAccessPanel
+        walletAddress={walletAddr}
+        onWalletUpdated={(w) => setWalletAddr(w)}
       />
 
       <section className="orb-panel" aria-labelledby="onb-connect-h">
@@ -2652,6 +2658,8 @@ export function SettingsView() {
           </button>
         </div>
       </section>
+
+      <R3OrgSettingsPanel />
     </WorkspaceFrame>
   );
 }
