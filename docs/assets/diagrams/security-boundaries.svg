@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 684" width="800" height="684" role="img" aria-labelledby="t d">
+<title id="t">Orbitra security and authorization boundaries</title>
+<desc id="d">Who can and cannot act: admins and approvers, operator, agent, beneficiary, API indexer and database, and providers. Replay protection, trust assumptions and the testnet unaudited status are shown below.</desc>
+<style>
+  .bg{fill:#0d0708} .surface{fill:#161012} .t{fill:#F5F0EB} .m{fill:#C2B8B3}
+  .line{stroke:#7A6E70} .acc{stroke:#FF8A4C} .accfill{fill:#FF8A4C} .acct{fill:#FF8A4C}
+  .okc{fill:#EAE4DD} .warnc{fill:#FFD183} .errc{fill:#FFADB8}
+  .sans{font-family:system-ui, -apple-system, "Segoe UI", sans-serif} .mono{font-family:ui-monospace, SFMono-Regular, Menlo, monospace}
+  .arrow{stroke:#C2B8B3;fill:none} .arrowhead{fill:#C2B8B3}
+  .arrowacc{stroke:#FF8A4C;fill:none} .arrowacchead{fill:#FF8A4C}
+  @media (prefers-color-scheme: light) {
+    .bg{fill:#FBF8F5} .surface{fill:#FFFFFF} .t{fill:#1C1412} .m{fill:#5E514D}
+    .line{stroke:#B9ADA7} .acc{stroke:#C2410C} .accfill{fill:#C2410C} .acct{fill:#C2410C}
+    .okc{fill:#3F3A36} .warnc{fill:#8A5A00} .errc{fill:#B4233A}
+    .arrow{stroke:#5E514D} .arrowhead{fill:#5E514D}
+    .arrowacc{stroke:#C2410C} .arrowacchead{fill:#C2410C}
+  }
+</style>
+<defs>
+  <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 1 L10 5 L0 9 z" class="arrowhead"/></marker>
+  <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 1 L10 5 L0 9 z" class="arrowacchead"/></marker>
+</defs>
+<rect width="800" height="684" class="bg"/>
+<text x="24" y="34" class="t sans" font-size="24" font-weight="700">Security and authorization boundaries</text>
+<text x="24" y="54" class="m sans" font-size="14">Authority lives in contracts. Nothing off-chain can spend.</text>
+<text x="240" y="94" class="okc sans" font-size="13" font-weight="700" letter-spacing="1">CAN</text>
+<text x="516" y="94" class="errc sans" font-size="13" font-weight="700" letter-spacing="1">CANNOT</text>
+<rect x="24" y="100" width="196" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="40" y="128.0" class="t sans" font-size="15" font-weight="600">Admins / approvers</text>
+<text x="40" y="149.0" class="m sans" font-size="13">on-chain admin set</text>
+<rect x="232" y="100" width="264" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="246" y="127" class="t sans" font-size="14">+ Activate, revoke, pause policy</text>
+<text x="246" y="148" class="m sans" font-size="14">  Approve an exact intent digest</text>
+<rect x="508" y="100" width="264" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="522" y="127" class="t sans" font-size="14">x Approve an intent they proposed</text>
+<text x="522" y="148" class="m sans" font-size="14">x Move funds without operator</text>
+<rect x="24" y="172" width="196" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="40" y="200.0" class="t sans" font-size="15" font-weight="600">Operator</text>
+<text x="40" y="221.0" class="m sans" font-size="13">on-chain operator set</text>
+<rect x="232" y="172" width="264" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="246" y="199" class="t sans" font-size="14">+ Reserve and dispatch intents</text>
+<text x="246" y="220" class="m sans" font-size="14">  that already have approvals</text>
+<rect x="508" y="172" width="264" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="522" y="199" class="t sans" font-size="14">x Dispatch without approvals</text>
+<text x="522" y="220" class="m sans" font-size="14">x Change any digest field</text>
+<rect x="24" y="244" width="196" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="40" y="272.0" class="t sans" font-size="15" font-weight="600">Agent</text>
+<text x="40" y="293.0" class="m sans" font-size="13">grant holder</text>
+<rect x="232" y="244" width="264" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="246" y="271" class="t sans" font-size="14">+ Propose bounded intents: one</text>
+<text x="246" y="292" class="m sans" font-size="14">  route, one asset, cap, expiry</text>
+<rect x="508" y="244" width="264" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="522" y="271" class="t sans" font-size="14">x Approve or dispatch spend</text>
+<text x="522" y="292" class="m sans" font-size="14">x Be an admin or operator</text>
+<rect x="24" y="316" width="196" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="40" y="344.0" class="t sans" font-size="15" font-weight="600">Beneficiary</text>
+<text x="40" y="365.0" class="m sans" font-size="13">Sepolia wallet</text>
+<rect x="232" y="316" width="264" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="246" y="343" class="t sans" font-size="14">+ Execute, retry or reclaim</text>
+<text x="246" y="364" class="m sans" font-size="14">  own vault claim, exact net</text>
+<rect x="508" y="316" width="264" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="522" y="343" class="t sans" font-size="14">x Touch another claim</text>
+<text x="522" y="364" class="m sans" font-size="14">x Reclaim twice</text>
+<rect x="24" y="388" width="196" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="40" y="416.0" class="t sans" font-size="15" font-weight="600">API, indexer, database</text>
+<text x="40" y="437.0" class="m sans" font-size="13">off-chain, derived</text>
+<rect x="232" y="388" width="264" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="246" y="415" class="t sans" font-size="14">+ Prepare transactions</text>
+<text x="246" y="436" class="m sans" font-size="14">  Project and display state</text>
+<rect x="508" y="388" width="264" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="522" y="415" class="t sans" font-size="14">x Create spend permission</text>
+<text x="522" y="436" class="m sans" font-size="14">x Fabricate a receipt</text>
+<rect x="24" y="460" width="196" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="40" y="488.0" class="t sans" font-size="15" font-weight="600">Providers</text>
+<text x="40" y="509.0" class="m sans" font-size="13">Circle, LayerZero, Axelar</text>
+<rect x="232" y="460" width="264" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="246" y="487" class="t sans" font-size="14">+ Attest and relay messages</text>
+<text x="246" y="508" class="m sans" font-size="14">  Mint or release on delivery</text>
+<rect x="508" y="460" width="264" height="64" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="522" y="487" class="t sans" font-size="14">x Skip vault hook and delta checks</text>
+<text x="522" y="508" class="m sans" font-size="14">x Replay a used nonce</text>
+<text x="24" y="542" class="m sans" font-size="13" font-weight="700" letter-spacing="1">GUARANTEES AND ASSUMPTIONS</text>
+<rect x="24" y="548" width="240" height="112" rx="12" class="surface line" stroke-width="1.5"/>
+<path d="M25 562 V646" class="acc" stroke-width="4" stroke-linecap="round" fill="none"/>
+<text x="40" y="576" class="t sans" font-size="16" font-weight="600">Replay protection</text>
+<text x="40" y="602" class="m sans" font-size="14">Intent nonce and digest</text>
+<text x="40" y="623" class="m mono" font-size="14">ORBITRA/INTENT/1</text>
+<text x="40" y="644" class="m sans" font-size="14">Vault usedNonce, usedDigest</text>
+<rect x="280" y="548" width="240" height="112" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="296" y="576" class="t sans" font-size="16" font-weight="600">Trusted, not proven</text>
+<text x="296" y="602" class="m sans" font-size="14">Circle attesters, LayerZero,</text>
+<text x="296" y="623" class="m sans" font-size="14">Axelar, RPC providers,</text>
+<text x="296" y="644" class="m sans" font-size="14">single test admin key</text>
+<rect x="536" y="548" width="240" height="112" rx="12" class="surface acc" stroke-width="1.5"/>
+<text x="552" y="576" class="t sans" font-size="16" font-weight="600">Testnet, unaudited</text>
+<text x="552" y="602" class="m sans" font-size="14">Stellar Testnet and Sepolia</text>
+<text x="552" y="623" class="m sans" font-size="14">Test assets only</text>
+<text x="552" y="644" class="m sans" font-size="14">No mainnet, no audit</text>
+</svg>

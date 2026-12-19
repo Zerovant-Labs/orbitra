@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 844" width="800" height="844" role="img" aria-labelledby="t d">
+<title id="t">Supported routes</title>
+<desc id="d">Four live-verified testnet routes. Only outbound Circle CCTP with the reference deposit action supports recovery. Only CCTP carries USDC. LayerZero and Axelar carry test tokens outbound only. Inbound CCTP is assisted funding and not policy-controlled.</desc>
+<style>
+  .bg{fill:#0d0708}.surface{fill:#161012}.t{fill:#F5F0EB}.m{fill:#C2B8B3}
+  .line{stroke:#7A6E70}.acc{stroke:#FF8A4C}.accfill{fill:#FF8A4C}.accsoft{fill:#FF8A4C;fill-opacity:.14}
+  .okc{fill:#EAE4DD}.warnc{fill:#FFD183}.errc{fill:#FFADB8}
+  .sans{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .box{stroke-width:1.5}.hair{stroke-width:1}.arr{stroke-width:1.5;fill:none}
+  .ink{fill:#0d0708}
+  @media (prefers-color-scheme: light){
+    .bg{fill:#FBF8F5}.surface{fill:#FFFFFF}.t{fill:#1C1412}.m{fill:#5E514D}
+    .line{stroke:#B9ADA7}.acc{stroke:#C2410C}.accfill{fill:#C2410C}.accsoft{fill:#C2410C;fill-opacity:.10}
+    .okc{fill:#3F3A36}.warnc{fill:#8A5A00}.errc{fill:#B4233A}.ink{fill:#FFFFFF}
+  }
+</style>
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1 L9 5 L1 9 z" class="accfill"/></marker>
+<marker id="ahm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1 L9 5 L1 9 z" class="accfill"/></marker>
+</defs>
+<rect class="bg" width="800" height="844"/>
+<text class="t sans" x="24" y="34" font-size="22" font-weight="700">Supported routes</text>
+<text class="m sans" x="24" y="58" font-size="15">All four LIVE_VERIFIED on Stellar Testnet and Ethereum Sepolia</text>
+<rect class="surface box line" x="24" y="84" width="752" height="160" rx="12"/>
+<path class="accfill" d="M24 98 a12 12 0 0 1 12 -12 h0 v156 h0 a12 12 0 0 1 -12 -12 z" fill-opacity="0"/>
+<rect class="accfill" x="24" y="100" width="4" height="128" rx="2"/>
+<text class="t sans" x="48" y="120" font-size="20" font-weight="700">Circle CCTP V2</text>
+<rect class="line hair accsoft" x="620" y="100" width="132" height="28" rx="8"/><text class="t mono" x="686" y="119" font-size="14" text-anchor="middle">LIVE_VERIFIED</text>
+<text class="m mono" x="48" y="144" font-size="14">cctp-stellar-sepolia-usdc-v1</text>
+<text class="m sans" x="48" y="172" font-size="14" letter-spacing="1">DIRECTION</text>
+<text class="t sans" x="48" y="194" font-size="17" font-weight="600">Stellar → Sepolia</text>
+<text class="m sans" x="284" y="172" font-size="14" letter-spacing="1">ASSET</text>
+<text class="t sans" x="284" y="194" font-size="17" font-weight="600">USDC</text>
+<text class="m sans" x="494" y="172" font-size="14" letter-spacing="1">OPERATION</text>
+<text class="t mono" x="494" y="194" font-size="15" font-weight="500">TRANSFER_AND_ACTION</text>
+<rect class="acc box" x="48" y="206" width="270" height="28" rx="8" fill="none"/>
+<text class="t sans" x="62" y="225" font-size="15">✓ Policy-controlled: yes</text>
+<rect class="acc box accsoft" x="334" y="206" width="250" height="28" rx="8" fill="none"/>
+<text class="t sans" x="348" y="225" font-size="15">✓ Recovery: retry or reclaim</text>
+<rect class="surface box line" x="24" y="260" width="752" height="160" rx="12"/>
+<text class="t sans" x="48" y="296" font-size="20" font-weight="700">Circle CCTP V2</text>
+<rect class="line hair accsoft" x="620" y="276" width="132" height="28" rx="8"/><text class="t mono" x="686" y="295" font-size="14" text-anchor="middle">LIVE_VERIFIED</text>
+<text class="m mono" x="48" y="320" font-size="14">cctp-sepolia-stellar-usdc-v1</text>
+<text class="m sans" x="48" y="348" font-size="14" letter-spacing="1">DIRECTION</text>
+<text class="t sans" x="48" y="370" font-size="17" font-weight="600">Sepolia → Stellar</text>
+<text class="m sans" x="284" y="348" font-size="14" letter-spacing="1">ASSET</text>
+<text class="t sans" x="284" y="370" font-size="17" font-weight="600">USDC</text>
+<text class="m sans" x="494" y="348" font-size="14" letter-spacing="1">OPERATION</text>
+<text class="t mono" x="494" y="370" font-size="15" font-weight="500">TRANSFER</text>
+<rect class="line box" x="48" y="382" width="270" height="28" rx="8" fill="none"/>
+<text class="m sans" x="62" y="401" font-size="15">– Policy: no, assisted funding</text>
+<rect class="line box " x="334" y="382" width="250" height="28" rx="8" fill="none"/>
+<text class="m sans" x="348" y="401" font-size="15">– Recovery: none</text>
+<rect class="surface box line" x="24" y="436" width="752" height="160" rx="12"/>
+<path class="accfill" d="M24 450 a12 12 0 0 1 12 -12 h0 v156 h0 a12 12 0 0 1 -12 -12 z" fill-opacity="0"/>
+<rect class="accfill" x="24" y="452" width="4" height="128" rx="2"/>
+<text class="t sans" x="48" y="472" font-size="20" font-weight="700">LayerZero V2 OFT</text>
+<rect class="line hair accsoft" x="620" y="452" width="132" height="28" rx="8"/><text class="t mono" x="686" y="471" font-size="14" text-anchor="middle">LIVE_VERIFIED</text>
+<text class="m mono" x="48" y="496" font-size="14">oft-stellar-sepolia-orblz-v1</text>
+<text class="m sans" x="48" y="524" font-size="14" letter-spacing="1">DIRECTION</text>
+<text class="t sans" x="48" y="546" font-size="17" font-weight="600">Stellar → Sepolia</text>
+<text class="m sans" x="284" y="524" font-size="14" letter-spacing="1">ASSET</text>
+<text class="t sans" x="284" y="546" font-size="17" font-weight="600">ORBLZ (test token)</text>
+<text class="m sans" x="494" y="524" font-size="14" letter-spacing="1">OPERATION</text>
+<text class="t mono" x="494" y="546" font-size="15" font-weight="500">TRANSFER</text>
+<rect class="acc box" x="48" y="558" width="270" height="28" rx="8" fill="none"/>
+<text class="t sans" x="62" y="577" font-size="15">✓ Policy-controlled: yes</text>
+<rect class="line box " x="334" y="558" width="250" height="28" rx="8" fill="none"/>
+<text class="m sans" x="348" y="577" font-size="15">– Recovery: none</text>
+<rect class="surface box line" x="24" y="612" width="752" height="160" rx="12"/>
+<path class="accfill" d="M24 626 a12 12 0 0 1 12 -12 h0 v156 h0 a12 12 0 0 1 -12 -12 z" fill-opacity="0"/>
+<rect class="accfill" x="24" y="628" width="4" height="128" rx="2"/>
+<text class="t sans" x="48" y="648" font-size="20" font-weight="700">Axelar ITS</text>
+<rect class="line hair accsoft" x="620" y="628" width="132" height="28" rx="8"/><text class="t mono" x="686" y="647" font-size="14" text-anchor="middle">LIVE_VERIFIED</text>
+<text class="m mono" x="48" y="672" font-size="14">its-stellar-sepolia-orbax-v1</text>
+<text class="m sans" x="48" y="700" font-size="14" letter-spacing="1">DIRECTION</text>
+<text class="t sans" x="48" y="722" font-size="17" font-weight="600">Stellar → Sepolia</text>
+<text class="m sans" x="284" y="700" font-size="14" letter-spacing="1">ASSET</text>
+<text class="t sans" x="284" y="722" font-size="17" font-weight="600">ORBAX (test token)</text>
+<text class="m sans" x="494" y="700" font-size="14" letter-spacing="1">OPERATION</text>
+<text class="t mono" x="494" y="722" font-size="15" font-weight="500">TRANSFER</text>
+<rect class="acc box" x="48" y="734" width="270" height="28" rx="8" fill="none"/>
+<text class="t sans" x="62" y="753" font-size="15">✓ Policy-controlled: yes</text>
+<rect class="line box " x="334" y="734" width="250" height="28" rx="8" fill="none"/>
+<text class="m sans" x="348" y="753" font-size="15">– Recovery: none</text>
+<text class="m sans" x="24" y="802" font-size="14">Accent bar: dispatched by the on-chain TreasuryPolicy contract.</text>
+<text class="m sans" x="24" y="824" font-size="14">Only outbound CCTP has recovery. LayerZero and Axelar never carry USDC.</text>
+</svg>
