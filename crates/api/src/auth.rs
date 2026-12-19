@@ -416,6 +416,82 @@ impl AuthState {
         store.challenges.get(challenge_id).cloned()
     }
 
+    pub fn list_org_users(&self, org_id: &str) -> Vec<User> {
+        let store = self.store.read().expect("auth store read lock");
+        store
+            .users_by_id
+            .values()
+            .filter(|u| u.org_id == org_id)
+            .cloned()
+            .collect()
+    }
+
+    pub fn switch_session_org(
+        &self,
+        old_token: &str,
+        wallet: &str,
+        target_org_id: &str,
+        trace_id: &str,
+    ) -> Result<(VerifiedSession, String), ApiError> {
+        let old_hash = sha256(old_token.as_bytes());
+        let now = self.now_secs();
+        let new_token = base64url_encode(&self.random_32());
+        let new_hash = sha256(new_token.as_bytes());
+        let new_csrf = hex_prefixed(&self.random_32());
+        let new_session_id = self.new_uuid();
+
+        let mut store = self.store.write().expect("auth store write lock");
+        let old = store
+            .sessions_by_hash
+            .get(&old_hash)
+            .ok_or_else(|| ApiError::session_required(trace_id))?;
+        if old.revoked || now >= old.idle_expires_at || now >= old.abs_expires_at {
+            return Err(ApiError::session_required(trace_id));
+        }
+        let target_user_id = store
+            .users_by_org_wallet
+            .get(&(target_org_id.to_owned(), wallet.to_owned()))
+            .cloned()
+            .ok_or_else(|| ApiError::forbidden(trace_id))?;
+        let target_user = store
+            .users_by_id
+            .get(&target_user_id)
+            .cloned()
+            .ok_or_else(|| ApiError::forbidden(trace_id))?;
+        if !target_user.enabled || target_user.role == Role::Public {
+            return Err(ApiError::forbidden(trace_id));
+        }
+        if let Some(old_mut) = store.sessions_by_hash.get_mut(&old_hash) {
+            old_mut.revoked = true;
+        }
+        let idle_expires_at = now.saturating_add(SESSION_IDLE_TTL_SECS);
+        let abs_expires_at = now.saturating_add(SESSION_ABS_TTL_SECS);
+        let expires_at = idle_expires_at.min(abs_expires_at);
+        store.sessions_by_hash.insert(
+            new_hash,
+            SessionRecord {
+                id: new_session_id.clone(),
+                org_id: target_org_id.to_owned(),
+                user_id: target_user.id.clone(),
+                csrf_token: new_csrf.clone(),
+                created_at: now,
+                last_seen_at: now,
+                idle_expires_at,
+                abs_expires_at,
+                revoked: false,
+            },
+        );
+        Ok((
+            VerifiedSession {
+                session_id: new_session_id,
+                user: target_user,
+                csrf_token: new_csrf,
+                expires_at,
+            },
+            new_token,
+        ))
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn verify_link_proof(
         &self,

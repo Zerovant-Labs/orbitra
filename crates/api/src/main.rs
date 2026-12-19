@@ -2,7 +2,9 @@ pub mod auth;
 pub mod health;
 pub mod identity_r3;
 pub mod intents;
+pub mod org_r3;
 pub mod pg;
+pub mod prep_r3;
 pub mod rails;
 pub mod reports;
 pub mod treasury;
@@ -272,6 +274,27 @@ fn manifest_assets() -> Vec<Asset> {
             network: NetworkId::Eip15511155111,
             decimals: 18,
             symbol: "ETH".to_owned(),
+            test_only: true,
+        },
+        Asset {
+            id: "runtime:ORBLZ:SAC".to_owned(),
+            network: NetworkId::StellarTestnet,
+            decimals: 7,
+            symbol: "ORBLZ".to_owned(),
+            test_only: true,
+        },
+        Asset {
+            id: "runtime:ORBLZ:OFT".to_owned(),
+            network: NetworkId::Eip15511155111,
+            decimals: 6,
+            symbol: "ORBLZ".to_owned(),
+            test_only: true,
+        },
+        Asset {
+            id: "runtime:ORBAX:ITS".to_owned(),
+            network: NetworkId::StellarTestnet,
+            decimals: 6,
+            symbol: "ORBAX".to_owned(),
             test_only: true,
         },
     ]
@@ -1768,6 +1791,109 @@ async fn record_transaction(
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
+async fn select_org_endpoint(
+    State(state): State<AppState>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    org_r3::select_organization(&state.auth, backend, req, &trace_id).await
+}
+
+async fn org_members_list(
+    State(state): State<AppState>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    org_r3::list_members(&state.auth, backend, &org_id, &headers, &trace_id).await
+}
+
+async fn org_invitations_list(
+    State(state): State<AppState>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    org_r3::list_invitations(&state.auth, backend, &org_id, &headers, &trace_id).await
+}
+
+async fn org_invitations_create(
+    State(state): State<AppState>,
+    Path(org_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    org_r3::create_invitation(&state.auth, backend, &org_id, req, &trace_id).await
+}
+
+async fn org_invitations_revoke(
+    State(state): State<AppState>,
+    Path((org_id, invitation_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    org_r3::revoke_invitation(&state.auth, backend, &org_id, &invitation_id, req, &trace_id).await
+}
+
+async fn preparation_get(
+    State(state): State<AppState>,
+    Path(preparation_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    prep_r3::get_preparation(&state.auth, backend, &preparation_id, &headers, &trace_id).await
+}
+
+async fn preparation_broadcast(
+    State(state): State<AppState>,
+    Path(preparation_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    prep_r3::broadcast_preparation(&state.auth, backend, &preparation_id, req, &trace_id).await
+}
+
+async fn funding_prepare(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    prep_r3::prepare_funding(&state.auth, backend, &treasury_id, req, &trace_id).await
+}
+
 async fn fallback_not_found(State(state): State<AuthState>) -> Response {
     let mut resp = ApiError::not_found(state.next_trace_id()).into_response();
     apply_private_headers(resp.headers_mut());
@@ -1797,7 +1923,20 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .route("/api/v1/auth/challenge", post(challenge_endpoint))
         .route("/api/v1/auth/verify", post(verify_endpoint))
         .route("/api/v1/auth/logout", post(logout_endpoint))
+        .route("/api/v1/auth/select-organization", post(select_org_endpoint))
         .route("/api/v1/me", get(me_endpoint))
+        .route(
+            "/api/v1/organizations/{orgId}/members",
+            get(org_members_list),
+        )
+        .route(
+            "/api/v1/organizations/{orgId}/invitations",
+            get(org_invitations_list).post(org_invitations_create),
+        )
+        .route(
+            "/api/v1/organizations/{orgId}/invitations/{invitationId}",
+            delete(org_invitations_revoke),
+        )
         .route(
             "/api/v1/treasuries",
             get(treasuries_list).post(create_treasury),
@@ -1878,8 +2017,20 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
             post(resume_treasury),
         )
         .route(
+            "/api/v1/preparations/{preparationId}",
+            get(preparation_get),
+        )
+        .route(
+            "/api/v1/preparations/{preparationId}/broadcast",
+            post(preparation_broadcast),
+        )
+        .route(
             "/api/v1/preparations/{preparationId}/transactions",
             post(record_transaction),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/funding/prepare",
+            post(funding_prepare),
         )
         .fallback(fallback_not_found)
         .layer(axum::middleware::from_fn_with_state(

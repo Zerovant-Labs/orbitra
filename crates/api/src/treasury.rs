@@ -266,6 +266,38 @@ pub struct ProposalRow {
     pub gross: String,
 }
 
+#[derive(Clone, Debug)]
+pub struct InvitationRecord {
+    pub id: String,
+    pub org_id: String,
+    pub wallet: String,
+    pub role: Role,
+    pub token_hash: String,
+    pub created_by_user_id: String,
+    pub expires_at: String,
+    pub expires_at_secs: u64,
+    pub used_at: Option<String>,
+    pub revoked_at: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct BroadcastLeaseRecord {
+    pub id: String,
+    pub org_id: String,
+    pub preparation_id: String,
+    pub signer_user_id: String,
+    pub network: NetworkId,
+    pub tx_hash: Option<String>,
+    pub signed_xdr_sha256: String,
+    pub state: String,
+    pub leased_at: String,
+    pub lease_expires_at: String,
+    pub rpc_status: Option<String>,
+    pub rpc_error_code: Option<String>,
+    pub updated_at: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct BackendStore {
     pub next_row_no: u64,
@@ -281,6 +313,8 @@ pub struct BackendStore {
     pub preparations: BTreeMap<String, PreparationRecord>,
     pub active_nonces: BTreeSet<(String, String, String)>,
     pub link_challenges: BTreeMap<String, IssuedLinkChallenge>,
+    pub invitations: BTreeMap<String, InvitationRecord>,
+    pub broadcast_leases: BTreeMap<String, BroadcastLeaseRecord>,
     pub ledger: Vec<LedgerRow>,
     pub ledger_posting_keys: BTreeSet<(String, String)>,
     pub audit: Vec<AuditRow>,
@@ -1840,6 +1874,11 @@ pub async fn create_treasury(
         }
     }
 
+    if auth.mode == orbitra_rail_common::Mode::Testnet {
+        // Never fabricate contract StrKeys or synthetic XDR:* payloads in TESTNET.
+        // Real per-treasury Soroban deployment requires W2-B pinned WASM deployment XDR.
+        return Err(ApiError::dependency_unavailable(trace_id));
+    }
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
@@ -2685,6 +2724,9 @@ pub async fn activate_policy(
         if !s.active_nonces.insert(nkey) {
             return Err(state_conflict(trace_id));
         }
+        if auth.mode == orbitra_rail_common::Mode::Testnet {
+            return Err(ApiError::dependency_unavailable(trace_id));
+        }
         let unsigned_b64 = base64_encode(
             format!(
                 "XDR:ACTIVATE:{}:{}:{}",
@@ -2806,6 +2848,9 @@ pub async fn revoke_policy(
         let nkey = ("stellar:testnet".to_owned(), signer.clone(), nonce.clone());
         if !s.active_nonces.insert(nkey) {
             return Err(state_conflict(trace_id));
+        }
+        if auth.mode == orbitra_rail_common::Mode::Testnet {
+            return Err(ApiError::dependency_unavailable(trace_id));
         }
         let unsigned_b64 = base64_encode(
             format!(
@@ -3009,6 +3054,9 @@ pub async fn create_delegation(
         if !s.active_nonces.insert(nkey) {
             return Err(state_conflict(trace_id));
         }
+        if auth.mode == orbitra_rail_common::Mode::Testnet {
+            return Err(ApiError::dependency_unavailable(trace_id));
+        }
         let unsigned_b64 = base64_encode(
             format!(
                 "XDR:DELEGATE:{}:{grant_id}:{}",
@@ -3139,6 +3187,9 @@ pub async fn revoke_delegation(
         let nkey = ("stellar:testnet".to_owned(), signer.clone(), nonce.clone());
         if !s.active_nonces.insert(nkey) {
             return Err(state_conflict(trace_id));
+        }
+        if auth.mode == orbitra_rail_common::Mode::Testnet {
+            return Err(ApiError::dependency_unavailable(trace_id));
         }
         let unsigned_b64 = base64_encode(
             format!(
@@ -3426,6 +3477,9 @@ async fn treasury_pause_resume(
         let nkey = ("stellar:testnet".to_owned(), signer.clone(), nonce.clone());
         if !s.active_nonces.insert(nkey) {
             return Err(state_conflict(trace_id));
+        }
+        if auth.mode == orbitra_rail_common::Mode::Testnet {
+            return Err(ApiError::dependency_unavailable(trace_id));
         }
         let unsigned_b64 = base64_encode(
             format!(

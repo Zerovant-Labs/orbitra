@@ -1,0 +1,938 @@
+use std::time::Duration;
+
+use axum::{
+    extract::Request,
+    http::{HeaderMap, StatusCode},
+    response::Response,
+};
+use ed25519_dalek::{Signature as EdSignature, VerifyingKey as EdVerifyingKey};
+use orbitra_rail_common::{Mode, NetworkId, Phase, Prepared};
+use serde::{Deserialize, Serialize};
+use stellar_strkey::ed25519::PublicKey as StrkeyPublicKey;
+use stellar_xdr::curr::{
+    DecoratedSignature, Hash, Limits, ReadXdr, SignatureHint, Transaction, TransactionEnvelope,
+    TransactionSignaturePayload, TransactionSignaturePayloadTaggedTransaction, WriteXdr,
+};
+
+use crate::auth::{
+    base64_encode, format_utc_rfc3339, hex_prefixed, is_valid_amount, is_valid_stellar_strkey,
+    is_valid_uuid_v4, parse_json_body, sha256, ApiError, AuthState, Permission,
+};
+use crate::identity_r3::STELLAR_TESTNET_PASSPHRASE;
+use crate::treasury::{
+    auth_mutation, auth_read, check_treasury_exists, derive_scoped_hash, json_private_response,
+    lookup_idem, parse_rfc3339_utc_seconds, save_idem, serialize_json_str, state_conflict,
+    BackendState, BroadcastLeaseRecord, GovernanceAction, PreparationRecord, PREP_TTL_SECS,
+};
+
+const MAX_TX_XDR_BYTES: usize = 65_536;
+const BROADCAST_LEASE_SECS: u64 = 120;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreparationDetail {
+    pub id: String,
+    pub org_id: String,
+    pub treasury_id: String,
+    pub subject_id: String,
+    pub phase: Phase,
+    pub network: NetworkId,
+    pub signer: String,
+    pub unsigned: String,
+    pub digest: String,
+    pub status: String,
+    pub expires_at: String,
+    pub tx_hash: Option<String>,
+    pub closed: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BroadcastRequest {
+    pub signed_tx_xdr: String,
+    pub network: NetworkId,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BroadcastResponse {
+    pub preparation_id: String,
+    pub tx_hash: String,
+    pub status: String,
+    pub rpc_status: Option<String>,
+    pub next_step: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PrepareFundingRequest {
+    pub network: NetworkId,
+    pub asset: String,
+    pub amount: String,
+    pub signer: String,
+    pub until: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EnvelopeVerifyError {
+    InvalidXdr,
+    EnvelopeMismatch,
+    InvalidSigner,
+    MissingOrInvalidSignature,
+}
+
+fn tx_hash_bytes(tx: &Transaction, passphrase: &str) -> Result<[u8; 32], EnvelopeVerifyError> {
+    let payload = TransactionSignaturePayload {
+        network_id: Hash(sha256(passphrase.as_bytes())),
+        tagged_transaction: TransactionSignaturePayloadTaggedTransaction::Tx(tx.clone()),
+    };
+    let raw = payload
+        .to_xdr(Limits::len(MAX_TX_XDR_BYTES))
+        .map_err(|_| EnvelopeVerifyError::InvalidXdr)?;
+    Ok(sha256(&raw))
+}
+
+fn signature_matches_signer(
+    sigs: &[DecoratedSignature],
+    signer_pubkey: &[u8; 32],
+    tx_hash: &[u8; 32],
+) -> bool {
+    let Ok(vk) = EdVerifyingKey::from_bytes(signer_pubkey) else {
+        return false;
+    };
+    let mut hint = [0u8; 4];
+    hint.copy_from_slice(&signer_pubkey[28..32]);
+    let expected_hint = SignatureHint(hint);
+    sigs.iter().any(|ds| {
+        if ds.hint != expected_hint {
+            return false;
+        }
+        let Ok(sig_bytes) = <[u8; 64]>::try_from(ds.signature.0.as_slice()) else {
+            return false;
+        };
+        let sig = EdSignature::from_bytes(&sig_bytes);
+        vk.verify_strict(tx_hash, &sig).is_ok()
+    })
+}
+
+pub fn verify_signed_soroban_envelope(
+    unsigned_b64: &str,
+    signed_b64: &str,
+    expected_signer_g: &str,
+    passphrase: &str,
+) -> Result<[u8; 32], EnvelopeVerifyError> {
+    let signer_pk = StrkeyPublicKey::from_string(expected_signer_g)
+        .map_err(|_| EnvelopeVerifyError::InvalidSigner)?
+        .0;
+    let limits = Limits::len(MAX_TX_XDR_BYTES);
+    let unsigned_env = TransactionEnvelope::from_xdr_base64(unsigned_b64, limits.clone())
+        .map_err(|_| EnvelopeVerifyError::InvalidXdr)?;
+    let signed_env = TransactionEnvelope::from_xdr_base64(signed_b64, limits)
+        .map_err(|_| EnvelopeVerifyError::InvalidXdr)?;
+    let (TransactionEnvelope::Tx(u_v1), TransactionEnvelope::Tx(s_v1)) =
+        (unsigned_env, signed_env)
+    else {
+        return Err(EnvelopeVerifyError::EnvelopeMismatch);
+    };
+    if u_v1.tx != s_v1.tx {
+        return Err(EnvelopeVerifyError::EnvelopeMismatch);
+    }
+    if s_v1.signatures.is_empty() {
+        return Err(EnvelopeVerifyError::MissingOrInvalidSignature);
+    }
+    let tx_hash = tx_hash_bytes(&s_v1.tx, passphrase)?;
+    if !signature_matches_signer(&s_v1.signatures, &signer_pk, &tx_hash) {
+        return Err(EnvelopeVerifyError::MissingOrInvalidSignature);
+    }
+    Ok(tx_hash)
+}
+
+pub async fn get_preparation(
+    auth: &AuthState,
+    backend: &BackendState,
+    preparation_id: &str,
+    headers: &HeaderMap,
+    trace_id: &str,
+) -> Result<Response, ApiError> {
+    let session = auth_read(auth, headers, Permission::Signer, false, trace_id)?;
+    if !is_valid_uuid_v4(preparation_id) {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+    let detail = {
+        let s = backend.store.read().expect("backend read lock");
+        let prep = s
+            .preparations
+            .get(preparation_id)
+            .filter(|p| p.org_id == session.user.org_id)
+            .ok_or_else(|| ApiError::not_found(trace_id))?;
+        let status = s
+            .broadcast_leases
+            .get(preparation_id)
+            .map(|l| l.state.clone())
+            .unwrap_or_else(|| {
+                if prep.closed && prep.tx_hash.is_some() {
+                    "SUBMITTED".to_owned()
+                } else if auth.now_secs() > prep.expires_at_secs {
+                    "EXPIRED".to_owned()
+                } else {
+                    "PREPARED".to_owned()
+                }
+            });
+        PreparationDetail {
+            id: prep.id.clone(),
+            org_id: prep.org_id.clone(),
+            treasury_id: prep.treasury_id.clone(),
+            subject_id: prep.subject_id.clone(),
+            phase: prep.phase.clone(),
+            network: prep.network.clone(),
+            signer: prep.signer.clone(),
+            unsigned: prep.unsigned_b64.clone(),
+            digest: prep.digest.clone(),
+            status,
+            expires_at: prep.expires_at.clone(),
+            tx_hash: prep.tx_hash.clone(),
+            closed: prep.closed,
+        }
+    };
+    Ok(json_private_response(StatusCode::OK, &detail))
+}
+
+pub async fn broadcast_preparation(
+    auth: &AuthState,
+    backend: &BackendState,
+    preparation_id: &str,
+    req: Request,
+    trace_id: &str,
+) -> Result<Response, ApiError> {
+    let ctx = auth_mutation(auth, backend, req, Permission::Signer, true, None, trace_id).await?;
+    if !is_valid_uuid_v4(preparation_id) {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+    let body: BroadcastRequest = parse_json_body(&ctx.headers, &ctx.body_bytes, trace_id).await?;
+    if let Some(cached) = lookup_idem(auth, backend, &ctx, "broadcastPreparation", trace_id)? {
+        return Ok(cached);
+    }
+    if body.network != NetworkId::StellarTestnet
+        || body.signed_tx_xdr.trim().is_empty()
+        || body.signed_tx_xdr.len() > MAX_TX_XDR_BYTES
+    {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+
+    let now = auth.now_secs();
+    let now_str = format_utc_rfc3339(now);
+    let (unsigned_b64, expected_signer, expires_at_secs) = {
+        let s = backend.store.read().expect("backend read lock");
+        let prep = s
+            .preparations
+            .get(preparation_id)
+            .filter(|p| p.org_id == ctx.session.user.org_id)
+            .ok_or_else(|| ApiError::not_found(trace_id))?;
+        if prep.network != NetworkId::StellarTestnet || prep.closed {
+            return Err(state_conflict(trace_id));
+        }
+        if s.broadcast_leases.contains_key(preparation_id) {
+            return Err(state_conflict(trace_id));
+        }
+        (
+            prep.unsigned_b64.clone(),
+            prep.signer.clone(),
+            prep.expires_at_secs,
+        )
+    };
+    if now > expires_at_secs {
+        return Err(state_conflict(trace_id));
+    }
+    if ctx.session.user.wallet != expected_signer {
+        return Err(ApiError::forbidden(trace_id));
+    }
+
+    let tx_hash_raw = verify_signed_soroban_envelope(
+        &unsigned_b64,
+        body.signed_tx_xdr.trim(),
+        &expected_signer,
+        STELLAR_TESTNET_PASSPHRASE,
+    )
+    .map_err(|_| ApiError::invalid_proof(trace_id))?;
+    let tx_hash_hex = hex_prefixed(&tx_hash_raw);
+    let signed_sha = hex_prefixed(&sha256(body.signed_tx_xdr.trim().as_bytes()));
+    let lease_id = auth.new_uuid();
+    let lease_expires_at = format_utc_rfc3339(now.saturating_add(BROADCAST_LEASE_SECS));
+
+    // Acquire single-use lease before invoking external RPC.
+    {
+        let mut s = backend.store.write().expect("backend write lock");
+        if s.broadcast_leases.contains_key(preparation_id) {
+            return Err(state_conflict(trace_id));
+        }
+        s.broadcast_leases.insert(
+            preparation_id.to_owned(),
+            BroadcastLeaseRecord {
+                id: lease_id,
+                org_id: ctx.session.user.org_id.clone(),
+                preparation_id: preparation_id.to_owned(),
+                signer_user_id: ctx.session.user.id.clone(),
+                network: NetworkId::StellarTestnet,
+                tx_hash: Some(tx_hash_hex.clone()),
+                signed_xdr_sha256: signed_sha,
+                state: "LEASED".to_owned(),
+                leased_at: now_str.clone(),
+                lease_expires_at,
+                rpc_status: None,
+                rpc_error_code: None,
+                updated_at: now_str.clone(),
+            },
+        );
+    }
+
+    let rpc_url = backend.config.rails.soroban_rpc_url.trim().to_owned();
+    let rpc_outcome = send_soroban_tx(&rpc_url, body.signed_tx_xdr.trim()).await;
+    let updated_at = format_utc_rfc3339(auth.now_secs());
+
+    let (http_status, out_state, rpc_status, rpc_err_code, next_step, close_prep) = match rpc_outcome {
+        Ok(status_str) => {
+            let upper = status_str.to_ascii_uppercase();
+            if upper == "ERROR" {
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "FAILED_SOURCE",
+                    Some(upper),
+                    Some("RPC_ERROR".to_owned()),
+                    Some("Inspect simulation error and request a fresh preparation.".to_owned()),
+                    true,
+                )
+            } else if upper == "SUCCESS" {
+                (
+                    StatusCode::OK,
+                    "SUBMITTED",
+                    Some(upper),
+                    None,
+                    Some("Wait for independent indexer finality observation.".to_owned()),
+                    true,
+                )
+            } else {
+                (
+                    StatusCode::ACCEPTED,
+                    "SUBMITTED",
+                    Some(upper),
+                    None,
+                    Some("Transaction accepted by RPC; awaiting ledger confirmation.".to_owned()),
+                    true,
+                )
+            }
+        }
+        Err(_) => (
+            StatusCode::BAD_GATEWAY,
+            "SUBMISSION_UNKNOWN",
+            None,
+            Some("RPC_TRANSPORT_UNKNOWN".to_owned()),
+            Some("Do not send again. Checking the original transaction.".to_owned()),
+            false,
+        ),
+    };
+
+    {
+        let mut s = backend.store.write().expect("backend write lock");
+        if let Some(lease) = s.broadcast_leases.get_mut(preparation_id) {
+            lease.state = out_state.to_owned();
+            lease.rpc_status = rpc_status.clone();
+            lease.rpc_error_code = rpc_err_code;
+            lease.updated_at = updated_at;
+        }
+        if let Some(prep) = s.preparations.get_mut(preparation_id) {
+            prep.tx_hash = Some(tx_hash_hex.clone());
+            if close_prep {
+                prep.closed = true;
+            }
+        }
+    }
+
+    let body_out = BroadcastResponse {
+        preparation_id: preparation_id.to_owned(),
+        tx_hash: tx_hash_hex,
+        status: out_state.to_owned(),
+        rpc_status,
+        next_step,
+    };
+    let resp_json = serialize_json_str(&body_out, trace_id).await?;
+    save_idem(
+        auth,
+        backend,
+        &ctx,
+        "broadcastPreparation",
+        http_status,
+        resp_json,
+    );
+    Ok(json_private_response(http_status, &body_out))
+}
+
+async fn send_soroban_tx(rpc_url: &str, signed_xdr_b64: &str) -> Result<String, ()> {
+    if !rpc_url.starts_with("https://") && !rpc_url.starts_with("http://127.0.0.1") {
+        return Err(());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|_| ())?;
+    let payload = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "sendTransaction",
+        "params": { "transaction": signed_xdr_b64 }
+    });
+    let resp = client.post(rpc_url).json(&payload).send().await.map_err(|_| ())?;
+    if !resp.status().is_success() {
+        return Err(());
+    }
+    let json: serde_json::Value = resp.json().await.map_err(|_| ())?;
+    if json.get("error").is_some_and(|e| !e.is_null()) {
+        return Err(());
+    }
+    let status = json
+        .get("result")
+        .and_then(|r| r.get("status"))
+        .and_then(|v| v.as_str())
+        .ok_or(())?;
+    Ok(status.to_owned())
+}
+
+pub async fn prepare_funding(
+    auth: &AuthState,
+    backend: &BackendState,
+    treasury_id: &str,
+    req: Request,
+    trace_id: &str,
+) -> Result<Response, ApiError> {
+    let ctx = auth_mutation(
+        auth,
+        backend,
+        req,
+        Permission::Admin,
+        true,
+        Some(treasury_id),
+        trace_id,
+    )
+    .await?;
+    let t_row = check_treasury_exists(backend, &ctx.session.user.org_id, treasury_id, trace_id)?;
+    let body: PrepareFundingRequest =
+        parse_json_body(&ctx.headers, &ctx.body_bytes, trace_id).await?;
+    if let Some(cached) = lookup_idem(auth, backend, &ctx, "prepareFunding", trace_id)? {
+        return Ok(cached);
+    }
+    if body.network != NetworkId::StellarTestnet
+        || body.asset.trim().is_empty()
+        || !is_valid_amount(&body.amount, true)
+        || !is_valid_stellar_strkey(&body.signer, 'G')
+    {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+    let now = auth.now_secs();
+    let expires_at_secs = match &body.until {
+        Some(raw) => {
+            let parsed =
+                parse_rfc3339_utc_seconds(raw).map_err(|_| ApiError::invalid_request(trace_id))?;
+            if parsed <= now {
+                return Err(ApiError::invalid_request(trace_id));
+            }
+            parsed
+        }
+        None => now.saturating_add(PREP_TTL_SECS),
+    };
+    if auth.mode == Mode::Testnet {
+        // Never emit synthetic XDR:* payloads in TESTNET mode. Real contract
+        // simulation for approve_funding requires verified per-treasury R3 deployment.
+        return Err(ApiError::dependency_unavailable(trace_id));
+    }
+    let prep_id = auth.new_uuid();
+    let nonce = hex_prefixed(&sha256(
+        format!("FUND:{treasury_id}:{prep_id}:{}", body.amount).as_bytes(),
+    ));
+    let digest = derive_scoped_hash(
+        b"ORBITRA/APPROVE_FUNDING/1",
+        &[
+            &ctx.session.user.org_id,
+            treasury_id,
+            &t_row.treasury.contract,
+            &body.asset,
+            &body.amount,
+            &nonce,
+        ],
+    );
+    let unsigned_b64 = base64_encode(
+        format!(
+            "LOCAL_SIM:APPROVE_FUNDING:{}:{}:{}:{}",
+            t_row.treasury.contract, body.asset, body.amount, digest
+        )
+        .as_bytes(),
+    );
+    let expires_at = format_utc_rfc3339(expires_at_secs);
+    let prepared = Prepared {
+        id: prep_id.clone(),
+        phase: Phase::Approve,
+        network: NetworkId::StellarTestnet,
+        signer: body.signer.clone(),
+        unsigned: unsigned_b64.clone(),
+        digest: digest.clone(),
+        expires_at: expires_at.clone(),
+    };
+    {
+        let mut s = backend.store.write().expect("backend write lock");
+        let nkey = ("stellar:testnet".to_owned(), body.signer.clone(), nonce.clone());
+        if !s.active_nonces.insert(nkey) {
+            return Err(state_conflict(trace_id));
+        }
+        s.preparations.insert(
+            prep_id.clone(),
+            PreparationRecord {
+                id: prep_id.clone(),
+                org_id: ctx.session.user.org_id.clone(),
+                subject_id: treasury_id.to_owned(),
+                treasury_id: treasury_id.to_owned(),
+                phase: Phase::Approve,
+                signer: body.signer,
+                network: NetworkId::StellarTestnet,
+                nonce,
+                digest,
+                unsigned_b64,
+                expires_at,
+                expires_at_secs,
+                tx_hash: None,
+                closed: false,
+                action: GovernanceAction::PauseTreasury {
+                    treasury_id: treasury_id.to_owned(),
+                },
+            },
+        );
+    }
+    auth.seed_preparation(&ctx.session.user.org_id, treasury_id, &prep_id);
+    let resp_json = serialize_json_str(&prepared, trace_id).await?;
+    save_idem(
+        auth,
+        backend,
+        &ctx,
+        "prepareFunding",
+        StatusCode::OK,
+        resp_json,
+    );
+    Ok(json_private_response(StatusCode::OK, &prepared))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auth::{handle_challenge, handle_verify, sign_local_challenge, CSRF_HEADER};
+    use crate::router_with_backend;
+    use axum::body::to_bytes;
+    use axum::http::header;
+    use ed25519_dalek::{Signer, SigningKey};
+    use orbitra_rail_common::{Role, Treasury, User};
+    use stellar_xdr::curr::{
+        Memo, MuxedAccount, Preconditions, SequenceNumber, Signature, TransactionExt,
+        TransactionV1Envelope, Uint256,
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    async fn spawn_api(app: axum::Router) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        format!("http://{addr}")
+    }
+
+    fn make_unsigned_tx_b64(signer_secret: &[u8; 32], seq: i64) -> (String, String) {
+        let sk = SigningKey::from_bytes(signer_secret);
+        let pk = sk.verifying_key().to_bytes();
+        let g = StrkeyPublicKey(pk).to_string();
+        let tx = Transaction {
+            source_account: MuxedAccount::Ed25519(Uint256(pk)),
+            fee: 100,
+            seq_num: SequenceNumber(seq),
+            cond: Preconditions::None,
+            memo: Memo::None,
+            operations: Vec::new().try_into().unwrap(),
+            ext: TransactionExt::V0,
+        };
+        let env = TransactionEnvelope::Tx(TransactionV1Envelope {
+            tx,
+            signatures: Vec::new().try_into().unwrap(),
+        });
+        (g, env.to_xdr_base64(Limits::len(MAX_TX_XDR_BYTES)).unwrap())
+    }
+
+    fn sign_tx_b64(unsigned_b64: &str, secret: &[u8; 32]) -> String {
+        let sk = SigningKey::from_bytes(secret);
+        let pk = sk.verifying_key().to_bytes();
+        let limits = Limits::len(MAX_TX_XDR_BYTES);
+        let mut env = TransactionEnvelope::from_xdr_base64(unsigned_b64, limits.clone()).unwrap();
+        if let TransactionEnvelope::Tx(ref mut v1) = env {
+            let hash = tx_hash_bytes(&v1.tx, STELLAR_TESTNET_PASSPHRASE).unwrap();
+            let sig = sk.sign(&hash);
+            let mut hint = [0u8; 4];
+            hint.copy_from_slice(&pk[28..32]);
+            v1.signatures = vec![DecoratedSignature {
+                hint: SignatureHint(hint),
+                signature: Signature(sig.to_bytes().to_vec().try_into().unwrap()),
+            }]
+            .try_into()
+            .unwrap();
+        }
+        env.to_xdr_base64(limits).unwrap()
+    }
+
+    async fn spawn_mock_rpc(body_json: &'static str, status_line: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            if let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0u8; 8192];
+                let _ = sock.read(&mut buf).await;
+                let resp = format!(
+                    "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body_json}",
+                    body_json.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[test]
+    fn verify_signed_envelope_accepts_valid_and_rejects_tamper_and_wrong_signer() {
+        let signer_sk = [0x41u8; 32];
+        let other_sk = [0x42u8; 32];
+        let (signer_g, unsigned_b64) = make_unsigned_tx_b64(&signer_sk, 42);
+        let signed_b64 = sign_tx_b64(&unsigned_b64, &signer_sk);
+
+        assert!(verify_signed_soroban_envelope(
+            &unsigned_b64,
+            &signed_b64,
+            &signer_g,
+            STELLAR_TESTNET_PASSPHRASE
+        )
+        .is_ok());
+
+        let wrong_sig = sign_tx_b64(&unsigned_b64, &other_sk);
+        assert_eq!(
+            verify_signed_soroban_envelope(
+                &unsigned_b64,
+                &wrong_sig,
+                &signer_g,
+                STELLAR_TESTNET_PASSPHRASE
+            )
+            .unwrap_err(),
+            EnvelopeVerifyError::MissingOrInvalidSignature
+        );
+
+        let (_, tampered_unsigned) = make_unsigned_tx_b64(&signer_sk, 43);
+        let tampered_signed = sign_tx_b64(&tampered_unsigned, &signer_sk);
+        assert_eq!(
+            verify_signed_soroban_envelope(
+                &unsigned_b64,
+                &tampered_signed,
+                &signer_g,
+                STELLAR_TESTNET_PASSPHRASE
+            )
+            .unwrap_err(),
+            EnvelopeVerifyError::EnvelopeMismatch
+        );
+    }
+
+    async fn login_local(auth: &AuthState, org_id: &str, wallet: &str) -> (String, String) {
+        let mut h = HeaderMap::new();
+        h.insert(header::ORIGIN, "http://localhost:3000".parse().unwrap());
+        h.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+        let ch_resp = handle_challenge(
+            auth,
+            &h,
+            format!(r#"{{"orgId":"{org_id}","wallet":"{wallet}","kind":"SEP10"}}"#).as_bytes(),
+            "tr-ch",
+        )
+        .await
+        .unwrap();
+        let ch: orbitra_rail_common::Challenge =
+            serde_json::from_slice(&to_bytes(ch_resp.into_body(), 16_384).await.unwrap()).unwrap();
+        let sig = sign_local_challenge(wallet, &ch.payload);
+        let vf_resp = handle_verify(
+            auth,
+            &h,
+            format!(r#"{{"challengeId":"{}","signature":"{sig}"}}"#, ch.id).as_bytes(),
+            "tr-vf",
+        )
+        .await
+        .unwrap();
+        let cookie = vf_resp
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned();
+        let csrf = vf_resp
+            .headers()
+            .get(CSRF_HEADER)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
+        (cookie, csrf)
+    }
+
+    #[tokio::test]
+    async fn broadcast_leases_once_handles_unknown_and_testnet_funding_fails_closed() {
+        let org_id = "00000000-0000-4000-8000-000000000001";
+        let tr_id = "00000000-0000-4000-8000-000000000010";
+        let prep_id = "00000000-0000-4000-8000-000000000020";
+        let prep_unk_id = "00000000-0000-4000-8000-000000000021";
+        let now = 1_797_600_000u64;
+        let signer_sk = [0x51u8; 32];
+        let (signer_g, unsigned_b64) = make_unsigned_tx_b64(&signer_sk, 7);
+        let signed_b64 = sign_tx_b64(&unsigned_b64, &signer_sk);
+
+        let auth = AuthState::empty("http://localhost:3000");
+        auth.set_fixed_now_secs(now);
+        auth.seed_org(org_id, "Org");
+        auth.seed_user(User {
+            id: "00000000-0000-4000-8000-000000000002".to_owned(),
+            org_id: org_id.to_owned(),
+            wallet: signer_g.clone(),
+            role: Role::Admin,
+            enabled: true,
+        });
+
+        let rpc_ok = spawn_mock_rpc(r#"{"jsonrpc":"2.0","id":1,"result":{"status":"PENDING"}}"#, "200 OK").await;
+        let mut backend = BackendState::empty();
+        backend.config.rails.soroban_rpc_url = rpc_ok;
+        backend.seed_org(org_id, "Org", &format_utc_rfc3339(now));
+        backend.seed_treasury(
+            Treasury {
+                id: tr_id.to_owned(),
+                org_id: org_id.to_owned(),
+                name: "T".to_owned(),
+                contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM".to_owned(),
+                epoch: "0x1111111111111111111111111111111111111111111111111111111111111111".to_owned(),
+                paused: false,
+                created_at: format_utc_rfc3339(now),
+            },
+            vec![signer_g.clone()],
+            vec![],
+        );
+        {
+            let mut s = backend.store.write().unwrap();
+            for pid in [prep_id, prep_unk_id] {
+                s.preparations.insert(
+                    pid.to_owned(),
+                    PreparationRecord {
+                        id: pid.to_owned(),
+                        org_id: org_id.to_owned(),
+                        subject_id: tr_id.to_owned(),
+                        treasury_id: tr_id.to_owned(),
+                        phase: Phase::Dispatch,
+                        signer: signer_g.clone(),
+                        network: NetworkId::StellarTestnet,
+                        nonce: "0x01".to_owned(),
+                        digest: "0x1111111111111111111111111111111111111111111111111111111111111111".to_owned(),
+                        unsigned_b64: unsigned_b64.clone(),
+                        expires_at: format_utc_rfc3339(now + 120),
+                        expires_at_secs: now + 120,
+                        tx_hash: None,
+                        closed: false,
+                        action: GovernanceAction::PauseTreasury { treasury_id: tr_id.to_owned() },
+                    },
+                );
+            }
+        }
+        let base = spawn_api(router_with_backend(auth.clone(), Some(backend.clone()))).await;
+        let client = reqwest::Client::new();
+        let (cookie, csrf) = login_local(&auth, org_id, &signer_g).await;
+
+        let resp_ok = client
+            .post(format!("{base}/api/v1/preparations/{prep_id}/broadcast"))
+            .header("Origin", "http://localhost:3000")
+            .header("Cookie", &cookie)
+            .header(CSRF_HEADER, &csrf)
+            .header("idempotency-key", "22222222-2222-4222-8222-222222222201")
+            .header("Content-Type", "application/json")
+            .body(format!(
+                r#"{{"signedTxXdr":"{signed_b64}","network":"stellar:testnet"}}"#
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp_ok.status(), reqwest::StatusCode::ACCEPTED);
+        let parsed: BroadcastResponse = resp_ok.json().await.unwrap();
+        assert_eq!(parsed.status, "SUBMITTED");
+
+        // Second broadcast with a new idempotency key is blocked by lease/closed (409)
+        let resp_dup = client
+            .post(format!("{base}/api/v1/preparations/{prep_id}/broadcast"))
+            .header("Origin", "http://localhost:3000")
+            .header("Cookie", &cookie)
+            .header(CSRF_HEADER, &csrf)
+            .header("idempotency-key", "22222222-2222-4222-8222-222222222202")
+            .header("Content-Type", "application/json")
+            .body(format!(
+                r#"{{"signedTxXdr":"{signed_b64}","network":"stellar:testnet"}}"#
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp_dup.status(), reqwest::StatusCode::CONFLICT);
+
+        // RPC 500 -> SUBMISSION_UNKNOWN (502), blocks resend (409)
+        let rpc_bad = spawn_mock_rpc(r#"{"error":"down"}"#, "500 Internal Server Error").await;
+        let mut backend_unk = backend;
+        backend_unk.config.rails.soroban_rpc_url = rpc_bad;
+        let base_unk = spawn_api(router_with_backend(auth.clone(), Some(backend_unk))).await;
+        let resp_unk = client
+            .post(format!("{base_unk}/api/v1/preparations/{prep_unk_id}/broadcast"))
+            .header("Origin", "http://localhost:3000")
+            .header("Cookie", &cookie)
+            .header(CSRF_HEADER, &csrf)
+            .header("idempotency-key", "22222222-2222-4222-8222-222222222203")
+            .header("Content-Type", "application/json")
+            .body(format!(
+                r#"{{"signedTxXdr":"{signed_b64}","network":"stellar:testnet"}}"#
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp_unk.status(), reqwest::StatusCode::BAD_GATEWAY);
+        let parsed_unk: BroadcastResponse = resp_unk.json().await.unwrap();
+        assert_eq!(parsed_unk.status, "SUBMISSION_UNKNOWN");
+        assert!(parsed_unk.next_step.unwrap().contains("Do not send again."));
+
+        let resp_unk_retry = client
+            .post(format!("{base_unk}/api/v1/preparations/{prep_unk_id}/broadcast"))
+            .header("Origin", "http://localhost:3000")
+            .header("Cookie", &cookie)
+            .header(CSRF_HEADER, &csrf)
+            .header("idempotency-key", "22222222-2222-4222-8222-222222222204")
+            .header("Content-Type", "application/json")
+            .body(format!(
+                r#"{{"signedTxXdr":"{signed_b64}","network":"stellar:testnet"}}"#
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp_unk_retry.status(), reqwest::StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn testnet_blocks_synthetic_create_treasury_and_funding_prepare() {
+        let org_id = "00000000-0000-4000-8000-000000000001";
+        let tr_id = "00000000-0000-4000-8000-000000000010";
+        let now = 1_797_600_000u64;
+        let admin_sk = [0x61u8; 32];
+        let op_sk = [0x62u8; 32];
+        let (admin_g, _) = make_unsigned_tx_b64(&admin_sk, 1);
+        let (op_g, _) = make_unsigned_tx_b64(&op_sk, 1);
+
+        let mut auth = AuthState::empty("https://orbitra.79-137-204-191.nip.io");
+        auth.mode = Mode::Testnet;
+        auth.set_auth_signing_secret_for_test([0x71u8; 32]);
+        auth.set_fixed_now_secs(now);
+        auth.seed_org(org_id, "Org");
+        auth.seed_user(User {
+            id: "00000000-0000-4000-8000-000000000002".to_owned(),
+            org_id: org_id.to_owned(),
+            wallet: admin_g.clone(),
+            role: Role::Admin,
+            enabled: true,
+        });
+        let backend = BackendState::empty();
+        backend.seed_org(org_id, "Org", &format_utc_rfc3339(now));
+        backend.seed_treasury(
+            Treasury {
+                id: tr_id.to_owned(),
+                org_id: org_id.to_owned(),
+                name: "T".to_owned(),
+                contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM".to_owned(),
+                epoch: "0x1111111111111111111111111111111111111111111111111111111111111111".to_owned(),
+                paused: false,
+                created_at: format_utc_rfc3339(now),
+            },
+            vec![admin_g.clone()],
+            vec![op_g.clone()],
+        );
+        let base = spawn_api(router_with_backend(auth.clone(), Some(backend))).await;
+        let client = reqwest::Client::new();
+
+        // Login with real SEP-10 signature
+        let mut h = HeaderMap::new();
+        h.insert(header::ORIGIN, "https://orbitra.79-137-204-191.nip.io".parse().unwrap());
+        h.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+        let ch_resp = handle_challenge(
+            &auth,
+            &h,
+            format!(r#"{{"orgId":"{org_id}","wallet":"{admin_g}","kind":"SEP10"}}"#).as_bytes(),
+            "tr-ch",
+        )
+        .await
+        .unwrap();
+        let ch: orbitra_rail_common::Challenge =
+            serde_json::from_slice(&to_bytes(ch_resp.into_body(), 16_384).await.unwrap()).unwrap();
+        let limits = Limits::len(MAX_TX_XDR_BYTES);
+        let mut env = TransactionEnvelope::from_xdr_base64(&ch.payload, limits.clone()).unwrap();
+        if let TransactionEnvelope::Tx(ref mut v1) = env {
+            let sk = SigningKey::from_bytes(&admin_sk);
+            let pk = sk.verifying_key().to_bytes();
+            let hash = tx_hash_bytes(&v1.tx, STELLAR_TESTNET_PASSPHRASE).unwrap();
+            let sig = sk.sign(&hash);
+            let mut hint = [0u8; 4];
+            hint.copy_from_slice(&pk[28..32]);
+            let mut sigs = v1.signatures.to_vec();
+            sigs.push(DecoratedSignature {
+                hint: SignatureHint(hint),
+                signature: Signature(sig.to_bytes().to_vec().try_into().unwrap()),
+            });
+            v1.signatures = sigs.try_into().unwrap();
+        }
+        let signed = env.to_xdr_base64(limits).unwrap();
+        let vf_resp = handle_verify(
+            &auth,
+            &h,
+            format!(r#"{{"challengeId":"{}","signature":"{signed}"}}"#, ch.id).as_bytes(),
+            "tr-vf",
+        )
+        .await
+        .unwrap();
+        let cookie = vf_resp.headers().get(header::SET_COOKIE).unwrap().to_str().unwrap().split(';').next().unwrap().to_owned();
+        let csrf = vf_resp.headers().get(CSRF_HEADER).unwrap().to_str().unwrap().to_owned();
+
+        let resp_ct = client
+            .post(format!("{base}/api/v1/treasuries"))
+            .header("Origin", "https://orbitra.79-137-204-191.nip.io")
+            .header("Cookie", &cookie)
+            .header(CSRF_HEADER, &csrf)
+            .header("idempotency-key", "33333333-3333-4333-8333-333333333301")
+            .header("Content-Type", "application/json")
+            .body(format!(
+                r#"{{"name":"Real","admins":["{admin_g}"],"operators":["{op_g}"]}}"#
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp_ct.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+
+        let resp_fund = client
+            .post(format!("{base}/api/v1/treasuries/{tr_id}/funding/prepare"))
+            .header("Origin", "https://orbitra.79-137-204-191.nip.io")
+            .header("Cookie", &cookie)
+            .header(CSRF_HEADER, &csrf)
+            .header("idempotency-key", "33333333-3333-4333-8333-333333333302")
+            .header("Content-Type", "application/json")
+            .body(format!(
+                r#"{{"network":"stellar:testnet","asset":"stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5","amount":"10000000","signer":"{admin_g}"}}"#
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp_fund.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+    }
+}

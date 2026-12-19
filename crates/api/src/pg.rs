@@ -776,6 +776,53 @@ impl PgStore {
             .map_err(|e| format!("insert orb_outbox_job {subject_id}: {e}"))?;
         }
 
+        for inv in &snap.invitations {
+            let role = enum_to_db_str(&inv.role)?;
+            sqlx::query(
+                "INSERT INTO orb_invitation (id, org_id, wallet, role, token_hash, created_by_user_id, expires_at, used_at, revoked_at, created_at) \
+                 VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid, $7::timestamptz, $8::timestamptz, $9::timestamptz, $10::timestamptz) \
+                 ON CONFLICT (id) DO UPDATE SET used_at = EXCLUDED.used_at, revoked_at = EXCLUDED.revoked_at",
+            )
+            .bind(&inv.id)
+            .bind(&inv.org_id)
+            .bind(&inv.wallet)
+            .bind(&role)
+            .bind(&inv.token_hash)
+            .bind(&inv.created_by_user_id)
+            .bind(&inv.expires_at)
+            .bind(&inv.used_at)
+            .bind(&inv.revoked_at)
+            .bind(&inv.created_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("upsert orb_invitation {}: {e}", inv.id))?;
+        }
+
+        for lease in &snap.broadcast_leases {
+            let network = enum_to_db_str(&lease.network)?;
+            sqlx::query(
+                "INSERT INTO orb_broadcast_lease (id, org_id, preparation_id, signer_user_id, network, tx_hash, signed_xdr_sha256, state, leased_at, lease_expires_at, rpc_status, rpc_error_code, updated_at) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9::timestamptz, $10::timestamptz, $11, $12, $13::timestamptz) \
+                 ON CONFLICT (org_id, preparation_id) DO UPDATE SET tx_hash = EXCLUDED.tx_hash, state = EXCLUDED.state, rpc_status = EXCLUDED.rpc_status, rpc_error_code = EXCLUDED.rpc_error_code, updated_at = EXCLUDED.updated_at",
+            )
+            .bind(&lease.id)
+            .bind(&lease.org_id)
+            .bind(&lease.preparation_id)
+            .bind(&lease.signer_user_id)
+            .bind(&network)
+            .bind(&lease.tx_hash)
+            .bind(&lease.signed_xdr_sha256)
+            .bind(&lease.state)
+            .bind(&lease.leased_at)
+            .bind(&lease.lease_expires_at)
+            .bind(&lease.rpc_status)
+            .bind(&lease.rpc_error_code)
+            .bind(&lease.updated_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("upsert orb_broadcast_lease {}: {e}", lease.preparation_id))?;
+        }
+
         tx.commit()
             .await
             .map_err(|e| format!("commit sync tx: {e}"))?;
@@ -1578,6 +1625,74 @@ impl PgStore {
                 );
             }
 
+            let inv_rows = sqlx::query(
+                "SELECT id::text, org_id::text, wallet, role, token_hash, created_by_user_id::text, \
+                 to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, \
+                 to_char(used_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS used_at, \
+                 to_char(revoked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS revoked_at, \
+                 to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
+                 FROM orb_invitation",
+            )
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|e| format!("hydrate orb_invitation: {e}"))?;
+            for r in inv_rows {
+                let id: String = r.get("id");
+                let role: Role = enum_from_db_str(r.get::<&str, _>("role"))?;
+                let expires_at: String = r.get("expires_at");
+                let expires_at_secs = parse_rfc3339_utc_seconds(&expires_at).unwrap_or(0);
+                loaded.invitations.insert(
+                    id.clone(),
+                    crate::treasury::InvitationRecord {
+                        id,
+                        org_id: r.get("org_id"),
+                        wallet: r.get("wallet"),
+                        role,
+                        token_hash: r.get("token_hash"),
+                        created_by_user_id: r.get("created_by_user_id"),
+                        expires_at,
+                        expires_at_secs,
+                        used_at: r.get("used_at"),
+                        revoked_at: r.get("revoked_at"),
+                        created_at: r.get("created_at"),
+                    },
+                );
+            }
+
+            let lease_rows = sqlx::query(
+                "SELECT id::text, org_id::text, preparation_id::text, signer_user_id::text, network, tx_hash, signed_xdr_sha256, state, \
+                 to_char(leased_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS leased_at, \
+                 to_char(lease_expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS lease_expires_at, \
+                 rpc_status, rpc_error_code, \
+                 to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS updated_at \
+                 FROM orb_broadcast_lease",
+            )
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|e| format!("hydrate orb_broadcast_lease: {e}"))?;
+            for r in lease_rows {
+                let prep_id: String = r.get("preparation_id");
+                let network: NetworkId = enum_from_db_str(r.get::<&str, _>("network"))?;
+                loaded.broadcast_leases.insert(
+                    prep_id.clone(),
+                    crate::treasury::BroadcastLeaseRecord {
+                        id: r.get("id"),
+                        org_id: r.get("org_id"),
+                        preparation_id: prep_id,
+                        signer_user_id: r.get("signer_user_id"),
+                        network,
+                        tx_hash: r.get("tx_hash"),
+                        signed_xdr_sha256: r.get("signed_xdr_sha256"),
+                        state: r.get("state"),
+                        leased_at: r.get("leased_at"),
+                        lease_expires_at: r.get("lease_expires_at"),
+                        rpc_status: r.get("rpc_status"),
+                        rpc_error_code: r.get("rpc_error_code"),
+                        updated_at: r.get("updated_at"),
+                    },
+                );
+            }
+
             let ledger_rows = sqlx::query(
                 "SELECT id::text, org_id::text, treasury_id::text, asset, debit, credit, amount::text, evidence_id, posting_key, \
                  to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS occurred_at, row_no \
@@ -1752,6 +1867,8 @@ struct OrgSnapshot {
     audit: Vec<AuditRow>,
     preparations: Vec<PreparationRecord>,
     link_challenges: Vec<IssuedLinkChallenge>,
+    invitations: Vec<crate::treasury::InvitationRecord>,
+    broadcast_leases: Vec<crate::treasury::BroadcastLeaseRecord>,
     outbox_subjects: Vec<(String, String, String)>,
 }
 
@@ -1851,6 +1968,20 @@ impl OrgSnapshot {
             .cloned()
             .collect();
 
+        let invitations: Vec<_> = store
+            .invitations
+            .values()
+            .filter(|inv| inv.org_id == org_id)
+            .cloned()
+            .collect();
+
+        let broadcast_leases: Vec<_> = store
+            .broadcast_leases
+            .values()
+            .filter(|l| l.org_id == org_id)
+            .cloned()
+            .collect();
+
         let outbox_subjects: Vec<_> = store
             .outbox_subjects
             .iter()
@@ -1871,6 +2002,8 @@ impl OrgSnapshot {
             audit,
             preparations,
             link_challenges,
+            invitations,
+            broadcast_leases,
             outbox_subjects,
         }
     }
