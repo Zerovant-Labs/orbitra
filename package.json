@@ -13,5 +13,10 @@
     "openapi-typescript": "7.10.1",
     "typescript": "5.9.3",
     "@types/node": "22.19.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "tslib": "2.9.1"
+    }
   }
 }

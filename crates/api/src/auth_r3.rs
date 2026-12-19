@@ -59,12 +59,15 @@ pub struct InviteAcceptRequest {
     pub signature: String,
 }
 
+const MAX_PENDING_INVITE_BINDINGS: usize = 4096;
+
 #[derive(Clone, Debug)]
 struct PendingInviteBinding {
     invitation_id: String,
     org_id: String,
     wallet: String,
     role: Role,
+    expires_at: u64,
 }
 
 fn pending_invite_bindings() -> &'static RwLock<BTreeMap<String, PendingInviteBinding>> {
@@ -408,11 +411,11 @@ pub async fn invitation_challenge(
             .await
             .map_err(|_| ApiError::dependency_unavailable(trace_id))?
         else {
-            return Err(ApiError::not_found(trace_id));
+            return Err(ApiError::session_required(trace_id));
         };
         let exp_secs = parse_rfc3339_utc_seconds(&exp_str).unwrap_or(0);
         if inv_wallet != body.wallet || used_at.is_some() || revoked_at.is_some() || now > exp_secs {
-            return Err(state_conflict(trace_id));
+            return Err(ApiError::session_required(trace_id));
         }
         (inv_id, inv_role)
     } else {
@@ -422,14 +425,14 @@ pub async fn invitation_challenge(
             .values()
             .find(|inv| inv.org_id == body.org_id && ct_eq(inv.token_hash.as_bytes(), token_hash.as_bytes()))
             .cloned()
-            .ok_or_else(|| ApiError::not_found(trace_id))?;
+            .ok_or_else(|| ApiError::session_required(trace_id))?;
         let exp_secs = parse_rfc3339_utc_seconds(&found.expires_at).unwrap_or(0);
         if found.wallet != body.wallet
             || found.used_at.is_some()
             || found.revoked_at.is_some()
             || now > exp_secs
         {
-            return Err(state_conflict(trace_id));
+            return Err(ApiError::session_required(trace_id));
         }
         (found.id, found.role)
     };
@@ -446,18 +449,25 @@ pub async fn invitation_challenge(
             .await
             .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
     }
-    pending_invite_bindings()
-        .write()
-        .expect("invite binding write lock")
-        .insert(
+    {
+        let mut map = pending_invite_bindings()
+            .write()
+            .expect("invite binding write lock");
+        map.retain(|_, v| v.expires_at >= now);
+        if map.len() >= MAX_PENDING_INVITE_BINDINGS {
+            return Err(ApiError::rate_limited(trace_id, 60));
+        }
+        map.insert(
             rec.id.clone(),
             PendingInviteBinding {
                 invitation_id,
                 org_id: body.org_id,
                 wallet: body.wallet,
                 role: invited_role,
+                expires_at: rec.expires_at,
             },
         );
+    }
     let out = Challenge {
         id: rec.id.clone(),
         payload: rec.payload_b64.clone(),
@@ -495,15 +505,22 @@ pub async fn invitation_accept(
         trace_id,
     )?;
 
-    let binding = pending_invite_bindings()
-        .read()
-        .expect("invite binding read lock")
-        .get(&ch.id)
-        .cloned()
-        .ok_or_else(|| ApiError::session_required(trace_id))?;
-    if binding.org_id != ch.org_id || binding.wallet != ch.wallet {
-        return Err(ApiError::invalid_proof(trace_id));
-    }
+    let binding = {
+        let cached = pending_invite_bindings()
+            .read()
+            .expect("invite binding read lock")
+            .get(&ch.id)
+            .cloned();
+        match cached {
+            Some(b) => {
+                if b.org_id != ch.org_id || b.wallet != ch.wallet || now > b.expires_at {
+                    return Err(ApiError::session_required(trace_id));
+                }
+                b
+            }
+            None => return Err(ApiError::session_required(trace_id)),
+        }
+    };
 
     if let Some(ref pg) = backend.pg {
         let consumed = pg
@@ -749,7 +766,7 @@ mod tests {
             .await
             .unwrap();
 
-        // Wrong wallet rejected 409
+        // Wrong wallet returns uniform 401 (no invite-token enumeration leak)
         let r_wrong_w = client
             .post(format!("{base}/api/v1/auth/invitations/challenge"))
             .header("Origin", origin)
@@ -761,7 +778,7 @@ mod tests {
             .send()
             .await
             .unwrap();
-        assert_eq!(r_wrong_w.status(), reqwest::StatusCode::CONFLICT);
+        assert_eq!(r_wrong_w.status(), reqwest::StatusCode::UNAUTHORIZED);
 
         // Valid invite challenge + accept
         let inv_ch: Challenge = client
@@ -795,7 +812,7 @@ mod tests {
         assert_eq!(inv_id.user.org_id, org_id);
         assert_eq!(inv_id.user.role, Role::Operator);
 
-        // Double-accept with same invite token rejected 409
+        // Double-accept with same invite token returns uniform 401
         let r_reuse = client
             .post(format!("{base}/api/v1/auth/invitations/challenge"))
             .header("Origin", origin)
@@ -807,7 +824,7 @@ mod tests {
             .send()
             .await
             .unwrap();
-        assert_eq!(r_reuse.status(), reqwest::StatusCode::CONFLICT);
+        assert_eq!(r_reuse.status(), reqwest::StatusCode::UNAUTHORIZED);
 
         // Logout local sanity check stays intact
         let auth_local = AuthState::empty("http://localhost:3000");

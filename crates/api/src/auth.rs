@@ -436,6 +436,13 @@ impl AuthState {
         store.sessions_by_hash.get(&token_hash).cloned()
     }
 
+    pub(crate) fn set_session_revoked(&self, token_hash: &[u8; 32], revoked: bool) {
+        let mut store = self.store.write().expect("auth store write lock");
+        if let Some(rec) = store.sessions_by_hash.get_mut(token_hash) {
+            rec.revoked = revoked;
+        }
+    }
+
     pub fn origin_domain(&self) -> &str {
         origin_domain(&self.allowed_origin)
     }

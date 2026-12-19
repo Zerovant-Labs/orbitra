@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  tslib: 2.9.1
+
 importers:
 
   .:
@@ -1100,17 +1103,17 @@ packages:
   '@trezor/connect-common@10.0.0-beta.1':
     resolution: {integrity: sha512-iRXsc9e84IQsqn/hb4PpFnmt/ozMezmRmN/diAK/KbDCYPPBvzbMQRAs/ZCClO2YbhbxmYUX//4NveX+FCZeAw==}
     peerDependencies:
-      tslib: ^2.6.2
+      tslib: 2.9.1
 
   '@trezor/connect-web@10.0.0-beta.1':
     resolution: {integrity: sha512-zfYNRYJU4wC1tOxU57YIgB3zt134AVJmVLe/vxIuqyl1IIIm7sanWaz6ff1khJHRiKkYzneExmFNNUlQRPVC3A==}
     peerDependencies:
-      tslib: ^2.6.2
+      tslib: 2.9.1
 
   '@trezor/crypto-utils@10.0.0-beta.1':
     resolution: {integrity: sha512-BokMrEgCm6QIwjIfwHZZswbvRRLjGHvS70uMqVcZIOofIIqD+pGXWi2Ll8KW3ZZmIztZqZWPFKUrW2hfH07z+w==}
     peerDependencies:
-      tslib: ^2.6.2
+      tslib: 2.9.1
 
   '@trezor/device-utils@10.0.0-beta.1':
     resolution: {integrity: sha512-Hms2U0lv6lUh4eNtYHz2/347/aYkl0l1U5cMLYDu8X0gLf2NGDYEnRC3QGVR1hm9Ha2bzjjgEI25J4Xrz6O+CQ==}
@@ -1118,17 +1121,17 @@ packages:
   '@trezor/protobuf@10.0.0-beta.1':
     resolution: {integrity: sha512-kwKaQloSdfSnIvuERp2sFYdqrk6QUZz8EmIXzPbAgZ+SPPhrpapU00GnVxpg4lR/P8cWHtb/8BKG82lU+Lp3ZQ==}
     peerDependencies:
-      tslib: ^2.6.2
+      tslib: 2.9.1
 
   '@trezor/protocol@10.0.1':
     resolution: {integrity: sha512-uoFyMzfr3/p7uXhTJSxXurfwM6N0vDicTKHlQRrwH9dMcidEEOxuOJZBrhKnoj4osLfDPt5+ctQ+mqFjxJA9Tw==}
     peerDependencies:
-      tslib: ^2.6.2
+      tslib: 2.9.1
 
   '@trezor/schema-utils@10.0.0-beta.1':
     resolution: {integrity: sha512-a1+6MfvqWFGuAJ+NfFAUOfxoMmtOC1s97GwW43vOSnOxRi5JT1LqRrOWfdZWLMap/uIXRRHAHD8B96xtTrLqlg==}
     peerDependencies:
-      tslib: ^2.6.2
+      tslib: 2.9.1
 
   '@trezor/type-utils@10.0.0-beta.1':
     resolution: {integrity: sha512-W8tNL8j0oSJvGi85wzacmUowMDTZaL4ABDrbw6ByRlARxIhjcrBTcy6o9aO6ChABBAZuIEMty4mCeJmQttIhpw==}
@@ -1136,12 +1139,12 @@ packages:
   '@trezor/utils@10.0.0-beta.1':
     resolution: {integrity: sha512-kKBYHzSwvfW9k1zkTukLscucsOuOJ08f3mnQGY0rYszgP7jBUdJ61zUdljIDZ73WaJsUb0/ZnnzGVxUHtdcGvw==}
     peerDependencies:
-      tslib: ^2.6.2
+      tslib: 2.9.1
 
   '@trezor/websocket-client@10.0.0-beta.1':
     resolution: {integrity: sha512-ctYcledlp3PRTeQluR2JG5t9eeGa678kUIZjR+1/vPgjM3D1Hd/54BY0is1SytkG3LXb0MDvi0OKpP5ZG+fSFw==}
     peerDependencies:
-      tslib: ^2.6.2
+      tslib: 2.9.1
 
   '@twind/core@1.1.3':
     resolution: {integrity: sha512-/B/aNFerMb2IeyjSJy3SJxqVxhrT77gBDknLMiZqXIRr4vNJqiuhx7KqUSRzDCwUmyGuogkamz+aOLzN6MeSLw==}
@@ -2495,9 +2498,6 @@ packages:
 
   ts-mixer@6.0.4:
     resolution: {integrity: sha512-ufKpbmrugz5Aou4wcr5Wc1UUFWOLhq+Fm6qa6P0w0K5Qw2yhaUoiWszhCVuNQyNwrlGiscHOmqYoAox1PtvgjA==}
-
-  tslib@1.14.1:
-    resolution: {integrity: sha512-Xni35NKzjgMrwevysHTCArtLDpPvye8zV/0E4EyYn43P7/7qvQwPh9BGkHewbMulVntbigmcT7rdX3BNo9wRJg==}
 
   tslib@2.9.1:
     resolution: {integrity: sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==}
@@ -4608,12 +4608,12 @@ snapshots:
 
   '@walletconnect/environment@1.0.1':
     dependencies:
-      tslib: 1.14.1
+      tslib: 2.9.1
 
   '@walletconnect/events@1.0.1':
     dependencies:
       keyvaluestorage-interface: 1.0.0
-      tslib: 1.14.1
+      tslib: 2.9.1
 
   '@walletconnect/heartbeat@1.2.2':
     dependencies:
@@ -4645,7 +4645,7 @@ snapshots:
     dependencies:
       '@walletconnect/environment': 1.0.1
       '@walletconnect/jsonrpc-types': 1.0.4
-      tslib: 1.14.1
+      tslib: 2.9.1
 
   '@walletconnect/jsonrpc-ws-connection@1.0.16(bufferutil@4.2.0)(utf-8-validate@6.1.0)':
     dependencies:
@@ -4706,7 +4706,7 @@ snapshots:
 
   '@walletconnect/safe-json@1.0.2':
     dependencies:
-      tslib: 1.14.1
+      tslib: 2.9.1
 
   '@walletconnect/sign-client@2.23.0(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@6.1.0)(zod@4.6.7)':
     dependencies:
@@ -4782,7 +4782,7 @@ snapshots:
 
   '@walletconnect/time@1.0.2':
     dependencies:
-      tslib: 1.14.1
+      tslib: 2.9.1
 
   '@walletconnect/types@2.23.0':
     dependencies:
@@ -5002,12 +5002,12 @@ snapshots:
 
   '@walletconnect/window-getters@1.0.1':
     dependencies:
-      tslib: 1.14.1
+      tslib: 2.9.1
 
   '@walletconnect/window-metadata@1.0.1':
     dependencies:
       '@walletconnect/window-getters': 1.0.1
-      tslib: 1.14.1
+      tslib: 2.9.1
 
   abitype@1.2.3(typescript@5.9.3)(zod@3.22.4):
     optionalDependencies:
@@ -6441,8 +6441,6 @@ snapshots:
   trough@2.2.0: {}
 
   ts-mixer@6.0.4: {}
-
-  tslib@1.14.1: {}
 
   tslib@2.9.1: {}
 

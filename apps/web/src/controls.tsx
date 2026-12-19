@@ -27,6 +27,7 @@ import {
   type ScreenStateKey,
 } from "./client";
 import { WalletConfirmationDialog } from "./confirm";
+import { WalletPickerPanel } from "./components/wallet-panel";
 import type { Eip1193Provider } from "./wallet";
 import { EvidenceTimeline, StatusChip, WorkspaceFeedbackBanner, statusToneForIntent } from "./timeline";
 
@@ -819,6 +820,17 @@ export function OnboardingView() {
       requireMembership={false}
     >
       {feedback && !feedback.allowed ? <GuardedActionNotice guardResult={feedback} /> : null}
+
+      <WalletPickerPanel
+        onConnected={(addr, ecosystem) => {
+          if (ecosystem === "stellar") {
+            setWalletAddr(addr);
+          } else {
+            setBindNet("eip155:11155111");
+            setBindAddr(addr);
+          }
+        }}
+      />
 
       <section className="orb-panel" aria-labelledby="onb-connect-h">
         <h2 id="onb-connect-h">Connect</h2>

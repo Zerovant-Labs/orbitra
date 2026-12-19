@@ -505,16 +505,28 @@ async fn verify_endpoint(
     if let Some(ref backend) = state.backend {
         if let Some(ref pg) = backend.pg {
             if let Some(tok) = token_from_set_cookie(resp.headers()) {
+                let tok_hash = auth::sha256(tok.as_bytes());
                 if let Some(sess_rec) = state.auth.session_record_by_token(&tok) {
                     if let Some(ch_id) = challenge_id_opt.as_deref() {
-                        let _ = pg
+                        match pg
                             .consume_auth_challenge_r3(&sess_rec.org_id, ch_id, state.auth.now_secs())
-                            .await;
+                            .await
+                        {
+                            Ok(Some(_)) => {}
+                            Ok(None) => {
+                                state.auth.set_session_revoked(&tok_hash, true);
+                                return Err(ApiError::session_required(&trace_id));
+                            }
+                            Err(_) => {
+                                state.auth.set_session_revoked(&tok_hash, true);
+                                return Err(ApiError::dependency_unavailable(&trace_id));
+                            }
+                        }
                     }
-                    let tok_hash = auth::sha256(tok.as_bytes());
-                    pg.insert_session_r3(&tok_hash, &sess_rec)
-                        .await
-                        .map_err(|_| ApiError::dependency_unavailable(&trace_id))?;
+                    if pg.insert_session_r3(&tok_hash, &sess_rec).await.is_err() {
+                        state.auth.set_session_revoked(&tok_hash, true);
+                        return Err(ApiError::dependency_unavailable(&trace_id));
+                    }
                 }
             }
         }
@@ -538,9 +550,10 @@ async fn logout_endpoint(
     if let (Some(ref backend), Some(tok), Some(org_id)) = (&state.backend, prior_tok, prior_org) {
         if let Some(ref pg) = backend.pg {
             let tok_hash = auth::sha256(tok.as_bytes());
-            pg.revoke_session_r3(&org_id, &tok_hash)
-                .await
-                .map_err(|_| ApiError::dependency_unavailable(&trace_id))?;
+            if pg.revoke_session_r3(&org_id, &tok_hash).await.is_err() {
+                state.auth.set_session_revoked(&tok_hash, false);
+                return Err(ApiError::dependency_unavailable(&trace_id));
+            }
         }
     }
     Ok(resp)
@@ -1865,18 +1878,27 @@ async fn select_org_endpoint(
         .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
     let resp = org_r3::select_organization(&state.auth, backend, req, &trace_id).await?;
     if let Some(ref pg) = backend.pg {
-        if let (Some(old_tok), Some(old_org)) = (prior_tok, prior_org) {
+        let new_tok_opt = token_from_set_cookie(resp.headers());
+        let new_hash_opt = new_tok_opt.as_deref().map(|t| auth::sha256(t.as_bytes()));
+        if let (Some(old_tok), Some(old_org)) = (&prior_tok, &prior_org) {
             let old_hash = auth::sha256(old_tok.as_bytes());
-            pg.revoke_session_r3(&old_org, &old_hash)
-                .await
-                .map_err(|_| ApiError::dependency_unavailable(&trace_id))?;
+            if pg.revoke_session_r3(old_org, &old_hash).await.is_err() {
+                state.auth.set_session_revoked(&old_hash, false);
+                if let Some(ref nh) = new_hash_opt {
+                    state.auth.set_session_revoked(nh, true);
+                }
+                return Err(ApiError::dependency_unavailable(&trace_id));
+            }
         }
-        if let Some(new_tok) = token_from_set_cookie(resp.headers()) {
-            if let Some(new_rec) = state.auth.session_record_by_token(&new_tok) {
-                let new_hash = auth::sha256(new_tok.as_bytes());
-                pg.insert_session_r3(&new_hash, &new_rec)
-                    .await
-                    .map_err(|_| ApiError::dependency_unavailable(&trace_id))?;
+        if let (Some(new_tok), Some(new_hash)) = (new_tok_opt.as_deref(), new_hash_opt.as_ref()) {
+            if let Some(new_rec) = state.auth.session_record_by_token(new_tok) {
+                if pg.insert_session_r3(new_hash, &new_rec).await.is_err() {
+                    state.auth.set_session_revoked(new_hash, true);
+                    if let Some(ref old_tok) = prior_tok {
+                        state.auth.set_session_revoked(&auth::sha256(old_tok.as_bytes()), false);
+                    }
+                    return Err(ApiError::dependency_unavailable(&trace_id));
+                }
             }
         }
     }

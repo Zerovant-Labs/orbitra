@@ -3,9 +3,22 @@
         X-Content-Type-Options "nosniff"
         X-Frame-Options "DENY"
         Referrer-Policy "strict-origin-when-cross-origin"
-        Permissions-Policy "camera=(), microphone=(), geolocation=()"
-        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()"
+        Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+        Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests;"
         -Server
+        -X-Powered-By
+    }
+    @hidden {
+        path_regexp /\.
+        not path /.well-known/*
+    }
+    respond @hidden 404
+    @private path /app /app/* /api /api/*
+    header @private {
+        Cache-Control "private, no-store, max-age=0"
+        Pragma "no-cache"
+        X-Robots-Tag "noindex, nofollow"
     }
     @api path /healthz /readyz /api/*
     handle @api {
