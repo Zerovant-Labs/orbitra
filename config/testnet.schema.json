@@ -29,6 +29,34 @@
         "axelarscanBaseUrl": {"type": "string", "pattern": "^https?://[^\\s]+$"}
       },
       "additionalProperties": false
+    },
+    "contracts": {
+      "type": "object",
+      "properties": {
+        "stellar": {
+          "type": "object",
+          "properties": {
+            "treasuryPolicy": {"type": "string", "pattern": "^C[A-Z2-7]{55}$"},
+            "railCctp": {"type": "string", "pattern": "^C[A-Z2-7]{55}$"},
+            "railLayerzero": {"type": "string", "pattern": "^C[A-Z2-7]{55}$"},
+            "railAxelar": {"type": "string", "pattern": "^C[A-Z2-7]{55}$"},
+            "orblzSac": {"type": "string", "pattern": "^C[A-Z2-7]{55}$"},
+            "orbaxIts": {"type": "string", "pattern": "^C[A-Z2-7]{55}$"}
+          },
+          "additionalProperties": false
+        },
+        "sepolia": {
+          "type": "object",
+          "properties": {
+            "orbitraVault": {"type": "string", "pattern": "^0x[a-fA-F0-9]{40}$"},
+            "referenceDeposit": {"type": "string", "pattern": "^0x[a-fA-F0-9]{40}$"},
+            "orbitraTestOft": {"type": "string", "pattern": "^0x[a-fA-F0-9]{40}$"},
+            "orbaxInterchainAsset": {"type": "string", "pattern": "^0x[a-fA-F0-9]{40}$"}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
     }
   },
   "required": ["mode", "revision", "epoch", "specDigest", "routesEnabled"],

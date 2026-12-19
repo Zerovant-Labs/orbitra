@@ -1,4 +1,4 @@
-use crate::auth::{format_utc_rfc3339, sha256};
+use crate::auth::{format_utc_rfc3339, format_uuid_v4, hex_prefixed, sha256};
 use crate::treasury::{
     action_code, derive_scoped_hash, network_str, parse_canonical_amount, parse_hex32,
     parse_rfc3339_utc_seconds, parse_uuid_bytes, route_code, AccountRow, AuditRow, BackendConfig,
@@ -114,6 +114,24 @@ impl PgStore {
                     .execute(&mut *conn)
                     .await
                     .map_err(|e| format!("apply 0001_foundation.sql failed: {e}"))?;
+            }
+            let mut missing_view = false;
+            for view in [
+                "public.orb_balance_projection",
+                "public.orb_intent_timeline_projection",
+                "public.orb_outbox_queue_projection",
+            ] {
+                let v: Option<String> = sqlx::query_scalar("SELECT to_regclass($1)::text")
+                    .bind(view)
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("projection check {view} failed: {e}"))?;
+                if v.is_none() {
+                    missing_view = true;
+                    break;
+                }
+            }
+            if missing_view {
                 sqlx::raw_sql(MIGRATION_0002_SQL)
                     .execute(&mut *conn)
                     .await
@@ -671,6 +689,28 @@ impl PgStore {
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("upsert orb_challenge {}: {e}", ch.id))?;
+        }
+
+        for (out_org, topic, subject_id) in &snap.outbox_subjects {
+            if out_org != org_id {
+                continue;
+            }
+            let dedup_raw = sha256(format!("outbox:{org_id}:{topic}:{subject_id}").as_bytes());
+            let dedup = hex_prefixed(&dedup_raw);
+            let job_id = format_uuid_v4(&dedup_raw[..16]);
+            sqlx::query(
+                "INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_until, attempts, outcome) \
+                 VALUES ($1::uuid, $2::uuid, $3, $4, $5::uuid, now(), now(), 0, 'PENDING') \
+                 ON CONFLICT (org_id, dedup) DO NOTHING",
+            )
+            .bind(&job_id)
+            .bind(org_id)
+            .bind(topic)
+            .bind(&dedup)
+            .bind(subject_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("insert orb_outbox_job {subject_id}: {e}"))?;
         }
 
         tx.commit()
@@ -1644,6 +1684,7 @@ struct OrgSnapshot {
     audit: Vec<AuditRow>,
     preparations: Vec<PreparationRecord>,
     link_challenges: Vec<IssuedLinkChallenge>,
+    outbox_subjects: Vec<(String, String, String)>,
 }
 
 impl OrgSnapshot {
@@ -1742,6 +1783,13 @@ impl OrgSnapshot {
             .cloned()
             .collect();
 
+        let outbox_subjects: Vec<_> = store
+            .outbox_subjects
+            .iter()
+            .filter(|(o, _, _)| o == org_id)
+            .cloned()
+            .collect();
+
         Self {
             treasuries,
             accounts,
@@ -1755,6 +1803,7 @@ impl OrgSnapshot {
             audit,
             preparations,
             link_challenges,
+            outbox_subjects,
         }
     }
 }

@@ -68,22 +68,56 @@ impl PgIndexerStore {
     }
 
     pub async fn ensure_schema(&self) -> Result<(), String> {
-        let existing: Option<String> =
-            sqlx::query_scalar("SELECT to_regclass('public.orb_organization')::text")
-                .fetch_one(&self.pool)
-                .await
-                .map_err(|e| format!("schema check failed: {e}"))?;
-        if existing.is_none() {
-            sqlx::raw_sql(MIGRATION_0001_SQL)
-                .execute(&self.pool)
-                .await
-                .map_err(|e| format!("apply 0001_foundation.sql failed: {e}"))?;
-            sqlx::raw_sql(MIGRATION_0002_SQL)
-                .execute(&self.pool)
-                .await
-                .map_err(|e| format!("apply 0002_projection.sql failed: {e}"))?;
+        let mut conn = self
+            .pool
+            .acquire()
+            .await
+            .map_err(|e| format!("acquire schema conn failed: {e}"))?;
+        sqlx::query("SELECT pg_advisory_lock(7421901)")
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| format!("schema advisory lock failed: {e}"))?;
+        let res = async {
+            let existing: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_organization')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check failed: {e}"))?;
+            if existing.is_none() {
+                sqlx::raw_sql(MIGRATION_0001_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0001_foundation.sql failed: {e}"))?;
+            }
+            let mut missing_view = false;
+            for view in [
+                "public.orb_balance_projection",
+                "public.orb_intent_timeline_projection",
+                "public.orb_outbox_queue_projection",
+            ] {
+                let v: Option<String> = sqlx::query_scalar("SELECT to_regclass($1)::text")
+                    .bind(view)
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("projection check {view} failed: {e}"))?;
+                if v.is_none() {
+                    missing_view = true;
+                    break;
+                }
+            }
+            if missing_view {
+                sqlx::raw_sql(MIGRATION_0002_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0002_projection.sql failed: {e}"))?;
+            }
+            Ok(())
         }
-        Ok(())
+        .await;
+        let _ = sqlx::query("SELECT pg_advisory_unlock(7421901)")
+            .execute(&mut *conn)
+            .await;
+        res
     }
 
     pub async fn upsert_checkpoint_sqlx(&self, cp: &IndexerCheckpoint) -> Result<(), String> {

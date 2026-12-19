@@ -365,7 +365,9 @@ impl Planner {
                 "Cross-asset mismatch: destination asset must match route capability and observation.",
             ));
         }
-        if quote.asset == quote.destination_asset {
+        if quote.asset == quote.destination_asset
+            && quote.route != RouteId::ItsStellarSepoliaOrbaxV1
+        {
             return Err(PlannerError::unsupported_route(
                 "Source and destination assets cannot be identical across chains.",
             ));

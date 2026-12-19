@@ -128,7 +128,7 @@ pub fn eligible(
             ));
 
     let retry_eligible = !state.spend_suppressed && action_recoverable;
-    let reclaim_eligible = timelock_elapsed;
+    let reclaim_eligible = timelock_elapsed || state.recovery == Some(ClaimState::Recoverable);
 
     let reason = match (retry_eligible, reclaim_eligible) {
         (true, true) => "RETRY_OR_RECLAIM_ELIGIBLE",

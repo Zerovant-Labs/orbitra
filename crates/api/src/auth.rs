@@ -1004,6 +1004,9 @@ pub async fn handle_verify(
         if ch.used || now > ch.expires_at {
             return Err(ApiError::session_required(trace_id));
         }
+        if state.mode != Mode::Local {
+            return Err(ApiError::invalid_proof(trace_id));
+        }
         let expected_sig =
             sha256(format!("ORBITRA-LOCAL-PROOF-V1:{}:{}", ch.wallet, ch.payload_b64).as_bytes());
         if !ct_eq(&sig_bytes, &expected_sig) {
@@ -1395,7 +1398,7 @@ fn civil_from_days(days_since_unix_epoch: i64) -> (i64, u32, u32) {
     (year, m as u32, d as u32)
 }
 
-fn format_uuid_v4(raw16: &[u8]) -> String {
+pub(crate) fn format_uuid_v4(raw16: &[u8]) -> String {
     let mut b = [0u8; 16];
     b.copy_from_slice(&raw16[..16]);
     b[6] = (b[6] & 0x0f) | 0x40;

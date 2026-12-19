@@ -44,7 +44,11 @@ pub enum DataKey {
     Token,
     Config,
     RawConfig,
+    UsedDigest(BytesN<32>),
 }
+
+const INSTANCE_TTL_THRESHOLD: u32 = 17_280;
+const INSTANCE_TTL_EXTEND: u32 = 518_400;
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -220,6 +224,19 @@ impl RailCctp {
             true,
             &mut messenger,
         )?;
+        let digest_key = DataKey::UsedDigest(event.digest.clone());
+        if env.storage().persistent().has(&digest_key) {
+            return Err(Error::Replay);
+        }
+        env.storage().persistent().set(&digest_key, &true);
+        env.storage().persistent().extend_ttl(
+            &digest_key,
+            INSTANCE_TTL_THRESHOLD,
+            INSTANCE_TTL_EXTEND,
+        );
+        env.storage()
+            .instance()
+            .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND);
         event.publish(&env);
         Ok(())
     }

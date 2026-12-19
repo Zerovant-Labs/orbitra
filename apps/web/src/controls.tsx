@@ -337,7 +337,8 @@ export function WorkspaceFrame({
           </div>
         </header>
 
-        <section className="orb-panel orb-span-full" aria-label="Workspace session and state controls">
+        {state.mode === "LOCAL" ? (
+          <section className="orb-panel orb-span-full" aria-label="Workspace session and state controls">
           <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
             <div className="orb-row-wrap">
               <div className="orb-field">
@@ -435,6 +436,29 @@ export function WorkspaceFrame({
             </div>
           </div>
         </section>
+        ) : (
+          <section className="orb-panel orb-span-full" aria-label="Testnet session status">
+            <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
+              <div className="orb-row-wrap">
+                <span className="orb-chip orb-chip-accent">TESTNET</span>
+                <span className="orb-muted">
+                  {state.sessionAuthenticated
+                    ? `Signed in as ${state.activeAddress} (${state.role})`
+                    : "Sign in with Freighter or MetaMask to access live treasury state."}
+                </span>
+              </div>
+              {state.sessionAuthenticated ? (
+                <button
+                  type="button"
+                  className="orb-btn orb-btn-secondary orb-btn-sm"
+                  onClick={refreshObservations}
+                >
+                  Refresh observations
+                </button>
+              ) : null}
+            </div>
+          </section>
+        )}
 
         {state.toast ? (
           <div className="orb-alert orb-span-full" role="status" aria-live="polite">

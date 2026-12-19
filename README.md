@@ -30,7 +30,7 @@ Orbitra separates agent proposal from admin approval and enforces budget limits,
 - **`L02` Sepolia -> Stellar USDC:** Standard burn [`0x1996084883e8de8de8601ffd641bf717a3f4352e3af4a724fa92c2e66c66f11e`](https://sepolia.etherscan.io/tx/0x1996084883e8de8de8601ffd641bf717a3f4352e3af4a724fa92c2e66c66f11e) -> `mint_and_forward` [`3667e3b2f58163e30ca3c937d2a8786df0e90106fc9b37cb538148e4a5bd47fc`](https://stellar.expert/explorer/testnet/tx/3667e3b2f58163e30ca3c937d2a8786df0e90106fc9b37cb538148e4a5bd47fc); Fast burn [`0x880219d93b6e2f02b3ea83417363349d2df709a2ed7c1b25775e951e34105148`](https://sepolia.etherscan.io/tx/0x880219d93b6e2f02b3ea83417363349d2df709a2ed7c1b25775e951e34105148) -> [`4f3db6847737caf30be3cddeea7683cfe9f79cd162590cef6da96a4501d51763`](https://stellar.expert/explorer/testnet/tx/4f3db6847737caf30be3cddeea7683cfe9f79cd162590cef6da96a4501d51763)
 - **`L03` Outbound `COMPLETED` (`1.0000000 USDC`):** Dispatch [`fb38c032bf905e73b6c07c433806005d894e46569c09c37061c1e489fdc81a2a`](https://stellar.expert/explorer/testnet/tx/fb38c032bf905e73b6c07c433806005d894e46569c09c37061c1e489fdc81a2a) -> `receiveCctp` [`0x700ccea5772b02daccd39d231506f4d88503f5b213f416227e6dd835e52eb65e`](https://sepolia.etherscan.io/tx/0x700ccea5772b02daccd39d231506f4d88503f5b213f416227e6dd835e52eb65e) -> `execute` [`0x91659b13ef31a2f693f32fb4ed9d7b880f568d9153260fc72cfe296d277e8cf1`](https://sepolia.etherscan.io/tx/0x91659b13ef31a2f693f32fb4ed9d7b880f568d9153260fc72cfe296d277e8cf1) -> `withdraw` [`0x32b56805c4ef5521b10e00c2c866daaa51db789016ece0cfd5d7c62d5456fe7f`](https://sepolia.etherscan.io/tx/0x32b56805c4ef5521b10e00c2c866daaa51db789016ece0cfd5d7c62d5456fe7f)
 - **`L04` Over-Cap Recovery `RECLAIMED` (`2.0000000 USDC`):** Dispatch [`dc643296105aa60e0fb1129ad0de583f4b6269321b0344a2a5ec30bbd48391d7`](https://stellar.expert/explorer/testnet/tx/dc643296105aa60e0fb1129ad0de583f4b6269321b0344a2a5ec30bbd48391d7) -> `receiveCctp` [`0xabd36f187cd0aff433754566d6e88c3262ea871a9536f9ffef0013596aaec6cf`](https://sepolia.etherscan.io/tx/0xabd36f187cd0aff433754566d6e88c3262ea871a9536f9ffef0013596aaec6cf) -> `execute` rejected to `RECOVERABLE` [`0x96386bc56ee9e84dbc1046c6683195a00969283c5418506cfc5c078328ae1832`](https://sepolia.etherscan.io/tx/0x96386bc56ee9e84dbc1046c6683195a00969283c5418506cfc5c078328ae1832) -> beneficiary `reclaim` [`0x11397ba564f79aec5540704e3ad9edb378152455f10b7467fe472f9215ff19fc`](https://sepolia.etherscan.io/tx/0x11397ba564f79aec5540704e3ad9edb378152455f10b7467fe472f9215ff19fc)
-- **`L06` LayerZero OFT V2 (`1.0000000 ORBLZ` -> `100000` minted):** Dispatch [`8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28`](https://stellar.expert/explorer/testnet/tx/8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28) ([LayerZero Scan `DELIVERED`](https://testnet.layerzeroscan.com/tx/8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28)) -> Executor `lzReceive` [`0x44782e940f74876b29f610ade3b908cce39aac163831458ae0981f465e504ff8`](https://sepolia.etherscan.io/tx/0x44782e940f74876b29f610ade3b908cce39aac163831458ae0981f465e504ff8)
+- **`L06` LayerZero OFT V2 (`0.1000000 ORBLZ` = `1000000` atomic -> `100000` minted):** Dispatch [`8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28`](https://stellar.expert/explorer/testnet/tx/8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28) ([LayerZero Scan `DELIVERED`](https://testnet.layerzeroscan.com/tx/8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28)) -> Executor `lzReceive` [`0x44782e940f74876b29f610ade3b908cce39aac163831458ae0981f465e504ff8`](https://sepolia.etherscan.io/tx/0x44782e940f74876b29f610ade3b908cce39aac163831458ae0981f465e504ff8)
 - **`L07` Axelar ITS (`1.000000 ORBAX` burned -> `1000000` minted):** Dispatch [`a1210f8e1a73623d9de2b91c8e485608d813a58b30037216e6103b974b4f0ff8`](https://stellar.expert/explorer/testnet/tx/a1210f8e1a73623d9de2b91c8e485608d813a58b30037216e6103b974b4f0ff8) ([Axelarscan](https://testnet.axelarscan.io/gmp/a1210f8e1a73623d9de2b91c8e485608d813a58b30037216e6103b974b4f0ff8)) -> Sepolia mint [`0xbaced0daf83c0b7bc7ee26d6f2645a55c593619cc85d51699d83ed0a6b02bbe3`](https://sepolia.etherscan.io/tx/0xbaced0daf83c0b7bc7ee26d6f2645a55c593619cc85d51699d83ed0a6b02bbe3)
 - **Adversarial L1 `FAILED` Enforcement:** Duplicate `OrbitraVault.receiveCctp` [`0x65dab2fb2aec2ee7f1d6f6d83bd96791e762eaaf7d37f144fac9f31e6fa085f4`](https://sepolia.etherscan.io/tx/0x65dab2fb2aec2ee7f1d6f6d83bd96791e762eaaf7d37f144fac9f31e6fa085f4) and non-endpoint `OrbitraTestOFT.lzReceive` [`0xe587f5404712857e8eddd03a4d03b281d9a8bf7af861675a213f9de3d3959299`](https://sepolia.etherscan.io/tx/0xe587f5404712857e8eddd03a4d03b281d9a8bf7af861675a213f9de3d3959299) reverted on Sepolia (`status 0x0`)
 
@@ -45,7 +45,7 @@ Orbitra separates agent proposal from admin approval and enforces budget limits,
 
 ## Repository Layout
 
-- `contracts/stellar/`: Soroban Rust contracts (`treasury-policy` with admin-gated `pin_wasm`/`upgrade`/`rollback`, `settlement-vault`, `rail-cctp`, `rail-layerzero`, `rail-axelar`)
+- `contracts/stellar/`: Soroban Rust contracts (`treasury-policy` with admin-gated `pin_wasm`/`upgrade`/`rollback`, `rail-cctp`, `rail-layerzero`, `rail-axelar`)
 - `contracts/external/`: EVM Solidity contracts (`OrbitraVault`, `ReferenceDeposit`, external OFT/ITS settlement harnesses)
 - `crates/`: Rust domain arithmetic (`orbitra-domain`), deterministic settlement reducer (`orbitra-settlement`), canonical wire DTOs (`orbitra-rail-common`), rail clients (`rail-cctp`, `rail-layerzero`, `rail-axelar`), Axum API (`orbitra-api`), indexer (`orbitra-indexer`), SDK (`orbitra-sdk`), and bounded agent runtime (`orbitra-agent`)
 - `packages/`: Generated OpenAPI TypeScript schemas (`@orbitra/generated-types`) and `@orbitra/sdk`
@@ -82,7 +82,11 @@ bash scripts/check-schema.sh
 # 4. Run full local verification suite across all 8 tracks + Playwright E2E
 ORBITRA_RUN_PLAYWRIGHT=1 bash scripts/verify-worker.sh ALL
 
-# 5. Build release Soroban WASM targets
+# 5. Run PostgreSQL 17 RLS & restore verification + testnet release check
+bash scripts/test-db.sh
+ORBITRA_MODE=TESTNET bash scripts/release-check.sh
+
+# 6. Build release Soroban WASM targets
 cargo build --release --target wasm32v1-none --locked --offline \
   -p orbitra-treasury-policy \
   -p orbitra-soroban-cctp \
@@ -112,4 +116,8 @@ docker compose --profile foundation up --build
 
 `ORBITRA_MODE=LOCAL` runs against frozen fixtures and loopback HTTP mocks by default for deterministic offline verification. Live `ORBITRA_MODE=TESTNET` binds against `config/testnet.manifest.json`, real RPC endpoints, deployed Soroban/Sepolia contracts across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS, PostgreSQL 17, and `orbitra-indexer` (`scripts/testnet/README.md`).
 
-For current prototype boundaries, recovery rules, and verified live proofs (`L01-L08`), read [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
+For current prototype boundaries, recovery rules, and verified live proofs (`L01-L08`), read [docs/LIMITATIONS.md](docs/LIMITATIONS.md) and [docs/TESTING.md](docs/TESTING.md).
+
+## License
+
+Licensed under [LICENSE](LICENSE). See [NOTICE](NOTICE) for third-party and dependency notices.

@@ -266,6 +266,40 @@ verify_checksums_strict() {
   done < <(find "$backup_dir" -maxdepth 1 -type f \( -name '*.sql' -o -name '*.dump' \) -print0)
 }
 
+load_manifest_env() {
+  local manifest_file="$1"
+  local key val
+  SCHEMA_VERSION=""
+  SCHEMA_MODE="mock"
+  ROW_COUNT_TREASURIES=""
+  ROW_COUNT_INTENTS=""
+  ROW_COUNT_LEDGER_ENTRIES=""
+  ROW_COUNT_AUDIT_EVENTS=""
+  ROW_COUNT_INDEXER_CHECKPOINTS=""
+  INDEXER_CHECKPOINT_SEQ=""
+  INDEXER_CHECKPOINT_HASH=""
+
+  while IFS='=' read -r key val || [[ -n "$key" ]]; do
+    [[ -z "$key" || "$key" == \#* ]] && continue
+    val="${val%$'\r'}"
+    case "$key" in
+      SCHEMA_VERSION) SCHEMA_VERSION="$val" ;;
+      SCHEMA_MODE) SCHEMA_MODE="$val" ;;
+      ROW_COUNT_TREASURIES) ROW_COUNT_TREASURIES="$val" ;;
+      ROW_COUNT_INTENTS) ROW_COUNT_INTENTS="$val" ;;
+      ROW_COUNT_LEDGER_ENTRIES) ROW_COUNT_LEDGER_ENTRIES="$val" ;;
+      ROW_COUNT_AUDIT_EVENTS) ROW_COUNT_AUDIT_EVENTS="$val" ;;
+      ROW_COUNT_INDEXER_CHECKPOINTS) ROW_COUNT_INDEXER_CHECKPOINTS="$val" ;;
+      INDEXER_CHECKPOINT_SEQ) INDEXER_CHECKPOINT_SEQ="$val" ;;
+      INDEXER_CHECKPOINT_HASH) INDEXER_CHECKPOINT_HASH="$val" ;;
+      *)
+        log_err "unexpected key in manifest.env: $key"
+        return 1
+        ;;
+    esac
+  done <"$manifest_file"
+}
+
 verify_schema_and_manifest_parity() {
   local backup_dir="$1"
   local schema_file="$backup_dir/schema.sql"
@@ -424,8 +458,7 @@ cmd_restore() {
     psql "$dsn" --set=ON_ERROR_STOP=1 --file="$backup_dir/data.sql"
   fi
 
-  # shellcheck source=/dev/null
-  source "$backup_dir/manifest.env"
+  load_manifest_env "$backup_dir/manifest.env"
 
   local live_treasuries live_intents live_ledger live_audit live_checkpoints live_seq
   live_treasuries="$(query_live_table_count "$dsn" "orb_treasury")"
@@ -461,8 +494,7 @@ cmd_resume_checkpoint() {
 
   cmd_verify "$backup_dir"
 
-  # shellcheck source=/dev/null
-  source "$backup_dir/manifest.env"
+  load_manifest_env "$backup_dir/manifest.env"
 
   if [[ "$DRY_RUN" -eq 1 ]]; then
     log_info "dry-run: verified checkpoint seq=$INDEXER_CHECKPOINT_SEQ hash=$INDEXER_CHECKPOINT_HASH for $safe_dsn"

@@ -777,10 +777,22 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
     assert_eq!(rcpt_done.status, StatusCode::OK);
     assert_eq!(parse_json!(rcpt_done, Receipt).actual, "9990000");
 
-    // Reclaim BEFORE 24h timelock -> 409 STATE_CONFLICT
-    let early_reclaim = authed_post!(
+    // Unauthorized non-admin, non-beneficiary operator cannot prepare reclaim -> 403 FORBIDDEN
+    let op_reclaim = authed_post!(
         addr,
         &op_a,
+        &format!("/api/v1/intents/{}/reclaim", intent.id),
+        "00000000-0000-4000-8000-100000000099",
+        Confirm {
+            digest: intent.digest.clone(),
+        }
+    );
+    assert_eq!(op_reclaim.status, StatusCode::FORBIDDEN);
+
+    // Reclaim BEFORE 24h timelock (as authorized admin) -> 409 STATE_CONFLICT
+    let early_reclaim = authed_post!(
+        addr,
+        &admin_a,
         &format!("/api/v1/intents/{}/reclaim", intent.id),
         "00000000-0000-4000-8000-100000000019",
         Confirm {
@@ -837,7 +849,7 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
 
     let reclaim_r = authed_post!(
         addr,
-        &op_a,
+        &admin_a,
         &format!("/api/v1/intents/{}/reclaim", intent.id),
         "00000000-0000-4000-8000-100000000022",
         Confirm {

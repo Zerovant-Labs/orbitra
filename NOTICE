@@ -3,4 +3,4 @@ Copyright 2026 Zerovant Labs
 
 The foundation uses separately licensed Rust and JavaScript dependencies.
 See Cargo.lock, pnpm-lock.yaml, and the license files distributed with each
-dependency. Testnet provider interfaces are documented in the planning bundle.
+dependency. See docs/TESTING.md and config/testnet.manifest.json for testnet details.

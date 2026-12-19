@@ -295,7 +295,7 @@ export class OrbitraSessionClient {
       requiresCsrf?: boolean;
       idempotencyKey?: string;
     }
-  ): Promise<{ status: number; data: T }> {
+  ): Promise<{ status: number; data: T; headers: Headers }> {
     const basePath =
       this.#baseUrl.pathname === "/" ? "" : this.#baseUrl.pathname.replace(/\/+$/, "");
     const target = new URL(`${this.#baseUrl.origin}${basePath}${apiPath}`);
@@ -361,7 +361,7 @@ export class OrbitraSessionClient {
     }
 
     if (response.status >= 200 && response.status < 300) {
-      return { status: response.status, data: parsed as T };
+      return { status: response.status, data: parsed as T, headers: response.headers };
     }
 
     const err = parsed as Partial<ApiError>;
@@ -427,7 +427,7 @@ export class OrbitraSessionClient {
     signature: string;
     csrfToken?: string;
   }): Promise<Identity> {
-    const { data } = await this.requestJson<Identity>("POST", "/api/v1/auth/verify", {
+    const { data, headers } = await this.requestJson<Identity>("POST", "/api/v1/auth/verify", {
       body: {
         challengeId: params.challengeId,
         signature: params.signature,
@@ -435,7 +435,10 @@ export class OrbitraSessionClient {
       requiresCsrf: false,
     });
     this.#identity = data;
-    if (params.csrfToken) {
+    const responseCsrf = headers?.get("x-orbitra-csrf")?.trim();
+    if (responseCsrf) {
+      this.#csrf = responseCsrf;
+    } else if (params.csrfToken) {
       this.#csrf = params.csrfToken;
     }
     if (this.#storage && this.#csrf) {
@@ -679,12 +682,14 @@ export class OrbitraSessionClient {
   async unlinkAccount(
     treasuryId: string,
     accountId: string,
-    idempotencyKey?: string
+    idempotencyKey?: string,
+    reason = "Unlinked from Orbitra workspace"
   ): Promise<Ack> {
     const { data } = await this.requestJson<Ack>(
       "DELETE",
       `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/accounts/${encodeURIComponent(accountId)}`,
       {
+        body: { reason },
         requiresCsrf: true,
         idempotencyKey,
       }
@@ -817,12 +822,14 @@ export class OrbitraSessionClient {
   async revokeDelegation(
     treasuryId: string,
     delegationId: string,
-    idempotencyKey?: string
+    idempotencyKey?: string,
+    digest = "0x0000000000000000000000000000000000000000000000000000000000000000"
   ): Promise<Prepared> {
     const { data } = await this.requestJson<Prepared>(
       "POST",
       `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/delegations/${encodeURIComponent(delegationId)}/revoke`,
       {
+        body: { digest },
         requiresCsrf: true,
         idempotencyKey,
       }

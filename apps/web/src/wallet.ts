@@ -307,7 +307,16 @@ export async function connectStellarWallet(options?: {
   }
 
   if (provider.getNetworkDetails) {
-    const details = await provider.getNetworkDetails();
+    let details: { network?: string; networkPassphrase?: string };
+    try {
+      details = await provider.getNetworkDetails();
+    } catch (err) {
+      throw new WalletError(
+        "WALLET_UNAVAILABLE",
+        WALLET_MESSAGES.disconnected,
+        err instanceof Error ? err.message : "Could not read network details from Stellar wallet."
+      );
+    }
     const expectedPass = options?.expectedPassphrase ?? "Test SDF Network ; September 2015";
     const netLabel = (details.network ?? "").toUpperCase();
     if (details.networkPassphrase && details.networkPassphrase !== expectedPass) {
@@ -844,7 +853,7 @@ export interface SubmitReferenceResult {
 }
 
 export function isValidTxHash(hash: string): boolean {
-  return /^0x[0-9a-f]{64}$/.test(hash.trim()) || /^[0-9a-f]{64}$/.test(hash.trim());
+  return /^0x[0-9a-fA-F]{64}$/.test(hash.trim()) || /^[0-9a-fA-F]{64}$/.test(hash.trim());
 }
 
 export function normalizeTxHash(hash: string): string {

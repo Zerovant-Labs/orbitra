@@ -1726,8 +1726,26 @@ export function deriveIdempotencyKey(
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
+function canonicalizeJsonValue(value: unknown): unknown {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map(canonicalizeJsonValue);
+  }
+  const obj = value as Record<string, unknown>;
+  const sorted: Record<string, unknown> = {};
+  for (const key of Object.keys(obj).sort()) {
+    const entry = obj[key];
+    if (entry !== undefined) {
+      sorted[key] = canonicalizeJsonValue(entry);
+    }
+  }
+  return sorted;
+}
+
 function hashBodyCanonical(body: unknown): string {
-  const canonical = JSON.stringify(body ?? {});
+  const canonical = JSON.stringify(canonicalizeJsonValue(body ?? {}));
   const bytes = sha256Bytes(new TextEncoder().encode(canonical));
   return `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
