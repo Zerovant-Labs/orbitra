@@ -826,6 +826,10 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             args,
         ) {
             Ok(Ok(_)) => {
+                if let Some((token, provider, live_until)) = cctp_cleanup {
+                    let _ =
+                        invoke_token_approve(self.env, &token, &treasury, &provider, 0, live_until);
+                }
                 if let Some((token, pre_bal)) = token_balance_check {
                     let post_bal = TokenClient::new(self.env, &token).balance(&treasury);
                     let expected = pre_bal

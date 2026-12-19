@@ -5,7 +5,7 @@
   "commit": "563cc69461721fc04ed391f0e806f5b3ff4a2f8f",
   "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
   "specSumsDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
-  "configDigest": "18a536e764644f4c7f4470cab72257c374ff88ebb5914e4b692e40c451b71059",
+  "configDigest": "a9c250ca46b956b353fd8f6f9f1b8a12be839a6547a95a9fa9185428bd69441c",
   "observedAt": "2026-12-18T17:00:30Z",
   "tests": [
     "scripts/provenance.sh",

@@ -22,7 +22,8 @@ const HASH_DIGEST: &str = "0xabababababababababababababababababababababababababa
 const HASH_NONCE: &str = "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
 const CSRF_TOKEN: &str = "0xefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef";
 
-const STELLAR_USDC: &str = "stellar:testnet/credit_alphanum4/USDC:GA111111111111111111111111111111111111111111111111111111";
+const STELLAR_USDC: &str =
+    "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 const SEPOLIA_USDC: &str = "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
 const SEPOLIA_BEN: &str = "0x1212121212121212121212121212121212121212";
 
@@ -366,9 +367,43 @@ fn run_quickstart() -> Result<(), OrbitraError> {
     let policy_id = env_opt("ORBITRA_POLICY_ID").unwrap_or_else(|| UUID_POLICY.to_owned());
     let beneficiary = env_opt("ORBITRA_BENEFICIARY").unwrap_or_else(|| SEPOLIA_BEN.to_owned());
 
+    let (quote_idem, intent_idem, intent_nonce) = if is_live {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let pid = u128::from(std::process::id());
+        let q_bytes = (nanos ^ (pid << 64)).to_be_bytes();
+        let i_bytes = (nanos.wrapping_add(0x9e37_79b9) ^ (pid.rotate_left(17))).to_be_bytes();
+        let mut q = q_bytes;
+        q[6] = (q[6] & 0x0f) | 0x40;
+        q[8] = (q[8] & 0x3f) | 0x80;
+        let mut i = i_bytes;
+        i[6] = (i[6] & 0x0f) | 0x40;
+        i[8] = (i[8] & 0x3f) | 0x80;
+        let fmt_uuid = |b: &[u8; 16]| {
+            format!(
+                "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+                b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+                b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]
+            )
+        };
+        let mut nonce = String::from("0x");
+        for b in q_bytes.iter().chain(i_bytes.iter()) {
+            nonce.push_str(&format!("{b:02x}"));
+        }
+        (fmt_uuid(&q), fmt_uuid(&i), nonce)
+    } else {
+        (
+            "11111111-1111-4111-8111-111111111111".to_owned(),
+            "22222222-2222-4222-8222-222222222222".to_owned(),
+            HASH_NONCE.to_owned(),
+        )
+    };
+
     let quote = client.quote(RequestQuote {
         headers: MutationHeaders {
-            idempotency_key: Some("11111111-1111-4111-8111-111111111111".to_owned()),
+            idempotency_key: Some(quote_idem),
             csrf: None,
         },
         body: QuoteRequest {
@@ -385,15 +420,25 @@ fn run_quickstart() -> Result<(), OrbitraError> {
     let intent = client.create_intent(CreateIntentRequest {
         treasury_id,
         headers: MutationHeaders {
-            idempotency_key: Some("22222222-2222-4222-8222-222222222222".to_owned()),
+            idempotency_key: Some(intent_idem),
             csrf: None,
         },
         body: NewIntent {
             quote_id: quote.id.clone(),
             policy_id,
-            nonce: HASH_NONCE.to_owned(),
+            nonce: intent_nonce,
         },
     })?;
+
+    if is_live && format!("{:?}", intent.status) == "AwaitingApproval" {
+        println!(
+            "{{\"mode\":\"{:?}\",\"readyStatus\":{},\"intentId\":\"{}\",\"status\":\"AWAITING_APPROVAL\",\"nextStep\":\"Approve intent and run inspect with ORBITRA_INTENT_ID\"}}",
+            caps.mode,
+            ready.status(),
+            intent.id
+        );
+        return Ok(());
+    }
 
     let clock = FakeClock {
         now_ms: Cell::new(1_797_595_200_000),

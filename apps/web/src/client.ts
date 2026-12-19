@@ -485,7 +485,7 @@ export function formatAtomicAmount(amount: string, decimals: number): string {
 }
 
 export function isValidAddress(value: string): boolean {
-  return /^(G[A-Z2-7]{55}|C[A-Z2-7]{55}|0x[a-f0-9]{40})$/.test(value.trim());
+  return /^(G[A-Z2-7]{55}|C[A-Z2-7]{55}|0x[a-fA-F0-9]{40})$/.test(value.trim());
 }
 
 export function isValidHash(value: string): boolean {
@@ -1031,18 +1031,19 @@ export function createInitialWorkspaceState(): WorkspaceState {
     },
   ];
 
+  const isTestnetEnv = process.env.NEXT_PUBLIC_ORBITRA_MODE === "TESTNET";
   return {
-    mode: "LOCAL",
+    mode: isTestnetEnv ? "TESTNET" : "LOCAL",
     backendReachable: false,
-    role: "ADMIN",
-    walletConnected: true,
-    sessionAuthenticated: true,
+    role: isTestnetEnv ? "PUBLIC" : "ADMIN",
+    walletConnected: !isTestnetEnv,
+    sessionAuthenticated: !isTestnetEnv,
     activeNetwork: "stellar:testnet",
-    activeAddress: FIXTURE_IDS.stellarAdmin,
+    activeAddress: isTestnetEnv ? "" : FIXTURE_IDS.stellarAdmin,
     simulatedState: "normal",
     theme: "ember",
-    activeTreasuryId: FIXTURE_IDS.primaryTreasuryId,
-    treasuries: [
+    activeTreasuryId: isTestnetEnv ? "" : FIXTURE_IDS.primaryTreasuryId,
+    treasuries: isTestnetEnv ? [] : [
       {
         id: FIXTURE_IDS.primaryTreasuryId,
         orgId: FIXTURE_IDS.orgId,
@@ -3323,7 +3324,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }
       return verifyChallenge(walletAddress, kind);
     },
-    [getSessionClient, state.backendReachable, verifyChallenge]
+    [getSessionClient, hydrateWorkspaceFromApi, state.backendReachable, verifyChallenge]
   );
 
   const signAndBroadcastPrepared = useCallback(
@@ -3351,6 +3352,47 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
                 : SCREEN_STATES.error,
               signed.error
             );
+          }
+          const signedXdr =
+            typeof signed === "string" ? signed : signed?.signedTxXdr ?? "";
+          if (state.mode === "TESTNET") {
+            if (!signedXdr) {
+              throw new WalletError(
+                "SUBMIT_FAILED",
+                SCREEN_STATES.error,
+                "Freighter did not return signed transaction XDR."
+              );
+            }
+            const rpcUrl = "https://soroban-testnet.stellar.org";
+            const sendResp = await fetch(rpcUrl, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method: "sendTransaction",
+                params: { transaction: signedXdr },
+              }),
+              signal: AbortSignal.timeout(15000),
+            });
+            const sendJson = (await sendResp.json().catch(() => null)) as {
+              result?: { status?: string; hash?: string; errorResultXdr?: string };
+              error?: { message?: string };
+            } | null;
+            const txHash = sendJson?.result?.hash?.trim();
+            const status = sendJson?.result?.status?.toUpperCase();
+            if (!sendResp.ok || sendJson?.error || !txHash || status === "ERROR") {
+              throw new WalletError(
+                "SUBMIT_FAILED",
+                SCREEN_STATES.error,
+                sendJson?.error?.message ??
+                  `Soroban RPC rejected signed transaction (${status ?? sendResp.status}).`
+              );
+            }
+            return {
+              outcome: status === "SUCCESS" ? "CONFIRMED" : "UNKNOWN",
+              txHash: txHash.startsWith("0x") ? txHash.toLowerCase() : `0x${txHash.toLowerCase()}`,
+            };
           }
           if (envelope.digest && /^0x[0-9a-f]{64}$/i.test(envelope.digest)) {
             return { outcome: "CONFIRMED", txHash: envelope.digest.toLowerCase() };

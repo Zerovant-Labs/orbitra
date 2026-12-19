@@ -22,6 +22,7 @@ contract OrbitraTestOFT {
     uint64 public lastNonce;
 
     mapping(bytes32 => bool) public processedGuids;
+    mapping(uint32 => mapping(bytes32 => mapping(uint64 => bool))) public processedNonces;
 
     uint256 public totalSupply;
     mapping(address => uint256) public balanceOf;
@@ -108,12 +109,18 @@ contract OrbitraTestOFT {
         if (msg.sender != endpoint) revert InvalidEndpoint();
         if (_origin.srcEid != STELLAR_EID) revert InvalidSrcEid();
         if (peerStellar == bytes32(0) || _origin.sender != peerStellar) revert InvalidPeer();
-        if (_origin.nonce == 0 || _origin.nonce <= lastNonce) revert InvalidNonce();
+        if (
+            _origin.nonce == 0
+                || processedNonces[_origin.srcEid][_origin.sender][_origin.nonce]
+        ) revert InvalidNonce();
         if (_guid == bytes32(0) || processedGuids[_guid]) revert ReplayDetected();
 
         (address recipient, uint256 amount) = _decodeMessage(_message);
 
-        lastNonce = _origin.nonce;
+        processedNonces[_origin.srcEid][_origin.sender][_origin.nonce] = true;
+        if (_origin.nonce > lastNonce) {
+            lastNonce = _origin.nonce;
+        }
         processedGuids[_guid] = true;
 
         _mint(recipient, amount);

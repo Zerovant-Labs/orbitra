@@ -671,7 +671,7 @@ describe("T-029 and BROWSER-UI-01..BROWSER-UI-13 rendered Next.js verification",
     // /developers exposes code copy button and @orbitra/sdk quickstart
     const devHtml = await (await fetch(`${baseUrl}/developers`)).text();
     assert.ok(devHtml.includes('aria-label="Copy snippet"'), "/developers missing code copy button");
-    assert.ok(decodeHtmlText(devHtml).includes("OrbitraUnavailableError"), "/developers missing SDK quickstart");
+    assert.ok(decodeHtmlText(devHtml).includes("@orbitra/sdk") && decodeHtmlText(devHtml).includes("capabilities"), "/developers missing SDK quickstart");
 
     // /docs renders search input and all 29 sidebar items in order
     const docsIndexHtml = await (await fetch(`${baseUrl}/docs`)).text();

@@ -17,12 +17,19 @@ export function getOrbitraMode(): Mode {
 }
 
 export function getCanonicalOrigin(): string {
-  const raw = process.env.ORBITRA_ORIGIN?.trim() || "http://localhost:3000";
+  const raw =
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+    process.env.ORBITRA_ORIGIN?.trim() ||
+    (getOrbitraMode() === "TESTNET"
+      ? "https://orbitra.79-137-204-191.nip.io"
+      : "http://localhost:3000");
   try {
     const parsed = new URL(raw);
     return parsed.origin;
   } catch {
-    return "http://localhost:3000";
+    return getOrbitraMode() === "TESTNET"
+      ? "https://orbitra.79-137-204-191.nip.io"
+      : "http://localhost:3000";
   }
 }
 
@@ -340,7 +347,7 @@ export const LIVE_TESTNET_PROOFS: readonly LiveTestnetProof[] = [
     chain: "eip155:11155111",
     txHash: "0x96386bc56ee9e84dbc1046c6683195a00969283c5418506cfc5c078328ae1832",
     explorerUrl: "https://sepolia.etherscan.io/tx/0x96386bc56ee9e84dbc1046c6683195a00969283c5418506cfc5c078328ae1832",
-    detail: "2.0000000 USDC dispatch dc6432...1d7 exceeded 1.000000 cap; vault transitioned claim to RECOVERABLE",
+    detail: "2.0000000 USDC dispatch dc6432...1d7 exceeded deployed ReferenceDeposit cap; vault transitioned claim to RECOVERABLE",
   },
   {
     id: "L04-RECLAIM",
@@ -1864,6 +1871,14 @@ export function sanitizeDocHref(rawHref: string, currentDocSourceFile = "docs/in
   }
 
   if (lower.startsWith("http://") || lower.startsWith("https://")) {
+    if (getOrbitraMode() === "TESTNET" && lower.startsWith("https://")) {
+      try {
+        const parsed = new URL(trimmed);
+        return { safe: true, href: parsed.toString(), reason: "External HTTPS reference" };
+      } catch {
+        return { safe: false, href: null, reason: "Invalid external URL" };
+      }
+    }
     return {
       safe: false,
       href: null,

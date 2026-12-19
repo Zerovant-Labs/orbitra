@@ -1933,6 +1933,9 @@ struct TestnetManifest {
     routes_enabled: Vec<String>,
     #[serde(default)]
     runtime: Option<TestnetRuntimeExtension>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    contracts: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Default)]

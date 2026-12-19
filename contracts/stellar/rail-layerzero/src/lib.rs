@@ -45,6 +45,7 @@ pub enum Error {
     BackingOverflow = 12,
     ProviderFailed = 13,
     Unavailable = 14,
+    ReplayDetected = 15,
 }
 
 pub struct Foundation;
@@ -63,7 +64,11 @@ pub enum DataKey {
     XlmSac,
     EpochBytes,
     LastNonce,
+    UsedDigest(BytesN<32>),
 }
+
+const INSTANCE_TTL_THRESHOLD: u32 = 17_280;
+const INSTANCE_TTL_EXTEND: u32 = 518_400;
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -739,10 +744,33 @@ impl OftRailContract {
             &mut endpoint,
         )?;
 
+        let digest_key = DataKey::UsedDigest(guid.clone());
+        if env.storage().persistent().has(&digest_key) {
+            return Err(Error::ReplayDetected);
+        }
+        env.storage().persistent().set(&digest_key, &true);
+        env.storage().persistent().extend_ttl(
+            &digest_key,
+            INSTANCE_TTL_THRESHOLD,
+            INSTANCE_TTL_EXTEND,
+        );
         env.storage()
             .persistent()
             .set(&DataKey::LockedBacking, &locked_backing_7);
+        env.storage().persistent().extend_ttl(
+            &DataKey::LockedBacking,
+            INSTANCE_TTL_THRESHOLD,
+            INSTANCE_TTL_EXTEND,
+        );
         env.storage().persistent().set(&DataKey::LastNonce, &nonce);
+        env.storage().persistent().extend_ttl(
+            &DataKey::LastNonce,
+            INSTANCE_TTL_THRESHOLD,
+            INSTANCE_TTL_EXTEND,
+        );
+        env.storage()
+            .instance()
+            .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND);
 
         Ok(guid)
     }
