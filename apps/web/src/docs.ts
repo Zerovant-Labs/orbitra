@@ -652,7 +652,10 @@ Run Orbitra in \`ORBITRA_MODE=LOCAL\` using frozen schemas and deterministic fix
 ## Worked example
 
 \`\`\`bash
+pnpm install
+pnpm --filter @orbitra/web dev   # http://localhost:3000
 pnpm --filter @orbitra/web typecheck
+pnpm --filter @orbitra/web build
 pnpm --filter @orbitra/web test
 bash scripts/verify-worker.sh E08
 \`\`\`
@@ -1334,6 +1337,8 @@ Orbitra runs locally in \`ORBITRA_MODE=LOCAL\` with isolated slot ports and offl
 ## Worked example
 
 \`\`\`bash
+pnpm install
+pnpm --filter @orbitra/web dev   # http://localhost:3000
 bash scripts/doctor.sh E08
 bash scripts/verify-worker.sh E08
 \`\`\`

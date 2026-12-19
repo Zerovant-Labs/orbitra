@@ -1,7 +1,7 @@
 - id: UI-01
   path: /
-  title: Move capital across chains. Know it settles. | Orbitra
-  description: Set treasury limits, follow funds across networks and verify the destination action.
+  title: One treasury. Multiple chains. Verify every outcome. | Orbitra
+  description: Set your spending limits once. Orbitra moves funds between Stellar and Ethereum Sepolia, then confirms what happened on the other side.
   access: public
   source: apps/web/app/page.tsx
   methods:
@@ -18,6 +18,9 @@
   - C10
   - C04
   - C06
+  - C13
+  - C14
+  - C15
 - id: UI-02
   path: /product
   title: One treasury. Multiple chains. | Orbitra

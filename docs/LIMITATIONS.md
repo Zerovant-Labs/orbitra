@@ -39,3 +39,8 @@ Orbitra is an unaudited prototype built for cross-chain treasury workflows betwe
 - **Off-chain database non-authoritative:** PostgreSQL 17 with forced RLS tracks accounting reservations, projections, and reconciliation state, and never authorizes token movement on-chain.
 - **No independent audit or mainnet support:** Mainnet deployment, real-value stablecoins, and arbitrary smart contract custody are excluded.
 
+## 4. Web Interface
+
+- The preloader plays on every full page load, not only the first visit, and lasts about five seconds even on a fast connection. On a slow connection it waits at 99% until the page finishes loading.
+- Chains shown dimmed or marked "not supported" in the preloader and landing diagram (for example Solana, Base or Arbitrum) are illustrative. Orbitra routes only between Stellar Testnet and Ethereum Sepolia.
+- The redesign was checked in Chromium only.

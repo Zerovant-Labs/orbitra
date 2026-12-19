@@ -1,27 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { OrbitraMark, OrbitraWordmark } from "../src/components/brand";
-
-export function OrbitraLogoMark({ standalone = false }: { standalone?: boolean }) {
-  return (
-    <OrbitraMark
-      className="orb-brand-mark"
-      height={30}
-      title={standalone ? "Orbitra" : undefined}
-    />
-  );
-}
-
-export function OrbitraLogoWordmark({ standalone = false }: { standalone?: boolean }) {
-  return (
-    <OrbitraWordmark
-      className="orb-brand-word"
-      height={13}
-      title={standalone ? "Orbitra" : undefined}
-    />
-  );
-}
+import { Icon } from "../src/ui/home/icon";
 
 export default function GlobalError({
   reset,
@@ -30,18 +10,25 @@ export default function GlobalError({
   reset: () => void;
 }) {
   return (
-    <div className="orb-container">
-      <section className="orb-panel" aria-labelledby="global-error-heading">
-        <span className="orb-chip orb-chip-error">Error boundary</span>
+    <div className="wrap section">
+      <section
+        className="card"
+        style={{ maxWidth: 650, margin: "45px auto", textAlign: "center", padding: 45 }}
+        aria-labelledby="global-error-heading"
+      >
+        <div className="iconbox large" style={{ margin: "0 auto 22px" }}>
+          <Icon name="refresh" size={28} />
+        </div>
+        <div className="eyebrow">Error boundary</div>
         <h1 id="global-error-heading">We could not load these records.</h1>
-        <p className="orb-lead">
+        <p style={{ margin: "15px auto 24px" }}>
           We could not load these records. Try again or return to the Orbitra home page.
         </p>
-        <div className="orb-row-wrap">
-          <button type="button" className="orb-btn orb-btn-primary" onClick={reset}>
+        <div className="flex wraprow" style={{ justifyContent: "center" }}>
+          <button type="button" className="btn primary" onClick={reset}>
             Try again
           </button>
-          <Link href="/" className="orb-btn orb-btn-secondary">
+          <Link href="/" className="btn">
             Return home
           </Link>
         </div>

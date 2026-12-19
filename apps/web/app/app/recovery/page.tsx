@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { AppShellProvider, RecoveryView } from "../../../src/controls";
+import { AppShellProvider } from "../../../src/controls";
+import { RecoveryView } from "../../../src/ui/views/recovery";
 
 export const metadata: Metadata = {
   title: "Recovery | Orbitra",

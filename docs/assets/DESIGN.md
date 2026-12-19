@@ -9,8 +9,8 @@ Shared by every SVG in `docs/assets/`. Self-contained SVGs, no external fonts, s
 - Every SVG has `<title>` and `<desc>`, `role="img"`, and a `<style>` block with the palette below.
 
 ## Palette (CSS classes in each SVG)
-Dark (default, matches the Ember theme in `apps/web/app/theme.css`): bg #0d0708, surface #161012, text #F5F0EB, muted #C2B8B3, line #7A6E70, accent #FF8A4C, ok #EAE4DD, warn #FFD183, err #FFADB8.
-Light via `@media (prefers-color-scheme: light)`: bg #FBF8F5, surface #FFFFFF, text #1C1412, muted #5E514D, line #B9ADA7, accent #C2410C, ok #3F3A36, warn #8A5A00, err #B4233A.
+Dark (default, matches the dark theme in `apps/web/app/orbitra-ui.css`): bg #131110, surface #1d1a18, text #f4f2ec, muted #aca49c, line #5c524b, accent #ffb27a, ok #82e3b8, warn #f6c97c, err #ff9e95.
+Light via `@media (prefers-color-scheme: light)`: bg #f2ede4, surface #f7f1e6, text #1c1d1f, muted #5b5e63, line #c6bbaa, accent #c4531b, ok #13734d, warn #8a5300, err #b3313b.
 Classes: `.bg .surface .t .m .line .acc .accfill .okc .warnc .errc`. Never rely on color alone: pair status with a label or glyph.
 
 ## Components

@@ -1,5 +1,5 @@
 # Page contracts
-Every title and description comes from sitemap.yaml. Use canonical HTTPS origin from approved config plus route without query. Public indexable pages only, account pages and errors noindex. One original 1200×630 wordmark preview. Header order Orbitra, Product, How it works, Integrations, Developers, Docs, Security, Launch testnet app. Footer groups Product, Developers, Transparency and Zerovant Labs with demo, status, about, privacy, terms, release evidence and verified repo/security links. Hide absent external destinations and show evidence unavailable. Use accessible collapsing navigation with focus return.
+Every title and description comes from sitemap.yaml. Use canonical HTTPS origin from approved config plus route without query. Public indexable pages only, account pages and errors noindex. One original 1200×630 wordmark preview. Header order Orbitra, Product, How it works, Integrations, Developers, Docs, Security, Launch testnet app. Footer groups Product, Developers, Transparency and Zerovant Labs with demo, status, about, privacy, terms, release evidence and verified repo/security links. Header also holds search (Cmd/Ctrl+K) and the theme dial; below 1000px a menu dialog holds the links. The preloader (C13) covers every full load. Hide absent external destinations and show evidence unavailable. Use accessible collapsing navigation with focus return.
 
 Wireframe for each ordered list below — desktop 12 columns with 3-column navigation, 6-column primary section stack and 3-column context, public hero spans 12. Tablet 8 columns with menu above and context after primary. Mobile 4 columns with single stacked regions, summary before actions and expandable labeled rows. Public audience P06 and P04. Private controls require the operation permission in OpenAPI. Deep links revalidate session and treasury, preserve same-origin return path, suppress data before membership check and clear caches on switch.
 
@@ -7,9 +7,9 @@ Use keys [environment,org,treasury,screenId,operationId,parameters]. Each GET ma
 
 ## UI-01 · /
 
-**Move capital across chains. Know it settles.** — Set treasury limits, follow funds across networks and verify the destination action.
+**One treasury. Multiple chains. Verify every outcome.** — Set your spending limits once. Orbitra moves funds between Stellar and Ethereum Sepolia, then confirms what happened on the other side.
 
-Audience and access — public. Ordered regions — Problem / Process / Policy / Routes / Recovery / Teams / Proof / Build. Tree — C01 → C02 → C03 per region → C07, C10, C04, C06.
+Audience and access — public. Ordered regions — Environment notice / Hero / Figures / Rail marquee / Problem / Process / Policy / Routes / Recovery / Teams / Proof / Build. Tree — C01 → C02 → C03 per region → C07, C10, C04, C06; hero C14, notice C15.
 
 | Control | Target | Result |
 |---|---|---|

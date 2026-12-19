@@ -1,11 +1,10 @@
 # Orbitra
 Eyebrow — Cross-chain treasury infrastructure
-One treasury. Multiple chains.
-Move capital. Verify outcomes.
+One treasury. Multiple chains. Verify every outcome. (only “Verify every outcome.” carries the gradient)
 
 | Route | Heading | Lead | Actions |
 |---|---|---|---|
-| / | Move capital across chains. Know it settles. | Set treasury limits, follow funds across networks and verify the destination action. | Launch testnet app, Explore the docs |
+| / | One treasury. Multiple chains. Verify every outcome. | Set your spending limits once. Orbitra moves funds between Stellar and Ethereum Sepolia, then confirms what happened on the other side. | Launch testnet app, Explore the docs |
 | /product | One treasury. Multiple chains. | See balances, approve proposals and reconcile each outcome. | See the workflow |
 | /how-it-works | Follow a transfer | A signature starts a process. Final records show where it ended. | View testnet evidence |
 | /integrations | Supported routes | Check the asset, direction and evidence before you send. | Filter network, Inspect proof |
@@ -33,15 +32,23 @@ Move capital. Verify outcomes.
 | /app/ledger | Reconciliation | Compare actual movements and fees in each asset. | Download report |
 | /app/audit | Audit history | Inspect who authorized each change and which evidence supports it. | Download audit |
 | /app/settings | Settings | Review session security and treasury controls. | Change theme, Pause transfers, Resume transfers, Sign out |
+## Homepage copy (apps/web/app/page.tsx is the source)
+Page title — One treasury. Multiple chains. Verify every outcome. | Orbitra.
+Environment notice, top of “/” only — testnet mode: Testnet deployment · Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS · View proof records. Fixture mode: Local fixture mode · No published testnet proof yet. Treasury operations are unavailable until testnet gates close. · View fixture walkthrough.
+Hero notes — Policy-enforced · Evidence-driven · Bounded recovery. Figures — 3 Independent settlement rails · 4 Directed testnet routes · 2 Networks · Stellar & Sepolia · 24h Delay before eligible vault reclaim.
+
 ## Homepage sections in order
-1. A transfer can arrive before the job is done. In this example the funds arrived and the deposit failed.
-2. From intent to verified outcome. Set limits, authorize the transfer, confirm arrival and check the deposit.
+1. Designed for treasury operations. A transfer can arrive before the job is done. Funds landing is only half of a transfer. Orbitra tracks each asset, waits for proof of delivery and tells you clearly what you can still do if something fails. Cards: Policy at the source / Independent rails / Recoverable settlement.
+2. From intent to verified outcome. Each step leaves a receipt, and arriving is never counted as finished. Steps: Define policy / Approve digest / Observe delivery / Verify outcome.
 3. Human-defined policy. Agents propose. Authorized people decide.
-4. Three routes, different assets. Circle CCTP carries test USDC. LayerZero OFT uses ORBLZ. Axelar ITS uses ORBAX. Check the verification badge before use.
-5. When a deposit fails. Eligible vault funds can be retried or reclaimed by their beneficiary. This cannot undo the bridge transfer.
-6. For finance teams, fintechs and developers. Plan treasury movements, inspect exceptions and export records.
-7. Inspect the evidence. View transaction references and the deployment record. Empty state — No published testnet proof yet.
-8. Build with Orbitra. Launch testnet app · Explore the docs. Test assets only. No independent audit.
+4. Three routes, different assets. Four one-way routes. Each states which asset moves and whom you are trusting.
+5. When a deposit fails. The bridge can succeed and the deposit can still fail. On supported routes, Orbitra keeps the funds set aside for the rightful recipient until they are retried or reclaimed.
+6. For finance teams, fintechs and developers. Cards: Treasury admin / Finance operator / Auditor.
+7. Inspect the evidence. Testnet mode: Recorded testnet transactions with explorer links. Fixture mode: No published testnet proof yet. Fixture walkthroughs are not live evidence.
+8. Build with Orbitra. Start with the versioned SDK. Testnet assets only, and not yet independently audited. Developer portal · Launch testnet app.
+
+## Preloader copy
+Layer 0 · Layer 1 · Layer 2. Orbitra settles between Stellar Testnet and Ethereum Sepolia. Dimmed chains are not supported. Counter messages — Ready / Slow network. Still loading the page / You are offline. Waiting for the network.
 
 ## Shared text
 Confirm dialog — Review this transaction. Verify the network, signer, asset, amount, beneficiary, maximum fees and expiry. A confirmed transfer may be irreversible. Buttons — Sign in wallet / Go back. Reclaim dialog — Send the full claim to the displayed beneficiary? Reclaim on destination / Cancel. Pause dialog — Pause new transfers? Existing claims remain accessible. Pause transfers / Keep active.

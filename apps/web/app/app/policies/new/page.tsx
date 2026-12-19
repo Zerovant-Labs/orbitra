@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { AppShellProvider, NewPolicyView } from "../../../../src/controls";
+import { AppShellProvider } from "../../../../src/ui/app-shell";
+import { NewPolicyView } from "../../../../src/ui/views/new-policy";
 
 export const metadata: Metadata = {
   title: "New policy | Orbitra",

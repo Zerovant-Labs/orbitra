@@ -1,6 +1,6 @@
+import { Fragment } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { InteractiveSettlementReplay } from "../../src/ecosystem";
 import {
   FIXTURE_SCENARIOS,
   LIVE_TESTNET_CONTRACTS,
@@ -8,6 +8,11 @@ import {
   getCanonicalUrl,
   getOrbitraMode,
 } from "../../src/docs";
+import { DocsCodePanel } from "../../src/ui/docs/code-panel";
+import { fmt, truncHash } from "../../src/ui/demo/format";
+import { SettlementReplay } from "../../src/ui/demo/replay";
+import { AlertBox, Asset, Card, Icon, Pill, Table } from "../../src/ui/primitives";
+import { RecoveryGraphic } from "../../src/ui/home/sections";
 
 export const metadata: Metadata = {
   title: "Inspect a testnet settlement | Orbitra",
@@ -17,206 +22,164 @@ export const metadata: Metadata = {
   },
 };
 
+function ExplorerLink({ href, value }: { href: string; value: string }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="textlink mono" title={value}>
+      {truncHash(value)} <Icon name="external" size={13} />
+    </a>
+  );
+}
+
 export default function DemoPage() {
   const mode = getOrbitraMode();
   const isTestnet = mode === "TESTNET";
-  const successScenario = FIXTURE_SCENARIOS[0];
-  const reclaimScenario = FIXTURE_SCENARIOS[2];
+  const success = FIXTURE_SCENARIOS.find((s) => s.id === "success") ?? FIXTURE_SCENARIOS[0];
+  const reclaim = FIXTURE_SCENARIOS.find((s) => s.id === "recoverable") ?? FIXTURE_SCENARIOS[1];
+  const reclaimed = FIXTURE_SCENARIOS.find((s) => s.id === "reclaimed") ?? FIXTURE_SCENARIOS[2];
 
   return (
-    <div className="orb-container">
-      <div className="orb-grid">
-        <header className="orb-hero-panel orb-span-full">
-          <div className="orb-row-wrap">
-            <span className="orb-chip orb-chip-accent">Environment: {mode}</span>
-            <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
-              {isTestnet ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
-            </span>
+    <>
+      <div className="hero-sub">
+        <div className="wrap">
+          <div className="breadcrumb">
+            <Link href="/">Home</Link>
+            <span> / </span>
+            <span>Testnet demo</span>
           </div>
-          <h1 className="orb-hero-title">Inspect a testnet settlement</h1>
-          <p className="orb-lead">
-            Follow a recorded transaction from approval through final receipt.
-          </p>
-          <div className="orb-row-wrap">
-            <Link href="/docs/reference/release-evidence" className="orb-btn orb-btn-primary">
-              View release evidence
+          <div className="eyebrow">
+            <i className="dot" aria-hidden="true" /> Environment: {mode}
+          </div>
+          <h1>Inspect a testnet settlement</h1>
+          <p>Follow a recorded transaction from approval through final receipt.</p>
+          <div className="hero-buttons">
+            <Link href="/docs/reference/release-evidence" className="btn primary">
+              View release evidence <Icon name="external" />
             </Link>
-            <Link href="/status" className="orb-btn orb-btn-secondary">
+            <Link href="/status" className="btn">
               Check service status
             </Link>
           </div>
-        </header>
-
-        <div className="orb-rail-nav">
-          <nav className="orb-panel" aria-label="Demo sections">
-            <h2>Walkthrough sections</h2>
-            <ul className="orb-docs-nav-list">
-              <li><a href="#demo-env" className="orb-docs-nav-link">Environment</a></li>
-              <li><a href="#demo-hashes" className="orb-docs-nav-link">Verified hashes</a></li>
-              <li><a href="#demo-action" className="orb-docs-nav-link">Action</a></li>
-              <li><a href="#demo-reclaim" className="orb-docs-nav-link">Reclaim</a></li>
-              <li><a href="#demo-replay" className="orb-docs-nav-link">Replay guide</a></li>
-            </ul>
-          </nav>
         </div>
+      </div>
 
-        <div className="orb-rail-primary">
-          <section id="demo-env" className="orb-panel" aria-labelledby="demo-env-h">
-            <h2 id="demo-env-h">Environment</h2>
-            {isTestnet ? (
-              <>
-                <p>
-                  Orbitra is running in live testnet mode (<code className="orb-mono">ORBITRA_MODE={mode}</code>) against Stellar Testnet (<code className="orb-mono">stellar:testnet</code>) and Ethereum Sepolia (<code className="orb-mono">eip155:11155111</code>).
-                </p>
-                <span className="orb-chip orb-chip-success">Live testnet telemetry · 4 routes operational (L01-L08)</span>
-              </>
-            ) : (
-              <>
-                <p>
-                  Orbitra is running in local fixture mode (<code className="orb-mono">ORBITRA_MODE={mode}</code>). Testnet deployment manifests and live provider transactions have not been executed or published yet.
-                </p>
-                <span className="orb-chip orb-chip-warning">Local fixture preview · Not live testnet data</span>
-              </>
-            )}
-          </section>
+      <div className="wrap page-block stack">
+        <section id="demo-env" aria-labelledby="demo-env-h" className="stack">
+          <h2 id="demo-env-h">Environment</h2>
+          {isTestnet ? (
+            <AlertBox title="Live testnet mode" tone="success">
+              Orbitra is running with ORBITRA_MODE={mode} against Stellar Testnet (stellar:testnet) and Ethereum Sepolia
+              (eip155:11155111). Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS · 4 routes operational (L01-L08).
+            </AlertBox>
+          ) : (
+            <AlertBox title="Local fixture mode: not live testnet data" tone="warn">
+              Orbitra is running with ORBITRA_MODE={mode}. Testnet deployment manifests and live provider transactions have
+              not been executed or published yet. No published testnet proof yet. The replay below is a deterministic
+              local fixture.
+            </AlertBox>
+          )}
+        </section>
 
-          <section id="demo-hashes" className="orb-panel" aria-labelledby="demo-hashes-h">
-            <h2 id="demo-hashes-h">Verified hashes</h2>
-            {isTestnet ? (
-              <div className="orb-stack-16">
-                <div className="orb-alert" role="status">
-                  <strong>Live testnet proof verified on Stellar Testnet and Ethereum Sepolia.</strong>
-                  <p>
-                    Deployed contracts and recorded settlements across CCTP V2 (L01 upgrade, L02 funding, L03 ReferenceDeposit COMPLETED, L04 over-cap RECLAIMED), LayerZero OFT V2 (L06 DELIVERED), Axelar ITS (L07 executed), and L1 FAILED adversarial checks.
+        <section id="demo-hashes" aria-labelledby="demo-hashes-h" className="stack">
+          <h2 id="demo-hashes-h">Verified hashes</h2>
+          {isTestnet ? (
+            <Card className="flush table-card">
+              <div className="card-heading">
+                <div>
+                  <h3>Recorded testnet transactions</h3>
+                  <p className="small">
+                    Verified on Stellar Testnet and Ethereum Sepolia. Explorer links open the original records.
                   </p>
                 </div>
-                <div className="orb-table-wrap" tabIndex={0} role="region" aria-label="Verified testnet transactions">
-                  <table className="orb-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Gate</th>
-                        <th scope="col">Network</th>
-                        <th scope="col">Transaction / Proof</th>
-                        <th scope="col">Detail</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {LIVE_TESTNET_PROOFS.map((item) => (
-                        <tr key={item.id}>
-                          <td><span className="orb-chip orb-chip-success">{item.id}</span></td>
-                          <td><span className="orb-code-id">{item.chain}</span></td>
-                          <td>
-                            <a href={item.explorerUrl} target="_blank" rel="noreferrer" className="orb-footer-link">
-                              <span className="orb-code-id">{item.txHash}</span>
-                            </a>
-                          </td>
-                          <td>{item.detail}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <Pill tone="brand">Repository evidence</Pill>
+              </div>
+              <Table
+                label="Verified testnet transactions"
+                heads={["Evidence", "Network", "Transaction", "Details"]}
+                rows={LIVE_TESTNET_PROOFS.map((item) => [
+                  <Fragment key="e">
+                    <Pill tone="brand">{item.id}</Pill>
+                    <div style={{ marginTop: 6, maxWidth: 260, whiteSpace: "normal" }}>
+                      <strong>{item.label}</strong>
+                    </div>
+                  </Fragment>,
+                  item.chain,
+                  <ExplorerLink key="tx" href={item.explorerUrl} value={item.txHash} />,
+                  <span key="d" className="small" style={{ maxWidth: 350 }}>{item.detail}</span>,
+                ])}
+              />
+            </Card>
+          ) : (
+            <AlertBox title="No published testnet proof yet." tone="warn">
+              Live transaction hashes and external explorer links are omitted until live gates L01 through L08 pass and
+              operator proofs are signed.
+            </AlertBox>
+          )}
+        </section>
+
+        <section id="demo-action" aria-labelledby="demo-action-h" className="stack">
+          <h2 id="demo-action-h">Action</h2>
+          <p>{success.summary}</p>
+          <p className="small">
+            Synthetic fixture ID: <span className="mono">{success.intentId}</span> ({success.units})
+          </p>
+          <SettlementReplay scenarios={FIXTURE_SCENARIOS} />
+        </section>
+
+        <section id="demo-reclaim" aria-labelledby="demo-reclaim-h" className="stack">
+          <h2 id="demo-reclaim-h">Reclaim</h2>
+          <p>{reclaim.summary}</p>
+          <p className="small">
+            Synthetic fixture ID: <span className="mono">{reclaimed.intentId}</span> - Remaining claim after reclaim:{" "}
+            <span className="num">{fmt(reclaimed.claimRemaining, 6)}</span>
+          </p>
+          <RecoveryGraphic gross={reclaim.sourceGross} fee={reclaim.actualFee} claim={reclaim.actualCredit} />
+        </section>
+
+        <section id="demo-replay" aria-labelledby="demo-replay-h" className="stack">
+          <h2 id="demo-replay-h">Replay guide</h2>
+          <p>Reproduce local fixture verification from a clean checkout using the verified worker script and fixture suite.</p>
+          <DocsCodePanel
+            language="bash"
+            code={"bash scripts/verify-worker.sh E08\npnpm --filter @orbitra/web build"}
+          />
+          {isTestnet ? (
+            <Card className="flush table-card">
+              <div className="card-heading">
+                <div>
+                  <h3>Pinned testnet contracts</h3>
+                  <p className="small">Live contract registry from the current repository.</p>
                 </div>
               </div>
-            ) : (
-              <div className="orb-alert orb-alert-unknown">
-                <strong>No published testnet proof yet.</strong>
-                <p>
-                  Live transaction hashes and external explorer links are omitted until live gates L01 through L08 pass and operator proofs are signed.
-                </p>
+              <Table
+                label="Testnet contracts"
+                heads={["Contract", "Network", "Address", "Purpose"]}
+                rows={LIVE_TESTNET_CONTRACTS.map((c) => [
+                  <b key="l">{c.label}</b>,
+                  c.chain,
+                  <ExplorerLink key="a" href={c.explorerUrl} value={c.address} />,
+                  <span key="d" className="small" style={{ maxWidth: 360 }}>{c.detail}</span>,
+                ])}
+              />
+            </Card>
+          ) : (
+            <Card>
+              <div className="card-heading">
+                <h3>Fixture summary</h3>
+                <Pill tone="warn">Not live testnet data</Pill>
               </div>
-            )}
-          </section>
-
-          <section id="demo-action" className="orb-panel" aria-labelledby="demo-action-h">
-            <h2 id="demo-action-h">Action</h2>
-            <p>{successScenario.summary}</p>
-            <p className="orb-muted">
-              Synthetic fixture ID: <span className="orb-code-id">{successScenario.intentId}</span> ({successScenario.units})
-            </p>
-            <ol aria-label="Completed fixture timeline">
-              {successScenario.milestones.map((step, index) => (
-                <li
-                  key={step}
-                  aria-label={`${step}, 2026-12-18T12:00:00Z, ${index < 5 ? "stellar:testnet" : "eip155:11155111"}`}
-                >
-                  <span className="orb-num">Step {index + 1}:</span> {step} - 2026-12-18T12:00:00Z ({index < 5 ? "stellar:testnet" : "eip155:11155111"} fixture)
-                </li>
-              ))}
-            </ol>
-          </section>
-
-          <section id="demo-reclaim" className="orb-panel" aria-labelledby="demo-reclaim-h">
-            <h2 id="demo-reclaim-h">Reclaim</h2>
-            <p>{reclaimScenario.summary}</p>
-            <p className="orb-muted">
-              Synthetic fixture ID: <span className="orb-code-id">{reclaimScenario.intentId}</span> - Remaining claim: <span className="orb-num">{reclaimScenario.claimRemaining}</span>
-            </p>
-            <ol aria-label="Reclaim fixture timeline">
-              {reclaimScenario.milestones.map((step, index) => (
-                <li
-                  key={step}
-                  aria-label={`${step}, 2026-12-18T12:00:00Z, ${index < 5 ? "stellar:testnet" : "eip155:11155111"}`}
-                >
-                  <span className="orb-num">Step {index + 1}:</span> {step} - 2026-12-18T12:00:00Z ({index < 5 ? "stellar:testnet" : "eip155:11155111"} fixture)
-                </li>
-              ))}
-            </ol>
-          </section>
-
-          <InteractiveSettlementReplay scenarios={FIXTURE_SCENARIOS} />
-
-          <section id="demo-replay" className="orb-panel" aria-labelledby="demo-replay-h">
-            <h2 id="demo-replay-h">Replay guide</h2>
-            <p>
-              Reproduce local fixture verification from a clean checkout using the verified worker script and fixture suite.
-            </p>
-            <div className="orb-code-block">
-              <div className="orb-code-header">
-                <span className="orb-mono">bash</span>
-              </div>
-              <pre className="orb-code-pre">
-                <code>{`bash scripts/verify-worker.sh E08\npnpm --filter @orbitra/web build`}</code>
-              </pre>
-            </div>
-          </section>
-        </div>
-
-        <aside className="orb-rail-context" aria-label="Fixture inventory">
-          <section className="orb-panel">
-            <h3>{isTestnet ? "Live contract registry" : "Fixture summary"}</h3>
-            {isTestnet ? (
-              <>
-                <ul className="orb-stack-8">
-                  {LIVE_TESTNET_CONTRACTS.map((item) => (
-                    <li key={item.address}>
-                      <strong>{item.label}:</strong>{" "}
-                      <a href={item.explorerUrl} target="_blank" rel="noreferrer" className="orb-footer-link">
-                        <span className="orb-code-id">{item.address}</span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-                <p className="orb-muted">
-                  Interactive replay scenarios below mirror these exact atomic bounds.
-                </p>
-              </>
-            ) : (
-              <>
-                <ul className="orb-stack-8">
-                  {FIXTURE_SCENARIOS.map((item) => (
-                    <li key={item.id}>
-                      <strong>{item.status}</strong>: <span className="orb-num">{item.sourceGross}</span> gross / <span className="orb-num">{item.actualCredit}</span> credit
-                    </li>
-                  ))}
-                </ul>
-                <p className="orb-muted">
-                  All values above are synthetic local fixtures, not published testnet evidence.
-                </p>
-              </>
-            )}
-          </section>
-        </aside>
+              <ul>
+                {FIXTURE_SCENARIOS.map((item) => (
+                  <li key={item.id}>
+                    <strong>{item.status}</strong>: <span className="num">{fmt(item.sourceGross, 7)}</span> gross /{" "}
+                    <span className="num">{fmt(item.actualCredit, 6)}</span> credit
+                  </li>
+                ))}
+              </ul>
+              <p className="small">All values above are synthetic local fixtures, not published testnet evidence.</p>
+            </Card>
+          )}
+        </section>
       </div>
-    </div>
+    </>
   );
 }

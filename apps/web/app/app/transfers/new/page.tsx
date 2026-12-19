@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { AppShellProvider, TransferForm } from "../../../../src/controls";
+import { AppShellProvider } from "../../../../src/controls";
+import { TransferForm } from "../../../../src/ui/views/transfer-form";
 
 export const metadata: Metadata = {
   title: "New transfer | Orbitra",

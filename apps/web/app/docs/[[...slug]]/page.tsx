@@ -2,7 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { CodeBlockPanel, DocsSearchClient, DocsToc } from "../../../src/components/widgets";
+import { DocsSearchClient, DocsToc } from "../../../src/components/widgets";
+import { DocsCodePanel } from "../../../src/ui/docs/code-panel";
+import { DocsMenuToggle } from "../../../src/ui/docs/docs-menu-toggle";
+import { DocsNav } from "../../../src/ui/docs/docs-nav";
+import { Icon } from "../../../src/ui/primitives";
 import {
   API_VERSION,
   DOC_ENTRIES,
@@ -130,36 +134,6 @@ function groupOf(entryId: string): DocGroup | undefined {
   return DOC_GROUPS.find((group) => group.ids.includes(entryId));
 }
 
-function DocsNav({ currentId, label }: { currentId: string; label: string }) {
-  const currentGroup = groupOf(currentId);
-  return (
-    <nav className="orb-docs-nav" aria-label={label}>
-      {DOC_GROUPS.map((group) => (
-        <details
-          key={group.id}
-          className="orb-docs-group"
-          open={currentGroup ? currentGroup.id === group.id : group.id === "getting-started"}
-        >
-          <summary className="orb-docs-section-title">{group.title}</summary>
-          <ul className="orb-docs-nav-list">
-            {entriesFor(group).map((item) => (
-              <li key={item.id}>
-                <Link
-                  href={item.href}
-                  className="orb-docs-nav-link"
-                  aria-current={item.id === currentId ? "page" : undefined}
-                >
-                  {item.title}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ))}
-    </nav>
-  );
-}
-
 function inlineText(nodes: InlineNode[]): string {
   return nodes
     .map((node) => {
@@ -278,132 +252,129 @@ export default async function DocsPage({
     tocItems.push({ id: count === 0 ? base : `${base}-${count + 1}`, text, depth: block.depth === 3 ? 3 : 2 });
   }
 
-  return (
-    <div className="orb-container orb-docs-shell">
-      <details className="orb-docs-mobilenav">
-        <summary>
-          <span className="orb-docs-mobilenav-label">Menu</span>
-          <span className="orb-docs-mobilenav-current">{loaded.spec.title}</span>
-        </summary>
-        <DocsNav currentId={loaded.spec.id} label="Documentation menu" />
-      </details>
+  const navGroups = DOC_GROUPS.map((g) => ({ id: g.id, title: g.title, entries: entriesFor(g) }));
+  const proofChip =
+    mode === "TESTNET" ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet.";
+  const pager = (
+    <div className="doc-pagination" aria-label="Documentation pagination" role="navigation">
+      {loaded.prev ? (
+        <Link href={loaded.prev.href}>
+          <small>&larr; Previous:</small>
+          <b>{loaded.prev.title}</b>
+        </Link>
+      ) : (
+        <div />
+      )}
+      {loaded.next ? (
+        <Link href={loaded.next.href}>
+          <small>Next:</small>
+          <b>{loaded.next.title}</b>
+        </Link>
+      ) : null}
+    </div>
+  );
 
-      <aside className="orb-docs-sidebar orb-docs-sidebar-desktop" aria-label="Documentation sidebar">
-        <div className="orb-docs-sidebar-meta">
-          <span className="orb-chip orb-chip-accent">Mode: {mode}</span>
-          <span className="orb-chip orb-chip-unknown">API {API_VERSION}</span>
+  return (
+    <div className="docs-layout">
+      <aside className="docs-nav" id="docs-nav" aria-label="Documentation sidebar">
+        <div className="between">
+          <span className="pill brand"><i className="dot" aria-hidden="true" />API {API_VERSION}</span>
+          <span className="pill info"><i className="dot" aria-hidden="true" />{mode}</span>
         </div>
-        <DocsNav currentId={loaded.spec.id} label="Documentation navigation" />
+        <DocsNav groups={navGroups} currentId={loaded.spec.id} label="Documentation navigation" />
       </aside>
 
-      <div className="orb-docs-content">
-        <nav aria-label="Breadcrumb">
-          <ol className="orb-breadcrumbs">
-            <li><Link href="/docs">Docs</Link></li>
-            {!isRoot ? (
-              <>
-                <li aria-hidden="true">/</li>
-                <li><span>{group?.title ?? loaded.spec.section}</span></li>
-                <li aria-hidden="true">/</li>
-                <li aria-current="page"><span>{loaded.spec.title}</span></li>
-              </>
-            ) : null}
-          </ol>
-        </nav>
+      <div className="docs-main">
+        <div className="between">
+          <nav aria-label="Breadcrumb">
+            <ol className="breadcrumb" style={{ listStyle: "none", padding: 0 }}>
+              <li><Link href="/docs">Documentation</Link></li>
+              {!isRoot ? (
+                <>
+                  <li aria-hidden="true">/</li>
+                  <li>{group?.title ?? loaded.spec.section}</li>
+                  <li aria-hidden="true">/</li>
+                  <li aria-current="page">{loaded.spec.title}</li>
+                </>
+              ) : null}
+            </ol>
+          </nav>
+          <DocsMenuToggle />
+        </div>
 
-        <header className={isRoot ? "orb-hero-panel orb-docs-hero" : "orb-docs-header"}>
-          <div className="orb-row-wrap">
-            <span className="orb-chip orb-chip-accent">{group?.title ?? loaded.spec.section}</span>
-            <span className={mode === "TESTNET" ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
-              {mode === "TESTNET" ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
-            </span>
-          </div>
+        <DocsSearchClient entries={searchIndex} />
+
+        <div className="eyebrow">{group?.title ?? loaded.spec.section}</div>
           <h1>{loaded.spec.title}</h1>
-          <p className="orb-lead">{loaded.spec.description}</p>
+          <p className="lead">{loaded.spec.description}</p>
+          <div className="flex wraprow" style={{ marginBottom: 24 }}>
+            <span className="pill brand"><i className="dot" aria-hidden="true" />Repository documentation</span>
+            <span className={mode === "TESTNET" ? "pill success" : "pill info"}>
+              <i className="dot" aria-hidden="true" />
+              {proofChip}
+            </span>
+            <a
+              className="small textlink"
+              target="_blank"
+              rel="noopener noreferrer"
+              href={`https://github.com/Zerovant-Labs/orbitra/blob/main/${loaded.spec.sourceFile}`}
+            >
+              View source <Icon name="external" size={13} />
+            </a>
+          </div>
           {isRoot ? (
-            <div className="orb-row-wrap">
-              <Link href="/docs/getting-started/quickstart" className="orb-btn orb-btn-primary">
+            <div className="hero-buttons flex wraprow" style={{ marginBottom: 24 }}>
+              <Link href="/docs/getting-started/quickstart" className="btn primary">
                 Start building
               </Link>
-              <Link href="/developers" className="orb-btn orb-btn-secondary">
+              <Link href="/developers" className="btn">
                 Developer overview
               </Link>
             </div>
           ) : null}
-        </header>
-
-        <DocsSearchClient entries={searchIndex} />
 
         {isRoot ? (
-          <section className="orb-docs-hub" aria-label="Documentation categories">
-            {DOC_GROUPS.map((g) => {
-              const items = entriesFor(g);
-              return (
-                <div key={g.id} className="orb-docs-card">
-                  <h2>{g.title}</h2>
-                  <p className="orb-muted">{g.blurb}</p>
-                  <ul>
-                    {items.slice(0, 4).map((item) => (
-                      <li key={item.id}>
-                        <Link href={item.href}>{item.title}</Link>
-                      </li>
-                    ))}
-                  </ul>
-                  {items.length > 4 ? (
-                    <p className="orb-docs-card-more">+ {items.length - 4} more in this section</p>
-                  ) : null}
-                </div>
-              );
-            })}
-          </section>
+          <div className="docs-index-grid" aria-label="Documentation categories">
+            {navGroups.map((g) => (
+              <section key={g.id} className="card">
+                <h3>{g.title}</h3>
+                <p className="small">{DOC_GROUPS.find((x) => x.id === g.id)?.blurb}</p>
+                {g.entries.map((item) => (
+                  <Link key={item.id} href={item.href}>
+                    {item.title} <Icon name="arrow" size={12} />
+                  </Link>
+                ))}
+              </section>
+            ))}
+          </div>
         ) : null}
 
-        {tocItems.length > 0 ? (
-          <details className="orb-docs-toc-inline">
-            <summary>On this page</summary>
-            <DocsToc items={tocItems} label="On this page (inline)" spy={false} />
-          </details>
-        ) : null}
-
-        <article className="orb-docs-article" aria-label={loaded.spec.title}>
+        <article className="article" aria-label={loaded.spec.title}>
           <Docs
             doc={loaded}
             renderCodeBlock={(code, language, key) => (
-              <CodeBlockPanel key={key} code={code} language={language}>
+              <DocsCodePanel key={key} code={code} language={language}>
                 {highlight(code, language)}
-              </CodeBlockPanel>
+              </DocsCodePanel>
             )}
           />
         </article>
 
-        <p className="orb-docs-source">
+        <p className="small" style={{ marginTop: 20 }}>
           {loaded.loadedFromDisk ? `Source: ${loaded.spec.sourceFile}` : `Planning fallback (${loaded.spec.sourceFile})`}
         </p>
 
-        <nav className="orb-pager" aria-label="Documentation pagination">
-          <div>
-            {loaded.prev ? (
-              <Link href={loaded.prev.href} className="orb-pager-link orb-pager-prev">
-                Previous: {loaded.prev.title}
-              </Link>
-            ) : null}
-          </div>
-          <div>
-            {loaded.next ? (
-              <Link href={loaded.next.href} className="orb-pager-link orb-pager-next">
-                Next: {loaded.next.title}
-              </Link>
-            ) : null}
-          </div>
-        </nav>
+        {pager}
       </div>
 
-      {tocItems.length > 0 ? (
-        <aside className="orb-docs-toc" aria-label="Page contents">
-          <p className="orb-docs-toc-title">On this page</p>
-          <DocsToc items={tocItems} label="On this page" />
-        </aside>
-      ) : null}
+      <aside className="docs-toc" aria-label="Page contents">
+        <div className="uppercase muted">On this page</div>
+        {tocItems.length > 0 ? <DocsToc items={tocItems} label="On this page" /> : null}
+        <hr />
+        <Link href="/app" className="textlink">
+          Open workspace <Icon name="arrow" />
+        </Link>
+      </aside>
     </div>
   );
 }

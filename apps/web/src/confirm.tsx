@@ -227,7 +227,8 @@ export function WalletConfirmationDialog({
         position: "fixed",
         inset: 0,
         zIndex: 60,
-        background: "rgba(9, 19, 28, 0.72)",
+        background: "color-mix(in srgb, var(--bg) 70%, transparent)",
+        backdropFilter: "blur(6px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -236,15 +237,15 @@ export function WalletConfirmationDialog({
     >
       <div
         ref={containerRef}
-        className="orb-panel"
+        className="card"
         style={{
           maxWidth: "580px",
           width: "100%",
-          boxShadow: "var(--orb-shadow-popover)",
+          boxShadow: "var(--shadow-lg)",
         }}
       >
-        <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
-          <h2 id="orbitra-confirm-title" ref={headingRef} tabIndex={-1}>
+        <div className="flex wraprow" style={{ justifyContent: "space-between" }}>
+          <h2 id="orbitra-confirm-title" ref={headingRef} tabIndex={-1} style={{ fontSize: "var(--orb-text-22, 22px)", letterSpacing: "-.02em" }}>
             Wallet confirmation review
           </h2>
           <StatusChip label={prepared.phase} tone="warning" />
@@ -253,66 +254,66 @@ export function WalletConfirmationDialog({
         <p id="orbitra-confirm-desc">{promptText}</p>
 
         {existingUnknownTxHash ? (
-          <div className="orb-alert orb-alert-error" role="alert">
+          <div className="alert error" role="alert">
             <strong>{SCREEN_STATES.unknown}</strong>
-            <p className="orb-code-id">Existing reference: {existingUnknownTxHash}</p>
+            <p className="mono small">Existing reference: {existingUnknownTxHash}</p>
           </div>
         ) : null}
 
         {activeError ? (
-          <div className="orb-alert orb-alert-error" role="alert">
+          <div className="alert error" role="alert">
             <strong>{activeError.displayMessage}</strong>
             <p>{activeError.nextStep}</p>
           </div>
         ) : null}
 
-        <dl className="orb-stack-8">
+        <dl className="stack">
           <div>
-            <dt className="orb-label">Network</dt>
-            <dd className="orb-code-id" style={{ margin: 0 }}>{prepared.network}</dd>
+            <dt className="small">Network</dt>
+            <dd className="mono small" style={{ margin: 0 }}>{prepared.network}</dd>
           </div>
           <div>
-            <dt className="orb-label">Signer</dt>
-            <dd className="orb-code-id" style={{ margin: 0 }}>{prepared.signer}</dd>
+            <dt className="small">Signer</dt>
+            <dd className="mono small" style={{ margin: 0 }}>{prepared.signer}</dd>
           </div>
           {assetLabel ? (
             <div>
-              <dt className="orb-label">Asset</dt>
-              <dd className="orb-code-id" style={{ margin: 0 }}>{assetLabel}</dd>
+              <dt className="small">Asset</dt>
+              <dd className="mono small" style={{ margin: 0 }}>{assetLabel}</dd>
             </div>
           ) : null}
           {amountDisplay ? (
             <div>
-              <dt className="orb-label">Amount</dt>
-              <dd className="orb-num" style={{ margin: 0 }}>{amountDisplay}</dd>
+              <dt className="small">Amount</dt>
+              <dd className="num" style={{ margin: 0 }}>{amountDisplay}</dd>
             </div>
           ) : null}
           {beneficiaryDisplay ? (
             <div>
-              <dt className="orb-label">Beneficiary</dt>
-              <dd className="orb-code-id" style={{ margin: 0 }}>{beneficiaryDisplay}</dd>
+              <dt className="small">Beneficiary</dt>
+              <dd className="mono small" style={{ margin: 0 }}>{beneficiaryDisplay}</dd>
             </div>
           ) : null}
           {maxFeeDisplay ? (
             <div>
-              <dt className="orb-label">Maximum fees</dt>
-              <dd className="orb-num" style={{ margin: 0 }}>{maxFeeDisplay}</dd>
+              <dt className="small">Maximum fees</dt>
+              <dd className="num" style={{ margin: 0 }}>{maxFeeDisplay}</dd>
             </div>
           ) : null}
           <div>
-            <dt className="orb-label">Digest</dt>
-            <dd className="orb-code-id" style={{ margin: 0 }}>{prepared.digest}</dd>
+            <dt className="small">Digest</dt>
+            <dd className="mono small" style={{ margin: 0 }}>{prepared.digest}</dd>
           </div>
           <div>
-            <dt className="orb-label">Expires at</dt>
-            <dd className="orb-num" style={{ margin: 0 }}>{prepared.expiresAt}</dd>
+            <dt className="small">Expires at</dt>
+            <dd className="num" style={{ margin: 0 }}>{prepared.expiresAt}</dd>
           </div>
         </dl>
 
-        <div className="orb-row-wrap">
+        <div className="flex wraprow">
           <button
             type="button"
-            className="orb-btn orb-btn-primary"
+            className="btn primary"
             disabled={blocked}
             onClick={() => void handleConfirm()}
           >
@@ -320,7 +321,7 @@ export function WalletConfirmationDialog({
           </button>
           <button
             type="button"
-            className="orb-btn orb-btn-secondary"
+            className="btn"
             disabled={busy}
             onClick={onCancel}
           >

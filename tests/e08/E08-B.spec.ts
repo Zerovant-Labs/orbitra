@@ -79,7 +79,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Review available funds, commitments and exceptions by asset.",
     h1: "Treasury overview",
     lead: "Review available funds, commitments and exceptions by asset.",
-    orderedRegions: ["Treasury", "Freshness", "Balances", "Approvals", "Exceptions", "Recent"],
+    orderedRegions: ["Balances", "Treasury", "Freshness", "Recent", "Approvals", "Exceptions"],
     requiredControls: ["Get started", "New transfer"],
   },
   {
@@ -99,7 +99,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Select one treasury to view its accounts and policies.",
     h1: "Treasuries",
     lead: "Select one treasury to view its accounts and policies.",
-    orderedRegions: ["Environment", "Roles", "Treasury list"],
+    orderedRegions: ["Treasury list", "Environment", "Roles"],
     requiredControls: ["Switch treasury", "Create treasury"],
   },
   {
@@ -109,7 +109,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Check account control and the age of each balance.",
     h1: "Accounts",
     lead: "Check account control and the age of each balance.",
-    orderedRegions: ["Bindings", "Signing capability", "Observations"],
+    orderedRegions: ["Bindings", "Observations", "Signing capability"],
     requiredControls: ["Link account", "Unlink account"],
   },
   {
@@ -129,8 +129,8 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Choose one asset and set limits in its native units.",
     h1: "New policy",
     lead: "Choose one asset and set limits in its native units.",
-    orderedRegions: ["Asset", "Beneficiaries", "Routes", "Caps", "Approvers", "Dates", "Review"],
-    requiredControls: ["Save draft", "Review policy"],
+    orderedRegions: ["Asset and permitted destination", "Spending caps", "Approvers and validity", "Review policy"],
+    requiredControls: ["Save draft", "Cancel"],
   },
   {
     id: "UI-20",
@@ -139,7 +139,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Agents can propose transfers. A human must approve them.",
     h1: "Agent proposals",
     lead: "Agents can propose transfers. A human must approve them.",
-    orderedRegions: ["Manual trigger", "Grant", "Targets", "Cost", "Explanation", "Revoke"],
+    orderedRegions: ["Targets", "Explanation", "Revoke", "Cost", "Manual trigger", "Grant"],
     requiredControls: ["Grant proposal access", "Generate proposal", "Revoke access", "Review transfer"],
   },
   {
@@ -149,7 +149,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Find an intent by ID or filter by status.",
     h1: "Transfers",
     lead: "Find an intent by ID or filter by status.",
-    orderedRegions: ["Status", "Search", "Activity", "Pagination"],
+    orderedRegions: ["Search", "Status", "Activity", "Pagination"],
     requiredControls: ["Find transfer", "Next page", "New transfer"],
   },
   {
@@ -169,7 +169,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Follow source finality, receipt and destination action separately.",
     h1: "Transfer details",
     lead: "Follow source finality, receipt and destination action separately.",
-    orderedRegions: ["Amount", "Authority", "Timeline", "Proof", "Action", "Receipt"],
+    orderedRegions: ["Amount", "Timeline", "Proof", "Receipt", "Authority", "Action"],
     requiredControls: ["Prepare transaction", "Submit reference", "Cancel intent", "View recovery"],
   },
   {
@@ -209,7 +209,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Inspect who authorized each change and which evidence supports it.",
     h1: "Audit history",
     lead: "Inspect who authorized each change and which evidence supports it.",
-    orderedRegions: ["Actor", "Time", "Version", "Trace", "Export"],
+    orderedRegions: ["Actor", "Export", "Time", "Version", "Trace"],
     requiredControls: ["Download audit"],
   },
   {
@@ -616,8 +616,8 @@ describe("BROWSER-UI-14..BROWSER-UI-28 rendered Next.js private routes verificat
     );
     const newPolicyLabels = [
       "Policy asset",
-      "Allowlisted beneficiary address",
       "Permitted route",
+      "Allowlisted beneficiary address",
       "Permitted action",
       "Per-intent cap (atomic units)",
       "Daily cap (atomic units)",

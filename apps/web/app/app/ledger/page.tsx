@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { AppShellProvider, LedgerView } from "../../../src/controls";
+import { AppShellProvider } from "../../../src/controls";
+import { LedgerView } from "../../../src/ui/views/ledger";
 
 export const metadata: Metadata = {
   title: "Reconciliation | Orbitra",
