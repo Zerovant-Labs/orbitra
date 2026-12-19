@@ -558,7 +558,7 @@ export function WorkspaceFrame({
   );
 }
 
-function WorkspaceConfirmationHost() {
+export function WorkspaceConfirmationHost() {
   const {
     state,
     signAndBroadcastPrepared,

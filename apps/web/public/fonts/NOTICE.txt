@@ -1,0 +1,3 @@
+DM Sans (body-1.ttf, body-2.ttf): Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
+Space Grotesk (display-0.ttf): Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
+Both are licensed under the SIL Open Font License, Version 1.1: https://openfontlicense.org

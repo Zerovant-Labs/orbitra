@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { AppShellProvider, TransfersView } from "../../../src/controls";
+import { AppShellProvider } from "../../../src/controls";
+import { TransfersView } from "../../../src/ui/views/transfers";
 
 export const metadata: Metadata = {
   title: "Transfers | Orbitra",

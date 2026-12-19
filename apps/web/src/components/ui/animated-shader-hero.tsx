@@ -407,7 +407,7 @@ function useSmokeAndEmbers(light: HeroLight) {
 
 export function AnimatedShaderHero({
   eyebrow = "Cross-chain treasury infrastructure",
-  headline = "Move capital across chains. Know it settles.",
+  headline = "One treasury. Multiple chains. Verify every outcome.",
   subtitle = "Set treasury limits, follow funds across networks and verify the destination action.",
   operationalNote,
   primaryCta = { label: "Launch testnet app", href: "/app" },

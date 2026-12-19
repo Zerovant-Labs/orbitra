@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { AgentsView, AppShellProvider } from "../../../src/controls";
+import { AppShellProvider } from "../../../src/ui/app-shell";
+import { AgentsView } from "../../../src/ui/views/agents";
 
 export const metadata: Metadata = {
   title: "Agent proposals | Orbitra",

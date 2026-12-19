@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getOrbitraMode } from "../src/docs";
+import { Icon } from "../src/ui/home/icon";
 
 export const metadata: Metadata = {
   title: "Page unavailable | Orbitra",
@@ -12,41 +14,38 @@ export const metadata: Metadata = {
 
 export default function NotFound() {
   return (
-    <div className="orb-container">
-      <div className="orb-grid">
-        <header className="orb-hero-panel orb-span-full">
-          <span className="orb-chip orb-chip-unknown">404 · Page unavailable</span>
-          <h1 className="orb-hero-title">Page unavailable</h1>
-          <p className="orb-lead">Check the address or return to Orbitra.</p>
-          <div className="orb-row-wrap">
-            <Link href="/" className="orb-btn orb-btn-primary">
-              Return home
-            </Link>
-            <Link href="/docs" className="orb-btn orb-btn-secondary">
-              Explore documentation
-            </Link>
-          </div>
-        </header>
-
-        <section className="orb-panel orb-col-6" aria-labelledby="notfound-nav-h">
-          <h2 id="notfound-nav-h">Navigation</h2>
-          <ul className="orb-docs-nav-list">
-            <li><Link href="/product" className="orb-docs-nav-link">Product overview</Link></li>
-            <li><Link href="/integrations" className="orb-docs-nav-link">Supported routes</Link></li>
-            <li><Link href="/developers" className="orb-docs-nav-link">Developers</Link></li>
-            <li><Link href="/status" className="orb-docs-nav-link">Service status</Link></li>
-          </ul>
-        </section>
-
-        <section className="orb-panel orb-col-6" aria-labelledby="notfound-help-h">
-          <h2 id="notfound-help-h">Help</h2>
-          <p>
-            The requested route does not exist in this public release or has not been published yet.
-          </p>
-          <p className="orb-muted">
-            Private treasury workspace routes live under /app and require wallet sign-in in testnet mode.
-          </p>
-        </section>
+    <div className="wrap section">
+      <div className="card" style={{ maxWidth: 650, margin: "45px auto", textAlign: "center", padding: 45 }}>
+        <div className="iconbox large" style={{ margin: "0 auto 22px" }}>
+          <Icon name="spark" size={28} />
+        </div>
+        <div className="eyebrow">404 {"\u00b7"} Page unavailable</div>
+        <h1>Page unavailable</h1>
+        <p style={{ margin: "15px auto 24px" }}>Check the address or return to Orbitra.</p>
+        {getOrbitraMode() === "LOCAL" ? <p className="small">No published testnet proof yet.</p> : null}
+        <h2 className="nav-label">Navigation</h2>
+        <div className="flex wraprow" style={{ justifyContent: "center" }}>
+          <Link href="/" className="btn primary">
+            Return home
+          </Link>
+          <Link href="/docs" className="btn">
+            Explore documentation
+          </Link>
+          <Link href="/product" className="btn">
+            Product overview
+          </Link>
+          <Link href="/integrations" className="btn">
+            Supported routes
+          </Link>
+          <Link href="/status" className="btn">
+            Service status
+          </Link>
+        </div>
+        <h2 className="nav-label" style={{ marginTop: 28 }}>Help</h2>
+        <p className="small">
+          The requested route does not exist in this public release or has not been published yet. Private treasury
+          workspace routes live under /app and require wallet sign-in in testnet mode.
+        </p>
       </div>
     </div>
   );

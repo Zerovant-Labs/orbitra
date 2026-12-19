@@ -109,38 +109,33 @@ export function EvidenceTimeline({
   }
 
   return (
-    <ol className="orb-timeline-list" aria-label="Evidence timeline">
+    <ol className="timeline" aria-label="Evidence timeline" style={{ listStyle: "none", padding: 0, margin: 0 }}>
       {transitions.map((item) => {
         const displayLabel = TIMELINE_LABELS[item.next] ?? item.next;
         const chain = inferChainForMachine(item.machine, item.next);
         const accessibleName = `${displayLabel} (${item.next}), ${item.observedAt}, ${chain}`;
+        const bad = /FAILED|RECOVERABLE|DENIED|RECONCILIATION/.test(item.next);
 
         return (
-          <li
-            key={`${item.id}-${item.revision}`}
-            className="orb-panel orb-reactive-card orb-timeline-item"
-            aria-label={accessibleName}
-          >
-            <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
-              <div className="orb-row-wrap">
-                <StatusChip label={displayLabel} tone={statusToneForIntent(item.next)} />
-                <span className="orb-mono orb-muted">{item.machine} · rev {item.revision}</span>
-              </div>
-              <span className="orb-num orb-muted">{item.observedAt}</span>
+          <li key={`${item.id}-${item.revision}`} className="event" aria-label={accessibleName}>
+            <span className={bad ? "event-dot warn" : "event-dot"} aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d={bad ? "M12 3 2 21h20zM12 9v5m0 3v1" : "m5 12 4 4L19 6"} />
+              </svg>
+            </span>
+            <div className="event-body">
+              <b>{displayLabel}</b>
+              <p>
+                {item.machine} · rev {item.revision} · Chain: <code className="mono">{chain}</code> · Actor: {item.actor} ·
+                Evidence: <span className="mono">{item.evidenceId}</span>
+              </p>
+              <p>
+                {mode === "LOCAL"
+                  ? "Local fixture evidence · External explorer proof link omitted until testnet verification."
+                  : "Testnet observation verified."}
+              </p>
             </div>
-            <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
-              <span className="orb-muted">
-                Chain: <code className="orb-mono">{chain}</code> · Actor: {item.actor}
-              </span>
-              <span className="orb-code-id orb-muted">
-                Evidence: {item.evidenceId}
-              </span>
-            </div>
-            <p className="orb-muted">
-              {mode === "LOCAL"
-                ? "Local fixture evidence · External explorer proof link omitted until testnet verification."
-                : "Testnet observation verified."}
-            </p>
+            <time>{item.observedAt}</time>
           </li>
         );
       })}

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { AppShellProvider, AuditView } from "../../../src/controls";
+import { AppShellProvider } from "../../../src/controls";
+import { AuditView } from "../../../src/ui/views/audit";
 
 export const metadata: Metadata = {
   title: "Audit history | Orbitra",

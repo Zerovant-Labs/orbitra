@@ -1314,6 +1314,7 @@ export function buildReportSnapshot(state: WorkspaceState): Report {
 }
 
 export interface TreasuryContextValue {
+  dataPending: boolean;
   state: WorkspaceState;
   activeTreasury: Treasury | null;
   guard: (operation: OperationId, options?: ActionGuardOptions) => ActionGuardResult;
@@ -1388,6 +1389,9 @@ const STORAGE_KEY = "orbitra.local.workspace.v1";
 export function TreasuryProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<WorkspaceState>(() => createInitialWorkspaceState());
   const [hydrated, setHydrated] = useState(false);
+  /* true only while a treasury's records are first being fetched from the backend */
+  const [dataPending, setDataPending] = useState(false);
+  const loadedKey = useRef<string | null>(null);
   const sessionClientRef = useRef<OrbitraSessionClient | null>(null);
 
   const getSessionClient = useCallback((): OrbitraSessionClient | null => {
@@ -1443,6 +1447,8 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
 
   const hydrateWorkspaceFromApi = useCallback(
     async (client: OrbitraSessionClient, treasuryHint?: string) => {
+      const key = treasuryHint || "";
+      if (loadedKey.current === null || (key && loadedKey.current !== key)) setDataPending(true);
       try {
         const [routesPage, treasuriesPage] = await Promise.all([
           client.listRoutes(undefined, 100).catch(() => ({ items: [] as RouteCapability[], next: "END" })),
@@ -1456,6 +1462,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           selectedTreasuryId = liveTreasuries[0].id;
         }
 
+        loadedKey.current = selectedTreasuryId;
         if (!selectedTreasuryId) {
           setState((prev) => ({
             ...prev,
@@ -1549,6 +1556,8 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         }));
       } catch {
         // Keep last state when backend snapshot fetch fails
+      } finally {
+        setDataPending(false);
       }
     },
     []
@@ -1655,18 +1664,8 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     }
   }, [state, hydrated]);
 
-  useEffect(() => {
-    if (typeof document === "undefined") {
-      return;
-    }
-    const next = state.theme === "dark" ? "dark" : "ember";
-    document.documentElement.setAttribute("data-theme", next);
-    try {
-      window.localStorage.setItem("orbitra-hero-light", next);
-    } catch {
-      /* Ignore storage unavailable */
-    }
-  }, [state.theme]);
+  // Theme is owned by the redesigned shell (data-theme "dark"|"light" persisted
+  // under localStorage "orb-theme"); the legacy state.theme no longer drives the DOM.
 
   const activeTreasury = useMemo(
     () => state.treasuries.find((t) => t.id === state.activeTreasuryId) ?? null,
@@ -3554,6 +3553,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<TreasuryContextValue>(
     () => ({
+      dataPending,
       state,
       activeTreasury,
       guard,
@@ -3595,6 +3595,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       resetFixtures,
     }),
     [
+      dataPending,
       state,
       activeTreasury,
       guard,

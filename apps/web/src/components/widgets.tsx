@@ -68,7 +68,7 @@ export function CodeBlockPanel({
 
 export function DocsToc({
   items,
-  label,
+  label: _label,
   spy = true,
 }: {
   items: readonly { id: string; text: string; depth: 2 | 3 }[];
@@ -81,7 +81,7 @@ export function DocsToc({
     // Headings are rendered by the shared markdown renderer without ids; assign
     // the same deterministic ids the server used to build this list, by order.
     const headings = Array.from(
-      document.querySelectorAll<HTMLElement>(".orb-docs-article h2, .orb-docs-article h3"),
+      document.querySelectorAll<HTMLElement>(".docs-main .article h2, .docs-main .article h3"),
     );
     headings.forEach((heading, index) => {
       const item = items[index];
@@ -106,17 +106,21 @@ export function DocsToc({
   }, [items, spy]);
 
   return (
-    <nav aria-label={label}>
-      <ul className="orb-docs-toc-list">
-        {items.map((item) => (
-          <li key={item.id} data-depth={item.depth}>
-            <a href={`#${item.id}`} aria-current={active === item.id ? "location" : undefined}>
-              {item.text}
-            </a>
-          </li>
-        ))}
-      </ul>
-    </nav>
+    <>
+      {items.map((item) => (
+        <a
+          key={item.id}
+          href={`#${item.id}`}
+          data-scroll={item.id}
+          data-depth={item.depth}
+          className={active === item.id ? "is-active" : undefined}
+          aria-current={active === item.id ? "location" : undefined}
+          style={item.depth === 3 ? { paddingLeft: 12 } : undefined}
+        >
+          {item.text}
+        </a>
+      ))}
+    </>
   );
 }
 
@@ -702,49 +706,36 @@ export function DocsSearchClient({
     : [];
 
   return (
-    <section className="orb-panel orb-docs-search" aria-labelledby="docs-search-heading">
-      <h2 id="docs-search-heading" className="orb-docs-search-title">Search</h2>
-      <div className="orb-field">
-        <label htmlFor={inputId} className="orb-label">
-          Search documentation by title or topic
-        </label>
-        <input
-          id={inputId}
-          type="search"
-          className="orb-input"
-          placeholder="Search policies, CCTP, recovery, errors..."
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
+    <div className="doc-search" role="search">
+      <label htmlFor={inputId} className="field-label">
+        Search all {entries.length} documentation pages
+      </label>
+      <input
+        id={inputId}
+        type="search"
+        placeholder="Search policies, CCTP, recovery, errors..."
+        autoComplete="off"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      <p className="orb-sr-only" aria-live="polite">
+        {normalized
+          ? `${matches.length} matching documentation ${matches.length === 1 ? "page" : "pages"} for "${query.trim()}".`
+          : ""}
+      </p>
+      <div className={normalized ? "doc-results open" : "doc-results"} id="doc-results" data-lenis-prevent>
+        {normalized && matches.length === 0 ? (
+          <p className="search-row small">No documentation pages match that query.</p>
+        ) : null}
+        {matches.map((item) => (
+          <Link key={item.id} href={item.href} className="search-row">
+            <b>{item.title}</b>
+            <small>
+              {item.section} - {item.description}
+            </small>
+          </Link>
+        ))}
       </div>
-      {normalized ? (
-        <div className="orb-stack-12">
-          <p className="orb-muted" aria-live="polite">
-            {matches.length} matching documentation {matches.length === 1 ? "page" : "pages"} for &quot;{query.trim()}&quot;.
-          </p>
-          {matches.length === 0 ? (
-            <p className="orb-muted">No documentation pages match that query.</p>
-          ) : (
-            <ul className="orb-search-results">
-              {matches.map((item) => (
-                <li key={item.id} className="orb-search-item">
-                  <div className="orb-stack-8">
-                    <div className="orb-row-wrap">
-                      <Link href={item.href}>{item.title}</Link>
-                      <span className="orb-chip orb-chip-unknown">{item.section}</span>
-                    </div>
-                    <p className="orb-muted">{item.description}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ) : (
-        <p className="orb-muted">
-          Enter a keyword to search across all {entries.length} canonical Orbitra documentation pages.
-        </p>
-      )}
-    </section>
+    </div>
   );
 }
