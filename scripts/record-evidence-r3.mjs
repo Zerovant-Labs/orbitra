@@ -101,6 +101,7 @@ const main = () => {
     timelock: prev.timelock ?? null,
     asset_checks: prev.asset_checks ?? null,
     adversarial: prev.adversarial ?? null,
+    checks: prev.checks ?? null,
     artifacts: Array.isArray(prev.artifacts) ? prev.artifacts : [],
     notes: o.notes ?? prev.notes ?? null,
     redacted: o.redacted !== "false",

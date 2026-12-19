@@ -965,4 +965,274 @@ mod tests {
             .unwrap();
         assert_eq!(resp_fund.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
     }
+
+    #[tokio::test]
+    async fn testnet_intents_fail_closed_and_block_synthetic_payloads() {
+        let org_id = "00000000-0000-4000-8000-000000000011";
+        let tr_id = "00000000-0000-4000-8000-000000000012";
+        let pol_id = "00000000-0000-4000-8000-000000000013";
+        let q_id = "00000000-0000-4000-8000-000000000014";
+        let intent_id = "00000000-0000-4000-8000-000000000015";
+        let user_id = "00000000-0000-4000-8000-000000000016";
+        let acc_id = "00000000-0000-4000-8000-000000000017";
+        let digest = "0x0606060606060606060606060606060606060606060606060606060606060606";
+        let now = 1_797_600_000u64;
+        let deadline = format_utc_rfc3339(now + 3600);
+        let admin_sk = [0x81u8; 32];
+        let op_sk = [0x82u8; 32];
+        let (admin_g, _) = make_unsigned_tx_b64(&admin_sk, 1);
+        let (op_g, _) = make_unsigned_tx_b64(&op_sk, 1);
+        let contract = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
+        let usdc_xlm = "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+        let usdc_eth = "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
+
+        let mut auth = AuthState::empty("https://orbitra.79-137-204-191.nip.io");
+        auth.mode = Mode::Testnet;
+        auth.set_auth_signing_secret_for_test([0x91u8; 32]);
+        auth.set_fixed_now_secs(now);
+        auth.seed_org(org_id, "Org");
+        auth.seed_user(User {
+            id: user_id.to_owned(),
+            org_id: org_id.to_owned(),
+            wallet: admin_g.clone(),
+            role: Role::Admin,
+            enabled: true,
+        });
+        auth.seed_intent(org_id, tr_id, intent_id);
+
+        let backend = BackendState::empty();
+        backend.seed_org(org_id, "Org", &format_utc_rfc3339(now));
+        backend.seed_treasury(
+            Treasury {
+                id: tr_id.to_owned(),
+                org_id: org_id.to_owned(),
+                name: "T".to_owned(),
+                contract: contract.to_owned(),
+                epoch: "0x1111111111111111111111111111111111111111111111111111111111111111".to_owned(),
+                paused: false,
+                created_at: format_utc_rfc3339(now),
+            },
+            vec![admin_g.clone()],
+            vec![op_g.clone()],
+        );
+        backend.seed_policy(orbitra_rail_common::PolicyVersion {
+            id: pol_id.to_owned(),
+            org_id: org_id.to_owned(),
+            treasury_id: tr_id.to_owned(),
+            version: 1,
+            rules: orbitra_rail_common::Rules {
+                start: format_utc_rfc3339(now - 60),
+                end: format_utc_rfc3339(now + 7200),
+                asset: usdc_xlm.to_owned(),
+                routes: vec![orbitra_rail_common::RouteId::CctpStellarSepoliaUsdcV1],
+                beneficiaries: vec!["0x1111111111111111111111111111111111111111".to_owned()],
+                actions: vec![orbitra_rail_common::Action::Transfer],
+                per_intent: "10000000".to_owned(),
+                daily: "10000000".to_owned(),
+                exposure: "10000000".to_owned(),
+                fee_cap: "100000".to_owned(),
+                native_cap: "1000000".to_owned(),
+                minimum: "100".to_owned(),
+                threshold: 1,
+                approvers: vec![admin_g.clone()],
+            },
+            digest: "0x4444444444444444444444444444444444444444444444444444444444444444".to_owned(),
+            state: orbitra_rail_common::PolicyState::Active,
+        });
+        {
+            let mut s = backend.store.write().unwrap();
+            let q_row_no = s.alloc_row_no();
+            s.quotes.insert(
+                q_id.to_owned(),
+                crate::treasury::QuoteRow {
+                    row_no: q_row_no,
+                    quote: orbitra_rail_common::Quote {
+                        id: q_id.to_owned(),
+                        org_id: org_id.to_owned(),
+                        treasury_id: tr_id.to_owned(),
+                        account_id: acc_id.to_owned(),
+                        route: orbitra_rail_common::RouteId::CctpStellarSepoliaUsdcV1,
+                        asset: usdc_xlm.to_owned(),
+                        gross: "1000000".to_owned(),
+                        beneficiary: "0x1111111111111111111111111111111111111111".to_owned(),
+                        action: orbitra_rail_common::Action::Transfer,
+                        destination_asset: usdc_eth.to_owned(),
+                        fee: "0".to_owned(),
+                        fee_cap: "10000".to_owned(),
+                        native_asset: "stellar:testnet/native/XLM".to_owned(),
+                        native_cap: "100000".to_owned(),
+                        minimum: "99000".to_owned(),
+                        expires_at: deadline.clone(),
+                        snapshot: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(),
+                    },
+                    quote_hash: "0x7777777777777777777777777777777777777777777777777777777777777777".to_owned(),
+                    account_network: NetworkId::StellarTestnet,
+                },
+            );
+            let i_row_no = s.alloc_row_no();
+            s.intents.insert(
+                intent_id.to_owned(),
+                crate::treasury::IntentAggregate {
+                    row_no: i_row_no,
+                    intent: orbitra_rail_common::Intent {
+                        id: intent_id.to_owned(),
+                        org_id: org_id.to_owned(),
+                        treasury_id: tr_id.to_owned(),
+                        quote_id: q_id.to_owned(),
+                        policy_id: pol_id.to_owned(),
+                        proposer_id: user_id.to_owned(),
+                        nonce: "0x8888888888888888888888888888888888888888888888888888888888888888".to_owned(),
+                        digest: digest.to_owned(),
+                        deadline: deadline.clone(),
+                        status: orbitra_rail_common::Status::AwaitingApproval,
+                        revision: 0,
+                    },
+                    bound: orbitra_rail_common::BoundIntent {
+                        epoch: [0x11; 32],
+                        org: [0x22; 16],
+                        treasury: contract.to_owned(),
+                        network_hash: [0x33; 32],
+                        version: 1,
+                        policy_hash: [0x44; 32],
+                        proposer: admin_g.clone(),
+                        grant_id: [0; 32],
+                        route: 1,
+                        chain_id: 11_155_111,
+                        source_asset: usdc_xlm.to_owned(),
+                        destination_asset: usdc_eth.to_owned(),
+                        gross: 1_000_000,
+                        beneficiary: [0x11; 20],
+                        action: 0,
+                        handler: [0; 20],
+                        minimum: 99_000,
+                        fee_cap: 10_000,
+                        native_cap: 100_000,
+                        quote_hash: [0x77; 32],
+                        nonce: [0x88; 32],
+                        deadline: now + 3600,
+                    },
+                    assisted_funding: false,
+                    transitions: Vec::new(),
+                    approvals: std::collections::BTreeMap::new(),
+                    reservation: None,
+                    attempts: Vec::new(),
+                    chain_txs: Vec::new(),
+                    provider_message: None,
+                    receipt: None,
+                    dest_actions: Vec::new(),
+                    recovery_claims: Vec::new(),
+                    funded_at_secs: None,
+                    action_failed: false,
+                    last_action_attempt: 0,
+                },
+            );
+        }
+        let base = spawn_api(router_with_backend(auth.clone(), Some(backend.clone()))).await;
+        let client = reqwest::Client::new();
+
+        let mut h = HeaderMap::new();
+        h.insert(header::ORIGIN, "https://orbitra.79-137-204-191.nip.io".parse().unwrap());
+        h.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+        let ch_resp = handle_challenge(
+            &auth,
+            &h,
+            format!(r#"{{"orgId":"{org_id}","wallet":"{admin_g}","kind":"SEP10"}}"#).as_bytes(),
+            "ti-ch",
+        )
+        .await
+        .unwrap();
+        let ch: orbitra_rail_common::Challenge =
+            serde_json::from_slice(&to_bytes(ch_resp.into_body(), 16_384).await.unwrap()).unwrap();
+        let limits = Limits::len(MAX_TX_XDR_BYTES);
+        let mut env = TransactionEnvelope::from_xdr_base64(&ch.payload, limits.clone()).unwrap();
+        if let TransactionEnvelope::Tx(ref mut v1) = env {
+            let sk = SigningKey::from_bytes(&admin_sk);
+            let pk = sk.verifying_key().to_bytes();
+            let hash = tx_hash_bytes(&v1.tx, STELLAR_TESTNET_PASSPHRASE).unwrap();
+            let sig = sk.sign(&hash);
+            let mut hint = [0u8; 4];
+            hint.copy_from_slice(&pk[28..32]);
+            let mut sigs = v1.signatures.to_vec();
+            sigs.push(DecoratedSignature {
+                hint: SignatureHint(hint),
+                signature: Signature(sig.to_bytes().to_vec().try_into().unwrap()),
+            });
+            v1.signatures = sigs.try_into().unwrap();
+        }
+        let signed = env.to_xdr_base64(limits).unwrap();
+        let vf_resp = handle_verify(
+            &auth,
+            &h,
+            format!(r#"{{"challengeId":"{}","signature":"{signed}"}}"#, ch.id).as_bytes(),
+            "ti-vf",
+        )
+        .await
+        .unwrap();
+        let cookie = vf_resp.headers().get(header::SET_COOKIE).unwrap().to_str().unwrap().split(';').next().unwrap().to_owned();
+        let csrf = vf_resp.headers().get(CSRF_HEADER).unwrap().to_str().unwrap().to_owned();
+
+        // approve_intent with approve=true and approve=false both fail closed 503 without RPC.
+        for (idx, flag) in ["true", "false"].iter().enumerate() {
+            let r = client
+                .post(format!("{base}/api/v1/intents/{intent_id}/approvals"))
+                .header("Origin", "https://orbitra.79-137-204-191.nip.io")
+                .header("Cookie", &cookie)
+                .header(CSRF_HEADER, &csrf)
+                .header("idempotency-key", format!("44444444-4444-4444-8444-44444444440{idx}"))
+                .header("Content-Type", "application/json")
+                .body(format!(r#"{{"digest":"{digest}","approve":{flag}}}"#))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+        }
+
+        // prepare_intent fails closed 503 for VOID (from AwaitingApproval), RESERVE (from Authorized), MINT/DEPOSIT (from Pending).
+        let void_r = client
+            .post(format!("{base}/api/v1/intents/{intent_id}/prepare"))
+            .header("Origin", "https://orbitra.79-137-204-191.nip.io")
+            .header("Cookie", &cookie)
+            .header(CSRF_HEADER, &csrf)
+            .header("idempotency-key", "44444444-4444-4444-8444-444444444410")
+            .header("Content-Type", "application/json")
+            .body(format!(r#"{{"phase":"VOID","digest":"{digest}"}}"#))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(void_r.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+
+        backend.store.write().unwrap().intents.get_mut(intent_id).unwrap().intent.status =
+            orbitra_rail_common::Status::Authorized;
+        let res_r = client
+            .post(format!("{base}/api/v1/intents/{intent_id}/prepare"))
+            .header("Origin", "https://orbitra.79-137-204-191.nip.io")
+            .header("Cookie", &cookie)
+            .header(CSRF_HEADER, &csrf)
+            .header("idempotency-key", "44444444-4444-4444-8444-444444444411")
+            .header("Content-Type", "application/json")
+            .body(format!(r#"{{"phase":"RESERVE","digest":"{digest}"}}"#))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res_r.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+
+        backend.store.write().unwrap().intents.get_mut(intent_id).unwrap().intent.status =
+            orbitra_rail_common::Status::Pending;
+        for (idx, phase) in ["MINT", "DEPOSIT"].iter().enumerate() {
+            let r = client
+                .post(format!("{base}/api/v1/intents/{intent_id}/prepare"))
+                .header("Origin", "https://orbitra.79-137-204-191.nip.io")
+                .header("Cookie", &cookie)
+                .header(CSRF_HEADER, &csrf)
+                .header("idempotency-key", format!("44444444-4444-4444-8444-44444444442{idx}"))
+                .header("Content-Type", "application/json")
+                .body(format!(r#"{{"phase":"{phase}","digest":"{digest}"}}"#))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+        }
+
+        assert!(backend.store.read().unwrap().preparations.is_empty());
+    }
 }

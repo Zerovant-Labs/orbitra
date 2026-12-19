@@ -922,6 +922,71 @@ pub async fn approve_intent(
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
+    let testnet_approve_snap = if auth.mode == orbitra_rail_common::Mode::Testnet {
+        let s = backend.store.read().expect("backend read lock");
+        let agg = check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
+        let already = agg
+            .approvals
+            .get(&ctx.session.user.id)
+            .is_some_and(|a| a.state == orbitra_rail_common::ApprovalState::Approved);
+        if body.digest != agg.intent.digest {
+            return Err(state_conflict(trace_id));
+        }
+        if !body.approve {
+            return Err(ApiError::dependency_unavailable(trace_id));
+        }
+        if agg.intent.status != Status::AwaitingApproval || already {
+            return Err(state_conflict(trace_id));
+        }
+        let deadline_secs = parse_rfc3339_utc_seconds(&agg.intent.deadline).unwrap_or(0);
+        if now >= deadline_secs {
+            return Err(state_conflict(trace_id));
+        }
+        let t_row = s
+            .treasuries
+            .get(&agg.intent.treasury_id)
+            .ok_or_else(|| ApiError::not_found(trace_id))?;
+        let pol_row = s
+            .policies
+            .get(&agg.intent.policy_id)
+            .ok_or_else(|| ApiError::not_found(trace_id))?;
+        if !pol_row
+            .policy
+            .rules
+            .approvers
+            .contains(&ctx.session.user.wallet)
+            && !t_row.admins.contains(&ctx.session.user.wallet)
+        {
+            return Err(ApiError::forbidden(trace_id));
+        }
+        Some((
+            t_row.treasury.contract.clone(),
+            ctx.session.user.wallet.clone(),
+            agg.bound.clone(),
+            deadline_secs,
+        ))
+    } else {
+        None
+    };
+    let testnet_unsigned_xdr = if let Some((contract, signer, bound, until_secs)) = testnet_approve_snap {
+        let admin_sc = crate::rails::encode_sc_address(&signer)
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+        let intent_sc = crate::rails::encode_bound_intent_scval(&bound)
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+        let until_sc = crate::rails::encode_sc_u64(until_secs);
+        let xdr = crate::rails::try_prepare_soroban_invoke_xdr(
+            &backend.config.rails.soroban_rpc_url,
+            &signer,
+            &contract,
+            "approve",
+            &[admin_sc, intent_sc, until_sc],
+        )
+        .await
+        .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+        Some(xdr)
+    } else {
+        None
+    };
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
         let (treasury_id, policy_id, intent_digest, intent_status, deadline, already_approved) = {
@@ -985,15 +1050,21 @@ pub async fn approve_intent(
         {
             return Err(state_conflict(trace_id));
         }
-        let unsigned_b64 = base64_encode(
-            format!(
-                "XDR:APPROVE:{}:{}:{}",
-                t_row.treasury.contract,
-                body.digest,
-                if body.approve { "1" } else { "0" }
+        let unsigned_b64 = if let Some(real_xdr) = testnet_unsigned_xdr {
+            real_xdr
+        } else if auth.mode == orbitra_rail_common::Mode::Testnet {
+            return Err(ApiError::dependency_unavailable(trace_id));
+        } else {
+            base64_encode(
+                format!(
+                    "XDR:APPROVE:{}:{}:{}",
+                    t_row.treasury.contract,
+                    body.digest,
+                    if body.approve { "1" } else { "0" }
+                )
+                .as_bytes(),
             )
-            .as_bytes(),
-        );
+        };
         let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
         let expires_at = format_utc_rfc3339(expires_at_secs);
         let prepared = Prepared {
@@ -1139,6 +1210,111 @@ pub async fn prepare_intent(
         None
     };
 
+    let testnet_phase_xdr = if auth.mode == orbitra_rail_common::Mode::Testnet && body.phase != Phase::Dispatch {
+        match body.phase {
+            Phase::Reserve => {
+                let snap = {
+                    let s = backend.store.read().expect("backend read lock");
+                    let agg = check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
+                    if body.digest != agg.intent.digest {
+                        return Err(state_conflict(trace_id));
+                    }
+                    let has_hold = agg
+                        .reservation
+                        .as_ref()
+                        .is_some_and(|r| r.state == ReservationState::Held);
+                    let t_row = s
+                        .treasuries
+                        .get(&agg.intent.treasury_id)
+                        .ok_or_else(|| ApiError::not_found(trace_id))?;
+                    let pol_row = s
+                        .policies
+                        .get(&agg.intent.policy_id)
+                        .ok_or_else(|| ApiError::not_found(trace_id))?;
+                    let deadline_secs = parse_rfc3339_utc_seconds(&agg.intent.deadline).unwrap_or(0);
+                    if agg.intent.status != Status::Authorized
+                        || has_hold
+                        || t_row.treasury.paused
+                        || t_row.spend_suppressed
+                        || pol_row.policy.state != PolicyState::Active
+                        || now >= deadline_secs
+                    {
+                        return Err(state_conflict(trace_id));
+                    }
+                    let signer = t_row
+                        .operators
+                        .first()
+                        .or_else(|| t_row.admins.first())
+                        .cloned()
+                        .unwrap_or_else(|| ctx.session.user.wallet.clone());
+                    (t_row.treasury.contract.clone(), signer, agg.bound.clone())
+                };
+                let op_sc = crate::rails::encode_sc_address(&snap.1)
+                    .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+                let intent_sc = crate::rails::encode_bound_intent_scval(&snap.2)
+                    .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+                let xdr = crate::rails::try_prepare_soroban_invoke_xdr(
+                    &backend.config.rails.soroban_rpc_url,
+                    &snap.1,
+                    &snap.0,
+                    "reserve",
+                    &[op_sc, intent_sc],
+                )
+                .await
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+                Some(xdr)
+            }
+            Phase::Void => {
+                let snap = {
+                    let s = backend.store.read().expect("backend read lock");
+                    let agg = check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
+                    if body.digest != agg.intent.digest {
+                        return Err(state_conflict(trace_id));
+                    }
+                    if !agg.chain_txs.is_empty()
+                        || !matches!(
+                            agg.intent.status,
+                            Status::AwaitingApproval | Status::Authorized | Status::Reserved
+                        )
+                    {
+                        return Err(state_conflict(trace_id));
+                    }
+                    let t_row = s
+                        .treasuries
+                        .get(&agg.intent.treasury_id)
+                        .ok_or_else(|| ApiError::not_found(trace_id))?;
+                    let signer = t_row
+                        .admins
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| ctx.session.user.wallet.clone());
+                    let digest32 = parse_hex32(&body.digest)
+                        .ok_or_else(|| ApiError::invalid_request(trace_id))?;
+                    (t_row.treasury.contract.clone(), signer, digest32)
+                };
+                let admin_sc = crate::rails::encode_sc_address(&snap.1)
+                    .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+                let digest_sc = crate::rails::encode_sc_bytes(&snap.2);
+                let xdr = crate::rails::try_prepare_soroban_invoke_xdr(
+                    &backend.config.rails.soroban_rpc_url,
+                    &snap.1,
+                    &snap.0,
+                    "void",
+                    &[admin_sc, digest_sc],
+                )
+                .await
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+                Some(xdr)
+            }
+            Phase::Mint | Phase::Deposit => {
+                return Err(ApiError::dependency_unavailable(trace_id));
+            }
+            _ => return Err(ApiError::policy_denied(trace_id)),
+        }
+    } else {
+        None
+    };
+
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
         let (
@@ -1239,12 +1415,22 @@ pub async fn prepare_intent(
         };
 
         let signer = match prep_network {
-            NetworkId::StellarTestnet => t_row
-                .operators
-                .first()
-                .or_else(|| t_row.admins.first())
-                .cloned()
-                .unwrap_or_else(|| ctx.session.user.wallet.clone()),
+            NetworkId::StellarTestnet => {
+                if body.phase == Phase::Void {
+                    t_row
+                        .admins
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| ctx.session.user.wallet.clone())
+                } else {
+                    t_row
+                        .operators
+                        .first()
+                        .or_else(|| t_row.admins.first())
+                        .cloned()
+                        .unwrap_or_else(|| ctx.session.user.wallet.clone())
+                }
+            }
             NetworkId::Eip15511155111 => {
                 if body.phase == Phase::Dispatch {
                     s.accounts
@@ -1276,6 +1462,19 @@ pub async fn prepare_intent(
         }
         let (unsigned_b64, prepared) = if let Some((prep_from_rail, raw_b64)) = live_dispatch {
             (raw_b64, prep_from_rail)
+        } else if let Some(real_xdr) = testnet_phase_xdr {
+            let prepared = Prepared {
+                id: prep_id.clone(),
+                phase: body.phase.clone(),
+                network: prep_network.clone(),
+                signer: signer.clone(),
+                unsigned: real_xdr.clone(),
+                digest: body.digest.clone(),
+                expires_at: expires_at.clone(),
+            };
+            (real_xdr, prepared)
+        } else if auth.mode == orbitra_rail_common::Mode::Testnet {
+            return Err(ApiError::dependency_unavailable(trace_id));
         } else {
             let unsigned_b64 = base64_encode(
                 format!(
@@ -1791,6 +1990,8 @@ pub async fn retry_intent(
                 Some(&nonce),
                 None,
             )
+        } else if auth.mode == orbitra_rail_common::Mode::Testnet {
+            return Err(ApiError::dependency_unavailable(trace_id));
         } else {
             base64_encode(format!("TX:RETRY:{intent_id}:{attempt}:{}", body.digest).as_bytes())
         };
@@ -1950,6 +2151,8 @@ pub async fn reclaim_intent(
                 Some(&nonce),
                 None,
             )
+        } else if auth.mode == orbitra_rail_common::Mode::Testnet {
+            return Err(ApiError::dependency_unavailable(trace_id));
         } else {
             base64_encode(format!("TX:RECLAIM:{intent_id}:{}", body.digest).as_bytes())
         };

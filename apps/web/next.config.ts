@@ -13,6 +13,7 @@ const PRIVATE_HEADERS = [
 ];
 
 const config: NextConfig = {
+  poweredByHeader: false,
   images: { unoptimized: true },
   outputFileTracingRoot: repoRoot,
   ...(Number.isInteger(cpus) && cpus >= 1 ? { experimental: { cpus } } : {}),

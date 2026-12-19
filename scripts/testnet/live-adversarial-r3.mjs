@@ -126,11 +126,10 @@ async function main() {
   record("dotfile_env_blocked", [404], await req("/.env"), "nginx must return 404 on /.env");
 
   const skipped = [
-    { id: "L-R3-09_real_replay", status: "SKIPPED_NEEDS_WALLET_SESSION", reason: "Requires a real wallet-signed SEP-10 challenge response" },
-    { id: "L-R3-10_wrong_signer_xdr_tamper", status: "SKIPPED_NEEDS_WALLET_SESSION", reason: "Requires a persisted preparation and real signed XDR" },
-    { id: "L-R3-11_cross_org_two_wallets", status: "SKIPPED_NEEDS_WALLET_SESSION", reason: "Requires two authenticated sessions across distinct orgs" },
-    { id: "L-R3-12_submission_unknown_502_409", status: "SKIPPED_NEEDS_WALLET_SESSION", reason: "Requires real broadcast lease trigger" },
-    { id: "L-R3-13_stale_scope_epoch", status: "COVERED_UNIT_TEST", reason: "Verified in tests/e08/wallet-controller.spec.ts; browser confirmation pending" },
+    { id: "L-R3-01_cross_org_and_stale_epoch", status: "SKIPPED_NEEDS_WALLET_SESSION", reason: "Requires two authenticated org sessions and browser wallet state" },
+    { id: "L-R3-09_real_replay_and_xdr_tamper", status: "SKIPPED_NEEDS_WALLET_SESSION", reason: "Requires real wallet-signed SEP-10 challenge and persisted preparation" },
+    { id: "L-R3-10_submission_unknown_502_409", status: "SKIPPED_NEEDS_WALLET_SESSION", reason: "Requires real broadcast lease trigger and reload reconciliation" },
+    { id: "L-R3-13_clean_browser_walkthrough", status: "SKIPPED_NEEDS_WALLET_SESSION", reason: "Requires clean desktop and mobile browser walkthrough on HTTPS release" },
   ];
 
   const allOk = checks.every((c) => c.ok);

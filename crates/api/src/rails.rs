@@ -733,7 +733,7 @@ pub fn encode_sc_rules(
     Some(out)
 }
 
-fn encode_bound_intent_scval(bound: &orbitra_rail_common::BoundIntent) -> Option<Vec<u8>> {
+pub fn encode_bound_intent_scval(bound: &orbitra_rail_common::BoundIntent) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(1024);
     out.extend_from_slice(&17u32.to_be_bytes()); // SCV_MAP
     out.extend_from_slice(&1u32.to_be_bytes()); // SCMap *map present
@@ -1698,7 +1698,7 @@ mod tests {
         let entry_b64 = base64_encode(&entry_raw);
         let tx_data_b64 = base64_encode(&[0u8; 24]);
         std::thread::spawn(move || {
-            for _ in 0..12 {
+            for _ in 0..18 {
                 let (mut stream, _) = listener.accept().expect("accept");
                 let mut buf = vec![0u8; 8192];
                 let n = stream.read(&mut buf).expect("read");
@@ -1743,7 +1743,32 @@ mod tests {
             &[admin.to_owned()],
         )
         .expect("rules");
-        let cases: [(&str, Vec<Vec<u8>>); 6] = [
+        let sample_bound = orbitra_rail_common::BoundIntent {
+            epoch: [0x11; 32],
+            org: [0x22; 16],
+            treasury: contract.to_owned(),
+            network_hash: [0x33; 32],
+            version: 1,
+            policy_hash: [0x44; 32],
+            proposer: admin.to_owned(),
+            grant_id: [0u8; 32],
+            route: 1,
+            chain_id: 11_155_111,
+            source_asset: "USDC".to_owned(),
+            destination_asset: "USDC".to_owned(),
+            gross: 10_000_000,
+            beneficiary: [0x55; 20],
+            action: 1,
+            handler: [0x66; 20],
+            minimum: 990_000,
+            fee_cap: 100_000,
+            native_cap: 500_000,
+            quote_hash: [0x77; 32],
+            nonce: [0x88; 32],
+            deadline: 1_800_000_000,
+        };
+        let bound_sc = encode_bound_intent_scval(&sample_bound).expect("bound");
+        let cases: [(&str, Vec<Vec<u8>>); 9] = [
             (
                 "approve_funding",
                 vec![
@@ -1758,8 +1783,18 @@ mod tests {
             ("delegate", vec![admin_sc.clone(), grant_sc]),
             (
                 "activate",
-                vec![admin_sc, encode_sc_u32(1), rules_sc],
+                vec![admin_sc.clone(), encode_sc_u32(1), rules_sc],
             ),
+            (
+                "approve",
+                vec![
+                    admin_sc.clone(),
+                    bound_sc.clone(),
+                    encode_sc_u64(1_800_000_000),
+                ],
+            ),
+            ("reserve", vec![admin_sc.clone(), bound_sc]),
+            ("void", vec![admin_sc, encode_sc_bytes(&[0x99; 32])]),
         ];
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()

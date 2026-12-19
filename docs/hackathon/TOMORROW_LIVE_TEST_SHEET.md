@@ -1,97 +1,81 @@
-# Orbitra R3 Live Browser-Wallet Test Sheet (L-R3-01..L-R3-13)
+# Orbitra R3 Live Acceptance Runbook (Section 10.2: L-R3-01..L-R3-13)
 
-Status: PENDING operator browser execution on `https://orbitra.79-137-204-191.nip.io`
-Release scope: public testnet; unaudited; test assets only (DoraHacks Full Orbit deadline: `2026-12-29T20:00:00Z`).
-Scope exception `SE-R3-01`: desktop browser wallets only (`Freighter`, `xBull`, `Hana`, `Albedo`, `MetaMask`, `Rabby`, `CoinbaseWallet`). Mobile pairing protocols are excluded.
+Status: PENDING partner/operator browser-wallet execution on `https://orbitra.79-137-204-191.nip.io`
+Scope: public testnet; unaudited; test assets only (DoraHacks Full Orbit deadline: `2026-12-29T20:00:00Z`).
+Scope exception `SE-R3-01`: desktop browser wallets only (`Freighter`, `xBull`, `Hana`, `Albedo`, `MetaMask`, `Rabby`, `CoinbaseWallet`). Mobile pairing / QR protocols are excluded.
 
-## Rules & Pre-Flight
+## Mandatory Rules
 
-- Zero seeds, mnemonics, private keys, session cookies, or bearer tokens in chat, terminal history, git commits, or screenshots.
-- Zero fabricated hashes. Record only confirmed on-chain hashes from Stellar Testnet (`64` hex chars) or Ethereum Sepolia (`0x` + `64` hex chars).
-- Never modify or write inside `evidence/lead/` (historical R2.1 archive `L01..L08`).
-- Run pre-flight unauthenticated smoke check first:
-  ```bash
-  node scripts/testnet/live-adversarial-r3.mjs evidence/r3/artifacts/live-unauth-smoke.json
-  ```
-- Recorder flags (`scripts/record-evidence-r3.mjs`):
+- Zero seeds, mnemonics, Stellar `S...` keys, private keys, session cookies, Bearer tokens, or DB passwords in chat, logs, git commits, or screenshots.
+- Zero fabricated hashes. Use only confirmed on-chain hashes (`64` hex chars for Stellar Testnet, `0x` + `64` hex chars for Ethereum Sepolia).
+- Never touch `evidence/lead/` (immutable historical R2.1 archive `L01..L08`).
+- `scripts/record-evidence-r3.mjs` accepts only these 14 flags:
   `--id`, `--status` (`PENDING|PASS|FAIL`), `--category`, `--operator`, `--provider`, `--chain`, `--wallet`, `--stellar-tx`, `--sepolia-tx`, `--role`, `--executed-at`, `--root`, `--redacted`, `--notes`.
+- Re-running `record-evidence-r3.mjs` preserves structured `checks` JSON in `evidence/r3/L-R3-XX.json` and recomputes `evidence/r3/index.json` SHA-256 digests. Populate each case's `checks` object per `scripts/verify-evidence-r3.mjs` before running the final validator.
 
-Note: `record-evidence-r3.mjs` creates/updates `evidence/r3/L-R3-XX.json` and recomputes `evidence/r3/index.json` SHA-256 hashes. For structured objects verified strictly by `scripts/verify-evidence-r3.mjs` (`timelock` on `L-R3-01`, `asset_checks` on `L-R3-07`/`L-R3-08`, `adversarial` on `L-R3-09..L-R3-13`, and `artifacts` entries including `live-unauth-smoke.json`), populate those exact JSON fields after recording tx refs and re-run `node scripts/verify-evidence-r3.mjs`.
+## Execution Order (Start L-R3-08 First)
 
-## Step 1 - Start First: L-R3-01 OrbitraVault 86,400s Timelock
+1. **T+0 (Start first): `L-R3-08` `OrbitraVault` 86,400s timelock**
+   - Trigger a real outbound CCTP `REFERENCE_DEPOSIT` action failure on Sepolia so funds rest in `OrbitraVault`.
+   - Record the failed destination tx and `PENDING` status immediately (`--role schedule`):
+     ```bash
+     node scripts/record-evidence-r3.mjs --id L-R3-08 --status PENDING --category timelock --operator "<HANDLE>" --chain ethereum-sepolia --provider MetaMask --wallet "<0x_ADDR>" --sepolia-tx "<FAILED_DEST_TX>" --role schedule
+     ```
+   - Attempt an early reclaim (`< 86400s`) and record the revert under `checks.early_reclaim_negative`.
+   - Do not fake or accelerate chain time. After `>= 86400s` (both wall UTC and block timestamps), execute `retry` or `reclaim`, append `--role execute --status PASS`, and set `checks.simulated_time_warp: false`.
 
-Start this immediately on Day 1 because Ethereum Sepolia enforces a real 24-hour (`86400`s) delay.
-
-1. Initiate the governed action on `OrbitraVault` using a live Sepolia browser wallet (`MetaMask`).
-2. Save the confirmed Sepolia initiate hash immediately:
+2. **Pre-flight unauthenticated live smoke:**
    ```bash
-   node scripts/record-evidence-r3.mjs --id L-R3-01 --status PENDING --category timelock --operator "<HANDLE>" --chain ethereum-sepolia --provider MetaMask --wallet "<0x_PUBLIC_ADDRESS>" --sepolia-tx "<INITIATE_TX_HASH>" --role initiate
+   node scripts/testnet/live-adversarial-r3.mjs evidence/r3/artifacts/live-unauth-smoke.json
    ```
-3. Record exact `timelock.initiated_at_utc` (`T0`). Earliest finalize time is `T0 + 86400s`.
-4. After `>= 86400s` elapsed, finalize the same action via browser wallet and record:
-   ```bash
-   node scripts/record-evidence-r3.mjs --id L-R3-01 --status PASS --category timelock --operator "<HANDLE>" --chain ethereum-sepolia --provider MetaMask --wallet "<0x_PUBLIC_ADDRESS>" --sepolia-tx "<FINALIZE_TX_HASH>" --role finalize
-   ```
-5. Fill `timelock` in `evidence/r3/L-R3-01.json`:
-   `{ "contract": "OrbitraVault", "contract_address": "<0x_VAULT>", "initiated_at_utc": "<ISO>", "finalized_at_utc": "<ISO>", "required_s": 86400, "elapsed_s": <FLOOR_SECONDS> }`.
+   (Confirm `all_automated_checks_passed: true` before starting wallet flows; remove or register `live-unauth-smoke.json` in `artifacts[]` before running final `verify-evidence-r3.mjs`.)
 
-## Step 2 - Live Browser-Wallet Matrix (L-R3-02..L-R3-06)
+3. **Section 10.2 Execution Matrix:**
 
-Connect via `/app/onboarding`, sign SEP-10 (Stellar) or EIP-191 (Sepolia) challenge, confirm org session, and execute one real testnet tx per wallet:
+| Order | ID | Required Live Run & `checks` Coverage |
+|---|---|---|
+| 2 | `L-R3-01` | Fresh Stellar register (`201`), single-use invite accept (`200`), cross-org negative (`403`/`404`), stale `scopeEpoch` rejection |
+| 3 | `L-R3-02` | Isolated R3 `TreasuryPolicy` deploy (`C...` distinct from other org) + real funding tx (`post_balance_minor >= funded_amount_minor`) |
+| 4 | `L-R3-03` | Browser policy `activate`, `simulate`, `approve`, `reserve`, `dispatch`, `pause` (blocks dispatch), `delegate` (distinct delegator/delegate) |
+| 5 | `L-R3-04` | CCTP `stellar-testnet->ethereum-sepolia` `USDC` (`7/6`, `dust_possible: true`, `dust_probe_rejected: true`, attestation `COMPLETE`) |
+| 6 | `L-R3-05` | CCTP `ethereum-sepolia->stellar-testnet` `USDC` (`7/6`, `dust_possible: true`, `dust_probe_verified: true`, attestation `COMPLETE`) |
+| 7 | `L-R3-06` | LayerZero OFT `stellar-testnet->ethereum-sepolia` `ORBLZ` (`7/6`, `dust_possible: true`, `dust_probe_rejected: true`, real `lz_guid`) |
+| 8 | `L-R3-07` | Axelar ITS `stellar-testnet->ethereum-sepolia` `ORBAX` (`6/6`, `dust_possible: false`, exact parity, real `its_token_id` + `axelar_message_id`) |
+| 1 & 14 | `L-R3-08` | Failed destination action + real `>= 86400s` `OrbitraVault` `retry`/`reclaim` + early reclaim revert |
+| 9 | `L-R3-09` | 3 Stellar (`Freighter`, `xBull`, `Hana`/`Albedo`) + 2 EVM (`MetaMask`, `Rabby`/`CoinbaseWallet`) real txs + XDR tamper + replay + stale `scopeEpoch` |
+| 10 | `L-R3-10` | Controlled `SUBMISSION_UNKNOWN` (`[502, 409]`), persists across reload, single reconciled tx (`duplicate_tx_count: 0`), replay `409`, cross-org `403`/`404` |
+| 11 | `L-R3-11` | Bounded agent grant, planner proposal within cap executed by human, over-cap/stale/revoked rejects |
+| 12 | `L-R3-12` | API/indexer restart (`gap_count: 0`), VPS PG backup/restore to temp DB, SDK parity (`>= 3` endpoints), CSV + JSON exports registered in `artifacts[]` |
+| 13 | `L-R3-13` | Clean-profile HTTPS desktop (`>= 1280px`) and mobile (`<= 430px`, `horizontal_overflow: false`) walkthrough with zero console/page errors and screenshots in `artifacts[]` |
 
-| ID | Provider | Network | Flag |
-|---|---|---|---|
-| `L-R3-02` | `Freighter` | `stellar-testnet` | `--stellar-tx "<64_HEX>"` |
-| `L-R3-03` | `xBull` | `stellar-testnet` | `--stellar-tx "<64_HEX>"` |
-| `L-R3-04` | `Hana` or `Albedo` | `stellar-testnet` | `--stellar-tx "<64_HEX>"` |
-| `L-R3-05` | `MetaMask` | `ethereum-sepolia` | `--sepolia-tx "<0x_64_HEX>"` |
-| `L-R3-06` | `Rabby` or `CoinbaseWallet` | `ethereum-sepolia` | `--sepolia-tx "<0x_64_HEX>"` |
+## Optional Isolated R3 TreasuryPolicy Deploy (Before L-R3-02)
 
-Example:
+`create_treasury`, `approve`, `reserve`, `void`, `activate`, `revoke`, `delegate`, `remove`, `set_pause`, and `approve_funding` fail closed (`503`) in `TESTNET` when RPC simulation or an isolated R3 `TreasuryPolicy` contract is unavailable.
+
+1. Dry-run: `bash scripts/testnet/deploy-r3-treasury.sh`
+2. Confirm reproducible WASM with `UsedDigest`, disjoint `--admins`/`--operators`, unused `--epoch`, and unique `--salt`.
+3. Execute with explicit env vars: `ORBITRA_STELLAR_SOURCE_ALIAS`, `ORBITRA_R3_ADMIN_G`, `ORBITRA_R3_OPERATOR_G`, `ORBITRA_R3_EPOCH_HEX`, `ORBITRA_R3_RAILS_JSON` -> `bash scripts/testnet/deploy-r3-treasury.sh --execute`.
+4. Read-only post-deploy check (`--send=no`): `stellar contract info hash`, `active_wasm`, and `rails`.
+
+## VPS PostgreSQL Backup/Restore Rehearsal (L-R3-12)
+
+Actual non-secret container role on the VPS is `orbitra_fixture` and active DB is `orbitra_testnet`. Never drop or overwrite `orbitra_testnet`:
+
 ```bash
-node scripts/record-evidence-r3.mjs --id L-R3-02 --status PASS --category wallet --operator "<HANDLE>" --chain stellar-testnet --provider Freighter --wallet "<G_PUBLIC_ADDRESS>" --stellar-tx "<64_HEX>" --role primary
+docker exec orbitra-pg pg_dump -U orbitra_fixture -Fc orbitra_testnet > /tmp/orbitra_r3_backup.dump
+sha256sum /tmp/orbitra_r3_backup.dump
+docker exec orbitra-pg createdb -U orbitra_fixture orbitra_restore_check
+docker exec -i orbitra-pg pg_restore -U orbitra_fixture -d orbitra_restore_check --no-owner < /tmp/orbitra_r3_backup.dump
+# Compare row counts and ledger hash between orbitra_testnet and orbitra_restore_check, then clean up:
+docker exec orbitra-pg dropdb -U orbitra_fixture orbitra_restore_check
+rm -f /tmp/orbitra_r3_backup.dump
 ```
 
-## Step 3 - Decimal & Dust Semantics (L-R3-07..L-R3-08)
+## Final Gate Before PR `integration/r3 -> main`
 
-| ID | Assets | Decimals (Stellar / Sepolia) | `dust_warning_shown` | Expected check |
-|---|---|---|---|---|
-| `L-R3-07` | `USDC`, `ORBLZ` | `7 / 6` | `true` | Submit real tx; confirm 7/6 dust warning renders in UI and exact asset refs recorded |
-| `L-R3-08` | `ORBAX` | `6 / 6` | `false` | Submit real tx; confirm exact 6/6 parity with no dust warning shown |
-
-Populate `asset_checks` entries with non-zero `stellar_asset_ref` and `sepolia_contract` plus `stellar_decimals`, `sepolia_decimals`, and `dust_warning_shown`.
-
-## Step 4 - Adversarial Checks (L-R3-09..L-R3-13)
-
-Matches the exact validator contract in `scripts/verify-evidence-r3.mjs`:
-
-| ID | Check | Required `adversarial` evidence |
-|---|---|---|
-| `L-R3-09` | Auth challenge replay | `state_unchanged: true`, `http_statuses` each `401` or `403` |
-| `L-R3-10` | Tampered XDR / wrong signer | `state_unchanged: true`, `http_statuses` each `400` or `403` |
-| `L-R3-11` | Cross-org access attempt (2 wallet sessions) | `state_unchanged: true`, `http_statuses` each `403` or `404` |
-| `L-R3-12` | `SUBMISSION_UNKNOWN` resend block | `state_unchanged: true`, `http_statuses: [502, 409]`, `error_codes` includes `"SUBMISSION_UNKNOWN"` |
-| `L-R3-13` | Stale `scopeEpoch` discarded after account/network switch | `state_unchanged: true`, `scope_epoch: { "discarded": true, "incoming_stale": <N>, "active": <M> }` (`N < M`) |
-
-## Step 5 - Optional Isolated R3 TreasuryPolicy Deploy
-
-Only run when ready to spend testnet XLM on a separate R3 contract instance (never upgrade or overwrite historical `evidence/lead/` contracts):
-
-1. Inspect dry-run: `bash scripts/testnet/deploy-r3-treasury.sh`
-2. Verify reproducible WASM build (`cargo clean && stellar contract build --locked`), confirm `UsedDigest` exists in bytecode/interface, and verify `--admins` and `--operators` are disjoint testnet addresses with an unused `--epoch` and unique `--salt`.
-3. Execute only with explicit env vars:
-   `ORBITRA_STELLAR_SOURCE_ALIAS`, `ORBITRA_R3_ADMIN_G`, `ORBITRA_R3_OPERATOR_G`, `ORBITRA_R3_EPOCH_HEX`, `ORBITRA_R3_RAILS_JSON`
-   then `bash scripts/testnet/deploy-r3-treasury.sh --execute`.
-4. Read-only post-deploy verify (`--send=no`): `stellar contract info hash`, `active_wasm`, and `rails`.
-
-## Step 6 - Final Verification & Pre-PR Gate
-
-1. Validate R3 evidence bundle:
-   ```bash
-   node scripts/verify-evidence-r3.mjs
-   ```
-   Confirm exit code `0` (`13/13` records, bidirectional artifact checksums, zero secrets).
-2. Confirm `git diff --name-status origin/main..HEAD -- evidence/lead` is empty.
-3. Confirm `gitleaks` reports `0` leaks on `origin/main..HEAD` and staged changes.
-4. Confirm zero internal planning files, zero `.orc-results/`, and zero AI attribution trailers in `git log origin/main..HEAD --format=fuller`.
-5. Wait for partner website sync (`apps/web/app/theme.css` and `apps/web/app/page.tsx`) before opening/merging the final PR `integration/r3 -> main`.
+1. `node scripts/verify-evidence-r3.mjs` exits `0` (`13/13` records, bidirectional artifacts, zero secrets).
+2. `git diff --name-status origin/main..HEAD -- evidence/lead` is empty.
+3. `gitleaks` reports `0` leaks; zero internal plan folders, scratch outputs, `.env`, or AI trailers in git history.
+4. Partner design sync decision (`ADR-R3-07`: `apps/web/app/theme.css` and `apps/web/app/page.tsx`) completed before final merge.
+5. Architecture note: `crates/api/src/main.rs` serializes `persist_after_mutation` with `pg_mutation_gate` (atomic for the single-instance VPS API); multi-replica DB-first SQL transactions are deferred to post-hackathon hardening.
+6. Keep public claim strictly: `public testnet; unaudited; test assets only`. Merge before `2026-12-29T20:00:00Z`.
