@@ -7,42 +7,38 @@ import { FOOTER_GROUPS, getCanonicalOrigin, getOrbitraMode } from "../src/docs";
 import { parseUpstreamOrigin } from "../src/upstream";
 import "./theme.css";
 
-export const dynamic = "force-dynamic";
-
-export function generateMetadata(): Metadata {
-  return {
-    metadataBase: new URL(getCanonicalOrigin()),
-    title: {
-      default: "Orbitra",
-      template: "%s",
-    },
-    description: "Set treasury limits, follow funds across networks and verify the destination action.",
-    openGraph: {
-      title: "Orbitra | One treasury. Multiple chains.",
-      description: "Move capital across chains. Know it settles.",
-      type: "website",
-      siteName: "Orbitra",
-      images: [
-        {
-          url: "/brand/orbitra-og.png",
-          width: 1200,
-          height: 630,
-          alt: "Orbitra cross-chain treasury settlement lockup",
-        },
-      ],
-    },
-    twitter: {
-      card: "summary_large_image",
-      title: "Orbitra | One treasury. Multiple chains.",
-      description: "Move capital across chains. Know it settles.",
-      images: ["/brand/orbitra-og.png"],
-    },
-    robots: {
-      index: true,
-      follow: true,
-    },
-  };
-}
+export const metadata: Metadata = {
+  metadataBase: new URL(getCanonicalOrigin()),
+  title: {
+    default: "Orbitra",
+    template: "%s",
+  },
+  description: "Set treasury limits, follow funds across networks and verify the destination action.",
+  openGraph: {
+    title: "Orbitra | One treasury. Multiple chains.",
+    description: "Move capital across chains. Know it settles.",
+    type: "website",
+    siteName: "Orbitra",
+    images: [
+      {
+        url: "/brand/orbitra-og.png",
+        width: 1200,
+        height: 630,
+        alt: "Orbitra cross-chain treasury settlement lockup",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Orbitra | One treasury. Multiple chains.",
+    description: "Move capital across chains. Know it settles.",
+    images: ["/brand/orbitra-og.png"],
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
+};
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   const mode = getOrbitraMode();
