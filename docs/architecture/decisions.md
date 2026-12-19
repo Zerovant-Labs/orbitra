@@ -1,6 +1,6 @@
 # Architecture Decisions (R3)
 
-> **Environment and status:** Testnet-only (`stellar:testnet` and Sepolia `eip155:11155111`). Unaudited. Test assets only (`USDC` testnet, `ORBLZ`, `ORBAX`). Decisions below match [decisions.yaml](../../planning/r3/decisions.yaml) and [source-register.md](../../planning/r3/source-register.md) verified on 2026-12-19.
+> **Environment and status:** Testnet-only (`stellar:testnet` and Sepolia `eip155:11155111`). Unaudited. Test assets only (`USDC` testnet, `ORBLZ`, `ORBAX`). Decisions below match the R3 architectural decision record and verified official primary sources verified on 2026-12-19.
 
 ## Decision Summary
 

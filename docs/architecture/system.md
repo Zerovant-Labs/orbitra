@@ -1,6 +1,6 @@
 # System Architecture
 
-> **Environment and status:** Testnet-only (`stellar:testnet` and Sepolia `eip155:11155111`). Unaudited. Test assets only (`USDC` testnet, `ORBLZ`, `ORBAX`). Deployed contract addresses referenced here are historical R2.1 `L01..L08` testnet deployments; R3 changes noted below are pending unless explicitly marked as landed in [BASELINE.md](../../planning/r3/BASELINE.md).
+> **Environment and status:** Testnet-only (`stellar:testnet` and Sepolia `eip155:11155111`). Unaudited. Test assets only (`USDC` testnet, `ORBLZ`, `ORBAX`). Deployed contract addresses referenced here are historical R2.1 `L01..L08` testnet deployments; R3 changes noted below are pending unless explicitly marked as landed in the R3 engineering baseline.
 
 Orbitra separates off-chain coordination (quoting, auth sessions, indexing, ledger accounting, UI) from on-chain authorization (`TreasuryPolicy` and rail adapters). External bridge protocols move tokens and emit delivery evidence; Orbitra verifies source and destination state independently via chain RPCs and provider status APIs.
 

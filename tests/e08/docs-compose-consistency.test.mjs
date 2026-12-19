@@ -48,7 +48,7 @@ function normalizeMd(text) {
   return text.replace(/\r\n/g, "\n").trim();
 }
 
-test("all 29 canonical docs load from disk with zero fallbackMarkdown duplication or stale placeholders", async () => {
+test("all 44 canonical docs load from disk with zero fallbackMarkdown duplication or stale placeholders", async () => {
   const { DOC_ENTRIES, LIVE_TESTNET_PROOFS, loadDocBySlug } = await import("../../apps/web/src/docs.ts");
 
   for (const doc of MANAGED_DOCS) {

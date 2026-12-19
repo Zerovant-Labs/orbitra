@@ -349,8 +349,8 @@ describe("E08-A design tokens, safety, and shell", () => {
 });
 
 describe("E08-A documentation registry, disk fallback, search, and XSS sanitization", () => {
-  test("maps all 29 canonical documentation slugs in order and matches docs/ on disk", () => {
-    const expectedPaths = [
+  test("maps all 44 canonical documentation slugs in order and matches docs/ on disk", () => {
+    const corePaths = [
       "docs/index.md",
       "docs/getting-started/overview.md",
       "docs/getting-started/quickstart.md",
@@ -381,8 +381,27 @@ describe("E08-A documentation registry, disk fallback, search, and XSS sanitizat
       "docs/reference/release-evidence.md",
       "docs/faq.md",
     ];
-    assert.equal(expectedPaths.length, 29);
-    assert.equal(DOC_ENTRIES.length, 29);
+    const r3DocPaths = [
+      "docs/architecture/README.md",
+      "docs/architecture/system.md",
+      "docs/architecture/contract-interfaces.md",
+      "docs/architecture/data-model.md",
+      "docs/architecture/settlement-sequences.md",
+      "docs/architecture/trust-boundaries.md",
+      "docs/architecture/decisions.md",
+      "docs/hackathon/README.md",
+      "docs/hackathon/demo-script.md",
+      "docs/hackathon/judging-map.md",
+      "docs/hackathon/presentation-outline.md",
+      "docs/hackathon/proof-index.md",
+      "docs/hackathon/release-checklist.md",
+      "docs/hackathon/submission.md",
+      "docs/hackathon/team-and-contributions.md",
+    ];
+    const expectedPaths = [...corePaths, ...r3DocPaths];
+    assert.equal(corePaths.length, 29);
+    assert.equal(expectedPaths.length, 44);
+    assert.equal(DOC_ENTRIES.length, 44);
     assert.deepEqual(
       DOC_ENTRIES.map((d) => d.sourceFile),
       expectedPaths
@@ -395,11 +414,15 @@ describe("E08-A documentation registry, disk fallback, search, and XSS sanitizat
       const loaded = loadDocBySlug([...entry.slug]);
       assert.ok(loaded, `Failed to load canonical doc ${entry.href}`);
       assert.equal(loaded.spec.id, entry.id);
-      assert.ok(loaded.markdown.includes("## Prerequisites"), `Missing Prerequisites in ${entry.href}`);
-      assert.ok(loaded.markdown.includes("## Worked example"), `Missing Worked example in ${entry.href}`);
-      assert.ok(loaded.markdown.includes("## Expected result"), `Missing Expected result in ${entry.href}`);
-      assert.ok(loaded.markdown.includes("## Failure path"), `Missing Failure path in ${entry.href}`);
-      assert.ok(loaded.markdown.includes("## Related evidence"), `Missing Related evidence in ${entry.href}`);
+      if (corePaths.includes(entry.sourceFile)) {
+        assert.ok(loaded.markdown.includes("## Prerequisites"), `Missing Prerequisites in ${entry.href}`);
+        assert.ok(loaded.markdown.includes("## Worked example"), `Missing Worked example in ${entry.href}`);
+        assert.ok(loaded.markdown.includes("## Expected result"), `Missing Expected result in ${entry.href}`);
+        assert.ok(loaded.markdown.includes("## Failure path"), `Missing Failure path in ${entry.href}`);
+        assert.ok(loaded.markdown.includes("## Related evidence"), `Missing Related evidence in ${entry.href}`);
+      } else {
+        assert.ok(!loaded.markdown.includes("planning/"), `Internal planning/ link leaked in ${entry.href}`);
+      }
     }
 
     const indexDoc = loadDocBySlug([]);
@@ -426,7 +449,7 @@ describe("E08-A documentation registry, disk fallback, search, and XSS sanitizat
     assert.ok(bodyHits.some((r) => r.href === "/docs/integrations/cctp"));
 
     const searchIndex = getDocsSearchIndex();
-    assert.equal(searchIndex.length, 29);
+    assert.equal(searchIndex.length, 44);
     assert.ok(
       searchIndex.some((item) => item.searchText?.includes("OrbitraVault")),
       "Search index must include body text for client search"
@@ -691,7 +714,7 @@ describe("T-029 and BROWSER-UI-01..BROWSER-UI-13 rendered Next.js verification",
     assert.ok(policyPlain.includes("Next: Agents and authorization"), "Doc subpage missing Next link");
   });
 
-  test("all 29 canonical /docs routes render HTTP 200 with sidebar and pagination, and unknown docs return 404", async () => {
+  test("all 44 canonical /docs routes render HTTP 200 with sidebar and pagination, and unknown docs return 404", async () => {
     for (const entry of DOC_ENTRIES) {
       const res = await fetch(`${baseUrl}${entry.href}`, { signal: AbortSignal.timeout(5000) });
       assert.equal(res.status, 200, `Doc route ${entry.href} failed with status ${res.status}`);

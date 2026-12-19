@@ -9,9 +9,9 @@ All facts trace directly to the canonical repository sources:
 - [route-matrix.yaml](../../spec/route-matrix.yaml) (4 directed routes across 3 rails)
 - [lib.rs](../../contracts/stellar/treasury-policy/src/lib.rs) (`TreasuryPolicy` Soroban public interface)
 - [0001_foundation.sql](../../migrations/0001_foundation.sql) (34 baseline RLS tables)
-- [BASELINE.md](../../planning/r3/BASELINE.md) (R2.1 to R3 delta and open gaps)
-- [decisions.yaml](../../planning/r3/decisions.yaml) (R3 ADRs)
-- [source-register.md](../../planning/r3/source-register.md) (official external source checks as of 2026-12-19)
+- the R3 engineering baseline (R2.1 to R3 delta and open gaps)
+- the R3 architectural decision record (R3 ADRs)
+- verified official primary sources (official external source checks as of 2026-12-19)
 
 ## Documents
 

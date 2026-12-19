@@ -1,6 +1,6 @@
 # Proof Index
 
-Every deployed address and transaction hash below comes directly from [config/testnet.manifest.json](../../config/testnet.manifest.json), [planning/r3/source-register.md](../../planning/r3/source-register.md), and [evidence/lead/live/L01.json](../../evidence/lead/live/L01.json) through [L08.json](../../evidence/lead/live/L08.json).
+Every deployed address and transaction hash below comes directly from [config/testnet.manifest.json](../../config/testnet.manifest.json), verified official primary sources, and [evidence/lead/live/L01.json](../../evidence/lead/live/L01.json) through [L08.json](../../evidence/lead/live/L08.json).
 
 **Labeling rule:** `L01`-`L08` are **`HISTORICAL R2.1`** testnet proofs (commit `563cc69461721fc04ed391f0e806f5b3ff4a2f8f`, observed `2026-12-18T17:00:30Z`). Fresh R3 proofs (`L-R3-01`..`L-R3-13`) are **`PENDING`**.
 
@@ -28,11 +28,11 @@ Every deployed address and transaction hash below comes directly from [config/te
 | `OrbitraTestOFT` | `eip155:11155111` | [`0x48b4...a8342`](https://sepolia.etherscan.io/address/0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342) | N/A |
 | `ORBAX` InterchainToken | `eip155:11155111` | [`0xd1b6...41d8a`](https://sepolia.etherscan.io/address/0xd1b6312217c8ce503be60a067a3b70a663941d8a) | N/A |
 
-Note: [planning/r3/BASELINE.md](../../planning/r3/BASELINE.md) states that `UsedDigest(BytesN<32>)` replay hardening exists in Soroban rail source files, while live R2.1 testnet addresses still run prior bytecode.
+Note: the R3 engineering baseline states that `UsedDigest(BytesN<32>)` replay hardening exists in Soroban rail source files, while live R2.1 testnet addresses still run prior bytecode.
 
 ## Upstream Protocol Addresses (`stellar:testnet`, Verified 2026-12-19)
 
-Source: [planning/r3/source-register.md](../../planning/r3/source-register.md)
+Source: verified official primary sources
 
 - **Circle CCTP (Domain `27`):**
   - `TokenMessengerMinter`: `CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP`
@@ -69,7 +69,7 @@ All records observed `2026-12-18T17:00:30Z`, `result: PASSED`, `commit: 563cc694
 
 ## Fresh R3 Live Proofs (`L-R3-01`..`L-R3-13`)
 
-No `evidence/r3/` records exist at this branch state ([planning/r3/BASELINE.md](../../planning/r3/BASELINE.md)).
+No `evidence/r3/` records exist at this branch state (the R3 engineering baseline).
 
 | Case ID | Status | Scope Recorded in R3 Sources | Evidence File |
 |---|---|---|---|
@@ -81,7 +81,7 @@ No `evidence/r3/` records exist at this branch state ([planning/r3/BASELINE.md](
 | `L-R3-06` | `PENDING` | Not yet executed | `PENDING` |
 | `L-R3-07` | `PENDING` | Not yet executed | `PENDING` |
 | `L-R3-08` | `PENDING` | Not yet executed | `PENDING` |
-| `L-R3-09` | `PENDING` | Individual browser wallet signing via `@creit.tech/stellar-wallets-kit` `2.8.0` ([source-register.md](../../planning/r3/source-register.md)) | `PENDING` |
+| `L-R3-09` | `PENDING` | Individual browser wallet signing via `@creit.tech/stellar-wallets-kit` `2.8.0` (verified official primary sources) | `PENDING` |
 | `L-R3-10` | `PENDING` | Not yet executed | `PENDING` |
 | `L-R3-11` | `PENDING` | Not yet executed | `PENDING` |
 | `L-R3-12` | `PENDING` | Not yet executed | `PENDING` |

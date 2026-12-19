@@ -7,7 +7,7 @@
 
 ## Repository Technical Tracks
 
-All modules below correspond to the layout documented in [README.md](../../README.md) and the R3 status delta in [planning/r3/BASELINE.md](../../planning/r3/BASELINE.md).
+All modules below correspond to the layout documented in [README.md](../../README.md) and the R3 status delta in the R3 engineering baseline.
 
 | Track / Path | Scope | Current Evidence State |
 |---|---|---|

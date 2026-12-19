@@ -1,6 +1,6 @@
 # Orbitra - Presentation Outline (10 Slides)
 
-Keep every slide anchored to verified facts from [proof-index.md](proof-index.md) and [planning/r3/BASELINE.md](../../planning/r3/BASELINE.md). No fabricated volume, user counts, TVL, or partner logos.
+Keep every slide anchored to verified facts from [proof-index.md](proof-index.md) and the R3 engineering baseline. No fabricated volume, user counts, TVL, or partner logos.
 
 1. **Title**
    - Orbitra by Zerovant Labs

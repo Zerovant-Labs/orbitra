@@ -4,13 +4,14 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./r3": "./src/r3.ts"
   },
   "dependencies": {
     "@orbitra/generated-types": "workspace:*"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --disable-warning=ExperimentalWarning --experimental-strip-types --test test/foundation.test.ts"
+    "test": "node --disable-warning=ExperimentalWarning --experimental-strip-types --test test/foundation.test.ts test/r3.test.ts"
   }
 }

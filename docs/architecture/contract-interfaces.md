@@ -30,7 +30,7 @@ Manifest revision `R2.1`, epoch `0x111111111111111111111111111111111111111111111
 
 ## External Protocol Addresses
 
-From [route-matrix.yaml](../../spec/route-matrix.yaml) and [source-register.md](../../planning/r3/source-register.md):
+From [route-matrix.yaml](../../spec/route-matrix.yaml) and verified official primary sources:
 
 | Protocol | Network / ID | Role | Address / Asset ID |
 | --- | --- | --- | --- |

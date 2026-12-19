@@ -934,6 +934,156 @@ export const DOC_ENTRIES: readonly DocSpec[] = [
     "title": "Frequently asked questions",
     "description": "Answers on test assets, conditional recovery, agent boundaries, and prototype readiness.",
     "authority": "reviewed planning specification"
+  },
+  {
+    "id": "architecture/overview",
+    "slug": ["architecture", "overview"],
+    "href": "/docs/architecture/overview",
+    "sourceFile": "docs/architecture/README.md",
+    "section": "Architecture",
+    "title": "Orbitra architecture",
+    "description": "System architecture index across topology, contracts, schema, sequences, trust boundaries, and decisions.",
+    "authority": "repository architecture docs"
+  },
+  {
+    "id": "architecture/system",
+    "slug": ["architecture", "system"],
+    "href": "/docs/architecture/system",
+    "sourceFile": "docs/architecture/system.md",
+    "section": "Architecture",
+    "title": "System architecture",
+    "description": "Runtime topology across web, API, indexer, PostgreSQL RLS, Stellar Testnet, and Sepolia.",
+    "authority": "repository architecture docs"
+  },
+  {
+    "id": "architecture/contract-interfaces",
+    "slug": ["architecture", "contract-interfaces"],
+    "href": "/docs/architecture/contract-interfaces",
+    "sourceFile": "docs/architecture/contract-interfaces.md",
+    "section": "Architecture",
+    "title": "Contract interfaces",
+    "description": "Public interfaces for TreasuryPolicy, rail contracts, and Sepolia settlement vaults.",
+    "authority": "repository architecture docs"
+  },
+  {
+    "id": "architecture/data-model",
+    "slug": ["architecture", "data-model"],
+    "href": "/docs/architecture/data-model",
+    "sourceFile": "docs/architecture/data-model.md",
+    "section": "Architecture",
+    "title": "Data model",
+    "description": "PostgreSQL 17 schema, forced RLS tables, projections, and R3 additive migrations.",
+    "authority": "repository architecture docs"
+  },
+  {
+    "id": "architecture/settlement-sequences",
+    "slug": ["architecture", "settlement-sequences"],
+    "href": "/docs/architecture/settlement-sequences",
+    "sourceFile": "docs/architecture/settlement-sequences.md",
+    "section": "Architecture",
+    "title": "Settlement sequences",
+    "description": "Sequence flows for CCTP V2, LayerZero OFT V2, Axelar ITS, and conditional recovery.",
+    "authority": "repository architecture docs"
+  },
+  {
+    "id": "architecture/trust-boundaries",
+    "slug": ["architecture", "trust-boundaries"],
+    "href": "/docs/architecture/trust-boundaries",
+    "sourceFile": "docs/architecture/trust-boundaries.md",
+    "section": "Architecture",
+    "title": "Trust boundaries",
+    "description": "Enforcement boundaries across wallets, API sessions, PostgreSQL RLS, contracts, and providers.",
+    "authority": "repository architecture docs"
+  },
+  {
+    "id": "architecture/decisions",
+    "slug": ["architecture", "decisions"],
+    "href": "/docs/architecture/decisions",
+    "sourceFile": "docs/architecture/decisions.md",
+    "section": "Architecture",
+    "title": "Architecture decisions (R3)",
+    "description": "Summary of R3 architecture decisions including SE-R3-01 browser-wallet scope.",
+    "authority": "repository architecture docs"
+  },
+  {
+    "id": "hackathon/overview",
+    "slug": ["hackathon", "overview"],
+    "href": "/docs/hackathon/overview",
+    "sourceFile": "docs/hackathon/README.md",
+    "section": "Hackathon",
+    "title": "Full Orbit package",
+    "description": "DoraHacks Stellar Hacks: Full Orbit overview, event timeline, and submission index.",
+    "authority": "hackathon submission package"
+  },
+  {
+    "id": "hackathon/demo-script",
+    "slug": ["hackathon", "demo-script"],
+    "href": "/docs/hackathon/demo-script",
+    "sourceFile": "docs/hackathon/demo-script.md",
+    "section": "Hackathon",
+    "title": "Judge walkthrough and demo script",
+    "description": "Step-by-step live judge walkthrough covering policy checks, rails, and recovery.",
+    "authority": "hackathon submission package"
+  },
+  {
+    "id": "hackathon/judging-map",
+    "slug": ["hackathon", "judging-map"],
+    "href": "/docs/hackathon/judging-map",
+    "sourceFile": "docs/hackathon/judging-map.md",
+    "section": "Hackathon",
+    "title": "Judging rubric map",
+    "description": "Mapping of Orbitra capabilities to the 100-point Full Orbit rubric.",
+    "authority": "hackathon submission package"
+  },
+  {
+    "id": "hackathon/presentation-outline",
+    "slug": ["hackathon", "presentation-outline"],
+    "href": "/docs/hackathon/presentation-outline",
+    "sourceFile": "docs/hackathon/presentation-outline.md",
+    "section": "Hackathon",
+    "title": "Presentation outline",
+    "description": "Ten-slide outline anchored to verified testnet contracts and receipts.",
+    "authority": "hackathon submission package"
+  },
+  {
+    "id": "hackathon/proof-index",
+    "slug": ["hackathon", "proof-index"],
+    "href": "/docs/hackathon/proof-index",
+    "sourceFile": "docs/hackathon/proof-index.md",
+    "section": "Hackathon",
+    "title": "Proof index",
+    "description": "Historical R2.1 L01-L08 receipts alongside pending R3 L-R3-01..L-R3-13 matrix.",
+    "authority": "hackathon submission package"
+  },
+  {
+    "id": "hackathon/release-checklist",
+    "slug": ["hackathon", "release-checklist"],
+    "href": "/docs/hackathon/release-checklist",
+    "sourceFile": "docs/hackathon/release-checklist.md",
+    "section": "Hackathon",
+    "title": "Pre-deadline release checklist",
+    "description": "Verification and hygiene checklist before the 2026-12-29 Full Orbit deadline.",
+    "authority": "hackathon submission package"
+  },
+  {
+    "id": "hackathon/submission",
+    "slug": ["hackathon", "submission"],
+    "href": "/docs/hackathon/submission",
+    "sourceFile": "docs/hackathon/submission.md",
+    "section": "Hackathon",
+    "title": "DoraHacks submission draft",
+    "description": "Public submission narrative separating verified testnet proof from open items.",
+    "authority": "hackathon submission package"
+  },
+  {
+    "id": "hackathon/team-and-contributions",
+    "slug": ["hackathon", "team-and-contributions"],
+    "href": "/docs/hackathon/team-and-contributions",
+    "sourceFile": "docs/hackathon/team-and-contributions.md",
+    "section": "Hackathon",
+    "title": "Team and contributions",
+    "description": "Zerovant Labs ownership map across contracts, backend, SDKs, and web.",
+    "authority": "hackathon submission package"
   }
 ];
 
@@ -946,6 +1096,8 @@ export const DOC_SECTIONS: readonly string[] = [
   "Operators",
   "Security",
   "Reference",
+  "Architecture",
+  "Hackathon",
 ];
 
 export interface LoadedDoc {

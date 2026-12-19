@@ -64,5 +64,5 @@ All on-chain transaction proofs currently archived are **`HISTORICAL R2.1`** (`c
 - WalletConnect / mobile QR signing is an owner-approved scope exception (`ADR-R3-04`) due to the lack of a Reown/WalletConnect `projectId`.
 - No reverse OFT (`ORBLZ`) or reverse ITS (`ORBAX`) routes exist.
 - Recovery reclaim applies only to eligible funded outbound CCTP `ReferenceDeposit` settlements with the real `86400s` timelock.
-- Open engineering items on `integration/r3` entering R3-G1 are tracked in [planning/r3/BASELINE.md](../../planning/r3/BASELINE.md) (including SEP-10/EIP-4361 auth verification, OS CSPRNG nonce, strict `ORBITRA_ORIGIN`, removing synthetic treasury strings, real health lag reporting, `TESTNET` storage/fixture cleanup, `ORBAX` 6-decimal UI handling, `docs.ts` deduplication, and redeploying `UsedDigest` bytecode).
+- Open engineering items on `integration/r3` entering R3-G1 are tracked in the R3 engineering baseline (including SEP-10/EIP-4361 auth verification, OS CSPRNG nonce, strict `ORBITRA_ORIGIN`, removing synthetic treasury strings, real health lag reporting, `TESTNET` storage/fixture cleanup, `ORBAX` 6-decimal UI handling, `docs.ts` deduplication, and redeploying `UsedDigest` bytecode).
 - Shared R2.1 `TreasuryPolicy` uses one test admin key; isolated per-treasury contract deployment (`ADR-R3-02`) is proposed for R3 `W2`.

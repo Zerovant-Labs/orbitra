@@ -1,6 +1,6 @@
 # Judging Rubric Map (100 Points)
 
-Verified DoraHacks `stellar-hacks-full-orbit` rubric from [planning/r3/source-register.md](../../planning/r3/source-register.md) (checked `2026-12-19`).
+Verified DoraHacks `stellar-hacks-full-orbit` rubric from verified official primary sources (checked `2026-12-19`).
 
 Timeline: opens `2026-12-14 08:00 UTC-8`, closes **`2026-12-29 12:00 PM UTC-8`**.
 
@@ -25,7 +25,7 @@ Timeline: opens `2026-12-14 08:00 UTC-8`, closes **`2026-12-29 12:00 PM UTC-8`**
 - `L-R3-01`..`L-R3-13` (fresh R3 browser wallet flows including `L-R3-09` individual wallet signing): **`PENDING`**.
 - WalletConnect / mobile QR signing: documented scope exception (`ADR-R3-04`, no Reown `projectId`).
 - Reverse OFT (`ORBLZ`) and reverse ITS (`ORBAX`) routes: not implemented.
-- Open R3 web/API gaps from [planning/r3/BASELINE.md](../../planning/r3/BASELINE.md): `TESTNET` initial fixture arrays and `sessionStorage` spread, `ORBAX` 6-decimal UI handling, zero-balance 2% bar, clipboard error text, and `health.rs` hardcoded `indexer_lag_secs: 0` / `cursor_gap_detected: false`.
+- Open R3 web/API gaps from the R3 engineering baseline: `TESTNET` initial fixture arrays and `sessionStorage` spread, `ORBAX` 6-decimal UI handling, zero-balance 2% bar, clipboard error text, and `health.rs` hardcoded `indexer_lag_secs: 0` / `cursor_gap_detected: false`.
 
 ## 2. Innovation (25 pts)
 
@@ -33,7 +33,7 @@ Timeline: opens `2026-12-14 08:00 UTC-8`, closes **`2026-12-29 12:00 PM UTC-8`**
 - Separates bridge delivery from destination business execution (`TRANSFER` vs `TRANSFER_AND_ACTION` in `spec/route-matrix.yaml`).
 - Enforces bounded reclaim on eligible outbound CCTP `ReferenceDeposit` failures via `OrbitraVault` with a real `86400s` timelock instead of promising generic cross-chain reversal.
 - Combines three distinct cross-chain rails (Circle CCTP V2, LayerZero V2 OFT, Axelar ITS Hub) behind one `TreasuryPolicy` contract with admin-gated `pin_wasm`, `upgrade`, `rollback`, and `set_rails`.
-- Enforces 7-to-6 decimal dust rejection on `cctp-stellar-sepolia-usdc-v1`, `cctp-sepolia-stellar-usdc-v1`, and `oft-stellar-sepolia-orblz-v1` while keeping `its-stellar-sepolia-orbax-v1` exact at 6 decimals (`L05` Soroban error `#6`, [source-register.md](../../planning/r3/source-register.md)).
+- Enforces 7-to-6 decimal dust rejection on `cctp-stellar-sepolia-usdc-v1`, `cctp-sepolia-stellar-usdc-v1`, and `oft-stellar-sepolia-orblz-v1` while keeping `its-stellar-sepolia-orbax-v1` exact at 6 decimals (`L05` Soroban error `#6`, verified official primary sources).
 
 **Planned / not yet live:**
 - Dedicated contract instance set per isolated treasury (`ADR-R3-02`, proposed for R3 `W2`). On R2.1, `TreasuryPolicy` governance is shared under one test admin key.
@@ -54,7 +54,7 @@ Timeline: opens `2026-12-14 08:00 UTC-8`, closes **`2026-12-29 12:00 PM UTC-8`**
 - Reproducible pinned toolchain documented in [README.md](../../README.md) (`Rust 1.100.1`, `wasm32v1-none`, `Node v22.22.0`, `pnpm 10.32.1`, `Foundry 1.5.1`, `solc 0.8.30`, `PostgreSQL 17.10+`).
 - Single `Cargo.lock` crypto reuse (`ADR-R3-01`: `ed25519-dalek=3.0.0`, `k256=0.13.4`, `sha3=0.10.9`, `getrandom=0.2.17`, `stellar-strkey=0.0.13`, `stellar-xdr=25.0.0`, `soroban-sdk=25.3.0`).
 - `L05` adversarial L1 Sepolia `FAILED` reverts (`0x65da...` duplicate `receiveCctp`, `0xe587...` non-endpoint `lzReceive`) plus read-only Soroban `--send=no` policy denials (`#6`, `#7`, `#8`).
-- Recent PR #23/#24 hardening ([BASELINE.md](../../planning/r3/BASELINE.md)):
+- Recent PR #23/#24 hardening (the R3 engineering baseline):
   - Rejects `ORBITRA-LOCAL-PROOF-V1` when `mode != Mode::Local`.
   - Removes `!claim_beneficiary.starts_with("0x")` bypass in `reclaim_intent`.
   - Redacts session cookies in `reports.rs`.
@@ -62,7 +62,7 @@ Timeline: opens `2026-12-14 08:00 UTC-8`, closes **`2026-12-29 12:00 PM UTC-8`**
   - Adds `processedNonces` replay map in `OrbitraTestOFT.sol` and `UsedDigest(BytesN<32>)` with TTL extension in Soroban rail sources (not yet redeployed to R2.1 live addresses).
   - Adds 64 KiB body cap, 15s timeout, and path traversal rejection in web upstream proxy.
 
-**Remaining code gaps entering R3-G1 ([BASELINE.md](../../planning/r3/BASELINE.md)):**
+**Remaining code gaps entering R3-G1 (the R3 engineering baseline):**
 - Real SEP-10 XDR Ed25519 and EIP-4361 SIWE secp256k1 verification not yet wired; `auth.rs:430` `random_32` still uses `RandomState`.
 - `auth.rs:350` defaults missing `ORBITRA_ORIGIN` to `http://localhost:3000`.
 - `treasury.rs` still emits synthetic `derive_contract_strkey` and `XDR:*` strings.

@@ -4,7 +4,7 @@ Documentation package for the DoraHacks submission of **Orbitra** by **Zerovant 
 
 ## Event Facts (Verified 2026-12-19)
 
-Source: [planning/r3/source-register.md](../../planning/r3/source-register.md)
+Source: verified official primary sources
 
 - Event: DoraHacks `stellar-hacks-full-orbit` (Stellar Hacks: Full Orbit)
 - Submissions open: `2026-12-14 08:00 UTC-8`
@@ -19,7 +19,7 @@ Source: [planning/r3/source-register.md](../../planning/r3/source-register.md)
 ## Current Evidence Status
 
 - **`HISTORICAL R2.1` (`L01`-`L08`):** `PASSED` on public testnets at commit `563cc69461721fc04ed391f0e806f5b3ff4a2f8f`, observed `2026-12-18T17:00:30Z`, bound to [config/testnet.manifest.json](../../config/testnet.manifest.json) (`specDigest`: `e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`).
-- **Active branch (`integration/r3`):** Cut from `main` at `9dd6083` (PR #23 `d1656bf`, PR #24 `9dd6083`). See [planning/r3/BASELINE.md](../../planning/r3/BASELINE.md) for what changed after mandate baseline `91f2ac7` and what remains open.
+- **Active branch (`integration/r3`):** Cut from `main` at `9dd6083` (PR #23 `d1656bf`, PR #24 `9dd6083`). See the R3 engineering baseline for what changed after mandate baseline `91f2ac7` and what remains open.
 - **Fresh R3 browser proofs (`L-R3-01`..`L-R3-13`):** **`PENDING`**. No fresh R3 browser wallet signing proof is claimed complete in this package.
 
 ## Key Disclosures
@@ -48,9 +48,9 @@ Source: [planning/r3/source-register.md](../../planning/r3/source-register.md)
 
 - [README.md](../../README.md)
 - [config/testnet.manifest.json](../../config/testnet.manifest.json)
-- [planning/r3/source-register.md](../../planning/r3/source-register.md)
-- [planning/r3/BASELINE.md](../../planning/r3/BASELINE.md)
-- [planning/r3/decisions.yaml](../../planning/r3/decisions.yaml)
+- verified official primary sources
+- the R3 engineering baseline
+- the R3 architectural decision record
 - [docs/LIMITATIONS.md](../../docs/LIMITATIONS.md)
 - [docs/TESTING.md](../../docs/TESTING.md)
 - [spec/route-matrix.yaml](../../spec/route-matrix.yaml)
