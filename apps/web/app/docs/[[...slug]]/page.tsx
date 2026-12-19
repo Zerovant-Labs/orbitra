@@ -112,7 +112,7 @@ export default async function DocsPage({
                 {mode === "TESTNET" ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
               </span>
               <span className="orb-chip orb-chip-warning">
-                {loaded.loadedFromDisk ? `Source: ${loaded.spec.sourceFile}` : `Planning fallback (${loaded.spec.sourceFile})`}
+                {loaded.loadedFromDisk ? `Source: ${loaded.spec.sourceFile}` : `Unavailable on disk (${loaded.spec.sourceFile})`}
               </span>
             </div>
             <h1>{loaded.spec.title}</h1>

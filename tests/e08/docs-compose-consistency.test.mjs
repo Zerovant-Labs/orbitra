@@ -48,8 +48,8 @@ function normalizeMd(text) {
   return text.replace(/\r\n/g, "\n").trim();
 }
 
-test("all 28 sub-docs and apps/web/src/docs.ts fallbackMarkdown match 1:1 with zero stale placeholders", async () => {
-  const { DOC_ENTRIES, LIVE_TESTNET_PROOFS } = await import("../../apps/web/src/docs.ts");
+test("all 29 canonical docs load from disk with zero fallbackMarkdown duplication or stale placeholders", async () => {
+  const { DOC_ENTRIES, LIVE_TESTNET_PROOFS, loadDocBySlug } = await import("../../apps/web/src/docs.ts");
 
   for (const doc of MANAGED_DOCS) {
     const entry = DOC_ENTRIES.find((item) => item.id === doc.id);
@@ -58,15 +58,14 @@ test("all 28 sub-docs and apps/web/src/docs.ts fallbackMarkdown match 1:1 with z
   }
 
   for (const entry of DOC_ENTRIES) {
-    const fb = normalizeMd(entry.fallbackMarkdown);
-    assert.ok(!/[\u2013\u2014]/.test(fb), `fallbackMarkdown for ${entry.id} contains em/en dash`);
-    assert.ok(!fb.includes("No published testnet proof yet"), `fallbackMarkdown for ${entry.id} still has stale proof notice`);
-    assert.ok(!/Blocker B0[1-3]/.test(fb), `fallbackMarkdown for ${entry.id} still references Blocker B01-B03`);
-
-    if (entry.id !== "index") {
-      const diskMd = normalizeMd(readRepoFile(entry.sourceFile));
-      assert.equal(fb, diskMd, `apps/web/src/docs.ts fallbackMarkdown drifted from ${entry.sourceFile}`);
-    }
+    assert.equal("fallbackMarkdown" in entry, false, `DOC_ENTRIES record ${entry.id} must not duplicate fallbackMarkdown`);
+    const loaded = loadDocBySlug([...entry.slug]);
+    assert.ok(loaded && loaded.loadedFromDisk, `Canonical doc ${entry.sourceFile} must load directly from disk`);
+    const diskMd = normalizeMd(readRepoFile(entry.sourceFile));
+    assert.equal(normalizeMd(loaded.markdown), diskMd, `Loaded markdown drifted from ${entry.sourceFile}`);
+    assert.ok(!/[\u2013\u2014]/.test(diskMd), `Disk markdown for ${entry.id} contains em/en dash`);
+    assert.ok(!diskMd.includes("No published testnet proof yet"), `Disk markdown for ${entry.id} still has stale proof notice`);
+    assert.ok(!/Blocker B0[1-3]/.test(diskMd), `Disk markdown for ${entry.id} still references Blocker B01-B03`);
   }
 
   const l06 = LIVE_TESTNET_PROOFS.find((p) => p.id === "L06-DISPATCH");

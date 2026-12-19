@@ -15,7 +15,6 @@ import {
   PUBLIC_NAV_ITEMS,
   getDocsSearchIndex,
   loadDocBySlug,
-  parseMarkdownToAst,
   resolveDocSpec,
   sanitizeDocHref,
   searchDocs,
@@ -413,8 +412,8 @@ describe("E08-A documentation registry, disk fallback, search, and XSS sanitizat
       docsRootOverride: path.join(REPO_ROOT, ".missing-docs-fallback"),
     });
     assert.ok(fallbackDoc);
-    assert.equal(fallbackDoc.loadedFromDisk, false, "uncreated docs/* must cleanly fall back");
-    assert.ok(fallbackDoc.markdown.includes("## Prerequisites"));
+    assert.equal(fallbackDoc.loadedFromDisk, false, "missing docs/* must fail closed without stale duplicate text");
+    assert.ok(fallbackDoc.markdown.includes("unavailable on disk"));
     assert.equal(resolveDocSpec(["..", "README.md"]), null);
     assert.equal(resolveDocSpec(["unknown", "slug"]), null);
   });
@@ -443,6 +442,7 @@ describe("E08-A documentation registry, disk fallback, search, and XSS sanitizat
       "vbscript:msgbox(1)",
       "//evil.example.com/phish",
       "../../README.md",
+      "%2e%2e/%2e%2e/README.md",
       "https://sepolia.etherscan.io/tx/0x01",
       "https://stellar.expert/explorer/testnet/tx/abc",
     ];
@@ -471,8 +471,6 @@ Read [XSS](javascript:alert(1)) and [Proof](https://sepolia.etherscan.io/tx/0x12
 
 See [Policies](/docs/concepts/policies).`;
 
-    const ast = parseMarkdownToAst(hostileMd, "docs/index.md");
-    assert.ok(ast.length > 0);
     const rendered = ReactDOMServer.renderToStaticMarkup(
       Docs({
         doc: {
@@ -486,10 +484,11 @@ See [Policies](/docs/concepts/policies).`;
     );
 
     assert.equal(rendered.includes("javascript:"), false, "javascript: href must never appear in HTML");
-    assert.equal(rendered.includes("<script>"), false, "Raw <script> tag must be escaped");
-    assert.equal(rendered.includes("<img"), false, "Raw <img> tag must be escaped");
-    assert.equal(rendered.includes("<iframe"), false, "Raw <iframe> tag must be escaped");
+    assert.equal(rendered.includes("<script>"), false, "Raw <script> tag must be stripped");
+    assert.equal(rendered.includes("<img"), false, "Raw <img> tag must be stripped");
+    assert.equal(rendered.includes("<iframe"), false, "Raw <iframe> tag must be stripped");
     assert.equal(rendered.includes('href="https://sepolia.etherscan.io'), false, "Unverified explorer href must be omitted");
+    assert.ok(rendered.includes('data-blocked-link="true"'), "Blocked links must render inert spans");
     assert.ok(rendered.includes('href="/docs/concepts/policies"'), "Safe internal doc link must render");
   });
 });
