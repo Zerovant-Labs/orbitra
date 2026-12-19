@@ -5,6 +5,9 @@ use sqlx::{postgres::PgPoolOptions, PgPool, Postgres, Row, Transaction};
 
 const MIGRATION_0001_SQL: &str = include_str!("../../../migrations/0001_foundation.sql");
 const MIGRATION_0002_SQL: &str = include_str!("../../../migrations/0002_projection.sql");
+const MIGRATION_0003_SQL: &str = include_str!("../../../migrations/0003_r3_auth.sql");
+const MIGRATION_0004_SQL: &str = include_str!("../../../migrations/0004_r3_preparations.sql");
+const MIGRATION_0005_SQL: &str = include_str!("../../../migrations/0005_r3_observations.sql");
 
 #[derive(Clone, Debug)]
 pub struct PgIndexerStore {
@@ -110,6 +113,31 @@ impl PgIndexerStore {
                     .execute(&mut *conn)
                     .await
                     .map_err(|e| format!("apply 0002_projection.sql failed: {e}"))?;
+            }
+            for (marker, sql, name) in [
+                ("public.orb_invitation", MIGRATION_0003_SQL, "0003_r3_auth.sql"),
+                (
+                    "public.orb_broadcast_lease",
+                    MIGRATION_0004_SQL,
+                    "0004_r3_preparations.sql",
+                ),
+                (
+                    "public.orb_dead_letter",
+                    MIGRATION_0005_SQL,
+                    "0005_r3_observations.sql",
+                ),
+            ] {
+                let present: Option<String> = sqlx::query_scalar("SELECT to_regclass($1)::text")
+                    .bind(marker)
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check {marker} failed: {e}"))?;
+                if present.is_none() {
+                    sqlx::raw_sql(sql)
+                        .execute(&mut *conn)
+                        .await
+                        .map_err(|e| format!("apply {name} failed: {e}"))?;
+                }
             }
             Ok(())
         }

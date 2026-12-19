@@ -1,3 +1,4 @@
+use crate::identity_r3;
 use axum::{
     body::{to_bytes, Bytes},
     extract::Request,
@@ -5,13 +6,13 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use ed25519_dalek::SigningKey;
 use orbitra_rail_common::{
     Ack, Address, AssetId, Challenge, ChallengeRequest, Error, ErrorCode, Identity, Mode,
     NetworkId, Organization, ProofKind, Role, Status, User, Verify,
 };
 use std::{
-    collections::{hash_map::RandomState, BTreeMap},
-    hash::{BuildHasher, Hasher},
+    collections::BTreeMap,
     sync::{
         atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering},
         Arc, RwLock,
@@ -31,6 +32,8 @@ pub const IDEMPOTENCY_TTL_SECS: u64 = 604_800;
 const SHA256_SUMS_BYTES: &[u8] = include_bytes!("../../../spec/SHA256SUMS");
 const DEFAULT_SPEC_FALLBACK_HEX: &str =
     "0x0000000000000000000000000000000000000000000000000000000000000001";
+const AUTH_SIGNING_KEY_ERR: &str =
+    "ORBITRA_AUTH_SIGNING_KEY must be a 32-byte hex or base64 Ed25519 seed";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Permission {
@@ -237,6 +240,12 @@ pub struct ChallengeRecord {
     pub digest: [u8; 32],
     pub expires_at: u64,
     pub used: bool,
+    pub expected_domain: String,
+    pub expected_uri: String,
+    pub nonce: String,
+    pub purpose: identity_r3::ChallengePurpose,
+    pub server_pubkey: Option<[u8; 32]>,
+    pub treasury_id: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -292,7 +301,7 @@ struct AuthStore {
     preparations: BTreeMap<String, (String, String)>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct AuthState {
     pub mode: Mode,
     pub spec_digest: String,
@@ -300,22 +309,29 @@ pub struct AuthState {
     ready: Arc<AtomicBool>,
     clock_offset_secs: Arc<AtomicI64>,
     fixed_now_secs: Arc<AtomicU64>,
-    counter: Arc<AtomicU64>,
-    entropy_secret: [u8; 32],
+    auth_signing_secret: Arc<RwLock<Option<[u8; 32]>>>,
     store: Arc<RwLock<AuthStore>>,
+}
+
+impl std::fmt::Debug for AuthState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let has_secret = self
+            .auth_signing_secret
+            .read()
+            .map(|g| g.is_some())
+            .unwrap_or(false);
+        f.debug_struct("AuthState")
+            .field("mode", &self.mode)
+            .field("spec_digest", &self.spec_digest)
+            .field("allowed_origin", &self.allowed_origin)
+            .field("ready", &self.ready)
+            .field("has_auth_signing_secret", &has_secret)
+            .finish_non_exhaustive()
+    }
 }
 
 impl AuthState {
     pub fn empty(allowed_origin: impl Into<String>) -> Self {
-        let mut seed_input = Vec::with_capacity(64);
-        seed_input.extend_from_slice(&system_now_secs().to_be_bytes());
-        seed_input.extend_from_slice(&std::process::id().to_be_bytes());
-        for _ in 0..4 {
-            let mut h = RandomState::new().build_hasher();
-            h.write(&seed_input);
-            seed_input.extend_from_slice(&h.finish().to_be_bytes());
-        }
-        let entropy_secret = sha256(&seed_input);
         let spec_digest = match std::env::var("ORBITRA_SPEC_DIGEST") {
             Ok(val) if is_valid_hash(&val) => val,
             _ => {
@@ -333,8 +349,7 @@ impl AuthState {
             ready: Arc::new(AtomicBool::new(false)),
             clock_offset_secs: Arc::new(AtomicI64::new(0)),
             fixed_now_secs: Arc::new(AtomicU64::new(0)),
-            counter: Arc::new(AtomicU64::new(1)),
-            entropy_secret,
+            auth_signing_secret: Arc::new(RwLock::new(None)),
             store: Arc::new(RwLock::new(AuthStore::default())),
         }
     }
@@ -347,15 +362,144 @@ impl AuthState {
         state
     }
 
-    pub fn from_testnet_env(spec_digest: String) -> Self {
-        let origin =
-            std::env::var("ORBITRA_ORIGIN").unwrap_or_else(|_| "http://localhost:3000".to_owned());
+    pub fn from_testnet_env(spec_digest: String) -> Result<Self, &'static str> {
+        let raw_origin = std::env::var("ORBITRA_ORIGIN")
+            .map_err(|_| "ORBITRA_ORIGIN is required in TESTNET mode")?;
+        let origin = validate_testnet_origin(&raw_origin)?;
+        let auth_signing_secret = match std::env::var("ORBITRA_AUTH_SIGNING_KEY") {
+            Ok(raw) if !raw.trim().is_empty() => Some(parse_auth_signing_key(&raw)?),
+            Ok(_) | Err(std::env::VarError::NotPresent) => None,
+            Err(std::env::VarError::NotUnicode(_)) => return Err(AUTH_SIGNING_KEY_ERR),
+        };
         let mut state = Self::empty(origin);
         state.mode = Mode::Testnet;
+        if let Some(secret) = auth_signing_secret {
+            *state
+                .auth_signing_secret
+                .write()
+                .expect("auth signing secret write lock") = Some(secret);
+        }
         if is_valid_hash(&spec_digest) {
             state.spec_digest = spec_digest;
         }
-        state
+        Ok(state)
+    }
+
+    pub fn set_auth_signing_secret_for_test(&self, secret: [u8; 32]) {
+        let mut guard = self
+            .auth_signing_secret
+            .write()
+            .expect("auth signing secret write lock");
+        *guard = Some(secret);
+    }
+
+    pub fn has_auth_signing_secret(&self) -> bool {
+        self.auth_signing_secret
+            .read()
+            .expect("auth signing secret read lock")
+            .is_some()
+    }
+
+    fn auth_signing_secret(&self) -> Option<[u8; 32]> {
+        *self
+            .auth_signing_secret
+            .read()
+            .expect("auth signing secret read lock")
+    }
+
+    pub fn origin_domain(&self) -> &str {
+        origin_domain(&self.allowed_origin)
+    }
+
+    pub fn challenge_record(&self, challenge_id: &str) -> Option<ChallengeRecord> {
+        let store = self.store.read().expect("auth store read lock");
+        store.challenges.get(challenge_id).cloned()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn verify_link_proof(
+        &self,
+        kind: ProofKind,
+        payload_b64: &str,
+        wallet: &str,
+        expected_domain: &str,
+        expected_uri: &str,
+        expected_nonce: &str,
+        expected_request_id: &str,
+        server_pubkey: Option<&[u8; 32]>,
+        signature_b64: &str,
+        now_secs: u64,
+    ) -> Result<[u8; 32], identity_r3::IdentityError> {
+        let sig_bytes =
+            base64_decode(signature_b64).ok_or(identity_r3::IdentityError::InvalidSignature)?;
+        if sig_bytes.is_empty() {
+            return Err(identity_r3::IdentityError::InvalidSignature);
+        }
+
+        let crypto_result = match kind {
+            ProofKind::Sep10 => match server_pubkey {
+                None => Err(identity_r3::IdentityError::MissingSignature),
+                Some(server_pk) => {
+                    let key_ok = match self.auth_signing_secret() {
+                        Some(secret) => {
+                            let expected_pk =
+                                SigningKey::from_bytes(&secret).verifying_key().to_bytes();
+                            ct_eq(server_pk, &expected_pk)
+                        }
+                        None => self.mode != Mode::Testnet,
+                    };
+                    if !key_ok {
+                        Err(identity_r3::IdentityError::InvalidSignature)
+                    } else {
+                        identity_r3::verify_sep10_response(&identity_r3::Sep10VerifyParams {
+                            signed_xdr_b64: signature_b64,
+                            expected_challenge_xdr_b64: payload_b64,
+                            expected_server_pubkey: server_pk,
+                            expected_client_account: wallet,
+                            expected_domain,
+                            expected_home_domain: expected_domain,
+                            expected_purpose: identity_r3::ChallengePurpose::LinkAccount,
+                            network_passphrase: identity_r3::STELLAR_TESTNET_PASSPHRASE,
+                            now_secs,
+                        })
+                        .map(|proof| proof.tx_hash)
+                    }
+                }
+            },
+            ProofKind::Siwe => match base64_decode(payload_b64) {
+                None => Err(identity_r3::IdentityError::InvalidInput),
+                Some(msg_bytes) => match std::str::from_utf8(&msg_bytes) {
+                    Err(_) => Err(identity_r3::IdentityError::InvalidInput),
+                    Ok(message) => {
+                        identity_r3::verify_siwe_signature(&identity_r3::SiweVerifyParams {
+                            message,
+                            signature: &sig_bytes,
+                            expected_address: wallet,
+                            expected_domain,
+                            expected_uri,
+                            expected_chain_id: identity_r3::SEPOLIA_CHAIN_ID,
+                            expected_nonce,
+                            expected_request_id,
+                            now_secs,
+                        })
+                        .map(|proof| proof.message_digest)
+                    }
+                },
+            },
+        };
+
+        if self.mode == Mode::Local {
+            if let Ok(digest) = crypto_result {
+                return Ok(digest);
+            }
+            let expected_sig =
+                sha256(format!("ORBITRA-LOCAL-PROOF-V1:{wallet}:{payload_b64}").as_bytes());
+            if ct_eq(&sig_bytes, &expected_sig) {
+                return Ok(expected_sig);
+            }
+        }
+
+        crypto_result
     }
 
     pub fn local_default() -> Self {
@@ -428,19 +572,14 @@ impl AuthState {
     }
 
     fn random_32(&self) -> [u8; 32] {
-        let seq = self.counter.fetch_add(1, Ordering::SeqCst);
-        let mut h = RandomState::new().build_hasher();
-        h.write_u64(seq);
-        let r1 = h.finish();
-        let mut h2 = RandomState::new().build_hasher();
-        h2.write_u64(r1);
-        let r2 = h2.finish();
-        let mut buf = Vec::with_capacity(64);
-        buf.extend_from_slice(&seq.to_be_bytes());
-        buf.extend_from_slice(&system_now_secs().to_be_bytes());
-        buf.extend_from_slice(&r1.to_be_bytes());
-        buf.extend_from_slice(&r2.to_be_bytes());
-        hmac_sha256(&self.entropy_secret, &buf)
+        let mut out = [0u8; 32];
+        getrandom::getrandom(&mut out).expect("OS CSPRNG unavailable");
+        out
+    }
+
+    pub fn org_ids(&self) -> Vec<String> {
+        let store = self.store.read().expect("auth store read lock");
+        store.orgs.keys().cloned().collect()
     }
 
     pub fn seed_org(&self, org_id: &str, name: &str) {
@@ -898,18 +1037,32 @@ pub async fn handle_challenge(
                 return Err(ApiError::invalid_request(trace_id));
             }
             // SIWE challenges are permitted only inside an existing authenticated session for linkAccount.
-            if verify_session(state, headers, trace_id).is_err() {
+            let session = verify_session(state, headers, trace_id)
+                .map_err(|_| ApiError::forbidden(trace_id))?;
+            if state.mode == Mode::Testnet && session.user.org_id != req.org_id {
                 return Err(ApiError::forbidden(trace_id));
             }
         }
     }
 
+    let testnet_server_secret = if state.mode == Mode::Testnet && req.kind == ProofKind::Sep10 {
+        Some(
+            state
+                .auth_signing_secret()
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?,
+        )
+    } else {
+        None
+    };
+
     let now = state.now_secs();
     let expires_at = now.saturating_add(CHALLENGE_TTL_SECS);
     let challenge_id = state.new_uuid();
-    let nonce = hex_lower(&state.random_32());
+    let nonce_bytes = state.random_32();
+    let nonce = hex_lower(&nonce_bytes);
     let expires_str = format_utc_rfc3339(expires_at);
     let issued_str = format_utc_rfc3339(now);
+    let domain = state.origin_domain().to_owned();
 
     let mut store = state.store.write().expect("auth store write lock");
     if !store.orgs.contains_key(&req.org_id) {
@@ -931,16 +1084,76 @@ pub async fn handle_challenge(
         }
     }
 
-    let kind_label = match req.kind {
-        ProofKind::Sep10 => "SEP10",
-        ProofKind::Siwe => "SIWE",
-    };
-    let raw_payload = format!(
-        "{{\"domain\":\"{}\",\"orgId\":\"{}\",\"wallet\":\"{}\",\"kind\":\"{}\",\"nonce\":\"{}\",\"issuedAt\":\"{}\",\"expiresAt\":\"{}\"}}",
-        state.allowed_origin, req.org_id, req.wallet, kind_label, nonce, issued_str, expires_str
-    );
-    let payload_b64 = base64_encode(raw_payload.as_bytes());
-    let digest = sha256(payload_b64.as_bytes());
+    let (payload_b64, digest, purpose, server_pubkey, record_expires_at, record_expires_str) =
+        if state.mode == Mode::Testnet {
+            match req.kind {
+                ProofKind::Sep10 => {
+                    let server_secret = testnet_server_secret
+                        .as_ref()
+                        .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+                    let sep10 =
+                        identity_r3::build_sep10_challenge(&identity_r3::Sep10ChallengeParams {
+                            server_secret,
+                            client_account: &req.wallet,
+                            domain: &domain,
+                            home_domain: &domain,
+                            purpose: identity_r3::ChallengePurpose::Login,
+                            nonce: &nonce_bytes,
+                            issued_at: now,
+                            expires_at,
+                            network_passphrase: identity_r3::STELLAR_TESTNET_PASSPHRASE,
+                        })
+                        .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+                    let exp_str = format_utc_rfc3339(sep10.expires_at);
+                    (
+                        sep10.unsigned_xdr_b64,
+                        sep10.tx_hash,
+                        identity_r3::ChallengePurpose::Login,
+                        Some(sep10.server_pubkey),
+                        sep10.expires_at,
+                        exp_str,
+                    )
+                }
+                ProofKind::Siwe => {
+                    let request_id = format!("LINK_ACCOUNT:{}:{}", req.org_id, req.org_id);
+                    let siwe_msg =
+                        identity_r3::format_siwe_message(&identity_r3::SiweMessageParams {
+                            domain: &domain,
+                            address: &req.wallet,
+                            statement: "Link this Ethereum Sepolia EOA to your Orbitra treasury.",
+                            uri: &state.allowed_origin,
+                            chain_id: identity_r3::SEPOLIA_CHAIN_ID,
+                            nonce: &nonce,
+                            issued_at: now,
+                            expires_at,
+                            request_id: &request_id,
+                        })
+                        .map_err(|_| ApiError::invalid_request(trace_id))?;
+                    let msg_bytes = siwe_msg.as_bytes();
+                    (
+                        base64_encode(msg_bytes),
+                        identity_r3::eip191_personal_sign_hash(msg_bytes),
+                        identity_r3::ChallengePurpose::LinkAccount,
+                        None,
+                        expires_at,
+                        expires_str,
+                    )
+                }
+            }
+        } else {
+            let (kind_label, purpose) = match req.kind {
+                ProofKind::Sep10 => ("SEP10", identity_r3::ChallengePurpose::Login),
+                ProofKind::Siwe => ("SIWE", identity_r3::ChallengePurpose::LinkAccount),
+            };
+            let raw_payload = format!(
+                "{{\"domain\":\"{}\",\"orgId\":\"{}\",\"wallet\":\"{}\",\"kind\":\"{}\",\"nonce\":\"{}\",\"issuedAt\":\"{}\",\"expiresAt\":\"{}\"}}",
+                state.allowed_origin, req.org_id, req.wallet, kind_label, nonce, issued_str, expires_str
+            );
+            let b64 = base64_encode(raw_payload.as_bytes());
+            let d = sha256(b64.as_bytes());
+            (b64, d, purpose, None, expires_at, expires_str)
+        };
+
     store.challenges.insert(
         challenge_id.clone(),
         ChallengeRecord {
@@ -950,15 +1163,21 @@ pub async fn handle_challenge(
             kind: req.kind,
             payload_b64: payload_b64.clone(),
             digest,
-            expires_at,
+            expires_at: record_expires_at,
             used: false,
+            expected_domain: domain,
+            expected_uri: state.allowed_origin.clone(),
+            nonce,
+            purpose,
+            server_pubkey,
+            treasury_id: None,
         },
     );
 
     let mut resp = Json(Challenge {
         id: challenge_id,
         payload: payload_b64,
-        expires_at: expires_str,
+        expires_at: record_expires_str,
     })
     .into_response();
     apply_private_headers(resp.headers_mut());
@@ -986,6 +1205,15 @@ pub async fn handle_verify(
         return Err(ApiError::invalid_proof(trace_id));
     }
 
+    let testnet_server_pubkey = if state.mode == Mode::Testnet {
+        let secret = state
+            .auth_signing_secret()
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+        Some(SigningKey::from_bytes(&secret).verifying_key().to_bytes())
+    } else {
+        None
+    };
+
     let now = state.now_secs();
     let session_token = base64url_encode(&state.random_32());
     let token_hash = sha256(session_token.as_bytes());
@@ -1004,13 +1232,43 @@ pub async fn handle_verify(
         if ch.used || now > ch.expires_at {
             return Err(ApiError::session_required(trace_id));
         }
-        if state.mode != Mode::Local {
-            return Err(ApiError::invalid_proof(trace_id));
-        }
-        let expected_sig =
-            sha256(format!("ORBITRA-LOCAL-PROOF-V1:{}:{}", ch.wallet, ch.payload_b64).as_bytes());
-        if !ct_eq(&sig_bytes, &expected_sig) {
-            return Err(ApiError::invalid_proof(trace_id));
+        if state.mode == Mode::Local {
+            let expected_sig =
+                sha256(format!("ORBITRA-LOCAL-PROOF-V1:{}:{}", ch.wallet, ch.payload_b64).as_bytes());
+            if !ct_eq(&sig_bytes, &expected_sig) {
+                return Err(ApiError::invalid_proof(trace_id));
+            }
+        } else {
+            if ch.purpose != identity_r3::ChallengePurpose::Login {
+                return Err(ApiError::invalid_proof(trace_id));
+            }
+            let Some(ref server_pubkey) = ch.server_pubkey else {
+                return Err(ApiError::invalid_proof(trace_id));
+            };
+            let Some(ref active_server_pubkey) = testnet_server_pubkey else {
+                return Err(ApiError::dependency_unavailable(trace_id));
+            };
+            if !ct_eq(server_pubkey, active_server_pubkey) {
+                return Err(ApiError::invalid_proof(trace_id));
+            }
+            let verified = identity_r3::verify_sep10_response(&identity_r3::Sep10VerifyParams {
+                signed_xdr_b64: &req.signature,
+                expected_challenge_xdr_b64: &ch.payload_b64,
+                expected_server_pubkey: server_pubkey,
+                expected_client_account: &ch.wallet,
+                expected_domain: &ch.expected_domain,
+                expected_home_domain: &ch.expected_domain,
+                expected_purpose: identity_r3::ChallengePurpose::Login,
+                network_passphrase: identity_r3::STELLAR_TESTNET_PASSPHRASE,
+                now_secs: now,
+            })
+            .map_err(|err| match err {
+                identity_r3::IdentityError::Expired => ApiError::session_required(trace_id),
+                _ => ApiError::invalid_proof(trace_id),
+            })?;
+            if !ct_eq(&verified.tx_hash, &ch.digest) || verified.client_account != ch.wallet {
+                return Err(ApiError::invalid_proof(trace_id));
+            }
         }
         (ch.org_id.clone(), ch.wallet.clone())
     };
@@ -1656,6 +1914,61 @@ fn base32_decode_strkey(input: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+pub fn origin_domain(origin: &str) -> &str {
+    let trimmed = origin.trim().trim_end_matches('/');
+    let without_scheme = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .unwrap_or(trimmed);
+    without_scheme.split('/').next().unwrap_or(without_scheme)
+}
+
+fn parse_auth_signing_key(raw: &str) -> Result<[u8; 32], &'static str> {
+    let trimmed = raw.trim();
+    let hex_str = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+        .unwrap_or(trimmed);
+    if hex_str.len() == 64 && hex_str.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let mut out = [0u8; 32];
+        for (i, slot) in out.iter_mut().enumerate() {
+            *slot = u8::from_str_radix(&hex_str[i * 2..i * 2 + 2], 16)
+                .map_err(|_| AUTH_SIGNING_KEY_ERR)?;
+        }
+        return Ok(out);
+    }
+    if let Some(decoded) = base64_decode(trimmed) {
+        if decoded.len() == 32 {
+            let mut out = [0u8; 32];
+            out.copy_from_slice(&decoded);
+            return Ok(out);
+        }
+    }
+    Err(AUTH_SIGNING_KEY_ERR)
+}
+
+fn validate_testnet_origin(raw: &str) -> Result<String, &'static str> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() || trimmed.bytes().any(|b| b.is_ascii_whitespace()) {
+        return Err("ORBITRA_ORIGIN must be a valid https:// origin in TESTNET mode");
+    }
+    let rest = trimmed
+        .strip_prefix("https://")
+        .ok_or("ORBITRA_ORIGIN must use https:// in TESTNET mode")?;
+    let host = rest.split('/').next().unwrap_or("");
+    let host_no_port = host.split(':').next().unwrap_or("");
+    if host_no_port.is_empty()
+        || rest.contains('/')
+        || host_no_port.eq_ignore_ascii_case("localhost")
+        || host_no_port == "127.0.0.1"
+        || host_no_port == "0.0.0.0"
+        || host_no_port.starts_with('[')
+    {
+        return Err("ORBITRA_ORIGIN must be a public https:// origin without path in TESTNET mode");
+    }
+    Ok(trimmed.to_owned())
+}
+
 fn crc16_xmodem(data: &[u8]) -> u16 {
     let mut crc: u16 = 0;
     for &byte in data {
@@ -1669,4 +1982,667 @@ fn crc16_xmodem(data: &[u8]) -> u16 {
         }
     }
     crc
+}
+
+#[cfg(test)]
+mod r3_auth_tests {
+    use super::*;
+    use ed25519_dalek::Signer;
+    use stellar_strkey::ed25519::PublicKey as StrkeyPublicKey;
+    use stellar_xdr::curr::{
+        DecoratedSignature, Hash, Limits, ReadXdr, SequenceNumber, Signature, SignatureHint,
+        TransactionEnvelope, TransactionSignaturePayload,
+        TransactionSignaturePayloadTaggedTransaction, WriteXdr,
+    };
+
+    const TEST_ORIGIN: &str = "https://orbitra.79-137-204-191.nip.io";
+    const TEST_DOMAIN: &str = "orbitra.79-137-204-191.nip.io";
+    const TEST_ORG_ID: &str = "11111111-1111-4111-8111-111111111111";
+    const TEST_OTHER_ORG_ID: &str = "22222222-2222-4222-8222-222222222222";
+    const TEST_USER_ID: &str = "33333333-3333-4333-8333-333333333333";
+    const TEST_NOW: u64 = 1_797_600_000;
+
+    fn test_g_address(secret: &[u8; 32]) -> String {
+        let sk = SigningKey::from_bytes(secret);
+        StrkeyPublicKey(sk.verifying_key().to_bytes()).to_string()
+    }
+
+    fn testnet_state(server_secret: Option<[u8; 32]>, client_g: &str) -> AuthState {
+        let mut auth = AuthState::empty(TEST_ORIGIN);
+        auth.mode = Mode::Testnet;
+        auth.set_fixed_now_secs(TEST_NOW);
+        if let Some(secret) = server_secret {
+            auth.set_auth_signing_secret_for_test(secret);
+        }
+        auth.seed_org(TEST_ORG_ID, "Orbitra Test Org");
+        auth.seed_org(TEST_OTHER_ORG_ID, "Orbitra Other Org");
+        auth.seed_user(User {
+            id: TEST_USER_ID.to_owned(),
+            org_id: TEST_ORG_ID.to_owned(),
+            wallet: client_g.to_owned(),
+            role: Role::Admin,
+            enabled: true,
+        });
+        auth
+    }
+
+    fn json_headers(cookie: Option<&str>) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::ORIGIN, HeaderValue::from_static(TEST_ORIGIN));
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        if let Some(c) = cookie {
+            headers.insert(header::COOKIE, HeaderValue::from_str(c).expect("cookie"));
+        }
+        headers
+    }
+
+    fn sign_sep10_as_client(
+        unsigned_xdr: &str,
+        client_secret: &[u8; 32],
+        passphrase: &str,
+    ) -> String {
+        let limits = Limits::len(16_384);
+        let mut env = TransactionEnvelope::from_xdr_base64(unsigned_xdr, limits.clone())
+            .expect("decode xdr");
+        if let TransactionEnvelope::Tx(ref mut v1) = env {
+            let network_id = Hash(sha256(passphrase.as_bytes()));
+            let payload = TransactionSignaturePayload {
+                network_id,
+                tagged_transaction: TransactionSignaturePayloadTaggedTransaction::Tx(v1.tx.clone()),
+            };
+            let payload_bytes = payload.to_xdr(limits.clone()).expect("payload xdr");
+            let tx_hash = sha256(&payload_bytes);
+            let client_sk = SigningKey::from_bytes(client_secret);
+            let sig = client_sk.sign(&tx_hash);
+            let pubkey = client_sk.verifying_key().to_bytes();
+            let mut hint = [0u8; 4];
+            hint.copy_from_slice(&pubkey[28..32]);
+            let decorated = DecoratedSignature {
+                hint: SignatureHint(hint),
+                signature: Signature(sig.to_bytes().to_vec().try_into().expect("sig bytes")),
+            };
+            let mut sigs = v1.signatures.to_vec();
+            sigs.push(decorated);
+            v1.signatures = sigs.try_into().expect("sigs");
+        }
+        env.to_xdr_base64(limits).expect("encode xdr")
+    }
+
+    fn evm_addr_from_secret(secret: &[u8; 32]) -> String {
+        let sk = k256::ecdsa::SigningKey::from_bytes(secret.into()).expect("k256 key");
+        let encoded = sk.verifying_key().to_encoded_point(false);
+        let hash = identity_r3::keccak256(&encoded.as_bytes()[1..65]);
+        format!("0x{}", hex_lower(&hash[12..32]))
+    }
+
+    fn sign_siwe_b64(msg: &str, secret: &[u8; 32]) -> String {
+        let sk = k256::ecdsa::SigningKey::from_bytes(secret.into()).expect("k256 key");
+        let digest = identity_r3::eip191_personal_sign_hash(msg.as_bytes());
+        let (sig, rec_id) = sk
+            .sign_prehash_recoverable(&digest)
+            .expect("sign recoverable");
+        let mut sig65 = [0u8; 65];
+        sig65[..64].copy_from_slice(&sig.to_bytes());
+        sig65[64] = rec_id.to_byte() + 27;
+        base64_encode(&sig65)
+    }
+
+    async fn read_challenge(resp: Response) -> Challenge {
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = to_bytes(resp.into_body(), MAX_BODY_BYTES)
+            .await
+            .expect("read body");
+        serde_json::from_slice(&body).expect("parse challenge")
+    }
+
+    async fn issue_sep10_challenge(auth: &AuthState, client_g: &str) -> Challenge {
+        let req_bytes = serde_json::to_vec(&ChallengeRequest {
+            org_id: TEST_ORG_ID.to_owned(),
+            wallet: client_g.to_owned(),
+            kind: ProofKind::Sep10,
+        })
+        .expect("serialize");
+        let resp = handle_challenge(auth, &json_headers(None), &req_bytes, "trace-ch")
+            .await
+            .expect("challenge ok");
+        read_challenge(resp).await
+    }
+
+    async fn submit_verify(
+        auth: &AuthState,
+        challenge_id: &str,
+        signature: &str,
+    ) -> Result<Response, ApiError> {
+        let req_bytes = serde_json::to_vec(&Verify {
+            challenge_id: challenge_id.to_owned(),
+            signature: signature.to_owned(),
+        })
+        .expect("serialize");
+        handle_verify(auth, &json_headers(None), &req_bytes, "trace-v").await
+    }
+
+    #[test]
+    fn testnet_origin_rejects_localhost_http_and_paths() {
+        assert!(validate_testnet_origin("").is_err());
+        assert!(validate_testnet_origin("http://orbitra.example.com").is_err());
+        assert!(validate_testnet_origin("https://localhost:3000").is_err());
+        assert!(validate_testnet_origin("https://127.0.0.1:8080").is_err());
+        assert!(validate_testnet_origin("https://orbitra.example.com/app").is_err());
+        assert_eq!(
+            validate_testnet_origin("https://orbitra.79-137-204-191.nip.io/").unwrap(),
+            "https://orbitra.79-137-204-191.nip.io"
+        );
+    }
+
+    #[test]
+    fn random_32_uses_os_csprng_and_produces_distinct_values() {
+        let auth = AuthState::empty(TEST_ORIGIN);
+        let a = auth.random_32();
+        let b = auth.random_32();
+        assert_ne!(a, [0u8; 32]);
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn parse_auth_signing_key_accepts_hex_and_base64_and_rejects_malformed() {
+        let expected = [0xabu8; 32];
+        let lower_hex = hex_lower(&expected);
+        let upper_hex = lower_hex.to_ascii_uppercase();
+        let prefixed = format!("0x{lower_hex}");
+        let prefixed_upper = format!("0X{upper_hex}");
+        let b64 = base64_encode(&expected);
+
+        assert_eq!(parse_auth_signing_key(&lower_hex).unwrap(), expected);
+        assert_eq!(parse_auth_signing_key(&upper_hex).unwrap(), expected);
+        assert_eq!(parse_auth_signing_key(&prefixed).unwrap(), expected);
+        assert_eq!(parse_auth_signing_key(&prefixed_upper).unwrap(), expected);
+        assert_eq!(parse_auth_signing_key(&b64).unwrap(), expected);
+        assert_eq!(
+            parse_auth_signing_key(&format!("  {prefixed}\n")).unwrap(),
+            expected
+        );
+
+        assert_eq!(parse_auth_signing_key("bad").unwrap_err(), AUTH_SIGNING_KEY_ERR);
+        assert_eq!(
+            parse_auth_signing_key("0x1234").unwrap_err(),
+            AUTH_SIGNING_KEY_ERR
+        );
+        assert_eq!(
+            parse_auth_signing_key(&lower_hex[..63]).unwrap_err(),
+            AUTH_SIGNING_KEY_ERR
+        );
+        assert_eq!(
+            parse_auth_signing_key(&format!("{lower_hex}aa")).unwrap_err(),
+            AUTH_SIGNING_KEY_ERR
+        );
+        assert_eq!(
+            parse_auth_signing_key(&base64_encode(&[0xabu8; 31])).unwrap_err(),
+            AUTH_SIGNING_KEY_ERR
+        );
+        assert_eq!(
+            parse_auth_signing_key(&base64_encode(&[0xabu8; 33])).unwrap_err(),
+            AUTH_SIGNING_KEY_ERR
+        );
+    }
+
+    #[test]
+    fn auth_state_debug_redacts_signing_secret() {
+        let auth = AuthState::empty(TEST_ORIGIN);
+        assert!(!auth.has_auth_signing_secret());
+        let dbg_unset = format!("{auth:?}");
+        assert!(dbg_unset.contains("has_auth_signing_secret: false"));
+
+        let secret = [0xa5u8; 32];
+        auth.set_auth_signing_secret_for_test(secret);
+        assert!(auth.has_auth_signing_secret());
+        let dbg_set = format!("{auth:?}");
+        assert!(dbg_set.contains("has_auth_signing_secret: true"));
+        assert!(!dbg_set.contains("a5a5a5a5"));
+        assert!(!dbg_set.contains("165, 165"));
+    }
+
+    #[tokio::test]
+    async fn testnet_challenge_and_verify_fail_closed_when_signing_key_unset() {
+        let client_g = test_g_address(&[0x22u8; 32]);
+        let auth = testnet_state(None, &client_g);
+        let req_bytes = serde_json::to_vec(&ChallengeRequest {
+            org_id: TEST_ORG_ID.to_owned(),
+            wallet: client_g,
+            kind: ProofKind::Sep10,
+        })
+        .expect("serialize");
+        let err = handle_challenge(&auth, &json_headers(None), &req_bytes, "trace-503")
+            .await
+            .unwrap_err();
+        assert_eq!(err.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(err.body.code, ErrorCode::DependencyUnavailable);
+        assert_eq!(auth.challenge_count(), 0);
+
+        let verify_err = submit_verify(
+            &auth,
+            "44444444-4444-4444-8444-444444444444",
+            &base64_encode(&[1u8; 8]),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(verify_err.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(verify_err.body.code, ErrorCode::DependencyUnavailable);
+    }
+
+    #[tokio::test]
+    async fn testnet_sep10_challenge_verify_roundtrip_sets_cookie_and_csrf() {
+        let server_secret = [0x11u8; 32];
+        let client_secret = [0x22u8; 32];
+        let client_g = test_g_address(&client_secret);
+        let auth = testnet_state(Some(server_secret), &client_g);
+
+        let ch = issue_sep10_challenge(&auth, &client_g).await;
+        let env = TransactionEnvelope::from_xdr_base64(&ch.payload, Limits::len(16_384))
+            .expect("valid sep10 xdr");
+        match env {
+            TransactionEnvelope::Tx(v1) => {
+                assert_eq!(v1.tx.seq_num, SequenceNumber(0));
+                assert_eq!(v1.tx.operations.len(), 3);
+                assert_eq!(v1.signatures.len(), 1);
+            }
+            _ => panic!("expected TransactionEnvelope::Tx"),
+        }
+
+        let signed = sign_sep10_as_client(
+            &ch.payload,
+            &client_secret,
+            identity_r3::STELLAR_TESTNET_PASSPHRASE,
+        );
+        let resp = submit_verify(&auth, &ch.id, &signed)
+            .await
+            .expect("verify ok");
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        let cookie_hdr = resp
+            .headers()
+            .get(header::SET_COOKIE)
+            .expect("set-cookie")
+            .to_str()
+            .expect("cookie str");
+        assert!(cookie_hdr.starts_with("__Host-orbitra="));
+        assert!(cookie_hdr.contains("Secure; HttpOnly; SameSite=Strict; Path=/"));
+
+        let csrf = resp
+            .headers()
+            .get(CSRF_HEADER)
+            .expect("csrf header")
+            .to_str()
+            .expect("csrf str");
+        assert!(is_valid_hash(csrf));
+
+        let cookie_pair = cookie_hdr.split(';').next().expect("cookie pair");
+        let me_resp = handle_me(&auth, &json_headers(Some(cookie_pair)), "trace-me")
+            .expect("me ok");
+        assert_eq!(me_resp.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn testnet_verify_rejects_local_proof_wrong_signer_expired_and_replay() {
+        let server_secret = [0x11u8; 32];
+        let client_secret = [0x22u8; 32];
+        let other_secret = [0x33u8; 32];
+        let client_g = test_g_address(&client_secret);
+        let auth = testnet_state(Some(server_secret), &client_g);
+
+        let ch = issue_sep10_challenge(&auth, &client_g).await;
+
+        let err_literal = submit_verify(&auth, &ch.id, "ORBITRA-LOCAL-PROOF-V1")
+            .await
+            .unwrap_err();
+        assert_eq!(err_literal.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err_literal.body.code, ErrorCode::InvalidProof);
+
+        let legacy_sig = sign_local_challenge(&client_g, &ch.payload);
+        let err_legacy = submit_verify(&auth, &ch.id, &legacy_sig)
+            .await
+            .unwrap_err();
+        assert_eq!(err_legacy.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err_legacy.body.code, ErrorCode::InvalidProof);
+
+        let wrong_signer = sign_sep10_as_client(
+            &ch.payload,
+            &other_secret,
+            identity_r3::STELLAR_TESTNET_PASSPHRASE,
+        );
+        let err_wrong = submit_verify(&auth, &ch.id, &wrong_signer)
+            .await
+            .unwrap_err();
+        assert_eq!(err_wrong.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err_wrong.body.code, ErrorCode::InvalidProof);
+
+        // Failed attempts must not consume the challenge.
+        let valid_sig = sign_sep10_as_client(
+            &ch.payload,
+            &client_secret,
+            identity_r3::STELLAR_TESTNET_PASSPHRASE,
+        );
+        let ok = submit_verify(&auth, &ch.id, &valid_sig)
+            .await
+            .expect("valid sig succeeds after rejected attempts");
+        assert_eq!(ok.status(), StatusCode::OK);
+
+        // Replaying the consumed challenge must fail.
+        let err_replay = submit_verify(&auth, &ch.id, &valid_sig)
+            .await
+            .unwrap_err();
+        assert_eq!(err_replay.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(err_replay.body.code, ErrorCode::SessionRequired);
+
+        // Expired challenge must fail.
+        let ch2 = issue_sep10_challenge(&auth, &client_g).await;
+        let valid_sig2 = sign_sep10_as_client(
+            &ch2.payload,
+            &client_secret,
+            identity_r3::STELLAR_TESTNET_PASSPHRASE,
+        );
+        auth.advance_time_secs(CHALLENGE_TTL_SECS as i64 + 1);
+        let err_expired = submit_verify(&auth, &ch2.id, &valid_sig2)
+            .await
+            .unwrap_err();
+        assert_eq!(err_expired.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(err_expired.body.code, ErrorCode::SessionRequired);
+    }
+
+    #[tokio::test]
+    async fn testnet_siwe_challenge_returns_eip4361_and_login_verify_is_forbidden() {
+        let server_secret = [0x11u8; 32];
+        let client_secret = [0x22u8; 32];
+        let evm_secret = [0x55u8; 32];
+        let client_g = test_g_address(&client_secret);
+        let evm_addr = evm_addr_from_secret(&evm_secret);
+        let auth = testnet_state(Some(server_secret), &client_g);
+
+        let login_ch = issue_sep10_challenge(&auth, &client_g).await;
+        let login_sig = sign_sep10_as_client(
+            &login_ch.payload,
+            &client_secret,
+            identity_r3::STELLAR_TESTNET_PASSPHRASE,
+        );
+        let login_resp = submit_verify(&auth, &login_ch.id, &login_sig)
+            .await
+            .expect("login ok");
+        let cookie_pair = login_resp
+            .headers()
+            .get(header::SET_COOKIE)
+            .expect("cookie")
+            .to_str()
+            .expect("cookie str")
+            .split(';')
+            .next()
+            .expect("pair")
+            .to_owned();
+
+        // Cross-org SIWE challenge must be forbidden.
+        let cross_req = serde_json::to_vec(&ChallengeRequest {
+            org_id: TEST_OTHER_ORG_ID.to_owned(),
+            wallet: evm_addr.clone(),
+            kind: ProofKind::Siwe,
+        })
+        .expect("serialize");
+        let cross_err = handle_challenge(
+            &auth,
+            &json_headers(Some(&cookie_pair)),
+            &cross_req,
+            "trace-cross",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(cross_err.status, StatusCode::FORBIDDEN);
+
+        let siwe_req = serde_json::to_vec(&ChallengeRequest {
+            org_id: TEST_ORG_ID.to_owned(),
+            wallet: evm_addr.clone(),
+            kind: ProofKind::Siwe,
+        })
+        .expect("serialize");
+        let siwe_resp = handle_challenge(
+            &auth,
+            &json_headers(Some(&cookie_pair)),
+            &siwe_req,
+            "trace-siwe",
+        )
+        .await
+        .expect("siwe challenge ok");
+        let siwe_ch = read_challenge(siwe_resp).await;
+        let msg_bytes = base64_decode(&siwe_ch.payload).expect("base64 payload");
+        let msg = std::str::from_utf8(&msg_bytes).expect("utf8 siwe");
+        assert!(msg.starts_with(&format!(
+            "{TEST_DOMAIN} wants you to sign in with your Ethereum account:\n{evm_addr}"
+        )));
+        assert!(msg.contains("Chain ID: 11155111"));
+        assert!(msg.contains(&format!("Request ID: LINK_ACCOUNT:{TEST_ORG_ID}:{TEST_ORG_ID}")));
+
+        let siwe_sig = sign_siwe_b64(msg, &evm_secret);
+        let err_login = submit_verify(&auth, &siwe_ch.id, &siwe_sig)
+            .await
+            .unwrap_err();
+        assert_eq!(err_login.status, StatusCode::FORBIDDEN);
+        assert_eq!(err_login.body.code, ErrorCode::Forbidden);
+    }
+
+    #[test]
+    fn verify_link_proof_siwe_and_sep10_testnet_roundtrip_and_negatives() {
+        let server_secret = [0x11u8; 32];
+        let client_secret = [0x22u8; 32];
+        let evm_secret = [0x55u8; 32];
+        let client_g = test_g_address(&client_secret);
+        let server_pub = SigningKey::from_bytes(&server_secret)
+            .verifying_key()
+            .to_bytes();
+        let evm_addr = evm_addr_from_secret(&evm_secret);
+        let other_addr = evm_addr_from_secret(&[0x66u8; 32]);
+        let auth = testnet_state(Some(server_secret), &client_g);
+
+        let nonce = "abcdef0123456789";
+        let request_id = "LINK_ACCOUNT:org-1:tr-1";
+        let siwe_msg = identity_r3::format_siwe_message(&identity_r3::SiweMessageParams {
+            domain: TEST_DOMAIN,
+            address: &evm_addr,
+            statement: "Link this Ethereum Sepolia EOA to your Orbitra treasury.",
+            uri: TEST_ORIGIN,
+            chain_id: identity_r3::SEPOLIA_CHAIN_ID,
+            nonce,
+            issued_at: TEST_NOW,
+            expires_at: TEST_NOW + CHALLENGE_TTL_SECS,
+            request_id,
+        })
+        .expect("format siwe");
+        let siwe_payload_b64 = base64_encode(siwe_msg.as_bytes());
+        let siwe_sig_b64 = sign_siwe_b64(&siwe_msg, &evm_secret);
+        let expected_digest = identity_r3::eip191_personal_sign_hash(siwe_msg.as_bytes());
+
+        assert_eq!(
+            auth.verify_link_proof(
+                ProofKind::Siwe,
+                &siwe_payload_b64,
+                &evm_addr,
+                TEST_DOMAIN,
+                TEST_ORIGIN,
+                nonce,
+                request_id,
+                None,
+                &siwe_sig_b64,
+                TEST_NOW + 10,
+            )
+            .unwrap(),
+            expected_digest
+        );
+        assert_eq!(
+            auth.verify_link_proof(
+                ProofKind::Siwe,
+                &siwe_payload_b64,
+                &other_addr,
+                TEST_DOMAIN,
+                TEST_ORIGIN,
+                nonce,
+                request_id,
+                None,
+                &siwe_sig_b64,
+                TEST_NOW + 10,
+            )
+            .unwrap_err(),
+            identity_r3::IdentityError::AddressMismatch
+        );
+        let legacy_siwe = sign_local_challenge(&evm_addr, &siwe_payload_b64);
+        assert_eq!(
+            auth.verify_link_proof(
+                ProofKind::Siwe,
+                &siwe_payload_b64,
+                &evm_addr,
+                TEST_DOMAIN,
+                TEST_ORIGIN,
+                nonce,
+                request_id,
+                None,
+                &legacy_siwe,
+                TEST_NOW + 10,
+            )
+            .unwrap_err(),
+            identity_r3::IdentityError::InvalidSignature
+        );
+        assert_eq!(
+            auth.verify_link_proof(
+                ProofKind::Siwe,
+                &siwe_payload_b64,
+                &evm_addr,
+                TEST_DOMAIN,
+                TEST_ORIGIN,
+                nonce,
+                request_id,
+                None,
+                "ORBITRA-LOCAL-PROOF-V1",
+                TEST_NOW + 10,
+            )
+            .unwrap_err(),
+            identity_r3::IdentityError::InvalidSignature
+        );
+
+        let link_ch = identity_r3::build_sep10_challenge(&identity_r3::Sep10ChallengeParams {
+            server_secret: &server_secret,
+            client_account: &client_g,
+            domain: TEST_DOMAIN,
+            home_domain: TEST_DOMAIN,
+            purpose: identity_r3::ChallengePurpose::LinkAccount,
+            nonce: &[0x77u8; 32],
+            issued_at: TEST_NOW,
+            expires_at: TEST_NOW + CHALLENGE_TTL_SECS,
+            network_passphrase: identity_r3::STELLAR_TESTNET_PASSPHRASE,
+        })
+        .expect("build sep10 link challenge");
+        let link_sig = sign_sep10_as_client(
+            &link_ch.unsigned_xdr_b64,
+            &client_secret,
+            identity_r3::STELLAR_TESTNET_PASSPHRASE,
+        );
+        assert_eq!(
+            auth.verify_link_proof(
+                ProofKind::Sep10,
+                &link_ch.unsigned_xdr_b64,
+                &client_g,
+                TEST_DOMAIN,
+                TEST_ORIGIN,
+                nonce,
+                request_id,
+                Some(&server_pub),
+                &link_sig,
+                TEST_NOW + 10,
+            )
+            .unwrap(),
+            link_ch.tx_hash
+        );
+        assert_eq!(
+            auth.verify_link_proof(
+                ProofKind::Sep10,
+                &link_ch.unsigned_xdr_b64,
+                &client_g,
+                TEST_DOMAIN,
+                TEST_ORIGIN,
+                nonce,
+                request_id,
+                None,
+                &link_sig,
+                TEST_NOW + 10,
+            )
+            .unwrap_err(),
+            identity_r3::IdentityError::MissingSignature
+        );
+        let legacy_sep10 = sign_local_challenge(&client_g, &link_ch.unsigned_xdr_b64);
+        assert_eq!(
+            auth.verify_link_proof(
+                ProofKind::Sep10,
+                &link_ch.unsigned_xdr_b64,
+                &client_g,
+                TEST_DOMAIN,
+                TEST_ORIGIN,
+                nonce,
+                request_id,
+                Some(&server_pub),
+                &legacy_sep10,
+                TEST_NOW + 10,
+            )
+            .unwrap_err(),
+            identity_r3::IdentityError::InvalidXdr
+        );
+
+        let login_ch = identity_r3::build_sep10_challenge(&identity_r3::Sep10ChallengeParams {
+            server_secret: &server_secret,
+            client_account: &client_g,
+            domain: TEST_DOMAIN,
+            home_domain: TEST_DOMAIN,
+            purpose: identity_r3::ChallengePurpose::Login,
+            nonce: &[0x88u8; 32],
+            issued_at: TEST_NOW,
+            expires_at: TEST_NOW + CHALLENGE_TTL_SECS,
+            network_passphrase: identity_r3::STELLAR_TESTNET_PASSPHRASE,
+        })
+        .expect("build sep10 login challenge");
+        let login_sig = sign_sep10_as_client(
+            &login_ch.unsigned_xdr_b64,
+            &client_secret,
+            identity_r3::STELLAR_TESTNET_PASSPHRASE,
+        );
+        assert_eq!(
+            auth.verify_link_proof(
+                ProofKind::Sep10,
+                &login_ch.unsigned_xdr_b64,
+                &client_g,
+                TEST_DOMAIN,
+                TEST_ORIGIN,
+                nonce,
+                request_id,
+                Some(&server_pub),
+                &login_sig,
+                TEST_NOW + 10,
+            )
+            .unwrap_err(),
+            identity_r3::IdentityError::InvalidOperations
+        );
+
+        // Local mode remains backward compatible with ORBITRA-LOCAL-PROOF-V1.
+        let local = AuthState::local_default();
+        let local_payload = base64_encode(b"{\"local\":true}");
+        let local_sig = sign_local_challenge(&evm_addr, &local_payload);
+        assert!(local
+            .verify_link_proof(
+                ProofKind::Siwe,
+                &local_payload,
+                &evm_addr,
+                "localhost:3000",
+                "http://localhost:3000",
+                nonce,
+                request_id,
+                None,
+                &local_sig,
+                TEST_NOW,
+            )
+            .is_ok());
+    }
 }

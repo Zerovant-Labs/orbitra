@@ -45,6 +45,33 @@ const APP_NAV_ITEMS: readonly { label: string; href: string }[] = [
   { label: "Settings", href: "/app/settings" },
 ];
 
+const ORBAX_STELLAR_ASSET =
+  "stellar:testnet/credit/ORBAX:CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4";
+
+function resolveAssetMeta(assetId: string): { symbol: string; decimals: number } {
+  const upper = assetId.toUpperCase();
+  if (upper.includes("USDC")) {
+    return {
+      symbol: "USDC",
+      decimals: assetId.startsWith("eip155:") ? 6 : 7,
+    };
+  }
+  if (upper.includes("ORBLZ")) {
+    return {
+      symbol: "ORBLZ",
+      decimals: assetId.startsWith("eip155:") || upper.endsWith(":OFT") ? 6 : 7,
+    };
+  }
+  if (upper.includes("ORBAX") || upper.includes("CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4") || upper.includes("0XD1B63122")) {
+    return { symbol: "ORBAX", decimals: 6 };
+  }
+  return { symbol: "ASSET", decimals: 0 };
+}
+
+function routeHasSevenToSixPrecisionLoss(route: RouteId): boolean {
+  return route === "cctp-stellar-sepolia-usdc-v1" || route === "oft-stellar-sepolia-orblz-v1";
+}
+
 export function RawAmountCell({
   amount,
   decimals,
@@ -59,15 +86,16 @@ export function RawAmountCell({
 
   async function copyRaw() {
     try {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(amount);
+      if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+        throw new Error("Clipboard unavailable");
       }
+      await navigator.clipboard.writeText(amount);
       setCopied(true);
       setToast(TOAST_COPY.copied);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      setCopied(true);
-      setToast(TOAST_COPY.copied);
+      setCopied(false);
+      setToast("Clipboard unavailable. Select and copy the raw amount manually.");
     }
   }
 
@@ -109,14 +137,13 @@ export function AssetBalanceChart({ balances }: { balances: readonly Balance[] }
   return (
     <div className="orb-stack-24">
       {balances.map((item) => {
-        const isUsdc = item.observation.asset.includes("USDC");
-        const decimals = isUsdc ? 7 : 7;
-        const symbol = isUsdc ? "USDC" : "ORBLZ";
+        const { symbol, decimals } = resolveAssetMeta(item.observation.asset);
         const avail = BigInt(item.available);
         const held = BigInt(item.held);
         const inFlight = BigInt(item.inFlight);
-        const total = avail + held + inFlight || 1n;
-        const pct = (val: bigint) => Math.max(2, Number((val * 100n) / total));
+        const total = avail + held + inFlight;
+        const pct = (val: bigint) =>
+          val <= 0n || total <= 0n ? 0 : Math.max(2, Number((val * 100n) / total));
 
         return (
           <div key={item.observation.id} className="orb-stack-12">
@@ -686,14 +713,15 @@ export function AppOverviewView() {
                 </thead>
                 <tbody>
                   {treasuryBalances.map((b) => {
-                    const symbol = b.observation.asset.includes("USDC") ? "USDC" : "ORBLZ";
+                    const { symbol, decimals } = resolveAssetMeta(b.observation.asset);
+                    const destDecimals = symbol === "ASSET" ? 0 : 6;
                     return (
                       <tr key={b.observation.id}>
                         <td><span className="orb-code-id">{b.observation.asset}</span></td>
-                        <td><RawAmountCell amount={b.available} decimals={7} symbol={symbol} /></td>
-                        <td className="orb-num">{formatAtomicAmount(b.held, 7)} {symbol}</td>
-                        <td className="orb-num">{formatAtomicAmount(b.inFlight, 7)} {symbol}</td>
-                        <td className="orb-num">{formatAtomicAmount(b.received, 6)} {symbol}</td>
+                        <td><RawAmountCell amount={b.available} decimals={decimals} symbol={symbol} /></td>
+                        <td className="orb-num">{formatAtomicAmount(b.held, decimals)} {symbol}</td>
+                        <td className="orb-num">{formatAtomicAmount(b.inFlight, decimals)} {symbol}</td>
+                        <td className="orb-num">{formatAtomicAmount(b.received, destDecimals)} {symbol}</td>
                       </tr>
                     );
                   })}
@@ -1377,6 +1405,7 @@ export function NewPolicyView() {
             <select id="np-asset" className="orb-select" value={asset} onChange={(e) => setAsset(e.target.value)}>
               <option value={FIXTURE_IDS.usdcStellarAsset}>Stellar Testnet USDC (7 decimals)</option>
               <option value={FIXTURE_IDS.orblzAsset}>ORBLZ (7 decimals)</option>
+              <option value={ORBAX_STELLAR_ASSET}>ORBAX (6 decimals)</option>
             </select>
           </div>
         </section>
@@ -1818,7 +1847,11 @@ export function TransferForm() {
   });
   const evalGuard = guard("evaluate");
 
-  const dustWarning = isPositiveCanonicalAmount(gross) && hasSeventhDigitDust(gross);
+  const dustWarning =
+    routeHasSevenToSixPrecisionLoss(route) &&
+    isPositiveCanonicalAmount(gross) &&
+    hasSeventhDigitDust(gross);
+  const selectedAssetMeta = resolveAssetMeta(asset);
 
   return (
     <WorkspaceFrame
@@ -1847,7 +1880,7 @@ export function TransferForm() {
             <option value={FIXTURE_IDS.usdcStellarAsset}>Stellar Testnet USDC (7 decimals)</option>
             <option value={FIXTURE_IDS.usdcSepoliaAsset}>Sepolia USDC (6 decimals)</option>
             <option value={FIXTURE_IDS.orblzAsset}>ORBLZ (7 decimals)</option>
-            <option value="stellar:testnet/credit/ORBAX:CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4">ORBAX (7 decimals)</option>
+            <option value={ORBAX_STELLAR_ASSET}>ORBAX (6 decimals)</option>
           </select>
         </div>
       </section>
@@ -1872,7 +1905,9 @@ export function TransferForm() {
       <section className="orb-panel" aria-labelledby="nt-amt-h">
         <h2 id="nt-amt-h">Amount</h2>
         <div className="orb-field">
-          <label htmlFor="nt-gross" className="orb-label">Gross atomic units (7 decimals)</label>
+          <label htmlFor="nt-gross" className="orb-label">
+            Gross atomic units ({selectedAssetMeta.decimals > 0 ? `${selectedAssetMeta.decimals} decimals` : "raw"})
+          </label>
           <input id="nt-gross" className="orb-input" value={gross} onChange={(e) => setGross(e.target.value)} />
         </div>
         {dustWarning ? (

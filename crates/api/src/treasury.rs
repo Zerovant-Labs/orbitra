@@ -1,5 +1,5 @@
 use crate::auth::{
-    apply_private_headers, base64_decode, base64_encode, base64url_decode, base64url_encode, ct_eq,
+    apply_private_headers, base64_decode, base64_encode, base64url_decode, base64url_encode,
     extract_idempotency_key, format_utc_rfc3339, hex_prefixed, is_valid_address, is_valid_amount,
     is_valid_asset_id, is_valid_evm_address, is_valid_hash, is_valid_network_address,
     is_valid_stellar_strkey, is_valid_utc_rfc3339, is_valid_uuid_v4, json_cached_response,
@@ -238,6 +238,11 @@ pub struct IssuedLinkChallenge {
     pub payload_b64: String,
     pub expires_at: u64,
     pub used: bool,
+    pub expected_domain: String,
+    pub expected_uri: String,
+    pub nonce: String,
+    pub request_id: String,
+    pub server_pubkey: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Debug)]
@@ -261,7 +266,7 @@ pub struct ProposalRow {
     pub gross: String,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct BackendStore {
     pub next_row_no: u64,
     pub orgs: BTreeMap<String, Organization>,
@@ -333,6 +338,36 @@ impl BackendState {
         payload_b64: String,
         expires_at: u64,
     ) {
+        self.record_challenge_r3(
+            id,
+            org_id,
+            wallet,
+            kind,
+            payload_b64,
+            expires_at,
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            None,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_challenge_r3(
+        &self,
+        id: String,
+        org_id: String,
+        wallet: String,
+        kind: ProofKind,
+        payload_b64: String,
+        expires_at: u64,
+        expected_domain: String,
+        expected_uri: String,
+        nonce: String,
+        request_id: String,
+        server_pubkey: Option<[u8; 32]>,
+    ) {
         let mut s = self.store.write().expect("backend write lock");
         s.link_challenges.insert(
             id.clone(),
@@ -344,6 +379,11 @@ impl BackendState {
                 payload_b64,
                 expires_at,
                 used: false,
+                expected_domain,
+                expected_uri,
+                nonce,
+                request_id,
+                server_pubkey,
             },
         );
     }
@@ -2014,12 +2054,31 @@ pub async fn link_account(
         {
             return Err(ApiError::invalid_proof(trace_id));
         }
-        if auth.mode != orbitra_rail_common::Mode::Local {
-            return Err(ApiError::invalid_proof(trace_id));
-        }
-        let expected_sig =
-            sha256(format!("ORBITRA-LOCAL-PROOF-V1:{}:{}", ch.wallet, ch.payload_b64).as_bytes());
-        if !ct_eq(&sig_bytes, &expected_sig) {
+        let expected_domain = if ch.expected_domain.is_empty() {
+            auth.origin_domain()
+        } else {
+            ch.expected_domain.as_str()
+        };
+        let expected_uri = if ch.expected_uri.is_empty() {
+            auth.allowed_origin.as_str()
+        } else {
+            ch.expected_uri.as_str()
+        };
+        if auth
+            .verify_link_proof(
+                ch.kind,
+                &ch.payload_b64,
+                &ch.wallet,
+                expected_domain,
+                expected_uri,
+                &ch.nonce,
+                &ch.request_id,
+                ch.server_pubkey.as_ref(),
+                &body.proof.signature,
+                now,
+            )
+            .is_err()
+        {
             return Err(ApiError::invalid_proof(trace_id));
         }
 

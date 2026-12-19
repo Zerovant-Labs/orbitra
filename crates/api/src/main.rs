@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod health;
+pub mod identity_r3;
 pub mod intents;
 pub mod pg;
 pub mod rails;
@@ -412,14 +413,31 @@ async fn challenge_endpoint(
     if let Ok(Json(ch)) = Json::<Challenge>::from_bytes(&body_bytes) {
         let exp = treasury::parse_rfc3339_utc_seconds(&ch.expires_at)
             .unwrap_or_else(|_| state.auth.now_secs().saturating_add(120));
-        backend.record_challenge(
-            ch.id,
-            req_body.org_id,
-            req_body.wallet,
-            req_body.kind,
-            ch.payload,
-            exp,
-        );
+        if let Some(rec) = state.auth.challenge_record(&ch.id) {
+            let request_id = format!("LINK_ACCOUNT:{}:{}", req_body.org_id, req_body.org_id);
+            backend.record_challenge_r3(
+                ch.id,
+                req_body.org_id,
+                req_body.wallet,
+                req_body.kind,
+                ch.payload,
+                exp,
+                rec.expected_domain,
+                rec.expected_uri,
+                rec.nonce,
+                request_id,
+                rec.server_pubkey,
+            );
+        } else {
+            backend.record_challenge(
+                ch.id,
+                req_body.org_id,
+                req_body.wallet,
+                req_body.kind,
+                ch.payload,
+                exp,
+            );
+        }
     }
     Ok(Response::from_parts(
         parts,
@@ -1880,11 +1898,28 @@ async fn persist_after_mutation(
         *request.method(),
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
     );
+    let rollback_snapshot = if is_mutation {
+        state.backend.as_ref().and_then(|backend| {
+            backend.pg.as_ref()?;
+            backend
+                .store
+                .read()
+                .ok()
+                .map(|guard| guard.clone())
+        })
+    } else {
+        None
+    };
     let response = next.run(request).await;
     if is_mutation && response.status().as_u16() < 400 {
         if let Some(backend) = &state.backend {
             if let Some(pg) = &backend.pg {
                 if let Err(err) = pg.sync_from_backend(backend).await {
+                    if let Some(prev) = rollback_snapshot {
+                        if let Ok(mut guard) = backend.store.write() {
+                            *guard = prev;
+                        }
+                    }
                     let trace_id = state.auth.next_trace_id();
                     let mut resp = ApiError::dependency_unavailable(trace_id).into_response();
                     apply_private_headers(resp.headers_mut());
@@ -2245,7 +2280,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 format!("0x{}", config.spec_digest)
             };
-            let auth = AuthState::from_testnet_env(prefixed_digest);
+            let auth = AuthState::from_testnet_env(prefixed_digest).map_err(std::io::Error::other)?;
             let mut backend = BackendState::from_env();
             backend.config.epoch = config.epoch.clone();
             backend.config.rails.mode = "TESTNET".to_owned();

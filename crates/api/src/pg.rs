@@ -20,6 +20,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const MIGRATION_0001_SQL: &str = include_str!("../../../migrations/0001_foundation.sql");
 const MIGRATION_0002_SQL: &str = include_str!("../../../migrations/0002_projection.sql");
+const MIGRATION_0003_SQL: &str = include_str!("../../../migrations/0003_r3_auth.sql");
+const MIGRATION_0004_SQL: &str = include_str!("../../../migrations/0004_r3_preparations.sql");
+const MIGRATION_0005_SQL: &str = include_str!("../../../migrations/0005_r3_observations.sql");
 
 #[derive(Clone, Debug)]
 pub struct PgStore {
@@ -93,6 +96,41 @@ impl PgStore {
             .map_err(|e| format!("postgres ping failed: {e}"))
     }
 
+    pub async fn indexer_checkpoint_health(
+        &self,
+        org_ids: &[String],
+        now_secs: u64,
+    ) -> Result<(Option<u64>, bool), String> {
+        let mut oldest_updated_secs: Option<u64> = None;
+        for org_id in org_ids {
+            let mut tx = self
+                .pool
+                .begin()
+                .await
+                .map_err(|e| format!("checkpoint health begin tx: {e}"))?;
+            normalize_tx(&mut tx, org_id).await?;
+            let min_epoch: Option<i64> = sqlx::query_scalar(
+                "SELECT MIN(EXTRACT(EPOCH FROM updated_at))::bigint FROM orb_indexer_checkpoint WHERE org_id = $1::uuid",
+            )
+            .bind(org_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| format!("checkpoint health query: {e}"))?;
+            tx.commit()
+                .await
+                .map_err(|e| format!("checkpoint health commit: {e}"))?;
+            if let Some(ts) = min_epoch {
+                let ts_u64 = u64::try_from(ts.max(0)).unwrap_or(0);
+                oldest_updated_secs = Some(match oldest_updated_secs {
+                    Some(prev) => prev.min(ts_u64),
+                    None => ts_u64,
+                });
+            }
+        }
+        let lag = oldest_updated_secs.map(|ts| now_secs.saturating_sub(ts));
+        Ok((lag, false))
+    }
+
     pub async fn ensure_schema(&self) -> Result<(), String> {
         let mut conn = self
             .pool
@@ -136,6 +174,31 @@ impl PgStore {
                     .execute(&mut *conn)
                     .await
                     .map_err(|e| format!("apply 0002_projection.sql failed: {e}"))?;
+            }
+            for (marker, sql, name) in [
+                ("public.orb_invitation", MIGRATION_0003_SQL, "0003_r3_auth.sql"),
+                (
+                    "public.orb_broadcast_lease",
+                    MIGRATION_0004_SQL,
+                    "0004_r3_preparations.sql",
+                ),
+                (
+                    "public.orb_dead_letter",
+                    MIGRATION_0005_SQL,
+                    "0005_r3_observations.sql",
+                ),
+            ] {
+                let present: Option<String> = sqlx::query_scalar("SELECT to_regclass($1)::text")
+                    .bind(marker)
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check {marker} failed: {e}"))?;
+                if present.is_none() {
+                    sqlx::raw_sql(sql)
+                        .execute(&mut *conn)
+                        .await
+                        .map_err(|e| format!("apply {name} failed: {e}"))?;
+                }
             }
             Ok(())
         }
@@ -1506,6 +1569,11 @@ impl PgStore {
                         payload_b64: String::new(),
                         expires_at,
                         used: r.get("used"),
+                        expected_domain: String::new(),
+                        expected_uri: String::new(),
+                        nonce: String::new(),
+                        request_id: String::new(),
+                        server_pubkey: None,
                     },
                 );
             }
@@ -1908,10 +1976,18 @@ pub fn audit_chain_head(store: &BackendStore, org_id: &str, treasury_id: &str) -
 
 pub fn distinct_table_count_in_migrations() -> usize {
     let mut seen = BTreeSet::new();
-    for line in MIGRATION_0001_SQL.lines() {
-        if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
-            if let Some(name) = rest.split([' ', '(']).next() {
-                seen.insert(name);
+    for sql in [
+        MIGRATION_0001_SQL,
+        MIGRATION_0003_SQL,
+        MIGRATION_0004_SQL,
+        MIGRATION_0005_SQL,
+    ] {
+        for line in sql.lines() {
+            if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
+                let trimmed = rest.strip_prefix("IF NOT EXISTS ").unwrap_or(rest);
+                if let Some(name) = trimmed.split([' ', '(']).next() {
+                    seen.insert(name);
+                }
             }
         }
     }
@@ -1923,8 +1999,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migration_bundles_contain_all_34_tables_and_enum_roundtrips() {
-        assert_eq!(distinct_table_count_in_migrations(), 34);
+    fn migration_bundles_contain_all_38_tables_and_enum_roundtrips() {
+        assert_eq!(distinct_table_count_in_migrations(), 38);
         let status_s = enum_to_db_str(&Status::AwaitingApproval).expect("status encode");
         assert_eq!(status_s, "AWAITING_APPROVAL");
         assert_eq!(
@@ -2302,6 +2378,11 @@ mod tests {
                     payload_b64: "cGF5bG9hZA".to_owned(),
                     expires_at: 1_797_465_900,
                     used: true,
+                    expected_domain: String::new(),
+                    expected_uri: String::new(),
+                    nonce: String::new(),
+                    request_id: String::new(),
+                    server_pubkey: None,
                 },
             );
         }

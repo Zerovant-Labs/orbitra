@@ -1063,7 +1063,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
         createdAt: "2026-12-18T12:00:00Z",
       },
     ],
-    accounts: [
+    accounts: isTestnetEnv ? [] : [
       {
         id: FIXTURE_IDS.primaryAccountId,
         orgId: FIXTURE_IDS.orgId,
@@ -1083,7 +1083,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
         enabled: true,
       },
     ],
-    balances: [
+    balances: isTestnetEnv ? [] : [
       {
         observation: {
           id: "00000000-0000-4000-8000-000000000001",
@@ -1121,7 +1121,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
         stale: false,
       },
     ],
-    policies: [
+    policies: isTestnetEnv ? [] : [
       {
         id: "00000000-0000-4000-8000-000000000002",
         orgId: FIXTURE_IDS.orgId,
@@ -1141,7 +1141,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
         state: "DRAFT",
       },
     ],
-    delegations: [
+    delegations: isTestnetEnv ? [] : [
       {
         id: "00000000-0000-4000-8000-000000000001",
         orgId: FIXTURE_IDS.orgId,
@@ -1154,7 +1154,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
         revoked: false,
       },
     ],
-    proposals: [
+    proposals: isTestnetEnv ? [] : [
       {
         id: "00000000-0000-4000-8000-000000000001",
         orgId: FIXTURE_IDS.orgId,
@@ -1167,7 +1167,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
         createdAt: "2026-12-18T12:00:00Z",
       },
     ],
-    quotes: [
+    quotes: isTestnetEnv ? [] : [
       {
         id: "00000000-0000-4000-8000-000000000001",
         orgId: FIXTURE_IDS.orgId,
@@ -1188,8 +1188,8 @@ export function createInitialWorkspaceState(): WorkspaceState {
         snapshot: FIXTURE_IDS.zeroHash,
       },
     ],
-    intents,
-    ledger: [
+    intents: isTestnetEnv ? [] : intents,
+    ledger: isTestnetEnv ? [] : [
       {
         id: "00000000-0000-4000-8000-000000000001",
         orgId: FIXTURE_IDS.orgId,
@@ -1227,7 +1227,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
         occurredAt: "2026-12-18T12:00:00Z",
       },
     ],
-    audit: [
+    audit: isTestnetEnv ? [] : [
       {
         id: "00000000-0000-4000-8000-000000000001",
         orgId: FIXTURE_IDS.orgId,
@@ -1259,7 +1259,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
     discardedPreparationReason: null,
     toast: null,
     lastError: null,
-    lastObservedAt: "2026-12-18T12:00:00Z",
+    lastObservedAt: isTestnetEnv ? "" : "2026-12-18T12:00:00Z",
   };
 }
 
@@ -1414,19 +1414,23 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     try {
+      if (process.env.NEXT_PUBLIC_ORBITRA_MODE === "TESTNET") {
+        window.sessionStorage.removeItem(STORAGE_KEY);
+        return;
+      }
       const saved = window.sessionStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as Partial<WorkspaceState>;
         if (
           parsed &&
-          (parsed.mode === "LOCAL" || parsed.mode === "TESTNET") &&
+          parsed.mode === "LOCAL" &&
           Array.isArray(parsed.treasuries)
         ) {
           const normalizedTheme = parsed.theme === "dark" ? "dark" : "ember";
           setState((prev) => ({
             ...prev,
             ...parsed,
-            mode: parsed.mode === "TESTNET" ? "TESTNET" : "LOCAL",
+            mode: "LOCAL",
             backendReachable: Boolean(parsed.backendReachable),
             unknownTxHashes: parsed.unknownTxHashes ?? {},
             discardedPreparationReason: parsed.discardedPreparationReason ?? null,
@@ -1599,19 +1603,37 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         if (cancelled) {
           return;
         }
+        const isLiveTestnet = caps.mode === "TESTNET" || runtimeMode === "TESTNET";
         setState((prev) => ({
           ...prev,
-          mode:
-            caps.mode === "TESTNET" || runtimeMode === "TESTNET"
-              ? "TESTNET"
-              : prev.mode,
+          mode: isLiveTestnet ? "TESTNET" : prev.mode,
           backendReachable: true,
-          role: restored.identity ? restored.identity.user.role : prev.role,
+          role: restored.identity
+            ? restored.identity.user.role
+            : isLiveTestnet
+              ? "PUBLIC"
+              : prev.role,
           activeAddress: restored.identity
             ? restored.identity.user.wallet
-            : prev.activeAddress,
-          walletConnected: restored.identity ? true : prev.walletConnected,
-          sessionAuthenticated: restored.identity ? true : prev.sessionAuthenticated,
+            : isLiveTestnet
+              ? ""
+              : prev.activeAddress,
+          walletConnected: restored.identity ? true : isLiveTestnet ? false : prev.walletConnected,
+          sessionAuthenticated: restored.identity
+            ? true
+            : isLiveTestnet
+              ? false
+              : prev.sessionAuthenticated,
+          treasuries: isLiveTestnet && !restored.identity ? [] : prev.treasuries,
+          accounts: isLiveTestnet && !restored.identity ? [] : prev.accounts,
+          balances: isLiveTestnet && !restored.identity ? [] : prev.balances,
+          policies: isLiveTestnet && !restored.identity ? [] : prev.policies,
+          delegations: isLiveTestnet && !restored.identity ? [] : prev.delegations,
+          proposals: isLiveTestnet && !restored.identity ? [] : prev.proposals,
+          quotes: isLiveTestnet && !restored.identity ? [] : prev.quotes,
+          intents: isLiveTestnet && !restored.identity ? [] : prev.intents,
+          ledger: isLiveTestnet && !restored.identity ? [] : prev.ledger,
+          audit: isLiveTestnet && !restored.identity ? [] : prev.audit,
           toast: restored.pending ? restored.message : prev.toast,
         }));
         if (restored.identity) {
@@ -1646,6 +1668,14 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!hydrated || typeof window === "undefined") {
+      return;
+    }
+    if (state.mode === "TESTNET" || process.env.NEXT_PUBLIC_ORBITRA_MODE === "TESTNET") {
+      try {
+        window.sessionStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Ignore storage cleanup errors
+      }
       return;
     }
     try {
