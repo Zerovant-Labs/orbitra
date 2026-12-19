@@ -26,9 +26,5 @@ This folder mixes two generations of captures. Check the "UI" column before usin
 | `screenshots/app-recovery-desktop-dark.png` | `/app/recovery` | 1440x900 | Signed-out state: wallet connection / session authentication required; workspace navigation | pre-redesign |
 | `screenshots/app-ledger-desktop-dark.png` | `/app/ledger` | 1440x900 | Signed-out state: wallet connection / session authentication required; workspace navigation | pre-redesign |
 | `screenshots/app-audit-desktop-dark.png` | `/app/audit` | 1440x900 | Signed-out state: wallet connection / session authentication required; workspace navigation | pre-redesign |
-| `screenshots/app-overview-mobile-dark.png` | `/app` | 390x844 | Signed-out state: wallet connection / session authentication required; workspace navigation | pre-redesign |
-| `screenshots/docs-policies-mobile-dark.png` | `/docs/concepts/policies` | 390x844 | Documentation portal page | pre-redesign |
-| `screenshots/app-policies-mobile-dark.png` | `/app/policies` | 390x844 | Signed-out state: wallet connection / session authentication required; workspace navigation | pre-redesign |
 | `before/docs-policies-before-desktop-dark.png` | `/docs/concepts/policies` | 1440x900 | Documentation portal page (current, pre-redesign) | pre-redesign |
-| `before/docs-policies-before-mobile-dark.png` | `/docs/concepts/policies` | 390x844 | Documentation portal page (current, pre-redesign) | pre-redesign |
 | `before/docs-home-before-desktop-dark.png` | `/docs` | 1440x900 | Documentation portal page (current, pre-redesign) | pre-redesign |
