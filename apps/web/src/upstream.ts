@@ -54,17 +54,39 @@ const FORWARD_RESPONSE_HEADERS = [
   "retry-after",
 ] as const;
 
+const MAX_PROXY_BODY_BYTES = 65_536;
+
 function failClosedUnavailable(traceSuffix: string): Response {
   return Response.json(
     {
       code: "DEPENDENCY_UNAVAILABLE",
-      message: "Backend API upstream is unavailable in standalone local web mode.",
+      message: "Backend API upstream is unavailable.",
       nextStep: "Start orbitra-api and configure ORBITRA_API_UPSTREAM.",
       retryable: true,
       traceId: `web-proxy-${traceSuffix}`,
     },
     {
       status: 503,
+      headers: {
+        "cache-control": "private, no-store, max-age=0",
+        "x-content-type-options": "nosniff",
+        "x-robots-tag": "noindex, nofollow",
+      },
+    }
+  );
+}
+
+function rejectProxyRequest(status: number, code: string, message: string, traceSuffix: string): Response {
+  return Response.json(
+    {
+      code,
+      message,
+      nextStep: "Check the request path and payload size.",
+      retryable: false,
+      traceId: `web-proxy-${traceSuffix}`,
+    },
+    {
+      status,
       headers: {
         "cache-control": "private, no-store, max-age=0",
         "x-content-type-options": "nosniff",
@@ -91,7 +113,17 @@ export async function proxyOrbitraApi(req: Request, pathAndQuery: string): Promi
 
   const method = req.method.toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
+  const contentLengthHeader = req.headers.get("content-length");
+  if (hasBody && contentLengthHeader) {
+    const parsedLen = Number.parseInt(contentLengthHeader, 10);
+    if (Number.isFinite(parsedLen) && parsedLen > MAX_PROXY_BODY_BYTES) {
+      return rejectProxyRequest(413, "TOO_LARGE", "Request exceeds the 64 KiB limit.", "too-large");
+    }
+  }
   const body = hasBody ? await req.arrayBuffer() : undefined;
+  if (body && body.byteLength > MAX_PROXY_BODY_BYTES) {
+    return rejectProxyRequest(413, "TOO_LARGE", "Request exceeds the 64 KiB limit.", "too-large");
+  }
 
   try {
     const upstreamResp = await fetch(target, {
@@ -99,7 +131,7 @@ export async function proxyOrbitraApi(req: Request, pathAndQuery: string): Promi
       headers,
       body: hasBody && body && body.byteLength > 0 ? body : undefined,
       redirect: "manual",
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(15000),
     });
 
     const respHeaders = new Headers();
@@ -130,6 +162,12 @@ export async function proxyOrbitraApi(req: Request, pathAndQuery: string): Promi
     respHeaders.set("x-content-type-options", "nosniff");
     respHeaders.set("x-robots-tag", "noindex, nofollow");
 
+    if (upstreamResp.status === 204 || upstreamResp.status === 304) {
+      return new Response(null, {
+        status: upstreamResp.status,
+        headers: respHeaders,
+      });
+    }
     const buf = await upstreamResp.arrayBuffer();
     return new Response(buf, {
       status: upstreamResp.status,

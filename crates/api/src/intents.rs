@@ -1900,8 +1900,7 @@ pub async fn reclaim_intent(
         if body.digest != intent_digest || status != Status::ActionFailed {
             return Err(state_conflict(trace_id));
         }
-        if !claim_beneficiary.starts_with("0x")
-            && ctx.session.user.role != Role::Admin
+        if ctx.session.user.role != Role::Admin
             && !ctx
                 .session
                 .user

@@ -8,8 +8,8 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: review-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: false
 
 jobs:
   classify:
@@ -49,7 +49,7 @@ jobs:
             decision=BLOCK_UNMAPPED
           elif [[ $DRAFT == false && $risk != C2 ]]; then
             decision=NOT_REQUIRED
-          elif [[ $DRAFT == false && $ACTIVITY == ready_for_review && ( ${ACTOR,,} == integral-830 || ${ACTOR,,} == dimank92 ) ]]; then
+          elif [[ $DRAFT == false && $risk == C2 ]]; then
             decision=RUN
           fi
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"

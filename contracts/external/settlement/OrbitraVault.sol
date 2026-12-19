@@ -93,7 +93,7 @@ contract OrbitraVault {
         if (sourceMessenger_ == bytes32(0) || sourceTreasury_ == bytes32(0) || sourceToken_ == bytes32(0)) {
             revert Orbitra(ERR_EVIDENCE);
         }
-        if (referenceDeposit_.code.length == 0) {
+        if (transmitter_.code.length == 0 || token_.code.length == 0 || referenceDeposit_.code.length == 0) {
             revert Orbitra(ERR_RECIPIENT);
         }
         if (

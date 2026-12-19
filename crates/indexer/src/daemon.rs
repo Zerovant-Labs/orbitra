@@ -18,6 +18,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_POLL_SECS: u64 = 5;
 const DEFAULT_WORKER_ID: &str = "orbitra-indexer-daemon";
+const DAEMON_MAX_ATTEMPTS: i32 = 8;
 const DEFAULT_LOCAL_VAULT_EVM: [u8; 20] = [0x22; 20];
 const DEFAULT_REFERENCE_DEPOSIT_EVM: [u8; 20] = [0x34; 20];
 const DEFAULT_LZ_ENDPOINT_STELLAR: &str =
@@ -414,6 +415,10 @@ async fn upsert_org_checkpoints(
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("checkpoint set_config failed: {e}"))?;
+    sqlx::query("SET LOCAL ROLE orbitra_runtime")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("checkpoint role failed: {e}"))?;
 
     for tip in tips {
         let net = network_str(&tip.network);
@@ -465,6 +470,10 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, S
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("lease set_config failed: {e}"))?;
+    sqlx::query("SET LOCAL ROLE orbitra_runtime")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("lease role failed: {e}"))?;
 
     let rows = sqlx::query(
         "SELECT j.id::text AS job_id,
@@ -539,6 +548,17 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, S
         let ct_tx_hash: Option<String> = row.get("ct_tx_hash");
         let prep_tx_hash: Option<String> = row.get("prep_tx_hash");
         let Some(raw_tx_hash) = ct_tx_hash.or(prep_tx_hash) else {
+            if attempts.saturating_add(1) >= DAEMON_MAX_ATTEMPTS {
+                sqlx::query(
+                    "UPDATE orb_outbox_job SET outcome = 'FAILED', lease_until = now() \
+                     WHERE org_id = $1::uuid AND id = $2::uuid",
+                )
+                .bind(org_id)
+                .bind(&job_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("dead-letter missing-tx job failed: {e}"))?;
+            }
             continue;
         };
 
@@ -604,6 +624,10 @@ async fn persist_job_facts(
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("persist set_config failed: {e}"))?;
+    sqlx::query("SET LOCAL ROLE orbitra_runtime")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("persist role failed: {e}"))?;
 
     let mut persisted = 0usize;
     let source_tx_uuid = ensure_uuid("orb_chain_transaction", org_id, &job.source_tx.id);
@@ -789,6 +813,17 @@ async fn persist_job_facts(
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("settle orb_outbox_job failed: {e}"))?;
+    } else if job.attempts >= DAEMON_MAX_ATTEMPTS {
+        sqlx::query(
+            "UPDATE orb_outbox_job
+             SET outcome = 'FAILED', lease_until = now()
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(&job.job_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("dead-letter orb_outbox_job failed: {e}"))?;
     } else {
         let backoff_secs =
             i32::from(2i16.saturating_pow(u32::try_from(job.attempts.min(5)).unwrap_or(1))).min(60);
@@ -827,20 +862,38 @@ async fn requeue_job_with_backoff(
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("requeue set_config failed: {e}"))?;
-    let backoff_secs =
-        i32::from(2i16.saturating_pow(u32::try_from(attempts.min(5)).unwrap_or(1))).min(60);
-    sqlx::query(
-        "UPDATE orb_outbox_job
-         SET due_at = now() + ($3 * interval '1 second'),
-             lease_until = now()
-         WHERE org_id = $1::uuid AND id = $2::uuid",
-    )
-    .bind(org_id)
-    .bind(job_id)
-    .bind(backoff_secs)
-    .execute(&mut *tx)
-    .await
-    .map_err(|e| format!("requeue update failed: {e}"))?;
+    sqlx::query("SET LOCAL ROLE orbitra_runtime")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("requeue role failed: {e}"))?;
+    if attempts >= DAEMON_MAX_ATTEMPTS {
+        sqlx::query(
+            "UPDATE orb_outbox_job
+             SET outcome = 'FAILED',
+                 lease_until = now()
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(job_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("dead-letter update failed: {e}"))?;
+    } else {
+        let backoff_secs =
+            i32::from(2i16.saturating_pow(u32::try_from(attempts.min(5)).unwrap_or(1))).min(60);
+        sqlx::query(
+            "UPDATE orb_outbox_job
+             SET due_at = now() + ($3 * interval '1 second'),
+                 lease_until = now()
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(job_id)
+        .bind(backoff_secs)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("requeue update failed: {e}"))?;
+    }
     tx.commit()
         .await
         .map_err(|e| format!("requeue commit failed: {e}"))?;
@@ -946,7 +999,7 @@ fn now_utc_rfc3339() -> String {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    format!("unix-{secs}Z")
+    crate::ingest::format_utc_rfc3339(secs)
 }
 
 fn ensure_uuid(domain: &str, org_id: &str, raw: &str) -> String {

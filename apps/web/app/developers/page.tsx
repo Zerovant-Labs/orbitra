@@ -11,18 +11,13 @@ export const metadata: Metadata = {
   },
 };
 
-const QUICKSTART_TS = `import { Orbitra, OrbitraUnavailableError } from "@orbitra/sdk";
+const QUICKSTART_TS = `import { Orbitra } from "@orbitra/sdk";
 
-// Local foundation client: capabilities() throws DEPENDENCY_UNAVAILABLE until backend API routes are active.
-const client = new Orbitra();
+// Point ORBITRA_API_URL at a running orbitra-api instance (e.g. https://orbitra.79-137-204-191.nip.io).
+const client = new Orbitra({ baseUrl: process.env.ORBITRA_API_URL });
 
-try {
-  await client.capabilities();
-} catch (error) {
-  if (error instanceof OrbitraUnavailableError) {
-    console.log(error.code, error.message);
-  }
-}`;
+const capabilities = await client.capabilities();
+console.log(capabilities.routes.length, "routes returned");`;
 
 const API_SAMPLE = `GET /healthz
 GET /readyz
@@ -74,7 +69,7 @@ export default function DevelopersPage() {
           <section id="dev-quickstart" className="orb-panel" aria-labelledby="dev-quickstart-h">
             <h2 id="dev-quickstart-h">Quickstart</h2>
             <p>
-              Install <code className="orb-mono">@orbitra/sdk</code> (TypeScript) or <code className="orb-mono">orbitra-sdk</code> (Rust) generated directly from OpenAPI 3.1.0. In the current foundation build, client stubs fail closed with <code className="orb-mono">DEPENDENCY_UNAVAILABLE</code>.
+              Install <code className="orb-mono">@orbitra/sdk</code> (TypeScript) or <code className="orb-mono">orbitra-sdk</code> (Rust) generated directly from OpenAPI 3.1.0. Standalone clients under <code className="orb-mono">examples/</code> support <code className="orb-mono">health</code>, <code className="orb-mono">routes</code>, <code className="orb-mono">quickstart</code>, and <code className="orb-mono">inspect</code>.
             </p>
             <CodeBlockPanel code={QUICKSTART_TS} language="typescript" />
           </section>
@@ -134,7 +129,7 @@ export default function DevelopersPage() {
                 : <>Generated from <code className="orb-mono">spec/openapi.yaml</code> (<code className="orb-mono">{API_VERSION}</code>). No unverified remote proof links are published.</>}
             </p>
             <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-warning"}>
-              {isTestnet ? "Live API · TESTNET" : "Foundation stub · LOCAL"}
+              {isTestnet ? "Live API · TESTNET" : "Local development · LOCAL"}
             </span>
           </section>
         </aside>

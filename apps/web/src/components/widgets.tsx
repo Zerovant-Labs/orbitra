@@ -174,7 +174,7 @@ export function NetworkRouteFilter({
           {[
             { id: "all", label: "All rails" },
             { id: "CCTP_V2", label: "Circle CCTP V2" },
-            { id: "LAYERZERO_OFT", label: "LayerZero OFT" },
+            { id: "LZ_OFT_V2", label: "LayerZero OFT" },
             { id: "AXELAR_ITS", label: "Axelar ITS" },
             { id: "outbound", label: "Stellar -> Sepolia" },
             { id: "inbound", label: "Sepolia -> Stellar" },
@@ -456,7 +456,9 @@ export function LiveStatusConsole({
       } else {
         setApiState({
           status: "UNKNOWN",
-          detail: "Live API endpoints (/healthz, /readyz) did not return JSON in local web mode. Unknown means we lack recent evidence.",
+          detail: isTestnet
+            ? "Live API endpoints (/healthz, /readyz) did not return JSON."
+            : "Live API endpoints (/healthz, /readyz) are not running in standalone local web mode.",
           checkedAt: nowIso,
         });
         setIndexingState({
@@ -469,7 +471,9 @@ export function LiveStatusConsole({
       setLatencyMs(null);
       setApiState({
         status: "UNKNOWN",
-        detail: "Could not reach backend API in local mode. Unknown means we lack recent evidence.",
+        detail: isTestnet
+          ? "Could not reach backend API. Verify service health before submitting operations."
+          : "Could not reach backend API in local mode. Start orbitra-api to enable live checks.",
         checkedAt: nowIso,
       });
       setIndexingState({
@@ -618,7 +622,7 @@ export function LiveStatusConsole({
         <p>
           {isTestnet
             ? "All four directed routes across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are operational on Stellar Testnet and Ethereum Sepolia (L01-L08 verified)."
-            : "No published testnet proof yet. Open release blockers B01 through B04 gate Circle CCTP, LayerZero OFT, Axelar ITS, and host verification."}
+            : "Live testnet proof is only published in TESTNET mode. Start orbitra-api with ORBITRA_MODE=TESTNET and a verified manifest to view live route status."}
         </p>
       </section>
     </div>

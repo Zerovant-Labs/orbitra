@@ -12,7 +12,7 @@ const HASH_DIGEST = `0x${"ab".repeat(32)}`;
 const HASH_NONCE = `0x${"cd".repeat(32)}`;
 const CSRF_TOKEN = `0x${"ef".repeat(32)}`;
 
-const STELLAR_USDC = "stellar:testnet/credit_alphanum4/USDC:GA111111111111111111111111111111111111111111111111111111";
+const STELLAR_USDC = "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 const SEPOLIA_USDC = "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
 const SEPOLIA_BEN = "0x1212121212121212121212121212121212121212";
 
@@ -274,8 +274,14 @@ async function runQuickstart(): Promise<void> {
   const targetPolicy = policyId || UUID_POLICY;
   const targetBeneficiary = process.env.ORBITRA_BENEFICIARY?.trim() || SEPOLIA_BEN;
 
+  const quoteIdem = isLive ? crypto.randomUUID() : "11111111-1111-4111-8111-111111111111";
+  const intentIdem = isLive ? crypto.randomUUID() : "22222222-2222-4222-8222-222222222222";
+  const intentNonce = isLive
+    ? `0x${Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("")}`
+    : HASH_NONCE;
+
   const quote = await client.quote({
-    headers: { "Idempotency-Key": "11111111-1111-4111-8111-111111111111" },
+    headers: { "Idempotency-Key": quoteIdem },
     body: {
       treasuryId: targetTreasury,
       accountId: targetAccount,
@@ -289,13 +295,26 @@ async function runQuickstart(): Promise<void> {
 
   const intent = await client.createIntent({
     path: { treasuryId: targetTreasury },
-    headers: { "Idempotency-Key": "22222222-2222-4222-8222-222222222222" },
+    headers: { "Idempotency-Key": intentIdem },
     body: {
       quoteId: quote.id,
       policyId: targetPolicy,
-      nonce: HASH_NONCE,
+      nonce: intentNonce,
     },
   });
+
+  if (isLive && intent.status === "AWAITING_APPROVAL") {
+    console.log(
+      JSON.stringify({
+        mode: caps.mode,
+        readyStatus: getResponseStatus(ready) ?? 200,
+        intentId: intent.id,
+        status: intent.status,
+        nextStep: "Approve intent and run inspect with ORBITRA_INTENT_ID",
+      })
+    );
+    return;
+  }
 
   const snapshot = await pollIntent(client, {
     intentId: intent.id,

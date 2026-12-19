@@ -44,7 +44,7 @@ export default function NotFound() {
             The requested route does not exist in this public release or has not been published yet.
           </p>
           <p className="orb-muted">
-            Private treasury workspace routes under /app are scheduled for milestone E08-B.
+            Private treasury workspace routes live under /app and require wallet sign-in in testnet mode.
           </p>
         </section>
       </div>

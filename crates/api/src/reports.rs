@@ -505,11 +505,14 @@ fn try_redact_session_cookie(raw: &str, start: usize, out: &mut String) -> Optio
         return None;
     }
     let rest = &bytes[start..];
-    let prefix = b"orbitra_session=";
-    if !starts_with_ascii_ignore_case(rest, prefix) {
+    let matched_prefix = if starts_with_ascii_ignore_case(rest, b"__Host-orbitra=") {
+        b"__Host-orbitra=".as_slice()
+    } else if starts_with_ascii_ignore_case(rest, b"orbitra_session=") {
+        b"orbitra_session=".as_slice()
+    } else {
         return None;
-    }
-    let mut end = prefix.len();
+    };
+    let mut end = matched_prefix.len();
     while end < rest.len() {
         let b = rest[end];
         if b.is_ascii_whitespace()
@@ -522,7 +525,12 @@ fn try_redact_session_cookie(raw: &str, start: usize, out: &mut String) -> Optio
         }
         end += 1;
     }
-    out.push_str("orbitra_session=[REDACTED]");
+    let label = if matched_prefix.len() == b"__Host-orbitra=".len() {
+        "__Host-orbitra=[REDACTED]"
+    } else {
+        "orbitra_session=[REDACTED]"
+    };
+    out.push_str(label);
     Some(end)
 }
 

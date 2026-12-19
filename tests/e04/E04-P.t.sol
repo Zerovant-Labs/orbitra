@@ -452,6 +452,42 @@ contract E04PTest {
         require(oft.totalSupply() == 35_750_000, "erc20 transfers must preserve supply");
     }
 
+    function testAllowsOutOfOrderNonceAndBlocksDuplicateOrReplay() external {
+        MockLzEndpoint mockEndpoint = new MockLzEndpoint();
+        OrbitraTestOFT oft = new OrbitraTestOFT(address(mockEndpoint), address(this));
+        oft.setPeer(STELLAR_PEER);
+
+        address recipient = address(uint160(0xBEEF));
+        bytes memory msgHigh = _encodePayload(recipient, 2_000_000);
+        bytes memory msgLow = _encodePayload(recipient, 1_000_000);
+
+        mockEndpoint.relay(oft, STELLAR_EID, STELLAR_PEER, 5, GUID_2, msgHigh);
+        require(oft.balanceOf(recipient) == 2_000_000, "nonce 5 mint mismatch");
+        require(oft.processedNonces(STELLAR_EID, STELLAR_PEER, 5), "nonce 5 not recorded");
+        require(oft.lastNonce() == 5, "lastNonce should track high watermark");
+
+        // Out-of-order nonce 2 must settle without bricking the asset.
+        mockEndpoint.relay(oft, STELLAR_EID, STELLAR_PEER, 2, GUID_1, msgLow);
+        require(oft.balanceOf(recipient) == 3_000_000, "out-of-order nonce 2 mint mismatch");
+        require(oft.processedNonces(STELLAR_EID, STELLAR_PEER, 2), "nonce 2 not recorded");
+        require(oft.lastNonce() == 5, "lastNonce must not decrease");
+
+        // Replaying either processed nonce or guid must still revert.
+        _expectRelayRevert(
+            mockEndpoint,
+            oft,
+            RelayParams(STELLAR_EID, STELLAR_PEER, 2, GUID_3, msgLow),
+            OrbitraTestOFT.InvalidNonce.selector
+        );
+        _expectRelayRevert(
+            mockEndpoint,
+            oft,
+            RelayParams(STELLAR_EID, STELLAR_PEER, 6, GUID_1, msgLow),
+            OrbitraTestOFT.ReplayDetected.selector
+        );
+        require(oft.totalSupply() == 3_000_000, "supply must stay unchanged after reverts");
+    }
+
     function _encodePayload(
         address recipient,
         uint64 amountSd

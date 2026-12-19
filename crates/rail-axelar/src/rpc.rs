@@ -201,9 +201,7 @@ impl LiveItsRail {
             observed_at: tx.observed_at.clone(),
             hub_payload: None,
         };
-        let dest_executed = executed_chain
-            .as_deref()
-            .is_none_or(|c| c == AXELAR_SEPOLIA_CHAIN);
+        let dest_executed = executed_chain.as_deref() == Some(AXELAR_SEPOLIA_CHAIN);
         let recv_event = if dest_executed
             && matches!(
                 gmp.status,
@@ -212,7 +210,8 @@ impl LiveItsRail {
             if let Some(dst_tx) = executed_tx_hash.as_deref().filter(|s| !s.trim().is_empty()) {
                 let sepolia_rpc = self.cfg.sepolia_rpc_url.trim();
                 let receipt_ok = if sepolia_rpc.is_empty() {
-                    true
+                    // Fail closed: explorer API alone is not destination proof.
+                    false
                 } else {
                     self.verify_sepolia_tx_succeeded(sepolia_rpc, dst_tx)
                         .await
@@ -690,8 +689,25 @@ mod tests {
             let _ = sock.shutdown().await;
         });
 
+        let rpc_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let rpc_addr = rpc_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = rpc_listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf).await;
+            let body = r#"{"jsonrpc":"2.0","id":1,"result":{"status":"0x1"}}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = sock.write_all(resp.as_bytes()).await;
+            let _ = sock.shutdown().await;
+        });
+
         let rail = LiveItsRail::new(AxelarRpcConfig {
             axelarscan_base_url: format!("http://{addr}"),
+            sepolia_rpc_url: format!("http://{rpc_addr}"),
             retry_delays: vec![Duration::from_millis(5)],
             ..AxelarRpcConfig::default()
         })
@@ -812,8 +828,24 @@ mod tests {
             let _ = sock.write_all(search_resp.as_bytes()).await;
             let _ = sock.shutdown().await;
         });
+        let rpc_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let rpc_addr = rpc_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = rpc_listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf).await;
+            let body = r#"{"jsonrpc":"2.0","id":1,"result":{"status":"0x1"}}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = sock.write_all(resp.as_bytes()).await;
+            let _ = sock.shutdown().await;
+        });
         let rail = LiveItsRail::new(AxelarRpcConfig {
             axelarscan_base_url: format!("http://{search_addr}"),
+            sepolia_rpc_url: format!("http://{rpc_addr}"),
             retry_delays: vec![Duration::from_millis(5)],
             ..AxelarRpcConfig::default()
         })
@@ -882,8 +914,25 @@ mod tests {
             }
         });
 
+        let rpc_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let rpc_addr = rpc_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = rpc_listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf).await;
+            let body = r#"{"jsonrpc":"2.0","id":1,"result":{"status":"0x1"}}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = sock.write_all(resp.as_bytes()).await;
+            let _ = sock.shutdown().await;
+        });
+
         let rail = LiveItsRail::new(AxelarRpcConfig {
             axelarscan_base_url: format!("http://{addr}"),
+            sepolia_rpc_url: format!("http://{rpc_addr}"),
             retry_delays: vec![Duration::from_millis(5)],
             ..AxelarRpcConfig::default()
         })

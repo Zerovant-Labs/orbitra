@@ -2014,6 +2014,9 @@ pub async fn link_account(
         {
             return Err(ApiError::invalid_proof(trace_id));
         }
+        if auth.mode != orbitra_rail_common::Mode::Local {
+            return Err(ApiError::invalid_proof(trace_id));
+        }
         let expected_sig =
             sha256(format!("ORBITRA-LOCAL-PROOF-V1:{}:{}", ch.wallet, ch.payload_b64).as_bytes());
         if !ct_eq(&sig_bytes, &expected_sig) {

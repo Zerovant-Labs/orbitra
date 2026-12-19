@@ -37,11 +37,11 @@ if [[ ${#spec_files[@]} -eq 0 ]]; then
   exit 1
 fi
 
-if [[ -f spec/SHA256SUMS ]]; then
-  sha256_hash -c spec/SHA256SUMS >/dev/null
-  sha256_hash spec/SHA256SUMS Cargo.lock pnpm-lock.yaml "${spec_files[@]}"
-else
-  sha256_hash Cargo.lock pnpm-lock.yaml "${spec_files[@]}"
+if [[ ! -f spec/SHA256SUMS ]]; then
+  echo "error: missing required file: spec/SHA256SUMS" >&2
+  exit 1
 fi
+sha256_hash -c spec/SHA256SUMS >/dev/null
+sha256_hash spec/SHA256SUMS Cargo.lock pnpm-lock.yaml "${spec_files[@]}"
 
 git rev-parse HEAD

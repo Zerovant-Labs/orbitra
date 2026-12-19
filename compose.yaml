@@ -49,6 +49,11 @@ services:
       ORBITRA_ORIGIN: ${ORBITRA_ORIGIN:-http://localhost:3000}
     ports:
       - 127.0.0.1:${ORBITRA_API_PORT:-8080}:8080
+    healthcheck:
+      test: [CMD-SHELL, "wget -qO- http://127.0.0.1:8080/readyz >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
 
   indexer:
     profiles: [foundation]
@@ -66,7 +71,7 @@ services:
       ORBITRA_DATABASE_URL: ${ORBITRA_DATABASE_URL:-postgres://orbitra_fixture@db:5432/orbitra_fixture}
       ORBITRA_ORG_ID: ${ORBITRA_ORG_ID:-00000000-0000-4000-8000-000000000010}
       ORBITRA_POLL_SECS: ${ORBITRA_POLL_SECS:-15}
-    command: ["--poll-secs", "${ORBITRA_POLL_SECS:-15}"]
+    command: ["daemon", "--poll-secs", "${ORBITRA_POLL_SECS:-15}"]
 
   web:
     profiles: [foundation]
@@ -85,6 +90,11 @@ services:
       ORBITRA_ORIGIN: ${ORBITRA_ORIGIN:-http://localhost:3000}
     ports:
       - 127.0.0.1:${ORBITRA_WEB_PORT:-3000}:3000
+    healthcheck:
+      test: [CMD-SHELL, "wget -qO- http://127.0.0.1:3000/status >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
 
   caddy:
     profiles: [foundation]

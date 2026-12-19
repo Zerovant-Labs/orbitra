@@ -1,49 +1,98 @@
-# Orbitra SDK Quickstart Examples (`ORBITRA_MODE=LOCAL`)
+# Orbitra Examples
 
-Self-contained quickstart flows for the TypeScript (`@orbitra/sdk`) and Rust
-(`orbitra-sdk`) SDKs using deterministic `ORBITRA_MODE=LOCAL` fixtures. Both
-examples execute the same Circle CCTP `cctp-stellar-sepolia-usdc-v1` flow,
-enforce canonical string decimals (`"10000000"` gross -> `"995000"` actual,
-`"5000"` fee), and poll until terminal `COMPLETED` receipt confirmation.
+Standalone Rust and TypeScript clients for querying health and routes, submitting cross-chain treasury settlement intents, and inspecting existing intents against an Orbitra API instance.
 
-## TypeScript (`@orbitra/sdk`)
+## Clients
+
+Two example clients share the same command surface:
+
+- Rust (`examples/rust`):
 
 ```bash
-node --experimental-strip-types examples/typescript/quickstart.ts
+cargo run --manifest-path examples/rust/Cargo.toml -- <cmd>
+```
+
+- TypeScript (`examples/typescript/quickstart.ts`):
+
+```bash
+node --experimental-strip-types examples/typescript/quickstart.ts <cmd>
+```
+
+## Supported Commands
+
+| Command | Description |
+|---|---|
+| `health` | Checks API availability and readiness. |
+| `routes` | Queries configured cross-chain settlement routes. |
+| `quickstart` | Creates a settlement intent using the canonical Stellar Testnet USDC asset and tracks execution. |
+| `inspect` | Inspects an existing settlement intent specified by `ORBITRA_INTENT_ID`. |
+
+## Local Stack and Runtime Modes
+
+Start the local PostgreSQL 17 foundation stack (`postgres:17.12-bookworm` via `compose.yaml`) when running locally:
+
+```bash
+docker compose --profile foundation up -d
+```
+
+Use `.env.example` as a reference for required settings. Never commit `.env`.
+
+Runtime mode behavior:
+
+- `ORBITRA_MODE=LOCAL`: Uses synthetic fixtures for development only.
+- `ORBITRA_MODE=TESTNET`: Fails closed without real wallet/auth configuration, `config/testnet.manifest.json`, and PostgreSQL 17.
+
+## Environment Variables for Live Calls
+
+| Variable | Purpose |
+|---|---|
+| `ORBITRA_API_URL` | Base API URL, e.g. `https://orbitra.79-137-204-191.nip.io` or `http://127.0.0.1:8086`. |
+| `ORBITRA_ORIGIN` | Request `Origin` header expected by the API. |
+| `ORBITRA_SESSION_COOKIE` | Authenticated session cookie. Required only for mutating or authenticated endpoints. |
+| `ORBITRA_CSRF_TOKEN` | CSRF token associated with the authenticated session (`X-Orbitra-CSRF`). |
+| `ORBITRA_TREASURY_ID` | Target treasury identifier. |
+| `ORBITRA_ACCOUNT_ID` | Treasury account identifier. |
+| `ORBITRA_POLICY_ID` | Policy identifier applied to the settlement intent. |
+| `ORBITRA_INTENT_ID` | Settlement intent identifier required by `inspect`. |
+
+## Canonical Asset ID and Decimals
+
+Examples use the canonical Stellar Testnet USDC asset ID:
+
+```text
+stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+```
+
+Decimal precision differs by chain:
+
+- Stellar Testnet: 7 decimals
+- Ethereum Sepolia: 6 decimals
+
+## Running the Clients
+
+Rust:
+
+```bash
+cargo run --manifest-path examples/rust/Cargo.toml -- health
+cargo run --manifest-path examples/rust/Cargo.toml -- routes
+cargo run --manifest-path examples/rust/Cargo.toml -- quickstart
+cargo run --manifest-path examples/rust/Cargo.toml -- inspect
+```
+
+TypeScript:
+
+```bash
+node --experimental-strip-types examples/typescript/quickstart.ts health
+node --experimental-strip-types examples/typescript/quickstart.ts routes
+node --experimental-strip-types examples/typescript/quickstart.ts quickstart
 node --experimental-strip-types examples/typescript/quickstart.ts inspect
 ```
 
-Expected `quickstart` output fields:
+## Quickstart Behavior
 
-- `intentId`: `"00000000-0000-4000-8000-000000000777"`
-- `status`: `"COMPLETED"`
-- `gross`: `"10000000"`
-- `actual`: `"995000"`
-- `fee`: `"5000"`
+- `quickstart` generates a fresh nonce and `Idempotency-Key` on every run so repeated runs do not collide with HTTP 409.
+- When an intent stops at `AWAITING_APPROVAL` waiting for signer approval, `quickstart` exits cleanly instead of polling indefinitely. After approval, run `inspect` with `ORBITRA_INTENT_ID` to check updated status.
 
-Expected `inspect` output fields (`intent`, `timeline`, `receipt`, `recovery`):
+## Live Testnet Contracts vs Source Builds
 
-- `command`: `"inspect"`
-- `intentId`: `"00000000-0000-4000-8000-000000000777"`
-- `status`: `"COMPLETED"`
-- `timelineCount`: `1`
-- `mayRetry`: `false`
-- `mayReclaim`: `false`
-
-## Rust (`orbitra-sdk`)
-
-```bash
-cargo run --locked -p orbitra
-cargo run --locked -p orbitra -- inspect
-```
-
-The Rust binary invokes the same `/readyz`, `/api/v1/capabilities`,
-`/api/v1/quotes`, `/api/v1/treasuries/{id}/intents`, `/timeline`,
-`/receipt`, and `/recovery` endpoints and prints identical string amounts and terminal outcome.
-
-## Environment Modes
-
-- `ORBITRA_MODE=LOCAL`: Runs offline against deterministic local fixture
-  responses with no live RPC calls.
-- `ORBITRA_MODE=TESTNET`: Connects to deployed Stellar Testnet and Ethereum
-  Sepolia infrastructure once provider gates `B01-B04` and `G2-G4` pass.
+Distinguish live testnet contracts from upgraded local source builds whenever contract source edits have not yet been redeployed. Cross-check active addresses, route parameters, and vault deposit caps against `config/testnet.manifest.json` and the deployed vault configuration.

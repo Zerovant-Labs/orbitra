@@ -9,7 +9,7 @@ on:
       gate:
         type: choice
         required: true
-        options: [G1, G2, G3, G4, G5, G6, G8]
+        options: [G1, G2, G3, G4, G5, G6, G7, G8]
       suites:
         type: string
         required: true
@@ -22,7 +22,7 @@ jobs:
   critical-batch:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    if: github.ref == 'refs/heads/main' && github.actor == 'integral-830'
+    if: github.ref == 'refs/heads/main' && (github.actor == 'integral-830' || github.actor == 'Dimank92')
     steps:
       - env:
           CANDIDATE: ${{ inputs.candidate }}

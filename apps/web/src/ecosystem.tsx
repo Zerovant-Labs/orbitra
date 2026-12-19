@@ -461,8 +461,8 @@ function deriveReplaySteps(scenarioId: "success" | "recoverable" | "reclaimed"):
       chain: "stellar:testnet",
       nodeIndex: 0,
       note: isRecovery
-        ? "Intent binds 20,000,000 atomic USDC gross against ReferenceDeposit cap 15,000,000 (on Sepolia)."
-        : "Intent binds 10,000,000 atomic USDC gross with ReferenceDeposit destination action.",
+        ? "Intent binds 20,000,000 atomic USDC (2.0000000 USDC on Stellar) against ReferenceDeposit cap 1,500,000 atomic (1.500000 USDC on Sepolia)."
+        : "Intent binds 10,000,000 atomic USDC (1.0000000 USDC on Stellar) with ReferenceDeposit destination action.",
       buckets: { held: 0, transit: 0, fees: 0, claim: 0, deposit: 0, beneficiary: 0 },
     },
     {
@@ -493,8 +493,8 @@ function deriveReplaySteps(scenarioId: "success" | "recoverable" | "reclaimed"):
           nodeIndex: 3,
           note:
             scenarioId === "reclaimed"
-              ? "Deposit rejected on capacity check; after 24h beneficiary reclaimed 1,990,000 USDC."
-              : "ReferenceDeposit rejected capacity check; 1,990,000 USDC preserved as RECOVERABLE.",
+              ? "Deposit rejected on capacity check; claim entered RECOVERABLE immediately and beneficiary reclaimed 1,990,000 atomic USDC (1.990000 USDC)."
+              : "ReferenceDeposit rejected capacity check; 1,990,000 atomic USDC (1.990000 USDC) preserved as RECOVERABLE.",
           buckets:
             scenarioId === "reclaimed"
               ? { held: 0, transit: 0, fees: 1, claim: 0, deposit: 0, beneficiary: 99 }
@@ -504,7 +504,7 @@ function deriveReplaySteps(scenarioId: "success" | "recoverable" | "reclaimed"):
           state: "COMPLETED",
           chain: "eip155:11155111",
           nodeIndex: 3,
-          note: "OrbitraVault executes ReferenceDeposit.deposit; 995,000 USDC settled in full.",
+          note: "OrbitraVault executes ReferenceDeposit.deposit; 995,000 atomic USDC (0.995000 USDC) settled in full.",
           buckets: { held: 0, transit: 0, fees: 1, claim: 0, deposit: 99, beneficiary: 0 },
         },
   ];

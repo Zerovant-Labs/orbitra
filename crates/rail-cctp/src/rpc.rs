@@ -1,6 +1,6 @@
 use crate::message::{
-    hex_encode_prefixed, parse_canonical_amount, parse_evm_address, sha256, SEPOLIA_DOMAIN,
-    SEPOLIA_MESSENGER, SEPOLIA_NATIVE_ASSET_ID, SEPOLIA_TRANSMITTER, SEPOLIA_USDC_ASSET_ID,
+    hex_encode_prefixed, parse_evm_address, sha256, SEPOLIA_DOMAIN, SEPOLIA_MESSENGER,
+    SEPOLIA_NATIVE_ASSET_ID, SEPOLIA_TRANSMITTER, SEPOLIA_USDC_ASSET_ID,
     STANDARD_MIN_FINALITY_THRESHOLD, STELLAR_MESSENGER, STELLAR_NATIVE_ASSET_ID,
     STELLAR_TESTNET_DOMAIN, STELLAR_USDC_ASSET_ID, STELLAR_USDC_SAC,
 };
@@ -159,7 +159,7 @@ impl LiveCircleRail {
         if let Some(fee) = parsed.get("minimumFee").and_then(Value::as_u64) {
             return Ok(fee);
         }
-        Ok(0)
+        Err("Iris fee response missing minimumFee".to_owned())
     }
 
     pub async fn check_soroban_health(&self) -> Result<bool, String> {
@@ -339,7 +339,7 @@ impl LiveCircleRail {
         src_domain: u32,
         dst_domain: u32,
         att: &AttestationReceipt,
-        fallback_burned_amount: &str,
+        _fallback_burned_amount: &str,
         fallback_beneficiary: &str,
     ) -> Result<Option<ReceiveMessageLog>, String> {
         if self.cfg.sepolia_rpc_url.trim().is_empty() {
@@ -448,17 +448,13 @@ impl LiveCircleRail {
             }
         }
 
-        let burned_u128 = parse_canonical_amount(fallback_burned_amount)
-            .ok()
-            .and_then(|v| u128::try_from(v).ok());
         let (burned_amount, amount_received, fee_executed) = match (received_opt, fee_opt) {
             (Some(rec), Some(fee)) => {
                 let total = rec.checked_add(fee).ok_or("mint+fee overflow")?;
                 (total.to_string(), rec.to_string(), fee.to_string())
             }
             _ => {
-                let rec = burned_u128.ok_or("missing received amount in destination receipt")?;
-                (rec.to_string(), rec.to_string(), "0".to_owned())
+                return Err("destination receipt missing MintAndWithdraw amount and fee".to_owned());
             }
         };
 
@@ -516,8 +512,8 @@ impl LiveCircleRail {
             .amount
             .ok_or("Iris message missing decoded burned amount")?;
 
-        if let Some(recv) = self
-            .query_sepolia_receive_log(
+        if let Some(recv) = if src_domain == STELLAR_TESTNET_DOMAIN {
+            self.query_sepolia_receive_log(
                 src_domain,
                 dst_domain,
                 &att,
@@ -525,7 +521,11 @@ impl LiveCircleRail {
                 &expected_beneficiary,
             )
             .await?
-        {
+        } else {
+            // Inbound Sepolia -> Stellar destination events live on Soroban RPC,
+            // never in Ethereum Sepolia logs. Keep Pending until verified on Soroban.
+            None
+        } {
             if expected_beneficiary.is_empty() {
                 return Err("missing expected CCTP beneficiary address".to_owned());
             }
@@ -659,7 +659,7 @@ impl FundingV1 for LiveCircleRail {
             org,
             source_eoa: quote.beneficiary.clone(),
             nonce,
-            current_allowance: u64::MAX,
+            current_allowance: 0,
             sepolia_messenger: SEPOLIA_MESSENGER.to_owned(),
             stellar_forwarder: crate::message::STELLAR_FORWARDER.to_owned(),
             min_finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
@@ -720,7 +720,20 @@ impl MintV1 for LiveCircleRail {
             _ => return Err(DomainError::Unavailable),
         };
         let base = self.cfg.iris_base_url.trim_end_matches('/');
-        let url = format!("{base}/v2/messages/{src_domain}");
+        let tx_param = message.source_tx_id.trim();
+        let clean_hash = if src_domain == STELLAR_TESTNET_DOMAIN {
+            tx_param.trim_start_matches("0x")
+        } else {
+            tx_param
+        };
+        let is_hex_hash = {
+            let body = clean_hash.trim_start_matches("0x");
+            body.len() == 64 && body.bytes().all(|b| b.is_ascii_hexdigit())
+        };
+        if !is_hex_hash {
+            return Err(DomainError::Unavailable);
+        }
+        let url = format!("{base}/v2/messages/{src_domain}?transactionHash={clean_hash}");
         let body = self
             .send_with_retry(|| self.http.get(&url).send())
             .await

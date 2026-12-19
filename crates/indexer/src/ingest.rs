@@ -369,18 +369,52 @@ impl IndexerStore {
     }
 
     pub fn verify_ledger_balanced(&self, org_id: &str, treasury_id: &str) -> bool {
-        let mut by_asset: BTreeMap<&str, (u128, u128)> = BTreeMap::new();
+        let mut by_asset_bucket: BTreeMap<(&str, String), i128> = BTreeMap::new();
+        let mut seen_posting_keys: BTreeSet<&str> = BTreeSet::new();
         for entry in &self.ledger {
             if entry.org_id == org_id && entry.treasury_id == treasury_id {
-                let Ok(amt) = parse_canonical_amount(&entry.amount) else {
+                let Ok(amt_u128) = parse_canonical_amount(&entry.amount) else {
                     return false;
                 };
-                let tot = by_asset.entry(&entry.asset).or_insert((0, 0));
-                tot.0 = tot.0.saturating_add(amt);
-                tot.1 = tot.1.saturating_add(amt);
+                if amt_u128 == 0 {
+                    return false;
+                }
+                let Ok(amt) = i128::try_from(amt_u128) else {
+                    return false;
+                };
+                let debit_name = format!("{:?}", entry.debit);
+                let credit_name = format!("{:?}", entry.credit);
+                if debit_name == credit_name {
+                    return false;
+                }
+                if !seen_posting_keys.insert(entry.posting_key.as_str()) {
+                    return false;
+                }
+                let d = by_asset_bucket
+                    .entry((&entry.asset, debit_name))
+                    .or_insert(0);
+                let Some(next_d) = d.checked_add(amt) else {
+                    return false;
+                };
+                *d = next_d;
+                let c = by_asset_bucket
+                    .entry((&entry.asset, credit_name))
+                    .or_insert(0);
+                let Some(next_c) = c.checked_sub(amt) else {
+                    return false;
+                };
+                *c = next_c;
             }
         }
-        by_asset.values().all(|(d, c)| d == c)
+        let mut by_asset_net: BTreeMap<&str, i128> = BTreeMap::new();
+        for ((asset, _bucket), delta) in by_asset_bucket {
+            let total = by_asset_net.entry(asset).or_insert(0);
+            let Some(next) = total.checked_add(delta) else {
+                return false;
+            };
+            *total = next;
+        }
+        by_asset_net.values().all(|net| *net == 0)
     }
 }
 
