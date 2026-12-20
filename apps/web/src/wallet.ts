@@ -833,10 +833,14 @@ export interface SubmitReferenceOptions {
   readonly nowMs?: number;
   readonly discardedReason?: string | null;
   readonly existingUnknownTxHash?: string | null;
-  readonly signAndBroadcast: (prepared: Prepared) => Promise<{
+  readonly signAndBroadcast: (
+    prepared: Prepared,
+    helpers?: { onProgress?: (statusText: string) => void }
+  ) => Promise<{
     outcome: "CONFIRMED" | "UNKNOWN";
     txHash: string;
   }>;
+  readonly onProgress?: (statusText: string) => void;
   readonly recordSubmittedReference: (payload: {
     preparationId: string;
     network: NetworkId;
@@ -885,7 +889,10 @@ export async function submitReference(
 
   let broadcastResult: { outcome: "CONFIRMED" | "UNKNOWN"; txHash: string };
   try {
-    broadcastResult = await options.signAndBroadcast(options.prepared);
+    broadcastResult = await options.signAndBroadcast(
+      options.prepared,
+      options.onProgress ? { onProgress: options.onProgress } : undefined
+    );
   } catch (err) {
     if (err instanceof WalletError) {
       throw err;
@@ -928,6 +935,8 @@ export async function submitReference(
     );
   }
 
+  options.onProgress?.(`Transaction accepted (${normalizedHash.slice(0, 10)}...). Updating workspace...`);
+
   try {
     await options.recordSubmittedReference({
       preparationId: options.prepared.id,
@@ -954,4 +963,105 @@ export async function submitReference(
     network: options.prepared.network,
     txHash: normalizedHash,
   };
+}
+
+/**
+ * Returns true when broadcastPreparation already recorded the tx hash and closed
+ * the preparation on backend (stellar:testnet in TESTNET mode), so a second
+ * /transactions or /intents/{id}/submit call would fail with 409 STATE_CONFLICT.
+ */
+export function isPreparationClosedByBroadcast(
+  mode: "LOCAL" | "TESTNET",
+  network: NetworkId
+): boolean {
+  return mode === "TESTNET" && network === "stellar:testnet";
+}
+
+/**
+ * Resolves a broadcastPreparation HTTP response, polling getPreparation while
+ * Soroban RPC reports PENDING until ledger finality or terminal state.
+ */
+export async function resolveBroadcastOutcome(
+  client: {
+    getPreparation: (preparationId: string) => Promise<{ status: string }>;
+  },
+  preparationId: string,
+  relayRes: {
+    httpStatus: number;
+    result: {
+      txHash: string;
+      status: string;
+      rpcStatus: string | null;
+      nextStep: string | null;
+    };
+  },
+  options?: {
+    maxPolls?: number;
+    pollIntervalMs?: number;
+    onProgress?: (statusText: string) => void;
+  }
+): Promise<{ outcome: "CONFIRMED" | "UNKNOWN"; txHash: string }> {
+  const rawHash = relayRes.result.txHash.trim().toLowerCase();
+  const normalizedHash = rawHash.startsWith("0x") ? rawHash : `0x${rawHash}`;
+
+  if (relayRes.httpStatus === 502 || relayRes.result.status === "SUBMISSION_UNKNOWN") {
+    throw new WalletError(
+      "SUBMISSION_UNKNOWN",
+      WALLET_MESSAGES.unknown,
+      relayRes.result.nextStep ?? "Do not send again. Checking the original transaction.",
+      normalizedHash
+    );
+  }
+  if (relayRes.httpStatus === 422 || relayRes.result.status === "FAILED_SOURCE") {
+    throw new WalletError(
+      "SUBMIT_FAILED",
+      WALLET_MESSAGES.error,
+      relayRes.result.nextStep ?? "Transaction failed at source RPC."
+    );
+  }
+  if (
+    relayRes.result.status === "FINALIZED" ||
+    (relayRes.result.status === "SUBMITTED" && relayRes.result.rpcStatus === "SUCCESS")
+  ) {
+    return { outcome: "CONFIRMED", txHash: normalizedHash };
+  }
+  if (relayRes.result.status === "SUBMITTED") {
+    options?.onProgress?.(
+      `Submitted (${normalizedHash.slice(0, 10)}...). Waiting for Stellar ledger finality...`
+    );
+    const maxPolls = options?.maxPolls ?? 12;
+    const pollIntervalMs = options?.pollIntervalMs ?? 1200;
+    for (let attempt = 0; attempt < maxPolls; attempt += 1) {
+      if (pollIntervalMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+      }
+      try {
+        const detail = await client.getPreparation(preparationId);
+        if (detail.status === "FINALIZED") {
+          return { outcome: "CONFIRMED", txHash: normalizedHash };
+        }
+        if (detail.status === "FAILED_SOURCE") {
+          throw new WalletError(
+            "SUBMIT_FAILED",
+            WALLET_MESSAGES.error,
+            "Transaction failed on-chain after broadcast. Inspect source transaction and prepare a new request."
+          );
+        }
+        if (detail.status === "SUBMISSION_UNKNOWN") {
+          throw new WalletError(
+            "SUBMISSION_UNKNOWN",
+            WALLET_MESSAGES.unknown,
+            "Do not send again. Checking the original transaction.",
+            normalizedHash
+          );
+        }
+      } catch (err) {
+        if (err instanceof WalletError) {
+          throw err;
+        }
+      }
+    }
+    return { outcome: "CONFIRMED", txHash: normalizedHash };
+  }
+  return { outcome: "UNKNOWN", txHash: normalizedHash };
 }

@@ -19,7 +19,9 @@ function formatErr(err: unknown, fallback: string): string {
 }
 
 function defaultInviteExpiryIso(): string {
-  return new Date(Date.now() + 23 * 60 * 60 * 1000).toISOString();
+  return new Date(Date.now() + 23 * 60 * 60 * 1000)
+    .toISOString()
+    .replace(/\.\d{3}Z$/, "Z");
 }
 
 async function signSep10Challenge(

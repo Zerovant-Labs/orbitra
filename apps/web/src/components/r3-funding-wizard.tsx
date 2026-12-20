@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { FIXTURE_IDS, useTreasury } from "../client";
-import { verifyPrepared } from "../wallet";
+import { resolveBroadcastOutcome, verifyPrepared } from "../wallet";
 import { STELLAR_TESTNET_PASSPHRASE } from "../wallet-controller";
 
 const ORBAX_STELLAR_ASSET =
@@ -224,38 +224,39 @@ export function R3FundingWizard() {
         signedTxXdr,
         network: "stellar:testnet",
       });
-      const txHash = res.result.txHash;
-      if (res.httpStatus === 502 || res.result.status === "SUBMISSION_UNKNOWN") {
-        stage = "UNKNOWN";
-        const unk: PersistedFundingDraft = { ...broadcasting, phase: "UNKNOWN", txHash };
-        setDraft(unk);
-        saveDraft(unk);
-        setPhase(stage);
-        setMessage("Status unconfirmed - do not send again. Checking the original transaction.");
-        return;
-      }
-      if (res.httpStatus === 422 || res.result.status === "FAILED_SOURCE") {
-        stage = "FAILED";
-        const failed: PersistedFundingDraft = { ...broadcasting, phase: "FAILED", txHash };
-        setDraft(failed);
-        saveDraft(failed);
-        setPhase(stage);
-        setMessage("Transaction rejected by source RPC before ledger execution. Review details and prepare a new request.");
-        return;
-      }
-
       stage = "OBSERVING";
-      const obs: PersistedFundingDraft = { ...broadcasting, phase: "OBSERVING", txHash };
+      const resolved = await resolveBroadcastOutcome(client, prepared.id, res, {
+        onProgress: (msg) => {
+          const obsDraft: PersistedFundingDraft = {
+            ...broadcasting,
+            phase: "OBSERVING",
+            txHash: res.result.txHash,
+          };
+          setDraft(obsDraft);
+          saveDraft(obsDraft);
+          setPhase("OBSERVING");
+          setMessage(msg);
+        },
+      });
+      const finalDetail = await client.getPreparation(prepared.id).catch(() => null);
+      const obs: PersistedFundingDraft = {
+        ...broadcasting,
+        phase: "OBSERVING",
+        txHash: resolved.txHash,
+      };
       setDraft(obs);
       saveDraft(obs);
       setPhase(stage);
       setMessage(
-        "Submitted to Stellar - awaiting finality observation. Approval authorizes funding and does not credit balance."
+        finalDetail?.status === "FINALIZED"
+          ? "Funding approval finalized on Stellar. Approval does not credit balance; deposit tokens separately and wait for observation."
+          : "Submitted to Stellar - awaiting finality observation. Approval authorizes funding and does not credit balance."
       );
       await refreshWorkspace();
     } catch (err) {
       const code = (err as { code?: string })?.code ?? "";
-      if (stage === "BROADCASTING") {
+      const isUnknown = code === "SUBMISSION_UNKNOWN" || stage === "BROADCASTING";
+      if (isUnknown) {
         setDraft((prev) => {
           if (!prev) return prev;
           const unk: PersistedFundingDraft = { ...prev, phase: "UNKNOWN" };

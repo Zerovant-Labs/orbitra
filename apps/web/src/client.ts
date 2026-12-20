@@ -27,7 +27,9 @@ import {
   connectStellarWallet,
   decodeBase64Utf8,
   isLikelySorobanTxXdr,
+  isPreparationClosedByBroadcast,
   parsePreparedEnvelope,
+  resolveBroadcastOutcome,
   subscribeWalletEvents,
   verifyPrepared,
   type Eip1193Provider,
@@ -1614,6 +1616,7 @@ export interface TreasuryContextValue {
   setToast: (message: string) => void;
   verifyChallenge: (walletAddress: string, kind: "SEP10" | "SIWE") => ActionGuardResult;
   createTreasuryDraft: (name: string, admins: string[], operators: string[]) => ActionGuardResult;
+  createTreasuryDraftAsync: (name: string, admins: string[], operators: string[]) => Promise<ActionGuardResult>;
   linkAccountAddress: (address: string, network: NetworkId) => ActionGuardResult;
   linkAccountAddressAsync: (address: string, network: NetworkId) => Promise<ActionGuardResult>;
   unlinkAccountAddress: (accountId: string, reason: string) => ActionGuardResult;
@@ -1645,7 +1648,8 @@ export interface TreasuryContextValue {
     challengePayload?: string
   ) => Promise<ActionGuardResult>;
   signAndBroadcastPrepared: (
-    prepared: Prepared
+    prepared: Prepared,
+    helpers?: { onProgress?: (statusText: string) => void }
   ) => Promise<{ outcome: "CONFIRMED" | "UNKNOWN"; txHash: string }>;
   submitPreparedReferenceToApi: (payload: {
     preparationId: string;
@@ -2339,6 +2343,57 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       return g;
     },
     [getSessionClient, guard, state.activeAddress, state.backendReachable, state.sessionAuthenticated]
+  );
+
+  const createTreasuryDraftAsync = useCallback(
+    async (name: string, admins: string[], operators: string[]): Promise<ActionGuardResult> => {
+      const g = guard("createTreasury", { expectedNetwork: "stellar:testnet" });
+      if (!g.allowed) {
+        return g;
+      }
+      if (
+        !name.trim() ||
+        admins.length === 0 ||
+        operators.length === 0 ||
+        !admins.every(isValidAddress) ||
+        !operators.every(isValidAddress)
+      ) {
+        return {
+          allowed: false,
+          errorCode: "INVALID_REQUEST",
+          reason: "Check the highlighted fields.",
+          nextStep: "Provide treasury name and disjoint valid admin/operator addresses.",
+        };
+      }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        try {
+          const prep = await client.createTreasury({
+            name: name.trim(),
+            admins,
+            operators,
+          });
+          setState((prev) => ({
+            ...prev,
+            activePreparation: prep,
+            pendingGovernanceContext: { kind: "CREATE_TREASURY", targetId: name.trim() },
+          }));
+          return g;
+        } catch (err) {
+          const msg = err instanceof SessionError ? err.message : "Failed to create treasury preparation.";
+          const next = err instanceof SessionError ? err.nextStep : "Review admin/operator addresses and retry.";
+          setState((prev) => ({ ...prev, toast: msg }));
+          return {
+            allowed: false,
+            errorCode: "INVALID_REQUEST",
+            reason: msg,
+            nextStep: next,
+          };
+        }
+      }
+      return createTreasuryDraft(name, admins, operators);
+    },
+    [createTreasuryDraft, getSessionClient, guard, state.backendReachable, state.sessionAuthenticated]
   );
 
   const linkAccountAddressAsync = useCallback(
@@ -3907,7 +3962,10 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
   );
 
   const signAndBroadcastPrepared = useCallback(
-    async (prepared: Prepared): Promise<{ outcome: "CONFIRMED" | "UNKNOWN"; txHash: string }> => {
+    async (
+      prepared: Prepared,
+      helpers?: { onProgress?: (statusText: string) => void }
+    ): Promise<{ outcome: "CONFIRMED" | "UNKNOWN"; txHash: string }> => {
       if (prepared.network === "stellar:testnet") {
         const ctrlScope = walletController?.getSnapshot().activeScope;
         const hasCtrlStellar =
@@ -3992,27 +4050,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
                 "Do not send again. Checking the original transaction."
               );
             }
-            const rawHash = relayRes.result.txHash.trim().toLowerCase();
-            const normalizedHash = rawHash.startsWith("0x") ? rawHash : `0x${rawHash}`;
-            if (relayRes.httpStatus === 502 || relayRes.result.status === "SUBMISSION_UNKNOWN") {
-              throw new WalletError(
-                "SUBMISSION_UNKNOWN",
-                SCREEN_STATES.unknown,
-                relayRes.result.nextStep ?? "Do not send again. Checking the original transaction.",
-                normalizedHash
-              );
-            }
-            if (relayRes.result.status === "FAILED_SOURCE") {
-              throw new WalletError(
-                "SUBMIT_FAILED",
-                SCREEN_STATES.error,
-                relayRes.result.nextStep ?? "Transaction failed at source RPC."
-              );
-            }
-            return {
-              outcome: relayRes.result.rpcStatus === "SUCCESS" ? "CONFIRMED" : "UNKNOWN",
-              txHash: normalizedHash,
-            };
+            return await resolveBroadcastOutcome(sessionClient, prepared.id, relayRes, {
+              onProgress: helpers?.onProgress,
+            });
           }
           if (envelope.digest && /^0x[0-9a-f]{64}$/i.test(envelope.digest)) {
             return { outcome: "CONFIRMED", txHash: envelope.digest.toLowerCase() };
@@ -4112,25 +4152,26 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }
       const client = getSessionClient();
       if (state.backendReachable && state.sessionAuthenticated && client) {
-        if (ctxKind === "INTENT" && targetId) {
-          await client.submitIntentReference({
-            intentId: targetId,
-            preparationId: payload.preparationId,
-            network: payload.network,
-            txHash: payload.txHash,
-          });
-          if (typeof window !== "undefined") {
-            clearPendingIntentSnapshot(window.sessionStorage);
+        if (!isPreparationClosedByBroadcast(state.mode, payload.network)) {
+          if (ctxKind === "INTENT" && targetId) {
+            await client.submitIntentReference({
+              intentId: targetId,
+              preparationId: payload.preparationId,
+              network: payload.network,
+              txHash: payload.txHash,
+            });
+          } else {
+            await client.submitPreparationTransaction({
+              preparationId: payload.preparationId,
+              network: payload.network,
+              txHash: payload.txHash,
+            });
           }
-          await hydrateWorkspaceFromApi(client, state.activeTreasuryId);
-        } else {
-          await client.submitPreparationTransaction({
-            preparationId: payload.preparationId,
-            network: payload.network,
-            txHash: payload.txHash,
-          });
-          await hydrateWorkspaceFromApi(client, state.activeTreasuryId);
         }
+        if (typeof window !== "undefined" && ctxKind === "INTENT" && targetId) {
+          clearPendingIntentSnapshot(window.sessionStorage);
+        }
+        await hydrateWorkspaceFromApi(client, state.activeTreasuryId);
       }
     },
     [
@@ -4138,6 +4179,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       hydrateWorkspaceFromApi,
       state.activeTreasuryId,
       state.backendReachable,
+      state.mode,
       state.pendingGovernanceContext,
       state.sessionAuthenticated,
     ]
@@ -4231,6 +4273,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       setToast,
       verifyChallenge,
       createTreasuryDraft,
+      createTreasuryDraftAsync,
       linkAccountAddress,
       linkAccountAddressAsync,
       unlinkAccountAddress,
@@ -4280,6 +4323,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       setToast,
       verifyChallenge,
       createTreasuryDraft,
+      createTreasuryDraftAsync,
       linkAccountAddress,
       linkAccountAddressAsync,
       unlinkAccountAddress,

@@ -515,4 +515,63 @@ describe("E08-E: SessionClient full REST coverage + XDR & EIP-1193 calldata help
       "/api/v1/auth/invitations/accept",
     ]);
   });
+
+  it("polls HTTP 202 SUBMITTED preparations until FINALIZED without triggering SUBMISSION_UNKNOWN", async () => {
+    const prepId = "00000000-0000-4000-8000-000000000077";
+    const txHash = `0x${"ab".repeat(32)}`;
+    let pollCalls = 0;
+    const progressMessages: string[] = [];
+
+    const finalized = await wallet.resolveBroadcastOutcome(
+      {
+        getPreparation: async () => {
+          pollCalls += 1;
+          return { status: pollCalls >= 2 ? "FINALIZED" : "SUBMITTED" };
+        },
+      },
+      prepId,
+      {
+        httpStatus: 202,
+        result: { txHash, status: "SUBMITTED", rpcStatus: "PENDING", nextStep: null },
+      },
+      {
+        maxPolls: 4,
+        pollIntervalMs: 0,
+        onProgress: (msg: string) => progressMessages.push(msg),
+      }
+    );
+    assert.equal(finalized.outcome, "CONFIRMED");
+    assert.equal(finalized.txHash, txHash);
+    assert.equal(pollCalls, 2);
+    assert.equal(progressMessages.length, 1);
+
+    const stillSubmitted = await wallet.resolveBroadcastOutcome(
+      { getPreparation: async () => ({ status: "SUBMITTED" }) },
+      prepId,
+      {
+        httpStatus: 202,
+        result: { txHash, status: "SUBMITTED", rpcStatus: "PENDING", nextStep: null },
+      },
+      { maxPolls: 2, pollIntervalMs: 0 }
+    );
+    assert.equal(stillSubmitted.outcome, "CONFIRMED");
+
+    await assert.rejects(
+      () =>
+        wallet.resolveBroadcastOutcome(
+          { getPreparation: async () => ({ status: "SUBMISSION_UNKNOWN" }) },
+          prepId,
+          {
+            httpStatus: 202,
+            result: { txHash, status: "SUBMITTED", rpcStatus: "PENDING", nextStep: null },
+          },
+          { maxPolls: 2, pollIntervalMs: 0 }
+        ),
+      (err: { code?: string }) => err.code === "SUBMISSION_UNKNOWN"
+    );
+
+    assert.equal(wallet.isPreparationClosedByBroadcast("TESTNET", "stellar:testnet"), true);
+    assert.equal(wallet.isPreparationClosedByBroadcast("TESTNET", "eip155:11155111"), false);
+    assert.equal(wallet.isPreparationClosedByBroadcast("LOCAL", "stellar:testnet"), false);
+  });
 });

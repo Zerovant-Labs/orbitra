@@ -24,7 +24,10 @@ export interface WalletConfirmationDialogProps {
   readonly amountDisplay?: string;
   readonly beneficiaryDisplay?: string;
   readonly maxFeeDisplay?: string;
-  readonly signAndBroadcast: (prepared: Prepared) => Promise<{
+  readonly signAndBroadcast: (
+    prepared: Prepared,
+    helpers?: { onProgress?: (statusText: string) => void }
+  ) => Promise<{
     outcome: "CONFIRMED" | "UNKNOWN";
     txHash: string;
   }>;
@@ -60,6 +63,7 @@ export function WalletConfirmationDialog({
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const [busy, setBusy] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [discardedReason, setDiscardedReason] = useState<string | null>(null);
   const [walletError, setWalletError] = useState<WalletError | null>(null);
 
@@ -88,6 +92,7 @@ export function WalletConfirmationDialog({
   useEffect(() => {
     setDiscardedReason(null);
     setWalletError(null);
+    setStatusNotice(null);
     setBusy(false);
 
     if (prepared) {
@@ -189,6 +194,7 @@ export function WalletConfirmationDialog({
     }
     setBusy(true);
     setWalletError(null);
+    setStatusNotice("Confirm or approve the transaction in your wallet...");
     try {
       const result = await submitReference({
         prepared,
@@ -198,6 +204,7 @@ export function WalletConfirmationDialog({
         signAndBroadcast,
         recordSubmittedReference,
         onUnknownRecorded,
+        onProgress: (msg) => setStatusNotice(msg),
       });
       onConfirmed(result);
     } catch (err) {
@@ -213,6 +220,7 @@ export function WalletConfirmationDialog({
         );
       }
     } finally {
+      setStatusNotice(null);
       setBusy(false);
     }
   }
@@ -266,6 +274,12 @@ export function WalletConfirmationDialog({
           </div>
         ) : null}
 
+        {busy && statusNotice ? (
+          <div className="orb-notice" role="status" aria-live="polite">
+            <p>{statusNotice}</p>
+          </div>
+        ) : null}
+
         <dl className="orb-stack-8">
           <div>
             <dt className="orb-label">Network</dt>
@@ -316,7 +330,7 @@ export function WalletConfirmationDialog({
             disabled={blocked}
             onClick={() => void handleConfirm()}
           >
-            {busy ? "Waiting for wallet..." : confirmLabel}
+            {busy ? (statusNotice ? "Confirming..." : "Waiting for wallet...") : confirmLabel}
           </button>
           <button
             type="button"
