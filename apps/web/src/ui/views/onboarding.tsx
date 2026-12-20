@@ -104,7 +104,7 @@ export function OnboardingView() {
     connectBrowserWallet,
     issueWalletChallenge,
     verifyWalletSession,
-    createTreasuryDraft,
+    createTreasuryDraftAsync,
     linkAccountAddressAsync,
   } = useTreasury();
 
@@ -300,7 +300,7 @@ export function OnboardingView() {
     try {
       const admins = trimmedAdmin ? [trimmedAdmin] : [];
       const operators = trimmedOperator ? [trimmedOperator] : [];
-      const res = await Promise.resolve(createTreasuryDraft(trimmedName, admins, operators));
+      const res = await createTreasuryDraftAsync(trimmedName, admins, operators);
       setFeedback(res);
       if (res.allowed) {
         setCreateStatus({
