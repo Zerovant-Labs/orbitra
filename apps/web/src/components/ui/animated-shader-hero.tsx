@@ -412,7 +412,9 @@ function useSmokeAndEmbers(light: HeroLight) {
 
         ctx.globalCompositeOperation = "source-over";
         ctx.globalAlpha = 1;
-        ctx.drawImage(bgCanvas, 0, 0);
+        ctx.fillStyle = theme.base;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(bgCanvas, 0, 0, canvas.width, canvas.height);
 
         // Soft ambient atmospheric haze (6 cached sprites)
         for (const h of hazes) {
@@ -504,6 +506,12 @@ function useSmokeAndEmbers(light: HeroLight) {
         : null;
     if (io) io.observe(canvas.parentElement ?? canvas);
 
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(syncSize)
+        : null;
+    if (ro) ro.observe(canvas.parentElement ?? canvas);
+
     window.addEventListener("resize", syncSize, { passive: true });
     document.addEventListener("visibilitychange", onVisibilityChange);
 
@@ -511,6 +519,7 @@ function useSmokeAndEmbers(light: HeroLight) {
       mounted = false;
       if (rafId !== 0) cancelAnimationFrame(rafId);
       io?.disconnect();
+      ro?.disconnect();
       window.removeEventListener("resize", syncSize);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
