@@ -583,6 +583,37 @@ export const FIXTURE_IDS = {
   zeroHash: "0x0000000000000000000000000000000000000000000000000000000000000001",
 } as const;
 
+export const LAST_ORG_STORAGE_KEY = "orbitra.r3.lastOrgId.v1";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function readLastOrgId(): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    const raw = window.sessionStorage.getItem(LAST_ORG_STORAGE_KEY)?.trim() ?? "";
+    return UUID_RE.test(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastOrgId(orgId: string): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  const trimmed = orgId.trim();
+  if (!UUID_RE.test(trimmed)) {
+    return;
+  }
+  try {
+    window.sessionStorage.setItem(LAST_ORG_STORAGE_KEY, trimmed);
+  } catch {
+    // Ignore storage quota or private-mode restrictions.
+  }
+}
+
 export interface IntentBundle {
   intent: Intent;
   route: RouteId;
@@ -1348,7 +1379,8 @@ export interface TreasuryContextValue {
   connectBrowserWallet: (preferredKind?: "SEP10" | "SIWE") => Promise<ActionGuardResult>;
   issueWalletChallenge: (
     walletAddress: string,
-    kind: "SEP10" | "SIWE"
+    kind: "SEP10" | "SIWE",
+    orgId?: string
   ) => Promise<{ guard: ActionGuardResult; challengeId?: string; payload?: string }>;
   verifyWalletSession: (
     walletAddress: string,
@@ -3222,7 +3254,8 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
   const issueWalletChallenge = useCallback(
     async (
       walletAddress: string,
-      kind: "SEP10" | "SIWE"
+      kind: "SEP10" | "SIWE",
+      orgId?: string
     ): Promise<{ guard: ActionGuardResult; challengeId?: string; payload?: string }> => {
       if (!isValidAddress(walletAddress)) {
         return {
@@ -3238,8 +3271,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       const client = getSessionClient();
       if (state.backendReachable && client) {
         try {
+          const resolvedOrgId = orgId?.trim() || readLastOrgId() || FIXTURE_IDS.orgId;
           const ch = await client.requestChallenge({
-            orgId: FIXTURE_IDS.orgId,
+            orgId: resolvedOrgId,
             wallet: walletAddress.trim(),
             kind,
           });

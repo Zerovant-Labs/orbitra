@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { components } from "@orbitra/generated-types";
-import { useTreasury } from "../client";
+import { saveLastOrgId, useTreasury } from "../client";
 import type { InvitationSummary, User } from "../session";
 import type { OrbitraWalletController } from "../wallet-controller";
 
@@ -66,9 +66,11 @@ async function signSep10Challenge(
 export function R3OnboardingAccessPanel({
   walletAddress,
   onWalletUpdated,
+  onOrgSelected,
 }: {
   walletAddress: string;
   onWalletUpdated?: (wallet: string) => void;
+  onOrgSelected?: (orgId: string) => void;
 }) {
   const { state, getSessionClient, refreshWorkspace, walletController } = useTreasury();
 
@@ -120,6 +122,8 @@ export function R3OnboardingAccessPanel({
         signature: signedXdr,
         orgName: trimmedName,
       });
+      saveLastOrgId(identity.user.orgId);
+      onOrgSelected?.(identity.user.orgId);
       onWalletUpdated?.(trimmedWallet);
       setRegOrgName("");
       await refreshWorkspace();
@@ -161,6 +165,8 @@ export function R3OnboardingAccessPanel({
         challengeId: ch.id,
         signature: signedXdr,
       });
+      saveLastOrgId(identity.user.orgId);
+      onOrgSelected?.(identity.user.orgId);
       setInvToken("");
       onWalletUpdated?.(trimmedWallet);
       await refreshWorkspace();
@@ -391,6 +397,7 @@ export function R3OrgSettingsPanel() {
     setBusy(true);
     try {
       const nextIdentity = await client.selectOrganization(targetOrg);
+      saveLastOrgId(nextIdentity.user.orgId);
       setActiveOrgId(nextIdentity.user.orgId);
       setOneTimeToken(null);
       await refreshWorkspace();

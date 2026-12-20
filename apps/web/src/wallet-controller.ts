@@ -10,6 +10,37 @@ import {
 } from "./wallet";
 
 export const STELLAR_TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
+export const CONNECT_TIMEOUT_MS = 30_000;
+const CONNECT_TIMEOUT_MESSAGE =
+  "Wallet connection timed out. Check the extension popup and try again.";
+
+class ConnectTimeoutError extends Error {
+  readonly code: WalletControllerErrorCode = "PROVIDER_UNAVAILABLE";
+  constructor() {
+    super(CONNECT_TIMEOUT_MESSAGE);
+    this.name = "ConnectTimeoutError";
+  }
+}
+
+async function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  onTimeout: () => Error
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(onTimeout()), ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
 
 export type WalletEcosystem = "stellar" | "evm";
 export type StellarWalletId = "varial" | "xbull" | "hana" | "albedo";
@@ -372,6 +403,7 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
 export class OrbitraWalletController {
   #win: WindowLike | null;
   #stellar: StellarKitAdapter;
+  #connectTimeoutMs: number;
   #status: WalletControllerStatus = "IDLE";
   #scopeEpoch = 0;
   #activeScope: WalletScope | null = null;
@@ -386,7 +418,11 @@ export class OrbitraWalletController {
   #detachStellar: (() => void) | null = null;
   #disposed = false;
 
-  constructor(options?: { window?: WindowLike | null; stellar?: StellarKitAdapter }) {
+  constructor(options?: {
+    window?: WindowLike | null;
+    stellar?: StellarKitAdapter;
+    connectTimeoutMs?: number;
+  }) {
     this.#win =
       options?.window !== undefined
         ? options.window
@@ -394,6 +430,10 @@ export class OrbitraWalletController {
         ? (window as unknown as WindowLike)
         : null;
     this.#stellar = options?.stellar ?? createBrowserStellarKitAdapter();
+    this.#connectTimeoutMs =
+      options?.connectTimeoutMs !== undefined && options.connectTimeoutMs > 0
+        ? options.connectTimeoutMs
+        : CONNECT_TIMEOUT_MS;
   }
 
   getSnapshot(): WalletControllerSnapshot {
@@ -566,12 +606,23 @@ export class OrbitraWalletController {
     return null;
   }
 
+  cancelConnect(): void {
+    if (this.#status !== "CONNECTING") {
+      return;
+    }
+    this.#invalidateScope("IDLE", {
+      code: "USER_REJECTED",
+      message: "Connection cancelled.",
+    });
+  }
+
   async connect(ecosystem: WalletEcosystem, candidateId: WalletCandidateId): Promise<WalletScope> {
     if (!this.#win) {
       throw makeError("SSR_UNAVAILABLE", "Browser window unavailable.");
     }
     this.#invalidateScope("CONNECTING", null);
     const reqEpoch = this.#scopeEpoch;
+    const timeoutErr = () => new ConnectTimeoutError();
 
     if (ecosystem === "stellar") {
       const stellarId = mapStellarId(candidateId);
@@ -581,8 +632,19 @@ export class OrbitraWalletController {
       }
       let res: { address: string; networkPassphrase: string };
       try {
-        res = await this.#stellar.connect(stellarId);
+        res = await withTimeout(
+          this.#stellar.connect(stellarId),
+          this.#connectTimeoutMs,
+          timeoutErr
+        );
       } catch (err) {
+        if (reqEpoch !== this.#scopeEpoch) {
+          throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet scope changed during connection.");
+        }
+        if (err instanceof ConnectTimeoutError) {
+          this.#invalidateScope("IDLE", { code: err.code, message: err.message });
+          throw makeError(err.code, err.message);
+        }
         const code = isUserRejected(err) ? "USER_REJECTED" : "PROVIDER_UNAVAILABLE";
         const msg = safeWalletErrorMessage(err, "Stellar wallet connection failed.");
         this.#invalidateScope("IDLE", { code, message: msg });
@@ -624,12 +686,31 @@ export class OrbitraWalletController {
     let accountsRaw: unknown;
     let chainRaw: unknown;
     try {
-      accountsRaw = await provider.request({ method: "eth_requestAccounts" });
-      chainRaw = await provider.request({ method: "eth_chainId" });
+      accountsRaw = await withTimeout(
+        provider.request({ method: "eth_requestAccounts" }),
+        this.#connectTimeoutMs,
+        timeoutErr
+      );
+      if (reqEpoch !== this.#scopeEpoch) {
+        throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet scope changed during connection.");
+      }
+      chainRaw = await withTimeout(
+        provider.request({ method: "eth_chainId" }),
+        this.#connectTimeoutMs,
+        timeoutErr
+      );
     } catch (err) {
+      if (reqEpoch !== this.#scopeEpoch) {
+        throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet scope changed during connection.");
+      }
+      if (err instanceof ConnectTimeoutError) {
+        this.#invalidateScope("IDLE", { code: err.code, message: err.message });
+        throw makeError(err.code, err.message);
+      }
       const code = isUserRejected(err) ? "USER_REJECTED" : "PROVIDER_UNAVAILABLE";
-      this.#invalidateScope("IDLE", { code, message: "EVM wallet connection failed." });
-      throw makeError(code, "EVM wallet connection failed.");
+      const msg = safeWalletErrorMessage(err, "EVM wallet connection failed.");
+      this.#invalidateScope("IDLE", { code, message: msg });
+      throw makeError(code, msg);
     }
     if (reqEpoch !== this.#scopeEpoch) {
       throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet scope changed during connection.");

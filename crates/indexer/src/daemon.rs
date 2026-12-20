@@ -22,6 +22,8 @@ const DAEMON_MAX_ATTEMPTS: i32 = 8;
 const CONSECUTIVE_FAILURE_GAP_THRESHOLD: i32 = 3;
 const MAX_SEPOLIA_REORG_SLACK: i64 = 5;
 const ZERO_HASH64: &str = "0x0000000000000000000000000000000000000000000000000000000000000000";
+const BOOTSTRAP_SENTINEL_ORG_ID: &str = "00000000-0000-4000-8000-000000000000";
+const MAX_DISCOVERED_ORGS: i64 = 256;
 const DEFAULT_LOCAL_VAULT_EVM: [u8; 20] = [0x22; 20];
 const DEFAULT_REFERENCE_DEPOSIT_EVM: [u8; 20] = [0x34; 20];
 const DEFAULT_LZ_ENDPOINT_STELLAR: &str =
@@ -31,6 +33,7 @@ const DEFAULT_AXELAR_ITS_STELLAR: &str = "CC7LAC4S7KAPIM26WKWFSOXWLNLSG7EXTC2EVY
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DaemonConfig {
     pub database_url: String,
+    pub discovery_database_url: Option<String>,
     pub org_ids: Vec<String>,
     pub worker_id: String,
     pub poll_secs: u64,
@@ -56,6 +59,8 @@ impl DaemonConfig {
             .ok_or_else(|| {
                 "ORBITRA_DATABASE_URL is required for orbitra-indexer daemon".to_owned()
             })?;
+        let discovery_database_url = env_non_empty("ORBITRA_DATABASE_ADMIN_URL")
+            .or_else(|| env_non_empty("DATABASE_ADMIN_URL"));
 
         let mut org_ids: Vec<String> = std::env::var("ORBITRA_ORG_ID")
             .unwrap_or_default()
@@ -139,6 +144,7 @@ impl DaemonConfig {
 
         Ok(Self {
             database_url,
+            discovery_database_url,
             org_ids,
             worker_id,
             poll_secs,
@@ -412,6 +418,7 @@ struct LeasedJob {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DaemonCycleReport {
+    pub orgs_polled: usize,
     pub checkpoints_upserted: usize,
     pub checkpoint_failures: usize,
     pub jobs_leased: usize,
@@ -433,16 +440,35 @@ pub async fn run_daemon_until(cfg: &DaemonConfig, stop: Arc<AtomicBool>) -> Resu
         .connect(&cfg.database_url)
         .await
         .map_err(|e| format!("failed to connect PostgreSQL for indexer daemon: {e}"))?;
+    let discovery_pool = match cfg.discovery_database_url.as_deref() {
+        Some(url) => match PgPoolOptions::new()
+            .max_connections(2)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect(url)
+            .await
+        {
+            Ok(p) => Some(p),
+            Err(_) => {
+                eprintln!(
+                    "orbitra-indexer org discovery pool unavailable; using static ORBITRA_ORG_ID"
+                );
+                None
+            }
+        },
+        None => None,
+    };
     let http = reqwest::Client::builder()
         .timeout(cfg.request_timeout)
         .build()
         .map_err(|e| format!("failed to build HTTP client: {e}"))?;
 
     while !stop.load(Ordering::Relaxed) {
-        let report = run_sync_cycle(&pool, &http, cfg).await?;
+        let report =
+            run_sync_cycle_with_discovery(&pool, discovery_pool.as_ref(), &http, cfg).await?;
         eprintln!(
-            "orbitra-indexer daemon cycle worker={} checkpoints={} cp_failures={} leased={} facts={} settled={} requeued={} dead_lettered={}",
+            "orbitra-indexer daemon cycle worker={} orgs={} checkpoints={} cp_failures={} leased={} facts={} settled={} requeued={} dead_lettered={}",
             cfg.worker_id,
+            report.orgs_polled,
             report.checkpoints_upserted,
             report.checkpoint_failures,
             report.jobs_leased,
@@ -464,15 +490,64 @@ pub async fn run_daemon_until(cfg: &DaemonConfig, stop: Arc<AtomicBool>) -> Resu
     Ok(())
 }
 
-pub async fn run_sync_cycle(
+fn merge_active_org_ids(fallback: &[String], discovered: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in fallback {
+        let id = raw.trim();
+        if !id.is_empty() && !out.iter().any(|existing: &String| existing == id) {
+            out.push(id.to_owned());
+        }
+    }
+    for raw in discovered {
+        let id = raw.trim();
+        if !id.is_empty()
+            && id != BOOTSTRAP_SENTINEL_ORG_ID
+            && !out.iter().any(|existing: &String| existing == id)
+        {
+            out.push(id.to_owned());
+        }
+    }
+    out
+}
+
+async fn discover_active_org_ids(admin_pool: &PgPool, fallback: &[String]) -> Vec<String> {
+    match sqlx::query_scalar::<_, String>(
+        "SELECT id::text FROM orb_organization \
+         WHERE id <> $1::uuid \
+         ORDER BY created_at ASC, id ASC \
+         LIMIT $2",
+    )
+    .bind(BOOTSTRAP_SENTINEL_ORG_ID)
+    .bind(MAX_DISCOVERED_ORGS)
+    .fetch_all(admin_pool)
+    .await
+    {
+        Ok(rows) => merge_active_org_ids(fallback, &rows),
+        Err(err) => {
+            eprintln!(
+                "orbitra-indexer org discovery query failed; using static ORBITRA_ORG_ID err={}",
+                redact_error_detail(&err.to_string())
+            );
+            merge_active_org_ids(fallback, &[])
+        }
+    }
+}
+
+pub async fn run_sync_cycle_with_discovery(
     pool: &PgPool,
+    discovery_pool: Option<&PgPool>,
     http: &reqwest::Client,
     cfg: &DaemonConfig,
 ) -> Result<DaemonCycleReport, String> {
     let mut report = DaemonCycleReport::default();
+    let org_ids = match discovery_pool {
+        Some(admin_pool) => discover_active_org_ids(admin_pool, &cfg.org_ids).await,
+        None => merge_active_org_ids(&cfg.org_ids, &[]),
+    };
+    report.orgs_polled = org_ids.len();
     let (tips, tip_failures) = cfg.poll_chain_tips_with_status(http).await;
 
-    for org_id in &cfg.org_ids {
+    for org_id in &org_ids {
         upsert_org_checkpoints(pool, org_id, &tips).await?;
         report.checkpoints_upserted += tips.len();
         record_checkpoint_failures(pool, org_id, &tip_failures).await?;
@@ -2013,6 +2088,7 @@ mod tests {
         let (base, handle) = spawn_mock_rail_server().await;
         let cfg = DaemonConfig {
             database_url: "postgres://orbitra:orbitra@127.0.0.1:5432/orbitra".to_owned(),
+            discovery_database_url: None,
             org_ids: vec!["00000000-0000-4000-8000-000000000001".to_owned()],
             worker_id: "daemon-test".to_owned(),
             poll_secs: 1,
@@ -2382,5 +2458,38 @@ mod tests {
         assert_eq!(quar_outcome, "FAILED");
         assert_eq!(ledger_cnt, 0);
         tx5.commit().await.unwrap();
+
+        let discovered = discover_active_org_ids(
+            pg.pool(),
+            &["11111111-1111-4111-8111-111111111111".to_owned()],
+        )
+        .await;
+        assert!(discovered.iter().any(|id| id == org_id));
+        assert!(discovered
+            .iter()
+            .any(|id| id == "11111111-1111-4111-8111-111111111111"));
+        assert!(!discovered.iter().any(|id| id == BOOTSTRAP_SENTINEL_ORG_ID));
+    }
+
+    #[test]
+    fn merge_active_org_ids_dedups_and_excludes_bootstrap_sentinel() {
+        let fallback = vec![
+            "11111111-1111-4111-8111-111111111111".to_owned(),
+            " ".to_owned(),
+        ];
+        let discovered = vec![
+            BOOTSTRAP_SENTINEL_ORG_ID.to_owned(),
+            "11111111-1111-4111-8111-111111111111".to_owned(),
+            "b3e2593b-545c-46b5-b208-4b0aacb5fad3".to_owned(),
+            "b3e2593b-545c-46b5-b208-4b0aacb5fad3".to_owned(),
+        ];
+        let merged = merge_active_org_ids(&fallback, &discovered);
+        assert_eq!(
+            merged,
+            vec![
+                "11111111-1111-4111-8111-111111111111".to_owned(),
+                "b3e2593b-545c-46b5-b208-4b0aacb5fad3".to_owned(),
+            ]
+        );
     }
 }

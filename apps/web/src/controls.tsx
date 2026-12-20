@@ -13,6 +13,7 @@ import {
   formatAtomicAmount,
   hasSeventhDigitDust,
   isPositiveCanonicalAmount,
+  readLastOrgId,
   sanitizeReturnPath,
   useTreasury,
   type Action,
@@ -844,6 +845,13 @@ export function OnboardingView() {
   const [challengeId, setChallengeId] = useState<string | undefined>(undefined);
   const [challengePayload, setChallengePayload] = useState<string | undefined>(undefined);
   const [walletAddr, setWalletAddr] = useState<string>(state.activeAddress || FIXTURE_IDS.stellarAdmin);
+  const [loginOrgId, setLoginOrgId] = useState<string>(FIXTURE_IDS.orgId);
+  useEffect(() => {
+    const saved = readLastOrgId();
+    if (saved) {
+      setLoginOrgId(saved);
+    }
+  }, []);
   const [treasuryName, setTreasuryName] = useState("Operations Treasury");
   const [adminAddr, setAdminAddr] = useState<string>(FIXTURE_IDS.stellarAdmin);
   const [operatorAddr, setOperatorAddr] = useState<string>(FIXTURE_IDS.stellarOperator);
@@ -877,10 +885,21 @@ export function OnboardingView() {
       <R3OnboardingAccessPanel
         walletAddress={walletAddr}
         onWalletUpdated={(w) => setWalletAddr(w)}
+        onOrgSelected={(orgId) => setLoginOrgId(orgId)}
       />
 
       <section className="orb-panel" aria-labelledby="onb-connect-h">
         <h2 id="onb-connect-h">Connect</h2>
+        <div className="orb-field">
+          <label htmlFor="onb-login-org-id" className="orb-label">Organization ID (for sign in)</label>
+          <input
+            id="onb-login-org-id"
+            className="orb-input"
+            autoComplete="off"
+            value={loginOrgId}
+            onChange={(e) => setLoginOrgId(e.target.value)}
+          />
+        </div>
         <div className="orb-field">
           <label htmlFor="onb-wallet-addr" className="orb-label">Stellar G account address</label>
           <input
@@ -905,7 +924,7 @@ export function OnboardingView() {
                 if (walletRes.address && walletRes.address !== walletAddr) {
                   setWalletAddr(walletRes.address);
                 }
-                const ch = await issueWalletChallenge(targetAddr, "SEP10");
+                const ch = await issueWalletChallenge(targetAddr, "SEP10", loginOrgId);
                 setFeedback(ch.guard);
                 if (ch.guard.allowed) {
                   setChallengeId(ch.challengeId);

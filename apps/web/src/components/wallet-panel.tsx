@@ -25,6 +25,7 @@ export function WalletPickerPanel({
 }) {
   const { walletController: sharedController } = useTreasury();
   const ctrlRef = useRef<OrbitraWalletController | null>(null);
+  const connectSeqRef = useRef(0);
   const [snap, setSnap] = useState<WalletControllerSnapshot>(INITIAL_SNAPSHOT);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -59,17 +60,26 @@ export function WalletPickerPanel({
   async function handleConnect(candidate: SanitizedWalletCandidate) {
     const controller = ctrlRef.current;
     if (!controller) return;
+    const seq = ++connectSeqRef.current;
     setBusyId(candidate.id);
     try {
       const scope = await controller.connect(candidate.ecosystem, candidate.id);
-      if (scope.networkMatched) {
+      if (connectSeqRef.current === seq && scope.networkMatched) {
         onConnected?.(scope.address, scope.ecosystem);
       }
     } catch {
       // Controller records typed non-sensitive error in snapshot.lastError.
     } finally {
-      setBusyId(null);
+      if (connectSeqRef.current === seq) {
+        setBusyId(null);
+      }
     }
+  }
+
+  function handleCancelConnect() {
+    connectSeqRef.current += 1;
+    ctrlRef.current?.cancelConnect();
+    setBusyId(null);
   }
 
   const stellarWallets = snap.candidates.filter((c) => c.ecosystem === "stellar");
@@ -90,6 +100,15 @@ export function WalletPickerPanel({
         >
           {snap.status}
         </span>
+        {busyId !== null ? (
+          <button
+            type="button"
+            className="orb-btn orb-btn-secondary orb-btn-sm"
+            onClick={handleCancelConnect}
+          >
+            Cancel
+          </button>
+        ) : null}
       </div>
 
       {snap.inFlightEvidence.length > 0 ? (

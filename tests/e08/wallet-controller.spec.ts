@@ -414,4 +414,88 @@ describe("W5-B OrbitraWalletController (SWK allowlist + EIP-6963 + SE-R3-01)", (
     assert.deepEqual(seenIds, ["varial"]);
     c.dispose();
   });
+
+  it("cancels a hanging connect attempt and discards late resolution or rejection", async () => {
+    let resolveLate!: (v: { address: string; networkPassphrase: string }) => void;
+    let rejectLate!: (e: Error) => void;
+    let attempt = 0;
+    const base = makeFakeStellar({ address: VALID_G, networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE });
+    const stellar = {
+      ...base,
+      connect() {
+        attempt += 1;
+        if (attempt === 1) {
+          return new Promise<{ address: string; networkPassphrase: string }>((resolve) => {
+            resolveLate = resolve;
+          });
+        }
+        return new Promise<{ address: string; networkPassphrase: string }>((_, reject) => {
+          rejectLate = reject;
+        });
+      },
+    };
+    const c = new ctrl.OrbitraWalletController({ window: makeFakeWindow(), stellar, connectTimeoutMs: 500 });
+    await c.init();
+
+    const p1 = c.connect("stellar", "varial");
+    assert.equal(c.getSnapshot().status, "CONNECTING");
+    const epoch1 = c.getSnapshot().scopeEpoch;
+    c.cancelConnect();
+    assert.equal(c.getSnapshot().status, "IDLE");
+    assert.ok(c.getSnapshot().scopeEpoch > epoch1);
+    assert.equal(c.getSnapshot().lastError?.code, "USER_REJECTED");
+
+    resolveLate({ address: VALID_G, networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE });
+    await assert.rejects(() => p1, (e: { code?: string }) => e.code === "SCOPE_CHANGED_MID_FLIGHT");
+    assert.equal(c.getSnapshot().activeScope, null);
+    assert.equal(c.getSnapshot().status, "IDLE");
+
+    const p2 = c.connect("stellar", "varial");
+    c.cancelConnect();
+    rejectLate(new Error("late extension failure"));
+    await assert.rejects(() => p2, (e: { code?: string }) => e.code === "SCOPE_CHANGED_MID_FLIGHT");
+    assert.equal(c.getSnapshot().lastError?.message, "Connection cancelled.");
+    c.dispose();
+  });
+
+  it("times out a hanging stellar or EVM connect attempt and restores IDLE cleanly", async () => {
+    const neverStellar = {
+      ...makeFakeStellar({ address: VALID_G, networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE }),
+      connect() {
+        return new Promise<{ address: string; networkPassphrase: string }>(() => {});
+      },
+    };
+    const neverEvm = makeFakeEvmProvider({ address: VALID_EVM, chainIdHex: "0xaa36a7" });
+    neverEvm.request = async (args: { method: string }) => {
+      if (args.method === "eth_requestAccounts") {
+        return new Promise(() => {});
+      }
+      return "0xaa36a7";
+    };
+    const win = makeFakeWindow();
+    const c = new ctrl.OrbitraWalletController({
+      window: win,
+      stellar: neverStellar,
+      connectTimeoutMs: 25,
+    });
+    await c.init();
+    win.dispatchEvent(new CustomEvent("eip6963:announceProvider", {
+      detail: { info: { uuid: "mm-t", name: "MetaMask", icon: "", rdns: "io.metamask" }, provider: neverEvm },
+    }));
+
+    await assert.rejects(
+      () => c.connect("stellar", "varial"),
+      /timed out/i
+    );
+    assert.equal(c.getSnapshot().status, "IDLE");
+    assert.equal(c.getSnapshot().lastError?.code, "PROVIDER_UNAVAILABLE");
+
+    await assert.rejects(
+      () => c.connect("evm", "io.metamask"),
+      /timed out/i
+    );
+    assert.equal(c.getSnapshot().status, "IDLE");
+    assert.equal(c.getSnapshot().lastError?.code, "PROVIDER_UNAVAILABLE");
+    c.dispose();
+  });
 });
