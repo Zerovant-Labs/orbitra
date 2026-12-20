@@ -173,9 +173,11 @@ function WalletCandidateRow({
 export function WalletPickerBody({
   controller,
   onConnected,
+  onWalletConnectPendingChange,
 }: {
   controller?: OrbitraWalletController | null;
   onConnected?: (address: string, ecosystem: "stellar" | "evm") => void;
+  onWalletConnectPendingChange?: (pending: boolean) => void;
 }) {
   const ctrlRef = useRef<OrbitraWalletController | null>(null);
   const connectSeqRef = useRef(0);
@@ -212,7 +214,9 @@ export function WalletPickerBody({
     const resolved = ctrlRef.current;
     if (!resolved) return;
     const seq = ++connectSeqRef.current;
+    const isWc = candidate.transport === "walletconnect";
     setBusyId(candidate.id);
+    if (isWc) onWalletConnectPendingChange?.(true);
     try {
       const scope = await resolved.connect(candidate.ecosystem, candidate.id);
       if (connectSeqRef.current === seq && scope.networkMatched) {
@@ -221,6 +225,7 @@ export function WalletPickerBody({
     } catch {
       // Typed non-sensitive error captured in snapshot.lastError.
     } finally {
+      if (isWc) onWalletConnectPendingChange?.(false);
       if (connectSeqRef.current === seq) {
         setBusyId(null);
       }
@@ -229,6 +234,7 @@ export function WalletPickerBody({
 
   function handleCancelConnect() {
     connectSeqRef.current += 1;
+    onWalletConnectPendingChange?.(false);
     ctrlRef.current?.cancelConnect();
     setBusyId(null);
   }
@@ -369,16 +375,25 @@ export function GlobalWalletPickerDialog({
   controller?: OrbitraWalletController | null;
   onConnected?: (address: string, ecosystem: "stellar" | "evm") => void;
 }) {
+  const [wcModalActive, setWcModalActive] = useState(false);
+
+  useEffect(() => {
+    if (!open) setWcModalActive(false);
+  }, [open]);
+
   return (
     <Dialog
       open={open}
+      suspended={wcModalActive}
       onClose={onClose}
       title="Connect a wallet"
       titleId="global-wallet-picker-title"
     >
       <WalletPickerBody
         controller={controller}
+        onWalletConnectPendingChange={setWcModalActive}
         onConnected={(addr, eco) => {
+          setWcModalActive(false);
           onConnected?.(addr, eco);
           onClose();
         }}

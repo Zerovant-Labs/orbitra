@@ -473,6 +473,7 @@ export function Dialog({
   children,
   closeOnEscape = true,
   headExtra,
+  suspended = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -483,18 +484,19 @@ export function Dialog({
   children: ReactNode;
   closeOnEscape?: boolean;
   headExtra?: ReactNode;
+  suspended?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement | null>(null);
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (open && !el.open) {
+    if (open && !suspended && !el.open) {
       el.showModal();
-    } else if (!open && el.open) {
+    } else if ((!open || suspended) && el.open) {
       el.close();
     }
-  }, [open]);
+  }, [open, suspended]);
 
   return (
     <dialog
@@ -502,10 +504,10 @@ export function Dialog({
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
-        if (closeOnEscape) onClose();
+        if (closeOnEscape && !suspended) onClose();
       }}
       onClose={() => {
-        if (open) onClose();
+        if (open && !suspended) onClose();
       }}
     >
       {open ? (

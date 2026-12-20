@@ -385,7 +385,10 @@ let swkWcMod: {
   isAvailable?: () => Promise<boolean>;
   getSessions?: () => Promise<Array<{ topic?: string; namespaces?: Record<string, { accounts?: string[] }> }>>;
   disconnect?: () => Promise<void>;
-  modal?: { close?: () => void };
+  modal?: {
+    close?: () => void;
+    subscribeState?: (cb: (state: { open?: boolean }) => void) => () => void;
+  };
 } | null = null;
 let swkWcProjectId: string | null = null;
 
@@ -526,7 +529,28 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
         }
       }
       kit.setWallet(candidateId);
-      const addr = await kit.fetchAddress();
+      let unsubModalClose: (() => void) | undefined;
+      const modalDismissPromise =
+        candidateId === "wallet_connect" && typeof swkWcMod?.modal?.subscribeState === "function"
+          ? new Promise<never>((_resolve, reject) => {
+              let sawOpen = false;
+              unsubModalClose = swkWcMod?.modal?.subscribeState?.((state) => {
+                if (state?.open) {
+                  sawOpen = true;
+                } else if (sawOpen) {
+                  reject(makeError("USER_REJECTED", "WalletConnect pairing closed before approval."));
+                }
+              });
+            })
+          : null;
+      let addr: { address: string };
+      try {
+        addr = modalDismissPromise
+          ? await Promise.race([kit.fetchAddress(), modalDismissPromise])
+          : await kit.fetchAddress();
+      } finally {
+        unsubModalClose?.();
+      }
       if (candidateId === "wallet_connect" && swkWcMod?.getSessions) {
         const sessions = await swkWcMod.getSessions().catch(() => []);
         const expectedAccount = `stellar:testnet:${addr.address}`;
