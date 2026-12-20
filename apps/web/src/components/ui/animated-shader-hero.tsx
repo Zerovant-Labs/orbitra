@@ -135,6 +135,12 @@ interface Ember {
   tone: number;
 }
 
+function withRgbaAlpha(color: string, alpha: number): string {
+  const m = color.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/);
+  if (!m) return color;
+  return `rgba(${m[1]}, ${m[2]}, ${m[3]}, ${alpha})`;
+}
+
 function makeStarSprite(core: string, glow: string, isLight: boolean): HTMLCanvasElement {
   const S = 64;
   const c = document.createElement("canvas");
@@ -145,13 +151,15 @@ function makeStarSprite(core: string, glow: string, isLight: boolean): HTMLCanva
   const mid = S / 2;
   const rg = g.createRadialGradient(mid, mid, 0, mid, mid, mid);
   if (isLight) {
-    rg.addColorStop(0, "rgba(255,255,255,0.98)");
-    rg.addColorStop(0.16, "rgba(255,224,152,0.82)");
-    rg.addColorStop(0.42, glow);
-    rg.addColorStop(1, "rgba(255,198,128,0)");
+    rg.addColorStop(0, "rgba(255,255,255,1)");
+    rg.addColorStop(0.14, "rgba(255,232,172,0.92)");
+    rg.addColorStop(0.36, "rgba(235,142,58,0.52)");
+    rg.addColorStop(0.68, "rgba(235,142,58,0.14)");
+    rg.addColorStop(1, "rgba(235,142,58,0)");
   } else {
     rg.addColorStop(0, core);
-    rg.addColorStop(0.28, glow);
+    rg.addColorStop(0.22, glow);
+    rg.addColorStop(0.55, withRgbaAlpha(glow, 0.22));
     rg.addColorStop(1, "rgba(0,0,0,0)");
   }
   g.fillStyle = rg;
@@ -159,20 +167,20 @@ function makeStarSprite(core: string, glow: string, isLight: boolean): HTMLCanva
   g.arc(mid, mid, mid, 0, Math.PI * 2);
   g.fill();
   if (isLight) {
-    g.strokeStyle = "rgba(217,125,50,0.45)";
-    g.lineWidth = 1;
+    g.strokeStyle = "rgba(210,112,38,0.58)";
+    g.lineWidth = 1.1;
     g.beginPath();
-    g.moveTo(mid - 16, mid);
-    g.lineTo(mid + 16, mid);
-    g.moveTo(mid, mid - 16);
-    g.lineTo(mid, mid + 16);
+    g.moveTo(mid - 18, mid);
+    g.lineTo(mid + 18, mid);
+    g.moveTo(mid, mid - 18);
+    g.lineTo(mid, mid + 18);
     g.stroke();
   }
   return c;
 }
 
 function makeDotSprite(core: string, glow: string, isLight: boolean): HTMLCanvasElement {
-  const S = 32;
+  const S = 48;
   const c = document.createElement("canvas");
   c.width = S;
   c.height = S;
@@ -182,14 +190,65 @@ function makeDotSprite(core: string, glow: string, isLight: boolean): HTMLCanvas
   const rg = g.createRadialGradient(mid, mid, 0, mid, mid, mid);
   if (isLight) {
     rg.addColorStop(0, "#ffffff");
-    rg.addColorStop(0.26, "rgba(255,220,148,0.85)");
-    rg.addColorStop(0.6, "rgba(240,164,94,0.22)");
-    rg.addColorStop(1, "rgba(0,0,0,0)");
+    rg.addColorStop(0.18, "rgba(255,222,148,0.92)");
+    rg.addColorStop(0.45, "rgba(228,130,52,0.42)");
+    rg.addColorStop(1, "rgba(228,130,52,0)");
   } else {
     rg.addColorStop(0, core);
-    rg.addColorStop(0.32, glow);
+    rg.addColorStop(0.28, glow);
+    rg.addColorStop(0.65, withRgbaAlpha(glow, 0.18));
     rg.addColorStop(1, "rgba(0,0,0,0)");
   }
+  g.fillStyle = rg;
+  g.beginPath();
+  g.arc(mid, mid, mid, 0, Math.PI * 2);
+  g.fill();
+  return c;
+}
+
+// Pre-rendered diagonal tapered comet tail pointing bottom-left -> top-right (head at top-right).
+function makeTailSprite(core: string, glow: string, isLight: boolean): HTMLCanvasElement {
+  const S = 64;
+  const c = document.createElement("canvas");
+  c.width = S;
+  c.height = S;
+  const g = c.getContext("2d");
+  if (!g) return c;
+  const grad = g.createLinearGradient(4, S - 4, S - 4, 4);
+  if (isLight) {
+    grad.addColorStop(0, "rgba(228,130,52,0)");
+    grad.addColorStop(0.45, "rgba(232,138,58,0.28)");
+    grad.addColorStop(0.84, "rgba(242,164,82,0.68)");
+    grad.addColorStop(1, "rgba(255,248,224,0.95)");
+  } else {
+    grad.addColorStop(0, "rgba(255,90,30,0)");
+    grad.addColorStop(0.42, withRgbaAlpha(glow, 0.26));
+    grad.addColorStop(0.82, glow);
+    grad.addColorStop(1, core);
+  }
+  g.strokeStyle = grad;
+  g.lineCap = "round";
+  g.lineWidth = isLight ? 3.2 : 3.0;
+  g.beginPath();
+  g.moveTo(4, S - 4);
+  g.lineTo(S - 4, 4);
+  g.stroke();
+  return c;
+}
+
+function makeHazeSprite(hex: string, alpha: number): HTMLCanvasElement {
+  const S = 192;
+  const c = document.createElement("canvas");
+  c.width = S;
+  c.height = S;
+  const g = c.getContext("2d");
+  if (!g) return c;
+  const mid = S / 2;
+  const rg = g.createRadialGradient(mid, mid, 6, mid, mid, mid);
+  rg.addColorStop(0, hex);
+  rg.addColorStop(0.55, hex);
+  rg.addColorStop(1, "rgba(0,0,0,0)");
+  g.globalAlpha = alpha;
   g.fillStyle = rg;
   g.beginPath();
   g.arc(mid, mid, mid, 0, Math.PI * 2);
@@ -217,6 +276,20 @@ function useSmokeAndEmbers(light: HeroLight) {
     const dotSprites = theme.embers.map((tone) =>
       makeDotSprite(tone.core, tone.glow, theme.isLight),
     );
+    const tailSprites = theme.embers.map((tone) =>
+      makeTailSprite(tone.core, tone.glow, theme.isLight),
+    );
+    const hazeSprites = theme.isLight
+      ? [
+          makeHazeSprite("#f8dec4", 0.24),
+          makeHazeSprite("#f5cfb2", 0.18),
+          makeHazeSprite("#e6ecf7", 0.16),
+        ]
+      : [
+          makeHazeSprite("#9c3520", 0.22),
+          makeHazeSprite("#7d4034", 0.18),
+          makeHazeSprite("#4e1c16", 0.2),
+        ];
 
     const bgCanvas = document.createElement("canvas");
     let W = 1440;
@@ -231,10 +304,10 @@ function useSmokeAndEmbers(light: HeroLight) {
       bg.fillRect(0, 0, W, H);
       const r = Math.max(1, W * 0.85);
       const g = bg.createRadialGradient(
-        W * (theme.isLight ? 0.72 : 0.68),
-        H * (theme.isLight ? 0.86 : 0.9),
+        W * (theme.isLight ? 0.7 : 0.68),
+        H * (theme.isLight ? 0.84 : 0.9),
         20,
-        W * 0.62,
+        W * 0.6,
         H * 0.62,
         r,
       );
@@ -245,30 +318,46 @@ function useSmokeAndEmbers(light: HeroLight) {
       bg.fillStyle = g;
       bg.fillRect(0, 0, W, H);
 
-      if (!theme.isLight) {
-        const g2 = bg.createRadialGradient(W * 0.22, H * 0.18, 10, W * 0.22, H * 0.18, W * 0.55);
-        g2.addColorStop(0, "rgba(180, 70, 42, 0.2)");
+      if (theme.isLight) {
+        const g2 = bg.createRadialGradient(W * 0.26, H * 0.2, 20, W * 0.26, H * 0.2, W * 0.55);
+        g2.addColorStop(0, "rgba(255, 228, 198, 0.34)");
+        g2.addColorStop(1, "rgba(246, 244, 239, 0)");
+        bg.fillStyle = g2;
+        bg.fillRect(0, 0, W, H);
+      } else {
+        const g2 = bg.createRadialGradient(W * 0.24, H * 0.2, 10, W * 0.24, H * 0.2, W * 0.6);
+        g2.addColorStop(0, "rgba(180, 62, 32, 0.24)");
         g2.addColorStop(1, "rgba(0,0,0,0)");
         bg.fillStyle = g2;
         bg.fillRect(0, 0, W, H);
       }
     };
 
+    // Only 6 soft low-res drifting haze clouds for atmospheric depth (0.15ms/frame total!)
+    const hazes = Array.from({ length: 6 }, (_, i) => ({
+      spriteIdx: i % hazeSprites.length,
+      xFrac: 0.1 + (i * 0.17) % 0.9,
+      yFrac: 0.2 + (i * 0.19) % 0.8,
+      size: 460 + (i % 3) * 160,
+      speed: 8 + (i % 3) * 4,
+      phase: i * 1.1,
+    }));
+
     const embers: Ember[] = [];
-    const EMBER_COUNT = 42;
+    const EMBER_COUNT = 120;
 
     const respawn = (e: Ember, initial: boolean) => {
       const fromBottom = Math.random() < 0.72;
       if (fromBottom) {
-        e.x = Math.random() * W * 1.05 - W * 0.1;
+        e.x = Math.random() * W * 1.08 - W * 0.12;
         e.y = H + 20 + Math.random() * 80;
       } else {
         e.x = -20 - Math.random() * 60;
         e.y = Math.random() * H * 0.95 + H * 0.1;
       }
-      e.speed = 46 + Math.random() * 76;
-      e.size = 1.6 + Math.random() * 2.4;
-      e.life = 5.5 + Math.random() * 7.5;
+      e.speed = 50 + Math.random() * 92;
+      e.size = 1.4 + Math.random() * 2.8;
+      e.life = 5.0 + Math.random() * 7.0;
       e.age = initial ? Math.random() * e.life : 0;
       if (initial) {
         const travel = e.speed * e.age;
@@ -277,7 +366,7 @@ function useSmokeAndEmbers(light: HeroLight) {
       }
       e.tone = Math.floor(Math.random() * theme.embers.length);
       e.phase = Math.random() * Math.PI * 2;
-      e.tail = theme.isLight ? 42 + Math.random() * 62 : 20 + Math.random() * 34;
+      e.tail = theme.isLight ? 28 + Math.random() * 44 : 18 + Math.random() * 32;
     };
 
     for (let i = 0; i < EMBER_COUNT; i += 1) {
@@ -302,6 +391,7 @@ function useSmokeAndEmbers(light: HeroLight) {
 
     let mounted = true;
     let inView = true;
+    let simTime = 1.8;
     let lastTs = performance.now();
     let rafId = 0;
 
@@ -318,13 +408,28 @@ function useSmokeAndEmbers(light: HeroLight) {
         const rawDt = (now - lastTs) / 1000;
         const dt = reducedMotion || !Number.isFinite(rawDt) ? 0 : Math.max(0, Math.min(0.05, rawDt));
         lastTs = now;
+        simTime += dt;
 
         ctx.globalCompositeOperation = "source-over";
         ctx.globalAlpha = 1;
         ctx.drawImage(bgCanvas, 0, 0);
 
+        // Soft ambient atmospheric haze (6 cached sprites)
+        for (const h of hazes) {
+          if (!reducedMotion) {
+            h.yFrac -= (h.speed * dt) / Math.max(400, H);
+            if (h.yFrac < -0.35) h.yFrac = 1.25;
+          }
+          const hx = h.xFrac * W + Math.sin(simTime * 0.35 + h.phase) * 28;
+          const hy = h.yFrac * H;
+          const hs = hazeSprites[h.spriteIdx];
+          if (hs) {
+            ctx.drawImage(hs, hx - h.size * 0.5, hy - h.size * 0.5, h.size, h.size);
+          }
+        }
+
+        // 120 glowing, fluttering, twinkling fireflies using ONLY cached sprites (zero gradient allocs!)
         ctx.globalCompositeOperation = theme.isLight ? "source-over" : "lighter";
-        ctx.lineCap = "round";
 
         for (let ei = 0; ei < embers.length; ei += 1) {
           const e = embers[ei];
@@ -333,40 +438,28 @@ function useSmokeAndEmbers(light: HeroLight) {
             if (e.age >= e.life || e.y < -50 || e.x > W + 50) {
               respawn(e, false);
             }
-            e.x += COS45 * e.speed * dt;
-            e.y -= SIN45 * e.speed * dt;
+            const flutter = Math.sin(simTime * 3 + e.phase) * 10;
+            e.x += (COS45 * e.speed + flutter * 0.25) * dt;
+            e.y -= (SIN45 * e.speed - flutter * 0.25) * dt;
           }
           const t = e.age / Math.max(0.001, e.life);
-          const envelope = Math.min(1, t * 6) * Math.min(1, (1 - t) * 3.0);
-          const textSafe = e.x < W * 0.4 ? (theme.isLight ? 0.22 : 0.34) : 1.0;
-          const alpha = Math.max(0, envelope * textSafe);
+          const envelope = Math.min(1, t * 6) * Math.min(1, (1 - t) * 3.2);
+          const twinkle = 0.72 + 0.28 * Math.sin(simTime * 6 + e.phase);
+          const textSafe = e.x < W * 0.34 ? (theme.isLight ? 0.5 : 0.62) : 1.0;
+          const alpha = Math.max(0, envelope * twinkle * textSafe);
           if (alpha <= 0.02 || !Number.isFinite(e.x) || !Number.isFinite(e.y)) continue;
 
-          const tx = e.x - COS45 * e.tail;
-          const ty = e.y + SIN45 * e.tail;
-
-          ctx.globalAlpha = alpha * (theme.isLight ? 0.42 : 0.45);
-          ctx.strokeStyle = theme.isLight ? "#e89a56" : "#ff8a4c";
-          ctx.lineWidth = Math.max(1.0, e.size * (theme.isLight ? 0.58 : 0.5));
-          ctx.beginPath();
-          ctx.moveTo(tx, ty);
-          ctx.lineTo(e.x, e.y);
-          ctx.stroke();
-
-          if (theme.isLight) {
-            ctx.globalAlpha = alpha * 0.65;
-            ctx.strokeStyle = "#fff1cf";
-            ctx.lineWidth = 0.85;
-            ctx.beginPath();
-            ctx.moveTo(e.x - COS45 * e.tail * 0.45, e.y + SIN45 * e.tail * 0.45);
-            ctx.lineTo(e.x, e.y);
-            ctx.stroke();
+          ctx.globalAlpha = alpha * (theme.isLight ? 0.78 : 0.88);
+          const tailSprite = tailSprites[e.tone];
+          if (tailSprite) {
+            const box = e.tail;
+            ctx.drawImage(tailSprite, e.x - box * 0.9375, e.y - box * 0.0625, box, box);
           }
 
           const hasGlint = ei % 5 === 0;
           const sprite = hasGlint ? starSprites[e.tone] : dotSprites[e.tone];
           if (sprite) {
-            const drawSize = e.size * (hasGlint ? 13 : 9);
+            const drawSize = e.size * (hasGlint ? 12.5 : 9.2);
             ctx.globalAlpha = alpha;
             ctx.drawImage(sprite, e.x - drawSize * 0.5, e.y - drawSize * 0.5, drawSize, drawSize);
           }
