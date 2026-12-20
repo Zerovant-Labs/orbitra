@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 640" width="800" height="640" role="img" aria-labelledby="ti de"><title id="ti">Agent proposal and human approval</title><desc id="de">An agent with an on-chain grant can only propose. A deterministic planner explains the proposal, humans build the intent and admin approvers sign its exact digest, and a human-controlled operator reserves and dispatches. The agent cannot dispatch.</desc><style>
+  .bg{fill:#131110}.surface{fill:#1d1a18}.line{stroke:#5c524b}.t{fill:#f4f2ec}.m{fill:#aca49c}
+  .acc{stroke:#ffb27a}.accfill{fill:#ffb27a}.okc{fill:#82e3b8}.warnc{fill:#f6c97c}.errc{fill:#ff9e95}
+  .errs{stroke:#ff9e95}
+  .sans{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .box{stroke-width:1.5}.hair{stroke-width:1;fill:none}.arrow{stroke-width:1.5;fill:none}
+  @media (prefers-color-scheme: light){
+    .bg{fill:#f2ede4}.surface{fill:#f7f1e6}.line{stroke:#c6bbaa}.t{fill:#1c1d1f}.m{fill:#5b5e63}
+    .acc{stroke:#c4531b}.accfill{fill:#c4531b}.okc{fill:#13734d}.warnc{fill:#8a5300}.errc{fill:#b3313b}
+    .errs{stroke:#b3313b}
+  }
+.dot{fill:#ffe9d6;fill-opacity:.11}.wash{opacity:.17}.w1{stop-color:#ff8a4c}.w2{stop-color:#8a63e0}.w3{stop-color:#2fb38f}@media (prefers-color-scheme: light){.dot{fill:#3b2f20;fill-opacity:.14}.wash{opacity:.55}.w1{stop-color:#ffc9a8}.w2{stop-color:#d3c6f5}.w3{stop-color:#bfe6d8}}
+</style>
+<defs><radialGradient id="w1" cx=".94" cy="0" r=".6"><stop offset="0" class="w1"/><stop offset="1" class="w1" stop-opacity="0"/></radialGradient><radialGradient id="w2" cx="0" cy=".38" r=".6"><stop offset="0" class="w2"/><stop offset="1" class="w2" stop-opacity="0"/></radialGradient><radialGradient id="w3" cx=".7" cy="1.05" r=".6"><stop offset="0" class="w3"/><stop offset="1" class="w3" stop-opacity="0"/></radialGradient><pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle class="dot" cx="1.5" cy="1.5" r="1.1"/></pattern></defs><defs>
+  <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" class="accfill"/></marker>
+  <marker id="ahe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" class="errc"/></marker>
+</defs><rect class="bg" width="800" height="640" rx="22"/><rect class="wash" width="800" height="640" rx="22" fill="url(#w1)"/><rect class="wash" width="800" height="640" rx="22" fill="url(#w2)"/><rect class="wash" width="800" height="640" rx="22" fill="url(#w3)"/><rect width="800" height="640" rx="22" fill="url(#dots)"/>
+<text x="24" y="40" class="t sans" font-size="24" font-weight="700">Agents propose. Humans authorize.</text>
+<text x="24" y="64" class="m sans" font-size="15">No autonomous spending in the current release</text>
+<rect x="24" y="96" width="540" height="76" rx="12" class="surface box line"/>
+<rect x="24" y="96" width="4" height="76" rx="2" class="accfill"/>
+<circle cx="62" cy="134" r="16" class="surface box acc"/>
+<text x="62" y="139" class="t sans" font-size="15" font-weight="700" text-anchor="middle">1</text>
+<text x="92" y="124" class="t sans" font-size="17" font-weight="700">Agent with grant</text>
+<text x="92" y="148" class="m sans" font-size="14">One route, one asset, per-proposal cap, expiry</text>
+<text x="548" y="118" class="m mono" font-size="12" text-anchor="end">ON-CHAIN GRANT</text>
+<path d="M294 172V204" class="arrow acc" marker-end="url(#ah)"/>
+<rect x="24" y="206" width="540" height="76" rx="12" class="surface box line"/>
+<circle cx="62" cy="244" r="16" class="surface box acc"/>
+<text x="62" y="249" class="t sans" font-size="15" font-weight="700" text-anchor="middle">2</text>
+<text x="92" y="234" class="t sans" font-size="17" font-weight="700">Planner proposal</text>
+<text x="92" y="258" class="m sans" font-size="14">Deterministic deficit vs target, quote, fees, explanation</text>
+<text x="548" y="228" class="m mono" font-size="12" text-anchor="end">OFF-CHAIN</text>
+<path d="M294 282V314" class="arrow acc" marker-end="url(#ah)"/>
+<rect x="24" y="316" width="540" height="76" rx="12" class="surface box line"/>
+<circle cx="62" cy="354" r="16" class="surface box acc"/>
+<text x="62" y="359" class="t sans" font-size="15" font-weight="700" text-anchor="middle">3</text>
+<text x="92" y="344" class="t sans" font-size="17" font-weight="700">Human builds intent</text>
+<text x="92" y="368" class="m sans" font-size="14">Bound to route, beneficiary, action, amount, fees, nonce, deadline</text>
+<text x="548" y="338" class="m mono" font-size="12" text-anchor="end">HUMAN</text>
+<path d="M294 392V424" class="arrow acc" marker-end="url(#ah)"/>
+<rect x="24" y="426" width="540" height="76" rx="12" class="surface box line"/>
+<rect x="24" y="426" width="4" height="76" rx="2" class="accfill"/>
+<circle cx="62" cy="464" r="16" class="surface box acc"/>
+<text x="62" y="469" class="t sans" font-size="15" font-weight="700" text-anchor="middle">4</text>
+<text x="92" y="454" class="t sans" font-size="17" font-weight="700">Admin approvers sign</text>
+<text x="92" y="478" class="m sans" font-size="14">Threshold of distinct admins approve the exact digest</text>
+<text x="548" y="448" class="m mono" font-size="12" text-anchor="end">HUMAN + ON-CHAIN</text>
+<path d="M294 502V534" class="arrow acc" marker-end="url(#ah)"/>
+<rect x="24" y="536" width="540" height="76" rx="12" class="surface box line"/>
+<rect x="24" y="536" width="4" height="76" rx="2" class="accfill"/>
+<circle cx="62" cy="574" r="16" class="surface box acc"/>
+<text x="62" y="579" class="t sans" font-size="15" font-weight="700" text-anchor="middle">5</text>
+<text x="92" y="564" class="t sans" font-size="17" font-weight="700">Operator reserves, dispatches</text>
+<text x="92" y="588" class="m sans" font-size="14">Contract re-checks grant and policy, then the rail runs</text>
+<text x="548" y="558" class="m mono" font-size="12" text-anchor="end">ON-CHAIN</text>
+<line x1="12" y1="299" x2="570" y2="299" class="errs hair" stroke-dasharray="6 5"/>
+<rect x="312" y="286" width="250" height="26" rx="8" class="bg errs hair"/>
+<text x="437" y="304" class="errc sans" font-size="14" font-weight="700" text-anchor="middle">Agent authority ends here</text>
+<rect x="588" y="96" width="188" height="330" rx="12" class="surface box errs"/>
+<text x="604" y="126" class="errc sans" font-size="17" font-weight="700">Agent cannot</text>
+<text x="604" y="156" class="m sans" font-size="14">approve or reserve</text>
+<text x="604" y="176" class="m sans" font-size="14">its own proposal</text>
+<text x="604" y="204" class="m sans" font-size="14">dispatch a transfer</text>
+<text x="604" y="232" class="m sans" font-size="14">hold or use an</text>
+<text x="604" y="252" class="m sans" font-size="14">unrestricted key</text>
+<text x="604" y="280" class="m sans" font-size="14">exceed grant cap or</text>
+<text x="604" y="300" class="m sans" font-size="14">policy limits</text>
+<text x="604" y="328" class="m sans" font-size="14">extend its own grant</text>
+<rect x="588" y="444" width="188" height="168" rx="12" class="surface box line"/>
+<text x="604" y="474" class="t sans" font-size="15" font-weight="700">Grant cap</text>
+<text x="604" y="496" class="m sans" font-size="14">limits each proposal,</text>
+<text x="604" y="516" class="m sans" font-size="14">not a daily total.</text>
+<text x="604" y="546" class="m sans" font-size="14">Daily and lifetime</text>
+<text x="604" y="566" class="m sans" font-size="14">limits come only</text>
+<text x="604" y="586" class="m sans" font-size="14">from the policy.</text>
+</svg>

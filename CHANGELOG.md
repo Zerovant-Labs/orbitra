@@ -1,16 +1,16 @@
 # Changelog
 
-## Unreleased (R3 - `integration/r3`)
+## Unreleased (R3 merged into `main`)
 
-- Added SEP-10 Ed25519 XDR and EIP-4361 SIWE (EIP-191 low-S) wallet authentication with fail-closed `TESTNET` origin/signing-key checks, OS CSPRNG nonces, rate limiting, and restart-safe PostgreSQL 17 persistence (`migrations/0003..0005`).
+- Deployed public testnet cutover at `https://orbitra.zerovant-labs.tech` with TLS/HTTPS nginx, HTTP-to-HTTPS redirect, strict CSP (`no-store`/`noindex` on `/app*` and `/api*`), `orbitra-api`, `orbitra-indexer`, `orbitra-web`, and PostgreSQL 17 (`38/38` forced-RLS tables across `migrations/0001..0006`).
+- Added SEP-10 Ed25519 XDR (`Keypair.verify` + Rust `ed25519-dalek`) and EIP-4361 SIWE (EIP-191 low-S) wallet authentication with fail-closed `TESTNET` origin checks, OS CSPRNG nonces, rate limiting, and restart-safe session/challenge/invite persistence.
 - Added self-service organization registration, single-use expiring invitations (24h cap, `sha256` hash storage, one-time plaintext token), organization switching with CSRF rotation, and member listing (`/api/v1/auth/register/*`, `/api/v1/auth/invitations/*`, `/api/v1/auth/select-organization`, `/api/v1/organizations/{orgId}/*`).
-- Added backend Soroban relay routes (`/api/v1/preparations/{id}`, `/api/v1/preparations/{id}/broadcast`) with envelope equality verification, `ed25519` strict signature check, single-use broadcast lease, and `HTTP 502 SUBMISSION_UNKNOWN` lock.
-- Added generalized Soroban RPC `simulateTransaction` XDR builders for `approve_funding`, `set_pause`, `revoke`, and `remove`, failing closed with `503` whenever RPC/contract/simulation is unavailable.
-- Added `@creit.tech/stellar-wallets-kit@2.8.0` and EIP-6963 browser wallet picker (Freighter, xBull, Hana, Albedo, MetaMask, Rabby, Coinbase Wallet); excluded WalletConnect/QR under owner scope exception `SE-R3-01`.
-- Added R3 organization registration, invite acceptance, org switching, member directory, and invite management UI panels in `/app/onboarding` and `/app/settings`.
-- Added honest indexer finality/gap telemetry and secret-redacted `orb_dead_letter` logging.
-- Added `docs/developers/openapi-r3.yaml`, `@orbitra/sdk/r3`, `orbitra_sdk::r3`, `scripts/verify-evidence-r3.mjs`, `scripts/testnet/deploy-r3-treasury.sh`, and mounted all `44` `/docs` routes (including `docs/architecture/` and `docs/hackathon/`).
-- Hardened `infra/release/Caddyfile` with strict CSP (no `unsafe-eval`), `no-store` and `noindex` headers on `/app*` and `/api*`, and dotfile blocking.
+- Added backend Soroban relay routes (`/api/v1/preparations/{id}`, `/api/v1/preparations/{id}/broadcast`) with envelope equality verification, single-use broadcast lease (`LEASED`), `pg_mutation_gate` serialization, and `HTTP 502 SUBMISSION_UNKNOWN` lock.
+- Added Soroban RPC `simulateTransaction` XDR builders for `CreateContractV2` isolated treasury deploy, `approve_funding`, `set_pause`, `revoke`, and `remove`, failing closed with `503` whenever RPC/contract/simulation is unavailable.
+- Moved wallet connection into the top-left workspace trigger inside `/app` using `@creit.tech/stellar-wallets-kit@2.8.0` (Varial, formerly Freighter; xBull, Hana, Albedo, LOBSTR, and lazy-loaded Stellar WalletConnect QR when `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` is set) and desktop EIP-6963 EVM wallets (MetaMask, Rabby, Coinbase Wallet under narrowed `SE-R3-01`).
+- Added R3 organization registration, invite acceptance, org switching, member directory, and invite management UI panels in `/app/onboarding` and `/app/settings`, honest indexer finality/gap telemetry + auto-discovery, and secret-redacted `orb_dead_letter` logging.
+- Added `docs/developers/openapi-r3.yaml`, `@orbitra/sdk/r3`, `orbitra_sdk::r3`, `scripts/verify-evidence-r3.mjs`, `scripts/testnet/deploy-r3-treasury.sh`, product documentation/diagrams (`docs/README.md`, `docs/assets/`), and mounted all `44` disk-backed `/docs` routes (including `docs/architecture/` and `docs/hackathon/`).
+- Finalized web UI: uniform unscrolled/scrolled navbar background, top `.sitebanner` notice strip above hero, smoothed charcoal dark mode (`ember`) backdrop alongside warm cream `light` theme, zero `/app` component loading animations, preloader, and self-hosted fonts under SIL OFL 1.1 (`apps/web/public/fonts/NOTICE.txt`).
 
 ## R2.1 (`9dd6083`)
 

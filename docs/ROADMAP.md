@@ -1,0 +1,34 @@
+# Roadmap
+
+This roadmap separates what is shipped, what is in flight, and what is a hypothesis. Nothing here is a commitment, and no mainnet or real-funds use is authorized.
+
+## Shipped on main (testnet prototype)
+
+- Soroban `TreasuryPolicy` with versioned policies, grants, exact-intent approvals, reservations, pause, revoke, admin-gated `pin_wasm`/`upgrade`/`rollback`.
+- Rails: Circle CCTP V2 (outbound with destination action, inbound assisted funding), LayerZero OFT V2 (ORBLZ), Axelar ITS (ORBAX).
+- Sepolia `OrbitraVault` and `ReferenceDeposit` with retry and reclaim.
+- Axum API, indexer, PostgreSQL 17 schema with forced RLS, TypeScript and Rust SDKs, deterministic agent planner, Next.js web app and docs portal.
+- Live evidence L01-L08 (see [README](../README.md), [TESTING](TESTING.md)).
+
+## R3 release state (`main`, matrix verification in progress)
+
+Merged into `main` and deployed at `https://orbitra.zerovant-labs.tech`: SEP-10 Ed25519 XDR and SIWE auth verification, organization registration and single-use invitations, `/app` workspace wallet picker (`Varial` formerly Freighter, `xBull`, `Hana`, `Albedo`, `LOBSTR`, lazy-loaded Stellar WalletConnect QR + desktop EIP-6963 under narrowed `SE-R3-01`), backend Soroban relay, `CreateContractV2` isolated deploy builder, migrations `0003..0006` (`38/38` forced-RLS tables), and `scripts/verify-evidence-r3.mjs`. Partial R3 live executions (`L-R3-01` org `R3 Live`, `L-R3-02` `946e0b47...`, `L-R3-08` `79380e93...`) are archived locally while full `L-R3-01..L-R3-13` matrix runs await completion.
+
+## Candidate next steps (hypotheses)
+
+1. Recovery beyond the reference vault: a documented, tested pattern for customer-supplied destination actions.
+2. Policy model extensions: multiple assets per policy, outstanding-exposure release, percentage fee caps (today the exposure ceiling is cumulative and fee caps are absolute).
+3. Autonomous bounded execution only where an enforceable delegated-authorization mechanism is validated; today agents only propose.
+4. More routes and chains, each with its own capability and evidence entry.
+5. Operational hardening: monitoring, alerting, backup drills, rate limits.
+6. Publishing SDKs after namespace verification (currently private).
+
+## Mainnet readiness gates (all required, none started)
+
+- Independent security audit of contracts and backend.
+- Legal and regulatory review and user disclosures.
+- Key management and signer governance beyond a single testnet admin key (L01 limitation).
+- Load testing and verified recovery drills.
+- Explicit founder approval. Mainnet funds are prohibited until then.
+
+See [LIMITATIONS](LIMITATIONS.md) and [SECURITY](SECURITY.md) for current boundaries.

@@ -38,17 +38,15 @@ flowchart LR
   dm --> dec
 ```
 
-## Snapshot: Historical R2.1 vs Pending R3 Work
+## Snapshot: Historical R2.1 and Merged R3 Status
 
-- **Historical R2.1 baseline (`L01..L08`):** Deployed testnet contracts listed in [testnet.manifest.json](../../config/testnet.manifest.json) under epoch `0x1111111111111111111111111111111111111111111111111111111111111111` (revision `R2.1`, spec digest `e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`). Existing Soroban rail deployments bind a single treasury address in `__constructor` and still run bytecode prior to the `UsedDigest(BytesN<32>)` replay-map update in local source.
-- **Pending R3 work:**
-  - Per-treasury contract isolation by deploying a dedicated `TreasuryPolicy` and rail instance set under a new R3 manifest epoch (`ADR-R3-02`, proposed).
-  - Real SEP-10 XDR Ed25519 verification, EIP-4361 SIWE EIP-191 secp256k1 recovery, and OS CSPRNG token generation in `crates/api` (`ADR-R3-01`, accepted).
-  - Multi-wallet client adapters pinned to `@creit.tech/stellar-wallets-kit` `2.8.0`, `@stellar/stellar-sdk` `17.5.0`, and minimal EIP-6963 + EIP-1193 discovery (`ADR-R3-04`, accepted with scope exception).
-  - Strict `TESTNET` fail-closed boundaries: rejecting missing/localhost `ORBITRA_ORIGIN`, disabling `sessionStorage` hydration, starting web state collections empty, and reporting real indexer checkpoint lag (`ADR-R3-03`, accepted).
-  - Canonical asset/decimal metadata from [route-matrix.yaml](../../spec/route-matrix.yaml) in the web UI (`ADR-R3-06`, accepted), replacing hardcoded 7-decimal assumptions for `ORBAX` (actual: 6).
-  - Single Markdown documentation source replacing duplicated `apps/web/src/docs.ts` (`ADR-R3-05`, proposed).
-  - Additive database migrations `0003`-`0005` (planned/in progress) on top of the 34 baseline RLS tables in [0001_foundation.sql](../../migrations/0001_foundation.sql) and 3 projection views in `0002_projection.sql`.
-- **Scope exception (not shipped):** WalletConnect / mobile QR login is excluded under `ADR-R3-04` because no Reown/WalletConnect `projectId` is available. The UI must not expose a fake or disabled QR button as supported.
+- **Historical R2.1 baseline (`L01..L08`):** Deployed testnet contracts listed in [testnet.manifest.json](../../config/testnet.manifest.json) under epoch `0x1111111111111111111111111111111111111111111111111111111111111111` (revision `R2.1`, spec digest `e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`).
+- **Completed R3 integration items (live on `https://orbitra.zerovant-labs.tech`):**
+  - Per-treasury contract isolation via user-signed `CreateContractV2` + indexer auto-discovery (`ADR-R3-02`, partial `L-R3-02` `CDSJ2VM6...` tx `946e0b47...`).
+  - Real SEP-10 XDR Ed25519 verification (`Keypair.verify` + `ed25519-dalek`), EIP-4361 SIWE EIP-191 secp256k1 recovery, and OS CSPRNG token generation in `crates/api` (`ADR-R3-01`).
+  - `/app` top-left wallet picker pinned to `@creit.tech/stellar-wallets-kit` `2.8.0` (`Varial` formerly Freighter, `xBull`, `Hana`, `Albedo`, `LOBSTR`, lazy-loaded Stellar WalletConnect QR) and EIP-6963 discovery (`ADR-R3-04` / narrowed `SE-R3-01`).
+  - Strict `TESTNET` fail-closed boundaries: rejecting missing/localhost `ORBITRA_ORIGIN`, disabling `sessionStorage` fixture hydration, reporting real indexer lag (`ADR-R3-03`), canonical precision table including 6-decimal `ORBAX` (`ADR-R3-06`), disk-backed `docs.ts` (`ADR-R3-05`), and smooth ember/light UI (`ADR-R3-07`).
+  - Additive database migrations `0003`-`0006` across `38` forced-RLS tables and `3` `security_invoker` views.
+- **Narrowed scope exception (`SE-R3-01`):** EVM wallets use desktop EIP-6963 only (`MetaMask`, `Rabby`, `Coinbase Wallet` without mobile EVM WalletConnect QR), while Stellar supports lazy-loaded WalletConnect QR inside `/app` when `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` is configured. Full browser-wallet proofs `L-R3-01..L-R3-13` remain `PENDING`.
 
 See [../index.md](../index.md) for the repository documentation root.

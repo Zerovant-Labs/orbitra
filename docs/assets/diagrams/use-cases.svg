@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 676" width="800" height="676" role="img" aria-labelledby="t d">
+<title id="t">Orbitra treasury use cases</title>
+<desc id="d">Seven treasury use cases and their status: cross-chain rebalancing is live on testnet, bounded agent operations are partial, embedded API and SDK settlement is implemented, supplier payments, DAO governance, fintech liquidity and DeFi treasury operations are illustrative.</desc>
+<style>
+  .bg{fill:#131110} .surface{fill:#1d1a18} .t{fill:#f4f2ec} .m{fill:#aca49c}
+  .line{stroke:#5c524b} .acc{stroke:#ffb27a} .accfill{fill:#ffb27a} .acct{fill:#ffb27a}
+  .okc{fill:#82e3b8} .warnc{fill:#f6c97c} .errc{fill:#ff9e95}
+  .sans{font-family:system-ui, -apple-system, "Segoe UI", sans-serif} .mono{font-family:ui-monospace, SFMono-Regular, Menlo, monospace}
+  .arrow{stroke:#aca49c;fill:none} .arrowhead{fill:#aca49c}
+  .arrowacc{stroke:#ffb27a;fill:none} .arrowacchead{fill:#ffb27a}
+  @media (prefers-color-scheme: light) {
+    .bg{fill:#f2ede4} .surface{fill:#f7f1e6} .t{fill:#1c1d1f} .m{fill:#5b5e63}
+    .line{stroke:#c6bbaa} .acc{stroke:#c4531b} .accfill{fill:#c4531b} .acct{fill:#c4531b}
+    .okc{fill:#13734d} .warnc{fill:#8a5300} .errc{fill:#b3313b}
+    .arrow{stroke:#5b5e63} .arrowhead{fill:#5b5e63}
+    .arrowacc{stroke:#c4531b} .arrowacchead{fill:#c4531b}
+  }
+.dot{fill:#ffe9d6;fill-opacity:.11}.wash{opacity:.17}.w1{stop-color:#ff8a4c}.w2{stop-color:#8a63e0}.w3{stop-color:#2fb38f}@media (prefers-color-scheme: light){.dot{fill:#3b2f20;fill-opacity:.14}.wash{opacity:.55}.w1{stop-color:#ffc9a8}.w2{stop-color:#d3c6f5}.w3{stop-color:#bfe6d8}}
+</style>
+<defs><radialGradient id="w1" cx=".94" cy="0" r=".6"><stop offset="0" class="w1"/><stop offset="1" class="w1" stop-opacity="0"/></radialGradient><radialGradient id="w2" cx="0" cy=".38" r=".6"><stop offset="0" class="w2"/><stop offset="1" class="w2" stop-opacity="0"/></radialGradient><radialGradient id="w3" cx=".7" cy="1.05" r=".6"><stop offset="0" class="w3"/><stop offset="1" class="w3" stop-opacity="0"/></radialGradient><pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle class="dot" cx="1.5" cy="1.5" r="1.1"/></pattern></defs>
+<defs>
+  <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 1 L10 5 L0 9 z" class="arrowhead"/></marker>
+  <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 1 L10 5 L0 9 z" class="arrowacchead"/></marker>
+</defs>
+<rect class="bg" width="800" height="676" rx="22"/><rect class="wash" width="800" height="676" rx="22" fill="url(#w1)"/><rect class="wash" width="800" height="676" rx="22" fill="url(#w2)"/><rect class="wash" width="800" height="676" rx="22" fill="url(#w3)"/><rect width="800" height="676" rx="22" fill="url(#dots)"/>
+<text x="24" y="34" class="t sans" font-size="24" font-weight="700">Treasury use cases</text>
+<text x="24" y="54" class="m sans" font-size="14">One policy-controlled workflow. Status is stated per use case.</text>
+<rect x="24" y="76" width="368" height="134" rx="12" class="surface acc" stroke-width="1.5"/>
+<rect x="40" y="92" width="28" height="28" rx="8" class="surface line" stroke-width="1"/>
+<text x="54" y="112" class="t sans" font-size="15" font-weight="700" text-anchor="middle">1</text>
+<text x="80" y="112" class="t sans" font-size="17" font-weight="600">Cross-chain rebalancing</text>
+<text x="40" y="144" class="m sans" font-size="14">Move USDC between chains with</text>
+<text x="40" y="164" class="m sans" font-size="14">approvals and a verified outcome.</text>
+<text x="40" y="194" class="acct sans" font-size="14">●</text>
+<text x="58" y="194" class="acct sans" font-size="14" font-weight="600">Live on testnet (L03)</text>
+<rect x="408" y="76" width="368" height="134" rx="12" class="surface line" stroke-width="1.5"/>
+<rect x="424" y="92" width="28" height="28" rx="8" class="surface line" stroke-width="1"/>
+<text x="438" y="112" class="t sans" font-size="15" font-weight="700" text-anchor="middle">2</text>
+<text x="464" y="112" class="t sans" font-size="17" font-weight="600">Supplier payments</text>
+<text x="424" y="144" class="m sans" font-size="14">Allowlisted recipient, per-intent</text>
+<text x="424" y="164" class="m sans" font-size="14">cap, receipt net of fees.</text>
+<text x="424" y="194" class="m sans" font-size="14">○</text>
+<text x="442" y="194" class="m sans" font-size="14" font-weight="600">Illustrative</text>
+<rect x="24" y="224" width="368" height="134" rx="12" class="surface line" stroke-width="1.5"/>
+<rect x="40" y="240" width="28" height="28" rx="8" class="surface line" stroke-width="1"/>
+<text x="54" y="260" class="t sans" font-size="15" font-weight="700" text-anchor="middle">3</text>
+<text x="80" y="260" class="t sans" font-size="17" font-weight="600">DAO treasury governance</text>
+<text x="40" y="292" class="m sans" font-size="14">Threshold of distinct approvers</text>
+<text x="40" y="312" class="m sans" font-size="14">on the exact digest.</text>
+<text x="40" y="342" class="m sans" font-size="14">○</text>
+<text x="58" y="342" class="m sans" font-size="14" font-weight="600">Illustrative</text>
+<rect x="408" y="224" width="368" height="134" rx="12" class="surface line" stroke-width="1.5"/>
+<rect x="424" y="240" width="28" height="28" rx="8" class="surface line" stroke-width="1"/>
+<text x="438" y="260" class="t sans" font-size="15" font-weight="700" text-anchor="middle">4</text>
+<text x="464" y="260" class="t sans" font-size="17" font-weight="600">Fintech liquidity</text>
+<text x="424" y="292" class="m sans" font-size="14">Daily cap and exposure ceiling,</text>
+<text x="424" y="312" class="m sans" font-size="14">recoverable if action fails.</text>
+<text x="424" y="342" class="m sans" font-size="14">○</text>
+<text x="442" y="342" class="m sans" font-size="14" font-weight="600">Illustrative</text>
+<rect x="24" y="372" width="368" height="134" rx="12" class="surface line" stroke-width="1.5"/>
+<rect x="40" y="388" width="28" height="28" rx="8" class="surface line" stroke-width="1"/>
+<text x="54" y="408" class="t sans" font-size="15" font-weight="700" text-anchor="middle">5</text>
+<text x="80" y="408" class="t sans" font-size="17" font-weight="600">DeFi treasury operations</text>
+<text x="40" y="440" class="m sans" font-size="14">Route and action allowlists,</text>
+<text x="40" y="460" class="m sans" font-size="14">handler bound in the digest.</text>
+<text x="40" y="490" class="m sans" font-size="14">○</text>
+<text x="58" y="490" class="m sans" font-size="14" font-weight="600">Illustrative</text>
+<rect x="408" y="372" width="368" height="134" rx="12" class="surface line" stroke-width="1.5"/>
+<rect x="424" y="388" width="28" height="28" rx="8" class="surface line" stroke-width="1"/>
+<text x="438" y="408" class="t sans" font-size="15" font-weight="700" text-anchor="middle">6</text>
+<text x="464" y="408" class="t sans" font-size="17" font-weight="600">Bounded agent operations</text>
+<text x="424" y="440" class="m sans" font-size="14">Agent proposes inside a grant;</text>
+<text x="424" y="460" class="m sans" font-size="14">humans approve and dispatch.</text>
+<text x="424" y="490" class="warnc sans" font-size="14">◐</text>
+<text x="442" y="490" class="warnc sans" font-size="14" font-weight="600">Partial: grants on-chain, planner tested</text>
+<rect x="24" y="520" width="368" height="134" rx="12" class="surface line" stroke-width="1.5"/>
+<rect x="40" y="536" width="28" height="28" rx="8" class="surface line" stroke-width="1"/>
+<text x="54" y="556" class="t sans" font-size="15" font-weight="700" text-anchor="middle">7</text>
+<text x="80" y="556" class="t sans" font-size="17" font-weight="600">Embedded settlement</text>
+<text x="40" y="588" class="m sans" font-size="14">Quote, intent, approve, track and</text>
+<text x="40" y="608" class="m sans" font-size="14">receipt via REST API and SDKs.</text>
+<text x="40" y="638" class="acct sans" font-size="14">●</text>
+<text x="58" y="638" class="acct sans" font-size="14" font-weight="600">Implemented: API and SDKs</text>
+<rect x="408" y="520" width="368" height="134" rx="12" class="surface line" stroke-width="1" stroke-dasharray="6 5"/>
+<text x="424" y="552" class="t sans" font-size="16" font-weight="600">How to read this</text>
+<text x="424" y="580" class="acct sans" font-size="14">●</text>
+<text x="444" y="580" class="m sans" font-size="14">Exercised or shipped in this repo</text>
+<text x="424" y="602" class="warnc sans" font-size="14">◐</text>
+<text x="444" y="602" class="m sans" font-size="14">Some parts proven, some not</text>
+<text x="424" y="624" class="m sans" font-size="14">○</text>
+<text x="444" y="624" class="m sans" font-size="14">Illustrative, no customer deployment</text>
+<text x="424" y="646" class="m sans" font-size="13">Testnet only. Outbound is policy-controlled.</text>
+</svg>

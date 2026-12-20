@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 810" width="800" height="810" role="img" aria-labelledby="t d">
+<title id="t">Orbitra architecture</title>
+<desc id="d">Off-chain web app, API, planner, indexer and PostgreSQL projections prepare and display state. Humans sign in wallets. On-chain Stellar TreasuryPolicy and rail contracts are authoritative, delivering through Circle CCTP, LayerZero and Axelar to Ethereum Sepolia contracts.</desc>
+<style>
+  .bg{fill:#131110} .surface{fill:#1d1a18} .t{fill:#f4f2ec} .m{fill:#aca49c}
+  .line{stroke:#5c524b} .acc{stroke:#ffb27a} .accfill{fill:#ffb27a} .acct{fill:#ffb27a}
+  .okc{fill:#82e3b8} .warnc{fill:#f6c97c} .errc{fill:#ff9e95}
+  .sans{font-family:system-ui, -apple-system, "Segoe UI", sans-serif} .mono{font-family:ui-monospace, SFMono-Regular, Menlo, monospace}
+  .arrow{stroke:#aca49c;fill:none} .arrowhead{fill:#aca49c}
+  .arrowacc{stroke:#ffb27a;fill:none} .arrowacchead{fill:#ffb27a}
+  @media (prefers-color-scheme: light) {
+    .bg{fill:#f2ede4} .surface{fill:#f7f1e6} .t{fill:#1c1d1f} .m{fill:#5b5e63}
+    .line{stroke:#c6bbaa} .acc{stroke:#c4531b} .accfill{fill:#c4531b} .acct{fill:#c4531b}
+    .okc{fill:#13734d} .warnc{fill:#8a5300} .errc{fill:#b3313b}
+    .arrow{stroke:#5b5e63} .arrowhead{fill:#5b5e63}
+    .arrowacc{stroke:#c4531b} .arrowacchead{fill:#c4531b}
+  }
+.dot{fill:#ffe9d6;fill-opacity:.11}.wash{opacity:.17}.w1{stop-color:#ff8a4c}.w2{stop-color:#8a63e0}.w3{stop-color:#2fb38f}@media (prefers-color-scheme: light){.dot{fill:#3b2f20;fill-opacity:.14}.wash{opacity:.55}.w1{stop-color:#ffc9a8}.w2{stop-color:#d3c6f5}.w3{stop-color:#bfe6d8}}
+</style>
+<defs><radialGradient id="w1" cx=".94" cy="0" r=".6"><stop offset="0" class="w1"/><stop offset="1" class="w1" stop-opacity="0"/></radialGradient><radialGradient id="w2" cx="0" cy=".38" r=".6"><stop offset="0" class="w2"/><stop offset="1" class="w2" stop-opacity="0"/></radialGradient><radialGradient id="w3" cx=".7" cy="1.05" r=".6"><stop offset="0" class="w3"/><stop offset="1" class="w3" stop-opacity="0"/></radialGradient><pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle class="dot" cx="1.5" cy="1.5" r="1.1"/></pattern></defs>
+<defs>
+  <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 1 L10 5 L0 9 z" class="arrowhead"/></marker>
+  <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 1 L10 5 L0 9 z" class="arrowacchead"/></marker>
+</defs>
+<rect class="bg" width="800" height="810" rx="22"/><rect class="wash" width="800" height="810" rx="22" fill="url(#w1)"/><rect class="wash" width="800" height="810" rx="22" fill="url(#w2)"/><rect class="wash" width="800" height="810" rx="22" fill="url(#w3)"/><rect width="800" height="810" rx="22" fill="url(#dots)"/>
+<text x="24" y="34" class="t sans" font-size="24" font-weight="700">Orbitra architecture</text>
+<text x="24" y="54" class="m sans" font-size="14">Off-chain services derive state. On-chain contracts are authoritative.</text>
+<rect x="16" y="68" width="768" height="206" rx="14" class="line" stroke-width="1" stroke-dasharray="6 5" fill="none"/>
+<text x="32" y="90" class="m sans" font-size="13" font-weight="700" letter-spacing="1">OFF-CHAIN  -  DERIVED, NON-AUTHORITATIVE</text>
+<rect x="24" y="102" width="232" height="60" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="40" y="128.0" class="t sans" font-size="16" font-weight="600">Web app</text>
+<text x="40" y="149.0" class="m sans" font-size="14">apps/web  console and docs</text>
+<rect x="284" y="102" width="232" height="60" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="300" y="128.0" class="t sans" font-size="16" font-weight="600">orbitra-api</text>
+<text x="300" y="149.0" class="m sans" font-size="14">REST /api/v1, sessions</text>
+<rect x="544" y="102" width="232" height="60" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="560" y="128.0" class="t sans" font-size="16" font-weight="600">Planner</text>
+<text x="560" y="149.0" class="m sans" font-size="14">orbitra-agent, proposals only</text>
+<path d="M256 132 L284 132" class="arrow" stroke-width="1.5" marker-end="url(#ah)"/>
+<path d="M544 132 L516 132" class="arrow" stroke-width="1.5" marker-end="url(#ah)"/>
+<rect x="24" y="196" width="232" height="60" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="40" y="222.0" class="t sans" font-size="16" font-weight="600">orbitra-indexer</text>
+<text x="40" y="243.0" class="m sans" font-size="14">reads chain RPC, provider APIs</text>
+<rect x="284" y="196" width="232" height="60" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="300" y="222.0" class="t sans" font-size="16" font-weight="600">PostgreSQL 17</text>
+<text x="300" y="243.0" class="m sans" font-size="14">projections, forced RLS</text>
+<rect x="544" y="196" width="232" height="60" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="560" y="222.0" class="t sans" font-size="16" font-weight="600">Ledger and audit</text>
+<text x="560" y="243.0" class="m sans" font-size="14">append-only views, outbox</text>
+<path d="M400 162 L400 196" class="arrow" stroke-width="1.5" marker-end="url(#ah)"/>
+<path d="M256 226 L284 226" class="arrow" stroke-width="1.5" marker-end="url(#ah)"/>
+<path d="M516 226 L544 226" class="arrow" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="24" y="300" class="m sans" font-size="13" font-weight="700" letter-spacing="1">HUMANS AND WALLETS</text>
+<rect x="24" y="312" width="232" height="58" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="40" y="337.0" class="t sans" font-size="16" font-weight="600">Admins / approvers</text>
+<text x="40" y="358.0" class="m sans" font-size="14">approve exact intent digest</text>
+<rect x="284" y="312" width="232" height="58" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="300" y="337.0" class="t sans" font-size="16" font-weight="600">Operator</text>
+<text x="300" y="358.0" class="m sans" font-size="14">reserve, dispatch</text>
+<rect x="544" y="312" width="232" height="58" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="560" y="337.0" class="t sans" font-size="16" font-weight="600">Beneficiary wallet</text>
+<text x="560" y="358.0" class="m sans" font-size="14">Sepolia: execute, reclaim</text>
+<path d="M224 274 L224 312" class="arrow" stroke-width="1.5" stroke-dasharray="6 5" marker-end="url(#ah)"/>
+<path d="M484 274 L484 312" class="arrow" stroke-width="1.5" stroke-dasharray="6 5" marker-end="url(#ah)"/>
+<path d="M600 274 L600 312" class="arrow" stroke-width="1.5" stroke-dasharray="6 5" marker-end="url(#ah)"/>
+<rect x="16" y="410" width="768" height="160" rx="14" class="line" stroke-width="1" stroke-dasharray="6 5" fill="none"/>
+<text x="32" y="432" class="acct sans" font-size="13" font-weight="700" letter-spacing="1">STELLAR TESTNET</text>
+<text x="768" y="432" class="acct sans" font-size="13" font-weight="700" text-anchor="end" letter-spacing="1">AUTHORITATIVE</text>
+<rect x="24" y="442" width="752" height="50" rx="12" class="surface acc" stroke-width="1.5"/>
+<path d="M25 456 V478" class="acc" stroke-width="4" stroke-linecap="round" fill="none"/>
+<text x="40" y="463.0" class="t sans" font-size="16" font-weight="600">TreasuryPolicy</text>
+<text x="40" y="484.0" class="m sans" font-size="14">versions, approvals, grants, reservations, dispatch</text>
+<rect x="24" y="512" width="232" height="46" rx="12" class="surface line" stroke-width="1.5"/>
+<path d="M25 526 V544" class="acc" stroke-width="4" stroke-linecap="round" fill="none"/>
+<text x="40" y="540.0" class="t sans" font-size="16" font-weight="600">RailCctp</text>
+<rect x="284" y="512" width="232" height="46" rx="12" class="surface line" stroke-width="1.5"/>
+<path d="M285 526 V544" class="acc" stroke-width="4" stroke-linecap="round" fill="none"/>
+<text x="300" y="540.0" class="t sans" font-size="16" font-weight="600">RailLayerzero</text>
+<rect x="544" y="512" width="232" height="46" rx="12" class="surface line" stroke-width="1.5"/>
+<path d="M545 526 V544" class="acc" stroke-width="4" stroke-linecap="round" fill="none"/>
+<text x="560" y="540.0" class="t sans" font-size="16" font-weight="600">RailAxelar</text>
+<path d="M224 492 L224 512" class="arrowacc" stroke-width="1.5" marker-end="url(#aa)"/>
+<path d="M484 492 L484 512" class="arrowacc" stroke-width="1.5" marker-end="url(#aa)"/>
+<path d="M600 492 L600 512" class="arrowacc" stroke-width="1.5" marker-end="url(#aa)"/>
+<path d="M224 370 L224 442" class="arrowacc" stroke-width="1.5" marker-end="url(#aa)"/>
+<path d="M484 370 L484 442" class="arrowacc" stroke-width="1.5" marker-end="url(#aa)"/>
+<text x="24" y="596" class="m sans" font-size="13" font-weight="700" letter-spacing="1">EXTERNAL PROVIDERS</text>
+<rect x="24" y="606" width="232" height="46" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="40" y="634.0" class="t sans" font-size="16" font-weight="600">Circle CCTP V2 + Iris</text>
+<rect x="284" y="606" width="232" height="46" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="300" y="634.0" class="t sans" font-size="16" font-weight="600">LayerZero V2</text>
+<rect x="544" y="606" width="232" height="46" rx="12" class="surface line" stroke-width="1.5"/>
+<text x="560" y="634.0" class="t sans" font-size="16" font-weight="600">Axelar ITS + hub</text>
+<path d="M224 558 L224 606" class="arrow" stroke-width="1.5" marker-end="url(#ah)"/>
+<path d="M484 558 L484 606" class="arrow" stroke-width="1.5" marker-end="url(#ah)"/>
+<path d="M600 558 L600 606" class="arrow" stroke-width="1.5" marker-end="url(#ah)"/>
+<rect x="16" y="676" width="768" height="100" rx="14" class="line" stroke-width="1" stroke-dasharray="6 5" fill="none"/>
+<text x="32" y="698" class="acct sans" font-size="13" font-weight="700" letter-spacing="1">ETHEREUM SEPOLIA</text>
+<text x="768" y="698" class="acct sans" font-size="13" font-weight="700" text-anchor="end" letter-spacing="1">AUTHORITATIVE</text>
+<rect x="24" y="708" width="232" height="56" rx="12" class="surface line" stroke-width="1.5"/>
+<path d="M25 722 V750" class="acc" stroke-width="4" stroke-linecap="round" fill="none"/>
+<text x="40" y="732.0" class="t sans" font-size="16" font-weight="600">OrbitraVault</text>
+<text x="40" y="753.0" class="m sans" font-size="14">claim, ReferenceDeposit</text>
+<rect x="284" y="708" width="232" height="56" rx="12" class="surface line" stroke-width="1.5"/>
+<path d="M285 722 V750" class="acc" stroke-width="4" stroke-linecap="round" fill="none"/>
+<text x="300" y="732.0" class="t sans" font-size="16" font-weight="600">OrbitraTestOFT</text>
+<text x="300" y="753.0" class="m sans" font-size="14">ORBLZ test token</text>
+<rect x="544" y="708" width="232" height="56" rx="12" class="surface line" stroke-width="1.5"/>
+<path d="M545 722 V750" class="acc" stroke-width="4" stroke-linecap="round" fill="none"/>
+<text x="560" y="732.0" class="t sans" font-size="16" font-weight="600">ORBAX token</text>
+<text x="560" y="753.0" class="m sans" font-size="14">InterchainToken</text>
+<path d="M224 652 L224 708" class="arrow" stroke-width="1.5" marker-end="url(#ah)"/>
+<path d="M484 652 L484 708" class="arrow" stroke-width="1.5" marker-end="url(#ah)"/>
+<path d="M600 652 L600 708" class="arrow" stroke-width="1.5" marker-end="url(#ah)"/>
+<path d="M24 796 H64" class="arrow" stroke-width="1.5" marker-end="url(#ah)"/>
+<text x="72" y="800" class="m sans" font-size="13">flow</text>
+<path d="M120 796 H160" class="arrow" stroke-width="1.5" stroke-dasharray="6 5" marker-end="url(#ah)"/>
+<text x="168" y="800" class="m sans" font-size="13">prepared, unsigned</text>
+<path d="M330 796 H370" class="arrowacc" stroke-width="1.5" marker-end="url(#aa)"/>
+<text x="378" y="800" class="m sans" font-size="13">signed, authoritative</text>
+<path d="M556 788 V804" class="acc" stroke-width="4" stroke-linecap="round" fill="none"/>
+<text x="568" y="800" class="m sans" font-size="13">on-chain state</text>
+</svg>
