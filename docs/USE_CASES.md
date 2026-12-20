@@ -4,6 +4,20 @@ Each workflow below states the problem, the Orbitra flow, the controls that appl
 
 Common boundary: policy-controlled outbound settlement is Stellar to Sepolia. Inbound CCTP funding (Sepolia to Stellar) is assisted funding signed by an EOA and is not policy-controlled. There is no Orbitra CLI. Agents propose; humans authorize dispatch. See [LIMITATIONS](LIMITATIONS.md).
 
+## Target users and validation status
+
+The initial product audience is the finance operator or treasury administrator moving liquidity between chains. Their job is to move an approved amount to an approved destination, prove the business outcome and handle eligible exceptions without granting an agent unrestricted spending authority.
+
+| What we can substantiate | What remains to validate |
+| :--- | :--- |
+| Operator-run testnet settlement, destination recovery and token transfers; see [L02-L07](../evidence/lead/live/) and [demo guide](DEMO.md). | Independent treasury users completing the workflow in their own browser wallets. |
+| Documented policy limits, approval binding and negative enforcement checks. | Whether operators find policy setup and reconciliation easy enough for routine use. |
+| Reference deposit integration and deterministic agent proposals. | Demand for specific external applications and real-world treasury integrations. |
+
+The repository evidence shows technical testnet execution, not independently documented customer feedback, production usage, or adoption metrics. Illustrative scenarios below are target workflows, not named customer deployments.
+
+For future validation, invite treasury operators or Stellar developers to inspect a successful settlement and a recoverable failure, explain gross versus net amounts, and attempt policy configuration with test assets. Record the date, environment, anonymized role, task result and friction points with participant permission. Do not count fixture replay, operator transactions or wallet addresses as independent users.
+
 ## 1. Cross-chain treasury rebalancing
 
 - Problem: balances drift between chains; operators move funds by hand and cannot prove the destination purpose was met.
