@@ -2693,8 +2693,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Ok(database_url) = std::env::var("DATABASE_URL") {
                 let trimmed = database_url.trim();
                 if !trimmed.is_empty() {
+                    let admin_url = std::env::var("ORBITRA_DATABASE_ADMIN_URL")
+                        .ok()
+                        .or_else(|| std::env::var("DATABASE_ADMIN_URL").ok());
                     backend
-                        .connect_pg(trimmed)
+                        .connect_pg_with_admin(trimmed, admin_url.as_deref())
                         .await
                         .map_err(std::io::Error::other)?;
                     let _ = sync_auth_from_backend(&auth, &backend);
@@ -2741,8 +2744,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(ref url) = config.axelarscan_base_url {
                 backend.config.rails.axelarscan_base_url = url.clone();
             }
+            let admin_url = std::env::var("ORBITRA_DATABASE_ADMIN_URL")
+                .ok()
+                .or_else(|| std::env::var("DATABASE_ADMIN_URL").ok());
             let hydrated_rows = backend
-                .connect_pg(&config.database_url)
+                .connect_pg_with_admin(&config.database_url, admin_url.as_deref())
                 .await
                 .map_err(std::io::Error::other)?;
             let (auth_orgs, auth_users, auth_treasuries) =

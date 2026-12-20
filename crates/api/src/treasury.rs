@@ -392,9 +392,30 @@ impl BackendState {
     }
 
     pub async fn connect_pg(&mut self, database_url: &str) -> Result<usize, String> {
+        self.connect_pg_with_admin(database_url, None).await
+    }
+
+    pub async fn connect_pg_with_admin(
+        &mut self,
+        database_url: &str,
+        admin_database_url: Option<&str>,
+    ) -> Result<usize, String> {
         let store = crate::pg::PgStore::connect(database_url).await?;
-        store.ensure_schema().await?;
-        let hydrated = store.hydrate_store(self).await?;
+        let hydrated = if let Some(admin_url) =
+            admin_database_url.map(str::trim).filter(|s| !s.is_empty())
+        {
+            let admin_store = crate::pg::PgStore::connect(admin_url).await?;
+            let res = async {
+                admin_store.ensure_schema().await?;
+                admin_store.hydrate_store(self).await
+            }
+            .await;
+            admin_store.pool().close().await;
+            res?
+        } else {
+            store.ensure_schema().await?;
+            store.hydrate_store(self).await?
+        };
         self.pg = Some(store);
         Ok(hydrated)
     }
