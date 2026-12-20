@@ -4,16 +4,16 @@ Target runtime: `4-5` minutes. Use only verified URLs and `HISTORICAL R2.1` expl
 
 ## Pre-Recording Gate
 
-- Confirm `https://orbitra.79-137-204-191.nip.io/status` responds cleanly before recording.
+- Confirm `https://orbitra.zerovant-labs.tech/status` responds cleanly before recording.
 - Open explorer tabs for `L03`, `L04`, `L05`, `L06`, and `L07` from [proof-index.md](proof-index.md).
-- Do NOT show or claim WalletConnect / mobile QR signing (scope exception `ADR-R3-04`).
+- Do NOT claim mobile EVM WalletConnect QR signing (EVM uses desktop EIP-6963 under narrowed `SE-R3-01`; Stellar WalletConnect QR + Varial/xBull/Hana/Albedo/LOBSTR live in `/app`).
 - Do NOT claim live reverse OFT (`ORBLZ`) or reverse ITS (`ORBAX`).
-- Do NOT record fresh wallet-signing steps as verified R3 proof until `L-R3-09` passes on a real browser wallet.
+- Do NOT present partial R3 runs (`L-R3-01`, `L-R3-02`, `L-R3-08`) as completed full-matrix proofs until `L-R3-01..L-R3-13` pass end-to-end.
 
 ## Script Segments
 
 ### 1. Context and Scope (0:00 - 0:40)
-- **Screen:** `https://orbitra.79-137-204-191.nip.io/`
+- **Screen:** `https://orbitra.zerovant-labs.tech/`
 - **Say:**
   - Orbitra is a policy-controlled cross-chain treasury settlement layer between Stellar Testnet and Ethereum Sepolia.
   - This is a public testnet, unaudited prototype using test assets only (`USDC`, `ORBLZ`, `ORBAX`).

@@ -497,7 +497,7 @@ export function AppFrame({
               </div>
             </section>
           ) : (
-            <div className="stack reveal">{children}</div>
+            <div className="stack">{children}</div>
           )}
 
           <div className="notice-footer between wraprow">

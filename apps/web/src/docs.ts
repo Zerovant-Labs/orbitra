@@ -23,14 +23,14 @@ export function getCanonicalOrigin(): string {
     process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
     process.env.ORBITRA_ORIGIN?.trim() ||
     (getOrbitraMode() === "TESTNET"
-      ? "https://orbitra.79-137-204-191.nip.io"
+      ? "https://orbitra.zerovant-labs.tech"
       : "http://localhost:3000");
   try {
     const parsed = new URL(raw);
     return parsed.origin;
   } catch {
     return getOrbitraMode() === "TESTNET"
-      ? "https://orbitra.79-137-204-191.nip.io"
+      ? "https://orbitra.zerovant-labs.tech"
       : "http://localhost:3000";
   }
 }
@@ -1002,7 +1002,7 @@ export const DOC_ENTRIES: readonly DocSpec[] = [
     "sourceFile": "docs/architecture/decisions.md",
     "section": "Architecture",
     "title": "Architecture decisions (R3)",
-    "description": "Summary of R3 architecture decisions including SE-R3-01 browser-wallet scope.",
+    "description": "Summary of R3 architecture decisions including narrowed SE-R3-01 desktop EVM wallet scope.",
     "authority": "repository architecture docs"
   },
   {

@@ -1,8 +1,8 @@
 # Orbitra R3 Live Acceptance Runbook (Section 10.2: L-R3-01..L-R3-13)
 
-Status: PENDING partner/operator browser-wallet execution on `https://orbitra.79-137-204-191.nip.io`
+Status: PENDING full operator browser-wallet matrix execution on `https://orbitra.zerovant-labs.tech` (`L-R3-01`, `L-R3-02`, `L-R3-08` partially recorded on `2026-12-20`)
 Scope: public testnet; unaudited; test assets only (DoraHacks Full Orbit deadline: `2026-12-29T20:00:00Z`).
-Scope exception `SE-R3-01`: desktop browser wallets only (`Freighter`, `xBull`, `Hana`, `Albedo`, `MetaMask`, `Rabby`, `CoinbaseWallet`). Mobile pairing / QR protocols are excluded.
+Scope exception `SE-R3-01` (narrowed): EVM Sepolia supports desktop/browser EIP-6963 wallets (`MetaMask`, `Rabby`, `Coinbase Wallet`); Stellar supports `Varial` (formerly Freighter), `xBull`, `Hana`, `Albedo`, `LOBSTR`, and lazy-loaded Stellar WalletConnect QR inside `/app`.
 
 ## Mandatory Rules
 
@@ -42,7 +42,7 @@ Scope exception `SE-R3-01`: desktop browser wallets only (`Freighter`, `xBull`, 
 | 7 | `L-R3-06` | LayerZero OFT `stellar-testnet->ethereum-sepolia` `ORBLZ` (`7/6`, `dust_possible: true`, `dust_probe_rejected: true`, real `lz_guid`) |
 | 8 | `L-R3-07` | Axelar ITS `stellar-testnet->ethereum-sepolia` `ORBAX` (`6/6`, `dust_possible: false`, exact parity, real `its_token_id` + `axelar_message_id`) |
 | 1 & 14 | `L-R3-08` | Failed destination action + real `>= 86400s` `OrbitraVault` `retry`/`reclaim` + early reclaim revert |
-| 9 | `L-R3-09` | 3 Stellar (`Freighter`, `xBull`, `Hana`/`Albedo`) + 2 EVM (`MetaMask`, `Rabby`/`CoinbaseWallet`) real txs + XDR tamper + replay + stale `scopeEpoch` |
+| 9 | `L-R3-09` | 3 Stellar (`Varial`, `xBull`, `Hana`/`Albedo`) + 2 EVM (`MetaMask`, `Rabby`/`CoinbaseWallet`) real txs + XDR tamper + replay + stale `scopeEpoch` |
 | 10 | `L-R3-10` | Controlled `SUBMISSION_UNKNOWN` (`[502, 409]`), persists across reload, single reconciled tx (`duplicate_tx_count: 0`), replay `409`, cross-org `403`/`404` |
 | 11 | `L-R3-11` | Bounded agent grant, planner proposal within cap executed by human, over-cap/stale/revoked rejects |
 | 12 | `L-R3-12` | API/indexer restart (`gap_count: 0`), VPS PG backup/restore to temp DB, SDK parity (`>= 3` endpoints), CSV + JSON exports registered in `artifacts[]` |

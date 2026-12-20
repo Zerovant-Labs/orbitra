@@ -6,13 +6,13 @@
 
 | ID | Title | Status | Scope |
 | --- | --- | --- | --- |
-| `ADR-R3-01` | Reuse locked cryptographic crates for SEP-10 and EIP-4361 verification | `accepted` | `crates/api` auth |
-| `ADR-R3-02` | Dedicated contract instances per isolated treasury | `proposed_for_w2` | Soroban contracts & manifest |
-| `ADR-R3-03` | Strict `TESTNET` fail-closed runtime boundaries | `accepted` | `crates/api`, `apps/web` |
-| `ADR-R3-04` | Multi-wallet stack pinned to verified npm releases | `accepted_with_scope_exception` | `apps/web` wallet layer |
-| `ADR-R3-05` | Single Markdown source for documentation | `proposed_for_w7` | `apps/web`, `docs/` |
-| `ADR-R3-06` | Canonical asset and route precision table in web UI | `accepted` | `apps/web` formatting & checks |
-| `ADR-R3-07` | Defer visual theme overhaul until functional R3 slices complete | `accepted` | `apps/web` CSS |
+| `ADR-R3-01` | Reuse locked cryptographic crates for SEP-10 and EIP-4361 verification | `implemented` | `crates/api` auth |
+| `ADR-R3-02` | Dedicated contract instances per isolated treasury | `implemented_partial` | Soroban `CreateContractV2` + indexer auto-discovery |
+| `ADR-R3-03` | Strict `TESTNET` fail-closed runtime boundaries | `implemented` | `crates/api`, `apps/web` |
+| `ADR-R3-04` | Multi-wallet stack pinned to verified npm releases (`SE-R3-01`) | `implemented_with_narrowed_scope` | `apps/web` `/app` wallet layer |
+| `ADR-R3-05` | Single Markdown source for documentation | `implemented` | `apps/web`, `docs/` |
+| `ADR-R3-06` | Canonical asset and route precision table in web UI | `implemented` | `apps/web` formatting & checks |
+| `ADR-R3-07` | Partner ember + light visual redesign applied cleanly after functional R3 closures | `implemented` | `apps/web` CSS & components |
 
 ## `ADR-R3-01`: Reuse Locked Cryptographic Crates for SEP-10 and EIP-4361 Verification
 
@@ -55,9 +55,9 @@
   - Use minimal EIP-6963 + EIP-1193 discovery for EVM wallets on Sepolia.
   - Individual browser wallet signing still requires live browser verification.
 
-### Scope Exception: WalletConnect / Mobile QR (Not Shipped)
+### Scope Exception (`SE-R3-01`, Narrowed)
 
-WalletConnect / mobile QR pairing is explicitly excluded as an owner-approved scope exception because no Reown/WalletConnect `projectId` is available. Orbitra must not ship a fake or disabled QR button presented as a supported connection method.
+In `integration/r3`, Stellar inside `/app` supports Varial (formerly Freighter), xBull, Hana, Albedo, LOBSTR, and lazy-loaded Stellar WalletConnect QR (when `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` is configured). EVM Sepolia remains scoped under `SE-R3-01` to browser EIP-6963 wallets (`MetaMask`, `Rabby`, `Coinbase Wallet`) without mobile EVM WalletConnect QR.
 
 ## `ADR-R3-05`: Single Markdown Source for Documentation
 

@@ -219,24 +219,31 @@ def run_home_and_app_interactions(browser, base_url: str, screenshot_dir: str | 
                 f"Brand asset failed: {asset} -> {asset_status}"
             )
 
-        # Verify transparent seamless navbar & sitebanner blend over hero starfield (zero frosted glass)
+        # Verify restored top .sitebanner sits above hero and navbar shares one uniform transparent background unscrolled (zero frosted glass)
         blend_metrics = page.evaluate(
             """() => {
               const hero = document.querySelector('section.hero-home');
               const canvas = document.querySelector('canvas.orb-hero-starfield');
               const nav = document.querySelector('.pub-header .pub-nav');
+              const links = document.querySelector('.pub-header .pub-links');
+              const search = document.querySelector('.pub-header .nav-search');
               const banner = document.querySelector('.sitebanner');
               const hr = hero ? hero.getBoundingClientRect() : null;
+              const br = banner ? banner.getBoundingClientRect() : null;
               const cr = canvas ? canvas.getBoundingClientRect() : null;
               const navCs = nav ? getComputedStyle(nav) : null;
+              const linksCs = links ? getComputedStyle(links) : null;
+              const searchCs = search ? getComputedStyle(search) : null;
               const bannerCs = banner ? getComputedStyle(banner) : null;
               return {
                 heroTop: hr ? Math.round(hr.top) : 999,
+                bannerBottom: br ? Math.round(br.bottom) : 0,
                 heroHeight: hr ? Math.round(hr.height) : 0,
                 canvasWidth: cr ? cr.width : 0,
                 canvasHeight: cr ? cr.height : 0,
                 navBg: navCs ? navCs.backgroundColor : '',
-                navBorder: navCs ? navCs.borderTopColor : '',
+                linksBg: linksCs ? linksCs.backgroundColor : '',
+                searchBg: searchCs ? searchCs.backgroundColor : '',
                 navBackdrop: navCs ? (navCs.backdropFilter || 'none') : '',
                 bannerBg: bannerCs ? bannerCs.backgroundColor : '',
               };
@@ -245,29 +252,23 @@ def run_home_and_app_interactions(browser, base_url: str, screenshot_dir: str | 
         assert blend_metrics["canvasWidth"] > 0 and blend_metrics["canvasHeight"] > 0, (
             f"HeroStarfieldCanvas collapsed: {blend_metrics}"
         )
-        assert blend_metrics["heroTop"] <= 4, (
-            f"Hero did not blend up behind sitebanner/navbar cleanly: {blend_metrics}"
+        assert abs(blend_metrics["heroTop"] - blend_metrics["bannerBottom"]) <= 4, (
+            f"Hero must sit cleanly below .sitebanner and behind .pub-nav: {blend_metrics}"
+        )
+        assert blend_metrics["bannerBg"] not in ("rgba(0, 0, 0, 0)", "transparent"), (
+            f".sitebanner must keep its top environment bar background: {blend_metrics}"
         )
         assert blend_metrics["navBg"] in ("rgba(0, 0, 0, 0)", "transparent"), (
             f"Unscrolled .pub-nav must be transparent to blend with hero: {blend_metrics}"
         )
-        assert blend_metrics["bannerBg"] in ("rgba(0, 0, 0, 0)", "transparent"), (
-            f"Unscrolled .sitebanner must be transparent: {blend_metrics}"
+        assert blend_metrics["linksBg"] == blend_metrics["navBg"] and blend_metrics["searchBg"] == blend_metrics["navBg"], (
+            f"Navbar controls must share the exact same background: {blend_metrics}"
         )
         assert blend_metrics["navBackdrop"] == "none", (
             f"Frosted glass detected on .pub-nav: {blend_metrics}"
         )
-
-        # Verify top-left wallet picker is positioned near left side of public nav without overlapping center .pub-links
-        pub_trigger = page.locator('.pub-brand-left [data-testid="top-left-wallet-picker"]')
-        assert pub_trigger.count() == 1, "Top-left wallet picker missing from .pub-nav"
-        trig_box = pub_trigger.bounding_box()
-        assert trig_box and trig_box["x"] < 460 and trig_box["y"] < 140, (
-            f"Public wallet picker not positioned top-left: {trig_box}"
-        )
-        links_box = page.locator('.pub-nav .pub-links').bounding_box()
-        assert links_box and (trig_box["x"] + trig_box["width"]) <= links_box["x"] + 1, (
-            f"Top-left wallet trigger overlaps center nav links: trigger={trig_box} links={links_box}"
+        assert page.locator('[data-testid="top-left-wallet-picker"]').count() == 0, (
+            "Wallet picker must not appear in public landing navbar"
         )
 
         if screenshot_dir:
@@ -294,10 +295,16 @@ def run_home_and_app_interactions(browser, base_url: str, screenshot_dir: str | 
             """() => {
               const header = document.querySelector('.pub-header');
               const nav = document.querySelector('.pub-header .pub-nav');
+              const links = document.querySelector('.pub-header .pub-links');
+              const search = document.querySelector('.pub-header .nav-search');
               const cs = nav ? getComputedStyle(nav) : null;
+              const linksCs = links ? getComputedStyle(links) : null;
+              const searchCs = search ? getComputedStyle(search) : null;
               return {
                 hasScrolled: Boolean(header && header.classList.contains('is-scrolled')),
                 navBg: cs ? cs.backgroundColor : '',
+                linksBg: linksCs ? linksCs.backgroundColor : '',
+                searchBg: searchCs ? searchCs.backgroundColor : '',
                 navBackdrop: cs ? (cs.backdropFilter || 'none') : '',
               };
             }"""
@@ -306,16 +313,26 @@ def run_home_and_app_interactions(browser, base_url: str, screenshot_dir: str | 
         assert scrolled["navBg"] not in ("rgba(0, 0, 0, 0)", "transparent"), (
             f"Scrolled .pub-nav should use solid surface fill: {scrolled}"
         )
+        assert scrolled["linksBg"] in ("rgba(0, 0, 0, 0)", "transparent") and scrolled["searchBg"] in ("rgba(0, 0, 0, 0)", "transparent"), (
+            f"Scrolled .pub-links and .nav-search must remain transparent over uniform .pub-nav: {scrolled}"
+        )
         assert scrolled["navBackdrop"] == "none", f"Scrolled nav must not use backdrop-filter: {scrolled}"
+        if screenshot_dir:
+            page.screenshot(path=os.path.join(screenshot_dir, "home-light-scrolled.png"), full_page=False)
 
-        # Restore Ember and test HeroGraph settlement tabs
-        page.evaluate("() => window.scrollTo(0, 0)")
+        # Restore Ember and test HeroGraph settlement tabs + Ember scrolled navbar
         page.evaluate(
             """() => {
               document.documentElement.dataset.theme = 'ember';
+              localStorage.setItem('orb-theme', 'ember');
+              localStorage.setItem('orbitra-hero-light', 'ember');
               window.dispatchEvent(new CustomEvent('orbitra-theme-change', { detail: 'ember' }));
             }"""
         )
+        page.wait_for_timeout(160)
+        if screenshot_dir:
+            page.screenshot(path=os.path.join(screenshot_dir, "home-ember-scrolled.png"), full_page=False)
+        page.evaluate("() => window.scrollTo(0, 0)")
         rail_tabs = page.locator('#hero-graph [role="tab"], .graph [role="tab"]')
         if rail_tabs.count() >= 3:
             for idx in range(3):
@@ -333,6 +350,19 @@ def run_home_and_app_interactions(browser, base_url: str, screenshot_dir: str | 
         page.wait_for_timeout(150)
         app_trigger = page.locator('.app-top-left [data-testid="top-left-wallet-picker"]')
         assert app_trigger.count() == 1, "Top-left wallet picker missing in .app-top-left"
+        app_anim = page.evaluate(
+            """() => {
+              const reveals = document.querySelectorAll('.app-layout .reveal').length;
+              const children = [...document.querySelectorAll('.app-layout .app-content > .stack > *')];
+              const hidden = children.filter((el) => Number(getComputedStyle(el).opacity) < 0.99).length;
+              return { reveals, count: children.length, hidden };
+            }"""
+        )
+        assert app_anim["reveals"] == 0 and app_anim["hidden"] == 0, (
+            f"Expected zero loading entrance animations inside /app: {app_anim}"
+        )
+        if screenshot_dir:
+            page.screenshot(path=os.path.join(screenshot_dir, "workspace-overview.png"), full_page=False)
         app_box = app_trigger.bounding_box()
         assert app_box and app_box["x"] < 560 and app_box["y"] < 90, (
             f"Workspace wallet picker not positioned top-left: {app_box}"
@@ -353,7 +383,10 @@ def run_home_and_app_interactions(browser, base_url: str, screenshot_dir: str | 
         page.wait_for_timeout(80)
 
         page.goto(f"{base_url}/app/policies/new", wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_timeout(120)
+        page.wait_for_function(
+            "() => { const el = document.querySelector('#np-start'); return Boolean(el && el.value && el.value.endsWith('Z')); }",
+            timeout=6000,
+        )
         start_val = page.input_value("#np-start")
         assert start_val.endswith("Z") and not start_val.startswith("2026-12-18"), (
             f"Expected dynamic future UTC timestamp, got {start_val}"
@@ -362,7 +395,7 @@ def run_home_and_app_interactions(browser, base_url: str, screenshot_dir: str | 
         assert page.locator("#np-threshold").count() == 1, "Missing quorum #np-threshold"
 
         page.goto(f"{base_url}/app/transfers/new", wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_timeout(120)
+        page.wait_for_selector("#nt-asset option", state="attached", timeout=6000)
         asset_options = page.locator("#nt-asset option").all_text_contents()
         assert any("ORBAX (6 decimals)" in opt for opt in asset_options), (
             f"Expected ORBAX (6 decimals) option, got: {asset_options}"

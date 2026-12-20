@@ -8,10 +8,10 @@ Draft submission content for DoraHacks `stellar-hacks-full-orbit` (`2026-12-14 0
 - **Organization:** Zerovant Labs
 - **Tagline:** One treasury. Multiple chains. Move capital. Verify outcomes.
 - **Short Summary:** Policy-controlled, recoverable cross-chain treasury settlement between Stellar Testnet and Ethereum Sepolia.
-- **Live Testnet App:** `https://orbitra.79-137-204-191.nip.io` (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`)
-- **Active Branch / R2.1 Manifest:** `integration/r3` (cut from `main` at `9dd6083`); live deployment bound to [config/testnet.manifest.json](../../config/testnet.manifest.json) (`revision = R2.1`, `specDigest = e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`)
+- **Live Testnet App:** `https://orbitra.zerovant-labs.tech` (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`)
+- **Active Branch / R2.1 Manifest:** `main` (R3 integration wave merged over `R2.1`); live deployment bound to [config/testnet.manifest.json](../../config/testnet.manifest.json) (`revision = R2.1`, `specDigest = e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`)
 - **Demo Video URL:** `PENDING` (record using [demo-script.md](demo-script.md))
-- **Fresh R3 Browser Wallet Proofs (`L-R3-01`..`L-R3-13`):** `PENDING`
+- **Fresh R3 Browser Wallet Proofs (`L-R3-01`..`L-R3-13`):** `PENDING` (`L-R3-01`, `L-R3-02`, and `L-R3-08` partial artifacts recorded on `2026-12-20`)
 
 ## Problem
 
@@ -55,14 +55,13 @@ All on-chain transaction proofs currently archived are **`HISTORICAL R2.1`** (`c
 - `L06` (`PASSED`, R2.1): LayerZero V2 OFT `0.1000000 ORBLZ` (`1000000` atomic -> `100000` minted; `8b1691b3...` -> `0x4478...`).
 - `L07` (`PASSED`, R2.1): Axelar ITS `1.000000 ORBAX` (`1000000` atomic -> `1000000` minted; `a1210f8e...` -> `0xbace...`).
 - `L08` (`PASSED`, R2.1): PostgreSQL 17 forced-RLS (`34` tables), indexer `daemon --once`, API restart persistence, and Rust/TS SDK HTTPS parity on `orbitra_testnet`.
-- `L-R3-01`..`L-R3-13`: **`PENDING`** (fresh R3 browser-wallet and end-to-end proofs have not been executed yet).
+- `L-R3-01`..`L-R3-13`: **`PENDING`** (partial runs recorded on `2026-12-20` for `L-R3-01` org `R3 Live`, `L-R3-02` `CreateContractV2` `946e0b47...` -> `CDSJ2VM6...`, and `L-R3-08` source dispatch `79380e93...`; full multi-wallet matrix and `86400s` timelock completion remain pending).
 
 ## Disclosures and Known Limitations
 
 - Public testnet only (`stellar:testnet` and `eip155:11155111`); unaudited prototype; test assets only.
 - No mainnet readiness claim, no partner endorsements, no fake volume, TVL, or user metrics.
-- WalletConnect / mobile QR signing is an owner-approved scope exception (`ADR-R3-04`) due to the lack of a Reown/WalletConnect `projectId`.
+- EVM Sepolia wallet connections use desktop/browser EIP-6963 wallets under narrowed scope exception `SE-R3-01` (no mobile EVM WalletConnect QR); Stellar wallet connections inside `/app` support Varial (formerly Freighter), xBull, Hana, Albedo, LOBSTR, and lazy-loaded Stellar WalletConnect QR.
 - No reverse OFT (`ORBLZ`) or reverse ITS (`ORBAX`) routes exist.
 - Recovery reclaim applies only to eligible funded outbound CCTP `ReferenceDeposit` settlements with the real `86400s` timelock.
-- Open engineering items on `integration/r3` entering R3-G1 are tracked in the R3 engineering baseline (including SEP-10/EIP-4361 auth verification, OS CSPRNG nonce, strict `ORBITRA_ORIGIN`, removing synthetic treasury strings, real health lag reporting, `TESTNET` storage/fixture cleanup, `ORBAX` 6-decimal UI handling, `docs.ts` deduplication, and redeploying `UsedDigest` bytecode).
-- Shared R2.1 `TreasuryPolicy` uses one test admin key; isolated per-treasury contract deployment (`ADR-R3-02`) is proposed for R3 `W2`.
+- R3 hardening items completed on code and deployed to VPS: SEP-10/EIP-4361 verification + `Keypair.verify`, OS CSPRNG nonces, strict `ORBITRA_ORIGIN`, `38/38` forced-RLS tables (`migrations/0003..0006`), real indexer health lag/gap reporting, `CreateContractV2` deploy builder, `TESTNET` fixture/storage cleanup, `ORBAX` 6-decimal UI precision, disk-backed `docs.ts`, and SSL domain `orbitra.zerovant-labs.tech`. Shared R2.1 `TreasuryPolicy` coexists with isolated `CreateContractV2` instances (`CDSJ2VM6...`).

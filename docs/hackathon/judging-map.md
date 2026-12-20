@@ -14,18 +14,17 @@ Timeline: opens `2026-12-14 08:00 UTC-8`, closes **`2026-12-29 12:00 PM UTC-8`**
 ## 1. Working Product (30 pts, Tie-Breaker)
 
 **Verified `HISTORICAL R2.1` evidence (`2026-12-18T17:00:30Z`, commit `563cc69`):**
-- Public testnet deployment live at `https://orbitra.79-137-204-191.nip.io` (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`) backed by `orbitra-api`, `orbitra-web`, `orbitra-indexer`, and PostgreSQL 17 (`orbitra_testnet`).
+- Public testnet deployment live at `https://orbitra.zerovant-labs.tech` (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`) backed by `orbitra-api`, `orbitra-web`, `orbitra-indexer`, and PostgreSQL 17 (`orbitra_testnet`).
 - Circle CCTP V2 inbound (`L02`: standard burn + Fast Transfer burn) and outbound (`L03`: `1.0000000 USDC` `COMPLETED` through `ReferenceDeposit.execute` and `withdraw`).
 - Recoverable failure path (`L04`: over-cap `2.0000000 USDC` marked `RECOVERABLE` and claimed via `OrbitraVault.reclaim`).
 - LayerZero V2 OFT outbound (`L06`: `0.1000000 ORBLZ` -> `100000` atomic minted on Sepolia).
 - Axelar ITS Hub outbound (`L07`: `1.000000 ORBAX` -> `1000000` atomic minted on Sepolia).
-- Durable persistence (`L08`): `34` forced-RLS PostgreSQL 17 tables, `5` live intents, `12` confirmed chain txs, `5` receipts, `1` `RECLAIMED` claim, `10` ledger postings, `5` chained audits, restart reload, and Rust/TS SDK HTTPS parity.
+- Durable persistence (`L08`): `34` forced-RLS PostgreSQL 17 tables (expanded to `38` tables in R3), `5` live intents, `12` confirmed chain txs, `5` receipts, `1` `RECLAIMED` claim, `10` ledger postings, `5` chained audits, restart reload, and Rust/TS SDK HTTPS parity.
 
 **Still `PENDING` / open gaps:**
-- `L-R3-01`..`L-R3-13` (fresh R3 browser wallet flows including `L-R3-09` individual wallet signing): **`PENDING`**.
-- WalletConnect / mobile QR signing: documented scope exception (`ADR-R3-04`, no Reown `projectId`).
+- `L-R3-01`..`L-R3-13` (fresh R3 multi-wallet matrix): **`PENDING`** overall, with partial runs archived on `2026-12-20` for `L-R3-01` (self-service org `R3 Live`), `L-R3-02` (`CreateContractV2` `946e0b47...` -> `CDSJ2VM6...`), and `L-R3-08` (`2.0 USDC` burn `79380e93...`, awaiting `receiveCctp` + partner-managed `86400s` timelock).
+- Narrowed scope exception `SE-R3-01`: desktop EIP-6963 browser wallets for EVM Sepolia (no mobile EVM WalletConnect QR); Stellar supports Varial (formerly Freighter), xBull, Hana, Albedo, LOBSTR, and lazy-loaded Stellar WalletConnect QR inside `/app`.
 - Reverse OFT (`ORBLZ`) and reverse ITS (`ORBAX`) routes: not implemented.
-- Open R3 web/API gaps from the R3 engineering baseline: `TESTNET` initial fixture arrays and `sessionStorage` spread, `ORBAX` 6-decimal UI handling, zero-balance 2% bar, clipboard error text, and `health.rs` hardcoded `indexer_lag_secs: 0` / `cursor_gap_detected: false`.
 
 ## 2. Innovation (25 pts)
 

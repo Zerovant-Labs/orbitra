@@ -5,8 +5,9 @@ info:
   description: >-
     Additive R3 endpoints implemented on top of frozen R2.1 spec/openapi.yaml
     (48 H operations). Matches crates/api/src/{auth_r3,org_r3,prep_r3}.rs 1:1.
-    Testnet-only, unaudited, test assets only. WalletConnect and mobile QR
-    are excluded under owner scope exception SE-R3-01.
+    Testnet-only, unaudited, test assets only. Under narrowed scope exception
+    SE-R3-01, EVM connections use desktop EIP-6963 wallets while Stellar supports
+    Varial, xBull, Hana, Albedo, LOBSTR, and lazy-loaded WalletConnect QR in /app.
 paths:
   /api/v1/auth/register/challenge:
     post:

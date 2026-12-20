@@ -69,19 +69,19 @@ All records observed `2026-12-18T17:00:30Z`, `result: PASSED`, `commit: 563cc694
 
 ## Fresh R3 Live Proofs (`L-R3-01`..`L-R3-13`)
 
-No `evidence/r3/` records exist at this branch state (the R3 engineering baseline).
+Overall status: **`PENDING`**. Partial live runs recorded locally under untracked `evidence/r3/` on `https://orbitra.zerovant-labs.tech` (`2026-12-20`) are listed below; the complete `13/13` matrix awaits final partner execution and timelock elapsed verification.
 
-| Case ID | Status | Scope Recorded in R3 Sources | Evidence File |
+| Case ID | Status | Scope Recorded in R3 Runs | Evidence File |
 |---|---|---|---|
-| `L-R3-01` | `PENDING` | Not yet executed | `PENDING` |
-| `L-R3-02` | `PENDING` | Not yet executed | `PENDING` |
+| `L-R3-01` | `PENDING (PARTIAL)` | Self-service SEP-10 org `R3 Live` (`b3e2593b-545c-46b5-b208-4b0aacb5fad3`) registered via Varial (`GBQP5DB5...PIHP3C`, HTTP `201`); invite/cross-org/epoch checks pending | Local `evidence/r3/L-R3-01.json` |
+| `L-R3-02` | `PENDING (PARTIAL)` | User-signed `CreateContractV2` tx `946e0b472431c65dcfd77404ab6b4d16e3ee22d598d6ac45357f76b730a3318b` -> `CDSJ2VM6UWA6DWE67OTHUX2TD4JILQRO7Q2V2CBGAYLS73JKYKVDUG2A` (`orb_treasury` `60c03fe9-d356-4b7b-8454-60ce68134a59`); funding tx pending | Local `evidence/r3/L-R3-02.json` |
 | `L-R3-03` | `PENDING` | Not yet executed | `PENDING` |
 | `L-R3-04` | `PENDING` | Not yet executed | `PENDING` |
 | `L-R3-05` | `PENDING` | Not yet executed | `PENDING` |
 | `L-R3-06` | `PENDING` | Not yet executed | `PENDING` |
 | `L-R3-07` | `PENDING` | Not yet executed | `PENDING` |
-| `L-R3-08` | `PENDING` | Not yet executed | `PENDING` |
-| `L-R3-09` | `PENDING` | Individual browser wallet signing via `@creit.tech/stellar-wallets-kit` `2.8.0` (verified official primary sources) | `PENDING` |
+| `L-R3-08` | `PENDING (PARTIAL)` | `2.0 USDC` source burn dispatched (`79380e93502d0e28f6e701b7946b46f3190e90a40b9b0523e5b2060612a3caf2`), Iris V2 attestation complete (`0xd3026f4704508094009ade6119f76711d8ad9b85d2e9474da43de430d9346be2`); `OrbitraVault.receiveCctp` and `86400s` timelock reclaim pending partner run | Local `evidence/r3/L-R3-08.json` |
+| `L-R3-09` | `PENDING` | `/app` wallet discovery via `@creit.tech/stellar-wallets-kit` `2.8.0` (Varial, xBull, Hana, Albedo, LOBSTR, lazy-loaded Stellar WalletConnect QR) + EIP-6963 (narrowed `SE-R3-01`); 5-wallet live tx matrix pending | `PENDING` |
 | `L-R3-10` | `PENDING` | Not yet executed | `PENDING` |
 | `L-R3-11` | `PENDING` | Not yet executed | `PENDING` |
 | `L-R3-12` | `PENDING` | Not yet executed | `PENDING` |

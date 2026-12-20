@@ -774,6 +774,7 @@ html[data-theme=light]:root:root{--shadow-lg:0 16px 40px -20px #1b1d2040}
 *:not(.btn.primary,dialog,.toast,.doc-results),*:not(.btn.primary)::before,*:not(.btn.primary)::after{box-shadow:none!important;text-shadow:none!important}
 /* Ambient glows, grain and spotlights removed; hero starfield blends cleanly without frosted boxes */
 .orb-hero-starfield{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:-1;opacity:.92;mask-image:linear-gradient(180deg,#000 0%,#000 84%,transparent 100%);-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 84%,transparent 100%)}
+html[data-theme=ember] .orb-hero-starfield{opacity:.82;mask-image:linear-gradient(180deg,#000 0%,#000 58%,transparent 100%);-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 58%,transparent 100%)}
 html[data-theme=light] .orb-hero-starfield{opacity:.96}
 #hero-graph,.hero-home .prooftape,.graph .tabs{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 .graph .tabs{background:var(--bg-elev);border-color:var(--line2)}
@@ -792,6 +793,7 @@ html[data-theme=ember] .app-sidebar{background:var(--bg-elev)}
 .app-sidebar{background:var(--bg-elev)}
 .iconbox,html:root .iconbox{background:var(--tint);border-color:var(--line);border-radius:8px}
 .nav-hover,.tab-ind{background:var(--surface2);border:1px solid var(--line)}
+.pub-links .nav-hover{background:color-mix(in srgb,var(--text) 6%,transparent);border-color:transparent}
 .path-node.selected,.flowstep.active,.navitem.active{background:var(--tint)}
 .coin{background:#9fc2ff}.coin.orblz{background:#bca2ff}.coin.orbax{background:#ffc27a}.coin.stellar,.coin.xlm{background:#1c1d20}.coin.sepolia{background:#c7d0fb}
 html[data-theme=light] .coin.sepolia{background:#c7d0fb}
@@ -827,7 +829,7 @@ html[data-theme=light] .swatch.flight{background:#4fc0a4!important}
 /* ---------- Soft and fresh ----------
    Generous rounding, gentler borders and contrast, more air. Still no shadows. */
 :root:root{--radius:22px;--radius-sm:14px;--line:#ffffff0d;--line2:#ffffff14;--line3:#ffffff29;
-  --bg:#0d0e11;--bg-elev:#101115;--surface:#15161a;--surface2:#1c1d22;--surface3:#24262c}
+  --bg:#111216;--bg-elev:#16171c;--surface:#1a1b21;--surface2:#21232b;--surface3:#292b35}
 html[data-theme=light]:root:root{--line:#0000000b;--line2:#00000012;--line3:#0000002e;--text:#1c1d1f;--muted:#5b5e63;
   --bg:#f7f8f9;--bg-elev:#f3f4f5;--surface2:#f4f5f6;--surface3:#e9ebed}
 body{line-height:1.65}
@@ -918,7 +920,7 @@ html[data-theme=ember] body{
   background-attachment:fixed;
 }
 html[data-theme=ember] .app-sidebar{background:var(--bg-elev)}
-html[data-theme=ember] .hero-grid{opacity:.45}
+html[data-theme=ember] .hero-grid{opacity:.12}
 html[data-theme=ember] .card,html[data-theme=ember] .prooftape,html[data-theme=ember] .graph{
   background:none;border:0;border-top:1px dashed var(--line3);
   -webkit-backdrop-filter:none;backdrop-filter:none;
@@ -943,7 +945,7 @@ html[data-theme=ember] .btn.primary:not(:focus-visible){outline:1px solid #ffdcb
 html:root[data-theme] body{background-attachment:scroll;background:transparent;isolation:isolate}
 html[data-theme] body::before{display:block!important;content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--backdrop);transform:translateZ(0)}
 html[data-theme=light]{--backdrop:radial-gradient(circle,#3b2f2024 1px,transparent 1.5px) 0 0/22px 22px,radial-gradient(900px 620px at 92% -6%,#ffc9a870,transparent 68%),radial-gradient(820px 640px at -8% 34%,#d3c6f566,transparent 68%),radial-gradient(900px 700px at 70% 108%,#bfe6d766,transparent 70%),var(--bg)}
-html[data-theme=ember]{--backdrop:radial-gradient(circle,#ffe9d61c 1px,transparent 1.5px) 0 0/22px 22px,radial-gradient(900px 620px at 92% -6%,#ff8a4c26,transparent 68%),radial-gradient(820px 640px at -8% 34%,#8a63e01f,transparent 68%),radial-gradient(900px 700px at 70% 108%,#2fb38f1c,transparent 70%),var(--bg)}
+html[data-theme=ember]{--backdrop:radial-gradient(circle,#ffe9d608 1px,transparent 1.5px) 0 0/24px 24px,radial-gradient(1160px 760px at 90% -6%,#ff8a4c10,transparent 76%),radial-gradient(1020px 740px at -8% 34%,#8a63e00c,transparent 76%),radial-gradient(1060px 760px at 70% 108%,#2fb38f0a,transparent 76%),var(--bg)}
 /* Live blur on every card is costly and barely visible over soft washes. */
 html[data-theme] :is(.card,.prooftape,.graph){-webkit-backdrop-filter:none;backdrop-filter:none}
 :root{--smooth:cubic-bezier(.22,1,.36,1)}
@@ -1028,6 +1030,7 @@ html:root:root:root:root .cta-band{background:none!important;border:0!important;
 .reveal.stack>*:nth-child(2){animation-delay:.07s}.reveal.stack>*:nth-child(3){animation-delay:.14s}.reveal.stack>*:nth-child(n+4){animation-delay:.2s}
 @keyframes reveal{from{opacity:0;translate:0 8px}to{opacity:1;translate:0 0}}
 @media(prefers-reduced-motion:reduce){.bone,.reveal,.reveal>*{animation:none!important}}
+.app-layout :is(.bone,.reveal,.reveal>*,.flowstep.active::after){animation:none!important}
 
 /* ---------- App layout: one slim workspace bar, detail on demand ---------- */
 .workbench{border-block:1px dashed var(--line3)}
@@ -1144,9 +1147,9 @@ html:root .trace>.graph-detail{position:static;translate:none;width:auto;min-hei
 }
 @media(prefers-reduced-motion:reduce){.bridge-art *{animation:none!important}.particles{display:none}}
 
-/* Environment notice: seamless transparent top strip on landing so hero blends without cutoff */
+/* Environment notice: restored crisp top strip above hero */
 .sitebanner{position:relative;z-index:41;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 14px;padding:8px 16px;font-size:12.5px;line-height:1.45;text-align:center;color:var(--muted);
-  background:transparent;border-bottom:0}
+  background:color-mix(in srgb,var(--primary) 9%,var(--surface));border-bottom:1px solid color-mix(in srgb,var(--primary) 24%,transparent)}
 .hero-home .hero-inner{margin-top:20px!important}
 
 /* ---------- Hero headline: ink, outline, then the verified payoff ---------- */
@@ -1309,18 +1312,16 @@ html[data-theme=ember] .preloader{--stellar:#ffb184;--eth:#93a2ff}
 /* ---------- Public navigation: brand, centred dock of pages, tools ---------- */
 :root{--header-h:84px}
 html:root .pub-header{padding:12px 0;background:transparent}
-html:root .pub-header .pub-nav{width:min(1380px,calc(100% - 32px));display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;padding:0 10px 0 14px;border-radius:22px;border:1px solid transparent;
+html:root .pub-header .pub-nav{width:min(1380px,calc(100% - 32px));display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;padding:0 10px 0 14px;border-radius:22px;border:1px solid transparent;
   background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}
 html[data-theme=light]:root .pub-header .pub-nav{background:transparent}
-html:root .pub-header.is-scrolled .pub-nav{background:var(--bg-elev);border-color:var(--line);box-shadow:0 18px 40px -26px #0006}
+html:root .pub-header.is-scrolled .pub-nav{background:var(--bg-elev);border-color:var(--line);box-shadow:none}
 html[data-theme=light]:root .pub-header.is-scrolled .pub-nav{background:var(--surface);border-color:var(--line)}
-.pub-brand-left{justify-self:start;display:inline-flex;align-items:center;gap:10px;min-width:0}
 .pub-nav a.brand{justify-self:start;font-size:22px}
-/* Pull home hero smoothly under .sitebanner + unscrolled .pub-header so there is zero sharp cutoff */
-aside.sitebanner ~ main .hero-home{--pub-chrome-h:calc(var(--header-h) + 38px);margin-top:calc(-1 * var(--pub-chrome-h));padding-top:calc(var(--pub-chrome-h) + 34px)}
-header.pub-header:not(.sitebanner ~ header) ~ main .hero-home{margin-top:calc(-1 * var(--header-h));padding-top:calc(var(--header-h) + 38px)}
+/* Pull home hero ONLY behind .pub-header so it meets the bottom edge of .sitebanner cleanly */
+header.pub-header ~ main .hero-home{margin-top:calc(-1 * var(--header-h));padding-top:calc(var(--header-h) + 34px)}
 @media(max-width:820px){
-  aside.sitebanner ~ main .hero-home{--pub-chrome-h:calc(var(--header-h) + 60px);padding-top:calc(var(--pub-chrome-h) + 18px)}
+  header.pub-header ~ main .hero-home{margin-top:calc(-1 * var(--header-h));padding-top:calc(var(--header-h) + 18px)}
 }
 /* Top-left workspace + public wallet trigger & ZekCap-style wallet modal choices */
 .app-top-left{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
@@ -1345,15 +1346,15 @@ header.pub-header:not(.sitebanner ~ header) ~ main .hero-home{margin-top:calc(-1
 .wallet-phone-strip{display:inline-flex;align-items:center;gap:6px;margin-top:4px}
 .wallet-phone-strip img{border-radius:5px;border:1px solid var(--line)}
 .pub-nav a.brand .mark{width:36px;height:36px}
-html:root .pub-header .pub-links{justify-self:center;padding:5px;gap:2px;border-radius:999px;background:var(--tint);border:1px solid var(--line)}
+html:root .pub-header .pub-links{justify-self:center;padding:5px;gap:2px;border-radius:999px;background:transparent;border:1px solid transparent}
 html:root .pub-header .pub-links a{display:inline-flex;align-items:center;gap:7px;padding:9px 13px;border-radius:999px;font-size:13px;white-space:nowrap}
 .pub-links a svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;opacity:.65}
 .pub-links a:is(:hover,[aria-current=page]) svg{opacity:1;stroke:var(--primary)}
 html:root .pub-header .pub-links a::after{display:none}
-html:root .pub-header .pub-links a[aria-current=page]{background:var(--surface);box-shadow:0 1px 0 var(--line),0 6px 16px -10px #0007}
+html:root .pub-header .pub-links a[aria-current=page]{background:color-mix(in srgb,var(--text) 7%,transparent);box-shadow:none}
 .pub-links.has-pill .nav-hover{top:5px;height:calc(100% - 10px);border-radius:999px}
 .pub-nav .pub-actions{justify-self:end;gap:10px}
-.nav-search{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 8px 0 13px;border-radius:999px;border:1px solid var(--line);background:var(--tint);color:var(--muted);font:600 13px Body,sans-serif;cursor:pointer}
+.nav-search{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 8px 0 13px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);font:600 13px Body,sans-serif;cursor:pointer}
 .nav-search:is(:hover,:focus-visible){color:var(--text);border-color:var(--line3)}
 .nav-search kbd{font:600 11px Body,sans-serif;padding:3px 7px;border-radius:999px;background:var(--surface);border:1px solid var(--line)}
 @media(max-width:1280px){.pub-links a svg,.nav-search span,.nav-search kbd{display:none}.nav-search{width:40px;padding:0;justify-content:center}}

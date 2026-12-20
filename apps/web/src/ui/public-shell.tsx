@@ -7,7 +7,6 @@ import { CommandMenu, openCommandMenu, type CommandSection } from "./command-men
 import { Icon, Pill } from "./home/icon";
 import {  EthMark, StellarMark } from "./home/orbit-art";
 import { ThemeDial } from "./theme-dial";
-import { PublicWalletCorner } from "./public-wallet-corner";
 
 export interface PublicShellProps {
   children: ReactNode;
@@ -117,10 +116,7 @@ export function PublicShell({ children, mode, navItems, footerGroups, docLinks }
       ) : null}
       <header className={`pub-header ${scrolled ? "is-scrolled" : ""}`.trim()}>
         <div className="wrap pub-nav">
-          <div className="pub-brand-left">
-            <Logo />
-            <PublicWalletCorner />
-          </div>
+          <Logo />
           <nav className="pub-links" aria-label="Primary">
             {links.map((l) => (
               <Link key={l.href} href={l.href} aria-current={isActive(l.href) ? "page" : undefined}>

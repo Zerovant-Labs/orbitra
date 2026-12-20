@@ -45,11 +45,11 @@ Keep every slide anchored to verified facts from [proof-index.md](proof-index.md
    - PR #23/#24 hardening: `ORBITRA-LOCAL-PROOF-V1` blocked outside `LOCAL`, cookie redaction, advisory lock, dead-lettering, balanced ledger invariants, `processedNonces`.
 
 9. **Honest Gaps, Scope Exceptions, and Next Milestones (`R3`)**
-   - `L-R3-01`..`L-R3-13` browser-wallet proofs: `PENDING`.
-   - WalletConnect / mobile QR: scope exception (`ADR-R3-04`, no Reown `projectId`).
-   - Open R3 gaps: SEP-10/EIP-4361 auth verification, OS CSPRNG, strict `ORBITRA_ORIGIN`, synthetic treasury strings, real health lag, `TESTNET` fixture/storage cleanup, `ORBAX` 6-decimal UI fix, `docs.ts` deduplication, `UsedDigest` bytecode redeploy, dedicated per-treasury contracts (`ADR-R3-02`).
+   - `L-R3-01`..`L-R3-13` wallet proofs: **`PENDING`** overall (partial artifacts recorded for `L-R3-01` org `R3 Live`, `L-R3-02` `CreateContractV2` `946e0b47...` -> `CDSJ2VM6...`, and `L-R3-08` burn `79380e93...`, with `86400s` timelock reclaim owned by partner).
+   - Wallet exception (`SE-R3-01` narrowed): EVM Sepolia uses desktop EIP-6963 browser wallets only (no mobile EVM WalletConnect QR); Stellar inside `/app` supports Varial (formerly Freighter), xBull, Hana, Albedo, LOBSTR, and lazy-loaded Stellar WalletConnect QR.
+   - Reverse OFT (`ORBLZ`) and reverse ITS (`ORBAX`) routes are deferred beyond hackathon scope.
 
 10. **Links & Disclosures**
-    - Live testnet app: `https://orbitra.79-137-204-191.nip.io`
+    - Live testnet app: `https://orbitra.zerovant-labs.tech`
     - Repository docs: `README.md`, `docs/hackathon/proof-index.md`, `docs/LIMITATIONS.md`, `docs/TESTING.md`
     - Disclosures: public testnet only, unaudited, test assets only, no endorsement implied, no fake metrics.

@@ -50,16 +50,16 @@ interface LightTheme {
 
 const THEMES: Record<HeroLight, LightTheme> = {
   ember: {
-    base: "#0d0708",
-    glowInner: "rgba(196, 52, 24, 0.34)",
-    glowMid: "rgba(120, 22, 12, 0.16)",
-    glowOuter: "rgba(120, 22, 12, 0.04)",
-    smoke: ["#8c7a76", "#b79d93", "#b8472a", "#7e2a1f"],
-    smokeAlpha: 1.0,
+    base: "#111216",
+    glowInner: "rgba(255, 138, 76, 0.09)",
+    glowMid: "rgba(180, 96, 56, 0.04)",
+    glowOuter: "rgba(17, 18, 22, 0)",
+    smoke: ["#5a535e", "#766664", "#8a5a44", "#4b3e4f"],
+    smokeAlpha: 0.45,
     embers: [
-      { core: "#fff1d0", glow: "rgba(255, 170, 70, 0.8)", trail: "rgba(255, 90, 30, 0)" },
-      { core: "#ffb347", glow: "rgba(255, 120, 40, 0.8)", trail: "rgba(255, 90, 30, 0)" },
-      { core: "#ff5a2a", glow: "rgba(230, 50, 20, 0.8)", trail: "rgba(230, 50, 20, 0)" },
+      { core: "#fff3df", glow: "rgba(255, 184, 120, 0.56)", trail: "rgba(255, 138, 76, 0)" },
+      { core: "#ffd29e", glow: "rgba(255, 152, 88, 0.5)", trail: "rgba(255, 128, 68, 0)" },
+      { core: "#ffb27a", glow: "rgba(232, 118, 66, 0.44)", trail: "rgba(232, 118, 66, 0)" },
     ],
     isLight: false,
   },
@@ -262,7 +262,7 @@ function useSmokeAndEmbers(light: HeroLight) {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d", { alpha: false });
+    const ctx = canvas.getContext("2d", { alpha: true });
     if (!ctx) return;
     const theme = THEMES[light];
 
@@ -286,9 +286,9 @@ function useSmokeAndEmbers(light: HeroLight) {
           makeHazeSprite("#e6ecf7", 0.16),
         ]
       : [
-          makeHazeSprite("#9c3520", 0.22),
-          makeHazeSprite("#7d4034", 0.18),
-          makeHazeSprite("#4e1c16", 0.2),
+          makeHazeSprite("#b56947", 0.07),
+          makeHazeSprite("#6e5a8c", 0.05),
+          makeHazeSprite("#433540", 0.06),
         ];
 
     const bgCanvas = document.createElement("canvas");
@@ -300,8 +300,12 @@ function useSmokeAndEmbers(light: HeroLight) {
       bgCanvas.height = Math.max(1, H);
       const bg = bgCanvas.getContext("2d");
       if (!bg) return;
-      bg.fillStyle = theme.base;
-      bg.fillRect(0, 0, W, H);
+      if (theme.isLight) {
+        bg.fillStyle = theme.base;
+        bg.fillRect(0, 0, W, H);
+      } else {
+        bg.clearRect(0, 0, W, H);
+      }
       const r = Math.max(1, W * 0.85);
       const g = bg.createRadialGradient(
         W * (theme.isLight ? 0.7 : 0.68),
@@ -325,8 +329,9 @@ function useSmokeAndEmbers(light: HeroLight) {
         bg.fillStyle = g2;
         bg.fillRect(0, 0, W, H);
       } else {
-        const g2 = bg.createRadialGradient(W * 0.24, H * 0.2, 10, W * 0.24, H * 0.2, W * 0.6);
-        g2.addColorStop(0, "rgba(180, 62, 32, 0.24)");
+        const g2 = bg.createRadialGradient(W * 0.24, H * 0.22, 10, W * 0.24, H * 0.22, W * 0.68);
+        g2.addColorStop(0, "rgba(255, 146, 88, 0.05)");
+        g2.addColorStop(0.6, "rgba(138, 99, 224, 0.03)");
         g2.addColorStop(1, "rgba(0,0,0,0)");
         bg.fillStyle = g2;
         bg.fillRect(0, 0, W, H);
@@ -412,8 +417,12 @@ function useSmokeAndEmbers(light: HeroLight) {
 
         ctx.globalCompositeOperation = "source-over";
         ctx.globalAlpha = 1;
-        ctx.fillStyle = theme.base;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        if (theme.isLight) {
+          ctx.fillStyle = theme.base;
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        } else {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
         ctx.drawImage(bgCanvas, 0, 0, canvas.width, canvas.height);
 
         // Soft ambient atmospheric haze (6 cached sprites)
@@ -431,7 +440,7 @@ function useSmokeAndEmbers(light: HeroLight) {
         }
 
         // 120 glowing, fluttering, twinkling fireflies using ONLY cached sprites (zero gradient allocs!)
-        ctx.globalCompositeOperation = theme.isLight ? "source-over" : "lighter";
+        ctx.globalCompositeOperation = "source-over";
 
         for (let ei = 0; ei < embers.length; ei += 1) {
           const e = embers[ei];
@@ -457,7 +466,7 @@ function useSmokeAndEmbers(light: HeroLight) {
           const alpha = Math.max(0, envelope * twinkle * textSafe);
           if (alpha <= 0.02 || !Number.isFinite(e.x) || !Number.isFinite(e.y)) continue;
 
-          ctx.globalAlpha = alpha * (theme.isLight ? 0.78 : 0.88);
+          ctx.globalAlpha = alpha * (theme.isLight ? 0.78 : 0.62);
           const tailSprite = tailSprites[e.tone];
           if (tailSprite) {
             const box = e.tail;

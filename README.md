@@ -4,16 +4,16 @@ Policy-controlled, recoverable cross-chain treasury settlement between Stellar T
 
 Orbitra separates agent proposal from admin approval and enforces budget limits, fee ceilings, replay protection, and bounded reclaim semantics across three independent cross-chain rails.
 
-## Testnet Status: Historical R2.1 vs Active R3 (`integration/r3`)
+## Testnet Status: Historical R2.1 vs Active R3 (`main`)
 
-- **Public Web & API (currently running `R2.1` / `9dd6083`):** [https://orbitra.79-137-204-191.nip.io](https://orbitra.79-137-204-191.nip.io) (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`)
+- **Public Web & API:** [https://orbitra.zerovant-labs.tech](https://orbitra.zerovant-labs.tech) (`orbitra.79-137-204-191.nip.io` 301-redirects here; routes `/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`)
 - **Status disclaimer:** Public testnet prototype; unaudited; test assets only (`USDC`, `ORBLZ`, `ORBAX`). No mainnet deployment or third-party security audit exists.
-- **R3 changes on `integration/r3` (pending VPS cutover and live browser proofs `L-R3-01..L-R3-13`):**
-  - Cryptographic wallet authentication via SEP-10 Ed25519 XDR and EIP-4361 SIWE (EIP-191 low-S), OS CSPRNG nonces, rate limiting, and restart-safe PostgreSQL 17 session/challenge/invite tables (`migrations/0003..0005`, `38/38` forced-RLS tables).
-  - Self-service organization registration, single-use expiring invitations (24h cap, `sha256` hash storage, plaintext shown once), organization switching with rotated CSRF token, and member listing (`/api/v1/auth/register/*`, `/api/v1/auth/invitations/*`, `/api/v1/auth/select-organization`, `/api/v1/organizations/{orgId}/*`).
-  - Backend Soroban broadcast relay with single-use `LEASED` concurrency guard and `HTTP 502 SUBMISSION_UNKNOWN` lock (`/api/v1/preparations/{id}`, `/api/v1/preparations/{id}/broadcast`), plus Soroban RPC `simulateTransaction` builders for `approve_funding`, `set_pause`, `revoke`, and `remove` (fail-closed `503` when RPC/contract unavailable).
-  - Individual browser wallet picker using `@creit.tech/stellar-wallets-kit@2.8.0` (Freighter, xBull, Hana, Albedo) and EIP-6963 EVM wallets (MetaMask, Rabby, Coinbase Wallet). WalletConnect and mobile QR are excluded under owner scope exception `SE-R3-01`.
-  - Honest indexer finality/gap telemetry and secret-redacted `orb_dead_letter` logging.
+- **R3 deliverables integrated into `main` (live VPS deployed; full browser-wallet matrix `L-R3-01..L-R3-13` `PENDING` with partial `L-R3-01`, `L-R3-02`, and `L-R3-08` recorded on `2026-12-20`):**
+  - Cryptographic wallet authentication via SEP-10 Ed25519 XDR (`Keypair.verify` + Rust) and EIP-4361 SIWE (EIP-191 low-S), OS CSPRNG nonces, rate limiting, and restart-safe PostgreSQL 17 session/challenge/invite tables (`migrations/0003..0006`, `38/38` forced-RLS tables).
+  - Self-service organization registration (verified partial `L-R3-01`: org `R3 Live`), single-use expiring invitations (24h cap, `sha256` hash storage, plaintext shown once), organization switching with rotated CSRF token, and member listing (`/api/v1/auth/register/*`, `/api/v1/auth/invitations/*`, `/api/v1/auth/select-organization`, `/api/v1/organizations/{orgId}/*`).
+  - Backend Soroban broadcast relay with single-use `LEASED` concurrency guard and `HTTP 502 SUBMISSION_UNKNOWN` lock (`/api/v1/preparations/{id}`, `/api/v1/preparations/{id}/broadcast`), plus Soroban RPC `simulateTransaction` builders including `CreateContractV2` isolated deploy (verified partial `L-R3-02`: `946e0b47...` -> `CDSJ2VM6...`), `approve_funding`, `set_pause`, `revoke`, and `remove` (fail-closed `503` when RPC/contract unavailable).
+  - Top-left workspace wallet picker inside `/app` using `@creit.tech/stellar-wallets-kit@2.8.0` (Varial, formerly Freighter; xBull, Hana, Albedo, LOBSTR, and lazy-loaded Stellar WalletConnect QR when `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` is set) and desktop EIP-6963 EVM wallets (MetaMask, Rabby, Coinbase Wallet). Mobile EVM WalletConnect QR remains excluded under narrowed scope exception `SE-R3-01`.
+  - Honest indexer finality/gap telemetry, auto-discovery of R3 treasuries, and secret-redacted `orb_dead_letter` logging.
   - Additive R3 OpenAPI 3.1 contract (`docs/developers/openapi-r3.yaml`), `@orbitra/sdk/r3` and `orbitra_sdk::r3`, `44` disk-backed `/docs` routes (including `docs/architecture/` and `docs/hackathon/`), and strict `scripts/verify-evidence-r3.mjs` validator.
 - **Runtime Config (`R2.1` baseline):** Bound to `config/testnet.manifest.json` (`revision = R2.1`, `specDigest = e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`) with `orbitra-api`, `orbitra-web`, `orbitra-indexer`, and PostgreSQL 17 (`orbitra_testnet`).
 

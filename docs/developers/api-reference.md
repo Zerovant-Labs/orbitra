@@ -27,7 +27,7 @@ Live testnet proof records `L01`-`L08` across Circle CCTP V2, LayerZero OFT V2, 
 
 ## R3 API extension (12 operations)
 
-Additive R3 endpoints implemented in `crates/api/src/{auth_r3,org_r3,prep_r3}.rs` and specified 1:1 in [openapi-r3.yaml](./openapi-r3.yaml) (`3.0.0-r3`). Public testnet only; unaudited; test assets only. Mobile pairing / WalletConnect QR is excluded under owner scope exception `SE-R3-01`.
+Additive R3 endpoints implemented in `crates/api/src/{auth_r3,org_r3,prep_r3}.rs` and specified 1:1 in [openapi-r3.yaml](./openapi-r3.yaml) (`3.0.0-r3`). Public testnet only; unaudited; test assets only. Under narrowed scope exception `SE-R3-01`, EVM wallets use browser EIP-6963 without mobile EVM WalletConnect QR, while Stellar supports Varial (formerly Freighter), xBull, Hana, Albedo, LOBSTR, and lazy-loaded Stellar WalletConnect QR inside `/app`.
 
 ### Authentication and organization onboarding
 
