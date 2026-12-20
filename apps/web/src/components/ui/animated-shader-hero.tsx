@@ -50,16 +50,16 @@ interface LightTheme {
 
 const THEMES: Record<HeroLight, LightTheme> = {
   ember: {
-    base: "#0f090a",
-    glowInner: "rgba(196, 68, 30, 0.22)",
-    glowMid: "rgba(136, 38, 22, 0.11)",
-    glowOuter: "rgba(82, 22, 16, 0.03)",
-    smoke: ["#542419", "#6b2b1d", "#9e3b22", "#3d1a14"],
-    smokeAlpha: 0.52,
+    base: "#0c0b0e",
+    glowInner: "rgba(232, 168, 146, 0.11)",
+    glowMid: "rgba(182, 138, 168, 0.05)",
+    glowOuter: "rgba(12, 11, 14, 0)",
+    smoke: ["#524854", "#6e5c68", "#8f6d6c", "#3d3540"],
+    smokeAlpha: 0.48,
     embers: [
-      { core: "#fff1d0", glow: "rgba(255, 164, 72, 0.78)", trail: "rgba(255, 120, 48, 0)" },
-      { core: "#ffd591", glow: "rgba(246, 124, 52, 0.72)", trail: "rgba(232, 92, 42, 0)" },
-      { core: "#ffb878", glow: "rgba(220, 88, 44, 0.66)", trail: "rgba(196, 68, 36, 0)" },
+      { core: "#fff7e6", glow: "rgba(255, 198, 138, 0.82)", trail: "rgba(255, 164, 108, 0)" },
+      { core: "#ffe2bd", glow: "rgba(248, 168, 116, 0.76)", trail: "rgba(232, 136, 98, 0)" },
+      { core: "#ffd0b8", glow: "rgba(226, 146, 168, 0.68)", trail: "rgba(210, 120, 150, 0)" },
     ],
     isLight: false,
   },
@@ -286,9 +286,9 @@ function useSmokeAndEmbers(light: HeroLight) {
           makeHazeSprite("#e6ecf7", 0.16),
         ]
       : [
-          makeHazeSprite("#a83b22", 0.14),
-          makeHazeSprite("#843d2e", 0.12),
-          makeHazeSprite("#522019", 0.13),
+          makeHazeSprite("#e6b3a3", 0.055),
+          makeHazeSprite("#b89ec4", 0.045),
+          makeHazeSprite("#7d6c7a", 0.05),
         ];
 
     const bgCanvas = document.createElement("canvas");
@@ -330,8 +330,8 @@ function useSmokeAndEmbers(light: HeroLight) {
         bg.fillRect(0, 0, W, H);
       } else {
         const g2 = bg.createRadialGradient(W * 0.24, H * 0.26, 20, W * 0.24, H * 0.26, W * 0.74);
-        g2.addColorStop(0, "rgba(182, 68, 34, 0.14)");
-        g2.addColorStop(0.55, "rgba(116, 38, 32, 0.05)");
+        g2.addColorStop(0, "rgba(224, 166, 148, 0.06)");
+        g2.addColorStop(0.55, "rgba(170, 142, 190, 0.03)");
         g2.addColorStop(1, "rgba(0,0,0,0)");
         bg.fillStyle = g2;
         bg.fillRect(0, 0, W, H);
@@ -459,14 +459,14 @@ function useSmokeAndEmbers(light: HeroLight) {
           // Smoothly calm stars behind left hero copy and right open-orbit graph without boxed frosted glass.
           let textSafe = 1.0;
           if (e.x < W * 0.48 && e.y < H * 0.78) {
-            textSafe = Math.min(textSafe, theme.isLight ? 0.38 : 0.42);
+            textSafe = Math.min(textSafe, theme.isLight ? 0.38 : 0.58);
           } else if (W >= 900 && e.x >= W * 0.48 && e.x <= W * 0.96 && e.y >= H * 0.04 && e.y <= H * 0.78) {
-            textSafe = Math.min(textSafe, theme.isLight ? 0.24 : 0.26);
+            textSafe = Math.min(textSafe, theme.isLight ? 0.24 : 0.46);
           }
           const alpha = Math.max(0, envelope * twinkle * textSafe);
           if (alpha <= 0.02 || !Number.isFinite(e.x) || !Number.isFinite(e.y)) continue;
 
-          ctx.globalAlpha = alpha * 0.78;
+          ctx.globalAlpha = alpha * (theme.isLight ? 0.78 : 0.85);
           const tailSprite = tailSprites[e.tone];
           if (tailSprite) {
             const box = e.tail;
