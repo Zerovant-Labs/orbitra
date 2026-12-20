@@ -2257,6 +2257,186 @@ pub async fn list_accounts(
     page_response(items, &next, trace_id).await
 }
 
+#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct LinkAccountChallengeRequest {
+    #[serde(default, rename = "orgId")]
+    org_id: Option<String>,
+    wallet: String,
+    kind: ProofKind,
+}
+
+pub async fn link_account_challenge(
+    auth: &AuthState,
+    backend: &BackendState,
+    treasury_id: &str,
+    req: Request,
+    trace_id: &str,
+) -> Result<Response, ApiError> {
+    let ctx = auth_mutation(
+        auth,
+        backend,
+        req,
+        Permission::Admin,
+        true,
+        Some(treasury_id),
+        trace_id,
+    )
+    .await?;
+    let _ = check_treasury_exists(backend, &ctx.session.user.org_id, treasury_id, trace_id)?;
+    let body: LinkAccountChallengeRequest =
+        parse_json_body(&ctx.headers, &ctx.body_bytes, trace_id).await?;
+    if let Some(ref req_org) = body.org_id {
+        if req_org != &ctx.session.user.org_id {
+            return Err(ApiError::forbidden(trace_id));
+        }
+    }
+
+    let raw_wallet = body.wallet.trim();
+    let wallet = match body.kind {
+        ProofKind::Sep10 => {
+            if !is_valid_stellar_strkey(raw_wallet, 'G') {
+                return Err(ApiError::invalid_request(trace_id));
+            }
+            raw_wallet.to_owned()
+        }
+        ProofKind::Siwe => {
+            if !is_valid_evm_address(raw_wallet) {
+                return Err(ApiError::invalid_request(trace_id));
+            }
+            raw_wallet.to_ascii_lowercase()
+        }
+    };
+
+    let now = auth.now_secs();
+    let default_exp = now.saturating_add(crate::auth::CHALLENGE_TTL_SECS);
+    let issued_str = format_utc_rfc3339(now);
+    let challenge_id = auth.new_uuid();
+    let nonce_bytes = auth.random_32();
+    let nonce = crate::auth::hex_lower(&nonce_bytes);
+    let domain = auth.origin_domain().to_owned();
+
+    let (payload_b64, digest, server_pubkey, request_id, rec_expires_at, rec_expires_str) = match (
+        &auth.mode, &body.kind,
+    ) {
+        (orbitra_rail_common::Mode::Testnet, ProofKind::Sep10) => {
+            let server_secret = auth
+                .auth_signing_secret()
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            let sep10 = crate::identity_r3::build_sep10_challenge(
+                &crate::identity_r3::Sep10ChallengeParams {
+                    server_secret: &server_secret,
+                    client_account: &wallet,
+                    domain: &domain,
+                    home_domain: &domain,
+                    purpose: crate::identity_r3::ChallengePurpose::LinkAccount,
+                    nonce: &nonce_bytes,
+                    issued_at: now,
+                    expires_at: default_exp,
+                    network_passphrase: crate::identity_r3::STELLAR_TESTNET_PASSPHRASE,
+                },
+            )
+            .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+            let exp_str = format_utc_rfc3339(sep10.expires_at);
+            (
+                sep10.unsigned_xdr_b64,
+                sep10.tx_hash,
+                Some(sep10.server_pubkey),
+                String::new(),
+                sep10.expires_at,
+                exp_str,
+            )
+        }
+        (orbitra_rail_common::Mode::Local, ProofKind::Sep10) => {
+            let exp_str = format_utc_rfc3339(default_exp);
+            let raw_payload = format!(
+                    "{{\"domain\":\"{}\",\"orgId\":\"{}\",\"treasuryId\":\"{}\",\"wallet\":\"{}\",\"kind\":\"SEP10\",\"purpose\":\"LINK_ACCOUNT\",\"nonce\":\"{}\",\"issuedAt\":\"{}\",\"expiresAt\":\"{}\"}}",
+                    auth.allowed_origin,
+                    ctx.session.user.org_id,
+                    treasury_id,
+                    wallet,
+                    nonce,
+                    issued_str,
+                    exp_str
+                );
+            let b64 = crate::auth::base64_encode(raw_payload.as_bytes());
+            let d = sha256(b64.as_bytes());
+            (b64, d, None, String::new(), default_exp, exp_str)
+        }
+        (_, ProofKind::Siwe) => {
+            let request_id = format!("LINK_ACCOUNT:{}:{treasury_id}", ctx.session.user.org_id);
+            let siwe_msg =
+                crate::identity_r3::format_siwe_message(&crate::identity_r3::SiweMessageParams {
+                    domain: &domain,
+                    address: &wallet,
+                    statement: "Link this Ethereum Sepolia EOA to your Orbitra treasury.",
+                    uri: &auth.allowed_origin,
+                    chain_id: crate::identity_r3::SEPOLIA_CHAIN_ID,
+                    nonce: &nonce,
+                    issued_at: now,
+                    expires_at: default_exp,
+                    request_id: &request_id,
+                })
+                .map_err(|_| ApiError::invalid_request(trace_id))?;
+            let msg_bytes = siwe_msg.as_bytes();
+            let exp_str = format_utc_rfc3339(default_exp);
+            (
+                crate::auth::base64_encode(msg_bytes),
+                crate::identity_r3::eip191_personal_sign_hash(msg_bytes),
+                None,
+                request_id,
+                default_exp,
+                exp_str,
+            )
+        }
+    };
+
+    if let Some(ref pg) = backend.pg {
+        let rec = crate::auth::ChallengeRecord {
+            id: challenge_id.clone(),
+            org_id: ctx.session.user.org_id.clone(),
+            wallet: wallet.clone(),
+            kind: body.kind.clone(),
+            payload_b64: payload_b64.clone(),
+            digest,
+            expires_at: rec_expires_at,
+            used: false,
+            expected_domain: domain.clone(),
+            expected_uri: auth.allowed_origin.clone(),
+            nonce: nonce.clone(),
+            purpose: crate::identity_r3::ChallengePurpose::LinkAccount,
+            server_pubkey,
+            treasury_id: Some(treasury_id.to_owned()),
+        };
+        pg.persist_auth_challenge_r3(&rec, None)
+            .await
+            .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+    }
+
+    backend.record_challenge_r3(
+        challenge_id.clone(),
+        ctx.session.user.org_id.clone(),
+        wallet,
+        body.kind.clone(),
+        payload_b64.clone(),
+        rec_expires_at,
+        domain,
+        auth.allowed_origin.clone(),
+        nonce,
+        request_id,
+        server_pubkey,
+    );
+
+    Ok(json_private_response(
+        StatusCode::OK,
+        &orbitra_rail_common::Challenge {
+            id: challenge_id,
+            payload: payload_b64,
+            expires_at: rec_expires_str,
+        },
+    ))
+}
+
 pub async fn link_account(
     auth: &AuthState,
     backend: &BackendState,
@@ -2325,6 +2505,18 @@ pub async fn link_account(
         } else {
             ch.expected_uri.as_str()
         };
+        let expected_request_id = if ch.request_id.is_empty() {
+            format!("LINK_ACCOUNT:{}:{treasury_id}", ctx.session.user.org_id)
+        } else {
+            ch.request_id.clone()
+        };
+        let server_pubkey = ch.server_pubkey.or_else(|| {
+            if auth.mode == orbitra_rail_common::Mode::Testnet {
+                auth.testnet_server_pubkey()
+            } else {
+                None
+            }
+        });
         if auth
             .verify_link_proof(
                 ch.kind,
@@ -2333,8 +2525,8 @@ pub async fn link_account(
                 expected_domain,
                 expected_uri,
                 &ch.nonce,
-                &ch.request_id,
-                ch.server_pubkey.as_ref(),
+                &expected_request_id,
+                server_pubkey.as_ref(),
                 &body.proof.signature,
                 now,
             )

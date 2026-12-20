@@ -1614,6 +1614,7 @@ export interface TreasuryContextValue {
   verifyChallenge: (walletAddress: string, kind: "SEP10" | "SIWE") => ActionGuardResult;
   createTreasuryDraft: (name: string, admins: string[], operators: string[]) => ActionGuardResult;
   linkAccountAddress: (address: string, network: NetworkId) => ActionGuardResult;
+  linkAccountAddressAsync: (address: string, network: NetworkId) => Promise<ActionGuardResult>;
   unlinkAccountAddress: (accountId: string, reason: string) => ActionGuardResult;
   createPolicyDraft: (rules: Rules) => ActionGuardResult;
   createPolicyDraftAsync: (rules: Rules) => Promise<ActionGuardResult>;
@@ -2339,8 +2340,8 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     [getSessionClient, guard, state.activeAddress, state.backendReachable, state.sessionAuthenticated]
   );
 
-  const linkAccountAddress = useCallback(
-    (address: string, network: NetworkId): ActionGuardResult => {
+  const linkAccountAddressAsync = useCallback(
+    async (address: string, network: NetworkId): Promise<ActionGuardResult> => {
       const g = guard("linkAccount", { expectedNetwork: network });
       if (!g.allowed) {
         return g;
@@ -2357,102 +2358,118 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       if (state.backendReachable && state.sessionAuthenticated && client) {
         const treasuryId = state.activeTreasuryId;
         const orgId = client.getCurrentIdentity()?.user.orgId ?? FIXTURE_IDS.orgId;
-        void (async () => {
-          try {
-            let binding: AccountBinding;
-            if (network === "eip155:11155111") {
-              const eth = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
-              if (!eth) {
-                throw new WalletError(
-                  "WALLET_UNAVAILABLE",
-                  SCREEN_STATES.disconnected,
-                  "Connect an EIP-1193 wallet on Sepolia to prove account ownership."
-                );
-              }
-              binding = await client.bindSepoliaAccountWithSiwe({
-                treasuryId,
-                orgId,
-                address: address.trim(),
-                chainId: "0xaa36a7",
-                signSiweChallenge: async (payload) => {
-                  const scope = walletController?.getSnapshot().activeScope;
-                  if (walletController && scope?.ecosystem === "evm" && scope.networkMatched) {
-                    const res = await walletController.signEvmPersonalMessage(payload);
-                    return res.signature;
-                  }
-                  const sig = await eth.request({
-                    method: "personal_sign",
-                    params: [payload, address.trim()],
-                  });
-                  return String(sig ?? "");
-                },
-              });
-            } else {
-              const ch = await client.requestChallenge({
-                orgId,
-                wallet: address.trim(),
-                kind: "SEP10",
-              });
-              const freighter = (
-                window as unknown as {
-                  freighterApi?: FreighterLikeProvider & {
-                    signMessage?: (
-                      msg: string,
-                      opts?: { address?: string; networkPassphrase?: string }
-                    ) => Promise<{ signedMessage?: string; error?: string } | string>;
-                  };
-                }
-              ).freighterApi;
-              let sig = "";
-              const ctrlScope = walletController?.getSnapshot().activeScope;
-              if (walletController && ctrlScope?.ecosystem === "stellar" && ctrlScope.networkMatched) {
-                const res = await walletController.signStellarXdr(
-                  ch.payload,
-                  "Test SDF Network ; September 2015"
-                );
-                sig = res.signedTxXdr;
-              } else if (freighter?.signMessage) {
-                const res = await freighter.signMessage(ch.payload, {
-                  address: address.trim(),
-                  networkPassphrase: "Test SDF Network ; September 2015",
-                });
-                sig = typeof res === "string" ? res : res.signedMessage ?? "";
-              } else if (freighter?.signTransaction) {
-                const res = await freighter.signTransaction(ch.payload, {
-                  address: address.trim(),
-                  networkPassphrase: "Test SDF Network ; September 2015",
-                });
-                sig = typeof res === "string" ? res : res.signedTxXdr ?? "";
-              }
-              if (!sig) {
-                throw new WalletError(
-                  "USER_REJECTED",
-                  SCREEN_STATES.rejected,
-                  "Authorize SEP-10 signature in Varial (formerly Freighter) to link this account."
-                );
-              }
-              binding = await client.linkAccount(treasuryId, {
-                address: address.trim(),
-                network,
-                proof: { challengeId: ch.id, signature: sig },
-              });
+        try {
+          let binding: AccountBinding;
+          if (network === "eip155:11155111") {
+            const eth = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
+            if (!eth) {
+              throw new WalletError(
+                "WALLET_UNAVAILABLE",
+                SCREEN_STATES.disconnected,
+                "Connect an EIP-1193 wallet on Sepolia to prove account ownership."
+              );
             }
-            setState((prev) => ({
-              ...prev,
-              accounts: [binding, ...prev.accounts.filter((a) => a.id !== binding.id)],
-              toast: TOAST_COPY.recorded,
-            }));
-          } catch (err) {
-            const msg =
-              err instanceof SessionError
-                ? err.message
-                : err instanceof WalletError
-                ? err.displayMessage
-                : "Failed to link account.";
-            setState((prev) => ({ ...prev, toast: msg }));
+            binding = await client.bindSepoliaAccountWithSiwe({
+              treasuryId,
+              orgId,
+              address: address.trim(),
+              chainId: "0xaa36a7",
+              signSiweChallenge: async (payload) => {
+                const scope = walletController?.getSnapshot().activeScope;
+                if (walletController && scope?.ecosystem === "evm" && scope.networkMatched) {
+                  const res = await walletController.signEvmPersonalMessage(payload);
+                  return res.signature;
+                }
+                const sig = await eth.request({
+                  method: "personal_sign",
+                  params: [payload, address.trim()],
+                });
+                return String(sig ?? "");
+              },
+            });
+          } else {
+            const ch = await client.requestLinkAccountChallenge(treasuryId, {
+              orgId,
+              wallet: address.trim(),
+              kind: "SEP10",
+            });
+            const freighter = (
+              window as unknown as {
+                freighterApi?: FreighterLikeProvider & {
+                  signMessage?: (
+                    msg: string,
+                    opts?: { address?: string; networkPassphrase?: string }
+                  ) => Promise<{ signedMessage?: string; error?: string } | string>;
+                };
+              }
+            ).freighterApi;
+            let sig = "";
+            const ctrlScope = walletController?.getSnapshot().activeScope;
+            if (walletController && ctrlScope?.ecosystem === "stellar" && ctrlScope.networkMatched) {
+              const res = await walletController.signStellarXdr(
+                ch.payload,
+                "Test SDF Network ; September 2015"
+              );
+              sig = res.signedTxXdr;
+            } else if (freighter?.signMessage) {
+              const res = await freighter.signMessage(ch.payload, {
+                address: address.trim(),
+                networkPassphrase: "Test SDF Network ; September 2015",
+              });
+              sig = typeof res === "string" ? res : res.signedMessage ?? "";
+            } else if (freighter?.signTransaction) {
+              const res = await freighter.signTransaction(ch.payload, {
+                address: address.trim(),
+                networkPassphrase: "Test SDF Network ; September 2015",
+              });
+              sig = typeof res === "string" ? res : res.signedTxXdr ?? "";
+            }
+            if (!sig) {
+              throw new WalletError(
+                "USER_REJECTED",
+                SCREEN_STATES.rejected,
+                "Authorize SEP-10 signature in Varial (formerly Freighter) to link this account."
+              );
+            }
+            binding = await client.linkAccount(treasuryId, {
+              address: address.trim(),
+              network,
+              proof: { challengeId: ch.id, signature: sig },
+            });
           }
-        })();
-        return g;
+          setState((prev) => ({
+            ...prev,
+            accounts: [binding, ...prev.accounts.filter((a) => a.id !== binding.id)],
+            toast: TOAST_COPY.recorded,
+          }));
+          return g;
+        } catch (err) {
+          const msg =
+            err instanceof SessionError
+              ? err.message
+              : err instanceof WalletError
+              ? err.displayMessage
+              : "Failed to link account.";
+          const errorCode =
+            err instanceof SessionError
+              ? err.code
+              : err instanceof WalletError
+              ? err.code
+              : "INVALID_PROOF";
+          const nextStep =
+            err instanceof SessionError
+              ? err.nextStep
+              : err instanceof WalletError
+              ? err.nextStep
+              : "Check network and signer.";
+          setState((prev) => ({ ...prev, toast: msg }));
+          return {
+            allowed: false,
+            errorCode,
+            reason: msg,
+            nextStep,
+          };
+        }
       }
       const newBinding: AccountBinding = {
         id: `00000000-0000-4000-8000-${String(state.accounts.length + 20).padStart(12, "0")}`,
@@ -2479,6 +2496,26 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       state.sessionAuthenticated,
       walletController,
     ]
+  );
+
+  const linkAccountAddress = useCallback(
+    (address: string, network: NetworkId): ActionGuardResult => {
+      const g = guard("linkAccount", { expectedNetwork: network });
+      if (!g.allowed) {
+        return g;
+      }
+      if (!isValidAddress(address)) {
+        return {
+          allowed: false,
+          errorCode: "INVALID_REQUEST",
+          reason: "Check the highlighted fields.",
+          nextStep: "Enter a valid Stellar G/C address or lowercase 0x EVM address.",
+        };
+      }
+      void linkAccountAddressAsync(address, network);
+      return g;
+    },
+    [guard, linkAccountAddressAsync]
   );
 
   const unlinkAccountAddress = useCallback(
@@ -4193,6 +4230,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       verifyChallenge,
       createTreasuryDraft,
       linkAccountAddress,
+      linkAccountAddressAsync,
       unlinkAccountAddress,
       createPolicyDraft,
       createPolicyDraftAsync,
@@ -4241,6 +4279,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       verifyChallenge,
       createTreasuryDraft,
       linkAccountAddress,
+      linkAccountAddressAsync,
       unlinkAccountAddress,
       createPolicyDraft,
       createPolicyDraftAsync,

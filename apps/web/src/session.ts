@@ -485,6 +485,52 @@ export class OrbitraSessionClient {
     return data;
   }
 
+  async requestLinkAccountChallenge(
+    treasuryId: string,
+    params: {
+      orgId?: string;
+      wallet: string;
+      kind: "SEP10" | "SIWE";
+      chainId?: string | number;
+    }
+  ): Promise<Challenge> {
+    if (params.kind === "SEP10") {
+      const check = validateStellarAccountStrKey(params.wallet);
+      if (!check.valid) {
+        throw new WalletError(
+          "INVALID_SIGNER",
+          SCREEN_STATES.forbidden,
+          check.reason ?? "SEP-10 account linking requires a single-key G address."
+        );
+      }
+    } else {
+      if (!isValidEvmAddress(params.wallet)) {
+        throw new WalletError(
+          "INVALID_SIGNER",
+          SCREEN_STATES.forbidden,
+          "SIWE account linking requires a valid EVM EOA address."
+        );
+      }
+      if (params.chainId !== undefined) {
+        normalizeSepoliaChainId(params.chainId);
+      }
+    }
+
+    const { data } = await this.requestJson<Challenge>(
+      "POST",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/accounts/challenge`,
+      {
+        body: {
+          ...(params.orgId ? { orgId: params.orgId } : {}),
+          wallet: params.kind === "SIWE" ? params.wallet.toLowerCase() : params.wallet.trim(),
+          kind: params.kind,
+        },
+        requiresCsrf: true,
+      }
+    );
+    return data;
+  }
+
   async verifySep10Session(params: {
     challengeId: string;
     signature: string;
@@ -533,7 +579,7 @@ export class OrbitraSessionClient {
     }
 
     const network: NetworkId = normalizeSepoliaChainId(params.chainId);
-    const challenge = await this.requestChallenge({
+    const challenge = await this.requestLinkAccountChallenge(params.treasuryId, {
       orgId: params.orgId,
       wallet: params.address,
       kind: "SIWE",
