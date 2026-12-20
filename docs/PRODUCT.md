@@ -49,9 +49,9 @@ Illustrative customer types (no committed customers are claimed): DAOs, fintech 
 - Recovery on LayerZero, Axelar, or inbound CCTP routes.
 - An Orbitra CLI. The repository has none; use the API, SDKs, the `examples/` clients, or the `stellar` CLI and Foundry for direct contract calls.
 
-## In flight (not shipped on main)
+## R3 integration status (`main`)
 
-The `integration/r3` branch contains unmerged work: browser wallet signing, organization registration and invitations, additional auth flows. It is not documented here as available. See [ROADMAP](ROADMAP.md).
+R3 work has merged into `main` and runs on `https://orbitra.zerovant-labs.tech`: SEP-10/SIWE auth, organization registration and single-use invitations, Soroban `CreateContractV2` isolated deployment builder, and top-left `/app` wallet selection (narrowed `SE-R3-01`). Partial live evidence (`L-R3-01`, `L-R3-02`, `L-R3-08`) is recorded while full `L-R3-01..L-R3-13` verification remains `PENDING`; see [proof-index.md](hackathon/proof-index.md) and [ROADMAP](ROADMAP.md).
 
 ## Where to go next
 

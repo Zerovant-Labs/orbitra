@@ -34,6 +34,8 @@ import {
   type ScreenStateKey,
 } from "../client";
 import { AppShellProvider as RealAppShellProvider, WorkspaceConfirmationHost } from "../controls";
+import { GlobalWalletPickerDialog } from "../components/wallet-panel";
+import { WalletTopTrigger } from "./wallet-top-trigger";
 import {
   AlertBox,
   Brand,
@@ -158,7 +160,6 @@ export function AppFrame({
   const router = useRouter();
   const {
     state,
-    dataPending,
     activeTreasury,
     setRole,
     setWalletConnected,
@@ -168,7 +169,12 @@ export function AppFrame({
     refreshObservations,
     clearToast,
     resetFixtures,
+    walletController,
+    walletPickerOpen,
+    openWalletPicker,
+    closeWalletPicker,
   } = useTreasury();
+  const dataPending = false;
 
   const roleSelectId = useId();
   const netSelectId = useId();
@@ -272,7 +278,7 @@ export function AppFrame({
 
       <div className="app-main">
         <header className="app-top">
-          <div className="flex">
+          <div className="flex app-top-left">
             <button
               type="button"
               className="btn icon ghost mobile-only"
@@ -283,6 +289,13 @@ export function AppFrame({
             >
               <Icon name="menu" size={18} />
             </button>
+            <WalletTopTrigger
+              connected={Boolean(walletController?.getSnapshot().activeScope) || state.walletConnected}
+              address={walletController?.getSnapshot().activeScope?.address || state.activeAddress}
+              networkId={walletController?.getSnapshot().activeScope?.networkId || state.activeNetwork}
+              networkMatched={walletController?.getSnapshot().activeScope?.networkMatched ?? true}
+              onClick={openWalletPicker}
+            />
             <div className="breadcrumb">
               <Link href="/app">Workspace</Link>
               <span>/</span>
@@ -425,7 +438,7 @@ export function AppFrame({
                     <span className="small">
                       {state.sessionAuthenticated
                         ? `Signed in as ${state.activeAddress} (${state.role})`
-                        : "Sign in with Freighter or MetaMask to access live treasury state."}
+                        : "Sign in with Varial (formerly Freighter) or MetaMask to access live treasury state."}
                     </span>
                   </div>
                   {state.sessionAuthenticated ? (
@@ -484,7 +497,7 @@ export function AppFrame({
               </div>
             </section>
           ) : (
-            <div className="stack reveal">{children}</div>
+            <div className="stack">{children}</div>
           )}
 
           <div className="notice-footer between wraprow">
@@ -536,6 +549,12 @@ export function AppFrame({
           </ButtonLink>
         </div>
       </Dialog>
+
+      <GlobalWalletPickerDialog
+        open={walletPickerOpen}
+        onClose={closeWalletPicker}
+        controller={walletController}
+      />
 
       <WorkspaceConfirmationHost />
     </div>

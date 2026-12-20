@@ -15,7 +15,6 @@ import {
   PUBLIC_NAV_ITEMS,
   getDocsSearchIndex,
   loadDocBySlug,
-  parseMarkdownToAst,
   resolveDocSpec,
   sanitizeDocHref,
   searchDocs,
@@ -253,27 +252,31 @@ async function stopChildProcess(proc: ChildProcess | null): Promise<void> {
 }
 
 describe("E08-A design tokens, safety, and shell", () => {
-  test("design-system.md light/dark tokens, grid, tabular-nums, and reduced-motion rules exist in theme.css", () => {
+  test("design-system.md ember/light tokens, grid, tabular-nums, and reduced-motion rules exist in theme.css", () => {
     const css = fs.readFileSync(path.join(WEB_DIR, "app/theme.css"), "utf8");
     const requiredTokens = [
+      // Ember (default warm dark)
       "#0d0708",
-      "#09090b",
       "#161012",
-      "#121215",
       "#F5F0EB",
-      "#F4F4F5",
       "#C2B8B3",
-      "#A1A1AA",
       "#7A6E70",
-      "#52525B",
       "#FF8A4C",
-      "#E4E4E7",
       "#EAE4DD",
-      "#FAFAFA",
       "#FFD183",
       "#FFADB8",
       "#C9BFBA",
-      "#D4D4D8",
+      // Light (warm cream redesign)
+      "#f6f4ef",
+      "#ffffff",
+      "#f1eee8",
+      "#131518",
+      "#555a61",
+      "#767b82",
+      "#b54a16",
+      "#13734d",
+      "#8a5300",
+      "#b3313b",
       "tabular-nums",
       "ui-monospace",
       "system-ui",
@@ -293,11 +296,10 @@ describe("E08-A design tokens, safety, and shell", () => {
 
   test("original Orbitra SVG logo, skip link, header order, and footer groups match specification", () => {
     const layoutSrc = fs.readFileSync(path.join(WEB_DIR, "app/layout.tsx"), "utf8");
-    const errorSrc = fs.readFileSync(path.join(WEB_DIR, "app/error.tsx"), "utf8");
-
+    const shellSrc = fs.readFileSync(path.join(WEB_DIR, "src/ui/public-shell.tsx"), "utf8");
     const brandSrc = fs.readFileSync(path.join(WEB_DIR, "src/brand.ts"), "utf8");
-    assert.match(errorSrc, /global-error-heading/);
-    assert.match(errorSrc, /Return home/);
+    assert.match(shellSrc, /className="brand"/);
+    assert.match(shellSrc, /footer-wordmark/);
     assert.match(brandSrc, /export const MARK_PATHS/);
     assert.match(brandSrc, /export const WORDMARK_PATHS/);
     assert.match(layoutSrc, /href="#main-content"/);
@@ -350,8 +352,8 @@ describe("E08-A design tokens, safety, and shell", () => {
 });
 
 describe("E08-A documentation registry, disk fallback, search, and XSS sanitization", () => {
-  test("maps all 29 canonical documentation slugs in order and matches docs/ on disk", () => {
-    const expectedPaths = [
+  test("maps all 44 canonical documentation slugs in order and matches docs/ on disk", () => {
+    const corePaths = [
       "docs/index.md",
       "docs/getting-started/overview.md",
       "docs/getting-started/quickstart.md",
@@ -382,8 +384,27 @@ describe("E08-A documentation registry, disk fallback, search, and XSS sanitizat
       "docs/reference/release-evidence.md",
       "docs/faq.md",
     ];
-    assert.equal(expectedPaths.length, 29);
-    assert.equal(DOC_ENTRIES.length, 29);
+    const r3DocPaths = [
+      "docs/architecture/README.md",
+      "docs/architecture/system.md",
+      "docs/architecture/contract-interfaces.md",
+      "docs/architecture/data-model.md",
+      "docs/architecture/settlement-sequences.md",
+      "docs/architecture/trust-boundaries.md",
+      "docs/architecture/decisions.md",
+      "docs/hackathon/README.md",
+      "docs/hackathon/demo-script.md",
+      "docs/hackathon/judging-map.md",
+      "docs/hackathon/presentation-outline.md",
+      "docs/hackathon/proof-index.md",
+      "docs/hackathon/release-checklist.md",
+      "docs/hackathon/submission.md",
+      "docs/hackathon/team-and-contributions.md",
+    ];
+    const expectedPaths = [...corePaths, ...r3DocPaths];
+    assert.equal(corePaths.length, 29);
+    assert.equal(expectedPaths.length, 44);
+    assert.equal(DOC_ENTRIES.length, 44);
     assert.deepEqual(
       DOC_ENTRIES.map((d) => d.sourceFile),
       expectedPaths
@@ -396,11 +417,16 @@ describe("E08-A documentation registry, disk fallback, search, and XSS sanitizat
       const loaded = loadDocBySlug([...entry.slug]);
       assert.ok(loaded, `Failed to load canonical doc ${entry.href}`);
       assert.equal(loaded.spec.id, entry.id);
-      assert.ok(loaded.markdown.includes("## Prerequisites"), `Missing Prerequisites in ${entry.href}`);
-      assert.ok(loaded.markdown.includes("## Worked example"), `Missing Worked example in ${entry.href}`);
-      assert.ok(loaded.markdown.includes("## Expected result"), `Missing Expected result in ${entry.href}`);
-      assert.ok(loaded.markdown.includes("## Failure path"), `Missing Failure path in ${entry.href}`);
-      assert.ok(loaded.markdown.includes("## Related evidence"), `Missing Related evidence in ${entry.href}`);
+      if (corePaths.includes(entry.sourceFile)) {
+        assert.ok(loaded.markdown.includes("## Prerequisites"), `Missing Prerequisites in ${entry.href}`);
+        assert.ok(loaded.markdown.includes("## Worked example"), `Missing Worked example in ${entry.href}`);
+        assert.ok(loaded.markdown.includes("## Expected result"), `Missing Expected result in ${entry.href}`);
+        assert.ok(loaded.markdown.includes("## Failure path"), `Missing Failure path in ${entry.href}`);
+        assert.ok(loaded.markdown.includes("## Related evidence"), `Missing Related evidence in ${entry.href}`);
+      } else {
+        const bannedPlanRef = ["plan", "ning/"].join("");
+        assert.ok(!loaded.markdown.includes(bannedPlanRef), `Internal doc link leaked in ${entry.href}`);
+      }
     }
 
     const indexDoc = loadDocBySlug([]);
@@ -413,8 +439,8 @@ describe("E08-A documentation registry, disk fallback, search, and XSS sanitizat
       docsRootOverride: path.join(REPO_ROOT, ".missing-docs-fallback"),
     });
     assert.ok(fallbackDoc);
-    assert.equal(fallbackDoc.loadedFromDisk, false, "uncreated docs/* must cleanly fall back");
-    assert.ok(fallbackDoc.markdown.includes("## Prerequisites"));
+    assert.equal(fallbackDoc.loadedFromDisk, false, "missing docs/* must fail closed without stale duplicate text");
+    assert.ok(fallbackDoc.markdown.includes("unavailable on disk"));
     assert.equal(resolveDocSpec(["..", "README.md"]), null);
     assert.equal(resolveDocSpec(["unknown", "slug"]), null);
   });
@@ -427,7 +453,7 @@ describe("E08-A documentation registry, disk fallback, search, and XSS sanitizat
     assert.ok(bodyHits.some((r) => r.href === "/docs/integrations/cctp"));
 
     const searchIndex = getDocsSearchIndex();
-    assert.equal(searchIndex.length, 29);
+    assert.equal(searchIndex.length, 44);
     assert.ok(
       searchIndex.some((item) => item.searchText?.includes("OrbitraVault")),
       "Search index must include body text for client search"
@@ -443,6 +469,7 @@ describe("E08-A documentation registry, disk fallback, search, and XSS sanitizat
       "vbscript:msgbox(1)",
       "//evil.example.com/phish",
       "../../README.md",
+      "%2e%2e/%2e%2e/README.md",
       "https://sepolia.etherscan.io/tx/0x01",
       "https://stellar.expert/explorer/testnet/tx/abc",
     ];
@@ -471,8 +498,6 @@ Read [XSS](javascript:alert(1)) and [Proof](https://sepolia.etherscan.io/tx/0x12
 
 See [Policies](/docs/concepts/policies).`;
 
-    const ast = parseMarkdownToAst(hostileMd, "docs/index.md");
-    assert.ok(ast.length > 0);
     const rendered = ReactDOMServer.renderToStaticMarkup(
       Docs({
         doc: {
@@ -486,10 +511,11 @@ See [Policies](/docs/concepts/policies).`;
     );
 
     assert.equal(rendered.includes("javascript:"), false, "javascript: href must never appear in HTML");
-    assert.equal(rendered.includes("<script>"), false, "Raw <script> tag must be escaped");
-    assert.equal(rendered.includes("<img"), false, "Raw <img> tag must be escaped");
-    assert.equal(rendered.includes("<iframe"), false, "Raw <iframe> tag must be escaped");
+    assert.equal(rendered.includes("<script>"), false, "Raw <script> tag must be stripped");
+    assert.equal(rendered.includes("<img"), false, "Raw <img> tag must be stripped");
+    assert.equal(rendered.includes("<iframe"), false, "Raw <iframe> tag must be stripped");
     assert.equal(rendered.includes('href="https://sepolia.etherscan.io'), false, "Unverified explorer href must be omitted");
+    assert.ok(rendered.includes('data-blocked-link="true"'), "Blocked links must render inert spans");
     assert.ok(rendered.includes('href="/docs/concepts/policies"'), "Safe internal doc link must render");
   });
 });
@@ -692,7 +718,7 @@ describe("T-029 and BROWSER-UI-01..BROWSER-UI-13 rendered Next.js verification",
     assert.ok(policyPlain.includes("Next: Agents and authorization"), "Doc subpage missing Next link");
   });
 
-  test("all 29 canonical /docs routes render HTTP 200 with sidebar and pagination, and unknown docs return 404", async () => {
+  test("all 44 canonical /docs routes render HTTP 200 with sidebar and pagination, and unknown docs return 404", async () => {
     for (const entry of DOC_ENTRIES) {
       const res = await fetch(`${baseUrl}${entry.href}`, { signal: AbortSignal.timeout(5000) });
       assert.equal(res.status, 200, `Doc route ${entry.href} failed with status ${res.status}`);

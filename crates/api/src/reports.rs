@@ -38,6 +38,9 @@ pub async fn export(
         .backend
         .as_ref()
         .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    backend
+        .maybe_refresh_org(&state.auth, &session.user.org_id)
+        .await;
     let _ = check_treasury_exists(backend, &session.user.org_id, &treasury_id, &trace_id)?;
 
     let now = state.auth.now_secs();

@@ -1,5 +1,5 @@
 use crate::auth::{
-    apply_private_headers, base64_decode, base64_encode, base64url_decode, base64url_encode, ct_eq,
+    apply_private_headers, base64_decode, base64_encode, base64url_decode, base64url_encode,
     extract_idempotency_key, format_utc_rfc3339, hex_prefixed, is_valid_address, is_valid_amount,
     is_valid_asset_id, is_valid_evm_address, is_valid_hash, is_valid_network_address,
     is_valid_stellar_strkey, is_valid_utc_rfc3339, is_valid_uuid_v4, json_cached_response,
@@ -152,12 +152,15 @@ pub struct IntentAggregate {
     pub last_action_attempt: u32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum GovernanceAction {
     CreateTreasury {
         treasury_id: String,
         name: String,
         contract: String,
+        #[serde(default)]
+        epoch: String,
         admins: Vec<String>,
         operators: Vec<String>,
     },
@@ -186,6 +189,16 @@ pub enum GovernanceAction {
     ResumeTreasury {
         treasury_id: String,
     },
+    ApproveFunding {
+        treasury_id: String,
+        contract: String,
+        asset: String,
+        amount: String,
+        network: NetworkId,
+        funding_digest: String,
+        signer: String,
+        until: u64,
+    },
     ApproveIntent {
         intent_id: String,
         approver_user_id: String,
@@ -208,6 +221,33 @@ pub enum GovernanceAction {
         intent_id: String,
         digest: String,
     },
+    LegacyQuarantined {
+        reason: String,
+    },
+}
+
+impl GovernanceAction {
+    pub fn action_kind(&self) -> &'static str {
+        match self {
+            Self::CreateTreasury { .. } => "CREATE_TREASURY",
+            Self::ActivatePolicy { .. } => "ACTIVATE_POLICY",
+            Self::RevokePolicy { .. } => "REVOKE_POLICY",
+            Self::CreateDelegation { .. } => "CREATE_DELEGATION",
+            Self::RevokeDelegation { .. } => "REVOKE_DELEGATION",
+            Self::PauseTreasury { .. } => "PAUSE_TREASURY",
+            Self::ResumeTreasury { .. } => "RESUME_TREASURY",
+            Self::ApproveFunding { .. } => "APPROVE_FUNDING",
+            Self::ApproveIntent { .. } => "APPROVE_INTENT",
+            Self::IntentPhase { .. } => "INTENT_PHASE",
+            Self::IntentRetry { .. } => "INTENT_RETRY",
+            Self::IntentReclaim { .. } => "INTENT_RECLAIM",
+            Self::LegacyQuarantined { .. } => "LEGACY_QUARANTINED",
+        }
+    }
+
+    pub fn is_create_treasury(&self) -> bool {
+        matches!(self, Self::CreateTreasury { .. })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -226,6 +266,10 @@ pub struct PreparationRecord {
     pub expires_at_secs: u64,
     pub tx_hash: Option<String>,
     pub closed: bool,
+    pub projection_state: String,
+    pub verified_observation_id: Option<String>,
+    pub quarantine_reason: Option<String>,
+    pub reserved_subject_id: Option<String>,
     pub action: GovernanceAction,
 }
 
@@ -238,6 +282,11 @@ pub struct IssuedLinkChallenge {
     pub payload_b64: String,
     pub expires_at: u64,
     pub used: bool,
+    pub expected_domain: String,
+    pub expected_uri: String,
+    pub nonce: String,
+    pub request_id: String,
+    pub server_pubkey: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Debug)]
@@ -261,7 +310,39 @@ pub struct ProposalRow {
     pub gross: String,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug)]
+pub struct InvitationRecord {
+    pub id: String,
+    pub org_id: String,
+    pub wallet: String,
+    pub role: Role,
+    pub token_hash: String,
+    pub created_by_user_id: String,
+    pub expires_at: String,
+    pub expires_at_secs: u64,
+    pub used_at: Option<String>,
+    pub revoked_at: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct BroadcastLeaseRecord {
+    pub id: String,
+    pub org_id: String,
+    pub preparation_id: String,
+    pub signer_user_id: String,
+    pub network: NetworkId,
+    pub tx_hash: Option<String>,
+    pub signed_xdr_sha256: String,
+    pub state: String,
+    pub leased_at: String,
+    pub lease_expires_at: String,
+    pub rpc_status: Option<String>,
+    pub rpc_error_code: Option<String>,
+    pub updated_at: String,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct BackendStore {
     pub next_row_no: u64,
     pub orgs: BTreeMap<String, Organization>,
@@ -276,6 +357,8 @@ pub struct BackendStore {
     pub preparations: BTreeMap<String, PreparationRecord>,
     pub active_nonces: BTreeSet<(String, String, String)>,
     pub link_challenges: BTreeMap<String, IssuedLinkChallenge>,
+    pub invitations: BTreeMap<String, InvitationRecord>,
+    pub broadcast_leases: BTreeMap<String, BroadcastLeaseRecord>,
     pub ledger: Vec<LedgerRow>,
     pub ledger_posting_keys: BTreeSet<(String, String)>,
     pub audit: Vec<AuditRow>,
@@ -299,6 +382,17 @@ pub struct BackendState {
     pub pg: Option<crate::pg::PgStore>,
 }
 
+static LAST_ORG_REFRESH: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
+> = std::sync::OnceLock::new();
+
+pub fn invalidate_org_refresh_cache(org_id: &str) {
+    let map =
+        LAST_ORG_REFRESH.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+    guard.remove(org_id);
+}
+
 impl BackendState {
     pub fn empty() -> Self {
         Self {
@@ -308,10 +402,61 @@ impl BackendState {
         }
     }
 
+    pub fn invalidate_org_refresh(&self, org_id: &str) {
+        invalidate_org_refresh_cache(org_id);
+    }
+
+    pub async fn maybe_refresh_org(&self, auth: &AuthState, org_id: &str) {
+        let Some(pg) = &self.pg else {
+            return;
+        };
+        let should_run = {
+            let map = LAST_ORG_REFRESH
+                .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+            let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+            let now = std::time::Instant::now();
+            match guard.get(org_id) {
+                Some(prev) if now.duration_since(*prev) < std::time::Duration::from_secs(2) => {
+                    false
+                }
+                _ => {
+                    guard.insert(org_id.to_owned(), now);
+                    true
+                }
+            }
+        };
+        if !should_run {
+            return;
+        }
+        if let Err(err) = pg.refresh_org_projection(auth, self, org_id).await {
+            eprintln!("orbitra-api refresh_org_projection deferred org={org_id}: {err}");
+        }
+    }
+
     pub async fn connect_pg(&mut self, database_url: &str) -> Result<usize, String> {
+        self.connect_pg_with_admin(database_url, None).await
+    }
+
+    pub async fn connect_pg_with_admin(
+        &mut self,
+        database_url: &str,
+        admin_database_url: Option<&str>,
+    ) -> Result<usize, String> {
         let store = crate::pg::PgStore::connect(database_url).await?;
-        store.ensure_schema().await?;
-        let hydrated = store.hydrate_store(self).await?;
+        let hydrated =
+            if let Some(admin_url) = admin_database_url.map(str::trim).filter(|s| !s.is_empty()) {
+                let admin_store = crate::pg::PgStore::connect(admin_url).await?;
+                let res = async {
+                    admin_store.ensure_schema().await?;
+                    admin_store.hydrate_store(self).await
+                }
+                .await;
+                admin_store.pool().close().await;
+                res?
+            } else {
+                store.ensure_schema().await?;
+                store.hydrate_store(self).await?
+            };
         self.pg = Some(store);
         Ok(hydrated)
     }
@@ -333,6 +478,36 @@ impl BackendState {
         payload_b64: String,
         expires_at: u64,
     ) {
+        self.record_challenge_r3(
+            id,
+            org_id,
+            wallet,
+            kind,
+            payload_b64,
+            expires_at,
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            None,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_challenge_r3(
+        &self,
+        id: String,
+        org_id: String,
+        wallet: String,
+        kind: ProofKind,
+        payload_b64: String,
+        expires_at: u64,
+        expected_domain: String,
+        expected_uri: String,
+        nonce: String,
+        request_id: String,
+        server_pubkey: Option<[u8; 32]>,
+    ) {
         let mut s = self.store.write().expect("backend write lock");
         s.link_challenges.insert(
             id.clone(),
@@ -344,6 +519,11 @@ impl BackendState {
                 payload_b64,
                 expires_at,
                 used: false,
+                expected_domain,
+                expected_uri,
+                nonce,
+                request_id,
+                server_pubkey,
             },
         );
     }
@@ -440,11 +620,25 @@ impl BackendState {
             .get(prep_id)
             .cloned()
             .ok_or_else(|| "unknown preparation".to_owned())?;
-        if prep.closed {
+        if prep.projection_state == "APPLIED" {
             return Ok(());
         }
+        if prep.projection_state == "QUARANTINED"
+            || matches!(prep.action, GovernanceAction::LegacyQuarantined { .. })
+        {
+            return Err("quarantined legacy preparation cannot auto-project".to_owned());
+        }
+        // TESTNET finality needs a real on-chain tx hash; never substitute the prep digest.
+        let ev_id = match prep.tx_hash.clone() {
+            Some(h) if !h.trim().is_empty() => h,
+            _ if self.config.rails.mode == "TESTNET" => {
+                return Err("missing verified tx_hash for finality projection".to_owned());
+            }
+            _ => format!("local:{}", prep.digest),
+        };
         if let Some(p) = s.preparations.get_mut(prep_id) {
             p.closed = true;
+            p.projection_state = "APPLIED".to_owned();
         }
         let nonce_key = (
             network_str(&prep.network).to_owned(),
@@ -452,23 +646,28 @@ impl BackendState {
             prep.nonce.clone(),
         );
         s.active_nonces.remove(&nonce_key);
-        let ev_id = prep.tx_hash.clone().unwrap_or_else(|| prep.digest.clone());
 
         match prep.action {
             GovernanceAction::CreateTreasury {
                 treasury_id,
                 name,
                 contract,
+                epoch,
                 admins,
                 operators,
             } => {
                 let row_no = s.alloc_row_no();
+                let resolved_epoch = if is_valid_hash(&epoch) {
+                    epoch
+                } else {
+                    self.config.epoch.clone()
+                };
                 let t = Treasury {
                     id: treasury_id.clone(),
                     org_id: prep.org_id.clone(),
                     name,
                     contract,
-                    epoch: self.config.epoch.clone(),
+                    epoch: resolved_epoch,
                     paused: false,
                     created_at: now_str.clone(),
                 };
@@ -679,6 +878,30 @@ impl BackendState {
                     prep_id,
                     &now_str,
                 );
+            }
+            GovernanceAction::ApproveFunding {
+                treasury_id,
+                funding_digest,
+                ..
+            } => {
+                // Funding approval records authorization only: NEVER pauses treasury and NEVER credits balance.
+                let _ = append_audit(
+                    &mut s,
+                    &prep.org_id,
+                    &treasury_id,
+                    &prep.signer,
+                    "funding.approved",
+                    &if prep.tx_hash.is_some() {
+                        ev_id.clone()
+                    } else {
+                        funding_digest
+                    },
+                    prep_id,
+                    &now_str,
+                );
+            }
+            GovernanceAction::LegacyQuarantined { .. } => {
+                return Err("quarantined legacy preparation cannot auto-project".to_owned());
             }
             GovernanceAction::ApproveIntent {
                 intent_id,
@@ -1519,6 +1742,19 @@ pub fn auth_read(
     Ok(session)
 }
 
+pub async fn auth_read_fresh(
+    state: &AuthState,
+    backend: &BackendState,
+    headers: &HeaderMap,
+    perm: Permission,
+    restrict_agent: bool,
+    trace_id: &str,
+) -> Result<VerifiedSession, ApiError> {
+    let session = auth_read(state, headers, perm, restrict_agent, trace_id)?;
+    backend.maybe_refresh_org(state, &session.user.org_id).await;
+    Ok(session)
+}
+
 pub async fn auth_mutation(
     state: &AuthState,
     backend: &BackendState,
@@ -1536,6 +1772,7 @@ pub async fn auth_mutation(
     if require_csrf_and_idem {
         verify_csrf(&session, &headers, trace_id)?;
     }
+    backend.maybe_refresh_org(state, &session.user.org_id).await;
     if !role_permits(&session.user.role, perm) {
         return Err(ApiError::forbidden(trace_id));
     }
@@ -1717,7 +1954,9 @@ pub async fn list_treasuries(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, false, trace_id)?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
+    backend.maybe_refresh_org(auth, &session.user.org_id).await;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
         raw_query,
@@ -1811,15 +2050,69 @@ pub async fn create_treasury(
         b"ORBITRA/CREATE_TREASURY/1",
         &[&ctx.session.user.org_id, &treasury_id, &body.name, &nonce],
     );
-    let contract = derive_contract_strkey(&ctx.session.user.org_id, &treasury_id);
     let signer = body.admins[0].clone();
-    let unsigned_b64 = base64_encode(
+    let epoch_raw = sha256(
         format!(
-            "XDR:CREATE_TREASURY:{}:{treasury_id}:{contract}:{digest}",
+            "ORBITRA/TREASURY_EPOCH/1:{}:{treasury_id}:{nonce}",
             ctx.session.user.org_id
         )
         .as_bytes(),
     );
+    let epoch_hex = hex_prefixed(&epoch_raw);
+
+    let (contract, unsigned_b64) = if auth.mode == orbitra_rail_common::Mode::Testnet {
+        // AUD-001: Real Soroban CreateContractV2 unsigned deploy XDR when pinned WASM hash and
+        // default rails are configured; fail closed (503) otherwise. Never fabricate StrKeys or XDR:*.
+        let wasm_hash = backend
+            .config
+            .rails
+            .r3_policy_wasm_hash
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+        let rails = &backend.config.rails.r3_default_rails;
+        if rails.is_empty() || rails.len() > 8 {
+            return Err(ApiError::dependency_unavailable(trace_id));
+        }
+        let mut rail_set = BTreeSet::new();
+        for r in rails {
+            if !is_valid_stellar_strkey(r, 'C')
+                || !rail_set.insert(r.as_str())
+                || admin_set.contains(r.as_str())
+                || op_set.contains(r.as_str())
+            {
+                return Err(ApiError::dependency_unavailable(trace_id));
+            }
+        }
+        let salt = sha256(
+            format!(
+                "ORBITRA/CREATE_TREASURY_SALT/1:{}:{treasury_id}:{nonce}",
+                ctx.session.user.org_id
+            )
+            .as_bytes(),
+        );
+        let (xdr_b64, expected_contract) = crate::rails::try_prepare_create_treasury_xdr(
+            &backend.config.rails.soroban_rpc_url,
+            &signer,
+            wasm_hash,
+            salt,
+            &body.admins,
+            &body.operators,
+            epoch_raw,
+            rails,
+        )
+        .await
+        .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+        (expected_contract, xdr_b64)
+    } else {
+        let contract = derive_contract_strkey(&ctx.session.user.org_id, &treasury_id);
+        let unsigned_b64 = base64_encode(
+            format!(
+                "XDR:CREATE_TREASURY:{}:{treasury_id}:{contract}:{digest}",
+                ctx.session.user.org_id
+            )
+            .as_bytes(),
+        );
+        (contract, unsigned_b64)
+    };
     let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
     let expires_at = format_utc_rfc3339(expires_at_secs);
     let prepared = Prepared {
@@ -1854,10 +2147,15 @@ pub async fn create_treasury(
                 expires_at_secs,
                 tx_hash: None,
                 closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: Some(treasury_id.clone()),
                 action: GovernanceAction::CreateTreasury {
                     treasury_id: treasury_id.clone(),
                     name: body.name,
                     contract,
+                    epoch: epoch_hex,
                     admins: body.admins,
                     operators: body.operators,
                 },
@@ -1894,7 +2192,9 @@ pub async fn get_treasury(
     headers: &HeaderMap,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, false, trace_id)?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
+    backend.maybe_refresh_org(auth, &session.user.org_id).await;
     let row = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     Ok(json_private_response(StatusCode::OK, &row.treasury))
 }
@@ -1907,7 +2207,8 @@ pub async fn list_accounts(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, true, trace_id)?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Member, true, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -2014,12 +2315,31 @@ pub async fn link_account(
         {
             return Err(ApiError::invalid_proof(trace_id));
         }
-        if auth.mode != orbitra_rail_common::Mode::Local {
-            return Err(ApiError::invalid_proof(trace_id));
-        }
-        let expected_sig =
-            sha256(format!("ORBITRA-LOCAL-PROOF-V1:{}:{}", ch.wallet, ch.payload_b64).as_bytes());
-        if !ct_eq(&sig_bytes, &expected_sig) {
+        let expected_domain = if ch.expected_domain.is_empty() {
+            auth.origin_domain()
+        } else {
+            ch.expected_domain.as_str()
+        };
+        let expected_uri = if ch.expected_uri.is_empty() {
+            auth.allowed_origin.as_str()
+        } else {
+            ch.expected_uri.as_str()
+        };
+        if auth
+            .verify_link_proof(
+                ch.kind,
+                &ch.payload_b64,
+                &ch.wallet,
+                expected_domain,
+                expected_uri,
+                &ch.nonce,
+                &ch.request_id,
+                ch.server_pubkey.as_ref(),
+                &body.proof.signature,
+                now,
+            )
+            .is_err()
+        {
             return Err(ApiError::invalid_proof(trace_id));
         }
 
@@ -2221,7 +2541,8 @@ pub async fn list_balances(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, false, trace_id)?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -2339,7 +2660,8 @@ pub async fn list_policies(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, true, trace_id)?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Member, true, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -2485,7 +2807,8 @@ pub async fn get_policy(
     headers: &HeaderMap,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, true, trace_id)?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Member, true, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     if !is_valid_uuid_v4(policy_id) {
         return Err(ApiError::invalid_request(trace_id));
@@ -2589,6 +2912,98 @@ pub async fn activate_policy(
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
+    let signer_preview = t_row
+        .admins
+        .first()
+        .cloned()
+        .unwrap_or_else(|| ctx.session.user.wallet.clone());
+    let testnet_unsigned_xdr = if auth.mode == orbitra_rail_common::Mode::Testnet {
+        let target_opt = {
+            let s = backend.store.read().expect("backend read lock");
+            let competing_open = s.preparations.values().any(|p| {
+                !p.closed
+                    && p.org_id == ctx.session.user.org_id
+                    && p.treasury_id == treasury_id
+                    && p.phase == Phase::Activate
+                    && p.subject_id != policy_id
+            });
+            if competing_open {
+                None
+            } else {
+                s.policies
+                    .get(policy_id)
+                    .filter(|p| {
+                        p.policy.org_id == ctx.session.user.org_id
+                            && p.policy.treasury_id == treasury_id
+                            && p.policy.state == PolicyState::Draft
+                            && p.policy.digest == body.digest
+                    })
+                    .map(|p| (p.policy.version, p.policy.rules.clone()))
+            }
+        };
+        if let Some((version, rules)) = target_opt {
+            let start_s = parse_rfc3339_utc_seconds(&rules.start)
+                .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+            let end_s = parse_rfc3339_utc_seconds(&rules.end)
+                .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+            let route_ids: Vec<u32> = rules.routes.iter().map(route_code).collect();
+            let action_ids: Vec<u32> = rules.actions.iter().map(action_code).collect();
+            let bens: Vec<Vec<u8>> = rules
+                .beneficiaries
+                .iter()
+                .filter_map(|b| parse_evm_bytes(b).map(|arr| arr.to_vec()))
+                .collect();
+            if bens.len() != rules.beneficiaries.len() {
+                return Err(ApiError::dependency_unavailable(trace_id));
+            }
+            let parse_amt = |raw: &str| raw.parse::<i128>().ok();
+            let (Some(pi), Some(da), Some(ex), Some(fc), Some(nc), Some(mn)) = (
+                parse_amt(&rules.per_intent),
+                parse_amt(&rules.daily),
+                parse_amt(&rules.exposure),
+                parse_amt(&rules.fee_cap),
+                parse_amt(&rules.native_cap),
+                parse_amt(&rules.minimum),
+            ) else {
+                return Err(ApiError::dependency_unavailable(trace_id));
+            };
+            let admin_sc = crate::rails::encode_sc_address(&signer_preview)
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            let ver_sc = crate::rails::encode_sc_u32(version);
+            let rules_sc = crate::rails::encode_sc_rules(
+                start_s,
+                end_s,
+                rules.asset.as_bytes(),
+                &route_ids,
+                &bens,
+                &action_ids,
+                pi,
+                da,
+                ex,
+                fc,
+                nc,
+                mn,
+                rules.threshold,
+                &rules.approvers,
+            )
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            Some(
+                crate::rails::try_prepare_soroban_invoke_xdr(
+                    &backend.config.rails.soroban_rpc_url,
+                    &signer_preview,
+                    &t_row.treasury.contract,
+                    "activate",
+                    &[admin_sc, ver_sc, rules_sc],
+                )
+                .await
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?,
+            )
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
         let p_row = s
@@ -2614,11 +3029,7 @@ pub async fn activate_policy(
             return Err(state_conflict(trace_id));
         }
 
-        let signer = t_row
-            .admins
-            .first()
-            .cloned()
-            .unwrap_or_else(|| ctx.session.user.wallet.clone());
+        let signer = signer_preview;
         let nonce = hex_prefixed(&sha256(
             format!("ACTIVATE:{policy_id}:{prep_id}").as_bytes(),
         ));
@@ -2626,13 +3037,17 @@ pub async fn activate_policy(
         if !s.active_nonces.insert(nkey) {
             return Err(state_conflict(trace_id));
         }
-        let unsigned_b64 = base64_encode(
-            format!(
-                "XDR:ACTIVATE:{}:{}:{}",
-                t_row.treasury.contract, p_row.version, body.digest
+        let unsigned_b64 = if auth.mode == orbitra_rail_common::Mode::Testnet {
+            testnet_unsigned_xdr.ok_or_else(|| ApiError::dependency_unavailable(trace_id))?
+        } else {
+            base64_encode(
+                format!(
+                    "XDR:ACTIVATE:{}:{}:{}",
+                    t_row.treasury.contract, p_row.version, body.digest
+                )
+                .as_bytes(),
             )
-            .as_bytes(),
-        );
+        };
         let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
         let expires_at = format_utc_rfc3339(expires_at_secs);
         let prepared = Prepared {
@@ -2661,6 +3076,10 @@ pub async fn activate_policy(
                 expires_at_secs,
                 tx_hash: None,
                 closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: None,
                 action: GovernanceAction::ActivatePolicy {
                     treasury_id: treasury_id.to_owned(),
                     policy_id: policy_id.to_owned(),
@@ -2720,6 +3139,46 @@ pub async fn revoke_policy(
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
+    let signer_preview = t_row
+        .admins
+        .first()
+        .cloned()
+        .unwrap_or_else(|| ctx.session.user.wallet.clone());
+    let testnet_unsigned_xdr = if auth.mode == orbitra_rail_common::Mode::Testnet {
+        let version_opt = {
+            let s = backend.store.read().expect("backend read lock");
+            s.policies
+                .get(policy_id)
+                .filter(|p| {
+                    p.policy.org_id == ctx.session.user.org_id
+                        && p.policy.treasury_id == treasury_id
+                        && matches!(p.policy.state, PolicyState::Active | PolicyState::Paused)
+                        && p.policy.digest == body.digest
+                })
+                .map(|p| p.policy.version)
+        };
+        let version = version_opt.unwrap_or(0);
+        if version > 0 {
+            let admin_sc = crate::rails::encode_sc_address(&signer_preview)
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            let ver_sc = crate::rails::encode_sc_u32(version);
+            Some(
+                crate::rails::try_prepare_soroban_invoke_xdr(
+                    &backend.config.rails.soroban_rpc_url,
+                    &signer_preview,
+                    &t_row.treasury.contract,
+                    "revoke",
+                    &[admin_sc, ver_sc],
+                )
+                .await
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?,
+            )
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
         let p_row = s
@@ -2736,11 +3195,7 @@ pub async fn revoke_policy(
             return Err(state_conflict(trace_id));
         }
 
-        let signer = t_row
-            .admins
-            .first()
-            .cloned()
-            .unwrap_or_else(|| ctx.session.user.wallet.clone());
+        let signer = signer_preview;
         let nonce = hex_prefixed(&sha256(
             format!("REVOKE_POLICY:{policy_id}:{prep_id}").as_bytes(),
         ));
@@ -2748,13 +3203,17 @@ pub async fn revoke_policy(
         if !s.active_nonces.insert(nkey) {
             return Err(state_conflict(trace_id));
         }
-        let unsigned_b64 = base64_encode(
-            format!(
-                "XDR:REVOKE_POLICY:{}:{}:{}",
-                t_row.treasury.contract, p_row.version, body.digest
+        let unsigned_b64 = if auth.mode == orbitra_rail_common::Mode::Testnet {
+            testnet_unsigned_xdr.ok_or_else(|| ApiError::dependency_unavailable(trace_id))?
+        } else {
+            base64_encode(
+                format!(
+                    "XDR:REVOKE_POLICY:{}:{}:{}",
+                    t_row.treasury.contract, p_row.version, body.digest
+                )
+                .as_bytes(),
             )
-            .as_bytes(),
-        );
+        };
         let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
         let expires_at = format_utc_rfc3339(expires_at_secs);
         let prepared = Prepared {
@@ -2783,6 +3242,10 @@ pub async fn revoke_policy(
                 expires_at_secs,
                 tx_hash: None,
                 closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: None,
                 action: GovernanceAction::RevokePolicy {
                     treasury_id: treasury_id.to_owned(),
                     policy_id: policy_id.to_owned(),
@@ -2824,7 +3287,8 @@ pub async fn list_delegations(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, false, trace_id)?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -2916,6 +3380,66 @@ pub async fn create_delegation(
     let now_str = format_utc_rfc3339(now);
     let delegation_id = auth.new_uuid();
     let prep_id = auth.new_uuid();
+    let signer_preview = t_row
+        .admins
+        .first()
+        .cloned()
+        .unwrap_or_else(|| ctx.session.user.wallet.clone());
+    let org_bytes_opt = parse_uuid_bytes(&ctx.session.user.org_id);
+    let del_bytes_opt = parse_uuid_bytes(&delegation_id);
+    let grant_hash_opt = match (org_bytes_opt, del_bytes_opt) {
+        (Some(org_bytes), Some(del_bytes)) => {
+            let mut pre = Vec::with_capacity(48);
+            pre.extend_from_slice(b"ORBITRA/GRANT/1\0");
+            pre.extend_from_slice(&org_bytes);
+            pre.extend_from_slice(&del_bytes);
+            Some(sha256(&pre))
+        }
+        _ => None,
+    };
+    let testnet_unsigned_xdr = if auth.mode == orbitra_rail_common::Mode::Testnet {
+        let agent_wallet_opt = {
+            let s = backend.store.read().expect("backend read lock");
+            s.users
+                .get(&body.user_id)
+                .filter(|u| {
+                    u.org_id == ctx.session.user.org_id && u.role == Role::Agent && u.enabled
+                })
+                .map(|u| u.wallet.clone())
+        };
+        if let (Some(agent_wallet), Some(grant_bytes)) = (agent_wallet_opt, grant_hash_opt) {
+            let cap_i128 = body
+                .cap
+                .parse::<i128>()
+                .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+            let admin_sc = crate::rails::encode_sc_address(&signer_preview)
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            let grant_sc = crate::rails::encode_sc_grant(
+                &grant_bytes,
+                &agent_wallet,
+                route_code(&body.route),
+                body.asset.as_bytes(),
+                cap_i128,
+                exp_secs,
+            )
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            Some(
+                crate::rails::try_prepare_soroban_invoke_xdr(
+                    &backend.config.rails.soroban_rpc_url,
+                    &signer_preview,
+                    &t_row.treasury.contract,
+                    "delegate",
+                    &[admin_sc, grant_sc],
+                )
+                .await
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?,
+            )
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
         let agent_user = s
@@ -2928,21 +3452,10 @@ pub async fn create_delegation(
             return Err(ApiError::policy_denied(trace_id));
         }
 
-        let org_bytes = parse_uuid_bytes(&ctx.session.user.org_id)
-            .ok_or_else(|| ApiError::invalid_request(trace_id))?;
-        let del_bytes =
-            parse_uuid_bytes(&delegation_id).ok_or_else(|| ApiError::invalid_request(trace_id))?;
-        let mut pre = Vec::with_capacity(48);
-        pre.extend_from_slice(b"ORBITRA/GRANT/1\0");
-        pre.extend_from_slice(&org_bytes);
-        pre.extend_from_slice(&del_bytes);
-        let grant_id = hex_prefixed(&sha256(&pre));
+        let grant_hash = grant_hash_opt.ok_or_else(|| ApiError::invalid_request(trace_id))?;
+        let grant_id = hex_prefixed(&grant_hash);
 
-        let signer = t_row
-            .admins
-            .first()
-            .cloned()
-            .unwrap_or_else(|| ctx.session.user.wallet.clone());
+        let signer = signer_preview;
         let nonce = hex_prefixed(&sha256(
             format!("DELEGATE:{delegation_id}:{prep_id}").as_bytes(),
         ));
@@ -2950,13 +3463,17 @@ pub async fn create_delegation(
         if !s.active_nonces.insert(nkey) {
             return Err(state_conflict(trace_id));
         }
-        let unsigned_b64 = base64_encode(
-            format!(
-                "XDR:DELEGATE:{}:{grant_id}:{}",
-                t_row.treasury.contract, agent_user.wallet
+        let unsigned_b64 = if auth.mode == orbitra_rail_common::Mode::Testnet {
+            testnet_unsigned_xdr.ok_or_else(|| ApiError::dependency_unavailable(trace_id))?
+        } else {
+            base64_encode(
+                format!(
+                    "XDR:DELEGATE:{}:{grant_id}:{}",
+                    t_row.treasury.contract, agent_user.wallet
+                )
+                .as_bytes(),
             )
-            .as_bytes(),
-        );
+        };
         let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
         let expires_at = format_utc_rfc3339(expires_at_secs);
         let prepared = Prepared {
@@ -2996,6 +3513,10 @@ pub async fn create_delegation(
                 expires_at_secs,
                 tx_hash: None,
                 closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: None,
                 action: GovernanceAction::CreateDelegation {
                     treasury_id: treasury_id.to_owned(),
                     delegation,
@@ -3055,6 +3576,54 @@ pub async fn revoke_delegation(
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
+    let signer_preview = t_row
+        .admins
+        .first()
+        .cloned()
+        .unwrap_or_else(|| ctx.session.user.wallet.clone());
+    let testnet_unsigned_xdr = if auth.mode == orbitra_rail_common::Mode::Testnet {
+        let valid_target = {
+            let s = backend.store.read().expect("backend read lock");
+            s.delegations.get(delegation_id).is_some_and(|d| {
+                d.delegation.org_id == ctx.session.user.org_id
+                    && d.delegation.treasury_id == treasury_id
+                    && !d.delegation.revoked
+                    && d.grant_id == body.digest
+            })
+        };
+        if valid_target {
+            let grant_bytes = body
+                .digest
+                .strip_prefix("0x")
+                .filter(|h| h.len() == 64)
+                .and_then(|h| {
+                    let mut out = [0u8; 32];
+                    for (i, slot) in out.iter_mut().enumerate() {
+                        *slot = u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).ok()?;
+                    }
+                    Some(out)
+                })
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            let admin_sc = crate::rails::encode_sc_address(&signer_preview)
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            let gid_sc = crate::rails::encode_sc_bytes(&grant_bytes);
+            Some(
+                crate::rails::try_prepare_soroban_invoke_xdr(
+                    &backend.config.rails.soroban_rpc_url,
+                    &signer_preview,
+                    &t_row.treasury.contract,
+                    "remove",
+                    &[admin_sc, gid_sc],
+                )
+                .await
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?,
+            )
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
         let d_row = s
@@ -3069,11 +3638,7 @@ pub async fn revoke_delegation(
         if d_row.delegation.revoked || d_row.grant_id != body.digest {
             return Err(state_conflict(trace_id));
         }
-        let signer = t_row
-            .admins
-            .first()
-            .cloned()
-            .unwrap_or_else(|| ctx.session.user.wallet.clone());
+        let signer = signer_preview;
         let nonce = hex_prefixed(&sha256(
             format!("REMOVE_GRANT:{delegation_id}:{prep_id}").as_bytes(),
         ));
@@ -3081,13 +3646,17 @@ pub async fn revoke_delegation(
         if !s.active_nonces.insert(nkey) {
             return Err(state_conflict(trace_id));
         }
-        let unsigned_b64 = base64_encode(
-            format!(
-                "XDR:REMOVE_GRANT:{}:{}",
-                t_row.treasury.contract, body.digest
+        let unsigned_b64 = if auth.mode == orbitra_rail_common::Mode::Testnet {
+            testnet_unsigned_xdr.ok_or_else(|| ApiError::dependency_unavailable(trace_id))?
+        } else {
+            base64_encode(
+                format!(
+                    "XDR:REMOVE_GRANT:{}:{}",
+                    t_row.treasury.contract, body.digest
+                )
+                .as_bytes(),
             )
-            .as_bytes(),
-        );
+        };
         let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
         let expires_at = format_utc_rfc3339(expires_at_secs);
         let prepared = Prepared {
@@ -3116,6 +3685,10 @@ pub async fn revoke_delegation(
                 expires_at_secs,
                 tx_hash: None,
                 closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: None,
                 action: GovernanceAction::RevokeDelegation {
                     treasury_id: treasury_id.to_owned(),
                     delegation_id: delegation_id.to_owned(),
@@ -3156,7 +3729,8 @@ pub async fn list_ledger(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, true, trace_id)?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Member, true, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -3212,7 +3786,15 @@ pub async fn list_audit(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::HumanAuditExport, true, trace_id)?;
+    let session = auth_read_fresh(
+        auth,
+        backend,
+        headers,
+        Permission::HumanAuditExport,
+        true,
+        trace_id,
+    )
+    .await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -3311,6 +3893,31 @@ async fn treasury_pause_resume(
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
+    let testnet_unsigned_xdr = if auth.mode == orbitra_rail_common::Mode::Testnet
+        && ((is_pause && !t_row.treasury.paused) || (!is_pause && t_row.treasury.paused))
+    {
+        let signer_preview = t_row
+            .admins
+            .first()
+            .cloned()
+            .unwrap_or_else(|| ctx.session.user.wallet.clone());
+        let admin_sc = crate::rails::encode_sc_address(&signer_preview)
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+        let paused_sc = crate::rails::encode_sc_bool(is_pause);
+        Some(
+            crate::rails::try_prepare_soroban_invoke_xdr(
+                &backend.config.rails.soroban_rpc_url,
+                &signer_preview,
+                &t_row.treasury.contract,
+                "set_pause",
+                &[admin_sc, paused_sc],
+            )
+            .await
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?,
+        )
+    } else {
+        None
+    };
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
         if is_pause && t_row.treasury.paused {
@@ -3368,15 +3975,19 @@ async fn treasury_pause_resume(
         if !s.active_nonces.insert(nkey) {
             return Err(state_conflict(trace_id));
         }
-        let unsigned_b64 = base64_encode(
-            format!(
-                "XDR:{}:{}:{}",
-                op_name.to_uppercase(),
-                t_row.treasury.contract,
-                body.digest
+        let unsigned_b64 = if auth.mode == orbitra_rail_common::Mode::Testnet {
+            testnet_unsigned_xdr.ok_or_else(|| ApiError::dependency_unavailable(trace_id))?
+        } else {
+            base64_encode(
+                format!(
+                    "XDR:{}:{}:{}",
+                    op_name.to_uppercase(),
+                    t_row.treasury.contract,
+                    body.digest
+                )
+                .as_bytes(),
             )
-            .as_bytes(),
-        );
+        };
         let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
         let expires_at = format_utc_rfc3339(expires_at_secs);
         let prepared = Prepared {
@@ -3405,6 +4016,10 @@ async fn treasury_pause_resume(
                 expires_at_secs,
                 tx_hash: None,
                 closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: None,
                 action: if is_pause {
                     GovernanceAction::PauseTreasury {
                         treasury_id: treasury_id.to_owned(),

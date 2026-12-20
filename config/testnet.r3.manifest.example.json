@@ -1,0 +1,218 @@
+{
+  "schema_version": "r3-isolation.v1",
+  "manifest_version": 1,
+  "release": "R3-Closure-2",
+  "isolation_policy": "strict-1to1-per-treasury",
+  "invariants": [
+    "evidence/lead/ and config/testnet.manifest.json are frozen R2.1 provenance artifacts and MUST NEVER be modified.",
+    "T1 and T2 MUST have pairwise disjoint treasury_policy.contract_id, epoch_hex, admins, operators, enabled rails.*.contract_id, and enabled evm.* addresses.",
+    "No contract ID or EVM address under treasuries.T1 or treasuries.T2 may equal any contract ID or address in config/testnet.manifest.json.",
+    "Under capability-gated fallback (ADR-F1 Option B), unprovisioned rails on T2 MUST set enabled=false, contract_id=null, and MUST be omitted from policy_allowlisted_rails."
+  ],
+  "networks": {
+    "stellar": {
+      "network": "testnet",
+      "network_passphrase": "Test SDF Network ; September 2015",
+      "rpc_url": "https://soroban-testnet.stellar.org"
+    },
+    "evm": {
+      "network": "sepolia",
+      "chain_id": 11155111
+    }
+  },
+  "r2_1_provenance": {
+    "source_manifest": "config/testnet.manifest.json",
+    "evidence_dir": "evidence/lead/",
+    "status": "FROZEN_DO_NOT_MUTATE",
+    "contracts": {
+      "stellar": {
+        "treasuryPolicy": "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+        "railCctp": "CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T",
+        "railLayerzero": "CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR",
+        "railAxelar": "CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE",
+        "orblzSac": "CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO",
+        "orbaxIts": "CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4"
+      },
+      "sepolia": {
+        "orbitraVault": "0x1324eE360C5e0B18fc793DE9712F3266447Da7BA",
+        "referenceDeposit": "0x2A4951dec50691aCe423b828eDeA7bb190838F7d",
+        "orbitraTestOft": "0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342",
+        "orbaxInterchainAsset": "0xd1b6312217c8ce503be60a067a3b70a663941d8a"
+      }
+    }
+  },
+  "shared_artifacts": {
+    "treasury_policy_wasm_hash": "PENDING_DEPLOYMENT",
+    "rail_cctp_wasm_hash": "PENDING_DEPLOYMENT",
+    "rail_layerzero_wasm_hash": "PENDING_DEPLOYMENT",
+    "rail_axelar_wasm_hash": "PENDING_DEPLOYMENT"
+  },
+  "treasuries": {
+    "T1": {
+      "treasury_id": "T1",
+      "role": "primary-isolated-r3-treasury",
+      "status": "PENDING_DEPLOYMENT",
+      "epoch_hex": "PENDING_DEPLOYMENT",
+      "admins": [
+        "PENDING_DEPLOYMENT"
+      ],
+      "operators": [
+        "PENDING_DEPLOYMENT"
+      ],
+      "stellar": {
+        "deployer": "PENDING_DEPLOYMENT",
+        "treasury_policy": {
+          "contract_id": "PENDING_DEPLOYMENT",
+          "salt_hex": "PENDING_DEPLOYMENT",
+          "wasm_hash": "PENDING_DEPLOYMENT",
+          "deploy_tx_hash": "PENDING_DEPLOYMENT"
+        },
+        "rails": {
+          "cctp": {
+            "enabled": true,
+            "contract_id": "PENDING_DEPLOYMENT",
+            "salt_hex": "PENDING_DEPLOYMENT",
+            "wasm_hash": "PENDING_DEPLOYMENT",
+            "provider": "PENDING_DEPLOYMENT",
+            "token": "PENDING_DEPLOYMENT",
+            "source_domain": 27,
+            "destination_domain": 0,
+            "reference_deposit_evm": "PENDING_DEPLOYMENT",
+            "deploy_tx_hash": "PENDING_DEPLOYMENT"
+          },
+          "layerzero": {
+            "enabled": true,
+            "contract_id": "PENDING_DEPLOYMENT",
+            "salt_hex": "PENDING_DEPLOYMENT",
+            "wasm_hash": "PENDING_DEPLOYMENT",
+            "endpoint": "CALTBA5S6GRJEHAXFP45LGGLKWWAF7HTZCPNUBUJF2HWWRRLQNV35AIV",
+            "xlm_sac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+            "sac_token": "PENDING_DEPLOYMENT",
+            "remote_peer_b32": "PENDING_DEPLOYMENT",
+            "epoch_hex": "PENDING_DEPLOYMENT",
+            "deploy_tx_hash": "PENDING_DEPLOYMENT"
+          },
+          "axelar": {
+            "enabled": true,
+            "contract_id": "PENDING_DEPLOYMENT",
+            "salt_hex": "PENDING_DEPLOYMENT",
+            "wasm_hash": "PENDING_DEPLOYMENT",
+            "provider": "CC7LAC4S7KAPIM26WKWFSOXWLNLSG7EXTC2EVY2H2UPKSTX3Z2A7M5YP",
+            "token": "PENDING_DEPLOYMENT",
+            "token_id_hex": "PENDING_DEPLOYMENT",
+            "deploy_tx_hash": "PENDING_DEPLOYMENT"
+          }
+        },
+        "policy_allowlisted_rails": [
+          "PENDING_DEPLOYMENT"
+        ]
+      },
+      "evm": {
+        "orbitra_vault": {
+          "enabled": true,
+          "address": "PENDING_DEPLOYMENT",
+          "source_treasury_b32": "PENDING_DEPLOYMENT",
+          "source_messenger_b32": "PENDING_DEPLOYMENT",
+          "source_token_b32": "PENDING_DEPLOYMENT",
+          "reference_deposit": "PENDING_DEPLOYMENT",
+          "deploy_tx_hash": "PENDING_DEPLOYMENT"
+        },
+        "orbitra_test_oft": {
+          "enabled": true,
+          "address": "PENDING_DEPLOYMENT",
+          "peer_stellar_b32": "PENDING_DEPLOYMENT",
+          "set_peer_tx_hash": "PENDING_DEPLOYMENT",
+          "deploy_tx_hash": "PENDING_DEPLOYMENT"
+        }
+      },
+      "capabilities": {
+        "cctp": true,
+        "layerzero": true,
+        "axelar": true
+      }
+    },
+    "T2": {
+      "treasury_id": "T2",
+      "role": "secondary-isolated-r3-treasury",
+      "status": "PENDING_DEPLOYMENT",
+      "epoch_hex": "PENDING_DEPLOYMENT",
+      "admins": [
+        "PENDING_DEPLOYMENT"
+      ],
+      "operators": [
+        "PENDING_DEPLOYMENT"
+      ],
+      "stellar": {
+        "deployer": "PENDING_DEPLOYMENT",
+        "treasury_policy": {
+          "contract_id": "PENDING_DEPLOYMENT",
+          "salt_hex": "PENDING_DEPLOYMENT",
+          "wasm_hash": "PENDING_DEPLOYMENT",
+          "deploy_tx_hash": "PENDING_DEPLOYMENT"
+        },
+        "rails": {
+          "cctp": {
+            "enabled": true,
+            "contract_id": "PENDING_DEPLOYMENT",
+            "salt_hex": "PENDING_DEPLOYMENT",
+            "wasm_hash": "PENDING_DEPLOYMENT",
+            "provider": "PENDING_DEPLOYMENT",
+            "token": "PENDING_DEPLOYMENT",
+            "source_domain": 27,
+            "destination_domain": 0,
+            "reference_deposit_evm": "PENDING_DEPLOYMENT",
+            "deploy_tx_hash": "PENDING_DEPLOYMENT"
+          },
+          "layerzero": {
+            "enabled": true,
+            "contract_id": "PENDING_DEPLOYMENT",
+            "salt_hex": "PENDING_DEPLOYMENT",
+            "wasm_hash": "PENDING_DEPLOYMENT",
+            "endpoint": "CALTBA5S6GRJEHAXFP45LGGLKWWAF7HTZCPNUBUJF2HWWRRLQNV35AIV",
+            "xlm_sac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+            "sac_token": "PENDING_DEPLOYMENT",
+            "remote_peer_b32": "PENDING_DEPLOYMENT",
+            "epoch_hex": "PENDING_DEPLOYMENT",
+            "deploy_tx_hash": "PENDING_DEPLOYMENT"
+          },
+          "axelar": {
+            "enabled": true,
+            "contract_id": "PENDING_DEPLOYMENT",
+            "salt_hex": "PENDING_DEPLOYMENT",
+            "wasm_hash": "PENDING_DEPLOYMENT",
+            "provider": "CC7LAC4S7KAPIM26WKWFSOXWLNLSG7EXTC2EVY2H2UPKSTX3Z2A7M5YP",
+            "token": "PENDING_DEPLOYMENT",
+            "token_id_hex": "PENDING_DEPLOYMENT",
+            "deploy_tx_hash": "PENDING_DEPLOYMENT"
+          }
+        },
+        "policy_allowlisted_rails": [
+          "PENDING_DEPLOYMENT"
+        ]
+      },
+      "evm": {
+        "orbitra_vault": {
+          "enabled": true,
+          "address": "PENDING_DEPLOYMENT",
+          "source_treasury_b32": "PENDING_DEPLOYMENT",
+          "source_messenger_b32": "PENDING_DEPLOYMENT",
+          "source_token_b32": "PENDING_DEPLOYMENT",
+          "reference_deposit": "PENDING_DEPLOYMENT",
+          "deploy_tx_hash": "PENDING_DEPLOYMENT"
+        },
+        "orbitra_test_oft": {
+          "enabled": true,
+          "address": "PENDING_DEPLOYMENT",
+          "peer_stellar_b32": "PENDING_DEPLOYMENT",
+          "set_peer_tx_hash": "PENDING_DEPLOYMENT",
+          "deploy_tx_hash": "PENDING_DEPLOYMENT"
+        }
+      },
+      "capabilities": {
+        "cctp": true,
+        "layerzero": true,
+        "axelar": true
+      }
+    }
+  }
+}

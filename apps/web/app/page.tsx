@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EVIDENCE_BADGE_MAP, FIXTURE_SCENARIOS, LIVE_TESTNET_PROOFS, getCanonicalRoutes, getCanonicalUrl, getOrbitraMode } from "../src/docs";
+import { HeroStarfieldCanvas } from "../src/components/ui/animated-shader-hero";
 import { FlowSteps } from "../src/ui/home/flow-steps";
 import { HeroGraph } from "../src/ui/home/hero-graph";
 import { Icon, Pill } from "../src/ui/home/icon";
@@ -42,6 +43,7 @@ export default function HomePage() {
   return (
     <>
       <section className="hero hero-home">
+        <HeroStarfieldCanvas className="orb-hero-starfield" />
         <div className="aurora" aria-hidden="true">
           <i />
           <i />

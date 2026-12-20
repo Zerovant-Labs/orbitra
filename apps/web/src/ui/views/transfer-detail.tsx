@@ -2,33 +2,64 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { SCREEN_STATES, TOAST_COPY, formatAtomicAmount, useTreasury, type ActionGuardResult } from "../../client";
+import {
+  SCREEN_STATES,
+  formatAtomicAmount,
+  getRouteMeta,
+  resolveAssetDisplay,
+  useTreasury,
+  type ActionGuardResult,
+  type NetworkId,
+} from "../../client";
 import { AppFrame } from "../app-shell";
-import { AlertBox, Badge, Card, CardHead, Field, GuardNotice, Icon, Kv, RefTimeline, Empty, FeedbackBanner } from "./transfer-bits";
+import {
+  AlertBox,
+  Badge,
+  Card,
+  CardHead,
+  Empty,
+  FeedbackBanner,
+  Field,
+  GuardNotice,
+  Icon,
+  Kv,
+  RefTimeline,
+} from "./transfer-bits";
+
+type CopyStatus = "idle" | "copied" | "failed";
 
 function RawAmount({ amount, decimals, symbol }: { amount: string; decimals: number; symbol: string }) {
   const { setToast } = useTreasury();
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<CopyStatus>("idle");
+
   async function copyRaw() {
+    let ok = false;
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(amount);
+        ok = true;
       }
     } catch {
-      /* fall through to toast */
+      ok = false;
     }
-    setCopied(true);
-    setToast(TOAST_COPY.copied);
-    window.setTimeout(() => setCopied(false), 1800);
+    if (ok) {
+      setCopyStatus("copied");
+      setToast("Copied.");
+    } else {
+      setCopyStatus("failed");
+      setToast("Clipboard unavailable. Copy the raw integer shown beside the formatted amount.");
+    }
+    window.setTimeout(() => setCopyStatus("idle"), 2000);
   }
+
   return (
-    <div className="flex wraprow">
+    <div className="flex wraprow" style={{ alignItems: "center", gap: 8 }}>
       <span className="num">
         {formatAtomicAmount(amount, decimals)} {symbol}
       </span>
       <span className="small mono">({amount})</span>
-      <button type="button" className="btn s ghost" onClick={copyRaw} aria-label={`Copy raw amount ${amount} ${symbol}`}>
-        <Icon name="copy" size={13} /> {copied ? "Copied" : "Copy raw"}
+      <button type="button" className="btn s ghost" onClick={() => void copyRaw()} aria-label={`Copy raw amount ${amount} ${symbol}`}>
+        <Icon name="copy" size={13} /> {copyStatus === "copied" ? "Copied" : copyStatus === "failed" ? "Copy failed" : "Copy raw"}
       </button>
     </div>
   );
@@ -70,8 +101,18 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
   }
 
   const isUnknown = bundle.intent.status === "SUBMISSION_UNKNOWN";
-  const prepGuard = guard("prepare", { expectedNetwork: "stellar:testnet", hasUnknownSubmission: isUnknown });
-  const submitGuard = guard("submit", { expectedNetwork: "stellar:testnet", hasUnknownSubmission: isUnknown });
+  const routeMeta = getRouteMeta(bundle.route);
+  const assetDisplay = resolveAssetDisplay(bundle.asset, bundle.route);
+  const nextPhase = bundle.intent.status === "AUTHORIZED" ? "RESERVE" : "DISPATCH";
+  const expectedPrepNetwork: NetworkId =
+    nextPhase === "DISPATCH" && bundle.route === "cctp-sepolia-stellar-usdc-v1"
+      ? "eip155:11155111"
+      : "stellar:testnet";
+  const expectedDispatchNetwork: NetworkId =
+    bundle.route === "cctp-sepolia-stellar-usdc-v1" ? "eip155:11155111" : "stellar:testnet";
+
+  const prepGuard = guard("prepare", { expectedNetwork: expectedPrepNetwork, hasUnknownSubmission: isUnknown });
+  const submitGuard = guard("submit", { expectedNetwork: expectedDispatchNetwork, hasUnknownSubmission: isUnknown });
   const cancelGuard = guard("cancel", { hasUnknownSubmission: isUnknown });
 
   const unknownHash = state.unknownTxHashes[bundle.intent.id];
@@ -101,13 +142,33 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
 
         <Card labelledBy="td-amount-h">
           <CardHead title="Amount" id="td-amount-h" />
-          <RawAmount amount={bundle.sourceGross} decimals={7} symbol="USDC" />
+          <RawAmount amount={bundle.sourceGross} decimals={assetDisplay.decimals} symbol={assetDisplay.symbol} />
           <div style={{ marginTop: 12 }}>
-            <Kv label="Actual fee"><span className="num">{bundle.actualFee}</span></Kv>
-            <Kv label="Actual credit"><span className="num">{bundle.actualCredit}</span></Kv>
-            <Kv label="Claim remaining"><span className="num">{bundle.claimRemaining}</span></Kv>
+            <Kv label="Actual fee">
+              <span className="num">
+                {formatAtomicAmount(bundle.actualFee, assetDisplay.destDecimals)} {assetDisplay.symbol} ({bundle.actualFee})
+              </span>
+            </Kv>
+            <Kv label="Actual credit">
+              <span className="num">
+                {formatAtomicAmount(bundle.actualCredit, assetDisplay.destDecimals)} {assetDisplay.symbol} ({bundle.actualCredit})
+              </span>
+            </Kv>
+            <Kv label="Claim remaining">
+              <span className="num">
+                {formatAtomicAmount(bundle.claimRemaining, assetDisplay.destDecimals)} {assetDisplay.symbol} ({bundle.claimRemaining})
+              </span>
+            </Kv>
           </div>
         </Card>
+
+        {routeMeta.requiresSepoliaErc20Approve ? (
+          <AlertBox
+            title="Inbound CCTP ERC-20 approve pre-step"
+            desc="When preparing DISPATCH on cctp-sepolia-stellar-usdc-v1, if Sepolia USDC allowance for SEPOLIA_MESSENGER is below gross, the first preparation returns Phase::Approve. Sign approve in your Sepolia wallet, then prepare DISPATCH again to run depositForBurnWithHook."
+            tone="warn"
+          />
+        ) : null}
 
         <div className="app-split">
           <div className="stack">
@@ -169,7 +230,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
               <CardHead title="Receipt" id="td-receipt-h" />
               {bundle.receipt ? (
                 <p className="num">
-                  Receipt observed {bundle.receipt.observedAt} · Net {bundle.receipt.actual} · Fee {bundle.receipt.fee}
+                  Receipt observed {bundle.receipt.observedAt} · Net {formatAtomicAmount(bundle.receipt.actual, assetDisplay.destDecimals)} ({bundle.receipt.actual}) · Fee {bundle.receipt.fee}
                 </p>
               ) : (
                 <p className="small">{SCREEN_STATES.partial}</p>
@@ -202,14 +263,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                   type="button"
                   className="btn primary"
                   disabled={!prepGuard.allowed || isUnknown}
-                  onClick={() =>
-                    setFeedback(
-                      prepareIntentOperation(
-                        bundle.intent.id,
-                        bundle.intent.status === "AUTHORIZED" ? "RESERVE" : "DISPATCH"
-                      )
-                    )
-                  }
+                  onClick={() => setFeedback(prepareIntentOperation(bundle.intent.id, nextPhase))}
                 >
                   Prepare transaction
                 </button>

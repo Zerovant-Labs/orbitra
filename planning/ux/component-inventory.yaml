@@ -46,23 +46,3 @@
   name: Chart
   content: asset-only horizontal comparison bars
   accessibility: include values and equivalent table, never combine currencies
-- id: C13
-  name: Preloader
-  content: branching chain network and load counter
-  accessibility: decorative, aria-hidden, no pointer capture, hidden under reduced motion
-- id: C14
-  name: HeroNetwork
-  content: Stellar, three rails and Ethereum Sepolia with rail tabs and four stages; unsupported Layer 2 chains marked
-  accessibility: keyboard operable tabs and stages, no animation under reduced motion
-- id: C15
-  name: EnvironmentNotice
-  content: testnet or fixture mode strip on the landing page
-  accessibility: named complementary region with text status
-- id: C16
-  name: CommandMenu
-  content: page search opened by button or Cmd/Ctrl+K
-  accessibility: dialog with labeled search input
-- id: C17
-  name: ThemeDial
-  content: dark and light theme switch
-  accessibility: keyboard operable, no transition under reduced motion

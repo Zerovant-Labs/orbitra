@@ -1,8 +1,13 @@
 pub mod auth;
+pub mod auth_r3;
 pub mod health;
+pub mod identity_r3;
 pub mod intents;
+pub mod org_r3;
 pub mod pg;
+pub mod prep_r3;
 pub mod rails;
+pub mod ratelimit;
 pub mod reports;
 pub mod treasury;
 
@@ -273,6 +278,27 @@ fn manifest_assets() -> Vec<Asset> {
             symbol: "ETH".to_owned(),
             test_only: true,
         },
+        Asset {
+            id: "runtime:ORBLZ:SAC".to_owned(),
+            network: NetworkId::StellarTestnet,
+            decimals: 7,
+            symbol: "ORBLZ".to_owned(),
+            test_only: true,
+        },
+        Asset {
+            id: "runtime:ORBLZ:OFT".to_owned(),
+            network: NetworkId::Eip15511155111,
+            decimals: 6,
+            symbol: "ORBLZ".to_owned(),
+            test_only: true,
+        },
+        Asset {
+            id: "runtime:ORBAX:ITS".to_owned(),
+            network: NetworkId::StellarTestnet,
+            decimals: 6,
+            symbol: "ORBAX".to_owned(),
+            test_only: true,
+        },
     ]
 }
 
@@ -399,6 +425,13 @@ async fn challenge_endpoint(
 ) -> Result<Response, ApiError> {
     let trace_id = state.auth.next_trace_id();
     let headers = req.headers().clone();
+    ratelimit::check_rate_limit(
+        "auth_challenge",
+        &ratelimit::extract_client_key(&headers),
+        60,
+        std::time::Duration::from_secs(60),
+        &trace_id,
+    )?;
     let bytes = read_limited_body(req, &trace_id).await?;
     let resp = handle_challenge(&state.auth, &headers, &bytes, &trace_id).await?;
     let Some(ref backend) = state.backend else {
@@ -412,14 +445,36 @@ async fn challenge_endpoint(
     if let Ok(Json(ch)) = Json::<Challenge>::from_bytes(&body_bytes) {
         let exp = treasury::parse_rfc3339_utc_seconds(&ch.expires_at)
             .unwrap_or_else(|_| state.auth.now_secs().saturating_add(120));
-        backend.record_challenge(
-            ch.id,
-            req_body.org_id,
-            req_body.wallet,
-            req_body.kind,
-            ch.payload,
-            exp,
-        );
+        if let Some(rec) = state.auth.challenge_record(&ch.id) {
+            if let Some(ref pg) = backend.pg {
+                pg.persist_auth_challenge_r3(&rec, None)
+                    .await
+                    .map_err(|_| ApiError::dependency_unavailable(&trace_id))?;
+            }
+            let request_id = format!("LINK_ACCOUNT:{}:{}", req_body.org_id, req_body.org_id);
+            backend.record_challenge_r3(
+                ch.id,
+                req_body.org_id,
+                req_body.wallet,
+                req_body.kind,
+                ch.payload,
+                exp,
+                rec.expected_domain,
+                rec.expected_uri,
+                rec.nonce,
+                request_id,
+                rec.server_pubkey,
+            );
+        } else {
+            backend.record_challenge(
+                ch.id,
+                req_body.org_id,
+                req_body.wallet,
+                req_body.kind,
+                ch.payload,
+                exp,
+            );
+        }
     }
     Ok(Response::from_parts(
         parts,
@@ -427,24 +482,101 @@ async fn challenge_endpoint(
     ))
 }
 
+fn token_from_set_cookie(headers: &HeaderMap) -> Option<String> {
+    let prefix = format!("{}=", auth::SESSION_COOKIE_NAME);
+    for val in headers.get_all(header::SET_COOKIE) {
+        if let Ok(s) = val.to_str() {
+            if let Some(first) = s.split(';').next() {
+                if let Some(tok) = first.trim().strip_prefix(&prefix) {
+                    if !tok.is_empty() {
+                        return Some(tok.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 async fn verify_endpoint(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
     let headers = req.headers().clone();
+    ratelimit::check_rate_limit(
+        "auth_verify",
+        &ratelimit::extract_client_key(&headers),
+        60,
+        std::time::Duration::from_secs(60),
+        &trace_id,
+    )?;
     let bytes = read_limited_body(req, &trace_id).await?;
-    handle_verify(&state, &headers, &bytes, &trace_id).await
+    let challenge_id_opt =
+        parse_json_body::<orbitra_rail_common::Verify>(&headers, &bytes, &trace_id)
+            .await
+            .ok()
+            .map(|v| v.challenge_id);
+    let resp = handle_verify(&state.auth, &headers, &bytes, &trace_id).await?;
+    if let Some(ref backend) = state.backend {
+        if let Some(ref pg) = backend.pg {
+            if let Some(tok) = token_from_set_cookie(resp.headers()) {
+                let tok_hash = auth::sha256(tok.as_bytes());
+                if let Some(sess_rec) = state.auth.session_record_by_token(&tok) {
+                    if let Some(ch_id) = challenge_id_opt.as_deref() {
+                        match pg
+                            .consume_auth_challenge_r3(
+                                &sess_rec.org_id,
+                                ch_id,
+                                state.auth.now_secs(),
+                            )
+                            .await
+                        {
+                            Ok(Some(_)) => {}
+                            Ok(None) => {
+                                state.auth.set_session_revoked(&tok_hash, true);
+                                return Err(ApiError::session_required(&trace_id));
+                            }
+                            Err(_) => {
+                                state.auth.set_session_revoked(&tok_hash, true);
+                                return Err(ApiError::dependency_unavailable(&trace_id));
+                            }
+                        }
+                    }
+                    if pg.insert_session_r3(&tok_hash, &sess_rec).await.is_err() {
+                        state.auth.set_session_revoked(&tok_hash, true);
+                        return Err(ApiError::dependency_unavailable(&trace_id));
+                    }
+                }
+            }
+        }
+    }
+    Ok(resp)
 }
 
 async fn logout_endpoint(
-    State(state): State<AuthState>,
+    State(state): State<AppState>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let trace_id = state.next_trace_id();
+    let trace_id = state.auth.next_trace_id();
     let headers = req.headers().clone();
+    let prior_tok = auth::extract_session_token(&headers).ok().flatten();
+    let prior_org = prior_tok
+        .as_deref()
+        .and_then(|t| state.auth.session_record_by_token(t))
+        .map(|r| r.org_id);
     let bytes = read_limited_body(req, &trace_id).await?;
-    handle_logout(&state, &headers, &bytes, &trace_id)
+    let resp = handle_logout(&state.auth, &headers, &bytes, &trace_id)?;
+    if let (Some(ref backend), Some(tok), Some(org_id)) = (&state.backend, prior_tok, prior_org) {
+        if let Some(ref pg) = backend.pg {
+            let tok_hash = auth::sha256(tok.as_bytes());
+            if pg.revoke_session_r3(&org_id, &tok_hash).await.is_err() {
+                state.auth.set_session_revoked(&tok_hash, false);
+                return Err(ApiError::dependency_unavailable(&trace_id));
+            }
+        }
+    }
+    Ok(resp)
 }
 
 async fn me_endpoint(
@@ -1750,6 +1882,233 @@ async fn record_transaction(
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
+async fn select_org_endpoint(
+    State(state): State<AppState>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let prior_tok = auth::extract_session_token(req.headers()).ok().flatten();
+    let prior_org = prior_tok
+        .as_deref()
+        .and_then(|t| state.auth.session_record_by_token(t))
+        .map(|r| r.org_id);
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    let resp = org_r3::select_organization(&state.auth, backend, req, &trace_id).await?;
+    if let Some(ref pg) = backend.pg {
+        let new_tok_opt = token_from_set_cookie(resp.headers());
+        let new_hash_opt = new_tok_opt.as_deref().map(|t| auth::sha256(t.as_bytes()));
+        if let (Some(old_tok), Some(old_org)) = (&prior_tok, &prior_org) {
+            let old_hash = auth::sha256(old_tok.as_bytes());
+            if pg.revoke_session_r3(old_org, &old_hash).await.is_err() {
+                state.auth.set_session_revoked(&old_hash, false);
+                if let Some(ref nh) = new_hash_opt {
+                    state.auth.set_session_revoked(nh, true);
+                }
+                return Err(ApiError::dependency_unavailable(&trace_id));
+            }
+        }
+        if let (Some(new_tok), Some(new_hash)) = (new_tok_opt.as_deref(), new_hash_opt.as_ref()) {
+            if let Some(new_rec) = state.auth.session_record_by_token(new_tok) {
+                if pg.insert_session_r3(new_hash, &new_rec).await.is_err() {
+                    state.auth.set_session_revoked(new_hash, true);
+                    if let Some(ref old_tok) = prior_tok {
+                        state
+                            .auth
+                            .set_session_revoked(&auth::sha256(old_tok.as_bytes()), false);
+                    }
+                    return Err(ApiError::dependency_unavailable(&trace_id));
+                }
+            }
+        }
+    }
+    Ok(resp)
+}
+
+async fn register_challenge_endpoint(
+    State(state): State<AppState>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    ratelimit::check_rate_limit(
+        "auth_register",
+        &ratelimit::extract_client_key(req.headers()),
+        30,
+        std::time::Duration::from_secs(60),
+        &trace_id,
+    )?;
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    auth_r3::register_challenge(&state.auth, backend, req, &trace_id).await
+}
+
+async fn register_verify_endpoint(
+    State(state): State<AppState>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    ratelimit::check_rate_limit(
+        "auth_register",
+        &ratelimit::extract_client_key(req.headers()),
+        30,
+        std::time::Duration::from_secs(60),
+        &trace_id,
+    )?;
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    auth_r3::register_verify(&state.auth, backend, req, &trace_id).await
+}
+
+async fn invite_challenge_endpoint(
+    State(state): State<AppState>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    ratelimit::check_rate_limit(
+        "auth_invite",
+        &ratelimit::extract_client_key(req.headers()),
+        30,
+        std::time::Duration::from_secs(60),
+        &trace_id,
+    )?;
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    auth_r3::invitation_challenge(&state.auth, backend, req, &trace_id).await
+}
+
+async fn invite_accept_endpoint(
+    State(state): State<AppState>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    ratelimit::check_rate_limit(
+        "auth_invite",
+        &ratelimit::extract_client_key(req.headers()),
+        30,
+        std::time::Duration::from_secs(60),
+        &trace_id,
+    )?;
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    auth_r3::invitation_accept(&state.auth, backend, req, &trace_id).await
+}
+
+async fn org_members_list(
+    State(state): State<AppState>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    org_r3::list_members(&state.auth, backend, &org_id, &headers, &trace_id).await
+}
+
+async fn org_invitations_list(
+    State(state): State<AppState>,
+    Path(org_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    org_r3::list_invitations(&state.auth, backend, &org_id, &headers, &trace_id).await
+}
+
+async fn org_invitations_create(
+    State(state): State<AppState>,
+    Path(org_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    org_r3::create_invitation(&state.auth, backend, &org_id, req, &trace_id).await
+}
+
+async fn org_invitations_revoke(
+    State(state): State<AppState>,
+    Path((org_id, invitation_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    org_r3::revoke_invitation(
+        &state.auth,
+        backend,
+        &org_id,
+        &invitation_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn preparation_get(
+    State(state): State<AppState>,
+    Path(preparation_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    prep_r3::get_preparation(&state.auth, backend, &preparation_id, &headers, &trace_id).await
+}
+
+async fn preparation_broadcast(
+    State(state): State<AppState>,
+    Path(preparation_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    ratelimit::check_rate_limit(
+        "prep_broadcast",
+        &ratelimit::extract_client_key(req.headers()),
+        30,
+        std::time::Duration::from_secs(60),
+        &trace_id,
+    )?;
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    prep_r3::broadcast_preparation(&state.auth, backend, &preparation_id, req, &trace_id).await
+}
+
+async fn funding_prepare(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = state
+        .backend
+        .as_ref()
+        .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
+    prep_r3::prepare_funding(&state.auth, backend, &treasury_id, req, &trace_id).await
+}
+
 async fn fallback_not_found(State(state): State<AuthState>) -> Response {
     let mut resp = ApiError::not_found(state.next_trace_id()).into_response();
     apply_private_headers(resp.headers_mut());
@@ -1779,7 +2138,39 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .route("/api/v1/auth/challenge", post(challenge_endpoint))
         .route("/api/v1/auth/verify", post(verify_endpoint))
         .route("/api/v1/auth/logout", post(logout_endpoint))
+        .route(
+            "/api/v1/auth/select-organization",
+            post(select_org_endpoint),
+        )
+        .route(
+            "/api/v1/auth/register/challenge",
+            post(register_challenge_endpoint),
+        )
+        .route(
+            "/api/v1/auth/register/verify",
+            post(register_verify_endpoint),
+        )
+        .route(
+            "/api/v1/auth/invitations/challenge",
+            post(invite_challenge_endpoint),
+        )
+        .route(
+            "/api/v1/auth/invitations/accept",
+            post(invite_accept_endpoint),
+        )
         .route("/api/v1/me", get(me_endpoint))
+        .route(
+            "/api/v1/organizations/{orgId}/members",
+            get(org_members_list),
+        )
+        .route(
+            "/api/v1/organizations/{orgId}/invitations",
+            get(org_invitations_list).post(org_invitations_create),
+        )
+        .route(
+            "/api/v1/organizations/{orgId}/invitations/{invitationId}",
+            delete(org_invitations_revoke),
+        )
         .route(
             "/api/v1/treasuries",
             get(treasuries_list).post(create_treasury),
@@ -1859,9 +2250,18 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
             "/api/v1/treasuries/{treasuryId}/resume",
             post(resume_treasury),
         )
+        .route("/api/v1/preparations/{preparationId}", get(preparation_get))
+        .route(
+            "/api/v1/preparations/{preparationId}/broadcast",
+            post(preparation_broadcast),
+        )
         .route(
             "/api/v1/preparations/{preparationId}/transactions",
             post(record_transaction),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/funding/prepare",
+            post(funding_prepare),
         )
         .fallback(fallback_not_found)
         .layer(axum::middleware::from_fn_with_state(
@@ -1871,24 +2271,71 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .with_state(state)
 }
 
+fn pg_mutation_gate() -> &'static tokio::sync::Mutex<()> {
+    static GATE: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+    GATE.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
 async fn persist_after_mutation(
     State(state): State<AppState>,
     request: Request,
     next: axum::middleware::Next,
 ) -> Response {
+    let path = request.uri().path().to_owned();
+    let is_broadcast_route =
+        path.starts_with("/api/v1/preparations/") && path.ends_with("/broadcast");
+    // Direct-PG R3 auth routes commit org/user/challenge/session atomically inside their handlers.
+    // Never follow them with a snapshot sync that could turn a committed 201+Set-Cookie into 503.
+    let is_direct_pg_auth_route = matches!(
+        path.as_str(),
+        "/api/v1/auth/register/challenge"
+            | "/api/v1/auth/register/verify"
+            | "/api/v1/auth/invitations/challenge"
+            | "/api/v1/auth/invitations/accept"
+            | "/api/v1/auth/select-organization"
+    );
     let is_mutation = !matches!(
         *request.method(),
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
     );
+    // Broadcast commits claim and outcome via direct PostgreSQL transactions (AUD-002),
+    // independent of HTTP status class (202/422/502). Never snapshot-sync or roll it back.
+    if is_broadcast_route || is_direct_pg_auth_route {
+        return next.run(request).await;
+    }
+    let has_pg = state
+        .backend
+        .as_ref()
+        .is_some_and(|backend| backend.pg.is_some());
+    // Serialize PG-backed mutations so snapshot rollback cannot clobber a concurrent commit.
+    let _gate = if is_mutation && has_pg {
+        Some(pg_mutation_gate().lock().await)
+    } else {
+        None
+    };
+    let rollback_snapshot = if is_mutation && has_pg {
+        state
+            .backend
+            .as_ref()
+            .and_then(|backend| backend.store.read().ok().map(|guard| guard.clone()))
+    } else {
+        None
+    };
     let response = next.run(request).await;
     if is_mutation && response.status().as_u16() < 400 {
         if let Some(backend) = &state.backend {
             if let Some(pg) = &backend.pg {
                 if let Err(err) = pg.sync_from_backend(backend).await {
+                    if let Some(prev) = rollback_snapshot {
+                        if let Ok(mut guard) = backend.store.write() {
+                            *guard = prev;
+                        }
+                    }
                     let trace_id = state.auth.next_trace_id();
+                    let safe_stage = err.split(':').next().unwrap_or("sync_error");
+                    eprintln!("orbitra-api persist_after_mutation failed path={path} trace_id={trace_id} stage={safe_stage}");
                     let mut resp = ApiError::dependency_unavailable(trace_id).into_response();
                     apply_private_headers(resp.headers_mut());
-                    let _ = err;
                     return resp;
                 }
             }
@@ -2202,6 +2649,45 @@ pub fn seed_local_demo_state(backend: &BackendState) {
     );
 }
 
+fn sync_auth_from_backend(auth: &AuthState, backend: &BackendState) -> (usize, usize, usize) {
+    let s = backend.store.read().expect("backend store read lock");
+    for org in s.orgs.values() {
+        auth.seed_org(&org.id, &org.name);
+    }
+    for user in s.users.values() {
+        auth.seed_user(user.clone());
+    }
+    for tr in s.treasuries.values() {
+        auth.seed_treasury(&tr.treasury.org_id, &tr.treasury.id);
+    }
+    for acc in s.accounts.values() {
+        auth.seed_account(
+            &acc.binding.org_id,
+            &acc.binding.treasury_id,
+            &acc.binding.id,
+        );
+    }
+    for pol in s.policies.values() {
+        auth.seed_policy(&pol.policy.org_id, &pol.policy.treasury_id, &pol.policy.id);
+    }
+    for del in s.delegations.values() {
+        auth.seed_delegation(
+            &del.delegation.org_id,
+            &del.delegation.treasury_id,
+            &del.delegation.id,
+            &del.delegation.user_id,
+            !del.delegation.revoked,
+        );
+    }
+    for agg in s.intents.values() {
+        auth.seed_intent(&agg.intent.org_id, &agg.intent.treasury_id, &agg.intent.id);
+    }
+    for prep in s.preparations.values() {
+        auth.seed_preparation(&prep.org_id, &prep.subject_id, &prep.id);
+    }
+    (s.orgs.len(), s.users.len(), s.treasuries.len())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mode_raw = std::env::var("ORBITRA_MODE").unwrap_or_else(|_| "LOCAL".into());
@@ -2218,10 +2704,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Ok(database_url) = std::env::var("DATABASE_URL") {
                 let trimmed = database_url.trim();
                 if !trimmed.is_empty() {
+                    let admin_url = std::env::var("ORBITRA_DATABASE_ADMIN_URL")
+                        .ok()
+                        .or_else(|| std::env::var("DATABASE_ADMIN_URL").ok());
                     backend
-                        .connect_pg(trimmed)
+                        .connect_pg_with_admin(trimmed, admin_url.as_deref())
                         .await
                         .map_err(std::io::Error::other)?;
+                    let _ = sync_auth_from_backend(&auth, &backend);
                 }
             }
             if std::env::var("ORBITRA_SEED_DEMO").as_deref() == Ok("1") {
@@ -2245,7 +2735,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 format!("0x{}", config.spec_digest)
             };
-            let auth = AuthState::from_testnet_env(prefixed_digest);
+            let auth =
+                AuthState::from_testnet_env(prefixed_digest).map_err(std::io::Error::other)?;
             let mut backend = BackendState::from_env();
             backend.config.epoch = config.epoch.clone();
             backend.config.rails.mode = "TESTNET".to_owned();
@@ -2265,11 +2756,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(ref url) = config.axelarscan_base_url {
                 backend.config.rails.axelarscan_base_url = url.clone();
             }
-            backend
-                .connect_pg(&config.database_url)
+            let admin_url = std::env::var("ORBITRA_DATABASE_ADMIN_URL")
+                .ok()
+                .or_else(|| std::env::var("DATABASE_ADMIN_URL").ok());
+            let hydrated_rows = backend
+                .connect_pg_with_admin(&config.database_url, admin_url.as_deref())
                 .await
                 .map_err(std::io::Error::other)?;
-            eprintln!("orbitra-api {}", config.summary());
+            let (auth_orgs, auth_users, auth_treasuries) = sync_auth_from_backend(&auth, &backend);
+            eprintln!(
+                "orbitra-api {} hydrated_rows={} auth_orgs={} auth_users={} auth_treasuries={}",
+                config.summary(),
+                hydrated_rows,
+                auth_orgs,
+                auth_users,
+                auth_treasuries
+            );
             auth.set_ready(true);
             let app = router_with_backend(auth, Some(backend));
             axum::serve(listener, app).await?;
@@ -2289,6 +2791,40 @@ mod tests {
         assert_eq!(local_bind("TESTNET", "1", true).unwrap().port(), 8080);
         assert!(local_bind("LOCAL", "9", false).is_err());
         assert!(local_bind("MAINNET", "1", true).is_err());
+    }
+
+    #[test]
+    fn sync_auth_from_backend_copies_hydrated_orgs_users_and_treasuries() {
+        let auth = AuthState::local_default();
+        let backend = BackendState::empty();
+        let org_id = "b3e2593b-545c-46b5-b208-4b0aacb5fad3";
+        let user_id = "443dd68d-7ba1-4799-b82a-dde4b5fdef66";
+        let tr_id = "60c03fe9-d356-4b7b-8454-60ce68134a59";
+        backend.seed_org(org_id, "R3 Live", "2026-12-20T00:00:00Z");
+        backend.seed_user(User {
+            id: user_id.to_owned(),
+            org_id: org_id.to_owned(),
+            wallet: "GBQP5DB5QMU3WJ46H7RKLTNYE55ARLMT7CZ2DXVPGZYNN5CGTWPIHP3C".to_owned(),
+            role: Role::Admin,
+            enabled: true,
+        });
+        backend.seed_treasury(
+            Treasury {
+                id: tr_id.to_owned(),
+                org_id: org_id.to_owned(),
+                name: "Operations Treasury".to_owned(),
+                contract: "CDSJ2VM6UWA6DWE67OTHUX2TD4JILQRO7Q2V2CBGAYLS73JKYKVDUG2A".to_owned(),
+                epoch: format!("0x{}", "11".repeat(32)),
+                paused: false,
+                created_at: "2026-12-20T00:00:00Z".to_owned(),
+            },
+            vec![user_id.to_owned()],
+            vec![],
+        );
+
+        let (orgs, users, treasuries) = sync_auth_from_backend(&auth, &backend);
+        assert_eq!((orgs, users, treasuries), (1, 1, 1));
+        assert!(auth.org_ids().iter().any(|id| id == org_id));
     }
 }
 

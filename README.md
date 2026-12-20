@@ -9,9 +9,8 @@ One treasury. Multiple chains. Verify every outcome.
 
 <br>
 
-[**Launch testnet app**](https://orbitra.79-137-204-191.nip.io/app) &nbsp;|&nbsp;
+[**Launch testnet app**](https://orbitra.zerovant-labs.tech/app) &nbsp;|&nbsp;
 [**Documentation**](docs/README.md) &nbsp;|&nbsp;
-[**Interactive demo**](https://orbitra.zerovant-labs.tech/demo) &nbsp;|&nbsp;
 [**Demo guide**](docs/DEMO.md) &nbsp;|&nbsp;
 [**On-chain evidence**](#on-chain-verification-evidence)
 
@@ -30,8 +29,8 @@ Orbitra is **policy-controlled cross-chain treasury and settlement infrastructur
 A bridge tells you a transfer was *delivered*. Orbitra tells you whether the money you meant to move actually did its job, under rules your treasury approved in advance, and gives you a defined path when the final step fails.
 
 1. A treasury publishes a **spending policy** on-chain: asset, routes, recipients, caps, approvers.
-2. Every policy-controlled outbound transfer must match that policy and be **approved by named humans** over the exact intent before it can leave.
-3. On outbound CCTP with `REFERENCE_DEPOSIT`, funds land in a **segregated destination claim**. The business action runs separately, and if it fails the beneficiary can retry or reclaim the exact funded amount.
+2. Every transfer must match that policy and be **approved by named humans** over the exact intent before it can leave.
+3. Funds land in a **segregated destination claim**. The business action runs separately, and if it fails the beneficiary can retry or reclaim the exact funded amount.
 4. An indexer and ledger record what happened. The database never grants authority.
 
 <table>
@@ -60,25 +59,6 @@ A bridge tells you a transfer was *delivered*. Orbitra tells you whether the mon
 </td>
 </tr>
 </table>
-
----
-
-## Try Orbitra in two minutes
-
-**The problem:** Finance operators moving treasury liquidity between networks must prevent unauthorized spending, track what arrived after fees, and resolve failed destination actions. A successful bridge receipt alone does not tell them whether the intended business action succeeded.
-
-1. Open the [interactive demo](https://orbitra.zerovant-labs.tech/demo). No funded wallet is needed to inspect the recorded testnet proofs and try the clearly labelled fixture replay.
-2. Compare the [successful CCTP settlement (L03)](evidence/lead/live/L03.json) with the [failed destination action and reclaim (L04)](evidence/lead/live/L04.json). The recorded cases used the operator harness, not an independently verified browser-wallet walkthrough.
-3. Explore the [testnet app](https://orbitra.zerovant-labs.tech/app) and [policy configuration](docs/TREASURY_POLICIES.md#example-configuration). Signing or submitting operations requires eligible testnet wallets and roles; the public demo is read-only with respect to chain state.
-
-| Recorded outcome | What the evidence demonstrates |
-| :--- | :--- |
-| L03 — `COMPLETED` | 1 test USDC dispatched from Stellar, received in the Sepolia vault and credited to the reference deposit; beneficiary withdrawal recorded. |
-| L04 — `RECLAIMED` | 2 test USDC dispatched. The documented net claim of 1.99 USDC exceeded the reference deposit capacity of 1.50 USDC. The rejected action preserved the claim; the named beneficiary reclaimed the net amount. |
-
-To run the project locally, follow the [developer quickstart](#developer-quickstart) or [local development guide](docs/operators/local-development.md). Local mode uses fixtures, not live transactions.
-
-See the [demo guide](docs/DEMO.md) for original explorer links and the [documented amount breakdown](docs/concepts/settlement-and-recovery.md). These are historical testnet proofs, not a promise of universal bridge recovery or customer adoption. The reference deposit is a demonstrator, not an external customer integration.
 
 ---
 
@@ -127,7 +107,7 @@ Intent timelines, ledger, audit events and reports through the API and web app. 
 </tr>
 </table>
 
-Who it is for: treasury teams, fintech liquidity desks, DAOs, DeFi protocol treasuries, businesses paying suppliers across chains, and developers embedding settlement. See [use cases and validation status](docs/USE_CASES.md).
+Who it is for: treasury teams, fintech liquidity desks, DAOs, DeFi protocol treasuries, businesses paying suppliers across chains, and developers embedding settlement. See [use cases](docs/USE_CASES.md).
 
 <p align="center">
 <img src="docs/assets/diagrams/use-cases.svg" alt="Seven treasury use cases, marked as implemented or illustrative." width="100%">
@@ -141,7 +121,7 @@ Who it is for: treasury teams, fintech liquidity desks, DAOs, DeFi protocol trea
 <img src="docs/assets/diagrams/settlement-lifecycle.svg" alt="Settlement lifecycle from intent and approval through reservation, source submission, provider delivery, destination receipt and action to COMPLETED, with DENIED, DELAYED and recovery branches." width="100%">
 </p>
 
-1. Admin signs in (Stellar SEP-10 session), opens a treasury and links Stellar and Sepolia accounts.
+1. Admin signs in (Stellar SEP-10 challenge or SIWE), opens or registers an organization, deploys/links Stellar and Sepolia accounts.
 2. Admin drafts a policy, simulates it and activates it on-chain as the next version.
 3. A member, or an agent holding a grant, proposes an **intent** (route, amount, beneficiary, action). The API requests a quote.
 4. The policy is evaluated deterministically. A denial stops here with a stable error.
@@ -177,14 +157,14 @@ Stellar is the source of policy authority for outbound treasury operations, not 
 
 | Stellar technology | How Orbitra uses it | Inspect the implementation |
 | :--- | :--- | :--- |
-| Soroban smart contracts and Rust `soroban-sdk` | Enforce policy versions, exact-intent approvals, spending limits, agent grants and rail dispatch on Stellar Testnet. | [`TreasuryPolicy`](contracts/stellar/treasury-policy/), [`Cargo.toml`](Cargo.toml) |
-| Stellar RPC | Simulate supported contract calls and read contract events into the settlement projection. | [API rail preparation](crates/api/src/rails.rs), [indexer RPC](crates/indexer/src/rpc.rs) |
-| Stellar accounts and wallet authentication | Single-key G-account login through an Orbitra SEP-10-style challenge; wallet approval is separate from session authentication. | [Wallets and signing](docs/integrations/wallets.md), [integration guide](docs/INTEGRATION.md) |
-| Stellar Asset Contract (SAC) | `ORBLZ` uses a Stellar Asset Contract on the outbound OFT route. Stellar USDC amounts use seven decimal places, with checked conversion on CCTP/OFT. | [Route and asset details](docs/SUPPORTED_ROUTES.md), [money and precision](docs/concepts/money-fees-and-finality.md) |
-| Stellar CLI and StellarExpert | The operator harness invokes Soroban contracts; reviewers can inspect original testnet transactions through the recorded explorer links. | [Testnet harness](scripts/testnet/README.md), [release evidence](docs/reference/release-evidence.md) |
+| Soroban smart contracts and Rust `soroban-sdk` | Enforce policy versions, exact-intent approvals, spending limits, agent grants, isolated `CreateContractV2` policies, and rail dispatch on Stellar Testnet. | [`TreasuryPolicy`](contracts/stellar/treasury-policy/), [`Cargo.toml`](Cargo.toml) |
+| Stellar RPC | Simulate supported contract calls (`approve_funding`, `set_pause`, `revoke`, `remove`, `CreateContractV2`), relay leased XDR payloads, and read contract events. | [API rail preparation](crates/api/src/prep_r3.rs), [indexer RPC](crates/indexer/src/rpc.rs) |
+| Stellar accounts and wallet authentication | Cryptographic SEP-10 XDR Ed25519 challenge login and single-use organization invites; inside `/app`, supports Varial (formerly Freighter), xBull, Hana, Albedo, LOBSTR, and lazy-loaded Stellar WalletConnect QR. | [Wallets and signing](docs/integrations/wallets.md), [wallet controller](apps/web/src/wallet-controller.ts) |
+| Stellar Asset Contract (SAC) | `ORBLZ` uses a Stellar Asset Contract on the outbound OFT route. Stellar USDC and ORBLZ use 7 decimals (`gross % 10 == 0` enforced pre-dispatch); `ORBAX` uses 6 decimals. | [Route and asset details](docs/SUPPORTED_ROUTES.md), [money and precision](docs/concepts/money-fees-and-finality.md) |
+| Stellar CLI and StellarExpert | The operator harness invokes Soroban contracts; reviewers can inspect testnet transactions through the recorded explorer links. | [Testnet harness](scripts/testnet/README.md), [release evidence](docs/reference/release-evidence.md) |
 | Circle CCTP V2, LayerZero OFT V2, Axelar ITS | Connect Stellar Testnet to Sepolia: two USDC directions via CCTP and one outbound test-token route per additional rail. | [Provider integrations](docs/integrations/overview.md), [route matrix](#networks-assets-and-routes) |
 
-The in-repository Rust and TypeScript Orbitra SDKs provide typed access to the Orbitra API. See [SDK guide](docs/developers/sdk.md).
+The in-repository Rust (`orbitra-sdk`, `orbitra_sdk::r3`) and TypeScript (`@orbitra/sdk`, `@orbitra/sdk/r3`) SDKs provide typed access to the Orbitra API. See [SDK guide](docs/developers/sdk.md) and [R3 OpenAPI spec](docs/developers/openapi-r3.yaml).
 
 ---
 
@@ -198,7 +178,7 @@ The in-repository Rust and TypeScript Orbitra SDKs provide typed access to the O
 <img src="docs/assets/diagrams/provider-routes.svg" alt="The four supported routes with direction, asset, operation, policy control and recovery support." width="100%">
 </p>
 
-All four routes are enabled in the testnet manifest and `LIVE_VERIFIED`.
+All four routes are enabled in the testnet manifest and `LIVE_VERIFIED` (`R2.1`).
 
 | Route ID | Direction | Provider | Asset | Operation | Policy-controlled | Recovery |
 | :--- | :--- | :--- | :--- | :--- | :---: | :--- |
@@ -225,14 +205,15 @@ Recovery applies **only** to funds that reached `OrbitraVault` on the outbound C
 
 ### Web app
 
+- **Live deployment:** [https://orbitra.zerovant-labs.tech](https://orbitra.zerovant-labs.tech) (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`).
 - **Landing page:** the headline "One treasury. Multiple chains. Verify every outcome." beside a clickable settlement trace with a tab per rail (CCTP V2, LayerZero OFT V2, Axelar ITS), from Stellar Testnet to Ethereum Sepolia. Base, Arbitrum and Optimism appear dimmed and labelled **not supported**.
-- **Preloader:** an animated chain network shown while a page loads, with Stellar Testnet and Ethereum Sepolia lit. The dimmed chains in it (Solana, Base, Arbitrum and others) are **not supported**. It is skipped with reduced motion or without JavaScript.
-- **Navigation:** a floating bar with links to Product, How it works, Integrations, Developers, Docs and Security, a search command menu (`⌘K` / `Ctrl+K`), a theme dial and "Launch testnet app". Narrow screens use a menu button.
-- **Themes and type:** warm dark (default) and warm cream light themes, remembered in the browser. Self-hosted Space Grotesk and DM Sans under the SIL Open Font License 1.1 ([notice](apps/web/public/fonts/NOTICE.txt)).
+- **Navigation and themes:** uniform navbar across unscrolled transparent hero and scrolled views, restored top testnet environment notice bar, search command menu (`Cmd/Ctrl+K`), theme dial switching between smooth charcoal dark (`ember`, default) and warm cream (`light`).
+- **Workspace wallet picker inside `/app`:** top-left trigger inside the authenticated workspace supports Stellar (`Varial` formerly Freighter, `xBull`, `Hana`, `Albedo`, `LOBSTR`, and lazy-loaded Stellar WalletConnect QR when configured) plus desktop EIP-6963 EVM wallets (`MetaMask`, `Rabby`, `Coinbase Wallet` under narrowed `SE-R3-01`), with component entrance fade delays disabled inside `/app`.
+- **Self-hosted typography:** Space Grotesk and DM Sans under the SIL Open Font License 1.1 ([notice](apps/web/public/fonts/NOTICE.txt)).
 
 ### Screenshots
 
-Genuine captures from a local run with fixture data, not live testnet evidence. [The manifest](docs/assets/screenshots/MANIFEST.md) records where and in what state each was taken.
+Captures from local fixture runs (`docs/assets/screenshots/MANIFEST.md`), separate from live testnet evidence.
 
 <table>
 <tr>
@@ -248,10 +229,10 @@ Genuine captures from a local run with fixture data, not live testnet evidence. 
 <tr>
 <td width="50%" valign="top">
 <img src="docs/assets/screenshots/app-overview-desktop-dark.png" alt="Orbitra app overview showing fixture data." width="100%"><br>
-<sub><strong>App overview.</strong> Fixture data (<code>/app</code>).</sub>
+<sub><strong>App overview.</strong> Workspace console (<code>/app</code>).</sub>
 </td>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/integrations-desktop-dark.png" alt="Orbitra integrations page listing the three supported routes." width="100%"><br>
+<img src="docs/assets/screenshots/integrations-desktop-dark.png" alt="Orbitra integrations page listing the supported routes." width="100%"><br>
 <sub><strong>Route explorer.</strong> Supported routes and assets (<code>/integrations</code>).</sub>
 </td>
 </tr>
@@ -259,22 +240,21 @@ Genuine captures from a local run with fixture data, not live testnet evidence. 
 
 ### Capability matrix
 
-Legend: **Contract** = on-chain code in this repo; **API** = route in `crates/api`; **UI** = page in `apps/web`; **Live** = exercised on public testnet with recorded evidence; **Local** = covered by local tests only.
+Legend: **Contract** = on-chain code in this repo; **API** = route in `crates/api`; **UI** = page in `apps/web`; **Live** = exercised on public testnet with recorded evidence; **Local** = covered by unit/integration tests.
 
 | Capability | Contract | API | UI | Live evidence |
 | :--- | :---: | :---: | :---: | :--- |
-| Versioned policy activation, revoke, pause | Yes | Yes | Yes | `L01`, `L05` |
-| Policy simulation | n/a | Yes | Yes | Local |
-| Multi-approver exact-intent approval | Yes | Yes | Yes | `L03`, `L04` |
-| Budget reservation, dispatch, void, expire | Yes | Yes | Yes | `L03`, `L04` |
-| Agent grants and bounded proposals | Yes | Yes | Yes | Grants on-chain; planner Local |
-| Outbound CCTP USDC with destination action | Yes | Yes | Yes | `L03` |
-| Destination retry and beneficiary reclaim | Yes (EVM) | Yes | Yes | `L04` |
-| Inbound CCTP USDC funding (assisted) | Yes | Yes | Yes | `L02` |
-| Outbound LayerZero OFT (ORBLZ) | Yes | Yes | Yes | `L06` |
-| Outbound Axelar ITS (ORBAX) | Yes | Yes | Yes | `L07` |
-| Ledger, audit events, reports, reconciliation | n/a | Yes | Yes | `L08` |
-| Webhook subscriptions | n/a | Specified in OpenAPI only; not routed (`/capabilities` reports `webhooks: false`) | No | Not available |
+| Self-service org registration & single-use invitations | n/a | Yes | Yes | `L-R3-01` (`PENDING (PARTIAL)`: org `R3 Live`) |
+| Isolated `CreateContractV2` treasury deployment | Yes | Yes | Yes | `L-R3-02` (`PENDING (PARTIAL)`: `946e0b47...` -> `CDSJ2VM6...`) |
+| Versioned policy activation, revoke, pause | Yes | Yes | Yes | `L01`, `L05`; R3 matrix `PENDING` |
+| Policy simulation & multi-approver exact-intent approval | Yes | Yes | Yes | `L03`, `L04`; R3 matrix `PENDING` |
+| Budget reservation, dispatch, leased Soroban relay | Yes | Yes | Yes | `L03`, `L04`; `L-R3-10` `PENDING` |
+| Agent grants and bounded proposals | Yes | Yes | Yes | Grants on-chain; planner Local; `L-R3-11` `PENDING` |
+| Outbound CCTP USDC with destination retry & reclaim | Yes (EVM) | Yes | Yes | `L03`, `L04`; `L-R3-08` (`PENDING (PARTIAL)`: burn `79380e93...`) |
+| Inbound CCTP USDC funding (assisted) | Yes | Yes | Yes | `L02`; `L-R3-05` `PENDING` |
+| Outbound LayerZero OFT (`ORBLZ`) & Axelar ITS (`ORBAX`) | Yes | Yes | Yes | `L06`, `L07`; `L-R3-06`/`L-R3-07` `PENDING` |
+| Ledger, audit events, reports, PostgreSQL reconciliation | n/a | Yes (`38` forced-RLS tables) | Yes | `L08`; `L-R3-12` `PENDING` |
+| Webhook subscriptions | n/a | Excluded in H (`/capabilities` reports `webhooks: false`) | No | Not in scope |
 | Orbitra CLI | No | No | No | Not provided. Use SDKs, `examples/`, `stellar` CLI and `scripts/testnet/` |
 | Autonomous agent dispatch | No | No | No | Not supported |
 
@@ -290,28 +270,29 @@ Legend: **Contract** = on-chain code in this repo; **API** = route in `crates/ap
 <img src="docs/assets/diagrams/security-boundaries.svg" alt="Authorization and trust boundaries for admins, operator, agent, beneficiary, indexer and providers." width="100%">
 </p>
 
-- **Authority is on-chain.** PostgreSQL and the indexer never create spend permission or fabricate receipt.
-- **Humans authorize.** Agents propose; approvers sign the exact intent digest; the proposer cannot approve its own intent.
-- **Replay protection:** nonce and digest tracking on Stellar and `usedNonce`/`usedDigest` on the vault.
+- **Authority is on-chain.** PostgreSQL (`38/38` forced-RLS tables across `migrations/0001..0006`) and the indexer never create spend permission or fabricate receipt.
+- **Humans authorize.** Agents propose; approvers sign the exact intent digest (`ORBITRA/INTENT/1`); the proposer cannot approve its own intent.
+- **Cryptographic wallet auth & replay protection:** SEP-10 Ed25519 XDR (`Keypair.verify` + `ed25519-dalek`), EIP-4361 SIWE (EIP-191 low-S), OS CSPRNG nonces, strict `TESTNET` `ORBITRA_ORIGIN`, nonce and digest tracking on Stellar and `usedNonce`/`usedDigest` on `OrbitraVault`.
 - **Trust assumptions:** Circle attesters, LayerZero and Axelar infrastructure, Stellar and Sepolia RPC providers.
-- **Known limits:** a single test admin key controls the shared testnet policy contract (`L01`); unaudited; recovery on one route only; LayerZero and Axelar use test tokens; amounts must satisfy 7-to-6 decimal precision (`gross % 10 == 0`); features on the unmerged `integration/r3` branch (wallet picker, organization invites) are not documented here as shipped.
+- **Known limits:** unaudited; recovery applies only to outbound CCTP `ReferenceDeposit`; LayerZero and Axelar use test tokens; Stellar-to-Sepolia `USDC`/`ORBLZ` must satisfy 7-to-6 decimal precision (`gross % 10 == 0`); under narrowed `SE-R3-01`, EVM uses desktop EIP-6963 wallets while Stellar inside `/app` supports Varial, xBull, Hana, Albedo, LOBSTR, and WalletConnect QR; full `L-R3-01..L-R3-13` multi-wallet matrix remains `PENDING` until partner verification finishes.
 
-Read [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md) and [Limitations](docs/LIMITATIONS.md).
+Read [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md), [Submission card](docs/hackathon/R3_SUBMISSION_CARD.md), and [Limitations](docs/LIMITATIONS.md).
 
 ---
 
 ## On-chain verification evidence
 
-Runtime config is bound to `config/testnet.manifest.json` (`revision = R2.1`, `specDigest = e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`) with `orbitra-api`, `orbitra-web`, `orbitra-indexer` and PostgreSQL 17. Evidence JSON for each case lives in [`evidence/lead/live/`](evidence/lead/live). Every proof is testnet; none is a mainnet or real-value claim.
+Runtime config binds to `config/testnet.manifest.json` (`revision = R2.1`, `specDigest = e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`) with `orbitra-api`, `orbitra-web`, `orbitra-indexer` and PostgreSQL 17. Archived `HISTORICAL R2.1` proofs live in [`evidence/lead/live/`](evidence/lead/live); R3 proof matrix tracking is indexed in [proof-index.md](docs/hackathon/proof-index.md). Every proof is testnet; none is a mainnet or real-value claim.
 
 <details>
-<summary><strong>Deployed contracts</strong> (6 Soroban, 4 EVM)</summary>
+<summary><strong>Deployed contracts</strong> (6 R2.1 Soroban, 4 EVM + partial R3 isolated contract)</summary>
 
 <br>
 
 | Component | Network | Address |
 | :--- | :--- | :--- |
-| `TreasuryPolicy` (Soroban) | `stellar:testnet` | [`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`](https://stellar.expert/explorer/testnet/contract/CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ) |
+| `TreasuryPolicy` (R2.1 Soroban) | `stellar:testnet` | [`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`](https://stellar.expert/explorer/testnet/contract/CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ) |
+| `TreasuryPolicy` (R3 partial deploy `L-R3-02`) | `stellar:testnet` | [`CDSJ2VM6UWA6DWE67OTHUX2TD4JILQRO7Q2V2CBGAYLS73JKYKVDUG2A`](https://stellar.expert/explorer/testnet/contract/CDSJ2VM6UWA6DWE67OTHUX2TD4JILQRO7Q2V2CBGAYLS73JKYKVDUG2A) |
 | `RailCctp` (Soroban) | `stellar:testnet` | [`CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T`](https://stellar.expert/explorer/testnet/contract/CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T) |
 | `RailLayerzero` (Soroban) | `stellar:testnet` | [`CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR`](https://stellar.expert/explorer/testnet/contract/CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR) |
 | `RailAxelar` (Soroban) | `stellar:testnet` | [`CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE`](https://stellar.expert/explorer/testnet/contract/CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE) |
@@ -325,7 +306,7 @@ Runtime config is bound to `config/testnet.manifest.json` (`revision = R2.1`, `s
 </details>
 
 <details>
-<summary><strong>Live verification cases</strong> (<code>L01</code>-<code>L08</code> and L1 adversarial proofs)</summary>
+<summary><strong>Live verification cases</strong> (<code>L01</code>-<code>L08</code>, L1 reverts, and partial <code>R3</code> runs)</summary>
 
 <br>
 
@@ -338,6 +319,7 @@ Runtime config is bound to `config/testnet.manifest.json` (`revision = R2.1`, `s
 - **`L07` Axelar ITS (`1.000000 ORBAX` burned -> `1000000` minted):** Dispatch [`a1210f8e1a73623d9de2b91c8e485608d813a58b30037216e6103b974b4f0ff8`](https://stellar.expert/explorer/testnet/tx/a1210f8e1a73623d9de2b91c8e485608d813a58b30037216e6103b974b4f0ff8) ([Axelarscan](https://testnet.axelarscan.io/gmp/a1210f8e1a73623d9de2b91c8e485608d813a58b30037216e6103b974b4f0ff8)) -> Sepolia mint [`0xbaced0daf83c0b7bc7ee26d6f2645a55c593619cc85d51699d83ed0a6b02bbe3`](https://sepolia.etherscan.io/tx/0xbaced0daf83c0b7bc7ee26d6f2645a55c593619cc85d51699d83ed0a6b02bbe3)
 - **`L08` API and reconciliation walkthrough** against the public testnet (see [evidence/lead/live/L08.json](evidence/lead/live/L08.json) for its stated limitations).
 - **Adversarial L1 `FAILED` enforcement:** duplicate `OrbitraVault.receiveCctp` [`0x65dab2fb...`](https://sepolia.etherscan.io/tx/0x65dab2fb2aec2ee7f1d6f6d83bd96791e762eaaf7d37f144fac9f31e6fa085f4) and non-endpoint `OrbitraTestOFT.lzReceive` [`0xe587f540...`](https://sepolia.etherscan.io/tx/0xe587f5404712857e8eddd03a4d03b281d9a8bf7af861675a213f9de3d3959299) reverted on Sepolia (`status 0x0`).
+- **Partial R3 runs (`PENDING` overall matrix `L-R3-01..L-R3-13`):** self-service SEP-10 org `R3 Live` (`b3e2593b-545c-46b5-b208-4b0aacb5fad3`, `L-R3-01` partial), user-signed `CreateContractV2` isolated policy `CDSJ2VM6...` ([`946e0b47...`](https://stellar.expert/explorer/testnet/tx/946e0b472431c65dcfd77404ab6b4d16e3ee22d598d6ac45357f76b730a3318b), `L-R3-02` partial), and `2.0 USDC` timelock source dispatch ([`79380e93...`](https://stellar.expert/explorer/testnet/tx/79380e93502d0e28f6e701b7946b46f3190e90a40b9b0523e5b2060612a3caf2), `L-R3-08` partial, awaiting `receiveCctp` and `86400s` timelock completion).
 
 </details>
 
@@ -357,11 +339,16 @@ Rust `1.100.1` with target `wasm32v1-none`; Node `v22.22.0` and `pnpm` `10.32.1`
 ```bash
 # Clean-clone verification, from the repository root
 bash scripts/bootstrap.sh
+# On hosts with Node 22.22.0 / Python 3.14 already installed: pnpm install --frozen-lockfile && cargo fetch --locked
 bash scripts/doctor.sh
 bash scripts/check-schema.sh
 ORBITRA_RUN_PLAYWRIGHT=1 bash scripts/verify-worker.sh ALL
 bash scripts/test-db.sh
 ORBITRA_MODE=TESTNET bash scripts/release-check.sh
+bash scripts/audit-coverage.sh
+bash scripts/audit-coverage.sh --self-test
+node --test tests/e08/verify-evidence-r3.test.mjs
+bash scripts/scan-secrets.sh
 ```
 
 Run the web app locally (`ORBITRA_MODE=LOCAL` uses frozen fixtures and loopback mocks):
@@ -372,7 +359,7 @@ pnpm --filter @orbitra/web start
 # or: docker compose --profile foundation up --build
 ```
 
-Use the API from code with the in-repo SDKs (`@orbitra/sdk` is private and not published to npm) or the example clients in [examples/](examples/README.md) (`health`, `routes`, `quickstart`, `inspect`). Build Soroban WASM with:
+Use the API from code with the in-repo SDKs (`@orbitra/sdk` and `@orbitra/sdk/r3` are private workspace packages, or `orbitra_sdk::r3`) or the example clients in [examples/](examples/README.md) (`health`, `routes`, `quickstart`, `inspect`). Build Soroban WASM with:
 
 ```bash
 cargo build --release --target wasm32v1-none --locked --offline \
@@ -405,4 +392,4 @@ Licensed under [LICENSE](LICENSE). See [NOTICE](NOTICE) for third-party and depe
 
 Start at the [documentation hub](docs/README.md), or jump to:
 
-[Product](docs/PRODUCT.md) | [Use cases](docs/USE_CASES.md) | [User guide](docs/USER_GUIDE.md) | [Treasury policies](docs/TREASURY_POLICIES.md) | [Agent delegation](docs/AGENT_DELEGATION.md) | [Supported routes](docs/SUPPORTED_ROUTES.md) | [Settlement](docs/SETTLEMENT.md) | [Recovery](docs/RECOVERY.md) | [Architecture](docs/ARCHITECTURE.md) | [Integration](docs/INTEGRATION.md) | [Demo](docs/DEMO.md) | [Security](docs/SECURITY.md) | [Limitations](docs/LIMITATIONS.md) | [Testing](docs/TESTING.md) | [Glossary](docs/GLOSSARY.md)
+[Product](docs/PRODUCT.md) | [Use cases](docs/USE_CASES.md) | [User guide](docs/USER_GUIDE.md) | [Treasury policies](docs/TREASURY_POLICIES.md) | [Agent delegation](docs/AGENT_DELEGATION.md) | [Supported routes](docs/SUPPORTED_ROUTES.md) | [Settlement](docs/SETTLEMENT.md) | [Recovery](docs/RECOVERY.md) | [Architecture](docs/ARCHITECTURE.md) | [R3 submission card](docs/hackathon/R3_SUBMISSION_CARD.md) | [Integration](docs/INTEGRATION.md) | [Demo](docs/DEMO.md) | [Security](docs/SECURITY.md) | [Limitations](docs/LIMITATIONS.md) | [Testing](docs/TESTING.md) | [Glossary](docs/GLOSSARY.md)

@@ -22,7 +22,7 @@ This validates the stored evidence, not a fresh on-chain execution or independen
 - Results are recorded in `evidence/lead/live/L01.json` through `L08.json` (each has `result`, `commit`, `specDigest`, `txHashes`, and `limitations`).
 - Judges are expected to **inspect** the evidence and explorer links. Re-executing a flow needs funded Stellar Testnet and Sepolia identities plus `CONFIRM_LIVE_TESTNET=1`; see `scripts/testnet/README.md`.
 - Everything is testnet only, with test assets. Orbitra is an unaudited prototype (see [LIMITATIONS.md](LIMITATIONS.md)).
-- The public app is at https://orbitra.79-137-204-191.nip.io (`ORBITRA_MODE=TESTNET`).
+- The public app is at https://orbitra.zerovant-labs.tech (`ORBITRA_MODE=TESTNET`).
 
 Legend for the "Surface" lines: **UI** = a page exists in `apps/web`; **API** = an `/api/v1` operation exists in `spec/openapi.yaml`; **Script** = operator harness or direct contract call (`stellar` CLI, `forge`, scripts under `scripts/testnet/`).
 
@@ -34,8 +34,8 @@ ls evidence/lead/live/
 python3 -c "import json;d=json.load(open('evidence/lead/live/L03.json'));print(d['result'],d['txHashes'])"
 
 # Read-only public API checks
-curl -s https://orbitra.79-137-204-191.nip.io/healthz
-curl -s https://orbitra.79-137-204-191.nip.io/api/v1/routes
+curl -s https://orbitra.zerovant-labs.tech/healthz
+curl -s https://orbitra.zerovant-labs.tech/api/v1/routes
 ```
 
 Offline structural checks that exist in the repo: `bash scripts/verify-handoff.sh`, `ORBITRA_MODE=TESTNET bash scripts/release-check.sh` (see [TESTING.md](TESTING.md)). Run them only if you have the toolchain installed; they are not required to follow this guide.

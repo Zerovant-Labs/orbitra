@@ -26,10 +26,16 @@ import {
   isLikelySorobanTxXdr,
   parsePreparedEnvelope,
   subscribeWalletEvents,
+  verifyPrepared,
   type Eip1193Provider,
   type FreighterLikeProvider,
   type SubmitReferenceResult,
 } from "./wallet";
+import {
+  ensureSharedWalletInitialized,
+  getSharedWalletController,
+  OrbitraWalletController,
+} from "./wallet-controller";
 
 export type Role = components["schemas"]["Role"];
 export type RouteId = components["schemas"]["RouteId"];
@@ -456,6 +462,10 @@ export function evaluateActionGuard(
   return { allowed: true, reason: "Permitted.", nextStep: "Proceed." };
 }
 
+export function routeRequiresSeventhDigitDustGuard(route: RouteId): boolean {
+  return route === "cctp-stellar-sepolia-usdc-v1" || route === "oft-stellar-sepolia-orblz-v1";
+}
+
 export function isCanonicalAmount(value: string): boolean {
   return /^(0|[1-9][0-9]{0,37})$/.test(value.trim());
 }
@@ -464,7 +474,10 @@ export function isPositiveCanonicalAmount(value: string): boolean {
   return /^[1-9][0-9]{0,37}$/.test(value.trim());
 }
 
-export function hasSeventhDigitDust(value: string): boolean {
+export function hasSeventhDigitDust(value: string, route?: RouteId): boolean {
+  if (route !== undefined && !routeRequiresSeventhDigitDustGuard(route)) {
+    return false;
+  }
   if (!isCanonicalAmount(value)) {
     return true;
   }
@@ -578,9 +591,279 @@ export const FIXTURE_IDS = {
   usdcStellarAsset: "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
   usdcSepoliaAsset: "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238",
   orblzAsset: "runtime:ORBLZ:SAC",
+  orbaxAsset: "runtime:ORBAX:ITS",
   nativeXlm: "stellar:testnet/native/XLM",
   zeroHash: "0x0000000000000000000000000000000000000000000000000000000000000001",
 } as const;
+
+export const ORBAX_STELLAR_ASSET =
+  "stellar:testnet/credit/ORBAX:CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4";
+
+export interface RoutePrecisionMeta {
+  route: RouteId;
+  symbol: "USDC" | "ORBLZ" | "ORBAX";
+  sourceDecimals: 6 | 7;
+  destDecimals: 6 | 7;
+  conversionLabel: "7->6" | "6->7" | "6->6";
+  normalizes7To6: boolean;
+  sourceNetwork: "stellar:testnet" | "eip155:11155111";
+  destNetwork: "stellar:testnet" | "eip155:11155111";
+  requiresSepoliaErc20Approve: boolean;
+  supportsVaultRecovery: boolean;
+  recoveryUnsupportedReason: string | null;
+}
+
+export const ROUTE_METADATA: Record<RouteId, RoutePrecisionMeta> = {
+  "cctp-stellar-sepolia-usdc-v1": {
+    route: "cctp-stellar-sepolia-usdc-v1",
+    symbol: "USDC",
+    sourceDecimals: 7,
+    destDecimals: 6,
+    conversionLabel: "7->6",
+    normalizes7To6: true,
+    sourceNetwork: "stellar:testnet",
+    destNetwork: "eip155:11155111",
+    requiresSepoliaErc20Approve: false,
+    supportsVaultRecovery: true,
+    recoveryUnsupportedReason: null,
+  },
+  "cctp-sepolia-stellar-usdc-v1": {
+    route: "cctp-sepolia-stellar-usdc-v1",
+    symbol: "USDC",
+    sourceDecimals: 6,
+    destDecimals: 7,
+    conversionLabel: "6->7",
+    normalizes7To6: false,
+    sourceNetwork: "eip155:11155111",
+    destNetwork: "stellar:testnet",
+    requiresSepoliaErc20Approve: true,
+    supportsVaultRecovery: false,
+    recoveryUnsupportedReason:
+      "Inbound CCTP (Sepolia -> Stellar) mints directly on Stellar without OrbitraVault escrow. Retry and Reclaim are supported only on cctp-stellar-sepolia-usdc-v1.",
+  },
+  "oft-stellar-sepolia-orblz-v1": {
+    route: "oft-stellar-sepolia-orblz-v1",
+    symbol: "ORBLZ",
+    sourceDecimals: 7,
+    destDecimals: 6,
+    conversionLabel: "7->6",
+    normalizes7To6: true,
+    sourceNetwork: "stellar:testnet",
+    destNetwork: "eip155:11155111",
+    requiresSepoliaErc20Approve: false,
+    supportsVaultRecovery: false,
+    recoveryUnsupportedReason:
+      "LayerZero OFT (ORBLZ) settles directly on Sepolia without OrbitraVault escrow. Retry and Reclaim are supported only on cctp-stellar-sepolia-usdc-v1.",
+  },
+  "its-stellar-sepolia-orbax-v1": {
+    route: "its-stellar-sepolia-orbax-v1",
+    symbol: "ORBAX",
+    sourceDecimals: 6,
+    destDecimals: 6,
+    conversionLabel: "6->6",
+    normalizes7To6: false,
+    sourceNetwork: "stellar:testnet",
+    destNetwork: "eip155:11155111",
+    requiresSepoliaErc20Approve: false,
+    supportsVaultRecovery: false,
+    recoveryUnsupportedReason:
+      "Axelar ITS (ORBAX, 6->6 decimals) settles directly on Sepolia without OrbitraVault escrow. Retry and Reclaim are supported only on cctp-stellar-sepolia-usdc-v1.",
+  },
+};
+
+export function getRouteMeta(route?: RouteId | string | null): RoutePrecisionMeta {
+  if (route && route in ROUTE_METADATA) {
+    return ROUTE_METADATA[route as RouteId];
+  }
+  return ROUTE_METADATA["cctp-stellar-sepolia-usdc-v1"];
+}
+
+export function supportsVaultRecovery(route?: RouteId | string | null): boolean {
+  return Boolean(
+    route && route in ROUTE_METADATA && ROUTE_METADATA[route as RouteId].supportsVaultRecovery
+  );
+}
+
+export function getRouteRecoveryUnsupportedReason(route?: RouteId | string | null): string {
+  if (route && route in ROUTE_METADATA) {
+    return ROUTE_METADATA[route as RouteId].recoveryUnsupportedReason ?? "";
+  }
+  return "OrbitraVault Retry and Reclaim are supported only on cctp-stellar-sepolia-usdc-v1.";
+}
+
+export function resolveAssetDisplay(
+  asset?: string | null,
+  route?: RouteId | string | null
+): { symbol: string; decimals: number; destDecimals: number } {
+  const normalizedAsset = (asset ?? "").trim();
+  const upperAsset = normalizedAsset.toUpperCase();
+  if (normalizedAsset === ORBAX_STELLAR_ASSET || normalizedAsset === FIXTURE_IDS.orbaxAsset || upperAsset.includes("ORBAX")) {
+    return { symbol: "ORBAX", decimals: 6, destDecimals: 6 };
+  }
+  if (normalizedAsset === FIXTURE_IDS.orblzAsset || upperAsset.includes("ORBLZ")) {
+    const isEvm = normalizedAsset.startsWith("eip155:");
+    return { symbol: "ORBLZ", decimals: isEvm ? 6 : 7, destDecimals: 6 };
+  }
+  if (normalizedAsset === FIXTURE_IDS.usdcSepoliaAsset) {
+    return { symbol: "USDC", decimals: 6, destDecimals: 7 };
+  }
+  if (normalizedAsset === FIXTURE_IDS.usdcStellarAsset) {
+    return { symbol: "USDC", decimals: 7, destDecimals: 6 };
+  }
+  if (route && route in ROUTE_METADATA) {
+    const meta = ROUTE_METADATA[route as RouteId];
+    return {
+      symbol: meta.symbol,
+      decimals: meta.sourceDecimals,
+      destDecimals: meta.destDecimals,
+    };
+  }
+  if (normalizedAsset.startsWith("eip155:")) {
+    return { symbol: "USDC", decimals: 6, destDecimals: 7 };
+  }
+  return { symbol: "USDC", decimals: 7, destDecimals: 6 };
+}
+
+export const ORBITRA_VAULT_RECLAIM_TIMELOCK_SECONDS = 86_400;
+export const ORBITRA_VAULT_RECLAIM_TIMELOCK_MS = ORBITRA_VAULT_RECLAIM_TIMELOCK_SECONDS * 1000;
+
+export interface VaultTimelockStatus {
+  hasDepositTimestamp: boolean;
+  depositTimestampMs: number | null;
+  unlockTimestampMs: number | null;
+  remainingMs: number | null;
+  isReclaimEligible: boolean;
+  depositUtc: string | null;
+  depositLocal: string | null;
+  unlockUtc: string | null;
+  unlockLocal: string | null;
+  countdownLabel: string;
+}
+
+export function parseTimestampMs(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw) || raw <= 0) return null;
+    return raw < 1e12 ? Math.trunc(raw * 1000) : Math.trunc(raw);
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (/^\d+$/.test(trimmed)) {
+      const n = Number(trimmed);
+      if (!Number.isFinite(n) || n <= 0) return null;
+      return n < 1e12 ? Math.trunc(n * 1000) : Math.trunc(n);
+    }
+    const parsed = Date.parse(trimmed);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }
+  return null;
+}
+
+export function formatUtcTimestamp(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} UTC`;
+}
+
+export function formatLocalTimestamp(ms: number): string {
+  const d = new Date(ms);
+  const timeZone =
+    typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone || "Local" : "Local";
+  const formatted = new Intl.DateTimeFormat(undefined, {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+    timeZoneName: "short",
+  }).format(d);
+  return `${formatted} (${timeZone})`;
+}
+
+export function formatCountdown(remainingMs: number): string {
+  if (remainingMs <= 0) return "00h 00m 00s (Eligible now)";
+  const totalSeconds = Math.ceil(remainingMs / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s (${totalSeconds.toLocaleString("en-US")}s remaining)`;
+}
+
+export function computeVaultReclaimTimelock(
+  depositTimestampMs: number | null,
+  nowMs: number,
+  explicitUnlockMs?: number | null
+): VaultTimelockStatus {
+  if (depositTimestampMs === null) {
+    return {
+      hasDepositTimestamp: false,
+      depositTimestampMs: null,
+      unlockTimestampMs: null,
+      remainingMs: null,
+      isReclaimEligible: false,
+      depositUtc: null,
+      depositLocal: null,
+      unlockUtc: null,
+      unlockLocal: null,
+      countdownLabel: "Locked - awaiting confirmed destination deposit timestamp (86,400s / 24h timelock)",
+    };
+  }
+  const minUnlockMs = depositTimestampMs + ORBITRA_VAULT_RECLAIM_TIMELOCK_MS;
+  const unlockTimestampMs =
+    explicitUnlockMs !== undefined && explicitUnlockMs !== null
+      ? Math.max(explicitUnlockMs, minUnlockMs)
+      : minUnlockMs;
+  const remainingMs = Math.max(0, unlockTimestampMs - nowMs);
+  const isReclaimEligible = nowMs >= unlockTimestampMs;
+  return {
+    hasDepositTimestamp: true,
+    depositTimestampMs,
+    unlockTimestampMs,
+    remainingMs,
+    isReclaimEligible,
+    depositUtc: formatUtcTimestamp(depositTimestampMs),
+    depositLocal: formatLocalTimestamp(depositTimestampMs),
+    unlockUtc: formatUtcTimestamp(unlockTimestampMs),
+    unlockLocal: formatLocalTimestamp(unlockTimestampMs),
+    countdownLabel: isReclaimEligible
+      ? "Eligible now (86,400s / 24h timelock elapsed)"
+      : formatCountdown(remainingMs),
+  };
+}
+
+export const LAST_ORG_STORAGE_KEY = "orbitra.r3.lastOrgId.v1";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function readLastOrgId(): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    const raw = window.sessionStorage.getItem(LAST_ORG_STORAGE_KEY)?.trim() ?? "";
+    return UUID_RE.test(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastOrgId(orgId: string): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  const trimmed = orgId.trim();
+  if (!UUID_RE.test(trimmed)) {
+    return;
+  }
+  try {
+    window.sessionStorage.setItem(LAST_ORG_STORAGE_KEY, trimmed);
+  } catch {
+    // Ignore storage quota or private-mode restrictions.
+  }
+}
 
 export interface IntentBundle {
   intent: Intent;
@@ -608,7 +891,7 @@ export interface WorkspaceState {
   activeNetwork: NetworkId;
   activeAddress: string;
   simulatedState: "normal" | ScreenStateKey;
-  theme: "ember" | "dark";
+  theme: "ember" | "light";
   activeTreasuryId: string;
   treasuries: Treasury[];
   accounts: AccountBinding[];
@@ -1063,7 +1346,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
         createdAt: "2026-12-18T12:00:00Z",
       },
     ],
-    accounts: [
+    accounts: isTestnetEnv ? [] : [
       {
         id: FIXTURE_IDS.primaryAccountId,
         orgId: FIXTURE_IDS.orgId,
@@ -1083,7 +1366,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
         enabled: true,
       },
     ],
-    balances: [
+    balances: isTestnetEnv ? [] : [
       {
         observation: {
           id: "00000000-0000-4000-8000-000000000001",
@@ -1121,7 +1404,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
         stale: false,
       },
     ],
-    policies: [
+    policies: isTestnetEnv ? [] : [
       {
         id: "00000000-0000-4000-8000-000000000002",
         orgId: FIXTURE_IDS.orgId,
@@ -1141,7 +1424,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
         state: "DRAFT",
       },
     ],
-    delegations: [
+    delegations: isTestnetEnv ? [] : [
       {
         id: "00000000-0000-4000-8000-000000000001",
         orgId: FIXTURE_IDS.orgId,
@@ -1154,7 +1437,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
         revoked: false,
       },
     ],
-    proposals: [
+    proposals: isTestnetEnv ? [] : [
       {
         id: "00000000-0000-4000-8000-000000000001",
         orgId: FIXTURE_IDS.orgId,
@@ -1167,7 +1450,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
         createdAt: "2026-12-18T12:00:00Z",
       },
     ],
-    quotes: [
+    quotes: isTestnetEnv ? [] : [
       {
         id: "00000000-0000-4000-8000-000000000001",
         orgId: FIXTURE_IDS.orgId,
@@ -1188,8 +1471,8 @@ export function createInitialWorkspaceState(): WorkspaceState {
         snapshot: FIXTURE_IDS.zeroHash,
       },
     ],
-    intents,
-    ledger: [
+    intents: isTestnetEnv ? [] : intents,
+    ledger: isTestnetEnv ? [] : [
       {
         id: "00000000-0000-4000-8000-000000000001",
         orgId: FIXTURE_IDS.orgId,
@@ -1227,7 +1510,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
         occurredAt: "2026-12-18T12:00:00Z",
       },
     ],
-    audit: [
+    audit: isTestnetEnv ? [] : [
       {
         id: "00000000-0000-4000-8000-000000000001",
         orgId: FIXTURE_IDS.orgId,
@@ -1259,7 +1542,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
     discardedPreparationReason: null,
     toast: null,
     lastError: null,
-    lastObservedAt: "2026-12-18T12:00:00Z",
+    lastObservedAt: isTestnetEnv ? "" : "2026-12-18T12:00:00Z",
   };
 }
 
@@ -1314,7 +1597,6 @@ export function buildReportSnapshot(state: WorkspaceState): Report {
 }
 
 export interface TreasuryContextValue {
-  dataPending: boolean;
   state: WorkspaceState;
   activeTreasury: Treasury | null;
   guard: (operation: OperationId, options?: ActionGuardOptions) => ActionGuardResult;
@@ -1322,7 +1604,7 @@ export interface TreasuryContextValue {
   setWalletConnected: (connected: boolean) => void;
   setActiveNetwork: (network: NetworkId) => void;
   setSimulatedState: (sim: "normal" | ScreenStateKey) => void;
-  setTheme: (theme: "ember" | "dark") => void;
+  setTheme: (theme: "ember" | "light") => void;
   switchTreasury: (treasuryId: string) => void;
   refreshObservations: () => void;
   clearToast: () => void;
@@ -1332,6 +1614,7 @@ export interface TreasuryContextValue {
   linkAccountAddress: (address: string, network: NetworkId) => ActionGuardResult;
   unlinkAccountAddress: (accountId: string, reason: string) => ActionGuardResult;
   createPolicyDraft: (rules: Rules) => ActionGuardResult;
+  createPolicyDraftAsync: (rules: Rules) => Promise<ActionGuardResult>;
   simulatePolicyRules: (policyId: string, gross: string) => { guard: ActionGuardResult; decision?: Decision };
   preparePolicyPhase: (policyId: string, phase: "ACTIVATE" | "REVOKE") => ActionGuardResult;
   grantDelegation: (userId: string, route: RouteId, asset: string, cap: string, expiresAt: string) => ActionGuardResult;
@@ -1348,7 +1631,8 @@ export interface TreasuryContextValue {
   connectBrowserWallet: (preferredKind?: "SEP10" | "SIWE") => Promise<ActionGuardResult>;
   issueWalletChallenge: (
     walletAddress: string,
-    kind: "SEP10" | "SIWE"
+    kind: "SEP10" | "SIWE",
+    orgId?: string
   ) => Promise<{ guard: ActionGuardResult; challengeId?: string; payload?: string }>;
   verifyWalletSession: (
     walletAddress: string,
@@ -1370,6 +1654,12 @@ export interface TreasuryContextValue {
     message: string;
   }) => void;
   confirmPreparedWithWallet: (result: SubmitReferenceResult) => void;
+  getSessionClient: () => OrbitraSessionClient | null;
+  refreshWorkspace: (treasuryId?: string) => Promise<void>;
+  walletController: OrbitraWalletController | null;
+  walletPickerOpen: boolean;
+  openWalletPicker: () => void;
+  closeWalletPicker: () => void;
   signOutSession: () => void;
   resetFixtures: () => void;
 }
@@ -1389,10 +1679,60 @@ const STORAGE_KEY = "orbitra.local.workspace.v1";
 export function TreasuryProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<WorkspaceState>(() => createInitialWorkspaceState());
   const [hydrated, setHydrated] = useState(false);
-  /* true only while a treasury's records are first being fetched from the backend */
-  const [dataPending, setDataPending] = useState(false);
-  const loadedKey = useRef<string | null>(null);
+  const [walletController, setWalletController] = useState<OrbitraWalletController | null>(null);
+  const [walletPickerOpen, setWalletPickerOpen] = useState(false);
+  const openWalletPicker = useCallback(() => setWalletPickerOpen(true), []);
+  const closeWalletPicker = useCallback(() => setWalletPickerOpen(false), []);
   const sessionClientRef = useRef<OrbitraSessionClient | null>(null);
+
+  useEffect(() => {
+    const ctrl = getSharedWalletController();
+    setWalletController(ctrl);
+    let hadScope = Boolean(ctrl.getSnapshot().activeScope);
+    const syncScope = (
+      scope: ReturnType<OrbitraWalletController["getSnapshot"]>["activeScope"],
+      lastErrMsg?: string
+    ) => {
+      if (scope) {
+        hadScope = true;
+        setState((prev) => {
+          if (
+            prev.walletConnected === scope.networkMatched &&
+            prev.activeNetwork === scope.networkId &&
+            prev.activeAddress === scope.address
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            walletConnected: scope.networkMatched,
+            activeNetwork: scope.networkId,
+            activeAddress: scope.address,
+            toast: lastErrMsg ?? prev.toast,
+          };
+        });
+      } else if (hadScope) {
+        hadScope = false;
+        setState((prev) => ({
+          ...prev,
+          walletConnected: false,
+          activePreparation: null,
+          toast: lastErrMsg ?? prev.toast,
+        }));
+      }
+    };
+    const initialSnap = ctrl.getSnapshot();
+    if (initialSnap.activeScope) {
+      syncScope(initialSnap.activeScope, initialSnap.lastError?.message);
+    }
+    const unsub = ctrl.subscribe((snap) => {
+      syncScope(snap.activeScope, snap.lastError?.message);
+    });
+    void ensureSharedWalletInitialized();
+    return () => {
+      unsub();
+    };
+  }, []);
 
   const getSessionClient = useCallback((): OrbitraSessionClient | null => {
     if (typeof window === "undefined") {
@@ -1418,19 +1758,23 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     try {
+      if (process.env.NEXT_PUBLIC_ORBITRA_MODE === "TESTNET") {
+        window.sessionStorage.removeItem(STORAGE_KEY);
+        return;
+      }
       const saved = window.sessionStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as Partial<WorkspaceState>;
         if (
           parsed &&
-          (parsed.mode === "LOCAL" || parsed.mode === "TESTNET") &&
+          parsed.mode === "LOCAL" &&
           Array.isArray(parsed.treasuries)
         ) {
-          const normalizedTheme = parsed.theme === "dark" ? "dark" : "ember";
+          const normalizedTheme = parsed.theme === "light" ? "light" : "ember";
           setState((prev) => ({
             ...prev,
             ...parsed,
-            mode: parsed.mode === "TESTNET" ? "TESTNET" : "LOCAL",
+            mode: "LOCAL",
             backendReachable: Boolean(parsed.backendReachable),
             unknownTxHashes: parsed.unknownTxHashes ?? {},
             discardedPreparationReason: parsed.discardedPreparationReason ?? null,
@@ -1447,8 +1791,6 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
 
   const hydrateWorkspaceFromApi = useCallback(
     async (client: OrbitraSessionClient, treasuryHint?: string) => {
-      const key = treasuryHint || "";
-      if (loadedKey.current === null || (key && loadedKey.current !== key)) setDataPending(true);
       try {
         const [routesPage, treasuriesPage] = await Promise.all([
           client.listRoutes(undefined, 100).catch(() => ({ items: [] as RouteCapability[], next: "END" })),
@@ -1462,7 +1804,6 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           selectedTreasuryId = liveTreasuries[0].id;
         }
 
-        loadedKey.current = selectedTreasuryId;
         if (!selectedTreasuryId) {
           setState((prev) => ({
             ...prev,
@@ -1556,8 +1897,6 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         }));
       } catch {
         // Keep last state when backend snapshot fetch fails
-      } finally {
-        setDataPending(false);
       }
     },
     []
@@ -1608,19 +1947,49 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         if (cancelled) {
           return;
         }
+        const isLiveTestnet = caps.mode === "TESTNET" || runtimeMode === "TESTNET";
+        const liveWalletScope = getSharedWalletController().getSnapshot().activeScope;
         setState((prev) => ({
           ...prev,
-          mode:
-            caps.mode === "TESTNET" || runtimeMode === "TESTNET"
-              ? "TESTNET"
-              : prev.mode,
+          mode: isLiveTestnet ? "TESTNET" : prev.mode,
           backendReachable: true,
-          role: restored.identity ? restored.identity.user.role : prev.role,
-          activeAddress: restored.identity
-            ? restored.identity.user.wallet
-            : prev.activeAddress,
-          walletConnected: restored.identity ? true : prev.walletConnected,
-          sessionAuthenticated: restored.identity ? true : prev.sessionAuthenticated,
+          role: restored.identity
+            ? restored.identity.user.role
+            : isLiveTestnet
+              ? "PUBLIC"
+              : prev.role,
+          activeAddress: liveWalletScope?.address
+            ? liveWalletScope.address
+            : restored.identity
+              ? restored.identity.user.wallet
+              : isLiveTestnet
+                ? ""
+                : prev.activeAddress,
+          activeNetwork: liveWalletScope?.networkId
+            ? liveWalletScope.networkId
+            : prev.activeNetwork,
+          walletConnected: liveWalletScope
+            ? liveWalletScope.networkMatched
+            : restored.identity
+              ? true
+              : isLiveTestnet
+                ? false
+                : prev.walletConnected,
+          sessionAuthenticated: restored.identity
+            ? true
+            : isLiveTestnet
+              ? false
+              : prev.sessionAuthenticated,
+          treasuries: isLiveTestnet && !restored.identity ? [] : prev.treasuries,
+          accounts: isLiveTestnet && !restored.identity ? [] : prev.accounts,
+          balances: isLiveTestnet && !restored.identity ? [] : prev.balances,
+          policies: isLiveTestnet && !restored.identity ? [] : prev.policies,
+          delegations: isLiveTestnet && !restored.identity ? [] : prev.delegations,
+          proposals: isLiveTestnet && !restored.identity ? [] : prev.proposals,
+          quotes: isLiveTestnet && !restored.identity ? [] : prev.quotes,
+          intents: isLiveTestnet && !restored.identity ? [] : prev.intents,
+          ledger: isLiveTestnet && !restored.identity ? [] : prev.ledger,
+          audit: isLiveTestnet && !restored.identity ? [] : prev.audit,
           toast: restored.pending ? restored.message : prev.toast,
         }));
         if (restored.identity) {
@@ -1657,6 +2026,14 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     if (!hydrated || typeof window === "undefined") {
       return;
     }
+    if (state.mode === "TESTNET" || process.env.NEXT_PUBLIC_ORBITRA_MODE === "TESTNET") {
+      try {
+        window.sessionStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Ignore storage cleanup errors
+      }
+      return;
+    }
     try {
       window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
@@ -1664,8 +2041,34 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     }
   }, [state, hydrated]);
 
-  // Theme is owned by the redesigned shell (data-theme "dark"|"light" persisted
-  // under localStorage "orb-theme"); the legacy state.theme no longer drives the DOM.
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    try {
+      const saved = window.localStorage.getItem("orbitra-hero-light");
+      const next = saved === "light" ? "light" : "ember";
+      setState((prev) => (prev.theme === next ? prev : { ...prev, theme: next }));
+      document.documentElement.setAttribute("data-theme", next);
+    } catch {
+      /* Ignore storage unavailable */
+    }
+    const onThemeChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      const next = detail === "light" ? "light" : "ember";
+      setState((prev) => (prev.theme === next ? prev : { ...prev, theme: next }));
+    };
+    window.addEventListener("orbitra-theme-change", onThemeChange);
+    return () => window.removeEventListener("orbitra-theme-change", onThemeChange);
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === "undefined" || !hydrated) {
+      return;
+    }
+    const next = state.theme === "light" ? "light" : "ember";
+    document.documentElement.setAttribute("data-theme", next);
+  }, [state.theme, hydrated]);
 
   const activeTreasury = useMemo(
     () => state.treasuries.find((t) => t.id === state.activeTreasuryId) ?? null,
@@ -1791,8 +2194,20 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  const setTheme = useCallback((theme: "ember" | "dark") => {
-    setState((prev) => ({ ...prev, theme, toast: TOAST_COPY.saved }));
+  const setTheme = useCallback((theme: "ember" | "light") => {
+    const next = theme === "light" ? "light" : "ember";
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-theme", next);
+    }
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem("orbitra-hero-light", next);
+      } catch {
+        /* Ignore storage unavailable */
+      }
+      window.dispatchEvent(new CustomEvent("orbitra-theme-change", { detail: next }));
+    }
+    setState((prev) => ({ ...prev, theme: next, toast: TOAST_COPY.saved }));
   }, []);
 
   const clearToast = useCallback(() => {
@@ -1947,6 +2362,11 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
                 address: address.trim(),
                 chainId: "0xaa36a7",
                 signSiweChallenge: async (payload) => {
+                  const scope = walletController?.getSnapshot().activeScope;
+                  if (walletController && scope?.ecosystem === "evm" && scope.networkMatched) {
+                    const res = await walletController.signEvmPersonalMessage(payload);
+                    return res.signature;
+                  }
                   const sig = await eth.request({
                     method: "personal_sign",
                     params: [payload, address.trim()],
@@ -1971,7 +2391,14 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
                 }
               ).freighterApi;
               let sig = "";
-              if (freighter?.signMessage) {
+              const ctrlScope = walletController?.getSnapshot().activeScope;
+              if (walletController && ctrlScope?.ecosystem === "stellar" && ctrlScope.networkMatched) {
+                const res = await walletController.signStellarXdr(
+                  ch.payload,
+                  "Test SDF Network ; September 2015"
+                );
+                sig = res.signedTxXdr;
+              } else if (freighter?.signMessage) {
                 const res = await freighter.signMessage(ch.payload, {
                   address: address.trim(),
                   networkPassphrase: "Test SDF Network ; September 2015",
@@ -1988,7 +2415,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
                 throw new WalletError(
                   "USER_REJECTED",
                   SCREEN_STATES.rejected,
-                  "Authorize SEP-10 signature in Freighter to link this account."
+                  "Authorize SEP-10 signature in Varial (formerly Freighter) to link this account."
                 );
               }
               binding = await client.linkAccount(treasuryId, {
@@ -2037,6 +2464,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       state.activeTreasuryId,
       state.backendReachable,
       state.sessionAuthenticated,
+      walletController,
     ]
   );
 
@@ -2144,6 +2572,50 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     ]
   );
 
+  const createPolicyDraftAsync = useCallback(
+    async (rules: Rules): Promise<ActionGuardResult> => {
+      const g = guard("createPolicy", { expectedNetwork: "stellar:testnet" });
+      if (!g.allowed) {
+        return g;
+      }
+      const validation = validateRulesOrder(rules);
+      if (!validation.valid) {
+        return {
+          allowed: false,
+          errorCode: "INVALID_REQUEST",
+          reason: validation.errors.join(" "),
+          nextStep: "Edit the highlighted policy rules in native atomic units.",
+        };
+      }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        try {
+          const created = await client.createPolicy(state.activeTreasuryId, { rules });
+          setState((prev) => ({
+            ...prev,
+            policies: [created, ...prev.policies.filter((p) => p.id !== created.id)],
+            toast: TOAST_COPY.recorded,
+          }));
+          return {
+            allowed: true,
+            reason: `Persisted draft policy v${created.version}.`,
+            nextStep: "Activate the draft from Spending policies.",
+          };
+        } catch (err) {
+          const msg = err instanceof SessionError ? err.message : "Failed to create policy draft.";
+          return {
+            allowed: false,
+            errorCode: "INVALID_REQUEST",
+            reason: msg,
+            nextStep: "Review policy limits, approvers, and UTC window, then retry.",
+          };
+        }
+      }
+      return createPolicyDraft(rules);
+    },
+    [createPolicyDraft, getSessionClient, guard, state.activeTreasuryId, state.backendReachable, state.sessionAuthenticated]
+  );
+
   const simulatePolicyRules = useCallback(
     (policyId: string, gross: string): { guard: ActionGuardResult; decision?: Decision } => {
       const g = guard("simulate", { isWrite: false });
@@ -2161,7 +2633,11 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           },
         };
       }
-      if (!isPositiveCanonicalAmount(gross) || hasSeventhDigitDust(gross)) {
+      const primaryRoute = policy.rules.routes[0];
+      if (
+        !isPositiveCanonicalAmount(gross) ||
+        (primaryRoute ? hasSeventhDigitDust(gross, primaryRoute) : hasSeventhDigitDust(gross))
+      ) {
         return {
           guard: g,
           decision: {
@@ -2498,13 +2974,15 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       if (!g.allowed) {
         return { guard: g };
       }
-      if (!isPositiveCanonicalAmount(gross) || hasSeventhDigitDust(gross) || !isValidAddress(beneficiary)) {
+      if (!isPositiveCanonicalAmount(gross) || hasSeventhDigitDust(gross, route) || !isValidAddress(beneficiary)) {
         return {
           guard: {
             allowed: false,
             errorCode: "INVALID_AMOUNT",
             reason: "Amount or precision is invalid.",
-            nextStep: "Check atomic units (reject 7th-digit dust) and beneficiary address.",
+            nextStep: routeRequiresSeventhDigitDustGuard(route)
+              ? "Check atomic units (reject 7th-digit dust on 7->6 routes) and beneficiary address."
+              : "Check positive canonical integer atomic units and beneficiary address.",
           },
         };
       }
@@ -2536,9 +3014,15 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         })();
         return { guard: g };
       }
-      const msgUnits = BigInt(gross) / 10n;
-      const feeEst = 50000n;
-      const feeCap = 60000n;
+      const routeMeta = getRouteMeta(route);
+      const msgUnits =
+        routeMeta.normalizes7To6
+          ? BigInt(gross) / 10n
+          : routeMeta.conversionLabel === "6->7"
+            ? BigInt(gross) * 10n
+            : BigInt(gross);
+      const feeEst = routeMeta.symbol === "ORBAX" ? 0n : 50000n;
+      const feeCap = routeMeta.symbol === "ORBAX" ? 0n : 60000n;
       const minOut = msgUnits > feeCap ? msgUnits - feeCap : 1n;
       const quote: Quote = {
         id: `00000000-0000-4000-8000-${String(state.quotes.length + 200).padStart(12, "0")}`,
@@ -2550,7 +3034,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         gross,
         beneficiary,
         action,
-        destinationAsset: FIXTURE_IDS.usdcSepoliaAsset,
+        destinationAsset: destAssetForRoute(route),
         fee: feeEst.toString(),
         feeCap: feeCap.toString(),
         nativeAsset: FIXTURE_IDS.nativeXlm,
@@ -3096,6 +3580,27 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     async (preferredKind?: "SEP10" | "SIWE"): Promise<ActionGuardResult> => {
       const kind: "SEP10" | "SIWE" =
         preferredKind ?? (state.activeNetwork === "eip155:11155111" ? "SIWE" : "SEP10");
+      const targetEcosystem = kind === "SEP10" ? "stellar" : "evm";
+      const ctrlScope = walletController?.getSnapshot().activeScope;
+      if (ctrlScope && ctrlScope.ecosystem === targetEcosystem && ctrlScope.networkMatched) {
+        setState((prev) => ({
+          ...prev,
+          walletConnected: true,
+          sessionAuthenticated: prev.role !== "PUBLIC",
+          activeNetwork: ctrlScope.networkId,
+          activeAddress: ctrlScope.address,
+          activePreparation: null,
+          discardedPreparationReason: null,
+          lastError: null,
+          toast: `Connected ${ctrlScope.address} via browser wallet.`,
+        }));
+        return {
+          allowed: true,
+          reason: "",
+          nextStep: "",
+          address: ctrlScope.address,
+        };
+      }
       try {
         const connected =
           kind === "SEP10" ? await connectStellarWallet() : await connectEvmWallet();
@@ -3158,13 +3663,14 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         };
       }
     },
-    [state.activeNetwork, state.mode]
+    [state.activeNetwork, state.mode, walletController]
   );
 
   const issueWalletChallenge = useCallback(
     async (
       walletAddress: string,
-      kind: "SEP10" | "SIWE"
+      kind: "SEP10" | "SIWE",
+      orgId?: string
     ): Promise<{ guard: ActionGuardResult; challengeId?: string; payload?: string }> => {
       if (!isValidAddress(walletAddress)) {
         return {
@@ -3180,8 +3686,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       const client = getSessionClient();
       if (state.backendReachable && client) {
         try {
+          const resolvedOrgId = orgId?.trim() || readLastOrgId() || FIXTURE_IDS.orgId;
           const ch = await client.requestChallenge({
-            orgId: FIXTURE_IDS.orgId,
+            orgId: resolvedOrgId,
             wallet: walletAddress.trim(),
             kind,
           });
@@ -3234,21 +3741,29 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         try {
           let signature = "";
           if (kind === "SIWE") {
-            const eth = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
-            if (!eth) {
-              return {
-                allowed: false,
-                stateKey: "disconnected",
-                errorCode: "UNAUTHENTICATED",
-                reason: SCREEN_STATES.disconnected,
-                nextStep: "Connect an EIP-1193 wallet on Sepolia before signing SIWE proof.",
-              };
+            const ctrlScope = walletController?.getSnapshot().activeScope;
+            if (walletController && ctrlScope?.ecosystem === "evm" && ctrlScope.networkMatched) {
+              const res = await walletController.signEvmPersonalMessage(
+                challengePayload ?? challengeId
+              );
+              signature = res.signature;
+            } else {
+              const eth = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
+              if (!eth) {
+                return {
+                  allowed: false,
+                  stateKey: "disconnected",
+                  errorCode: "UNAUTHENTICATED",
+                  reason: SCREEN_STATES.disconnected,
+                  nextStep: "Connect an EIP-1193 wallet on Sepolia before signing SIWE proof.",
+                };
+              }
+              const signed = await eth.request({
+                method: "personal_sign",
+                params: [challengePayload ?? challengeId, walletAddress.trim()],
+              });
+              signature = String(signed ?? "");
             }
-            const signed = await eth.request({
-              method: "personal_sign",
-              params: [challengePayload ?? challengeId, walletAddress.trim()],
-            });
-            signature = String(signed ?? "");
           } else {
             const freighter = (
               window as unknown as {
@@ -3260,7 +3775,19 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
                 };
               }
             ).freighterApi;
-            if (freighter?.signMessage) {
+            const ctrlScope = walletController?.getSnapshot().activeScope;
+            if (
+              walletController &&
+              ctrlScope?.ecosystem === "stellar" &&
+              ctrlScope.networkMatched &&
+              challengePayload
+            ) {
+              const res = await walletController.signStellarXdr(
+                challengePayload,
+                "Test SDF Network ; September 2015"
+              );
+              signature = res.signedTxXdr;
+            } else if (freighter?.signMessage) {
               const res = await freighter.signMessage(challengePayload ?? challengeId, {
                 address: walletAddress.trim(),
                 networkPassphrase: "Test SDF Network ; September 2015",
@@ -3291,6 +3818,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             challengeId,
             signature,
           });
+          saveLastOrgId(identity.user.orgId);
           setState((prev) => ({
             ...prev,
             walletConnected: true,
@@ -3323,14 +3851,22 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }
       return verifyChallenge(walletAddress, kind);
     },
-    [getSessionClient, hydrateWorkspaceFromApi, state.backendReachable, verifyChallenge]
+    [getSessionClient, hydrateWorkspaceFromApi, state.backendReachable, verifyChallenge, walletController]
   );
 
   const signAndBroadcastPrepared = useCallback(
     async (prepared: Prepared): Promise<{ outcome: "CONFIRMED" | "UNKNOWN"; txHash: string }> => {
       if (prepared.network === "stellar:testnet") {
+        const ctrlScope = walletController?.getSnapshot().activeScope;
+        const hasCtrlStellar =
+          Boolean(walletController && ctrlScope?.ecosystem === "stellar" && ctrlScope.networkMatched);
         const freighter = (window as unknown as { freighterApi?: FreighterLikeProvider }).freighterApi;
-        if (freighter?.signTransaction && prepared.unsigned !== "Zml4dHVyZQ==") {
+        if ((hasCtrlStellar || freighter?.signTransaction) && prepared.unsigned !== "Zml4dHVyZQ==") {
+          verifyPrepared(prepared, {
+            network: prepared.network,
+            signer: hasCtrlStellar && ctrlScope ? ctrlScope.address : prepared.signer,
+            digest: prepared.digest,
+          });
           const envelope = parsePreparedEnvelope(prepared.unsigned);
           if (state.mode === "TESTNET" && envelope.format !== "XDR" && !isLikelySorobanTxXdr(prepared.unsigned)) {
             throw new WalletError(
@@ -3339,58 +3875,91 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               "Request a fresh TESTNET Soroban XDR preparation before signing."
             );
           }
-          const signed = await freighter.signTransaction(prepared.unsigned, {
-            address: prepared.signer,
-            networkPassphrase: "Test SDF Network ; September 2015",
-          });
-          if (typeof signed !== "string" && signed?.error) {
-            throw new WalletError(
-              /reject|cancel|declin/i.test(signed.error) ? "USER_REJECTED" : "SUBMIT_FAILED",
-              /reject|cancel|declin/i.test(signed.error)
-                ? SCREEN_STATES.rejected
-                : SCREEN_STATES.error,
-              signed.error
+          let signedXdr = "";
+          if (hasCtrlStellar && walletController) {
+            const ctrlRes = await walletController.signStellarXdr(
+              prepared.unsigned,
+              "Test SDF Network ; September 2015"
             );
+            signedXdr = ctrlRes.signedTxXdr;
+          } else if (freighter?.signTransaction) {
+            const signed = await freighter.signTransaction(prepared.unsigned, {
+              address: prepared.signer,
+              networkPassphrase: "Test SDF Network ; September 2015",
+            });
+            if (typeof signed !== "string" && signed?.error) {
+              throw new WalletError(
+                /reject|cancel|declin/i.test(signed.error) ? "USER_REJECTED" : "SUBMIT_FAILED",
+                /reject|cancel|declin/i.test(signed.error)
+                  ? SCREEN_STATES.rejected
+                  : SCREEN_STATES.error,
+                signed.error
+              );
+            }
+            signedXdr =
+              typeof signed === "string" ? signed : signed?.signedTxXdr ?? "";
           }
-          const signedXdr =
-            typeof signed === "string" ? signed : signed?.signedTxXdr ?? "";
           if (state.mode === "TESTNET") {
             if (!signedXdr) {
               throw new WalletError(
                 "SUBMIT_FAILED",
                 SCREEN_STATES.error,
-                "Freighter did not return signed transaction XDR."
+                "Wallet did not return signed transaction XDR."
               );
             }
-            const rpcUrl = "https://soroban-testnet.stellar.org";
-            const sendResp = await fetch(rpcUrl, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                jsonrpc: "2.0",
-                id: 1,
-                method: "sendTransaction",
-                params: { transaction: signedXdr },
-              }),
-              signal: AbortSignal.timeout(15000),
-            });
-            const sendJson = (await sendResp.json().catch(() => null)) as {
-              result?: { status?: string; hash?: string; errorResultXdr?: string };
-              error?: { message?: string };
-            } | null;
-            const txHash = sendJson?.result?.hash?.trim();
-            const status = sendJson?.result?.status?.toUpperCase();
-            if (!sendResp.ok || sendJson?.error || !txHash || status === "ERROR") {
+            const sessionClient = getSessionClient();
+            if (!sessionClient) {
+              throw new WalletError(
+                "SUBMIT_FAILED",
+                SCREEN_STATES.disconnected,
+                "Authenticate your session before relaying a signed transaction."
+              );
+            }
+            let relayRes: {
+              httpStatus: number;
+              result: { txHash: string; status: string; rpcStatus: string | null; nextStep: string | null };
+            };
+            try {
+              relayRes = await sessionClient.broadcastPreparation(prepared.id, {
+                signedTxXdr: signedXdr,
+                network: "stellar:testnet",
+              });
+            } catch (err) {
+              const status = (err as { status?: number })?.status;
+              if (status === 422 || status === 400 || status === 403 || status === 404 || status === 409) {
+                throw new WalletError(
+                  "SUBMIT_FAILED",
+                  SCREEN_STATES.error,
+                  (err as { message?: string })?.message ??
+                    "Signed transaction was rejected before broadcast."
+                );
+              }
+              throw new WalletError(
+                "SUBMISSION_UNKNOWN",
+                SCREEN_STATES.unknown,
+                "Do not send again. Checking the original transaction."
+              );
+            }
+            const rawHash = relayRes.result.txHash.trim().toLowerCase();
+            const normalizedHash = rawHash.startsWith("0x") ? rawHash : `0x${rawHash}`;
+            if (relayRes.httpStatus === 502 || relayRes.result.status === "SUBMISSION_UNKNOWN") {
+              throw new WalletError(
+                "SUBMISSION_UNKNOWN",
+                SCREEN_STATES.unknown,
+                relayRes.result.nextStep ?? "Do not send again. Checking the original transaction.",
+                normalizedHash
+              );
+            }
+            if (relayRes.result.status === "FAILED_SOURCE") {
               throw new WalletError(
                 "SUBMIT_FAILED",
                 SCREEN_STATES.error,
-                sendJson?.error?.message ??
-                  `Soroban RPC rejected signed transaction (${status ?? sendResp.status}).`
+                relayRes.result.nextStep ?? "Transaction failed at source RPC."
               );
             }
             return {
-              outcome: status === "SUCCESS" ? "CONFIRMED" : "UNKNOWN",
-              txHash: txHash.startsWith("0x") ? txHash.toLowerCase() : `0x${txHash.toLowerCase()}`,
+              outcome: relayRes.result.rpcStatus === "SUCCESS" ? "CONFIRMED" : "UNKNOWN",
+              txHash: normalizedHash,
             };
           }
           if (envelope.digest && /^0x[0-9a-f]{64}$/i.test(envelope.digest)) {
@@ -3402,14 +3971,22 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           throw new WalletError(
             "WALLET_UNAVAILABLE",
             SCREEN_STATES.disconnected,
-            "Connect Freighter on Stellar Testnet to sign and broadcast this transaction."
+            "Connect Varial (formerly Freighter) on Stellar Testnet to sign and broadcast this transaction."
           );
         }
         return { outcome: "CONFIRMED", txHash: prepared.digest };
       }
 
+      const ctrlEvmScope = walletController?.getSnapshot().activeScope;
+      const hasCtrlEvm =
+        Boolean(walletController && ctrlEvmScope?.ecosystem === "evm" && ctrlEvmScope.networkMatched);
       const eth = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
-      if (eth && prepared.unsigned !== "Zml4dHVyZQ==") {
+      if ((hasCtrlEvm || eth) && prepared.unsigned !== "Zml4dHVyZQ==") {
+        verifyPrepared(prepared, {
+          network: prepared.network,
+          signer: hasCtrlEvm && ctrlEvmScope ? ctrlEvmScope.address : prepared.signer,
+          digest: prepared.digest,
+        });
         const envelope = parsePreparedEnvelope(prepared.unsigned);
         const to = envelope.to ?? envelope.contractTarget;
         if (!to) {
@@ -3418,6 +3995,15 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             "EVM preparation envelope is missing a target contract address.",
             "Discard this preparation and request a fresh one."
           );
+        }
+        if (hasCtrlEvm && walletController) {
+          const ctrlTx = await walletController.sendEvmTransaction({
+            to,
+            data: envelope.data,
+            valueHex: envelope.value,
+            chainIdHex: envelope.chainId,
+          });
+          return { outcome: "CONFIRMED", txHash: ctrlTx.txHash };
         }
         const txParams: Record<string, string> = {
           from: prepared.signer,
@@ -3432,7 +4018,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         if (envelope.chainId) {
           txParams.chainId = envelope.chainId;
         }
-        const txHashRaw = await eth.request({
+        const txHashRaw = await eth!.request({
           method: "eth_sendTransaction",
           params: [txParams],
         });
@@ -3455,7 +4041,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }
       return { outcome: "CONFIRMED", txHash: prepared.digest };
     },
-    [state.mode]
+    [getSessionClient, state.mode, walletController]
   );
 
   const submitPreparedReferenceToApi = useCallback(
@@ -3540,6 +4126,32 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     [signPreparedOperation]
   );
 
+  const refreshWorkspace = useCallback(
+    async (treasuryId?: string) => {
+      const client = getSessionClient();
+      if (!client) return;
+      try {
+        const me = await client.restoreSession();
+        if (me) {
+          setState((prev) => ({
+            ...prev,
+            backendReachable: true,
+            walletConnected: true,
+            sessionAuthenticated: true,
+            role: me.user.role,
+            activeAddress: me.user.wallet,
+            activeNetwork: me.user.wallet.startsWith("0x") ? "eip155:11155111" : "stellar:testnet",
+            simulatedState: prev.simulatedState === "disconnected" ? "normal" : prev.simulatedState,
+          }));
+        }
+      } catch {
+        // Keep current auth flags if session check is temporarily unavailable or unauthenticated.
+      }
+      await hydrateWorkspaceFromApi(client, treasuryId);
+    },
+    [getSessionClient, hydrateWorkspaceFromApi]
+  );
+
   const resetFixtures = useCallback(() => {
     try {
       if (typeof window !== "undefined") {
@@ -3553,7 +4165,6 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<TreasuryContextValue>(
     () => ({
-      dataPending,
       state,
       activeTreasury,
       guard,
@@ -3571,6 +4182,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       linkAccountAddress,
       unlinkAccountAddress,
       createPolicyDraft,
+      createPolicyDraftAsync,
       simulatePolicyRules,
       preparePolicyPhase,
       grantDelegation,
@@ -3591,11 +4203,16 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       submitPreparedReferenceToApi,
       recordUnknownSubmission,
       confirmPreparedWithWallet,
+      getSessionClient,
+      refreshWorkspace,
+      walletController,
+      walletPickerOpen,
+      openWalletPicker,
+      closeWalletPicker,
       signOutSession,
       resetFixtures,
     }),
     [
-      dataPending,
       state,
       activeTreasury,
       guard,
@@ -3613,6 +4230,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       linkAccountAddress,
       unlinkAccountAddress,
       createPolicyDraft,
+      createPolicyDraftAsync,
       simulatePolicyRules,
       preparePolicyPhase,
       grantDelegation,
@@ -3633,6 +4251,12 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       submitPreparedReferenceToApi,
       recordUnknownSubmission,
       confirmPreparedWithWallet,
+      getSessionClient,
+      refreshWorkspace,
+      walletController,
+      walletPickerOpen,
+      openWalletPicker,
+      closeWalletPicker,
       signOutSession,
       resetFixtures,
     ]

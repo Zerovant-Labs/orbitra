@@ -1,4 +1,3 @@
-# Loading of backend data renders skeletons (C10); the workspace also shows the loading text. Static content has no skeleton.
 - id: UI-01
   fixture: interfaces/fixtures/http.json
   states:

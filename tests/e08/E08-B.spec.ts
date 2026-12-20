@@ -99,7 +99,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Select one treasury to view its accounts and policies.",
     h1: "Treasuries",
     lead: "Select one treasury to view its accounts and policies.",
-    orderedRegions: ["Treasury list", "Environment", "Roles"],
+    orderedRegions: ["Active treasury", "Treasury controls", "Treasury list", "Environment", "Roles"],
     requiredControls: ["Switch treasury", "Create treasury"],
   },
   {
@@ -109,7 +109,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Check account control and the age of each balance.",
     h1: "Accounts",
     lead: "Check account control and the age of each balance.",
-    orderedRegions: ["Bindings", "Observations", "Signing capability"],
+    orderedRegions: ["Bindings", "Observations", "Link account", "Signing capability"],
     requiredControls: ["Link account", "Unlink account"],
   },
   {
@@ -129,8 +129,8 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Choose one asset and set limits in its native units.",
     h1: "New policy",
     lead: "Choose one asset and set limits in its native units.",
-    orderedRegions: ["Asset and permitted destination", "Spending caps", "Approvers and validity", "Review policy"],
-    requiredControls: ["Save draft", "Cancel"],
+    orderedRegions: ["Asset and permitted destination", "Caps", "Approvers", "Dates", "Review policy"],
+    requiredControls: ["Save draft", "Review policy"],
   },
   {
     id: "UI-20",
@@ -209,7 +209,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Inspect who authorized each change and which evidence supports it.",
     h1: "Audit history",
     lead: "Inspect who authorized each change and which evidence supports it.",
-    orderedRegions: ["Actor", "Export", "Time", "Version", "Trace"],
+    orderedRegions: ["Export", "Actor", "Time", "Version", "Trace"],
     requiredControls: ["Download audit"],
   },
   {
@@ -626,7 +626,7 @@ describe("BROWSER-UI-14..BROWSER-UI-28 rendered Next.js private routes verificat
       "Native gas cap (XLM stroops)",
       "Minimum destination receipt (atomic units)",
       "Approval threshold",
-      "Approver StrKey",
+      "Approver StrKey(s)",
       "Start time (UTC RFC3339)",
       "End time (UTC RFC3339)",
     ];
@@ -636,6 +636,7 @@ describe("BROWSER-UI-14..BROWSER-UI-28 rendered Next.js private routes verificat
       assert.ok(idx > rulePos, `/app/policies/new field "${label}" missing or out of order`);
       rulePos = idx;
     }
+    assert.ok(newPolicyPlain.includes("ORBAX (6 decimals)"), "/app/policies/new must display ORBAX (6 decimals)");
 
     // UI-23 separates receipt arrival from recoverable destination failure and renders accessible EvidenceTimeline
     const detailHtml = await (

@@ -47,10 +47,18 @@ export function PublicShell({ children, mode, navItems, footerGroups, docLinks }
   const pathname = usePathname() || "/";
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [query, setQuery] = useState("");
+  const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
     if (dialogRef.current?.open) dialogRef.current.close();
   }, [pathname]);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   const routes = [
     ...new Map(
@@ -106,7 +114,7 @@ export function PublicShell({ children, mode, navItems, footerGroups, docLinks }
           </Link>
         </aside>
       ) : null}
-      <header className="pub-header">
+      <header className={`pub-header ${scrolled ? "is-scrolled" : ""}`.trim()}>
         <div className="wrap pub-nav">
           <Logo />
           <nav className="pub-links" aria-label="Primary">

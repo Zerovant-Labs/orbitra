@@ -207,8 +207,9 @@ export function MotionLayer() {
     }
     function onPartial(target: HTMLElement) {
       if (!target || !target.isConnected) return;
-      decorate(target); syncTabs(target, true);
-      if (!ANIM) return;
+      const inApp = Boolean(target.closest(".app-layout"));
+      decorate(target); syncTabs(target, !inApp);
+      if (!ANIM || inApp) return;
       const id = target.id;
       if (id === "hero-graph") {
         const sel = target.querySelector(".path-node.selected");
@@ -320,6 +321,12 @@ export function MotionLayer() {
       const main = getMain(); if (!main) return;
       G.fromTo(bar, { scaleX: 0, opacity: 1 }, { scaleX: 1, duration: 0.7, ease: "power2.inOut", onComplete: () => { G.to(bar, { opacity: 0, duration: 0.3 }); } });
       const isApp = !!document.querySelector(".app-layout");
+      if (isApp) {
+        S.seenHeader = false;
+        S.appSeen = true;
+        return;
+      }
+      S.appSeen = false;
       const header = document.querySelector(".pub-header .pub-nav");
       if (header && !S.seenHeader) { G.from(header, { y: -24, opacity: 0, duration: 0.75, ease: EASE }); S.seenHeader = true; }
 
@@ -349,13 +356,6 @@ export function MotionLayer() {
         if (sp) tl.from(sp.words, { yPercent: 110, duration: 0.83, stagger: 0.04 }, 0.08); else if (h1) tl.from(h1, { y: 24, opacity: 0, duration: 0.68 }, 0.08);
         tl.from(sub.querySelectorAll(":scope .wrap > p,:scope .hero-buttons"), { y: 18, opacity: 0, duration: 0.68, stagger: 0.08 }, 0.35);
       }
-
-      if (isApp) {
-        const tl = G.timeline({ defaults: { ease: EASE } });
-        if (!S.appSeen) { tl.from(".app-sidebar .brand,.app-sidebar .workspace-picker,.app-sidebar .nav-group,.app-sidebar .sidebar-bottom", { x: -18, opacity: 0, duration: 0.6, stagger: 0.05 }, 0); S.appSeen = true; }
-        tl.from(main.querySelectorAll(".app-headerline,.app-head > div"), { y: 16, opacity: 0, duration: 0.6, stagger: 0.06 }, 0);
-        main.querySelectorAll<HTMLElement>(".app-stat .metric").forEach((m, i) => countUp(m, 0.25 + i * 0.06));
-      } else S.appSeen = false;
 
       const docs = main.querySelector(".docs-layout");
       if (docs) {
@@ -428,8 +428,9 @@ export function MotionLayer() {
     }
 
     function enterLight() {
+      if (document.querySelector(".app-layout")) return;
       const main = getMain();
-      if (main) G.from(main.querySelectorAll(".app-content > *:not(.app-head):not(.app-headerline), .page-block > *"), { opacity: 0.4, duration: 0.45, ease: "power2.out", stagger: 0.02, clearProps: "opacity" });
+      if (main) G.from(main.querySelectorAll(".page-block > *"), { opacity: 0.4, duration: 0.45, ease: "power2.out", stagger: 0.02, clearProps: "opacity" });
     }
 
     function spotZone(zone: HTMLElement | null, texts: Iterable<HTMLElement>, on: (el: any, t: string, f: any) => void) {
@@ -530,8 +531,8 @@ export function MotionLayer() {
           const fx = G.quickTo(glow, "x", { duration: 0.68, ease: "power3" }), fy = G.quickTo(glow, "y", { duration: 0.68, ease: "power3" });
           const gp = { x: 0, y: 0 };
           const gxT = G.quickTo(gp, "x", { duration: 0.5, ease: "power3", onUpdate: () => wm.style.setProperty("--gx", gp.x + "px") }), gyT = G.quickTo(gp, "y", { duration: 0.5, ease: "power3", onUpdate: () => wm.style.setProperty("--gy", gp.y + "px") });
-          const gr = { r: 0 }; const setR = (v: number) => G.to(gr, { r: v, duration: 0.7, ease: "power3.out", overwrite: true, onUpdate: () => wm.style.setProperty("--gr", gr.r + "px") });
-          on(foot, "pointerenter", () => setR(300)); on(foot, "pointerleave", () => setR(0));
+          const gr = { r: 150 }; const setR = (v: number) => G.to(gr, { r: v, duration: 0.7, ease: "power3.out", overwrite: true, onUpdate: () => wm.style.setProperty("--gr", gr.r + "px") });
+          on(foot, "pointerenter", () => setR(320)); on(foot, "pointerleave", () => setR(150));
           on(foot, "pointermove", (ev: PointerEvent) => { const r = foot.getBoundingClientRect(); fx(ev.clientX - r.left); fy(ev.clientY - r.top); const w = wm.getBoundingClientRect(); gxT(ev.clientX - w.left); gyT(ev.clientY - w.top); });
         }
       }

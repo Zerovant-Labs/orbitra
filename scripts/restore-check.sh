@@ -361,8 +361,8 @@ src_forced_rls=$(sql_exec src orbitra "
     AND c.relrowsecurity
     AND c.relforcerowsecurity;
 ")
-if [[ "$src_forced_rls" != "34" ]]; then
-  echo "ERROR: source DB expected 34 forced RLS tables, found ${src_forced_rls}" >&2
+if [[ "$src_forced_rls" != "38" ]]; then
+  echo "ERROR: source DB expected 38 forced RLS tables, found ${src_forced_rls}" >&2
   exit 1
 fi
 
@@ -591,7 +591,7 @@ dst_role_ok=$(sql_exec dst orbitra "
     AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcanlogin AND NOT rolcreaterole AND NOT rolcreatedb;
 ")
 
-if [[ "$dst_total_tables" != "34" || "$dst_forced_rls" != "34" || "$dst_policy_tables" != "34" ]]; then
+if [[ "$dst_total_tables" != "38" || "$dst_forced_rls" != "38" || "$dst_policy_tables" != "38" ]]; then
   echo "ERROR: restored DB schema/RLS mismatch: tables=${dst_total_tables} forced_rls=${dst_forced_rls} policies=${dst_policy_tables}" >&2
   exit 1
 fi
@@ -696,4 +696,4 @@ COMMIT;
 SQL
 
 proj_rows=$(wc -l < "$workspace/dst_projection.txt" | tr -d ' \r')
-echo "Restore check summary: real non-mock backup/verify/tamper-reject(verify_rc=${tamper_verify_rc},restore_rc=${tamper_restore_rc})/restore/resume-checkpoint passed, 34/34 tables matched, 34/34 forced RLS preserved, orb_balance_projection matched (${proj_rows} rows), payload=$(basename "$payload_file"), mode=${pg_mode}"
+echo "Restore check summary: real non-mock backup/verify/tamper-reject(verify_rc=${tamper_verify_rc},restore_rc=${tamper_restore_rc})/restore/resume-checkpoint passed, 38/38 tables matched, 38/38 forced RLS preserved, orb_balance_projection matched (${proj_rows} rows), payload=$(basename "$payload_file"), mode=${pg_mode}"

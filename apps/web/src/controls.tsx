@@ -13,6 +13,8 @@ import {
   formatAtomicAmount,
   hasSeventhDigitDust,
   isPositiveCanonicalAmount,
+  readLastOrgId,
+  resolveAssetDisplay,
   sanitizeReturnPath,
   useTreasury,
   type Action,
@@ -27,6 +29,9 @@ import {
   type ScreenStateKey,
 } from "./client";
 import { WalletConfirmationDialog } from "./confirm";
+import { WalletPickerPanel } from "./components/wallet-panel";
+import { R3OnboardingAccessPanel, R3OrgSettingsPanel } from "./components/r3-org-panels";
+import { R3FundingWizard } from "./components/r3-funding-wizard";
 import type { Eip1193Provider } from "./wallet";
 import { EvidenceTimeline, StatusChip, WorkspaceFeedbackBanner, statusToneForIntent } from "./timeline";
 
@@ -45,6 +50,55 @@ const APP_NAV_ITEMS: readonly { label: string; href: string }[] = [
   { label: "Settings", href: "/app/settings" },
 ];
 
+const ORBAX_STELLAR_ASSET =
+  "stellar:testnet/credit/ORBAX:CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4";
+
+export interface AssetMeta {
+  readonly assetId: string;
+  readonly symbol: string;
+  readonly decimals: number;
+}
+
+const CANONICAL_ASSET_REGISTRY: ReadonlyMap<string, AssetMeta> = new Map<string, AssetMeta>([
+  [
+    FIXTURE_IDS.usdcStellarAsset,
+    { assetId: FIXTURE_IDS.usdcStellarAsset, symbol: "USDC", decimals: 7 },
+  ],
+  [
+    FIXTURE_IDS.usdcSepoliaAsset,
+    { assetId: FIXTURE_IDS.usdcSepoliaAsset, symbol: "USDC", decimals: 6 },
+  ],
+  [
+    FIXTURE_IDS.orblzAsset,
+    { assetId: FIXTURE_IDS.orblzAsset, symbol: "ORBLZ", decimals: 7 },
+  ],
+  [
+    "eip155:11155111/erc20/0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342",
+    { assetId: "eip155:11155111/erc20/0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342", symbol: "ORBLZ", decimals: 6 },
+  ],
+  [
+    ORBAX_STELLAR_ASSET,
+    { assetId: ORBAX_STELLAR_ASSET, symbol: "ORBAX", decimals: 6 },
+  ],
+  [
+    "eip155:11155111/erc20/0xd1b6312217c8ce503be60a067a3b70a663941d8a",
+    { assetId: "eip155:11155111/erc20/0xd1b6312217c8ce503be60a067a3b70a663941d8a", symbol: "ORBAX", decimals: 6 },
+  ],
+]);
+
+// Strict exact-key lookup only (AUD-007). Zero substring guesses and zero ASSET/0 fallback.
+function resolveAssetMeta(assetId: string): AssetMeta | null {
+  const entry = CANONICAL_ASSET_REGISTRY.get(assetId) ?? null;
+  if (!entry || !entry.symbol.trim() || !Number.isInteger(entry.decimals) || entry.decimals < 0) {
+    return null;
+  }
+  return entry;
+}
+
+function routeHasSevenToSixPrecisionLoss(route: RouteId): boolean {
+  return route === "cctp-stellar-sepolia-usdc-v1" || route === "oft-stellar-sepolia-orblz-v1";
+}
+
 export function RawAmountCell({
   amount,
   decimals,
@@ -59,15 +113,16 @@ export function RawAmountCell({
 
   async function copyRaw() {
     try {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(amount);
+      if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+        throw new Error("Clipboard unavailable");
       }
+      await navigator.clipboard.writeText(amount);
       setCopied(true);
       setToast(TOAST_COPY.copied);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      setCopied(true);
-      setToast(TOAST_COPY.copied);
+      setCopied(false);
+      setToast("Clipboard unavailable. Select and copy the raw amount manually.");
     }
   }
 
@@ -109,14 +164,16 @@ export function AssetBalanceChart({ balances }: { balances: readonly Balance[] }
   return (
     <div className="orb-stack-24">
       {balances.map((item) => {
-        const isUsdc = item.observation.asset.includes("USDC");
-        const decimals = isUsdc ? 7 : 7;
-        const symbol = isUsdc ? "USDC" : "ORBLZ";
+        const meta = resolveAssetMeta(item.observation.asset);
+        const symbol = meta?.symbol ?? "UNKNOWN";
+        const fmt = (raw: string) =>
+          meta ? `${formatAtomicAmount(raw, meta.decimals)} ${meta.symbol}` : `${raw} (unknown precision)`;
         const avail = BigInt(item.available);
         const held = BigInt(item.held);
         const inFlight = BigInt(item.inFlight);
-        const total = avail + held + inFlight || 1n;
-        const pct = (val: bigint) => Math.max(2, Number((val * 100n) / total));
+        const total = avail + held + inFlight;
+        const pct = (val: bigint) =>
+          val <= 0n || total <= 0n ? 0 : Math.max(2, Number((val * 100n) / total));
 
         return (
           <div key={item.observation.id} className="orb-stack-12">
@@ -128,7 +185,7 @@ export function AssetBalanceChart({ balances }: { balances: readonly Balance[] }
               <div className="orb-stack-8">
                 <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
                   <span>Available</span>
-                  <span className="orb-num">{formatAtomicAmount(item.available, decimals)} {symbol}</span>
+                  <span className="orb-num">{fmt(item.available)}</span>
                 </div>
                 <div className="orb-ledger-track">
                   <div
@@ -140,7 +197,7 @@ export function AssetBalanceChart({ balances }: { balances: readonly Balance[] }
               <div className="orb-stack-8">
                 <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
                   <span>Held</span>
-                  <span className="orb-num">{formatAtomicAmount(item.held, decimals)} {symbol}</span>
+                  <span className="orb-num">{fmt(item.held)}</span>
                 </div>
                 <div className="orb-ledger-track">
                   <div
@@ -155,7 +212,7 @@ export function AssetBalanceChart({ balances }: { balances: readonly Balance[] }
               <div className="orb-stack-8">
                 <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
                   <span>In flight</span>
-                  <span className="orb-num">{formatAtomicAmount(item.inFlight, decimals)} {symbol}</span>
+                  <span className="orb-num">{fmt(item.inFlight)}</span>
                 </div>
                 <div className="orb-ledger-track">
                   <div
@@ -318,7 +375,9 @@ export function WorkspaceFrame({
               />
               {activeTreasury?.paused ? <StatusChip label="Transfers paused" tone="warning" /> : null}
             </div>
-            <span className="orb-muted orb-num">Last observed: {state.lastObservedAt}</span>
+            {state.lastObservedAt ? (
+              <span className="orb-muted orb-num">Last observed: {state.lastObservedAt}</span>
+            ) : null}
           </div>
           <h1>{title}</h1>
           <p className="orb-lead">{description}</p>
@@ -444,7 +503,7 @@ export function WorkspaceFrame({
                 <span className="orb-muted">
                   {state.sessionAuthenticated
                     ? `Signed in as ${state.activeAddress} (${state.role})`
-                    : "Sign in with Freighter or MetaMask to access live treasury state."}
+                    : "Sign in with Varial (formerly Freighter) or MetaMask to access live treasury state."}
                 </span>
               </div>
               {state.sessionAuthenticated ? (
@@ -594,6 +653,10 @@ export function WorkspaceConfirmationHost() {
       ? (window as unknown as { ethereum?: Eip1193Provider }).ethereum ?? null
       : null;
 
+  const intentDisplayMeta = intentBundle
+    ? resolveAssetDisplay(intentBundle.asset, intentBundle.route)
+    : null;
+
   return (
     <WalletConfirmationDialog
       prepared={prepared}
@@ -602,8 +665,12 @@ export function WorkspaceConfirmationHost() {
         signer: prepared.signer,
         digest: prepared.digest,
       }}
-      assetLabel={intentBundle?.asset}
-      amountDisplay={intentBundle ? `${intentBundle.sourceGross} atomic units` : undefined}
+      assetLabel={intentBundle ? `${intentDisplayMeta?.symbol ?? "USDC"} (${intentBundle.asset})` : undefined}
+      amountDisplay={
+        intentBundle && intentDisplayMeta
+          ? `${formatAtomicAmount(intentBundle.sourceGross, intentDisplayMeta.decimals)} ${intentDisplayMeta.symbol} (${intentBundle.sourceGross})`
+          : undefined
+      }
       beneficiaryDisplay={intentBundle?.beneficiary}
       eip1193Provider={evmProvider}
       existingUnknownTxHash={state.unknownTxHashes[prepared.id] ?? null}
@@ -686,14 +753,27 @@ export function AppOverviewView() {
                 </thead>
                 <tbody>
                   {treasuryBalances.map((b) => {
-                    const symbol = b.observation.asset.includes("USDC") ? "USDC" : "ORBLZ";
+                    const meta = resolveAssetMeta(b.observation.asset);
+                    const destDecimals = meta ? (meta.symbol === "ORBAX" ? 6 : 6) : null;
                     return (
                       <tr key={b.observation.id}>
                         <td><span className="orb-code-id">{b.observation.asset}</span></td>
-                        <td><RawAmountCell amount={b.available} decimals={7} symbol={symbol} /></td>
-                        <td className="orb-num">{formatAtomicAmount(b.held, 7)} {symbol}</td>
-                        <td className="orb-num">{formatAtomicAmount(b.inFlight, 7)} {symbol}</td>
-                        <td className="orb-num">{formatAtomicAmount(b.received, 6)} {symbol}</td>
+                        <td>
+                          {meta ? (
+                            <RawAmountCell amount={b.available} decimals={meta.decimals} symbol={meta.symbol} />
+                          ) : (
+                            <span className="orb-num orb-mono">{b.available} (unknown precision)</span>
+                          )}
+                        </td>
+                        <td className="orb-num">
+                          {meta ? `${formatAtomicAmount(b.held, meta.decimals)} ${meta.symbol}` : `${b.held} (unknown precision)`}
+                        </td>
+                        <td className="orb-num">
+                          {meta ? `${formatAtomicAmount(b.inFlight, meta.decimals)} ${meta.symbol}` : `${b.inFlight} (unknown precision)`}
+                        </td>
+                        <td className="orb-num">
+                          {meta && destDecimals !== null ? `${formatAtomicAmount(b.received, destDecimals)} ${meta.symbol}` : `${b.received} (unknown precision)`}
+                        </td>
                       </tr>
                     );
                   })}
@@ -773,11 +853,25 @@ export function OnboardingView() {
   const [challengeIssued, setChallengeIssued] = useState(false);
   const [challengeId, setChallengeId] = useState<string | undefined>(undefined);
   const [challengePayload, setChallengePayload] = useState<string | undefined>(undefined);
-  const [walletAddr, setWalletAddr] = useState<string>(state.activeAddress || FIXTURE_IDS.stellarAdmin);
+  const isTestnet = state.mode === "TESTNET";
+  const [walletAddr, setWalletAddr] = useState<string>(
+    state.activeAddress || (isTestnet ? "" : FIXTURE_IDS.stellarAdmin)
+  );
+  const [loginOrgId, setLoginOrgId] = useState<string>(isTestnet ? "" : FIXTURE_IDS.orgId);
+  useEffect(() => {
+    const saved = readLastOrgId();
+    if (saved) {
+      setLoginOrgId(saved);
+    }
+  }, []);
   const [treasuryName, setTreasuryName] = useState("Operations Treasury");
-  const [adminAddr, setAdminAddr] = useState<string>(FIXTURE_IDS.stellarAdmin);
-  const [operatorAddr, setOperatorAddr] = useState<string>(FIXTURE_IDS.stellarOperator);
-  const [bindAddr, setBindAddr] = useState<string>(FIXTURE_IDS.sepoliaBeneficiary);
+  const [adminAddr, setAdminAddr] = useState<string>(isTestnet ? "" : FIXTURE_IDS.stellarAdmin);
+  const [operatorAddr, setOperatorAddr] = useState<string>(
+    isTestnet ? "" : FIXTURE_IDS.stellarOperator
+  );
+  const [bindAddr, setBindAddr] = useState<string>(
+    isTestnet ? "" : FIXTURE_IDS.sepoliaBeneficiary
+  );
   const [bindNet, setBindNet] = useState<NetworkId>("eip155:11155111");
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
 
@@ -792,8 +886,36 @@ export function OnboardingView() {
     >
       {feedback && !feedback.allowed ? <GuardedActionNotice guardResult={feedback} /> : null}
 
+      <WalletPickerPanel
+        onConnected={(addr, ecosystem) => {
+          if (ecosystem === "stellar") {
+            setWalletAddr(addr);
+            setAdminAddr((prev) => (!prev || prev === FIXTURE_IDS.stellarAdmin ? addr : prev));
+          } else {
+            setBindNet("eip155:11155111");
+            setBindAddr(addr);
+          }
+        }}
+      />
+
+      <R3OnboardingAccessPanel
+        walletAddress={walletAddr}
+        onWalletUpdated={(w) => setWalletAddr(w)}
+        onOrgSelected={(orgId) => setLoginOrgId(orgId)}
+      />
+
       <section className="orb-panel" aria-labelledby="onb-connect-h">
         <h2 id="onb-connect-h">Connect</h2>
+        <div className="orb-field">
+          <label htmlFor="onb-login-org-id" className="orb-label">Organization ID (for sign in)</label>
+          <input
+            id="onb-login-org-id"
+            className="orb-input"
+            autoComplete="off"
+            value={loginOrgId}
+            onChange={(e) => setLoginOrgId(e.target.value)}
+          />
+        </div>
         <div className="orb-field">
           <label htmlFor="onb-wallet-addr" className="orb-label">Stellar G account address</label>
           <input
@@ -818,7 +940,7 @@ export function OnboardingView() {
                 if (walletRes.address && walletRes.address !== walletAddr) {
                   setWalletAddr(walletRes.address);
                 }
-                const ch = await issueWalletChallenge(targetAddr, "SEP10");
+                const ch = await issueWalletChallenge(targetAddr, "SEP10", loginOrgId);
                 setFeedback(ch.guard);
                 if (ch.guard.allowed) {
                   setChallengeId(ch.challengeId);
@@ -1025,13 +1147,17 @@ export function TreasuriesView() {
           </div>
         )}
       </section>
+
+      <R3FundingWizard />
     </WorkspaceFrame>
   );
 }
 
 export function AccountsView() {
   const { state, guard, linkAccountAddress, unlinkAccountAddress } = useTreasury();
-  const [address, setAddress] = useState<string>(FIXTURE_IDS.stellarOperator);
+  const [address, setAddress] = useState<string>(
+    state.mode === "TESTNET" ? "" : FIXTURE_IDS.stellarOperator
+  );
   const [network, setNetwork] = useState<NetworkId>("stellar:testnet");
   const [unlinkReason, setUnlinkReason] = useState("Account rotated");
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
@@ -1306,16 +1432,19 @@ export function PoliciesView() {
 }
 
 export function NewPolicyView() {
-  const { guard, createPolicyDraft } = useTreasury();
+  const { state, guard, createPolicyDraft } = useTreasury();
   const router = useRouter();
   const errorSummaryRef = useRef<HTMLDivElement | null>(null);
+  const isTestnet = state.mode === "TESTNET";
 
   // Ordered Rules fields: start, end, asset, routes, beneficiaries, actions, perIntent, daily, exposure, feeCap, nativeCap, minimum, threshold, approvers
   const [start, setStart] = useState("2026-12-18T12:00:00Z");
   const [end, setEnd] = useState("2026-12-29T12:00:00Z");
   const [asset, setAsset] = useState<string>(FIXTURE_IDS.usdcStellarAsset);
   const [route, setRoute] = useState<RouteId>("cctp-stellar-sepolia-usdc-v1");
-  const [beneficiary, setBeneficiary] = useState<string>(FIXTURE_IDS.sepoliaBeneficiary);
+  const [beneficiary, setBeneficiary] = useState<string>(
+    isTestnet ? "" : FIXTURE_IDS.sepoliaBeneficiary
+  );
   const [action, setAction] = useState<Action>("REFERENCE_DEPOSIT");
   const [perIntent, setPerIntent] = useState("30000000");
   const [daily, setDaily] = useState("40000000");
@@ -1324,7 +1453,9 @@ export function NewPolicyView() {
   const [nativeCap, setNativeCap] = useState("5000000");
   const [minimum, setMinimum] = useState("990000");
   const [threshold, setThreshold] = useState("1");
-  const [approver, setApprover] = useState<string>(FIXTURE_IDS.stellarAdmin);
+  const [approver, setApprover] = useState<string>(
+    isTestnet ? (state.activeAddress.startsWith("G") ? state.activeAddress : "") : FIXTURE_IDS.stellarAdmin
+  );
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const createGuard = guard("createPolicy", { expectedNetwork: "stellar:testnet" });
@@ -1377,6 +1508,7 @@ export function NewPolicyView() {
             <select id="np-asset" className="orb-select" value={asset} onChange={(e) => setAsset(e.target.value)}>
               <option value={FIXTURE_IDS.usdcStellarAsset}>Stellar Testnet USDC (7 decimals)</option>
               <option value={FIXTURE_IDS.orblzAsset}>ORBLZ (7 decimals)</option>
+              <option value={ORBAX_STELLAR_ASSET}>ORBAX (6 decimals)</option>
             </select>
           </div>
         </section>
@@ -1481,10 +1613,28 @@ export function NewPolicyView() {
 
 export function AgentsView() {
   const { state, guard, grantDelegation, revokeDelegation, generateAgentProposal } = useTreasury();
-  const [agentUserId, setAgentUserId] = useState("00000000-0000-4000-8000-000000000005");
+  const isTestnet = state.mode === "TESTNET";
+  const scopedAccounts = state.accounts.filter(
+    (a) => a.treasuryId === state.activeTreasuryId && a.enabled
+  );
+  const [agentUserId, setAgentUserId] = useState(
+    isTestnet ? "" : "00000000-0000-4000-8000-000000000005"
+  );
   const [cap, setCap] = useState("10000000");
   const [target, setTarget] = useState("10000000");
+  const [proposalAccountId, setProposalAccountId] = useState(
+    isTestnet ? "" : FIXTURE_IDS.primaryAccountId
+  );
+  const [proposalBeneficiary, setProposalBeneficiary] = useState(
+    isTestnet ? "" : FIXTURE_IDS.sepoliaBeneficiary
+  );
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
+
+  useEffect(() => {
+    if (!proposalAccountId && scopedAccounts.length > 0) {
+      setProposalAccountId(scopedAccounts[0].id);
+    }
+  }, [proposalAccountId, scopedAccounts]);
 
   const scopedDelegations = state.delegations.filter((d) => d.treasuryId === state.activeTreasuryId);
   const scopedProposals = state.proposals.filter((p) => p.treasuryId === state.activeTreasuryId);
@@ -1493,6 +1643,10 @@ export function AgentsView() {
   const delegateGuard = guard("delegate", { expectedNetwork: "stellar:testnet" });
   const revokeGuard = guard("revokeDelegation", { expectedNetwork: "stellar:testnet" });
   const proposeGuard = guard("propose", { hasActiveGrant: Boolean(activeGrant) });
+  const proposalReady =
+    Boolean(activeGrant) &&
+    proposalAccountId.trim().length > 0 &&
+    proposalBeneficiary.trim().length > 0;
 
   return (
     <WorkspaceFrame
@@ -1505,21 +1659,50 @@ export function AgentsView() {
         <h2 id="ag-trigger-h">Manual trigger</h2>
         <GuardedActionNotice guardResult={proposeGuard} />
         <div className="orb-field">
+          <label htmlFor="ag-account" className="orb-label">Source linked account</label>
+          <select
+            id="ag-account"
+            className="orb-select"
+            value={proposalAccountId}
+            onChange={(e) => setProposalAccountId(e.target.value)}
+          >
+            <option value="">Select linked account...</option>
+            {scopedAccounts.map((acc) => (
+              <option key={acc.id} value={acc.id}>
+                {acc.network} · {acc.address}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="orb-field">
+          <label htmlFor="ag-beneficiary" className="orb-label">Destination beneficiary</label>
+          <input
+            id="ag-beneficiary"
+            className="orb-input"
+            placeholder="0x..."
+            value={proposalBeneficiary}
+            onChange={(e) => setProposalBeneficiary(e.target.value)}
+          />
+        </div>
+        <div className="orb-field">
           <label htmlFor="ag-target" className="orb-label">Target destination balance (atomic units)</label>
           <input id="ag-target" className="orb-input" value={target} onChange={(e) => setTarget(e.target.value)} />
         </div>
+        {!proposalReady && isTestnet ? (
+          <p className="orb-muted">Select a linked source account and enter a destination beneficiary before proposing.</p>
+        ) : null}
         <div>
           <button
             type="button"
             className="orb-btn orb-btn-primary"
-            disabled={!proposeGuard.allowed || !activeGrant}
+            disabled={!proposeGuard.allowed || !proposalReady}
             onClick={() => {
-              if (!activeGrant) return;
+              if (!activeGrant || !proposalReady) return;
               setFeedback(
                 generateAgentProposal(
                   activeGrant.id,
-                  FIXTURE_IDS.primaryAccountId,
-                  FIXTURE_IDS.sepoliaBeneficiary,
+                  proposalAccountId.trim(),
+                  proposalBeneficiary.trim(),
                   target
                 )
               );
@@ -1770,11 +1953,16 @@ export function TransfersView() {
 export function TransferForm() {
   const { state, guard, requestQuote, createTransferIntent, evaluateTransferIntent } = useTreasury();
   const router = useRouter();
-  const [accountId, setAccountId] = useState<string>(FIXTURE_IDS.primaryAccountId);
+  const isTestnet = state.mode === "TESTNET";
+  const [accountId, setAccountId] = useState<string>(
+    isTestnet ? "" : FIXTURE_IDS.primaryAccountId
+  );
   const [asset, setAsset] = useState<string>(FIXTURE_IDS.usdcStellarAsset);
   const [route, setRoute] = useState<RouteId>("cctp-stellar-sepolia-usdc-v1");
   const [gross, setGross] = useState("10000000");
-  const [beneficiary, setBeneficiary] = useState<string>(FIXTURE_IDS.sepoliaBeneficiary);
+  const [beneficiary, setBeneficiary] = useState<string>(
+    isTestnet ? "" : FIXTURE_IDS.sepoliaBeneficiary
+  );
   const [action, setAction] = useState<Action>("REFERENCE_DEPOSIT");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [createdIntentId, setCreatedIntentId] = useState<string | null>(null);
@@ -1818,7 +2006,11 @@ export function TransferForm() {
   });
   const evalGuard = guard("evaluate");
 
-  const dustWarning = isPositiveCanonicalAmount(gross) && hasSeventhDigitDust(gross);
+  const dustWarning =
+    routeHasSevenToSixPrecisionLoss(route) &&
+    isPositiveCanonicalAmount(gross) &&
+    hasSeventhDigitDust(gross);
+  const selectedAssetMeta = resolveAssetMeta(asset);
 
   return (
     <WorkspaceFrame
@@ -1847,7 +2039,7 @@ export function TransferForm() {
             <option value={FIXTURE_IDS.usdcStellarAsset}>Stellar Testnet USDC (7 decimals)</option>
             <option value={FIXTURE_IDS.usdcSepoliaAsset}>Sepolia USDC (6 decimals)</option>
             <option value={FIXTURE_IDS.orblzAsset}>ORBLZ (7 decimals)</option>
-            <option value="stellar:testnet/credit/ORBAX:CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4">ORBAX (7 decimals)</option>
+            <option value={ORBAX_STELLAR_ASSET}>ORBAX (6 decimals)</option>
           </select>
         </div>
       </section>
@@ -1872,12 +2064,19 @@ export function TransferForm() {
       <section className="orb-panel" aria-labelledby="nt-amt-h">
         <h2 id="nt-amt-h">Amount</h2>
         <div className="orb-field">
-          <label htmlFor="nt-gross" className="orb-label">Gross atomic units (7 decimals)</label>
+          <label htmlFor="nt-gross" className="orb-label">
+            Gross atomic units ({selectedAssetMeta ? `${selectedAssetMeta.decimals} decimals` : "unknown precision"})
+          </label>
           <input id="nt-gross" className="orb-input" value={gross} onChange={(e) => setGross(e.target.value)} />
         </div>
         {dustWarning ? (
           <p className="orb-alert orb-alert-error" role="alert">
             Reject seventh-digit dust on 7-to-6 routes (amount must be divisible by 10).
+          </p>
+        ) : null}
+        {!selectedAssetMeta ? (
+          <p className="orb-alert orb-alert-error" role="alert">
+            Unknown canonical asset metadata; quoting is disabled until asset precision is registered.
           </p>
         ) : null}
       </section>
@@ -1900,8 +2099,10 @@ export function TransferForm() {
           <button
             type="button"
             className="orb-btn orb-btn-secondary"
-            disabled={!quoteGuard.allowed}
+            disabled={!quoteGuard.allowed || !selectedAssetMeta}
+            aria-disabled={!quoteGuard.allowed || !selectedAssetMeta}
             onClick={() => {
+              if (!selectedAssetMeta) return;
               const res = requestQuote(route, accountId, asset, gross, beneficiary, action);
               setFeedback(res.guard);
               if (res.quote) setQuote(res.quote);
@@ -1925,9 +2126,10 @@ export function TransferForm() {
           <button
             type="button"
             className="orb-btn orb-btn-primary"
-            disabled={!createGuard.allowed || !quote || !activePolicy}
+            disabled={!createGuard.allowed || !quote || !activePolicy || !selectedAssetMeta}
+            aria-disabled={!createGuard.allowed || !quote || !activePolicy || !selectedAssetMeta}
             onClick={() => {
-              if (!quote || !activePolicy) return;
+              if (!quote || !activePolicy || !selectedAssetMeta) return;
               const res = createTransferIntent(quote.id, activePolicy.id);
               setFeedback(res.guard);
               if (res.intentId) setCreatedIntentId(res.intentId);
@@ -2244,14 +2446,19 @@ export function RecoveryView() {
   const eligible = scoped.filter((i) => i.recovery.claims.some((c) => c.state === "RECOVERABLE"));
   const reclaimedHistory = scoped.filter((i) => i.intent.status === "RECLAIMED");
 
+  const isClaimBeneficiary =
+    eligible.length > 0
+      ? eligible.some((i) => i.beneficiary.toLowerCase() === state.activeAddress.toLowerCase())
+      : state.mode !== "TESTNET" &&
+        state.activeAddress.toLowerCase() === FIXTURE_IDS.sepoliaBeneficiary;
   const retryGuard = guard("retry", {
     expectedNetwork: "eip155:11155111",
-    isBeneficiaryWallet: state.activeAddress.toLowerCase() === FIXTURE_IDS.sepoliaBeneficiary,
+    isBeneficiaryWallet: isClaimBeneficiary,
     bypassPause: true,
   });
   const reclaimGuard = guard("reclaim", {
     expectedNetwork: "eip155:11155111",
-    isBeneficiaryWallet: state.activeAddress.toLowerCase() === FIXTURE_IDS.sepoliaBeneficiary,
+    isBeneficiaryWallet: isClaimBeneficiary,
     bypassPause: true,
   });
 
@@ -2549,10 +2756,10 @@ export function SettingsView() {
             id="set-theme-select"
             className="orb-select"
             value={state.theme}
-            onChange={(e) => setTheme(e.target.value as "ember" | "dark")}
+            onChange={(e) => setTheme(e.target.value as "ember" | "light")}
           >
             <option value="ember">Ember</option>
-            <option value="dark">Dark</option>
+            <option value="light">Light</option>
           </select>
         </div>
         <div>
@@ -2560,7 +2767,7 @@ export function SettingsView() {
             type="button"
             className="orb-btn orb-btn-secondary"
             onClick={() =>
-              setTheme(state.theme === "dark" ? "ember" : "dark")
+              setTheme(state.theme === "light" ? "ember" : "light")
             }
           >
             Change theme
@@ -2605,6 +2812,8 @@ export function SettingsView() {
           </button>
         </div>
       </section>
+
+      <R3OrgSettingsPanel />
     </WorkspaceFrame>
   );
 }

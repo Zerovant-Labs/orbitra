@@ -1,0 +1,192 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { OrbitraR3Client } from "../src/r3.ts";
+
+const ORG_ID = "11111111-1111-4111-8111-111111111111";
+const USER_ID = "22222222-2222-4222-8222-222222222222";
+const INV_ID = "33333333-3333-4333-8333-333333333333";
+const PREP_ID = "44444444-4444-4444-8444-444444444444";
+const TR_ID = "55555555-5555-4555-8555-555555555555";
+const WALLET = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+test("OrbitraR3Client dispatches all 12 R3 routes, rotates CSRF, and preserves 422/502 broadcast outcomes", async () => {
+  const seen: { method: string; path: string; csrf: string | null; idem: string | null }[] = [];
+  let csrfCounter = 0;
+
+  const client = new OrbitraR3Client({
+    baseUrl: "http://127.0.0.1:8087",
+    fetch: async (input, init) => {
+      const url = new URL(String(input));
+      const h = new Headers(init?.headers);
+      seen.push({
+        method: init?.method ?? "GET",
+        path: url.pathname,
+        csrf: h.get("x-orbitra-csrf"),
+        idem: h.get("idempotency-key"),
+      });
+
+      const identity = {
+        user: { id: USER_ID, orgId: ORG_ID, wallet: WALLET, role: "ADMIN", enabled: true },
+        expiresAt: "2026-12-19T01:00:00Z",
+      };
+      const invSummary = {
+        id: INV_ID,
+        orgId: ORG_ID,
+        wallet: WALLET,
+        role: "OPERATOR",
+        expiresAt: "2026-12-20T00:00:00Z",
+        usedAt: null,
+        revokedAt: null,
+        createdAt: "2026-12-19T00:00:00Z",
+      };
+
+      if (url.pathname.endsWith("/challenge")) {
+        return new Response(
+          JSON.stringify({ id: PREP_ID, payload: "AAAA", expiresAt: "2026-12-19T00:02:00Z" }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (url.pathname.endsWith("/register/verify")) {
+        csrfCounter += 1;
+        return new Response(JSON.stringify(identity), {
+          status: 201,
+          headers: { "content-type": "application/json", "x-orbitra-csrf": `csrf-${csrfCounter}` },
+        });
+      }
+      if (url.pathname.endsWith("/invitations/accept") || url.pathname.endsWith("/select-organization")) {
+        csrfCounter += 1;
+        return new Response(JSON.stringify(identity), {
+          status: 200,
+          headers: { "content-type": "application/json", "x-orbitra-csrf": `csrf-${csrfCounter}` },
+        });
+      }
+      if (url.pathname.endsWith("/members")) {
+        return new Response(JSON.stringify({ items: [identity.user] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/invitations") && init?.method === "GET") {
+        return new Response(JSON.stringify({ items: [invSummary] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/invitations") && init?.method === "POST") {
+        return new Response(JSON.stringify({ invitation: invSummary, token: "one-time-tok" }), {
+          status: 201,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (init?.method === "DELETE") {
+        return new Response(
+          JSON.stringify({ ...invSummary, revokedAt: "2026-12-19T00:05:00Z" }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (url.pathname.endsWith("/broadcast")) {
+        return new Response(
+          JSON.stringify({
+            preparationId: PREP_ID,
+            txHash: "0x" + "ab".repeat(32),
+            status: "SUBMISSION_UNKNOWN",
+            rpcStatus: null,
+            nextStep: "Do not send again. Checking the original transaction.",
+          }),
+          { status: 502, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (url.pathname.endsWith("/funding/prepare")) {
+        return new Response(
+          JSON.stringify({
+            id: PREP_ID,
+            phase: "APPROVE",
+            network: "stellar:testnet",
+            signer: WALLET,
+            unsigned: "AAAA",
+            digest: "0x" + "cd".repeat(32),
+            expiresAt: "2026-12-19T00:10:00Z",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          id: PREP_ID,
+          orgId: ORG_ID,
+          treasuryId: TR_ID,
+          subjectId: TR_ID,
+          phase: "APPROVE",
+          network: "stellar:testnet",
+          signer: WALLET,
+          unsigned: "AAAA",
+          digest: "0x" + "cd".repeat(32),
+          status: "PREPARED",
+          expiresAt: "2026-12-19T00:10:00Z",
+          txHash: null,
+          closed: false,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    },
+  });
+
+  await client.registerChallenge({ wallet: WALLET, orgName: "Test Org" });
+  const reg = await client.registerVerify({ challengeId: PREP_ID, signature: "AAAA", orgName: "Test Org" });
+  assert.equal(reg.status, 201);
+  assert.equal(reg.csrfToken, "csrf-1");
+
+  await client.inviteChallenge({ orgId: ORG_ID, wallet: WALLET, inviteToken: "tok" });
+  const acc = await client.inviteAccept({ challengeId: PREP_ID, signature: "AAAA" });
+  assert.equal(acc.csrfToken, "csrf-2");
+
+  const switched = await client.selectOrganization({ orgId: ORG_ID });
+  assert.equal(switched.csrfToken, "csrf-3");
+  assert.equal(client.getCsrfToken(), "csrf-3");
+
+  const members = await client.listOrgMembers(ORG_ID);
+  assert.equal(members.items.length, 1);
+
+  const listInv = await client.listOrgInvitations(ORG_ID);
+  assert.equal(listInv.items.length, 1);
+
+  const createdInv = await client.createOrgInvitation(ORG_ID, {
+    wallet: WALLET,
+    role: "OPERATOR",
+    expiresAt: "2026-12-20T00:00:00Z",
+  });
+  assert.equal(createdInv.token, "one-time-tok");
+
+  const revoked = await client.revokeOrgInvitation(ORG_ID, INV_ID);
+  assert.ok(revoked.revokedAt);
+
+  const prep = await client.getPreparation(PREP_ID);
+  assert.equal(prep.id, PREP_ID);
+
+  const bcast = await client.broadcastPreparation(PREP_ID, {
+    signedTxXdr: "AAAA",
+    network: "stellar:testnet",
+  });
+  assert.equal(bcast.status, 502);
+  assert.equal(bcast.body.status, "SUBMISSION_UNKNOWN");
+
+  const funding = await client.prepareFunding(TR_ID, {
+    network: "stellar:testnet",
+    asset: "USDC",
+    amount: "1000",
+    signer: WALLET,
+  });
+  assert.equal(funding.id, PREP_ID);
+
+  assert.equal(seen.length, 12);
+  const muts = seen.filter((s) =>
+    ["/select-organization", "/invitations", "/broadcast", "/funding/prepare"].some((p) => s.path.includes(p)) &&
+    s.method !== "GET" &&
+    !s.path.endsWith("/invitations/challenge") &&
+    !s.path.endsWith("/invitations/accept")
+  );
+  for (const m of muts) {
+    assert.ok(m.csrf, `Missing CSRF on ${m.method} ${m.path}`);
+    assert.ok(m.idem, `Missing Idempotency-Key on ${m.method} ${m.path}`);
+  }
+});

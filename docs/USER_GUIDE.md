@@ -45,5 +45,5 @@ Canonical operation list: [spec/openapi.yaml](../spec/openapi.yaml).
 
 - Amounts are atomic integers. Stellar USDC has 7 decimals; Sepolia USDC has 6. Outbound CCTP and OFT amounts must be multiples of 10 atomic units (dust is rejected).
 - Policy pause blocks new approvals, reservations and dispatch; it does not stop destination recovery.
-- Organization registration, invitations and browser wallet-picker signing are on the unmerged `integration/r3` branch and are not part of main.
+- Organization registration, single-use invitations, and top-left `/app` wallet selection (`Varial`, `xBull`, `Hana`, `Albedo`, `LOBSTR`, lazy-loaded Stellar WalletConnect QR + desktop EIP-6963) are live in `main`; full browser-wallet proof matrix `L-R3-01..L-R3-13` remains `PENDING` (partial `L-R3-01`, `L-R3-02`, `L-R3-08` recorded).
 - Live proofs were produced by operator harness scripts and testnet identities (see [DEMO](DEMO.md) and [TESTING](TESTING.md)); the guide above describes the app surface, not a claim that every live proof was clicked through the UI.

@@ -13,14 +13,17 @@ const DaylightDial = dynamic(() => import("../../components/ui/daylight-dial"), 
 
 function applyTheme(next: DaylightDialValue, from: HTMLElement | null) {
   const root = document.documentElement;
-  if (root.dataset.theme === next) return;
+  const resolved = next === "light" ? "light" : "ember";
+  if (root.dataset.theme === resolved) return;
   const go = () => {
-    root.dataset.theme = next;
+    root.dataset.theme = resolved;
     try {
-      localStorage.setItem("orb-theme", next);
+      localStorage.setItem("orbitra-hero-light", resolved);
+      localStorage.setItem("orb-theme", resolved);
     } catch {
       /* storage unavailable */
     }
+    window.dispatchEvent(new CustomEvent("orbitra-theme-change", { detail: resolved }));
   };
   const doc = document as Document & {
     startViewTransition?: (cb: () => void) => { ready: Promise<void> };

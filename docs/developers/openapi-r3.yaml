@@ -1,0 +1,707 @@
+openapi: 3.1.0
+info:
+  title: Orbitra R3 API Extension
+  version: 3.0.0-r3
+  description: >-
+    Additive R3 endpoints implemented on top of frozen R2.1 spec/openapi.yaml
+    (48 H operations). Matches crates/api/src/{auth_r3,org_r3,prep_r3}.rs 1:1.
+    Testnet-only, unaudited, test assets only. Under narrowed scope exception
+    SE-R3-01, EVM connections use desktop EIP-6963 wallets while Stellar supports
+    Varial, xBull, Hana, Albedo, LOBSTR, and lazy-loaded WalletConnect QR in /app.
+paths:
+  /api/v1/auth/register/challenge:
+    post:
+      operationId: registerChallenge
+      summary: Issue single-use SEP-10 registration challenge for a new organization
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterChallengeRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ChallengeResponse'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/auth/register/verify:
+    post:
+      operationId: registerVerify
+      summary: Verify SEP-10 proof, create organization and ADMIN user, issue session cookie and CSRF
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterVerifyRequest'
+      responses:
+        '201':
+          $ref: '#/components/responses/AuthCreatedResponse'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/auth/invitations/challenge:
+    post:
+      operationId: inviteChallenge
+      summary: Issue single-use SEP-10 challenge bound to an organization invitation token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteChallengeRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ChallengeResponse'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/auth/invitations/accept:
+    post:
+      operationId: inviteAccept
+      summary: Verify SEP-10 proof, consume invitation atomically, create member, and issue session
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteAcceptRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/AuthOkResponse'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/auth/select-organization:
+    post:
+      operationId: selectOrganization
+      summary: Switch active organization for authenticated wallet; rotates session cookie and CSRF
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SelectOrgRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/AuthOkResponse'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/organizations/{orgId}/members:
+    get:
+      operationId: listOrgMembers
+      summary: List members belonging to orgId (ADMIN only)
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      responses:
+        '200':
+          description: Organization members
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/organizations/{orgId}/invitations:
+    get:
+      operationId: listOrgInvitations
+      summary: List invitation summaries for orgId without exposing token hashes or plaintext tokens
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+      responses:
+        '200':
+          description: Organization invitations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/InvitationSummary'
+        '401':
+          $ref: '#/components/responses/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/ErrorResponse'
+    post:
+      operationId: createOrgInvitation
+      summary: Create single-use invitation (max 24h TTL); returns plaintext token once
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInvitationRequest'
+      responses:
+        '201':
+          description: Invitation created with one-time plaintext token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedInvitation'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/organizations/{orgId}/invitations/{invitationId}:
+    delete:
+      operationId: revokeOrgInvitation
+      summary: Revoke an unused invitation inside orgId
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/InvitationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Revoked invitation summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationSummary'
+        '401':
+          $ref: '#/components/responses/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/preparations/{preparationId}:
+    get:
+      operationId: getPreparation
+      summary: Fetch persisted preparation detail inside authenticated org scope
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/PreparationId'
+      responses:
+        '200':
+          description: Persisted preparation detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreparationDetail'
+        '401':
+          $ref: '#/components/responses/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/preparations/{preparationId}/broadcast:
+    post:
+      operationId: broadcastPreparation
+      summary: Validate signed Soroban TransactionEnvelope against stored unsigned payload and relay to RPC
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/PreparationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BroadcastRequest'
+      responses:
+        '202':
+          description: Transaction accepted by source RPC
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BroadcastResponse'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          description: Signed envelope rejected or failed on source RPC
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BroadcastResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitedResponse'
+        '502':
+          description: Outcome unresolved; caller must treat as SUBMISSION_UNKNOWN and not resend
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BroadcastResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/treasuries/{treasuryId}/funding/prepare:
+    post:
+      operationId: prepareFunding
+      summary: Prepare unsigned TreasuryPolicy::approve_funding payload (503 in TESTNET until RPC/W2 ready)
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/TreasuryId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrepareFundingRequest'
+      responses:
+        '200':
+          description: Prepared funding payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Prepared'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-orbitra
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-Orbitra-CSRF
+  parameters:
+    OrgId:
+      name: orgId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    InvitationId:
+      name: invitationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PreparationId:
+      name: preparationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TreasuryId:
+      name: treasuryId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+  headers:
+    SetCookie:
+      description: HttpOnly, Secure, SameSite=Strict __Host-orbitra cookie
+      schema:
+        type: string
+    Csrf:
+      description: Session CSRF token echoed back in X-Orbitra-CSRF on mutations
+      schema:
+        type: string
+  responses:
+    ChallengeResponse:
+      description: Single-use authentication challenge
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Challenge'
+    AuthCreatedResponse:
+      description: Organization registered and session issued
+      headers:
+        Set-Cookie:
+          $ref: '#/components/headers/SetCookie'
+        X-Orbitra-CSRF:
+          $ref: '#/components/headers/Csrf'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Identity'
+    AuthOkResponse:
+      description: Session issued or rotated
+      headers:
+        Set-Cookie:
+          $ref: '#/components/headers/SetCookie'
+        X-Orbitra-CSRF:
+          $ref: '#/components/headers/Csrf'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Identity'
+    ErrorResponse:
+      description: Standard Orbitra API error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RateLimitedResponse:
+      description: Rate limit exceeded
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Role:
+      type: string
+      enum: [ADMIN, OPERATOR, AUDITOR, DEVELOPER, AGENT]
+    NetworkId:
+      type: string
+      enum: [stellar:testnet, eip155:11155111]
+    Phase:
+      type: string
+      enum: [ACTIVATE, REVOKE, PAUSE, RESUME, DELEGATE, REMOVE, APPROVE, RESERVE, DISPATCH, MINT, DEPOSIT, RETRY, RECLAIM, VOID, CREATE]
+    RegisterChallengeRequest:
+      type: object
+      additionalProperties: false
+      required: [wallet, orgName]
+      properties:
+        wallet:
+          type: string
+        orgName:
+          type: string
+          maxLength: 256
+        kind:
+          type: string
+          enum: [SEP10]
+          default: SEP10
+    RegisterVerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [challengeId, signature, orgName]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        signature:
+          type: string
+        orgName:
+          type: string
+          maxLength: 256
+    InviteChallengeRequest:
+      type: object
+      additionalProperties: false
+      required: [orgId, wallet, inviteToken]
+      properties:
+        orgId:
+          type: string
+          format: uuid
+        wallet:
+          type: string
+        inviteToken:
+          type: string
+        kind:
+          type: string
+          enum: [SEP10]
+          default: SEP10
+    InviteAcceptRequest:
+      type: object
+      additionalProperties: false
+      required: [challengeId, signature]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        signature:
+          type: string
+    SelectOrgRequest:
+      type: object
+      additionalProperties: false
+      required: [orgId]
+      properties:
+        orgId:
+          type: string
+          format: uuid
+    CreateInvitationRequest:
+      type: object
+      additionalProperties: false
+      required: [wallet, role, expiresAt]
+      properties:
+        wallet:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        expiresAt:
+          type: string
+          format: date-time
+    BroadcastRequest:
+      type: object
+      additionalProperties: false
+      required: [signedTxXdr, network]
+      properties:
+        signedTxXdr:
+          type: string
+        network:
+          $ref: '#/components/schemas/NetworkId'
+    PrepareFundingRequest:
+      type: object
+      additionalProperties: false
+      required: [network, asset, amount, signer]
+      properties:
+        network:
+          $ref: '#/components/schemas/NetworkId'
+        asset:
+          type: string
+        amount:
+          type: string
+        signer:
+          type: string
+        until:
+          type: string
+          format: date-time
+    Challenge:
+      type: object
+      required: [id, payload, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        payload:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+    User:
+      type: object
+      required: [id, orgId, wallet, role, enabled]
+      properties:
+        id:
+          type: string
+          format: uuid
+        orgId:
+          type: string
+          format: uuid
+        wallet:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        enabled:
+          type: boolean
+    Identity:
+      type: object
+      required: [user, expiresAt]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        expiresAt:
+          type: string
+          format: date-time
+    InvitationSummary:
+      type: object
+      additionalProperties: false
+      description: Never exposes plaintext invitation token or tokenHash.
+      not:
+        anyOf:
+          - required: [token]
+          - required: [tokenHash]
+      required: [id, orgId, wallet, role, expiresAt, usedAt, revokedAt, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        orgId:
+          type: string
+          format: uuid
+        wallet:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        expiresAt:
+          type: string
+          format: date-time
+        usedAt:
+          type: [string, 'null']
+          format: date-time
+        revokedAt:
+          type: [string, 'null']
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    CreatedInvitation:
+      type: object
+      required: [invitation, token]
+      properties:
+        invitation:
+          $ref: '#/components/schemas/InvitationSummary'
+        token:
+          type: string
+    PreparationDetail:
+      type: object
+      required: [id, orgId, treasuryId, subjectId, phase, network, signer, unsigned, digest, status, expiresAt, txHash, closed]
+      properties:
+        id:
+          type: string
+          format: uuid
+        orgId:
+          type: string
+          format: uuid
+        treasuryId:
+          type: string
+          format: uuid
+        subjectId:
+          type: string
+          format: uuid
+        phase:
+          $ref: '#/components/schemas/Phase'
+        network:
+          $ref: '#/components/schemas/NetworkId'
+        signer:
+          type: string
+        unsigned:
+          type: string
+        digest:
+          type: string
+        status:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        txHash:
+          type: [string, 'null']
+        closed:
+          type: boolean
+    BroadcastResponse:
+      type: object
+      required: [preparationId, txHash, status, rpcStatus, nextStep]
+      properties:
+        preparationId:
+          type: string
+          format: uuid
+        txHash:
+          type: string
+        status:
+          type: string
+        rpcStatus:
+          type: [string, 'null']
+        nextStep:
+          type: [string, 'null']
+    Prepared:
+      type: object
+      required: [id, phase, network, signer, unsigned, digest, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        phase:
+          $ref: '#/components/schemas/Phase'
+        network:
+          $ref: '#/components/schemas/NetworkId'
+        signer:
+          type: string
+        unsigned:
+          type: string
+        digest:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required: [code, message, nextStep, retryable, traceId]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        nextStep:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+          format: uuid

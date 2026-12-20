@@ -44,6 +44,8 @@ const FORWARD_REQUEST_HEADERS = [
   "content-type",
   "cookie",
   "origin",
+  "sec-fetch-site",
+  "x-real-ip",
   "x-orbitra-csrf",
   "idempotency-key",
 ] as const;

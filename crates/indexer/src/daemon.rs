@@ -1,7 +1,8 @@
 use orbitra_rail_axelar::command::parse_hex32 as axelar_parse_hex32;
 use orbitra_rail_axelar::rpc::{AxelarRpcConfig, LiveItsRail, DEFAULT_AXELARSCAN_TESTNET_URL};
 use orbitra_rail_cctp::message::{
-    parse_evm_address_hex, SEPOLIA_NATIVE_ASSET_ID, STELLAR_NATIVE_ASSET_ID,
+    decode_stellar_strkey, parse_evm_address_hex, StellarAddressKind, SEPOLIA_NATIVE_ASSET_ID,
+    STELLAR_NATIVE_ASSET_ID,
 };
 use orbitra_rail_cctp::rpc::{
     CctpRpcConfig, LiveCircleRail, DEFAULT_IRIS_SANDBOX_URL, DEFAULT_SOROBAN_TESTNET_RPC,
@@ -9,16 +10,32 @@ use orbitra_rail_cctp::rpc::{
 use orbitra_rail_common::{ChainTransaction, NetworkId, Outcome, RailFact, RouteId};
 use orbitra_rail_layerzero::packet::SEPOLIA_EID;
 use orbitra_rail_layerzero::rpc::{LayerZeroRpcConfig, LiveOftRail, DEFAULT_LZ_SCAN_SANDBOX_URL};
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::postgres::PgPoolOptions;
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use stellar_xdr::curr::{
+    FeeBumpTransactionInnerTx, HostFunction, LedgerEntryData, Limits, MuxedAccount, Operation,
+    OperationBody, Preconditions, ReadXdr, ScAddress, SorobanAuthorizedFunction,
+    SorobanAuthorizedInvocation, Transaction as XdrTransaction, TransactionEnvelope,
+    TransactionExt, TransactionMeta, TransactionResult, TransactionResultResult,
+    TransactionSignaturePayload, TransactionSignaturePayloadTaggedTransaction, WriteXdr,
+};
 
 const DEFAULT_POLL_SECS: u64 = 5;
 const DEFAULT_WORKER_ID: &str = "orbitra-indexer-daemon";
 const DAEMON_MAX_ATTEMPTS: i32 = 8;
+const CONSECUTIVE_FAILURE_GAP_THRESHOLD: i32 = 3;
+const MAX_SEPOLIA_REORG_SLACK: i64 = 5;
+const ZERO_HASH64: &str = "0x0000000000000000000000000000000000000000000000000000000000000000";
+const BOOTSTRAP_SENTINEL_ORG_ID: &str = "00000000-0000-4000-8000-000000000000";
+const MAX_DISCOVERED_ORGS: i64 = 4096;
+const DISCOVERY_PAGE_SIZE: i64 = 256;
 const DEFAULT_LOCAL_VAULT_EVM: [u8; 20] = [0x22; 20];
 const DEFAULT_REFERENCE_DEPOSIT_EVM: [u8; 20] = [0x34; 20];
 const DEFAULT_LZ_ENDPOINT_STELLAR: &str =
@@ -28,6 +45,7 @@ const DEFAULT_AXELAR_ITS_STELLAR: &str = "CC7LAC4S7KAPIM26WKWFSOXWLNLSG7EXTC2EVY
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DaemonConfig {
     pub database_url: String,
+    pub discovery_database_url: Option<String>,
     pub org_ids: Vec<String>,
     pub worker_id: String,
     pub poll_secs: u64,
@@ -53,6 +71,8 @@ impl DaemonConfig {
             .ok_or_else(|| {
                 "ORBITRA_DATABASE_URL is required for orbitra-indexer daemon".to_owned()
             })?;
+        let discovery_database_url = env_non_empty("ORBITRA_DATABASE_ADMIN_URL")
+            .or_else(|| env_non_empty("DATABASE_ADMIN_URL"));
 
         let mut org_ids: Vec<String> = std::env::var("ORBITRA_ORG_ID")
             .unwrap_or_default()
@@ -136,6 +156,7 @@ impl DaemonConfig {
 
         Ok(Self {
             database_url,
+            discovery_database_url,
             org_ids,
             worker_id,
             poll_secs,
@@ -214,38 +235,69 @@ impl DaemonConfig {
         }
     }
 
-    pub async fn poll_chain_tips(&self, http: &reqwest::Client) -> Vec<ChainTip> {
+    pub async fn poll_chain_tips_with_status(
+        &self,
+        http: &reqwest::Client,
+    ) -> (Vec<ChainTip>, Vec<TipFailure>) {
         let mut tips = Vec::new();
+        let mut failures = Vec::new();
         if !self.soroban_rpc_url.trim().is_empty() {
-            if let Ok(resp) = http
+            match http
                 .post(self.soroban_rpc_url.trim())
                 .timeout(self.request_timeout)
                 .json(&json!({"jsonrpc":"2.0","id":1,"method":"getLatestLedger"}))
                 .send()
                 .await
             {
-                if let Ok(val) = resp.json::<Value>().await {
-                    if let Some(seq) = val.pointer("/result/sequence").and_then(Value::as_u64) {
-                        let raw_hash = val
-                            .pointer("/result/id")
-                            .and_then(Value::as_str)
-                            .unwrap_or("");
-                        tips.push(ChainTip {
+                Ok(resp) if resp.status().is_success() => match resp.json::<Value>().await {
+                    Ok(val) => match val.pointer("/result/sequence").and_then(Value::as_u64) {
+                        Some(seq) => {
+                            let raw_hash = val
+                                .pointer("/result/id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("");
+                            tips.push(ChainTip {
+                                network: NetworkId::StellarTestnet,
+                                stream: "soroban-ledger".to_owned(),
+                                height: seq,
+                                finalized_height: Some(seq),
+                                block_hash: normalize_hash64(
+                                    raw_hash,
+                                    &format!("soroban-ledger:{seq}"),
+                                ),
+                                cursor: format!("ledger:{seq}"),
+                            });
+                        }
+                        None => failures.push(TipFailure {
                             network: NetworkId::StellarTestnet,
                             stream: "soroban-ledger".to_owned(),
-                            height: seq,
-                            block_hash: normalize_hash64(
-                                raw_hash,
-                                &format!("soroban-ledger:{seq}"),
-                            ),
-                            cursor: format!("ledger:{seq}"),
-                        });
-                    }
-                }
+                            error_code: "RPC_MISSING_HEIGHT".to_owned(),
+                        }),
+                    },
+                    Err(_) => failures.push(TipFailure {
+                        network: NetworkId::StellarTestnet,
+                        stream: "soroban-ledger".to_owned(),
+                        error_code: "RPC_PARSE_ERROR".to_owned(),
+                    }),
+                },
+                Ok(resp) => failures.push(TipFailure {
+                    network: NetworkId::StellarTestnet,
+                    stream: "soroban-ledger".to_owned(),
+                    error_code: format!("RPC_HTTP_{}", resp.status().as_u16()),
+                }),
+                Err(err) => failures.push(TipFailure {
+                    network: NetworkId::StellarTestnet,
+                    stream: "soroban-ledger".to_owned(),
+                    error_code: if err.is_timeout() {
+                        "RPC_TIMEOUT".to_owned()
+                    } else {
+                        "RPC_TRANSPORT_ERROR".to_owned()
+                    },
+                }),
             }
         }
         if !self.sepolia_rpc_url.trim().is_empty() {
-            if let Ok(resp) = http
+            match http
                 .post(self.sepolia_rpc_url.trim())
                 .timeout(self.request_timeout)
                 .json(&json!({
@@ -257,32 +309,94 @@ impl DaemonConfig {
                 .send()
                 .await
             {
-                if let Ok(val) = resp.json::<Value>().await {
-                    if let Some(num_hex) = val.pointer("/result/number").and_then(Value::as_str) {
-                        if let Ok(height) =
-                            u64::from_str_radix(num_hex.trim_start_matches("0x"), 16)
-                        {
-                            let raw_hash = val
-                                .pointer("/result/hash")
-                                .and_then(Value::as_str)
-                                .unwrap_or("");
-                            tips.push(ChainTip {
+                Ok(resp) if resp.status().is_success() => match resp.json::<Value>().await {
+                    Ok(val) => {
+                        match val
+                            .pointer("/result/number")
+                            .and_then(Value::as_str)
+                            .and_then(|num_hex| {
+                                u64::from_str_radix(num_hex.trim_start_matches("0x"), 16).ok()
+                            }) {
+                            Some(height) => {
+                                let raw_hash = val
+                                    .pointer("/result/hash")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("");
+                                let finalized_height = fetch_sepolia_finalized_height(
+                                    http,
+                                    self.sepolia_rpc_url.trim(),
+                                    self.request_timeout,
+                                )
+                                .await
+                                .map(|f| f.min(height));
+                                tips.push(ChainTip {
+                                    network: NetworkId::Eip15511155111,
+                                    stream: "sepolia-head".to_owned(),
+                                    height,
+                                    finalized_height,
+                                    block_hash: normalize_hash64(
+                                        raw_hash,
+                                        &format!("sepolia-head:{height}"),
+                                    ),
+                                    cursor: format!("block:{height}"),
+                                });
+                            }
+                            None => failures.push(TipFailure {
                                 network: NetworkId::Eip15511155111,
                                 stream: "sepolia-head".to_owned(),
-                                height,
-                                block_hash: normalize_hash64(
-                                    raw_hash,
-                                    &format!("sepolia-head:{height}"),
-                                ),
-                                cursor: format!("block:{height}"),
-                            });
+                                error_code: "RPC_MISSING_HEIGHT".to_owned(),
+                            }),
                         }
                     }
-                }
+                    Err(_) => failures.push(TipFailure {
+                        network: NetworkId::Eip15511155111,
+                        stream: "sepolia-head".to_owned(),
+                        error_code: "RPC_PARSE_ERROR".to_owned(),
+                    }),
+                },
+                Ok(resp) => failures.push(TipFailure {
+                    network: NetworkId::Eip15511155111,
+                    stream: "sepolia-head".to_owned(),
+                    error_code: format!("RPC_HTTP_{}", resp.status().as_u16()),
+                }),
+                Err(err) => failures.push(TipFailure {
+                    network: NetworkId::Eip15511155111,
+                    stream: "sepolia-head".to_owned(),
+                    error_code: if err.is_timeout() {
+                        "RPC_TIMEOUT".to_owned()
+                    } else {
+                        "RPC_TRANSPORT_ERROR".to_owned()
+                    },
+                }),
             }
         }
-        tips
+        (tips, failures)
     }
+}
+
+async fn fetch_sepolia_finalized_height(
+    http: &reqwest::Client,
+    rpc_url: &str,
+    timeout: Duration,
+) -> Option<u64> {
+    let resp = http
+        .post(rpc_url)
+        .timeout(timeout)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "eth_getBlockByNumber",
+            "params": ["finalized", false]
+        }))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let val = resp.json::<Value>().await.ok()?;
+    let num_hex = val.pointer("/result/number").and_then(Value::as_str)?;
+    u64::from_str_radix(num_hex.trim_start_matches("0x"), 16).ok()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -290,13 +404,22 @@ pub struct ChainTip {
     pub network: NetworkId,
     pub stream: String,
     pub height: u64,
+    pub finalized_height: Option<u64>,
     pub block_hash: String,
     pub cursor: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TipFailure {
+    pub network: NetworkId,
+    pub stream: String,
+    pub error_code: String,
 }
 
 #[derive(Clone, Debug)]
 struct LeasedJob {
     job_id: String,
+    topic: String,
     intent_id: String,
     treasury_id: String,
     route: RouteId,
@@ -305,13 +428,36 @@ struct LeasedJob {
     attempts: i32,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrgDiscoveryStatus {
+    pub ok: bool,
+    pub discovered_count: usize,
+    pub truncated: bool,
+    pub error: Option<String>,
+}
+
+impl Default for OrgDiscoveryStatus {
+    fn default() -> Self {
+        Self {
+            ok: true,
+            discovered_count: 0,
+            truncated: false,
+            error: None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DaemonCycleReport {
+    pub orgs_polled: usize,
     pub checkpoints_upserted: usize,
+    pub checkpoint_failures: usize,
     pub jobs_leased: usize,
     pub facts_persisted: usize,
     pub jobs_settled: usize,
     pub jobs_requeued: usize,
+    pub dead_lettered: usize,
+    pub discovery_status: OrgDiscoveryStatus,
 }
 
 pub async fn run_daemon(cfg: &DaemonConfig) -> Result<(), String> {
@@ -326,21 +472,42 @@ pub async fn run_daemon_until(cfg: &DaemonConfig, stop: Arc<AtomicBool>) -> Resu
         .connect(&cfg.database_url)
         .await
         .map_err(|e| format!("failed to connect PostgreSQL for indexer daemon: {e}"))?;
+    let discovery_pool = match cfg.discovery_database_url.as_deref() {
+        Some(url) => match PgPoolOptions::new()
+            .max_connections(2)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect(url)
+            .await
+        {
+            Ok(p) => Some(p),
+            Err(_) => {
+                eprintln!(
+                    "orbitra-indexer org discovery pool unavailable; using static ORBITRA_ORG_ID"
+                );
+                None
+            }
+        },
+        None => None,
+    };
     let http = reqwest::Client::builder()
         .timeout(cfg.request_timeout)
         .build()
         .map_err(|e| format!("failed to build HTTP client: {e}"))?;
 
     while !stop.load(Ordering::Relaxed) {
-        let report = run_sync_cycle(&pool, &http, cfg).await?;
+        let report =
+            run_sync_cycle_with_discovery(&pool, discovery_pool.as_ref(), &http, cfg).await?;
         eprintln!(
-            "orbitra-indexer daemon cycle worker={} checkpoints={} leased={} facts={} settled={} requeued={}",
+            "orbitra-indexer daemon cycle worker={} orgs={} checkpoints={} cp_failures={} leased={} facts={} settled={} requeued={} dead_lettered={}",
             cfg.worker_id,
+            report.orgs_polled,
             report.checkpoints_upserted,
+            report.checkpoint_failures,
             report.jobs_leased,
             report.facts_persisted,
             report.jobs_settled,
-            report.jobs_requeued
+            report.jobs_requeued,
+            report.dead_lettered
         );
         if cfg.once {
             break;
@@ -355,30 +522,201 @@ pub async fn run_daemon_until(cfg: &DaemonConfig, stop: Arc<AtomicBool>) -> Resu
     Ok(())
 }
 
-pub async fn run_sync_cycle(
+fn merge_active_org_ids(fallback: &[String], discovered: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in fallback {
+        let id = raw.trim();
+        if !id.is_empty() && !out.iter().any(|existing: &String| existing == id) {
+            out.push(id.to_owned());
+        }
+    }
+    for raw in discovered {
+        let id = raw.trim();
+        if !id.is_empty()
+            && id != BOOTSTRAP_SENTINEL_ORG_ID
+            && !out.iter().any(|existing: &String| existing == id)
+        {
+            out.push(id.to_owned());
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+async fn discover_active_org_ids(admin_pool: &PgPool, fallback: &[String]) -> Vec<String> {
+    let (ids, _) = discover_active_org_ids_paged(
+        admin_pool,
+        fallback,
+        DISCOVERY_PAGE_SIZE,
+        MAX_DISCOVERED_ORGS,
+    )
+    .await;
+    ids
+}
+
+async fn discover_active_org_ids_paged(
+    admin_pool: &PgPool,
+    fallback: &[String],
+    page_size: i64,
+    max_orgs: i64,
+) -> (Vec<String>, OrgDiscoveryStatus) {
+    let page_limit = page_size.clamp(1, 1024);
+    let total_cap = max_orgs.max(1) as usize;
+    let mut discovered: Vec<String> = Vec::new();
+    let mut cursor_created_at: Option<String> = None;
+    let mut cursor_id: Option<String> = None;
+    let mut truncated = false;
+
+    loop {
+        if discovered.len() >= total_cap {
+            // Check whether one more row exists beyond total_cap.
+            let probe = sqlx::query_scalar::<_, String>(
+                "SELECT id::text FROM orb_organization \
+                 WHERE id <> $1::uuid \
+                   AND ($2::text IS NULL OR created_at > $2::timestamptz OR (created_at = $2::timestamptz AND id > $3::uuid)) \
+                 ORDER BY created_at ASC, id ASC \
+                 LIMIT 1",
+            )
+            .bind(BOOTSTRAP_SENTINEL_ORG_ID)
+            .bind(cursor_created_at.as_deref())
+            .bind(cursor_id.as_deref())
+            .fetch_optional(admin_pool)
+            .await;
+            match probe {
+                Ok(Some(_)) => truncated = true,
+                Ok(None) => {}
+                Err(err) => {
+                    let msg = redact_error_detail(&err.to_string());
+                    eprintln!("orbitra-indexer org discovery probe failed err={msg}");
+                    return (
+                        merge_active_org_ids(fallback, &discovered),
+                        OrgDiscoveryStatus {
+                            ok: false,
+                            discovered_count: discovered.len(),
+                            truncated: false,
+                            error: Some(msg),
+                        },
+                    );
+                }
+            }
+            break;
+        }
+
+        let remaining = (total_cap - discovered.len()) as i64;
+        let fetch_limit = page_limit.min(remaining);
+        let res = sqlx::query(
+            "SELECT id::text AS id, \
+                    to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS cursor_ts \
+             FROM orb_organization \
+             WHERE id <> $1::uuid \
+               AND ($2::text IS NULL OR created_at > $2::timestamptz OR (created_at = $2::timestamptz AND id > $3::uuid)) \
+             ORDER BY created_at ASC, id ASC \
+             LIMIT $4",
+        )
+        .bind(BOOTSTRAP_SENTINEL_ORG_ID)
+        .bind(cursor_created_at.as_deref())
+        .bind(cursor_id.as_deref())
+        .bind(fetch_limit)
+        .fetch_all(admin_pool)
+        .await;
+
+        match res {
+            Ok(rows) => {
+                if rows.is_empty() {
+                    break;
+                }
+                let batch_len = rows.len() as i64;
+                for row in rows {
+                    let id: String = row.get("id");
+                    let cursor_ts: String = row.get("cursor_ts");
+                    cursor_id = Some(id.clone());
+                    cursor_created_at = Some(cursor_ts);
+                    discovered.push(id);
+                }
+                if batch_len < fetch_limit {
+                    break;
+                }
+            }
+            Err(err) => {
+                let msg = redact_error_detail(&err.to_string());
+                eprintln!(
+                    "orbitra-indexer org discovery query failed; using static ORBITRA_ORG_ID err={msg}"
+                );
+                return (
+                    merge_active_org_ids(fallback, &discovered),
+                    OrgDiscoveryStatus {
+                        ok: false,
+                        discovered_count: discovered.len(),
+                        truncated: false,
+                        error: Some(msg),
+                    },
+                );
+            }
+        }
+    }
+
+    if truncated {
+        eprintln!(
+            "orbitra-indexer DEGRADED: org discovery truncated at cap={total_cap}; additional organizations wait for explicit ORBITRA_ORG_ID"
+        );
+    }
+
+    let status = OrgDiscoveryStatus {
+        ok: true,
+        discovered_count: discovered.len(),
+        truncated,
+        error: None,
+    };
+    (merge_active_org_ids(fallback, &discovered), status)
+}
+
+pub async fn run_sync_cycle_with_discovery(
     pool: &PgPool,
+    discovery_pool: Option<&PgPool>,
     http: &reqwest::Client,
     cfg: &DaemonConfig,
 ) -> Result<DaemonCycleReport, String> {
     let mut report = DaemonCycleReport::default();
-    let tips = cfg.poll_chain_tips(http).await;
+    let (org_ids, discovery_status) = match discovery_pool {
+        Some(admin_pool) => {
+            discover_active_org_ids_paged(
+                admin_pool,
+                &cfg.org_ids,
+                DISCOVERY_PAGE_SIZE,
+                MAX_DISCOVERED_ORGS,
+            )
+            .await
+        }
+        None => (
+            merge_active_org_ids(&cfg.org_ids, &[]),
+            OrgDiscoveryStatus::default(),
+        ),
+    };
+    report.orgs_polled = org_ids.len();
+    report.discovery_status = discovery_status;
+    let (tips, tip_failures) = cfg.poll_chain_tips_with_status(http).await;
 
-    for org_id in &cfg.org_ids {
+    for org_id in &org_ids {
         upsert_org_checkpoints(pool, org_id, &tips).await?;
         report.checkpoints_upserted += tips.len();
+        record_checkpoint_failures(pool, org_id, &tip_failures).await?;
+        report.checkpoint_failures += tip_failures.len();
 
-        let jobs = lease_due_jobs(pool, org_id).await?;
+        let (jobs, lease_dlq) = lease_due_jobs(pool, org_id).await?;
         report.jobs_leased += jobs.len();
+        report.dead_lettered += lease_dlq;
 
         for job in jobs {
             let observed = cfg.observe_transaction(&job.route, &job.source_tx).await;
             match observed {
                 Ok(facts) => {
-                    let (persisted, terminal) =
+                    let (persisted, terminal, dlq) =
                         persist_job_facts(pool, org_id, &job, &facts).await?;
                     report.facts_persisted += persisted;
                     if terminal {
                         report.jobs_settled += 1;
+                    } else if dlq {
+                        report.dead_lettered += 1;
                     } else {
                         report.jobs_requeued += 1;
                     }
@@ -386,16 +724,3349 @@ pub async fn run_sync_cycle(
                 Err(err) => {
                     eprintln!(
                         "orbitra-indexer observe_transaction deferred org={} intent={} err={}",
-                        org_id, job.intent_id, err
+                        org_id,
+                        job.intent_id,
+                        redact_error_detail(&err)
                     );
-                    requeue_job_with_backoff(pool, org_id, &job.job_id, job.attempts).await?;
-                    report.jobs_requeued += 1;
+                    let dlq = requeue_job_with_backoff(
+                        pool,
+                        org_id,
+                        &job.job_id,
+                        &job.topic,
+                        job.attempts,
+                        &err,
+                    )
+                    .await?;
+                    if dlq {
+                        report.dead_lettered += 1;
+                    } else {
+                        report.jobs_requeued += 1;
+                    }
+                }
+            }
+        }
+
+        // F2 / AUD-004: Independently observe typed preparations (never gated on prep.closed).
+        let prep_jobs = lease_due_preparation_jobs(pool, org_id).await?;
+        report.jobs_leased += prep_jobs.len();
+        for pjob in prep_jobs {
+            if pjob.projection_state == "APPLIED" {
+                complete_prep_outbox_only(pool, org_id, &pjob.job_id, "CONFIRMED").await?;
+                report.jobs_settled += 1;
+                continue;
+            }
+            if pjob.projection_state == "QUARANTINED" {
+                complete_prep_outbox_only(pool, org_id, &pjob.job_id, "FAILED").await?;
+                report.dead_lettered += 1;
+                continue;
+            }
+            match observe_soroban_preparation_tx(
+                http,
+                &cfg.soroban_rpc_url,
+                &pjob,
+                SorobanVerifyPolicy::StrictXdr,
+            )
+            .await
+            {
+                SorobanTxObservation::VerifiedSuccess(obs) => {
+                    let settled = apply_preparation_finality_tx(pool, org_id, &pjob, &obs).await?;
+                    if settled {
+                        report.jobs_settled += 1;
+                    } else {
+                        report.dead_lettered += 1;
+                    }
+                }
+                SorobanTxObservation::Mismatch { reason } => {
+                    eprintln!(
+                        "orbitra-indexer quarantining mismatch org={} prep={} subject={} treasury={} phase={} reason={}",
+                        org_id, pjob.prep_id, pjob.subject_id, pjob.treasury_id, pjob.phase, reason
+                    );
+                    quarantine_preparation_tx(
+                        pool,
+                        org_id,
+                        &pjob.prep_id,
+                        &pjob.job_id,
+                        &format!("soroban_observation_mismatch:{reason}"),
+                    )
+                    .await?;
+                    report.dead_lettered += 1;
+                }
+                SorobanTxObservation::FailedOnchain { .. } => {
+                    mark_preparation_failed_tx(pool, org_id, &pjob, "ONCHAIN_FAILED").await?;
+                    report.jobs_settled += 1;
+                }
+                SorobanTxObservation::NotFoundOrUnknown => {
+                    // Never release orb_broadcast_lease by timer alone; keep HELD and retry observation.
+                    let dlq = requeue_preparation_job_keep_lease(
+                        pool,
+                        org_id,
+                        &pjob.job_id,
+                        &pjob.prep_id,
+                        pjob.attempts,
+                    )
+                    .await?;
+                    if dlq {
+                        report.dead_lettered += 1;
+                    } else {
+                        report.jobs_requeued += 1;
+                    }
                 }
             }
         }
     }
 
     Ok(report)
+}
+
+const QUARANTINE_UNSUPPORTED_OR_MALFORMED: &str = "unsupported_or_malformed_action";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SorobanVerifyPolicy {
+    StrictXdr,
+    #[allow(dead_code)]
+    AllowMockJsonFallback,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct VerifiedSorobanObservation {
+    observation_uuid: String,
+    ledger: Option<u64>,
+    envelope_sha256: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum SorobanTxObservation {
+    VerifiedSuccess(VerifiedSorobanObservation),
+    FailedOnchain { reason: String },
+    Mismatch { reason: String },
+    NotFoundOrUnknown,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PrepActionKind {
+    CreateTreasury,
+    ActivatePolicy,
+    RevokePolicy,
+    CreateDelegation,
+    RevokeDelegation,
+    PauseTreasury,
+    ResumeTreasury,
+    ApproveFunding,
+    ApproveIntent,
+    IntentPhase,
+    IntentRetry,
+    IntentReclaim,
+    LegacyQuarantined,
+}
+
+impl PrepActionKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::CreateTreasury => "CREATE_TREASURY",
+            Self::ActivatePolicy => "ACTIVATE_POLICY",
+            Self::RevokePolicy => "REVOKE_POLICY",
+            Self::CreateDelegation => "CREATE_DELEGATION",
+            Self::RevokeDelegation => "REVOKE_DELEGATION",
+            Self::PauseTreasury => "PAUSE_TREASURY",
+            Self::ResumeTreasury => "RESUME_TREASURY",
+            Self::ApproveFunding => "APPROVE_FUNDING",
+            Self::ApproveIntent => "APPROVE_INTENT",
+            Self::IntentPhase => "INTENT_PHASE",
+            Self::IntentRetry => "INTENT_RETRY",
+            Self::IntentReclaim => "INTENT_RECLAIM",
+            Self::LegacyQuarantined => "LEGACY_QUARANTINED",
+        }
+    }
+
+    fn variant_name(self) -> &'static str {
+        match self {
+            Self::CreateTreasury => "CreateTreasury",
+            Self::ActivatePolicy => "ActivatePolicy",
+            Self::RevokePolicy => "RevokePolicy",
+            Self::CreateDelegation => "CreateDelegation",
+            Self::RevokeDelegation => "RevokeDelegation",
+            Self::PauseTreasury => "PauseTreasury",
+            Self::ResumeTreasury => "ResumeTreasury",
+            Self::ApproveFunding => "ApproveFunding",
+            Self::ApproveIntent => "ApproveIntent",
+            Self::IntentPhase => "IntentPhase",
+            Self::IntentRetry => "IntentRetry",
+            Self::IntentReclaim => "IntentReclaim",
+            Self::LegacyQuarantined => "LegacyQuarantined",
+        }
+    }
+}
+
+impl TryFrom<&str> for PrepActionKind {
+    type Error = &'static str;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        match value {
+            "CREATE_TREASURY" => Ok(Self::CreateTreasury),
+            "ACTIVATE_POLICY" => Ok(Self::ActivatePolicy),
+            "REVOKE_POLICY" => Ok(Self::RevokePolicy),
+            "CREATE_DELEGATION" => Ok(Self::CreateDelegation),
+            "REVOKE_DELEGATION" => Ok(Self::RevokeDelegation),
+            "PAUSE_TREASURY" => Ok(Self::PauseTreasury),
+            "RESUME_TREASURY" => Ok(Self::ResumeTreasury),
+            "APPROVE_FUNDING" => Ok(Self::ApproveFunding),
+            "APPROVE_INTENT" => Ok(Self::ApproveIntent),
+            "INTENT_PHASE" => Ok(Self::IntentPhase),
+            "INTENT_RETRY" => Ok(Self::IntentRetry),
+            "INTENT_RECLAIM" => Ok(Self::IntentReclaim),
+            "LEGACY_QUARANTINED" => Ok(Self::LegacyQuarantined),
+            _ => Err(QUARANTINE_UNSUPPORTED_OR_MALFORMED),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum IntentPhaseKind {
+    Approve,
+    Reserve,
+    Dispatch,
+    Void,
+}
+
+impl TryFrom<&str> for IntentPhaseKind {
+    type Error = &'static str;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        match value {
+            "APPROVE" => Ok(Self::Approve),
+            "RESERVE" => Ok(Self::Reserve),
+            "DISPATCH" => Ok(Self::Dispatch),
+            "VOID" => Ok(Self::Void),
+            _ => Err("unsupported_intent_phase"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct CreateTreasuryPayload {
+    treasury_id: String,
+    name: String,
+    contract: String,
+    #[serde(default)]
+    epoch: String,
+    #[serde(default)]
+    admins: Vec<String>,
+    #[serde(default)]
+    operators: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct ActivatePolicyPayload {
+    treasury_id: String,
+    policy_id: String,
+    digest: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct RevokePolicyPayload {
+    treasury_id: String,
+    policy_id: String,
+    digest: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct DelegationPayload {
+    id: String,
+    org_id: String,
+    treasury_id: String,
+    user_id: String,
+    route: String,
+    asset: String,
+    cap: String,
+    expires_at: String,
+    #[serde(default)]
+    revoked: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct CreateDelegationPayload {
+    treasury_id: String,
+    delegation: DelegationPayload,
+    grant_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct RevokeDelegationPayload {
+    treasury_id: String,
+    delegation_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct TreasuryTogglePayload {
+    treasury_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct ApproveFundingPayload {
+    treasury_id: String,
+    contract: String,
+    asset: String,
+    amount: String,
+    network: String,
+    funding_digest: String,
+    signer: String,
+    until: u64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct ApproveIntentPayload {
+    intent_id: String,
+    approver_user_id: String,
+    approver_wallet: String,
+    digest: String,
+    approve: bool,
+    expiry: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct IntentPhasePayload {
+    intent_id: String,
+    phase: String,
+    digest: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct IntentRetryPayload {
+    intent_id: String,
+    attempt: u32,
+    digest: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct IntentReclaimPayload {
+    intent_id: String,
+    digest: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct LegacyQuarantinedPayload {
+    #[serde(default)]
+    reason: String,
+}
+
+enum ProjectionError {
+    Quarantine { reason: String },
+    Database(String),
+}
+
+impl ProjectionError {
+    fn malformed(detail: impl Into<String>) -> Self {
+        let _ = detail.into();
+        Self::Quarantine {
+            reason: QUARANTINE_UNSUPPORTED_OR_MALFORMED.to_owned(),
+        }
+    }
+
+    fn quarantine(reason: impl Into<String>) -> Self {
+        Self::Quarantine {
+            reason: truncate_quarantine_reason(&reason.into()),
+        }
+    }
+
+    fn db(context: &str, err: sqlx::Error) -> Self {
+        Self::Database(format!("{context}: {err}"))
+    }
+}
+
+fn is_known_variant_key(key: &str) -> bool {
+    PrepActionKind::try_from(key).is_ok()
+        || matches!(
+            key,
+            "CreateTreasury"
+                | "ActivatePolicy"
+                | "RevokePolicy"
+                | "CreateDelegation"
+                | "RevokeDelegation"
+                | "PauseTreasury"
+                | "ResumeTreasury"
+                | "ApproveFunding"
+                | "ApproveIntent"
+                | "IntentPhase"
+                | "IntentRetry"
+                | "IntentReclaim"
+                | "LegacyQuarantined"
+        )
+}
+
+fn parse_action_payload<T: DeserializeOwned>(
+    raw: Option<&Value>,
+    expected_kind: PrepActionKind,
+) -> Result<T, ProjectionError> {
+    let val = raw.ok_or_else(|| ProjectionError::malformed("missing_action_payload"))?;
+    let obj = val
+        .as_object()
+        .ok_or_else(|| ProjectionError::malformed("action_payload_not_object"))?;
+    let candidate = if obj.len() == 1 {
+        let (only_key, inner) = obj.iter().next().expect("len == 1");
+        if only_key == expected_kind.variant_name() || only_key == expected_kind.as_str() {
+            inner
+        } else if is_known_variant_key(only_key) {
+            return Err(ProjectionError::malformed(format!(
+                "action_payload_variant_mismatch:{only_key}"
+            )));
+        } else {
+            val
+        }
+    } else {
+        val
+    };
+    if let Some(inner_obj) = candidate.as_object() {
+        for tag_field in ["kind", "type", "action_kind"] {
+            if let Some(tag_val) = inner_obj.get(tag_field).and_then(Value::as_str) {
+                if tag_val != expected_kind.as_str() && tag_val != expected_kind.variant_name() {
+                    return Err(ProjectionError::malformed(format!(
+                        "action_payload_tag_mismatch:{tag_val}"
+                    )));
+                }
+            }
+        }
+    }
+    serde_json::from_value::<T>(candidate.clone())
+        .map_err(|e| ProjectionError::malformed(format!("invalid_action_payload:{e}")))
+}
+
+#[derive(Clone, Debug)]
+struct LeasedPreparationJob {
+    job_id: String,
+    prep_id: String,
+    subject_id: String,
+    treasury_id: String,
+    phase: String,
+    signer: String,
+    network: String,
+    tx_hash: String,
+    action_kind: String,
+    action_payload: Option<Value>,
+    projection_state: String,
+    expected_contract: Option<String>,
+    expected_signed_xdr_sha256: Option<String>,
+    attempts: i32,
+}
+
+async fn lease_due_preparation_jobs(
+    pool: &PgPool,
+    org_id: &str,
+) -> Result<Vec<LeasedPreparationJob>, String> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| format!("begin prep lease tx: {e}"))?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("prep lease set_config: {e}"))?;
+    let rows = sqlx::query(
+        "SELECT j.id::text AS job_id, j.subject_id::text AS prep_id, j.attempts AS attempts, \
+                COALESCE(p.subject_id::text, j.subject_id::text) AS subject_id, \
+                COALESCE(p.treasury_id::text, i.treasury_id::text, '') AS treasury_id, \
+                COALESCE(p.phase, '') AS phase, \
+                COALESCE(p.signer, '') AS signer, \
+                COALESCE(p.network, '') AS network, \
+                p.tx_hash AS tx_hash, p.action_kind AS action_kind, p.action_payload AS action_payload, \
+                p.projection_state AS projection_state, \
+                t.contract AS expected_contract, \
+                (SELECT bl.signed_xdr_sha256 \
+                 FROM orb_broadcast_lease bl \
+                 WHERE bl.org_id = p.org_id AND bl.preparation_id = p.id AND bl.tx_hash = p.tx_hash \
+                 ORDER BY bl.row_no DESC LIMIT 1) AS expected_signed_xdr_sha256 \
+         FROM orb_outbox_job j \
+         JOIN orb_preparation p ON p.org_id = j.org_id AND p.id = j.subject_id \
+         LEFT JOIN orb_intent i ON i.org_id = p.org_id AND i.id = p.subject_id \
+         LEFT JOIN orb_treasury t ON t.org_id = p.org_id AND t.id = COALESCE(p.treasury_id, i.treasury_id) \
+         WHERE j.org_id = $1::uuid \
+           AND j.topic = 'orbitra.preparation.observe.v1' \
+           AND j.outcome = 'PENDING' \
+           AND j.due_at <= now() \
+           AND j.lease_until <= now() \
+           AND p.tx_hash IS NOT NULL \
+         ORDER BY j.due_at ASC, j.row_no ASC \
+         LIMIT 16 \
+         FOR UPDATE OF j SKIP LOCKED",
+    )
+    .bind(org_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|e| format!("prep lease query: {e}"))?;
+
+    let mut out = Vec::new();
+    for r in rows {
+        let job_id: String = r.get("job_id");
+        let prep_id: String = r.get("prep_id");
+        let subject_id: String = r.get("subject_id");
+        let treasury_id: String = r.get("treasury_id");
+        let phase: String = r.get("phase");
+        let signer: String = r.get("signer");
+        let network: String = r.get("network");
+        let tx_hash: String = r.get("tx_hash");
+        let action_kind: String = r.get("action_kind");
+        let action_payload: Option<Value> = r.get("action_payload");
+        let projection_state: String = r.get("projection_state");
+        let expected_contract: Option<String> = r.get("expected_contract");
+        let expected_signed_xdr_sha256: Option<String> = r.get("expected_signed_xdr_sha256");
+        let attempts: i32 = r.get("attempts");
+        sqlx::query(
+            "UPDATE orb_outbox_job \
+             SET lease_until = now() + interval '30 seconds', attempts = attempts + 1 \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(&job_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("bump prep job lease: {e}"))?;
+        out.push(LeasedPreparationJob {
+            job_id,
+            prep_id,
+            subject_id,
+            treasury_id,
+            phase,
+            signer,
+            network,
+            tx_hash,
+            action_kind,
+            action_payload,
+            projection_state,
+            expected_contract,
+            expected_signed_xdr_sha256,
+            attempts: attempts + 1,
+        });
+    }
+    tx.commit()
+        .await
+        .map_err(|e| format!("commit prep lease tx: {e}"))?;
+    Ok(out)
+}
+
+async fn observe_soroban_preparation_tx(
+    http: &reqwest::Client,
+    rpc_url: &str,
+    job: &LeasedPreparationJob,
+    policy: SorobanVerifyPolicy,
+) -> SorobanTxObservation {
+    let url = rpc_url.trim();
+    if !url.starts_with("https://") && !url.starts_with("http://127.0.0.1") {
+        return SorobanTxObservation::NotFoundOrUnknown;
+    }
+    let Some(clean_hash) = strip_hex32_raw(&job.tx_hash) else {
+        return SorobanTxObservation::Mismatch {
+            reason: "invalid_tx_hash".to_owned(),
+        };
+    };
+    let body = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "getTransaction",
+        "params": { "hash": clean_hash }
+    });
+    let Ok(resp) = http.post(url).json(&body).send().await else {
+        return SorobanTxObservation::NotFoundOrUnknown;
+    };
+    if !resp.status().is_success() {
+        return SorobanTxObservation::NotFoundOrUnknown;
+    }
+    let Ok(val) = resp.json::<Value>().await else {
+        return SorobanTxObservation::NotFoundOrUnknown;
+    };
+    let Some(result) = val.get("result").filter(|v| v.is_object()) else {
+        return SorobanTxObservation::NotFoundOrUnknown;
+    };
+    verify_soroban_get_transaction_result(result, job, policy)
+}
+
+fn verify_soroban_get_transaction_result(
+    result: &Value,
+    job: &LeasedPreparationJob,
+    policy: SorobanVerifyPolicy,
+) -> SorobanTxObservation {
+    let status = result
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_ascii_uppercase();
+    match status.as_str() {
+        "FAILED" => {
+            return SorobanTxObservation::FailedOnchain {
+                reason: "rpc_status_failed".to_owned(),
+            };
+        }
+        "SUCCESS" => {}
+        _ => return SorobanTxObservation::NotFoundOrUnknown,
+    }
+
+    let Some(expected_tx_hash) = strip_hex32_raw(&job.tx_hash) else {
+        return SorobanTxObservation::Mismatch {
+            reason: "invalid_expected_tx_hash".to_owned(),
+        };
+    };
+    if let Some(rpc_hash) = result.get("txHash").and_then(Value::as_str) {
+        if strip_hex32_raw(rpc_hash).as_deref() != Some(expected_tx_hash.as_str()) {
+            return SorobanTxObservation::Mismatch {
+                reason: "rpc_tx_hash_mismatch".to_owned(),
+            };
+        }
+    }
+
+    let ledger = result.get("ledger").and_then(Value::as_u64);
+    let expected_contract = match resolve_expected_contract(job) {
+        Ok(c) => c,
+        Err(reason) => return SorobanTxObservation::Mismatch { reason },
+    };
+
+    if let Some(res_xdr_b64) = result
+        .get("resultXdr")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let Ok(raw) = b64_decode(res_xdr_b64) else {
+            return SorobanTxObservation::Mismatch {
+                reason: "invalid_result_xdr_base64".to_owned(),
+            };
+        };
+        let Ok(tx_res) = TransactionResult::from_xdr(&raw, Limits::none()) else {
+            return SorobanTxObservation::Mismatch {
+                reason: "invalid_result_xdr".to_owned(),
+            };
+        };
+        if !matches!(
+            tx_res.result,
+            TransactionResultResult::TxSuccess(_)
+                | TransactionResultResult::TxFeeBumpInnerSuccess(_)
+        ) {
+            return SorobanTxObservation::FailedOnchain {
+                reason: "result_xdr_not_success".to_owned(),
+            };
+        }
+    }
+
+    let envelope_b64 = result
+        .get("envelopeXdr")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let meta_b64 = result
+        .get("resultMetaXdr")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    if let Some(env_b64) = envelope_b64 {
+        let Ok(env_bytes) = b64_decode(env_b64) else {
+            return SorobanTxObservation::Mismatch {
+                reason: "invalid_envelope_xdr_base64".to_owned(),
+            };
+        };
+        let env_sha256_raw_hex = hex_encode_lower(&sha256_bytes(&env_bytes));
+        let env_sha256_b64_hex = hex_encode_lower(&sha256_bytes(env_b64.as_bytes()));
+        if let Some(expected_lease_sha) = job
+            .expected_signed_xdr_sha256
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let Some(expected_norm) = strip_hex32_raw(expected_lease_sha) else {
+                return SorobanTxObservation::Mismatch {
+                    reason: "invalid_expected_signed_xdr_sha256".to_owned(),
+                };
+            };
+            if env_sha256_raw_hex != expected_norm && env_sha256_b64_hex != expected_norm {
+                return SorobanTxObservation::Mismatch {
+                    reason: "signed_xdr_sha256_mismatch".to_owned(),
+                };
+            }
+        }
+        let Ok(envelope) = TransactionEnvelope::from_xdr(&env_bytes, Limits::none()) else {
+            return SorobanTxObservation::Mismatch {
+                reason: "invalid_envelope_xdr".to_owned(),
+            };
+        };
+        if let Some(passphrase) = stellar_network_passphrase(&job.network) {
+            match compute_stellar_tx_hash(&envelope, passphrase) {
+                Ok(computed) if computed == expected_tx_hash => {}
+                Ok(_) => {
+                    return SorobanTxObservation::Mismatch {
+                        reason: "envelope_tx_hash_mismatch".to_owned(),
+                    };
+                }
+                Err(_) => {
+                    return SorobanTxObservation::Mismatch {
+                        reason: "envelope_tx_hash_compute_failed".to_owned(),
+                    };
+                }
+            }
+        }
+        let Some(expected_signer_key) = decode_stellar_account_key(&job.signer) else {
+            return SorobanTxObservation::Mismatch {
+                reason: "invalid_preparation_signer".to_owned(),
+            };
+        };
+        if extract_envelope_signer_key(&envelope) != expected_signer_key {
+            return SorobanTxObservation::Mismatch {
+                reason: "envelope_source_account_mismatch".to_owned(),
+            };
+        }
+
+        let mut observed_contracts = extract_envelope_contract_ids(&envelope);
+        if let Some(m_b64) = meta_b64 {
+            let Ok(meta_bytes) = b64_decode(m_b64) else {
+                return SorobanTxObservation::Mismatch {
+                    reason: "invalid_result_meta_xdr_base64".to_owned(),
+                };
+            };
+            let Ok(meta) = TransactionMeta::from_xdr(&meta_bytes, Limits::none()) else {
+                return SorobanTxObservation::Mismatch {
+                    reason: "invalid_result_meta_xdr".to_owned(),
+                };
+            };
+            extract_meta_contract_ids(&meta, &mut observed_contracts);
+        }
+
+        if let Some(contract_str) = expected_contract {
+            let Some(expected_cid) = decode_stellar_contract_id(&contract_str) else {
+                return SorobanTxObservation::Mismatch {
+                    reason: "invalid_expected_contract_id".to_owned(),
+                };
+            };
+            if !observed_contracts.contains(&expected_cid) {
+                return SorobanTxObservation::Mismatch {
+                    reason: "expected_contract_not_invoked_or_emitted".to_owned(),
+                };
+            }
+        }
+        let ledger_s = ledger.map(|l| l.to_string()).unwrap_or_default();
+        let obs_uuid = deterministic_uuid(
+            "orb_soroban_observation",
+            &format!(
+                "{}:{}:{ledger_s}:{env_sha256_raw_hex}",
+                job.prep_id, expected_tx_hash
+            ),
+        );
+        return SorobanTxObservation::VerifiedSuccess(VerifiedSorobanObservation {
+            observation_uuid: obs_uuid,
+            ledger,
+            envelope_sha256: Some(format!("0x{env_sha256_raw_hex}")),
+        });
+    }
+
+    if policy == SorobanVerifyPolicy::StrictXdr {
+        return SorobanTxObservation::Mismatch {
+            reason: "missing_envelope_xdr".to_owned(),
+        };
+    }
+
+    let rpc_source = result
+        .get("sourceAccount")
+        .or_else(|| result.get("source_account"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let Some(rpc_source) = rpc_source else {
+        return SorobanTxObservation::Mismatch {
+            reason: "missing_mock_source_account".to_owned(),
+        };
+    };
+    let signer_matches = match (
+        decode_stellar_account_key(&job.signer),
+        decode_stellar_account_key(rpc_source),
+    ) {
+        (Some(a), Some(b)) => a == b,
+        _ => job.signer.trim() == rpc_source,
+    };
+    if !signer_matches {
+        return SorobanTxObservation::Mismatch {
+            reason: "mock_source_account_mismatch".to_owned(),
+        };
+    }
+    if let Some(contract_str) = expected_contract {
+        let mut mock_contracts = Vec::new();
+        if let Some(c) = result
+            .get("contractId")
+            .or_else(|| result.get("contract_id"))
+            .and_then(Value::as_str)
+        {
+            mock_contracts.push(c.trim());
+        }
+        if let Some(arr) = result.get("contracts").and_then(Value::as_array) {
+            for item in arr {
+                if let Some(c) = item.as_str() {
+                    mock_contracts.push(c.trim());
+                }
+            }
+        }
+        let expected_cid = decode_stellar_contract_id(&contract_str);
+        let ok_contract = mock_contracts.iter().any(|c| match expected_cid {
+            Some(exp) => decode_stellar_contract_id(c) == Some(exp),
+            None => *c == contract_str.trim(),
+        });
+        if !ok_contract {
+            return SorobanTxObservation::Mismatch {
+                reason: "mock_contract_mismatch".to_owned(),
+            };
+        }
+    }
+    let ledger_s = ledger.map(|l| l.to_string()).unwrap_or_default();
+    let obs_uuid = deterministic_uuid(
+        "orb_soroban_observation_mock",
+        &format!(
+            "{}:{}:{ledger_s}:{rpc_source}",
+            job.prep_id, expected_tx_hash
+        ),
+    );
+    SorobanTxObservation::VerifiedSuccess(VerifiedSorobanObservation {
+        observation_uuid: obs_uuid,
+        ledger,
+        envelope_sha256: None,
+    })
+}
+
+fn resolve_expected_contract(job: &LeasedPreparationJob) -> Result<Option<String>, String> {
+    let from_db = job
+        .expected_contract
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let from_payload = match PrepActionKind::try_from(job.action_kind.as_str()) {
+        Ok(PrepActionKind::CreateTreasury) => parse_action_payload::<CreateTreasuryPayload>(
+            job.action_payload.as_ref(),
+            PrepActionKind::CreateTreasury,
+        )
+        .ok()
+        .map(|p| p.contract.trim().to_owned())
+        .filter(|s| !s.is_empty()),
+        Ok(PrepActionKind::ApproveFunding) => parse_action_payload::<ApproveFundingPayload>(
+            job.action_payload.as_ref(),
+            PrepActionKind::ApproveFunding,
+        )
+        .ok()
+        .map(|p| p.contract.trim().to_owned())
+        .filter(|s| !s.is_empty()),
+        _ => None,
+    };
+    match (from_db, from_payload) {
+        (Some(db_c), Some(pay_c)) => {
+            let same = match (
+                decode_stellar_contract_id(&db_c),
+                decode_stellar_contract_id(&pay_c),
+            ) {
+                (Some(a), Some(b)) => a == b,
+                _ => db_c == pay_c,
+            };
+            if !same {
+                return Err("treasury_and_payload_contract_mismatch".to_owned());
+            }
+            Ok(Some(db_c))
+        }
+        (Some(db_c), None) => Ok(Some(db_c)),
+        (None, Some(pay_c)) => Ok(Some(pay_c)),
+        (None, None) => Ok(None),
+    }
+}
+
+fn muxed_account_ed25519(acc: &MuxedAccount) -> [u8; 32] {
+    match acc {
+        MuxedAccount::Ed25519(k) => k.0,
+        MuxedAccount::MuxedEd25519(m) => m.ed25519.0,
+    }
+}
+
+fn extract_envelope_signer_key(envelope: &TransactionEnvelope) -> [u8; 32] {
+    match envelope {
+        TransactionEnvelope::TxV0(e) => e.tx.source_account_ed25519.0,
+        TransactionEnvelope::Tx(e) => muxed_account_ed25519(&e.tx.source_account),
+        TransactionEnvelope::TxFeeBump(e) => match &e.tx.inner_tx {
+            FeeBumpTransactionInnerTx::Tx(inner) => muxed_account_ed25519(&inner.tx.source_account),
+        },
+    }
+}
+
+fn extract_envelope_operations(envelope: &TransactionEnvelope) -> &[Operation] {
+    match envelope {
+        TransactionEnvelope::TxV0(e) => e.tx.operations.as_slice(),
+        TransactionEnvelope::Tx(e) => e.tx.operations.as_slice(),
+        TransactionEnvelope::TxFeeBump(e) => match &e.tx.inner_tx {
+            FeeBumpTransactionInnerTx::Tx(inner) => inner.tx.operations.as_slice(),
+        },
+    }
+}
+
+fn xdr_fixed_32_bytes<T: WriteXdr>(val: &T) -> Option<[u8; 32]> {
+    val.to_xdr(Limits::none()).ok()?.try_into().ok()
+}
+
+fn sc_address_contract_bytes(addr: &ScAddress) -> Option<[u8; 32]> {
+    match addr {
+        ScAddress::Contract(c) => xdr_fixed_32_bytes(c),
+        _ => None,
+    }
+}
+
+fn collect_auth_invocation_contracts(
+    inv: &SorobanAuthorizedInvocation,
+    out: &mut HashSet<[u8; 32]>,
+) {
+    if let SorobanAuthorizedFunction::ContractFn(args) = &inv.function {
+        if let Some(cid) = sc_address_contract_bytes(&args.contract_address) {
+            out.insert(cid);
+        }
+    }
+    for sub in inv.sub_invocations.iter() {
+        collect_auth_invocation_contracts(sub, out);
+    }
+}
+
+fn extract_envelope_contract_ids(envelope: &TransactionEnvelope) -> HashSet<[u8; 32]> {
+    let mut contracts = HashSet::new();
+    for op in extract_envelope_operations(envelope) {
+        if let OperationBody::InvokeHostFunction(invoke_op) = &op.body {
+            if let HostFunction::InvokeContract(args) = &invoke_op.host_function {
+                if let Some(cid) = sc_address_contract_bytes(&args.contract_address) {
+                    contracts.insert(cid);
+                }
+            }
+            for auth_entry in invoke_op.auth.iter() {
+                collect_auth_invocation_contracts(&auth_entry.root_invocation, &mut contracts);
+            }
+        }
+    }
+    contracts
+}
+
+fn collect_ledger_changes_contracts(
+    changes: &[stellar_xdr::curr::LedgerEntryChange],
+    out: &mut HashSet<[u8; 32]>,
+) {
+    for ch in changes {
+        let entry_opt = match ch {
+            stellar_xdr::curr::LedgerEntryChange::Created(e)
+            | stellar_xdr::curr::LedgerEntryChange::Updated(e)
+            | stellar_xdr::curr::LedgerEntryChange::State(e)
+            | stellar_xdr::curr::LedgerEntryChange::Restored(e) => Some(&e.data),
+            stellar_xdr::curr::LedgerEntryChange::Removed(_) => None,
+        };
+        if let Some(LedgerEntryData::ContractData(cd)) = entry_opt {
+            if let Some(cid) = sc_address_contract_bytes(&cd.contract) {
+                out.insert(cid);
+            }
+        }
+    }
+}
+
+fn extract_meta_contract_ids(meta: &TransactionMeta, out: &mut HashSet<[u8; 32]>) {
+    match meta {
+        TransactionMeta::V3(v3) => {
+            collect_ledger_changes_contracts(v3.tx_changes_after.as_slice(), out);
+            for op_meta in v3.operations.iter() {
+                collect_ledger_changes_contracts(op_meta.changes.as_slice(), out);
+            }
+            if let Some(soroban) = &v3.soroban_meta {
+                for ev in soroban.events.iter() {
+                    if let Some(cid) = ev.contract_id.as_ref().and_then(xdr_fixed_32_bytes) {
+                        out.insert(cid);
+                    }
+                }
+                for diag in soroban.diagnostic_events.iter() {
+                    if diag.in_successful_contract_call {
+                        if let Some(cid) =
+                            diag.event.contract_id.as_ref().and_then(xdr_fixed_32_bytes)
+                        {
+                            out.insert(cid);
+                        }
+                    }
+                }
+            }
+        }
+        TransactionMeta::V4(v4) => {
+            collect_ledger_changes_contracts(v4.tx_changes_after.as_slice(), out);
+            for op_meta in v4.operations.iter() {
+                collect_ledger_changes_contracts(op_meta.changes.as_slice(), out);
+                for ev in op_meta.events.iter() {
+                    if let Some(cid) = ev.contract_id.as_ref().and_then(xdr_fixed_32_bytes) {
+                        out.insert(cid);
+                    }
+                }
+            }
+            for diag in v4.diagnostic_events.iter() {
+                if diag.in_successful_contract_call {
+                    if let Some(cid) = diag.event.contract_id.as_ref().and_then(xdr_fixed_32_bytes)
+                    {
+                        out.insert(cid);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn stellar_network_passphrase(network: &str) -> Option<&'static str> {
+    match network.trim().to_ascii_uppercase().as_str() {
+        "STELLAR:TESTNET" | "STELLAR_TESTNET" | "TESTNET" | "TEST SDF NETWORK ; SEPTEMBER 2015" => {
+            Some("Test SDF Network ; September 2015")
+        }
+        "STELLAR:PUBLIC"
+        | "STELLAR:MAINNET"
+        | "STELLAR_MAINNET"
+        | "STELLAR_PUBLIC"
+        | "MAINNET"
+        | "PUBLIC"
+        | "PUBLIC GLOBAL STELLAR NETWORK ; SEPTEMBER 2015" => {
+            Some("Public Global Stellar Network ; September 2015")
+        }
+        "STELLAR:FUTURENET" | "STELLAR_FUTURENET" | "FUTURENET" => {
+            Some("Test SDF Future Network ; October 2022")
+        }
+        "STELLAR:LOCAL" | "STELLAR_LOCAL" | "LOCAL" | "STANDALONE" => {
+            Some("Standalone Network ; February 2017")
+        }
+        _ => None,
+    }
+}
+
+fn compute_stellar_tx_hash(
+    envelope: &TransactionEnvelope,
+    passphrase: &str,
+) -> Result<String, &'static str> {
+    let network_id = stellar_xdr::curr::Hash(sha256_bytes(passphrase.as_bytes()));
+    let tagged_transaction = match envelope {
+        TransactionEnvelope::TxV0(e) => {
+            let upgraded = XdrTransaction {
+                source_account: MuxedAccount::Ed25519(e.tx.source_account_ed25519.clone()),
+                fee: e.tx.fee,
+                seq_num: e.tx.seq_num.clone(),
+                cond: match e.tx.time_bounds.clone() {
+                    Some(tb) => Preconditions::Time(tb),
+                    None => Preconditions::None,
+                },
+                memo: e.tx.memo.clone(),
+                operations: e.tx.operations.clone(),
+                ext: TransactionExt::V0,
+            };
+            TransactionSignaturePayloadTaggedTransaction::Tx(upgraded)
+        }
+        TransactionEnvelope::Tx(e) => {
+            TransactionSignaturePayloadTaggedTransaction::Tx(e.tx.clone())
+        }
+        TransactionEnvelope::TxFeeBump(e) => {
+            TransactionSignaturePayloadTaggedTransaction::TxFeeBump(e.tx.clone())
+        }
+    };
+    let payload = TransactionSignaturePayload {
+        network_id,
+        tagged_transaction,
+    };
+    let raw = payload
+        .to_xdr(Limits::none())
+        .map_err(|_| "tx_payload_xdr_failed")?;
+    Ok(hex_encode_lower(&sha256_bytes(&raw)))
+}
+
+struct LockedPreparation {
+    id: String,
+    org_id: String,
+    subject_id: String,
+    treasury_id: String,
+    signer: String,
+    tx_hash: String,
+    action_kind: String,
+    action_payload: Option<Value>,
+    projection_state: String,
+}
+
+async fn apply_preparation_finality_tx(
+    pool: &PgPool,
+    org_id: &str,
+    job: &LeasedPreparationJob,
+    obs: &VerifiedSorobanObservation,
+) -> Result<bool, String> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| format!("begin prep finality tx: {e}"))?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("prep finality set_config: {e}"))?;
+
+    let prep_row = sqlx::query(
+        "SELECT id::text AS id, org_id::text AS org_id, COALESCE(subject_id::text, '') AS subject_id, \
+                COALESCE(treasury_id::text, '') AS treasury_id, COALESCE(signer, '') AS signer, \
+                COALESCE(tx_hash, '') AS tx_hash, COALESCE(action_kind, '') AS action_kind, \
+                action_payload, COALESCE(projection_state, 'UNAPPLIED') AS projection_state \
+         FROM orb_preparation WHERE id = $1::uuid AND org_id = $2::uuid FOR UPDATE",
+    )
+    .bind(&job.prep_id)
+    .bind(org_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| format!("lock orb_preparation: {e}"))?;
+
+    let Some(row) = prep_row else {
+        sqlx::query(
+            "UPDATE orb_outbox_job SET outcome = 'FAILED', lease_until = now() \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(&job.job_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("fail missing prep outbox job: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit missing prep: {e}"))?;
+        return Ok(false);
+    };
+
+    let prep = LockedPreparation {
+        id: row.get("id"),
+        org_id: row.get("org_id"),
+        subject_id: row.get("subject_id"),
+        treasury_id: row.get("treasury_id"),
+        signer: row.get("signer"),
+        tx_hash: row.get("tx_hash"),
+        action_kind: row.get("action_kind"),
+        action_payload: row.get("action_payload"),
+        projection_state: row.get("projection_state"),
+    };
+    let _ = &prep.subject_id;
+
+    if prep.projection_state == "APPLIED" {
+        sqlx::query(
+            "UPDATE orb_outbox_job SET outcome = 'CONFIRMED', lease_until = now() \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(&job.job_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("complete applied outbox job: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit applied job: {e}"))?;
+        return Ok(true);
+    }
+
+    if prep.projection_state == "QUARANTINED" {
+        sqlx::query(
+            "UPDATE orb_outbox_job SET outcome = 'FAILED', lease_until = now() \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(&job.job_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("quarantine prep job: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit quarantine: {e}"))?;
+        return Ok(false);
+    }
+
+    let raw_hash = if prep.tx_hash.is_empty() {
+        &job.tx_hash
+    } else {
+        &prep.tx_hash
+    };
+    let Some(evidence_id) = normalize_hex32_strict(raw_hash) else {
+        quarantine_in_tx(
+            &mut tx,
+            &prep.org_id,
+            &prep.id,
+            &job.job_id,
+            QUARANTINE_UNSUPPORTED_OR_MALFORMED,
+        )
+        .await?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit hash quarantine: {e}"))?;
+        return Ok(false);
+    };
+
+    let Ok(kind) = PrepActionKind::try_from(prep.action_kind.as_str()) else {
+        quarantine_in_tx(
+            &mut tx,
+            &prep.org_id,
+            &prep.id,
+            &job.job_id,
+            QUARANTINE_UNSUPPORTED_OR_MALFORMED,
+        )
+        .await?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit kind quarantine: {e}"))?;
+        return Ok(false);
+    };
+
+    sqlx::query("SAVEPOINT sp_prep_projection")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("savepoint prep projection: {e}"))?;
+
+    match project_action_in_tx(&mut tx, &prep, kind, &evidence_id).await {
+        Ok(attached_treasury) => {
+            sqlx::query("RELEASE SAVEPOINT sp_prep_projection")
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("release prep projection savepoint: {e}"))?;
+            sqlx::query(
+                "UPDATE orb_preparation \
+                 SET status = 'FINALIZED', closed = true, projection_state = 'APPLIED', \
+                     verified_observation_id = $3::uuid, treasury_id = COALESCE($4::uuid, treasury_id), \
+                     quarantine_reason = NULL, updated_at = now() \
+                 WHERE org_id = $1::uuid AND id = $2::uuid",
+            )
+            .bind(&prep.org_id)
+            .bind(&prep.id)
+            .bind(&obs.observation_uuid)
+            .bind(attached_treasury.as_deref())
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("finalize orb_preparation: {e}"))?;
+
+            sqlx::query(
+                "UPDATE orb_broadcast_lease \
+                 SET state = 'FINALIZED', rpc_status = 'SUCCESS', updated_at = now() \
+                 WHERE org_id = $1::uuid AND preparation_id = $2::uuid",
+            )
+            .bind(&prep.org_id)
+            .bind(&prep.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("finalize orb_broadcast_lease: {e}"))?;
+
+            sqlx::query(
+                "UPDATE orb_outbox_job SET outcome = 'CONFIRMED', lease_until = now() \
+                 WHERE org_id = $1::uuid AND id = $2::uuid",
+            )
+            .bind(&prep.org_id)
+            .bind(&job.job_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("complete prep job: {e}"))?;
+
+            tx.commit()
+                .await
+                .map_err(|e| format!("commit prep finality tx: {e}"))?;
+            Ok(true)
+        }
+        Err(ProjectionError::Quarantine { reason }) => {
+            sqlx::query("ROLLBACK TO SAVEPOINT sp_prep_projection")
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("rollback savepoint: {e}"))?;
+            sqlx::query("RELEASE SAVEPOINT sp_prep_projection")
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("release savepoint after rollback: {e}"))?;
+            quarantine_in_tx(&mut tx, &prep.org_id, &prep.id, &job.job_id, &reason).await?;
+            tx.commit()
+                .await
+                .map_err(|e| format!("commit quarantine after rollback: {e}"))?;
+            Ok(false)
+        }
+        Err(ProjectionError::Database(err_msg)) => {
+            let _ = tx.rollback().await;
+            Err(err_msg)
+        }
+    }
+}
+
+async fn project_action_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    prep: &LockedPreparation,
+    kind: PrepActionKind,
+    evidence_id: &str,
+) -> Result<Option<String>, ProjectionError> {
+    match kind {
+        PrepActionKind::CreateTreasury => project_create_treasury(tx, prep, evidence_id).await,
+        PrepActionKind::ActivatePolicy => {
+            project_activate_policy(tx, prep, evidence_id).await?;
+            Ok(None)
+        }
+        PrepActionKind::RevokePolicy => {
+            project_revoke_policy(tx, prep, evidence_id).await?;
+            Ok(None)
+        }
+        PrepActionKind::CreateDelegation => {
+            project_create_delegation(tx, prep, evidence_id).await?;
+            Ok(None)
+        }
+        PrepActionKind::RevokeDelegation => {
+            project_revoke_delegation(tx, prep, evidence_id).await?;
+            Ok(None)
+        }
+        PrepActionKind::PauseTreasury => {
+            project_pause_treasury(tx, prep, evidence_id).await?;
+            Ok(None)
+        }
+        PrepActionKind::ResumeTreasury => {
+            project_resume_treasury(tx, prep, evidence_id).await?;
+            Ok(None)
+        }
+        PrepActionKind::ApproveFunding => {
+            project_approve_funding(tx, prep, evidence_id).await?;
+            Ok(None)
+        }
+        PrepActionKind::ApproveIntent => {
+            project_approve_intent(tx, prep, evidence_id).await?;
+            Ok(None)
+        }
+        PrepActionKind::IntentPhase => {
+            project_intent_phase(tx, prep, evidence_id).await?;
+            Ok(None)
+        }
+        PrepActionKind::IntentRetry => {
+            project_intent_retry(tx, prep, evidence_id).await?;
+            Ok(None)
+        }
+        PrepActionKind::IntentReclaim => {
+            project_intent_reclaim(tx, prep, evidence_id).await?;
+            Ok(None)
+        }
+        PrepActionKind::LegacyQuarantined => {
+            let payload = parse_action_payload::<LegacyQuarantinedPayload>(
+                prep.action_payload.as_ref(),
+                PrepActionKind::LegacyQuarantined,
+            )
+            .unwrap_or(LegacyQuarantinedPayload {
+                reason: String::new(),
+            });
+            let reason = if payload.reason.trim().is_empty() {
+                "legacy_quarantined".to_owned()
+            } else {
+                format!("legacy_quarantined:{}", payload.reason.trim())
+            };
+            Err(ProjectionError::quarantine(reason))
+        }
+    }
+}
+
+async fn project_create_treasury(
+    tx: &mut Transaction<'_, Postgres>,
+    prep: &LockedPreparation,
+    evidence_id: &str,
+) -> Result<Option<String>, ProjectionError> {
+    let payload: CreateTreasuryPayload =
+        parse_action_payload(prep.action_payload.as_ref(), PrepActionKind::CreateTreasury)?;
+    require_non_empty(&payload.treasury_id, "treasury_id")?;
+    require_non_empty(&payload.name, "name")?;
+    require_non_empty(&payload.contract, "contract")?;
+    let resolved_epoch = normalize_hex32_strict(&payload.epoch)
+        .ok_or_else(|| ProjectionError::malformed("invalid_treasury_epoch"))?;
+    require_matching_prep_treasury(prep, &payload.treasury_id)?;
+
+    sqlx::query(
+        "INSERT INTO orb_treasury (id, org_id, name, contract, epoch, paused, created_at) \
+         VALUES ($1::uuid, $2::uuid, $3, $4, $5, false, now()) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(&payload.treasury_id)
+    .bind(&prep.org_id)
+    .bind(&payload.name)
+    .bind(&payload.contract)
+    .bind(&resolved_epoch)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("insert orb_treasury", e))?;
+
+    let exists: Option<String> = sqlx::query_scalar(
+        "SELECT id::text FROM orb_treasury WHERE id = $1::uuid AND org_id = $2::uuid",
+    )
+    .bind(&payload.treasury_id)
+    .bind(&prep.org_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("verify orb_treasury ownership", e))?;
+    if exists.is_none() {
+        return Err(ProjectionError::malformed("treasury_org_collision"));
+    }
+
+    let commitment = sha256_hex32(&[
+        b"create_treasury",
+        payload.treasury_id.as_bytes(),
+        payload.name.as_bytes(),
+        payload.contract.as_bytes(),
+        resolved_epoch.as_bytes(),
+        payload.admins.join(",").as_bytes(),
+        payload.operators.join(",").as_bytes(),
+    ]);
+    append_audit_event_tx(
+        tx,
+        &prep.org_id,
+        &payload.treasury_id,
+        &prep.id,
+        actor_or_system(&prep.signer),
+        "treasury.created",
+        evidence_id,
+        &commitment,
+    )
+    .await?;
+    Ok(Some(payload.treasury_id))
+}
+
+async fn project_activate_policy(
+    tx: &mut Transaction<'_, Postgres>,
+    prep: &LockedPreparation,
+    evidence_id: &str,
+) -> Result<(), ProjectionError> {
+    let payload: ActivatePolicyPayload =
+        parse_action_payload(prep.action_payload.as_ref(), PrepActionKind::ActivatePolicy)?;
+    require_non_empty(&payload.treasury_id, "treasury_id")?;
+    require_non_empty(&payload.policy_id, "policy_id")?;
+    require_non_empty(&payload.digest, "digest")?;
+    require_matching_prep_treasury(prep, &payload.treasury_id)?;
+
+    let row = sqlx::query(
+        "SELECT state, digest FROM orb_policy_version \
+         WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND id = $3::uuid FOR UPDATE",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.treasury_id)
+    .bind(&payload.policy_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("lock policy for activation", e))?;
+    let Some(row) = row else {
+        return Err(ProjectionError::malformed("policy_not_found"));
+    };
+    let current_state: String = row.get("state");
+    let stored_digest: String = row.get("digest");
+    if !stored_digest.is_empty() && stored_digest != payload.digest {
+        return Err(ProjectionError::malformed("policy_digest_mismatch"));
+    }
+    if current_state != "DRAFT" {
+        return Err(ProjectionError::malformed("policy_not_in_draft_state"));
+    }
+
+    sqlx::query(
+        "UPDATE orb_policy_version SET state = 'REVOKED' \
+         WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND id <> $3::uuid AND state IN ('ACTIVE', 'PAUSED')",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.treasury_id)
+    .bind(&payload.policy_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("revoke prior active policy", e))?;
+
+    let updated = sqlx::query(
+        "UPDATE orb_policy_version SET state = 'ACTIVE' \
+         WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND id = $3::uuid AND state = 'DRAFT'",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.treasury_id)
+    .bind(&payload.policy_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("activate target policy", e))?;
+    if updated.rows_affected() != 1 {
+        return Err(ProjectionError::malformed("policy_activation_conflict"));
+    }
+
+    sqlx::query(
+        "UPDATE orb_approval a SET state = 'VOID' \
+         FROM orb_intent i \
+         WHERE a.org_id = $1::uuid AND i.org_id = $1::uuid \
+           AND a.intent_id = i.id AND i.treasury_id = $2::uuid \
+           AND a.state IN ('REQUESTED', 'APPROVED') \
+           AND i.status IN ('DRAFT', 'AWAITING_APPROVAL', 'AUTHORIZED', 'RESERVED')",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.treasury_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("void stale approvals on policy activate", e))?;
+
+    let commitment = sha256_hex32(&[
+        b"activate_policy",
+        payload.treasury_id.as_bytes(),
+        payload.policy_id.as_bytes(),
+        payload.digest.as_bytes(),
+    ]);
+    append_audit_event_tx(
+        tx,
+        &prep.org_id,
+        &payload.treasury_id,
+        &prep.id,
+        actor_or_system(&prep.signer),
+        "policy.activated",
+        evidence_id,
+        &commitment,
+    )
+    .await
+}
+
+async fn project_revoke_policy(
+    tx: &mut Transaction<'_, Postgres>,
+    prep: &LockedPreparation,
+    evidence_id: &str,
+) -> Result<(), ProjectionError> {
+    let payload: RevokePolicyPayload =
+        parse_action_payload(prep.action_payload.as_ref(), PrepActionKind::RevokePolicy)?;
+    require_non_empty(&payload.treasury_id, "treasury_id")?;
+    require_non_empty(&payload.policy_id, "policy_id")?;
+    require_non_empty(&payload.digest, "digest")?;
+    require_matching_prep_treasury(prep, &payload.treasury_id)?;
+
+    let updated = sqlx::query(
+        "UPDATE orb_policy_version SET state = 'REVOKED' \
+         WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND id = $3::uuid",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.treasury_id)
+    .bind(&payload.policy_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("revoke policy", e))?;
+    if updated.rows_affected() != 1 {
+        return Err(ProjectionError::malformed("policy_not_found"));
+    }
+
+    sqlx::query(
+        "UPDATE orb_approval a SET state = 'VOID' \
+         FROM orb_intent i \
+         WHERE a.org_id = $1::uuid AND i.org_id = $1::uuid \
+           AND a.intent_id = i.id AND i.treasury_id = $2::uuid AND i.policy_id = $3::uuid \
+           AND a.state IN ('REQUESTED', 'APPROVED') \
+           AND i.status IN ('DRAFT', 'AWAITING_APPROVAL', 'AUTHORIZED', 'RESERVED')",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.treasury_id)
+    .bind(&payload.policy_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("void stale approvals on policy revoke", e))?;
+
+    let commitment = sha256_hex32(&[
+        b"revoke_policy",
+        payload.treasury_id.as_bytes(),
+        payload.policy_id.as_bytes(),
+        payload.digest.as_bytes(),
+    ]);
+    append_audit_event_tx(
+        tx,
+        &prep.org_id,
+        &payload.treasury_id,
+        &prep.id,
+        actor_or_system(&prep.signer),
+        "policy.revoked",
+        evidence_id,
+        &commitment,
+    )
+    .await
+}
+
+async fn project_create_delegation(
+    tx: &mut Transaction<'_, Postgres>,
+    prep: &LockedPreparation,
+    evidence_id: &str,
+) -> Result<(), ProjectionError> {
+    let payload: CreateDelegationPayload = parse_action_payload(
+        prep.action_payload.as_ref(),
+        PrepActionKind::CreateDelegation,
+    )?;
+    let d = &payload.delegation;
+    require_non_empty(&payload.treasury_id, "treasury_id")?;
+    require_non_empty(&payload.grant_id, "grant_id")?;
+    require_non_empty(&d.id, "delegation.id")?;
+    require_non_empty(&d.user_id, "delegation.user_id")?;
+    require_non_empty(&d.route, "delegation.route")?;
+    require_non_empty(&d.asset, "delegation.asset")?;
+    require_non_empty(&d.expires_at, "delegation.expires_at")?;
+    require_unsigned_numeric(&d.cap, "delegation.cap")?;
+    if d.treasury_id != payload.treasury_id {
+        return Err(ProjectionError::malformed("delegation_treasury_mismatch"));
+    }
+    if !d.org_id.is_empty() && d.org_id != prep.org_id {
+        return Err(ProjectionError::malformed("delegation_org_mismatch"));
+    }
+    require_matching_prep_treasury(prep, &payload.treasury_id)?;
+
+    sqlx::query(
+        "INSERT INTO orb_delegation (id, org_id, treasury_id, user_id, route, asset, cap, expires_at, revoked) \
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, ($7::text)::numeric(38,0), ($8::text)::timestamptz, $9) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(&d.id)
+    .bind(&prep.org_id)
+    .bind(&payload.treasury_id)
+    .bind(&d.user_id)
+    .bind(&d.route)
+    .bind(&d.asset)
+    .bind(&d.cap)
+    .bind(&d.expires_at)
+    .bind(d.revoked)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("insert orb_delegation", e))?;
+
+    let exists: Option<String> = sqlx::query_scalar(
+        "SELECT id::text FROM orb_delegation WHERE id = $1::uuid AND org_id = $2::uuid AND treasury_id = $3::uuid",
+    )
+    .bind(&d.id)
+    .bind(&prep.org_id)
+    .bind(&payload.treasury_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("verify orb_delegation ownership", e))?;
+    if exists.is_none() {
+        return Err(ProjectionError::malformed("delegation_org_collision"));
+    }
+
+    let commitment = sha256_hex32(&[
+        b"create_delegation",
+        payload.treasury_id.as_bytes(),
+        payload.grant_id.as_bytes(),
+        d.id.as_bytes(),
+        d.user_id.as_bytes(),
+        d.route.as_bytes(),
+        d.asset.as_bytes(),
+        d.cap.as_bytes(),
+    ]);
+    append_audit_event_tx(
+        tx,
+        &prep.org_id,
+        &payload.treasury_id,
+        &prep.id,
+        actor_or_system(&prep.signer),
+        "delegation.created",
+        evidence_id,
+        &commitment,
+    )
+    .await
+}
+
+async fn project_revoke_delegation(
+    tx: &mut Transaction<'_, Postgres>,
+    prep: &LockedPreparation,
+    evidence_id: &str,
+) -> Result<(), ProjectionError> {
+    let payload: RevokeDelegationPayload = parse_action_payload(
+        prep.action_payload.as_ref(),
+        PrepActionKind::RevokeDelegation,
+    )?;
+    require_non_empty(&payload.treasury_id, "treasury_id")?;
+    require_non_empty(&payload.delegation_id, "delegation_id")?;
+    require_matching_prep_treasury(prep, &payload.treasury_id)?;
+
+    let updated = sqlx::query(
+        "UPDATE orb_delegation SET revoked = true \
+         WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND id = $3::uuid",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.treasury_id)
+    .bind(&payload.delegation_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("revoke orb_delegation", e))?;
+    if updated.rows_affected() != 1 {
+        return Err(ProjectionError::malformed("delegation_not_found"));
+    }
+
+    let commitment = sha256_hex32(&[
+        b"revoke_delegation",
+        payload.treasury_id.as_bytes(),
+        payload.delegation_id.as_bytes(),
+    ]);
+    append_audit_event_tx(
+        tx,
+        &prep.org_id,
+        &payload.treasury_id,
+        &prep.id,
+        actor_or_system(&prep.signer),
+        "delegation.revoked",
+        evidence_id,
+        &commitment,
+    )
+    .await
+}
+
+async fn project_pause_treasury(
+    tx: &mut Transaction<'_, Postgres>,
+    prep: &LockedPreparation,
+    evidence_id: &str,
+) -> Result<(), ProjectionError> {
+    let payload: TreasuryTogglePayload =
+        parse_action_payload(prep.action_payload.as_ref(), PrepActionKind::PauseTreasury)?;
+    require_non_empty(&payload.treasury_id, "treasury_id")?;
+    require_matching_prep_treasury(prep, &payload.treasury_id)?;
+
+    let updated = sqlx::query(
+        "UPDATE orb_treasury SET paused = true WHERE org_id = $1::uuid AND id = $2::uuid",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.treasury_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("pause orb_treasury", e))?;
+    if updated.rows_affected() != 1 {
+        return Err(ProjectionError::malformed("treasury_not_found"));
+    }
+
+    sqlx::query(
+        "UPDATE orb_policy_version SET state = 'PAUSED' \
+         WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND state = 'ACTIVE'",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.treasury_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("pause active policies", e))?;
+
+    let commitment = sha256_hex32(&[b"pause_treasury", payload.treasury_id.as_bytes()]);
+    append_audit_event_tx(
+        tx,
+        &prep.org_id,
+        &payload.treasury_id,
+        &prep.id,
+        actor_or_system(&prep.signer),
+        "treasury.paused",
+        evidence_id,
+        &commitment,
+    )
+    .await
+}
+
+async fn project_resume_treasury(
+    tx: &mut Transaction<'_, Postgres>,
+    prep: &LockedPreparation,
+    evidence_id: &str,
+) -> Result<(), ProjectionError> {
+    let payload: TreasuryTogglePayload =
+        parse_action_payload(prep.action_payload.as_ref(), PrepActionKind::ResumeTreasury)?;
+    require_non_empty(&payload.treasury_id, "treasury_id")?;
+    require_matching_prep_treasury(prep, &payload.treasury_id)?;
+
+    let updated = sqlx::query(
+        "UPDATE orb_treasury SET paused = false WHERE org_id = $1::uuid AND id = $2::uuid",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.treasury_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("resume orb_treasury", e))?;
+    if updated.rows_affected() != 1 {
+        return Err(ProjectionError::malformed("treasury_not_found"));
+    }
+
+    sqlx::query(
+        "UPDATE orb_policy_version SET state = 'ACTIVE' \
+         WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND state = 'PAUSED'",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.treasury_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("resume paused policies", e))?;
+
+    let commitment = sha256_hex32(&[b"resume_treasury", payload.treasury_id.as_bytes()]);
+    append_audit_event_tx(
+        tx,
+        &prep.org_id,
+        &payload.treasury_id,
+        &prep.id,
+        actor_or_system(&prep.signer),
+        "treasury.resumed",
+        evidence_id,
+        &commitment,
+    )
+    .await
+}
+
+// APPROVE_FUNDING strictly records approval only: NEVER pauses treasury or credits balance (AUD-003).
+async fn project_approve_funding(
+    tx: &mut Transaction<'_, Postgres>,
+    prep: &LockedPreparation,
+    evidence_id: &str,
+) -> Result<(), ProjectionError> {
+    let payload: ApproveFundingPayload =
+        parse_action_payload(prep.action_payload.as_ref(), PrepActionKind::ApproveFunding)?;
+    require_non_empty(&payload.treasury_id, "treasury_id")?;
+    require_non_empty(&payload.contract, "contract")?;
+    require_non_empty(&payload.asset, "asset")?;
+    require_non_empty(&payload.network, "network")?;
+    require_non_empty(&payload.funding_digest, "funding_digest")?;
+    require_non_empty(&payload.signer, "signer")?;
+    require_positive_numeric(&payload.amount, "amount")?;
+    require_matching_prep_treasury(prep, &payload.treasury_id)?;
+
+    let exists: Option<String> = sqlx::query_scalar(
+        "SELECT id::text FROM orb_treasury WHERE org_id = $1::uuid AND id = $2::uuid",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.treasury_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("verify orb_treasury on approve funding", e))?;
+    if exists.is_none() {
+        return Err(ProjectionError::malformed("treasury_not_found"));
+    }
+
+    let until_s = payload.until.to_string();
+    let commitment = sha256_hex32(&[
+        b"approve_funding",
+        payload.treasury_id.as_bytes(),
+        payload.contract.as_bytes(),
+        payload.asset.as_bytes(),
+        payload.amount.as_bytes(),
+        payload.network.as_bytes(),
+        payload.funding_digest.as_bytes(),
+        payload.signer.as_bytes(),
+        until_s.as_bytes(),
+    ]);
+    append_audit_event_tx(
+        tx,
+        &prep.org_id,
+        &payload.treasury_id,
+        &prep.id,
+        actor_or_system(&payload.signer),
+        "funding.approved",
+        evidence_id,
+        &commitment,
+    )
+    .await
+}
+
+async fn project_approve_intent(
+    tx: &mut Transaction<'_, Postgres>,
+    prep: &LockedPreparation,
+    evidence_id: &str,
+) -> Result<(), ProjectionError> {
+    let payload: ApproveIntentPayload =
+        parse_action_payload(prep.action_payload.as_ref(), PrepActionKind::ApproveIntent)?;
+    require_non_empty(&payload.intent_id, "intent_id")?;
+    require_non_empty(&payload.approver_user_id, "approver_user_id")?;
+    require_non_empty(&payload.approver_wallet, "approver_wallet")?;
+    require_non_empty(&payload.digest, "digest")?;
+    require_non_empty(&payload.expiry, "expiry")?;
+
+    let row = sqlx::query(
+        "SELECT treasury_id::text AS treasury_id, policy_id::text AS policy_id, digest, status, revision \
+         FROM orb_intent WHERE org_id = $1::uuid AND id = $2::uuid FOR UPDATE",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.intent_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("lock orb_intent for approval", e))?;
+    let Some(row) = row else {
+        return Err(ProjectionError::malformed("intent_not_found"));
+    };
+    let treasury_id: String = row.get("treasury_id");
+    let policy_id: String = row.get("policy_id");
+    let intent_digest: String = row.get("digest");
+    let prior_status: String = row.get("status");
+    let prior_revision: i32 = row.get("revision");
+    require_matching_prep_treasury(prep, &treasury_id)?;
+    if !intent_digest.is_empty() && intent_digest != payload.digest {
+        return Err(ProjectionError::malformed("intent_digest_mismatch"));
+    }
+
+    if !payload.approve {
+        if !matches!(
+            prior_status.as_str(),
+            "DRAFT" | "AWAITING_APPROVAL" | "AUTHORIZED"
+        ) {
+            return Err(ProjectionError::malformed("intent_not_voidable"));
+        }
+    } else if !matches!(prior_status.as_str(), "AWAITING_APPROVAL" | "AUTHORIZED") {
+        return Err(ProjectionError::malformed("intent_not_accepting_approvals"));
+    }
+
+    let approval_state = if payload.approve { "APPROVED" } else { "VOID" };
+    let existing_id: Option<String> = sqlx::query_scalar(
+        "SELECT id::text FROM orb_approval \
+         WHERE org_id = $1::uuid AND intent_id = $2::uuid AND user_id = $3::uuid \
+         ORDER BY row_no ASC LIMIT 1 FOR UPDATE",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.intent_id)
+    .bind(&payload.approver_user_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("lookup existing orb_approval", e))?;
+
+    if let Some(eid) = existing_id {
+        // orbitra_runtime only holds UPDATE(state) grant on orb_approval.
+        sqlx::query("UPDATE orb_approval SET state = $3 WHERE org_id = $1::uuid AND id = $2::uuid")
+            .bind(&prep.org_id)
+            .bind(&eid)
+            .bind(approval_state)
+            .execute(&mut **tx)
+            .await
+            .map_err(|e| ProjectionError::db("update orb_approval state", e))?;
+    } else {
+        let apr_id = deterministic_uuid(
+            "orb_approval",
+            &format!(
+                "{}:{}:{}",
+                prep.org_id, payload.intent_id, payload.approver_user_id
+            ),
+        );
+        sqlx::query(
+            "INSERT INTO orb_approval (id, org_id, intent_id, user_id, digest, expiry, state) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, ($6::text)::timestamptz, $7) \
+             ON CONFLICT (org_id, intent_id, user_id) DO UPDATE SET state = EXCLUDED.state",
+        )
+        .bind(&apr_id)
+        .bind(&prep.org_id)
+        .bind(&payload.intent_id)
+        .bind(&payload.approver_user_id)
+        .bind(&payload.digest)
+        .bind(&payload.expiry)
+        .bind(approval_state)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| ProjectionError::db("insert orb_approval", e))?;
+    }
+
+    let actor = actor_or_system(&payload.approver_wallet);
+    let mut trn_rev = next_transition_revision_tx(tx, &prep.org_id, &payload.intent_id).await?;
+    if !payload.approve {
+        let next_rev = prior_revision.saturating_add(1);
+        sqlx::query(
+            "UPDATE orb_intent SET status = 'CANCELLED', revision = $3 \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(&prep.org_id)
+        .bind(&payload.intent_id)
+        .bind(next_rev)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| ProjectionError::db("cancel voided intent", e))?;
+
+        insert_transition_tx(
+            tx,
+            &prep.org_id,
+            &payload.intent_id,
+            "proposal",
+            &prior_status,
+            "CANCELLED",
+            actor,
+            "orbitra.proposal.cancelled.v1",
+            trn_rev,
+            evidence_id,
+            0,
+        )
+        .await?;
+        let commitment = sha256_hex32(&[
+            b"intent_voided",
+            payload.intent_id.as_bytes(),
+            payload.approver_user_id.as_bytes(),
+            payload.digest.as_bytes(),
+        ]);
+        return append_audit_event_tx(
+            tx,
+            &prep.org_id,
+            &treasury_id,
+            &prep.id,
+            actor,
+            "intent.voided",
+            evidence_id,
+            &commitment,
+        )
+        .await;
+    }
+
+    let threshold_raw: Option<String> = sqlx::query_scalar(
+        "SELECT rules->>'threshold' FROM orb_policy_version WHERE org_id = $1::uuid AND id = $2::uuid",
+    )
+    .bind(&prep.org_id)
+    .bind(&policy_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("read policy threshold", e))?
+    .flatten();
+    let threshold = threshold_raw
+        .as_deref()
+        .map(str::trim)
+        .and_then(|s| s.parse::<i64>().ok())
+        .filter(|&n| n >= 1)
+        .ok_or_else(|| ProjectionError::malformed("invalid_policy_threshold"))?;
+
+    let approved_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM orb_approval WHERE org_id = $1::uuid AND intent_id = $2::uuid AND state = 'APPROVED'",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.intent_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("count approved approvals", e))?;
+
+    let audit_kind = if prior_status == "AWAITING_APPROVAL" && approved_count >= threshold {
+        let next_rev = prior_revision.saturating_add(1);
+        sqlx::query(
+            "UPDATE orb_intent SET status = 'AUTHORIZED', revision = $3 \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(&prep.org_id)
+        .bind(&payload.intent_id)
+        .bind(next_rev)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| ProjectionError::db("authorize intent on threshold", e))?;
+        insert_transition_tx(
+            tx,
+            &prep.org_id,
+            &payload.intent_id,
+            "proposal",
+            &prior_status,
+            "AUTHORIZED",
+            actor,
+            "orbitra.proposal.authorized.v1",
+            trn_rev,
+            evidence_id,
+            0,
+        )
+        .await?;
+        trn_rev += 1;
+        "intent.authorized"
+    } else {
+        "intent.approved"
+    };
+    let _ = trn_rev;
+
+    let cnt_s = approved_count.to_string();
+    let thr_s = threshold.to_string();
+    let commitment = sha256_hex32(&[
+        b"approve_intent",
+        payload.intent_id.as_bytes(),
+        payload.approver_user_id.as_bytes(),
+        payload.digest.as_bytes(),
+        cnt_s.as_bytes(),
+        thr_s.as_bytes(),
+    ]);
+    append_audit_event_tx(
+        tx,
+        &prep.org_id,
+        &treasury_id,
+        &prep.id,
+        actor,
+        audit_kind,
+        evidence_id,
+        &commitment,
+    )
+    .await
+}
+
+async fn project_intent_phase(
+    tx: &mut Transaction<'_, Postgres>,
+    prep: &LockedPreparation,
+    evidence_id: &str,
+) -> Result<(), ProjectionError> {
+    let payload: IntentPhasePayload =
+        parse_action_payload(prep.action_payload.as_ref(), PrepActionKind::IntentPhase)?;
+    require_non_empty(&payload.intent_id, "intent_id")?;
+    require_non_empty(&payload.digest, "digest")?;
+    let phase = IntentPhaseKind::try_from(payload.phase.as_str())
+        .map_err(|_| ProjectionError::malformed("unknown_intent_phase"))?;
+
+    let row = sqlx::query(
+        "SELECT i.treasury_id::text AS treasury_id, i.digest, i.status, i.revision, \
+                to_char(i.deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS deadline, \
+                q.gross::text AS quote_gross, q.asset AS quote_asset \
+         FROM orb_intent i \
+         JOIN orb_quote q ON q.org_id = i.org_id AND q.id = i.quote_id \
+         WHERE i.org_id = $1::uuid AND i.id = $2::uuid FOR UPDATE OF i",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.intent_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("lock orb_intent for phase", e))?;
+    let Some(row) = row else {
+        return Err(ProjectionError::malformed("intent_not_found"));
+    };
+    let treasury_id: String = row.get("treasury_id");
+    let intent_digest: String = row.get("digest");
+    let prior_status: String = row.get("status");
+    let prior_revision: i32 = row.get("revision");
+    let deadline: String = row.get("deadline");
+    let quote_gross: String = row.get("quote_gross");
+    let quote_asset: String = row.get("quote_asset");
+    require_matching_prep_treasury(prep, &treasury_id)?;
+    if !intent_digest.is_empty() && intent_digest != payload.digest {
+        return Err(ProjectionError::malformed("intent_digest_mismatch"));
+    }
+
+    let res_row = sqlx::query(
+        "SELECT id::text AS id, gross::text AS gross, asset, state \
+         FROM orb_reservation WHERE org_id = $1::uuid AND intent_id = $2::uuid \
+         ORDER BY row_no ASC LIMIT 1 FOR UPDATE",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.intent_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("lock orb_reservation for phase", e))?;
+
+    let actor = actor_or_system(&prep.signer);
+    let mut trn_rev = next_transition_revision_tx(tx, &prep.org_id, &payload.intent_id).await?;
+    let next_rev = prior_revision.saturating_add(1);
+
+    match phase {
+        IntentPhaseKind::Approve => {
+            let commitment = sha256_hex32(&[
+                b"intent_phase_approve",
+                payload.intent_id.as_bytes(),
+                payload.digest.as_bytes(),
+            ]);
+            append_audit_event_tx(
+                tx,
+                &prep.org_id,
+                &treasury_id,
+                &prep.id,
+                actor,
+                "intent.approve.confirmed",
+                evidence_id,
+                &commitment,
+            )
+            .await
+        }
+        IntentPhaseKind::Reserve => {
+            if prior_status != "AUTHORIZED" {
+                return Err(ProjectionError::malformed(
+                    "invalid_prior_status_for_reserve",
+                ));
+            }
+            let (gross, asset) = if let Some(rr) = res_row {
+                let res_id: String = rr.get("id");
+                let g: String = rr.get("gross");
+                let a: String = rr.get("asset");
+                require_positive_numeric(&g, "reservation.gross")?;
+                sqlx::query("UPDATE orb_reservation SET state = 'HELD' WHERE org_id = $1::uuid AND id = $2::uuid")
+                    .bind(&prep.org_id)
+                    .bind(&res_id)
+                    .execute(&mut **tx)
+                    .await
+                    .map_err(|e| ProjectionError::db("set reservation held", e))?;
+                (g, a)
+            } else {
+                require_positive_numeric(&quote_gross, "quote.gross")?;
+                let res_id = deterministic_uuid(
+                    "orb_reservation",
+                    &format!("{}:{}", prep.org_id, payload.intent_id),
+                );
+                sqlx::query(
+                    "INSERT INTO orb_reservation (id, org_id, intent_id, gross, asset, expires_at, state) \
+                     VALUES ($1::uuid, $2::uuid, $3::uuid, ($4::text)::numeric(38,0), $5, ($6::text)::timestamptz, 'HELD') \
+                     ON CONFLICT (org_id, intent_id) DO UPDATE SET state = 'HELD'",
+                )
+                .bind(&res_id)
+                .bind(&prep.org_id)
+                .bind(&payload.intent_id)
+                .bind(&quote_gross)
+                .bind(&quote_asset)
+                .bind(&deadline)
+                .execute(&mut **tx)
+                .await
+                .map_err(|e| ProjectionError::db("insert held reservation", e))?;
+                (quote_gross, quote_asset)
+            };
+
+            sqlx::query(
+                "UPDATE orb_intent SET status = 'RESERVED', revision = $3 \
+                 WHERE org_id = $1::uuid AND id = $2::uuid",
+            )
+            .bind(&prep.org_id)
+            .bind(&payload.intent_id)
+            .bind(next_rev)
+            .execute(&mut **tx)
+            .await
+            .map_err(|e| ProjectionError::db("set intent reserved", e))?;
+
+            insert_transition_tx(
+                tx,
+                &prep.org_id,
+                &payload.intent_id,
+                "reservation",
+                "NONE",
+                "HELD",
+                "CONTRACT",
+                "orbitra.reservation.held.v1",
+                trn_rev,
+                evidence_id,
+                0,
+            )
+            .await?;
+
+            let posting_key = sha256_hex32(&[
+                b"orbitra:posting:v1",
+                prep.org_id.as_bytes(),
+                treasury_id.as_bytes(),
+                payload.intent_id.as_bytes(),
+                b"RESERVE",
+                evidence_id.as_bytes(),
+            ]);
+            insert_ledger_entry_tx(
+                tx,
+                &prep.org_id,
+                &treasury_id,
+                &asset,
+                "held",
+                "free",
+                &gross,
+                evidence_id,
+                &posting_key,
+            )
+            .await?;
+
+            let commitment = sha256_hex32(&[
+                b"intent_phase_reserve",
+                payload.intent_id.as_bytes(),
+                payload.digest.as_bytes(),
+                gross.as_bytes(),
+                asset.as_bytes(),
+            ]);
+            append_audit_event_tx(
+                tx,
+                &prep.org_id,
+                &treasury_id,
+                &prep.id,
+                actor,
+                "intent.phase.finalized",
+                evidence_id,
+                &commitment,
+            )
+            .await
+        }
+        IntentPhaseKind::Dispatch => {
+            if !matches!(
+                prior_status.as_str(),
+                "AUTHORIZED" | "RESERVED" | "PREPARED" | "SUBMISSION_UNKNOWN" | "SUBMITTED"
+            ) {
+                return Err(ProjectionError::malformed(
+                    "invalid_prior_status_for_dispatch",
+                ));
+            }
+            let (gross, asset, had_hold) = if let Some(rr) = res_row {
+                let res_id: String = rr.get("id");
+                let g: String = rr.get("gross");
+                let a: String = rr.get("asset");
+                let rs: String = rr.get("state");
+                require_positive_numeric(&g, "reservation.gross")?;
+                let was_held = rs == "HELD";
+                if was_held {
+                    sqlx::query("UPDATE orb_reservation SET state = 'USED' WHERE org_id = $1::uuid AND id = $2::uuid")
+                        .bind(&prep.org_id)
+                        .bind(&res_id)
+                        .execute(&mut **tx)
+                        .await
+                        .map_err(|e| ProjectionError::db("set reservation used", e))?;
+                }
+                (g, a, was_held)
+            } else {
+                require_positive_numeric(&quote_gross, "quote.gross")?;
+                (quote_gross, quote_asset, false)
+            };
+
+            sqlx::query(
+                "UPDATE orb_approval SET state = 'CONSUMED' \
+                 WHERE org_id = $1::uuid AND intent_id = $2::uuid AND state = 'APPROVED'",
+            )
+            .bind(&prep.org_id)
+            .bind(&payload.intent_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|e| ProjectionError::db("consume approvals on dispatch", e))?;
+
+            sqlx::query(
+                "UPDATE orb_intent SET status = 'PENDING', revision = $3 \
+                 WHERE org_id = $1::uuid AND id = $2::uuid",
+            )
+            .bind(&prep.org_id)
+            .bind(&payload.intent_id)
+            .bind(next_rev)
+            .execute(&mut **tx)
+            .await
+            .map_err(|e| ProjectionError::db("set intent pending on dispatch", e))?;
+
+            insert_transition_tx(
+                tx,
+                &prep.org_id,
+                &payload.intent_id,
+                "proposal",
+                &prior_status,
+                "DISPATCHED",
+                "CHAIN",
+                "orbitra.proposal.dispatched.v1",
+                trn_rev,
+                evidence_id,
+                0,
+            )
+            .await?;
+            trn_rev += 1;
+
+            if had_hold {
+                insert_transition_tx(
+                    tx,
+                    &prep.org_id,
+                    &payload.intent_id,
+                    "reservation",
+                    "HELD",
+                    "USED",
+                    "CONTRACT",
+                    "orbitra.reservation.used.v1",
+                    trn_rev,
+                    evidence_id,
+                    0,
+                )
+                .await?;
+                trn_rev += 1;
+            }
+            insert_transition_tx(
+                tx,
+                &prep.org_id,
+                &payload.intent_id,
+                "source",
+                "SUBMITTED",
+                "FINALIZED",
+                "INDEXER",
+                "orbitra.source.finalized.v1",
+                trn_rev,
+                evidence_id,
+                0,
+            )
+            .await?;
+            trn_rev += 1;
+            insert_transition_tx(
+                tx,
+                &prep.org_id,
+                &payload.intent_id,
+                "delivery",
+                "NONE",
+                "PENDING",
+                "INDEXER",
+                "orbitra.delivery.pending.v1",
+                trn_rev,
+                evidence_id,
+                0,
+            )
+            .await?;
+
+            let posting_key = sha256_hex32(&[
+                b"orbitra:posting:v1",
+                prep.org_id.as_bytes(),
+                treasury_id.as_bytes(),
+                payload.intent_id.as_bytes(),
+                b"DISPATCH",
+                evidence_id.as_bytes(),
+            ]);
+            insert_ledger_entry_tx(
+                tx,
+                &prep.org_id,
+                &treasury_id,
+                &asset,
+                "transit",
+                if had_hold { "held" } else { "free" },
+                &gross,
+                evidence_id,
+                &posting_key,
+            )
+            .await?;
+
+            let commitment = sha256_hex32(&[
+                b"intent_phase_dispatch",
+                payload.intent_id.as_bytes(),
+                payload.digest.as_bytes(),
+                gross.as_bytes(),
+                asset.as_bytes(),
+            ]);
+            append_audit_event_tx(
+                tx,
+                &prep.org_id,
+                &treasury_id,
+                &prep.id,
+                actor,
+                "intent.phase.finalized",
+                evidence_id,
+                &commitment,
+            )
+            .await
+        }
+        IntentPhaseKind::Void => {
+            if !matches!(
+                prior_status.as_str(),
+                "DRAFT" | "AWAITING_APPROVAL" | "AUTHORIZED" | "RESERVED" | "PREPARED"
+            ) {
+                return Err(ProjectionError::malformed("invalid_prior_status_for_void"));
+            }
+            if let Some(rr) = res_row {
+                let res_id: String = rr.get("id");
+                let gross: String = rr.get("gross");
+                let asset: String = rr.get("asset");
+                let rs: String = rr.get("state");
+                if rs == "HELD" {
+                    require_positive_numeric(&gross, "reservation.gross")?;
+                    sqlx::query("UPDATE orb_reservation SET state = 'RELEASED' WHERE org_id = $1::uuid AND id = $2::uuid")
+                        .bind(&prep.org_id)
+                        .bind(&res_id)
+                        .execute(&mut **tx)
+                        .await
+                        .map_err(|e| ProjectionError::db("release reservation on void", e))?;
+                    insert_transition_tx(
+                        tx,
+                        &prep.org_id,
+                        &payload.intent_id,
+                        "reservation",
+                        "HELD",
+                        "RELEASED",
+                        "CONTRACT",
+                        "orbitra.reservation.released.v1",
+                        trn_rev,
+                        evidence_id,
+                        0,
+                    )
+                    .await?;
+                    trn_rev += 1;
+                    let posting_key = sha256_hex32(&[
+                        b"orbitra:posting:v1",
+                        prep.org_id.as_bytes(),
+                        treasury_id.as_bytes(),
+                        payload.intent_id.as_bytes(),
+                        b"VOID_RELEASE",
+                        evidence_id.as_bytes(),
+                    ]);
+                    insert_ledger_entry_tx(
+                        tx,
+                        &prep.org_id,
+                        &treasury_id,
+                        &asset,
+                        "free",
+                        "held",
+                        &gross,
+                        evidence_id,
+                        &posting_key,
+                    )
+                    .await?;
+                }
+            }
+            sqlx::query(
+                "UPDATE orb_approval SET state = 'VOID' \
+                 WHERE org_id = $1::uuid AND intent_id = $2::uuid AND state IN ('REQUESTED', 'APPROVED')",
+            )
+            .bind(&prep.org_id)
+            .bind(&payload.intent_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|e| ProjectionError::db("void approvals on intent void", e))?;
+
+            sqlx::query(
+                "UPDATE orb_intent SET status = 'CANCELLED', revision = $3 \
+                 WHERE org_id = $1::uuid AND id = $2::uuid",
+            )
+            .bind(&prep.org_id)
+            .bind(&payload.intent_id)
+            .bind(next_rev)
+            .execute(&mut **tx)
+            .await
+            .map_err(|e| ProjectionError::db("cancel intent on void", e))?;
+
+            insert_transition_tx(
+                tx,
+                &prep.org_id,
+                &payload.intent_id,
+                "proposal",
+                &prior_status,
+                "CANCELLED",
+                "HUMAN",
+                "orbitra.proposal.cancelled.v1",
+                trn_rev,
+                evidence_id,
+                0,
+            )
+            .await?;
+
+            let commitment = sha256_hex32(&[
+                b"intent_phase_void",
+                payload.intent_id.as_bytes(),
+                payload.digest.as_bytes(),
+            ]);
+            append_audit_event_tx(
+                tx,
+                &prep.org_id,
+                &treasury_id,
+                &prep.id,
+                actor,
+                "intent.phase.finalized",
+                evidence_id,
+                &commitment,
+            )
+            .await
+        }
+    }
+}
+
+async fn project_intent_retry(
+    tx: &mut Transaction<'_, Postgres>,
+    prep: &LockedPreparation,
+    evidence_id: &str,
+) -> Result<(), ProjectionError> {
+    let payload: IntentRetryPayload =
+        parse_action_payload(prep.action_payload.as_ref(), PrepActionKind::IntentRetry)?;
+    require_non_empty(&payload.intent_id, "intent_id")?;
+    require_non_empty(&payload.digest, "digest")?;
+    if payload.attempt == 0 {
+        return Err(ProjectionError::malformed("retry_attempt_must_be_positive"));
+    }
+    let attempt_i32 = i32::try_from(payload.attempt)
+        .map_err(|_| ProjectionError::malformed("retry_attempt_overflow"))?;
+
+    let row = sqlx::query(
+        "SELECT treasury_id::text AS treasury_id, digest, status, revision \
+         FROM orb_intent WHERE org_id = $1::uuid AND id = $2::uuid FOR UPDATE",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.intent_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("lock orb_intent for retry", e))?;
+    let Some(row) = row else {
+        return Err(ProjectionError::malformed("intent_not_found"));
+    };
+    let treasury_id: String = row.get("treasury_id");
+    let intent_digest: String = row.get("digest");
+    let prior_status: String = row.get("status");
+    let prior_revision: i32 = row.get("revision");
+    require_matching_prep_treasury(prep, &treasury_id)?;
+    if !intent_digest.is_empty() && intent_digest != payload.digest {
+        return Err(ProjectionError::malformed("intent_digest_mismatch"));
+    }
+    if !matches!(
+        prior_status.as_str(),
+        "ACTION_FAILED" | "RECOVERABLE" | "RETRY_PENDING"
+    ) {
+        return Err(ProjectionError::malformed("invalid_prior_status_for_retry"));
+    }
+
+    let next_rev = prior_revision.saturating_add(1);
+    let trn_rev = next_transition_revision_tx(tx, &prep.org_id, &payload.intent_id).await?;
+    let actor = actor_or_system(&prep.signer);
+    sqlx::query(
+        "UPDATE orb_intent SET status = 'RETRY_PENDING', revision = $3 \
+         WHERE org_id = $1::uuid AND id = $2::uuid",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.intent_id)
+    .bind(next_rev)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("set intent retry pending", e))?;
+
+    insert_transition_tx(
+        tx,
+        &prep.org_id,
+        &payload.intent_id,
+        "action",
+        &prior_status,
+        "RETRY_PENDING",
+        "BENEFICIARY",
+        "orbitra.action.retry_pending.v1",
+        trn_rev,
+        evidence_id,
+        attempt_i32,
+    )
+    .await?;
+
+    let attempt_s = attempt_i32.to_string();
+    let commitment = sha256_hex32(&[
+        b"intent_retry",
+        payload.intent_id.as_bytes(),
+        attempt_s.as_bytes(),
+        payload.digest.as_bytes(),
+    ]);
+    append_audit_event_tx(
+        tx,
+        &prep.org_id,
+        &treasury_id,
+        &prep.id,
+        actor,
+        "intent.retry.submitted",
+        evidence_id,
+        &commitment,
+    )
+    .await
+}
+
+async fn project_intent_reclaim(
+    tx: &mut Transaction<'_, Postgres>,
+    prep: &LockedPreparation,
+    evidence_id: &str,
+) -> Result<(), ProjectionError> {
+    let payload: IntentReclaimPayload =
+        parse_action_payload(prep.action_payload.as_ref(), PrepActionKind::IntentReclaim)?;
+    require_non_empty(&payload.intent_id, "intent_id")?;
+    require_non_empty(&payload.digest, "digest")?;
+
+    let row = sqlx::query(
+        "SELECT treasury_id::text AS treasury_id, digest, status, revision \
+         FROM orb_intent WHERE org_id = $1::uuid AND id = $2::uuid FOR UPDATE",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.intent_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("lock orb_intent for reclaim", e))?;
+    let Some(row) = row else {
+        return Err(ProjectionError::malformed("intent_not_found"));
+    };
+    let treasury_id: String = row.get("treasury_id");
+    let intent_digest: String = row.get("digest");
+    let prior_status: String = row.get("status");
+    let prior_revision: i32 = row.get("revision");
+    require_matching_prep_treasury(prep, &treasury_id)?;
+    if !intent_digest.is_empty() && intent_digest != payload.digest {
+        return Err(ProjectionError::malformed("intent_digest_mismatch"));
+    }
+    if !matches!(
+        prior_status.as_str(),
+        "ACTION_FAILED" | "RECOVERABLE" | "RETRY_PENDING"
+    ) {
+        return Err(ProjectionError::malformed(
+            "invalid_prior_status_for_reclaim",
+        ));
+    }
+
+    let claim_row = sqlx::query(
+        "SELECT c.id::text AS id, c.asset AS asset, c.remaining::text AS remaining \
+         FROM orb_recovery_claim c \
+         JOIN orb_receipt r ON r.org_id = c.org_id AND r.id = c.receipt_id \
+         WHERE c.org_id = $1::uuid AND r.intent_id = $2::uuid AND c.state IN ('FUNDED', 'RECOVERABLE') \
+         FOR UPDATE OF c",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.intent_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("lock orb_recovery_claim", e))?;
+
+    let (claim_asset, claim_amt) = if let Some(cr) = claim_row {
+        let claim_id: String = cr.get("id");
+        let asset: String = cr.get("asset");
+        let rem: String = cr.get("remaining");
+        sqlx::query(
+            "UPDATE orb_recovery_claim SET state = 'RECLAIMED', remaining = 0 \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(&prep.org_id)
+        .bind(&claim_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| ProjectionError::db("mark claim reclaimed", e))?;
+        (asset, rem)
+    } else {
+        return Err(ProjectionError::malformed("missing_recoverable_claim"));
+    };
+
+    let next_rev = prior_revision.saturating_add(1);
+    let trn_rev = next_transition_revision_tx(tx, &prep.org_id, &payload.intent_id).await?;
+    let actor = actor_or_system(&prep.signer);
+    sqlx::query(
+        "UPDATE orb_intent SET status = 'RECLAIMED', revision = $3 \
+         WHERE org_id = $1::uuid AND id = $2::uuid",
+    )
+    .bind(&prep.org_id)
+    .bind(&payload.intent_id)
+    .bind(next_rev)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("set intent reclaimed", e))?;
+
+    insert_transition_tx(
+        tx,
+        &prep.org_id,
+        &payload.intent_id,
+        "recovery",
+        "RECOVERABLE",
+        "RECLAIMED",
+        "BENEFICIARY",
+        "orbitra.recovery.reclaimed.v1",
+        trn_rev,
+        evidence_id,
+        0,
+    )
+    .await?;
+
+    if require_positive_numeric(&claim_amt, "claim.remaining").is_ok() {
+        let posting_key = sha256_hex32(&[
+            b"orbitra:posting:v1",
+            prep.org_id.as_bytes(),
+            treasury_id.as_bytes(),
+            payload.intent_id.as_bytes(),
+            b"RECLAIM",
+            evidence_id.as_bytes(),
+        ]);
+        insert_ledger_entry_tx(
+            tx,
+            &prep.org_id,
+            &treasury_id,
+            &claim_asset,
+            "beneficiary",
+            "claim",
+            &claim_amt,
+            evidence_id,
+            &posting_key,
+        )
+        .await?;
+    }
+
+    let commitment = sha256_hex32(&[
+        b"intent_reclaim",
+        payload.intent_id.as_bytes(),
+        payload.digest.as_bytes(),
+        claim_amt.as_bytes(),
+        claim_asset.as_bytes(),
+    ]);
+    append_audit_event_tx(
+        tx,
+        &prep.org_id,
+        &treasury_id,
+        &prep.id,
+        actor,
+        "intent.reclaimed",
+        evidence_id,
+        &commitment,
+    )
+    .await
+}
+
+async fn next_transition_revision_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    org_id: &str,
+    subject_id: &str,
+) -> Result<i32, ProjectionError> {
+    let next: i32 = sqlx::query_scalar(
+        "SELECT COALESCE(MAX(revision), -1) + 1 FROM orb_transition \
+         WHERE org_id = $1::uuid AND subject_id = $2::uuid",
+    )
+    .bind(org_id)
+    .bind(subject_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("query transition revision", e))?;
+    Ok(next.max(0))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn append_audit_event_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    org_id: &str,
+    treasury_id: &str,
+    trace_uuid: &str,
+    actor: &str,
+    kind: &str,
+    evidence_id: &str,
+    payload_commitment: &str,
+) -> Result<(), ProjectionError> {
+    if !is_valid_hex32(evidence_id) {
+        return Err(ProjectionError::malformed("invalid_audit_evidence_id"));
+    }
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))")
+        .bind(org_id)
+        .bind(treasury_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| ProjectionError::db("advisory lock audit tip", e))?;
+
+    let prev_raw: String = sqlx::query_scalar(
+        "SELECT COALESCE( \
+           (SELECT digest FROM orb_audit_event \
+            WHERE org_id = $1::uuid AND treasury_id = $2::uuid \
+            ORDER BY occurred_at DESC, row_no DESC, id DESC LIMIT 1), \
+           $3 \
+         )",
+    )
+    .bind(org_id)
+    .bind(treasury_id)
+    .bind(ZERO_HASH64)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("read audit tip", e))?;
+
+    let previous = normalize_hex32_strict(&prev_raw)
+        .ok_or_else(|| ProjectionError::malformed("corrupt_audit_previous_digest"))?;
+    let digest = sha256_hex32(&[
+        b"orbitra:audit:v1",
+        org_id.as_bytes(),
+        treasury_id.as_bytes(),
+        actor.as_bytes(),
+        kind.as_bytes(),
+        evidence_id.as_bytes(),
+        previous.as_bytes(),
+        trace_uuid.as_bytes(),
+        payload_commitment.as_bytes(),
+    ]);
+    let audit_uuid = deterministic_uuid(
+        "orb_audit_event",
+        &format!("{org_id}:{treasury_id}:{trace_uuid}:{kind}:{evidence_id}"),
+    );
+
+    sqlx::query(
+        "INSERT INTO orb_audit_event \
+           (id, org_id, treasury_id, actor, kind, evidence_id, previous, digest, trace_id, occurred_at) \
+         VALUES ( \
+           $1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9::uuid, \
+           GREATEST(clock_timestamp(), COALESCE((SELECT MAX(occurred_at) + interval '1 microsecond' FROM orb_audit_event WHERE org_id = $2::uuid AND treasury_id = $3::uuid), clock_timestamp())) \
+         ) ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(&audit_uuid)
+    .bind(org_id)
+    .bind(treasury_id)
+    .bind(actor)
+    .bind(kind)
+    .bind(evidence_id)
+    .bind(&previous)
+    .bind(&digest)
+    .bind(trace_uuid)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("insert orb_audit_event", e))?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn insert_transition_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    org_id: &str,
+    subject_id: &str,
+    machine: &str,
+    prior: &str,
+    next: &str,
+    actor: &str,
+    transition_type: &str,
+    revision: i32,
+    evidence_id: &str,
+    attempt: i32,
+) -> Result<(), ProjectionError> {
+    if !is_valid_hex32(evidence_id) {
+        return Err(ProjectionError::malformed("invalid_transition_evidence_id"));
+    }
+    let trn_id = deterministic_uuid(
+        "orb_transition",
+        &format!("{org_id}:{subject_id}:{machine}:{next}:{revision}:{attempt}:{evidence_id}"),
+    );
+    sqlx::query(
+        "INSERT INTO orb_transition \
+           (id, org_id, subject_id, machine, prior, next, actor, type, revision, evidence_id, attempt, effective_at, observed_at) \
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, $11, now(), now()) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(&trn_id)
+    .bind(org_id)
+    .bind(subject_id)
+    .bind(machine)
+    .bind(prior)
+    .bind(next)
+    .bind(actor)
+    .bind(transition_type)
+    .bind(revision)
+    .bind(evidence_id)
+    .bind(attempt)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("insert orb_transition", e))?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn insert_ledger_entry_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    org_id: &str,
+    treasury_id: &str,
+    asset: &str,
+    debit: &str,
+    credit: &str,
+    amount: &str,
+    evidence_id: &str,
+    posting_key: &str,
+) -> Result<(), ProjectionError> {
+    if debit.is_empty() || credit.is_empty() || debit == credit {
+        return Err(ProjectionError::malformed("unbalanced_ledger_accounts"));
+    }
+    require_positive_numeric(amount, "ledger.amount")?;
+    if !is_valid_hex32(evidence_id) || !is_valid_hex32(posting_key) {
+        return Err(ProjectionError::malformed("invalid_ledger_hash"));
+    }
+    let ldg_id = deterministic_uuid("orb_ledger_entry", &format!("{org_id}:{posting_key}"));
+    sqlx::query(
+        "INSERT INTO orb_ledger_entry \
+           (id, org_id, treasury_id, asset, debit, credit, amount, evidence_id, posting_key, occurred_at) \
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, ($7::text)::numeric(38,0), $8, $9, now()) \
+         ON CONFLICT (org_id, posting_key) DO NOTHING",
+    )
+    .bind(&ldg_id)
+    .bind(org_id)
+    .bind(treasury_id)
+    .bind(asset)
+    .bind(debit)
+    .bind(credit)
+    .bind(amount)
+    .bind(evidence_id)
+    .bind(posting_key)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ProjectionError::db("insert orb_ledger_entry", e))?;
+    Ok(())
+}
+
+async fn quarantine_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    org_id: &str,
+    prep_id: &str,
+    job_id: &str,
+    reason: &str,
+) -> Result<(), String> {
+    let reason_clean = truncate_quarantine_reason(reason);
+    sqlx::query(
+        "UPDATE orb_preparation \
+         SET projection_state = 'QUARANTINED', quarantine_reason = $3, updated_at = now() \
+         WHERE org_id = $1::uuid AND id = $2::uuid AND projection_state <> 'APPLIED'",
+    )
+    .bind(org_id)
+    .bind(prep_id)
+    .bind(&reason_clean)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| format!("quarantine orb_preparation: {e}"))?;
+    sqlx::query(
+        "UPDATE orb_outbox_job SET outcome = 'FAILED', lease_until = now() \
+         WHERE org_id = $1::uuid AND id = $2::uuid",
+    )
+    .bind(org_id)
+    .bind(job_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| format!("fail quarantined outbox job: {e}"))?;
+    Ok(())
+}
+
+async fn quarantine_preparation_tx(
+    pool: &PgPool,
+    org_id: &str,
+    prep_id: &str,
+    job_id: &str,
+    reason: &str,
+) -> Result<(), String> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| format!("begin quarantine tx: {e}"))?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("quarantine set_config: {e}"))?;
+    quarantine_in_tx(&mut tx, org_id, prep_id, job_id, reason).await?;
+    tx.commit()
+        .await
+        .map_err(|e| format!("commit quarantine tx: {e}"))?;
+    Ok(())
+}
+
+async fn complete_prep_outbox_only(
+    pool: &PgPool,
+    org_id: &str,
+    job_id: &str,
+    outcome: &str,
+) -> Result<(), String> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| format!("begin complete prep job tx: {e}"))?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("complete prep job set_config: {e}"))?;
+    sqlx::query(
+        "UPDATE orb_outbox_job SET outcome = $3, lease_until = now() \
+         WHERE org_id = $1::uuid AND id = $2::uuid",
+    )
+    .bind(org_id)
+    .bind(job_id)
+    .bind(outcome)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| format!("update prep outbox job outcome: {e}"))?;
+    tx.commit()
+        .await
+        .map_err(|e| format!("commit prep outbox job: {e}"))?;
+    Ok(())
+}
+
+fn require_non_empty(val: &str, field: &str) -> Result<(), ProjectionError> {
+    if val.trim().is_empty() {
+        return Err(ProjectionError::malformed(format!("empty_{field}")));
+    }
+    Ok(())
+}
+
+fn require_matching_prep_treasury(
+    prep: &LockedPreparation,
+    treasury_id: &str,
+) -> Result<(), ProjectionError> {
+    if !prep.treasury_id.is_empty() && prep.treasury_id != treasury_id {
+        return Err(ProjectionError::malformed("prep_treasury_id_mismatch"));
+    }
+    Ok(())
+}
+
+fn require_unsigned_numeric(val: &str, field: &str) -> Result<(), ProjectionError> {
+    let s = val.trim();
+    if s.is_empty() || s.len() > 38 || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ProjectionError::malformed(format!(
+            "invalid_numeric_{field}"
+        )));
+    }
+    Ok(())
+}
+
+fn require_positive_numeric(val: &str, field: &str) -> Result<(), ProjectionError> {
+    require_unsigned_numeric(val, field)?;
+    if val.trim().bytes().all(|b| b == b'0') {
+        return Err(ProjectionError::malformed(format!("zero_numeric_{field}")));
+    }
+    Ok(())
+}
+
+fn actor_or_system(signer: &str) -> &str {
+    let t = signer.trim();
+    if t.is_empty() {
+        "system"
+    } else {
+        t
+    }
+}
+
+fn truncate_quarantine_reason(reason: &str) -> String {
+    let t = reason.trim();
+    if t.is_empty() {
+        QUARANTINE_UNSUPPORTED_OR_MALFORMED.to_owned()
+    } else {
+        t.chars().take(240).collect()
+    }
+}
+
+fn sha256_hex32(parts: &[&[u8]]) -> String {
+    let mut combined = Vec::new();
+    for part in parts {
+        combined.extend_from_slice(&(part.len() as u64).to_be_bytes());
+        combined.extend_from_slice(part);
+    }
+    format!("0x{}", hex_encode_lower(&sha256_bytes(&combined)))
+}
+
+fn is_valid_hex32(s: &str) -> bool {
+    let Some(rest) = s.strip_prefix("0x") else {
+        return false;
+    };
+    rest.len() == 64 && rest.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn normalize_hex32_strict(input: &str) -> Option<String> {
+    strip_hex32_raw(input).map(|raw| format!("0x{raw}"))
+}
+
+fn strip_hex32_raw(input: &str) -> Option<String> {
+    let t = input.trim();
+    let hex_part = t
+        .strip_prefix("0x")
+        .or_else(|| t.strip_prefix("0X"))
+        .unwrap_or(t);
+    if hex_part.len() != 64 || !hex_part.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(hex_part.to_ascii_lowercase())
+}
+
+fn hex_encode_lower(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn decode_stellar_account_key(input: &str) -> Option<[u8; 32]> {
+    let s = input.trim();
+    if s.starts_with('G') {
+        decode_stellar_strkey(s, Some(StellarAddressKind::Account)).ok()
+    } else if s.starts_with('M') {
+        stellar_strkey::ed25519::MuxedAccount::from_string(s)
+            .ok()
+            .map(|m| m.ed25519)
+    } else {
+        None
+    }
+}
+
+fn decode_stellar_contract_id(input: &str) -> Option<[u8; 32]> {
+    decode_stellar_strkey(input.trim(), Some(StellarAddressKind::Contract)).ok()
+}
+
+fn b64_decode(input: &str) -> Result<Vec<u8>, &'static str> {
+    let clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if clean.is_empty() || !clean.len().is_multiple_of(4) {
+        return Err("invalid_b64_len");
+    }
+    let val = |b: u8| -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    };
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    for (idx, chunk) in clean.as_chunks::<4>().0.iter().enumerate() {
+        let is_last = (idx + 1) * 4 == clean.len();
+        let a = val(chunk[0]).ok_or("invalid_b64")?;
+        let b = val(chunk[1]).ok_or("invalid_b64")?;
+        if chunk[2] == b'=' {
+            if !is_last || chunk[3] != b'=' {
+                return Err("invalid_b64_pad");
+            }
+            out.push((a << 2) | (b >> 4));
+        } else if chunk[3] == b'=' {
+            if !is_last {
+                return Err("invalid_b64_pad");
+            }
+            let c = val(chunk[2]).ok_or("invalid_b64")?;
+            out.push((a << 2) | (b >> 4));
+            out.push((b << 4) | (c >> 2));
+        } else {
+            let c = val(chunk[2]).ok_or("invalid_b64")?;
+            let d = val(chunk[3]).ok_or("invalid_b64")?;
+            out.push((a << 2) | (b >> 4));
+            out.push((b << 4) | (c >> 2));
+            out.push((c << 6) | d);
+        }
+    }
+    Ok(out)
+}
+
+async fn mark_preparation_failed_tx(
+    pool: &PgPool,
+    org_id: &str,
+    job: &LeasedPreparationJob,
+    err_code: &str,
+) -> Result<(), String> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| format!("begin prep fail tx: {e}"))?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("prep fail set_config: {e}"))?;
+    sqlx::query(
+        "UPDATE orb_preparation \
+         SET status = 'FAILED_SOURCE', closed = true, projection_state = 'FAILED', last_error_code = $3, updated_at = now() \
+         WHERE org_id = $1::uuid AND id = $2::uuid",
+    )
+    .bind(org_id)
+    .bind(&job.prep_id)
+    .bind(err_code)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| format!("fail orb_preparation: {e}"))?;
+    sqlx::query(
+        "UPDATE orb_broadcast_lease \
+         SET state = 'FAILED_SOURCE', rpc_status = 'FAILED', rpc_error_code = $3, updated_at = now() \
+         WHERE org_id = $1::uuid AND preparation_id = $2::uuid",
+    )
+    .bind(org_id)
+    .bind(&job.prep_id)
+    .bind(err_code)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| format!("fail orb_broadcast_lease: {e}"))?;
+    sqlx::query(
+        "UPDATE orb_outbox_job SET outcome = 'FAILED', lease_until = now() \
+         WHERE org_id = $1::uuid AND id = $2::uuid",
+    )
+    .bind(org_id)
+    .bind(&job.job_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| format!("fail prep outbox job: {e}"))?;
+    tx.commit()
+        .await
+        .map_err(|e| format!("commit prep fail tx: {e}"))?;
+    Ok(())
+}
+
+async fn requeue_preparation_job_keep_lease(
+    pool: &PgPool,
+    org_id: &str,
+    job_id: &str,
+    prep_id: &str,
+    attempts: i32,
+) -> Result<bool, String> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| format!("begin prep requeue tx: {e}"))?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("prep requeue set_config: {e}"))?;
+    // Transition LEASED -> SUBMISSION_UNKNOWN; NEVER delete or release the send lease (AUD-002).
+    sqlx::query(
+        "UPDATE orb_broadcast_lease \
+         SET state = CASE WHEN state = 'LEASED' THEN 'SUBMISSION_UNKNOWN' ELSE state END, updated_at = now() \
+         WHERE org_id = $1::uuid AND preparation_id = $2::uuid",
+    )
+    .bind(org_id)
+    .bind(prep_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| format!("hold prep lease unknown: {e}"))?;
+    let dead_letter = attempts >= 8;
+    if dead_letter {
+        sqlx::query(
+            "UPDATE orb_outbox_job SET outcome = 'UNKNOWN', lease_until = now() \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(job_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("mark prep job unknown: {e}"))?;
+        let _ = insert_dead_letter(
+            &mut tx,
+            org_id,
+            job_id,
+            "orbitra.preparation.observe.v1",
+            attempts,
+            "PREP_OBSERVE_EXHAUSTED",
+            "Preparation observation unresolved after max attempts; lease remains held",
+        )
+        .await;
+    } else {
+        let backoff_secs = (15i64 * (1i64 << attempts.min(5))).min(300) as f64;
+        sqlx::query(
+            "UPDATE orb_outbox_job \
+             SET due_at = now() + make_interval(secs => $3), lease_until = now() \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(job_id)
+        .bind(backoff_secs)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("requeue prep job: {e}"))?;
+    }
+    tx.commit()
+        .await
+        .map_err(|e| format!("commit prep requeue tx: {e}"))?;
+    Ok(dead_letter)
+}
+
+#[cfg(test)]
+fn derive_obs_uuid(prep_id: &str, tx_hash: &str) -> String {
+    let mut b = [0u8; 16];
+    let p_bytes = prep_id.as_bytes();
+    let t_bytes = tx_hash.as_bytes();
+    for (i, slot) in b.iter_mut().enumerate() {
+        *slot = p_bytes.get(i).copied().unwrap_or(0)
+            ^ t_bytes.get(i * 2).copied().unwrap_or(0)
+            ^ (i as u8).wrapping_mul(37);
+    }
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]
+    )
+}
+
+fn redact_error_detail(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(1024));
+    let mut redact_next = false;
+    for token in raw.split_whitespace() {
+        let lower = token.to_ascii_lowercase();
+        let redacted = if redact_next {
+            redact_next = false;
+            "[REDACTED]"
+        } else if lower == "bearer" || lower == "basic" {
+            redact_next = true;
+            token
+        } else if lower.contains("postgres://")
+            || lower.contains("postgresql://")
+            || lower.contains("token=")
+            || lower.contains("secret=")
+            || lower.contains("password=")
+            || lower.contains("apikey=")
+            || lower.contains("api_key=")
+        {
+            "[REDACTED]"
+        } else {
+            token
+        };
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(redacted);
+        if out.len() >= 1024 {
+            out.truncate(1024);
+            break;
+        }
+    }
+    if out.is_empty() {
+        "error".to_owned()
+    } else {
+        out
+    }
+}
+
+async fn insert_dead_letter(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    org_id: &str,
+    job_id: &str,
+    topic: &str,
+    attempts: i32,
+    error_code: &str,
+    raw_detail: &str,
+) -> Result<(), String> {
+    let dlq_id = deterministic_uuid("orb_dead_letter", &format!("{org_id}:OUTBOX:{job_id}"));
+    let safe_topic: String = if topic.trim().is_empty() {
+        "outbox".to_owned()
+    } else {
+        topic.trim().chars().take(256).collect()
+    };
+    let safe_code: String = error_code.trim().chars().take(128).collect();
+    let safe_detail = redact_error_detail(raw_detail);
+    sqlx::query(
+        "INSERT INTO orb_dead_letter \
+           (id, org_id, source_queue, job_id, topic, attempts, error_code, redacted_detail, occurred_at) \
+         VALUES ($1::uuid, $2::uuid, 'OUTBOX', $3::uuid, $4, $5, $6, $7, now()) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(&dlq_id)
+    .bind(org_id)
+    .bind(job_id)
+    .bind(&safe_topic)
+    .bind(attempts.max(0))
+    .bind(&safe_code)
+    .bind(&safe_detail)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| format!("insert orb_dead_letter failed: {e}"))?;
+    Ok(())
 }
 
 async fn upsert_org_checkpoints(
@@ -427,19 +4098,44 @@ async fn upsert_org_checkpoints(
             &format!("{org_id}:{net}:{}", tip.stream),
         );
         let height_i64 = i64::try_from(tip.height).unwrap_or(i64::MAX);
+        let finalized_i64 = tip
+            .finalized_height
+            .map(|h| i64::try_from(h).unwrap_or(i64::MAX));
+        let reorg_slack = match tip.network {
+            NetworkId::StellarTestnet => 0i64,
+            NetworkId::Eip15511155111 => MAX_SEPOLIA_REORG_SLACK,
+        };
         sqlx::query(
-            "INSERT INTO orb_indexer_checkpoint (id, org_id, network, stream, height, block_hash, cursor, updated_at)
-             VALUES ($1::uuid, $2::uuid, $3, $4, $5::bigint::numeric(38,0), $6, $7, now())
-             ON CONFLICT (org_id, network, stream) DO UPDATE
-             SET height = GREATEST(orb_indexer_checkpoint.height, EXCLUDED.height),
-                 block_hash = CASE
-                   WHEN EXCLUDED.height >= orb_indexer_checkpoint.height THEN EXCLUDED.block_hash
-                   ELSE orb_indexer_checkpoint.block_hash
-                 END,
-                 cursor = CASE
-                   WHEN EXCLUDED.height >= orb_indexer_checkpoint.height THEN EXCLUDED.cursor
-                   ELSE orb_indexer_checkpoint.cursor
-                 END,
+            "INSERT INTO orb_indexer_checkpoint \
+               (id, org_id, network, stream, height, block_hash, cursor, updated_at, finalized_height, cursor_gap_detected, consecutive_failures, last_error_code) \
+             VALUES ($1::uuid, $2::uuid, $3, $4, $5::bigint::numeric(38,0), $6, $7, now(), $8::bigint::numeric(38,0), false, 0, NULL) \
+             ON CONFLICT (org_id, network, stream) DO UPDATE \
+             SET height = GREATEST(orb_indexer_checkpoint.height, EXCLUDED.height), \
+                 block_hash = CASE \
+                   WHEN EXCLUDED.height >= orb_indexer_checkpoint.height THEN EXCLUDED.block_hash \
+                   ELSE orb_indexer_checkpoint.block_hash \
+                 END, \
+                 cursor = CASE \
+                   WHEN EXCLUDED.height >= orb_indexer_checkpoint.height THEN EXCLUDED.cursor \
+                   ELSE orb_indexer_checkpoint.cursor \
+                 END, \
+                 finalized_height = CASE \
+                   WHEN EXCLUDED.finalized_height IS NULL THEN orb_indexer_checkpoint.finalized_height \
+                   WHEN orb_indexer_checkpoint.finalized_height IS NULL THEN EXCLUDED.finalized_height \
+                   ELSE GREATEST(orb_indexer_checkpoint.finalized_height, EXCLUDED.finalized_height) \
+                 END, \
+                 cursor_gap_detected = CASE \
+                   WHEN (EXCLUDED.height + $9::bigint) < orb_indexer_checkpoint.height THEN true \
+                   ELSE false \
+                 END, \
+                 consecutive_failures = CASE \
+                   WHEN (EXCLUDED.height + $9::bigint) < orb_indexer_checkpoint.height THEN orb_indexer_checkpoint.consecutive_failures + 1 \
+                   ELSE 0 \
+                 END, \
+                 last_error_code = CASE \
+                   WHEN (EXCLUDED.height + $9::bigint) < orb_indexer_checkpoint.height THEN 'CURSOR_REGRESSION' \
+                   ELSE NULL \
+                 END, \
                  updated_at = now()",
         )
         .bind(&ck_id)
@@ -449,6 +4145,8 @@ async fn upsert_org_checkpoints(
         .bind(height_i64)
         .bind(&tip.block_hash)
         .bind(&tip.cursor)
+        .bind(finalized_i64)
+        .bind(reorg_slack)
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("upsert orb_indexer_checkpoint failed: {e}"))?;
@@ -460,7 +4158,63 @@ async fn upsert_org_checkpoints(
     Ok(())
 }
 
-async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, String> {
+async fn record_checkpoint_failures(
+    pool: &PgPool,
+    org_id: &str,
+    failures: &[TipFailure],
+) -> Result<(), String> {
+    if failures.is_empty() {
+        return Ok(());
+    }
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| format!("checkpoint failure tx begin failed: {e}"))?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("checkpoint failure set_config failed: {e}"))?;
+    sqlx::query("SET LOCAL ROLE orbitra_runtime")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("checkpoint failure role failed: {e}"))?;
+
+    for f in failures {
+        let net = network_str(&f.network);
+        let ck_id = deterministic_uuid(
+            "orb_indexer_checkpoint",
+            &format!("{org_id}:{net}:{}", f.stream),
+        );
+        let safe_code: String = f.error_code.trim().chars().take(128).collect();
+        sqlx::query(
+            "INSERT INTO orb_indexer_checkpoint \
+               (id, org_id, network, stream, height, block_hash, cursor, updated_at, finalized_height, cursor_gap_detected, consecutive_failures, last_error_code) \
+             VALUES ($1::uuid, $2::uuid, $3, $4, 0, $5, 'uninitialized', now(), NULL, false, 1, $6) \
+             ON CONFLICT (org_id, network, stream) DO UPDATE \
+             SET consecutive_failures = orb_indexer_checkpoint.consecutive_failures + 1, \
+                 cursor_gap_detected = orb_indexer_checkpoint.cursor_gap_detected OR (orb_indexer_checkpoint.consecutive_failures + 1 >= $7), \
+                 last_error_code = EXCLUDED.last_error_code",
+        )
+        .bind(&ck_id)
+        .bind(org_id)
+        .bind(net)
+        .bind(&f.stream)
+        .bind(ZERO_HASH64)
+        .bind(&safe_code)
+        .bind(CONSECUTIVE_FAILURE_GAP_THRESHOLD)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("record checkpoint failure failed: {e}"))?;
+    }
+
+    tx.commit()
+        .await
+        .map_err(|e| format!("checkpoint failure commit failed: {e}"))?;
+    Ok(())
+}
+
+async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<(Vec<LeasedJob>, usize), String> {
     let mut tx = pool
         .begin()
         .await
@@ -477,6 +4231,7 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, S
 
     let rows = sqlx::query(
         "SELECT j.id::text AS job_id,
+                j.topic AS topic,
                 j.subject_id::text AS intent_id,
                 j.attempts AS attempts,
                 i.treasury_id::text AS treasury_id,
@@ -510,6 +4265,7 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, S
              LIMIT 1
          ) ct ON true
          WHERE j.org_id = $1::uuid
+           AND j.topic <> 'orbitra.preparation.observe.v1'
            AND j.outcome = 'PENDING'
            AND j.due_at <= now()
            AND j.lease_until <= now()
@@ -523,8 +4279,10 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, S
     .map_err(|e| format!("lease query failed: {e}"))?;
 
     let mut leased = Vec::new();
+    let mut dead_lettered = 0usize;
     for row in rows {
         let job_id: String = row.get("job_id");
+        let topic: String = row.get("topic");
         let intent_id: String = row.get("intent_id");
         let treasury_id: String = row.get("treasury_id");
         let intent_status: String = row.get("intent_status");
@@ -548,7 +4306,8 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, S
         let ct_tx_hash: Option<String> = row.get("ct_tx_hash");
         let prep_tx_hash: Option<String> = row.get("prep_tx_hash");
         let Some(raw_tx_hash) = ct_tx_hash.or(prep_tx_hash) else {
-            if attempts.saturating_add(1) >= DAEMON_MAX_ATTEMPTS {
+            let next_attempts = attempts.saturating_add(1);
+            if next_attempts >= DAEMON_MAX_ATTEMPTS {
                 sqlx::query(
                     "UPDATE orb_outbox_job SET outcome = 'FAILED', lease_until = now() \
                      WHERE org_id = $1::uuid AND id = $2::uuid",
@@ -558,6 +4317,17 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, S
                 .execute(&mut *tx)
                 .await
                 .map_err(|e| format!("dead-letter missing-tx job failed: {e}"))?;
+                insert_dead_letter(
+                    &mut tx,
+                    org_id,
+                    &job_id,
+                    &topic,
+                    next_attempts,
+                    "OUTBOX_MISSING_SOURCE_TX",
+                    "no source tx_hash found for outbox job after max attempts",
+                )
+                .await?;
+                dead_lettered += 1;
             }
             continue;
         };
@@ -594,6 +4364,7 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, S
 
         leased.push(LeasedJob {
             job_id,
+            topic,
             intent_id,
             treasury_id,
             route,
@@ -606,7 +4377,7 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<Vec<LeasedJob>, S
     tx.commit()
         .await
         .map_err(|e| format!("lease commit failed: {e}"))?;
-    Ok(leased)
+    Ok((leased, dead_lettered))
 }
 
 async fn persist_job_facts(
@@ -614,7 +4385,7 @@ async fn persist_job_facts(
     org_id: &str,
     job: &LeasedJob,
     facts: &[RailFact],
-) -> Result<(usize, bool), String> {
+) -> Result<(usize, bool, bool), String> {
     let mut tx = pool
         .begin()
         .await
@@ -802,6 +4573,7 @@ async fn persist_job_facts(
         }
     }
 
+    let mut dead_lettered = false;
     if settled {
         sqlx::query(
             "UPDATE orb_outbox_job
@@ -824,6 +4596,17 @@ async fn persist_job_facts(
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("dead-letter orb_outbox_job failed: {e}"))?;
+        insert_dead_letter(
+            &mut tx,
+            org_id,
+            &job.job_id,
+            &job.topic,
+            job.attempts,
+            "OUTBOX_MAX_ATTEMPTS_UNSETTLED",
+            "outbox job exhausted max attempts without terminal settlement fact",
+        )
+        .await?;
+        dead_lettered = true;
     } else {
         let backoff_secs =
             i32::from(2i16.saturating_pow(u32::try_from(job.attempts.min(5)).unwrap_or(1))).min(60);
@@ -844,15 +4627,17 @@ async fn persist_job_facts(
     tx.commit()
         .await
         .map_err(|e| format!("persist commit failed: {e}"))?;
-    Ok((persisted, settled))
+    Ok((persisted, settled, dead_lettered))
 }
 
 async fn requeue_job_with_backoff(
     pool: &PgPool,
     org_id: &str,
     job_id: &str,
+    topic: &str,
     attempts: i32,
-) -> Result<(), String> {
+    err_detail: &str,
+) -> Result<bool, String> {
     let mut tx = pool
         .begin()
         .await
@@ -866,7 +4651,7 @@ async fn requeue_job_with_backoff(
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("requeue role failed: {e}"))?;
-    if attempts >= DAEMON_MAX_ATTEMPTS {
+    let dead_lettered = if attempts >= DAEMON_MAX_ATTEMPTS {
         sqlx::query(
             "UPDATE orb_outbox_job
              SET outcome = 'FAILED',
@@ -878,6 +4663,17 @@ async fn requeue_job_with_backoff(
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("dead-letter update failed: {e}"))?;
+        insert_dead_letter(
+            &mut tx,
+            org_id,
+            job_id,
+            topic,
+            attempts,
+            "OUTBOX_OBSERVE_FAILED",
+            err_detail,
+        )
+        .await?;
+        true
     } else {
         let backoff_secs =
             i32::from(2i16.saturating_pow(u32::try_from(attempts.min(5)).unwrap_or(1))).min(60);
@@ -893,11 +4689,12 @@ async fn requeue_job_with_backoff(
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("requeue update failed: {e}"))?;
-    }
+        false
+    };
     tx.commit()
         .await
         .map_err(|e| format!("requeue commit failed: {e}"))?;
-    Ok(())
+    Ok(dead_lettered)
 }
 
 async fn insert_inbox_event(
@@ -1255,6 +5052,7 @@ mod tests {
         let (base, handle) = spawn_mock_rail_server().await;
         let cfg = DaemonConfig {
             database_url: "postgres://orbitra:orbitra@127.0.0.1:5432/orbitra".to_owned(),
+            discovery_database_url: None,
             org_ids: vec!["00000000-0000-4000-8000-000000000001".to_owned()],
             worker_id: "daemon-test".to_owned(),
             poll_secs: 1,
@@ -1273,10 +5071,16 @@ mod tests {
             request_timeout: Duration::from_secs(3),
         };
         let http = reqwest::Client::new();
-        let tips = cfg.poll_chain_tips(&http).await;
+        let (tips, tip_failures) = cfg.poll_chain_tips_with_status(&http).await;
+        assert!(
+            tip_failures.is_empty(),
+            "unexpected tip failures: {tip_failures:?}"
+        );
         assert_eq!(tips.len(), 2);
         assert_eq!(tips[0].height, 987_654);
+        assert_eq!(tips[0].finalized_height, Some(987_654));
         assert_eq!(tips[1].height, 7_500_000);
+        assert_eq!(tips[1].finalized_height, Some(7_500_000));
 
         let src_tx = ChainTransaction {
             id: "00000000-0000-4000-8000-000000000099".to_owned(),
@@ -1316,5 +5120,907 @@ mod tests {
             .any(|f| matches!(f, RailFact::Message(_, _))));
 
         handle.abort();
+    }
+
+    #[test]
+    fn redact_error_detail_strips_secrets_and_caps_length() {
+        let raw = "connect postgres://user:pass@127.0.0.1/db Bearer abc.def token=xyz secret=123 password=pw ok";
+        let out = redact_error_detail(raw);
+        assert!(!out.contains("pass@"));
+        assert!(!out.contains("abc.def"));
+        assert!(!out.contains("xyz"));
+        assert!(!out.contains("pw"));
+        assert!(out.contains("[REDACTED]"));
+        assert!(out.contains("ok"));
+
+        let long = "x".repeat(2000);
+        assert_eq!(redact_error_detail(&long).len(), 1024);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_w4b_checkpoint_gap_failures_and_dead_letter() {
+        let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
+            .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
+        let pg = crate::pg::PgIndexerStore::connect(&db_url)
+            .await
+            .expect("connect pg");
+        pg.ensure_schema().await.expect("apply migrations");
+
+        let org_id = "00000000-0000-4000-8000-0000000000d1";
+        let job_id = "00000000-0000-4000-8000-0000000000d2";
+        sqlx::query(
+            "INSERT INTO orb_organization (id, name, created_at) VALUES ($1::uuid, 'W4B Test Org', '2026-12-19T00:00:00Z') ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(org_id)
+        .execute(pg.pool())
+        .await
+        .expect("insert org");
+
+        let tip_ok = ChainTip {
+            network: NetworkId::StellarTestnet,
+            stream: "soroban-ledger".to_owned(),
+            height: 100,
+            finalized_height: Some(100),
+            block_hash: format!("0x{}", "11".repeat(32)),
+            cursor: "ledger:100".to_owned(),
+        };
+        upsert_org_checkpoints(pg.pool(), org_id, &[tip_ok])
+            .await
+            .expect("upsert tip 100");
+
+        let fail = TipFailure {
+            network: NetworkId::StellarTestnet,
+            stream: "soroban-ledger".to_owned(),
+            error_code: "RPC_TIMEOUT".to_owned(),
+        };
+        for _ in 0..3 {
+            record_checkpoint_failures(pg.pool(), org_id, std::slice::from_ref(&fail))
+                .await
+                .expect("record failure");
+        }
+
+        let mut tx = pg.pool().begin().await.expect("begin read tx");
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("SET LOCAL ROLE orbitra_runtime")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let row = sqlx::query(
+            "SELECT finalized_height::text, cursor_gap_detected, consecutive_failures, last_error_code \
+             FROM orb_indexer_checkpoint WHERE org_id = $1::uuid AND stream = 'soroban-ledger'",
+        )
+        .bind(org_id)
+        .fetch_one(&mut *tx)
+        .await
+        .expect("read checkpoint");
+        assert_eq!(row.get::<Option<String>, _>(0).as_deref(), Some("100"));
+        assert!(row.get::<bool, _>(1));
+        assert_eq!(row.get::<i32, _>(2), 3);
+        assert_eq!(
+            row.get::<Option<String>, _>(3).as_deref(),
+            Some("RPC_TIMEOUT")
+        );
+        tx.commit().await.unwrap();
+
+        let dlq = requeue_job_with_backoff(
+            pg.pool(),
+            org_id,
+            job_id,
+            "observe",
+            DAEMON_MAX_ATTEMPTS,
+            "upstream postgres://secret@host failed",
+        )
+        .await
+        .expect("dead letter");
+        assert!(dlq);
+
+        let mut tx2 = pg.pool().begin().await.expect("begin dlq read tx");
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx2)
+            .await
+            .unwrap();
+        sqlx::query("SET LOCAL ROLE orbitra_runtime")
+            .execute(&mut *tx2)
+            .await
+            .unwrap();
+        let detail: String = sqlx::query_scalar(
+            "SELECT redacted_detail FROM orb_dead_letter WHERE org_id = $1::uuid AND job_id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(job_id)
+        .fetch_one(&mut *tx2)
+        .await
+        .expect("read dlq row");
+        assert!(!detail.contains("secret"));
+        assert!(detail.contains("[REDACTED]"));
+        tx2.commit().await.unwrap();
+
+        let tip_recover = ChainTip {
+            network: NetworkId::StellarTestnet,
+            stream: "soroban-ledger".to_owned(),
+            height: 101,
+            finalized_height: Some(101),
+            block_hash: format!("0x{}", "22".repeat(32)),
+            cursor: "ledger:101".to_owned(),
+        };
+        upsert_org_checkpoints(pg.pool(), org_id, &[tip_recover])
+            .await
+            .expect("recover tip 101");
+        let mut tx3 = pg.pool().begin().await.expect("begin recover read tx");
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx3)
+            .await
+            .unwrap();
+        sqlx::query("SET LOCAL ROLE orbitra_runtime")
+            .execute(&mut *tx3)
+            .await
+            .unwrap();
+        let rec_row = sqlx::query(
+            "SELECT cursor_gap_detected, consecutive_failures, last_error_code, finalized_height::text \
+             FROM orb_indexer_checkpoint WHERE org_id = $1::uuid AND stream = 'soroban-ledger'",
+        )
+        .bind(org_id)
+        .fetch_one(&mut *tx3)
+        .await
+        .expect("read recovered checkpoint");
+        assert!(!rec_row.get::<bool, _>(0));
+        assert_eq!(rec_row.get::<i32, _>(1), 0);
+        assert!(rec_row.get::<Option<String>, _>(2).is_none());
+        assert_eq!(rec_row.get::<Option<String>, _>(3).as_deref(), Some("101"));
+        tx3.commit().await.unwrap();
+
+        // AUD-003/AUD-004: ApproveFunding finality records APPLIED without pausing treasury
+        // or crediting balance; LEGACY_QUARANTINED fails closed without mutation.
+        let tr_id = "00000000-0000-4000-8000-0000000000a1";
+        let prep_fund_id = "00000000-0000-4000-8000-0000000000a2";
+        let job_fund_id = "00000000-0000-4000-8000-0000000000a3";
+        let prep_quar_id = "00000000-0000-4000-8000-0000000000a4";
+        let job_quar_id = "00000000-0000-4000-8000-0000000000a5";
+        let mut tx4 = pg.pool().begin().await.expect("begin prep seed tx");
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx4)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_treasury (id, org_id, name, contract, epoch, paused, created_at) \
+             VALUES ($1::uuid, $2::uuid, 'FundT', 'CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ', $3, false, now()) \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(tr_id)
+        .bind(org_id)
+        .bind(format!("0x{}", "55".repeat(32)))
+        .execute(&mut *tx4)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_preparation \
+             (id, org_id, subject_id, treasury_id, phase, signer, network, nonce, digest, unsigned_bytes, expires_at, tx_hash, closed, status, action_kind, action_payload, projection_state) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $3::uuid, 'APPROVE', 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5', 'stellar:testnet', $4, $5, $6, now() + interval '1 hour', $7, true, 'SUBMITTED', 'APPROVE_FUNDING', $8::jsonb, 'UNAPPLIED') \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(prep_fund_id)
+        .bind(org_id)
+        .bind(tr_id)
+        .bind(format!("0x{}", "61".repeat(32)))
+        .bind(&[0x61u8; 32][..])
+        .bind(b"XDR".as_slice())
+        .bind(format!("0x{}", "71".repeat(32)))
+        .bind(serde_json::json!({
+            "kind": "APPROVE_FUNDING",
+            "treasury_id": tr_id,
+            "contract": "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+            "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+            "amount": "1000000",
+            "network": "stellar:testnet",
+            "funding_digest": format!("0x{}", "71".repeat(32)),
+            "signer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+            "until": 1900000000u64
+        }).to_string())
+        .execute(&mut *tx4)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_until, attempts, outcome) \
+             VALUES ($1::uuid, $2::uuid, 'orbitra.preparation.observe.v1', $3, $4::uuid, now(), now(), 0, 'PENDING') \
+             ON CONFLICT (org_id, dedup) DO NOTHING",
+        )
+        .bind(job_fund_id)
+        .bind(org_id)
+        .bind(format!("0x{}", "81".repeat(32)))
+        .bind(prep_fund_id)
+        .execute(&mut *tx4)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_preparation \
+             (id, org_id, subject_id, treasury_id, phase, signer, network, nonce, digest, unsigned_bytes, expires_at, tx_hash, closed, status, action_kind, projection_state) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $3::uuid, 'APPROVE', 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5', 'stellar:testnet', $4, $5, $6, now() + interval '1 hour', $7, true, 'SUBMITTED', 'LEGACY_QUARANTINED', 'QUARANTINED') \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(prep_quar_id)
+        .bind(org_id)
+        .bind(tr_id)
+        .bind(format!("0x{}", "62".repeat(32)))
+        .bind(&[0x62u8; 32][..])
+        .bind(b"OLD".as_slice())
+        .bind(format!("0x{}", "72".repeat(32)))
+        .execute(&mut *tx4)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_until, attempts, outcome) \
+             VALUES ($1::uuid, $2::uuid, 'orbitra.preparation.observe.v1', $3, $4::uuid, now(), now(), 0, 'PENDING') \
+             ON CONFLICT (org_id, dedup) DO NOTHING",
+        )
+        .bind(job_quar_id)
+        .bind(org_id)
+        .bind(format!("0x{}", "82".repeat(32)))
+        .bind(prep_quar_id)
+        .execute(&mut *tx4)
+        .await
+        .unwrap();
+        tx4.commit().await.unwrap();
+
+        let fund_obs = VerifiedSorobanObservation {
+            observation_uuid: derive_obs_uuid(prep_fund_id, &format!("0x{}", "71".repeat(32))),
+            ledger: Some(101),
+            envelope_sha256: None,
+        };
+        let fund_job = LeasedPreparationJob {
+            job_id: job_fund_id.to_owned(),
+            prep_id: prep_fund_id.to_owned(),
+            subject_id: tr_id.to_owned(),
+            treasury_id: tr_id.to_owned(),
+            phase: "APPROVE".to_owned(),
+            signer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".to_owned(),
+            network: "stellar:testnet".to_owned(),
+            tx_hash: format!("0x{}", "71".repeat(32)),
+            action_kind: "APPROVE_FUNDING".to_owned(),
+            action_payload: Some(serde_json::json!({
+                "kind": "APPROVE_FUNDING",
+                "treasury_id": tr_id,
+                "contract": "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+                "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                "amount": "1000000",
+                "network": "stellar:testnet",
+                "funding_digest": format!("0x{}", "71".repeat(32)),
+                "signer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                "until": 1900000000u64
+            })),
+            projection_state: "UNAPPLIED".to_owned(),
+            expected_contract: None,
+            expected_signed_xdr_sha256: None,
+            attempts: 1,
+        };
+        assert!(
+            apply_preparation_finality_tx(pg.pool(), org_id, &fund_job, &fund_obs)
+                .await
+                .expect("apply approve funding")
+        );
+
+        let quar_obs = VerifiedSorobanObservation {
+            observation_uuid: derive_obs_uuid(prep_quar_id, &format!("0x{}", "72".repeat(32))),
+            ledger: Some(102),
+            envelope_sha256: None,
+        };
+        let quar_job = LeasedPreparationJob {
+            job_id: job_quar_id.to_owned(),
+            prep_id: prep_quar_id.to_owned(),
+            subject_id: tr_id.to_owned(),
+            treasury_id: tr_id.to_owned(),
+            phase: "APPROVE".to_owned(),
+            signer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".to_owned(),
+            network: "stellar:testnet".to_owned(),
+            tx_hash: format!("0x{}", "72".repeat(32)),
+            action_kind: "LEGACY_QUARANTINED".to_owned(),
+            action_payload: None,
+            projection_state: "QUARANTINED".to_owned(),
+            expected_contract: None,
+            expected_signed_xdr_sha256: None,
+            attempts: 1,
+        };
+        assert!(
+            !apply_preparation_finality_tx(pg.pool(), org_id, &quar_job, &quar_obs)
+                .await
+                .expect("skip quarantined")
+        );
+
+        let mut tx5 = pg.pool().begin().await.expect("begin assert tx");
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx5)
+            .await
+            .unwrap();
+        let paused: bool = sqlx::query_scalar(
+            "SELECT paused FROM orb_treasury WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(tr_id)
+        .fetch_one(&mut *tx5)
+        .await
+        .unwrap();
+        let proj: String = sqlx::query_scalar(
+            "SELECT projection_state FROM orb_preparation WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(prep_fund_id)
+        .fetch_one(&mut *tx5)
+        .await
+        .unwrap();
+        let quar_outcome: String = sqlx::query_scalar(
+            "SELECT outcome FROM orb_outbox_job WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(job_quar_id)
+        .fetch_one(&mut *tx5)
+        .await
+        .unwrap();
+        let ledger_cnt: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM orb_ledger_entry WHERE org_id = $1::uuid AND treasury_id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(tr_id)
+        .fetch_one(&mut *tx5)
+        .await
+        .unwrap();
+        assert!(!paused);
+        assert_eq!(proj, "APPLIED");
+        assert_eq!(quar_outcome, "FAILED");
+        assert_eq!(ledger_cnt, 0);
+        tx5.commit().await.unwrap();
+
+        let discovered = discover_active_org_ids(
+            pg.pool(),
+            &["11111111-1111-4111-8111-111111111111".to_owned()],
+        )
+        .await;
+        assert!(discovered.iter().any(|id| id == org_id));
+        assert!(discovered
+            .iter()
+            .any(|id| id == "11111111-1111-4111-8111-111111111111"));
+        assert!(!discovered.iter().any(|id| id == BOOTSTRAP_SENTINEL_ORG_ID));
+    }
+
+    #[test]
+    fn merge_active_org_ids_dedups_and_excludes_bootstrap_sentinel() {
+        let fallback = vec![
+            "11111111-1111-4111-8111-111111111111".to_owned(),
+            " ".to_owned(),
+        ];
+        let discovered = vec![
+            BOOTSTRAP_SENTINEL_ORG_ID.to_owned(),
+            "11111111-1111-4111-8111-111111111111".to_owned(),
+            "b3e2593b-545c-46b5-b208-4b0aacb5fad3".to_owned(),
+            "b3e2593b-545c-46b5-b208-4b0aacb5fad3".to_owned(),
+        ];
+        let merged = merge_active_org_ids(&fallback, &discovered);
+        assert_eq!(
+            merged,
+            vec![
+                "11111111-1111-4111-8111-111111111111".to_owned(),
+                "b3e2593b-545c-46b5-b208-4b0aacb5fad3".to_owned(),
+            ]
+        );
+    }
+
+    fn base64_encode_test(data: &[u8]) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+        for chunk in data.chunks(3) {
+            let b0 = chunk[0] as u32;
+            let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+            let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+            let triple = (b0 << 16) | (b1 << 8) | b2;
+            out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+            out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+            out.push(if chunk.len() > 1 {
+                TABLE[((triple >> 6) & 0x3f) as usize] as char
+            } else {
+                '='
+            });
+            out.push(if chunk.len() > 2 {
+                TABLE[(triple & 0x3f) as usize] as char
+            } else {
+                '='
+            });
+        }
+        out
+    }
+
+    fn encode_contract_test(id: [u8; 32]) -> String {
+        orbitra_rail_cctp::message::encode_stellar_strkey(StellarAddressKind::Contract, &id)
+    }
+
+    fn encode_account_test(id: [u8; 32]) -> String {
+        orbitra_rail_cctp::message::encode_stellar_strkey(StellarAddressKind::Account, &id)
+    }
+
+    fn build_test_invoke_envelope(
+        signer_key: [u8; 32],
+        contract_bytes: [u8; 32],
+    ) -> TransactionEnvelope {
+        use stellar_xdr::curr::{
+            InvokeContractArgs, InvokeHostFunctionOp, Memo, ScSymbol, SequenceNumber,
+            TransactionV1Envelope, Uint256, VecM,
+        };
+        let mut addr_raw = Vec::with_capacity(36);
+        addr_raw.extend_from_slice(&1u32.to_be_bytes());
+        addr_raw.extend_from_slice(&contract_bytes);
+        let contract_address = ScAddress::from_xdr(&addr_raw, Limits::none()).unwrap();
+        let invoke_op = InvokeHostFunctionOp {
+            host_function: HostFunction::InvokeContract(InvokeContractArgs {
+                contract_address,
+                function_name: ScSymbol("dispatch".try_into().unwrap()),
+                args: VecM::default(),
+            }),
+            auth: VecM::default(),
+        };
+        let op = Operation {
+            source_account: None,
+            body: OperationBody::InvokeHostFunction(invoke_op),
+        };
+        let tx = XdrTransaction {
+            source_account: MuxedAccount::Ed25519(Uint256(signer_key)),
+            fee: 1000,
+            seq_num: SequenceNumber(42),
+            cond: Preconditions::None,
+            memo: Memo::None,
+            operations: vec![op].try_into().unwrap(),
+            ext: TransactionExt::V0,
+        };
+        TransactionEnvelope::Tx(TransactionV1Envelope {
+            tx,
+            signatures: VecM::default(),
+        })
+    }
+
+    fn build_test_meta_with_event(contract_bytes: [u8; 32]) -> TransactionMeta {
+        use stellar_xdr::curr::{
+            ContractEvent, ContractEventBody, ContractEventType, ContractEventV0, ExtensionPoint,
+            ScVal, SorobanTransactionMeta, SorobanTransactionMetaExt, TransactionMetaV3, VecM,
+        };
+        let mut cid_raw = Vec::with_capacity(36);
+        cid_raw.extend_from_slice(&1u32.to_be_bytes());
+        cid_raw.extend_from_slice(&contract_bytes);
+        let contract_id = Option::from_xdr(&cid_raw, Limits::none()).unwrap();
+        let ev = ContractEvent {
+            ext: ExtensionPoint::V0,
+            contract_id,
+            type_: ContractEventType::Contract,
+            body: ContractEventBody::V0(ContractEventV0 {
+                topics: VecM::default(),
+                data: ScVal::Void,
+            }),
+        };
+        TransactionMeta::V3(TransactionMetaV3 {
+            ext: ExtensionPoint::V0,
+            tx_changes_before: VecM::default().into(),
+            operations: VecM::default(),
+            tx_changes_after: VecM::default().into(),
+            soroban_meta: Some(SorobanTransactionMeta {
+                ext: SorobanTransactionMetaExt::V0,
+                events: vec![ev].try_into().unwrap(),
+                return_value: ScVal::Void,
+                diagnostic_events: VecM::default(),
+            }),
+        })
+    }
+
+    fn sample_f2_job(
+        signer: String,
+        contract: Option<String>,
+        tx_hash: String,
+    ) -> LeasedPreparationJob {
+        LeasedPreparationJob {
+            job_id: "00000000-0000-4000-8000-000000000f01".to_owned(),
+            prep_id: "00000000-0000-4000-8000-000000000f02".to_owned(),
+            subject_id: "00000000-0000-4000-8000-000000000f03".to_owned(),
+            treasury_id: "00000000-0000-4000-8000-000000000f04".to_owned(),
+            phase: "DISPATCH".to_owned(),
+            signer,
+            network: "stellar:testnet".to_owned(),
+            tx_hash,
+            action_kind: "INTENT_PHASE".to_owned(),
+            action_payload: Some(
+                json!({ "kind": "INTENT_PHASE", "intent_id": "00000000-0000-4000-8000-000000000f03", "phase": "DISPATCH", "digest": ZERO_HASH64 }),
+            ),
+            projection_state: "UNAPPLIED".to_owned(),
+            expected_contract: contract,
+            expected_signed_xdr_sha256: None,
+            attempts: 1,
+        }
+    }
+
+    #[test]
+    fn f2_prep_action_kind_exhaustive_and_quarantines_unknown() {
+        let all = [
+            "CREATE_TREASURY",
+            "ACTIVATE_POLICY",
+            "REVOKE_POLICY",
+            "CREATE_DELEGATION",
+            "REVOKE_DELEGATION",
+            "PAUSE_TREASURY",
+            "RESUME_TREASURY",
+            "APPROVE_FUNDING",
+            "APPROVE_INTENT",
+            "INTENT_PHASE",
+            "INTENT_RETRY",
+            "INTENT_RECLAIM",
+            "LEGACY_QUARANTINED",
+        ];
+        for k in all {
+            let parsed = PrepActionKind::try_from(k).expect("known kind");
+            assert_eq!(parsed.as_str(), k);
+        }
+        assert!(PrepActionKind::try_from("UNKNOWN_KIND").is_err());
+        assert!(parse_action_payload::<ActivatePolicyPayload>(
+            None,
+            PrepActionKind::ActivatePolicy
+        )
+        .is_err());
+        assert!(parse_action_payload::<ActivatePolicyPayload>(
+            Some(&json!({"kind": "PAUSE_TREASURY", "treasury_id": "x"})),
+            PrepActionKind::ActivatePolicy
+        )
+        .is_err());
+        assert!(IntentPhaseKind::try_from("TELEPORT").is_err());
+    }
+
+    #[test]
+    fn f2_soroban_xdr_verification_enforces_hash_signer_contract_and_sha256() {
+        use stellar_xdr::curr::{TransactionResultExt, VecM};
+        let signer_key = [0x33u8; 32];
+        let attacker_key = [0x66u8; 32];
+        let contract_key = [0x44u8; 32];
+        let wrong_contract = [0xAAu8; 32];
+
+        let env = build_test_invoke_envelope(signer_key, contract_key);
+        let env_xdr = env.to_xdr(Limits::none()).unwrap();
+        let meta_xdr = build_test_meta_with_event(contract_key)
+            .to_xdr(Limits::none())
+            .unwrap();
+        let res_xdr = TransactionResult {
+            fee_charged: 1000,
+            result: TransactionResultResult::TxSuccess(VecM::default()),
+            ext: TransactionResultExt::V0,
+        }
+        .to_xdr(Limits::none())
+        .unwrap();
+        let tx_hash = compute_stellar_tx_hash(&env, "Test SDF Network ; September 2015").unwrap();
+
+        let mut job = sample_f2_job(
+            encode_account_test(signer_key),
+            Some(encode_contract_test(contract_key)),
+            format!("0x{tx_hash}"),
+        );
+        let env_b64 = base64_encode_test(&env_xdr);
+        job.expected_signed_xdr_sha256 = Some(format!(
+            "0x{}",
+            hex_encode_lower(&sha256_bytes(env_b64.as_bytes()))
+        ));
+
+        let ok_res = json!({
+            "status": "SUCCESS",
+            "txHash": tx_hash,
+            "ledger": 123456,
+            "envelopeXdr": env_b64,
+            "resultXdr": base64_encode_test(&res_xdr),
+            "resultMetaXdr": base64_encode_test(&meta_xdr)
+        });
+        assert!(matches!(
+            verify_soroban_get_transaction_result(&ok_res, &job, SorobanVerifyPolicy::StrictXdr),
+            SorobanTxObservation::VerifiedSuccess(_)
+        ));
+
+        // Bare status=SUCCESS without envelopeXdr rejected under StrictXdr
+        assert_eq!(
+            verify_soroban_get_transaction_result(
+                &json!({"status": "SUCCESS", "ledger": 55}),
+                &job,
+                SorobanVerifyPolicy::StrictXdr
+            ),
+            SorobanTxObservation::Mismatch {
+                reason: "missing_envelope_xdr".to_owned()
+            }
+        );
+
+        // Forged sourceAccount rejected
+        let forged_env = build_test_invoke_envelope(attacker_key, contract_key)
+            .to_xdr(Limits::none())
+            .unwrap();
+        let forged_hash = compute_stellar_tx_hash(
+            &build_test_invoke_envelope(attacker_key, contract_key),
+            "Test SDF Network ; September 2015",
+        )
+        .unwrap();
+        let mut forged_job = sample_f2_job(
+            encode_account_test(signer_key),
+            Some(encode_contract_test(contract_key)),
+            format!("0x{forged_hash}"),
+        );
+        forged_job.expected_signed_xdr_sha256 = None;
+        assert_eq!(
+            verify_soroban_get_transaction_result(
+                &json!({"status": "SUCCESS", "envelopeXdr": base64_encode_test(&forged_env)}),
+                &forged_job,
+                SorobanVerifyPolicy::StrictXdr
+            ),
+            SorobanTxObservation::Mismatch {
+                reason: "envelope_source_account_mismatch".to_owned()
+            }
+        );
+
+        // Unrelated contract rejected
+        let bad_c_env = build_test_invoke_envelope(signer_key, wrong_contract);
+        let bad_c_xdr = bad_c_env.to_xdr(Limits::none()).unwrap();
+        let bad_c_hash =
+            compute_stellar_tx_hash(&bad_c_env, "Test SDF Network ; September 2015").unwrap();
+        let bad_c_job = sample_f2_job(
+            encode_account_test(signer_key),
+            Some(encode_contract_test(contract_key)),
+            format!("0x{bad_c_hash}"),
+        );
+        assert_eq!(
+            verify_soroban_get_transaction_result(
+                &json!({"status": "SUCCESS", "envelopeXdr": base64_encode_test(&bad_c_xdr)}),
+                &bad_c_job,
+                SorobanVerifyPolicy::StrictXdr
+            ),
+            SorobanTxObservation::Mismatch {
+                reason: "expected_contract_not_invoked_or_emitted".to_owned()
+            }
+        );
+
+        // Wrong lease sha256 rejected
+        let mut bad_sha_job = job.clone();
+        bad_sha_job.expected_signed_xdr_sha256 = Some(format!("0x{}", "cc".repeat(32)));
+        assert_eq!(
+            verify_soroban_get_transaction_result(
+                &ok_res,
+                &bad_sha_job,
+                SorobanVerifyPolicy::StrictXdr
+            ),
+            SorobanTxObservation::Mismatch {
+                reason: "signed_xdr_sha256_mismatch".to_owned()
+            }
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_f2_exhaustive_projection_and_quarantine() {
+        let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
+            .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
+        let pg = crate::pg::PgIndexerStore::connect(&db_url)
+            .await
+            .expect("connect pg");
+        pg.ensure_schema().await.expect("apply migrations");
+
+        let org_id = "00000000-0000-4000-8000-00000000f201";
+        let tr_id = "00000000-0000-4000-8000-00000000f202";
+        let user_id = "00000000-0000-4000-8000-00000000f203";
+        let acc_id = "00000000-0000-4000-8000-00000000f204";
+        let pol_id = "00000000-0000-4000-8000-00000000f205";
+        let q_id = "00000000-0000-4000-8000-00000000f206";
+        let int_id = "00000000-0000-4000-8000-00000000f208";
+        let signer_g = encode_account_test([0x51u8; 32]);
+        let contract_c = encode_contract_test([0x52u8; 32]);
+        let epoch_hex = format!("0x{}", "53".repeat(32));
+        let digest_hex = format!("0x{}", "54".repeat(32));
+
+        let mut seed_tx = pg.pool().begin().await.unwrap();
+        sqlx::query("INSERT INTO orb_organization (id, name, created_at) VALUES ($1::uuid, 'F2 Org', '2026-12-20T00:00:00Z') ON CONFLICT (id) DO NOTHING")
+            .bind(org_id).execute(&mut *seed_tx).await.unwrap();
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *seed_tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO orb_user (id, org_id, wallet, role, enabled) VALUES ($1::uuid, $2::uuid, $3, 'ADMIN', true) ON CONFLICT (id) DO NOTHING")
+            .bind(user_id).bind(org_id).bind(&signer_g).execute(&mut *seed_tx).await.unwrap();
+        sqlx::query("INSERT INTO orb_treasury (id, org_id, name, contract, epoch, paused, created_at) VALUES ($1::uuid, $2::uuid, 'F2 Tr', $3, $4, false, now()) ON CONFLICT (id) DO NOTHING")
+            .bind(tr_id).bind(org_id).bind(&contract_c).bind(&epoch_hex).execute(&mut *seed_tx).await.unwrap();
+        sqlx::query("INSERT INTO orb_account_binding (id, org_id, treasury_id, network, address, verified_at, enabled) VALUES ($1::uuid, $2::uuid, $3::uuid, 'stellar:testnet', $4, now(), true) ON CONFLICT (id) DO NOTHING")
+            .bind(acc_id).bind(org_id).bind(tr_id).bind(&signer_g).execute(&mut *seed_tx).await.unwrap();
+        sqlx::query("INSERT INTO orb_policy_version (id, org_id, treasury_id, version, rules, digest, state) VALUES ($1::uuid, $2::uuid, $3::uuid, 1, $4::jsonb, $5, 'DRAFT') ON CONFLICT (id) DO NOTHING")
+            .bind(pol_id).bind(org_id).bind(tr_id)
+            .bind(json!({"start":"2026-01-01T00:00:00Z","end":"2030-01-01T00:00:00Z","threshold":1,"asset":"stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5","daily":"100000000","perIntent":"100000000","exposure":"100000000"}))
+            .bind(&digest_hex).execute(&mut *seed_tx).await.unwrap();
+        sqlx::query("INSERT INTO orb_quote (id, org_id, treasury_id, account_id, route, asset, gross, beneficiary, action, destination_asset, fee, fee_cap, native_asset, native_cap, minimum, expires_at, snapshot) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'cctp-stellar-sepolia-usdc-v1', 'stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5', 1000000, '0x1111111111111111111111111111111111111111', 'TRANSFER', 'eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238', 1000, 10000, 'stellar:testnet/native/XLM', 100000, 99000, now() + interval '1 day', $5) ON CONFLICT (id) DO NOTHING")
+            .bind(q_id).bind(org_id).bind(tr_id).bind(acc_id).bind(&epoch_hex).execute(&mut *seed_tx).await.unwrap();
+        sqlx::query("INSERT INTO orb_intent (id, org_id, treasury_id, quote_id, policy_id, proposer_id, nonce, digest, deadline, status, revision) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7, $8, now() + interval '1 day', 'AWAITING_APPROVAL', 0) ON CONFLICT (id) DO NOTHING")
+            .bind(int_id).bind(org_id).bind(tr_id).bind(q_id).bind(pol_id).bind(user_id).bind(&epoch_hex).bind(&digest_hex).execute(&mut *seed_tx).await.unwrap();
+
+        let p_act = "00000000-0000-4000-8000-00000000f211";
+        let j_act = "00000000-0000-4000-8000-00000000f212";
+        let tx_act = format!("0x{}", "a1".repeat(32));
+        sqlx::query("INSERT INTO orb_preparation (id, org_id, subject_id, treasury_id, phase, signer, network, nonce, digest, unsigned_bytes, expires_at, tx_hash, closed, status, action_kind, action_payload, projection_state) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'ACTIVATE', $5, 'stellar:testnet', $6, $7, 'XDR'::bytea, now() + interval '1 hour', $8, true, 'SUBMITTED', 'ACTIVATE_POLICY', $9::jsonb, 'UNAPPLIED') ON CONFLICT (id) DO NOTHING")
+            .bind(p_act).bind(org_id).bind(pol_id).bind(tr_id).bind(&signer_g).bind(&tx_act).bind(&[0xa1u8; 32][..]).bind(&tx_act)
+            .bind(json!({"kind":"ACTIVATE_POLICY","treasury_id":tr_id,"policy_id":pol_id,"digest":digest_hex})).execute(&mut *seed_tx).await.unwrap();
+        sqlx::query("INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_until, attempts, outcome) VALUES ($1::uuid, $2::uuid, 'orbitra.preparation.observe.v1', $3, $4::uuid, now(), now(), 0, 'PENDING') ON CONFLICT (org_id, dedup) DO NOTHING")
+            .bind(j_act).bind(org_id).bind(&tx_act).bind(p_act).execute(&mut *seed_tx).await.unwrap();
+
+        let p_ap = "00000000-0000-4000-8000-00000000f213";
+        let j_ap = "00000000-0000-4000-8000-00000000f214";
+        let tx_ap = format!("0x{}", "a2".repeat(32));
+        sqlx::query("INSERT INTO orb_preparation (id, org_id, subject_id, treasury_id, phase, signer, network, nonce, digest, unsigned_bytes, expires_at, tx_hash, closed, status, action_kind, action_payload, projection_state) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'APPROVE', $5, 'stellar:testnet', $6, $7, 'XDR'::bytea, now() + interval '1 hour', $8, true, 'SUBMITTED', 'APPROVE_INTENT', $9::jsonb, 'UNAPPLIED') ON CONFLICT (id) DO NOTHING")
+            .bind(p_ap).bind(org_id).bind(int_id).bind(tr_id).bind(&signer_g).bind(&tx_ap).bind(&[0xa2u8; 32][..]).bind(&tx_ap)
+            .bind(json!({"kind":"APPROVE_INTENT","intent_id":int_id,"approver_user_id":user_id,"approver_wallet":signer_g,"digest":digest_hex,"approve":true,"expiry":"2030-01-01T00:00:00Z"})).execute(&mut *seed_tx).await.unwrap();
+        sqlx::query("INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_until, attempts, outcome) VALUES ($1::uuid, $2::uuid, 'orbitra.preparation.observe.v1', $3, $4::uuid, now(), now(), 0, 'PENDING') ON CONFLICT (org_id, dedup) DO NOTHING")
+            .bind(j_ap).bind(org_id).bind(&tx_ap).bind(p_ap).execute(&mut *seed_tx).await.unwrap();
+
+        let p_disp = "00000000-0000-4000-8000-00000000f215";
+        let j_disp = "00000000-0000-4000-8000-00000000f216";
+        let tx_disp = format!("0x{}", "a3".repeat(32));
+        sqlx::query("INSERT INTO orb_preparation (id, org_id, subject_id, treasury_id, phase, signer, network, nonce, digest, unsigned_bytes, expires_at, tx_hash, closed, status, action_kind, action_payload, projection_state) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'DISPATCH', $5, 'stellar:testnet', $6, $7, 'XDR'::bytea, now() + interval '1 hour', $8, true, 'SUBMITTED', 'INTENT_PHASE', $9::jsonb, 'UNAPPLIED') ON CONFLICT (id) DO NOTHING")
+            .bind(p_disp).bind(org_id).bind(int_id).bind(tr_id).bind(&signer_g).bind(&tx_disp).bind(&[0xa3u8; 32][..]).bind(&tx_disp)
+            .bind(json!({"kind":"INTENT_PHASE","intent_id":int_id,"phase":"DISPATCH","digest":digest_hex})).execute(&mut *seed_tx).await.unwrap();
+        sqlx::query("INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_until, attempts, outcome) VALUES ($1::uuid, $2::uuid, 'orbitra.preparation.observe.v1', $3, $4::uuid, now(), now(), 0, 'PENDING') ON CONFLICT (org_id, dedup) DO NOTHING")
+            .bind(j_disp).bind(org_id).bind(&tx_disp).bind(p_disp).execute(&mut *seed_tx).await.unwrap();
+
+        let p_bad = "00000000-0000-4000-8000-00000000f217";
+        let j_bad = "00000000-0000-4000-8000-00000000f218";
+        let tx_bad = format!("0x{}", "a4".repeat(32));
+        sqlx::query("INSERT INTO orb_preparation (id, org_id, subject_id, treasury_id, phase, signer, network, nonce, digest, unsigned_bytes, expires_at, tx_hash, closed, status, action_kind, action_payload, projection_state) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'DISPATCH', $5, 'stellar:testnet', $6, $7, 'XDR'::bytea, now() + interval '1 hour', $8, false, 'SUBMITTED', 'ACTIVATE_POLICY', '{\"kind\":\"MALFORMED\"}'::jsonb, 'UNAPPLIED') ON CONFLICT (id) DO NOTHING")
+            .bind(p_bad).bind(org_id).bind(pol_id).bind(tr_id).bind(&signer_g).bind(&tx_bad).bind(&[0xa4u8; 32][..]).bind(&tx_bad)
+            .execute(&mut *seed_tx).await.unwrap();
+        sqlx::query("INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_until, attempts, outcome) VALUES ($1::uuid, $2::uuid, 'orbitra.preparation.observe.v1', $3, $4::uuid, now(), now(), 0, 'PENDING') ON CONFLICT (org_id, dedup) DO NOTHING")
+            .bind(j_bad).bind(org_id).bind(&tx_bad).bind(p_bad).execute(&mut *seed_tx).await.unwrap();
+        seed_tx.commit().await.unwrap();
+
+        for (jid, pid, txh, kind, pay, expect_ok) in [
+            (
+                j_act,
+                p_act,
+                &tx_act,
+                "ACTIVATE_POLICY",
+                Some(
+                    json!({"kind":"ACTIVATE_POLICY","treasury_id":tr_id,"policy_id":pol_id,"digest":digest_hex}),
+                ),
+                true,
+            ),
+            (
+                j_ap,
+                p_ap,
+                &tx_ap,
+                "APPROVE_INTENT",
+                Some(
+                    json!({"kind":"APPROVE_INTENT","intent_id":int_id,"approver_user_id":user_id,"approver_wallet":signer_g,"digest":digest_hex,"approve":true,"expiry":"2030-01-01T00:00:00Z"}),
+                ),
+                true,
+            ),
+            (
+                j_disp,
+                p_disp,
+                &tx_disp,
+                "INTENT_PHASE",
+                Some(
+                    json!({"kind":"INTENT_PHASE","intent_id":int_id,"phase":"DISPATCH","digest":digest_hex}),
+                ),
+                true,
+            ),
+            (
+                j_bad,
+                p_bad,
+                &tx_bad,
+                "ACTIVATE_POLICY",
+                Some(json!({"kind":"MALFORMED"})),
+                false,
+            ),
+        ] {
+            let job = LeasedPreparationJob {
+                job_id: jid.to_owned(),
+                prep_id: pid.to_owned(),
+                subject_id: int_id.to_owned(),
+                treasury_id: tr_id.to_owned(),
+                phase: "DISPATCH".to_owned(),
+                signer: signer_g.clone(),
+                network: "stellar:testnet".to_owned(),
+                tx_hash: txh.clone(),
+                action_kind: kind.to_owned(),
+                action_payload: pay,
+                projection_state: "UNAPPLIED".to_owned(),
+                expected_contract: Some(contract_c.clone()),
+                expected_signed_xdr_sha256: None,
+                attempts: 1,
+            };
+            let obs = VerifiedSorobanObservation {
+                observation_uuid: derive_obs_uuid(pid, txh),
+                ledger: Some(500),
+                envelope_sha256: None,
+            };
+            let got = apply_preparation_finality_tx(pg.pool(), org_id, &job, &obs)
+                .await
+                .unwrap();
+            assert_eq!(got, expect_ok, "kind={kind} pid={pid}");
+        }
+
+        let mut verify_tx = pg.pool().begin().await.unwrap();
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *verify_tx)
+            .await
+            .unwrap();
+        let pol_st: String = sqlx::query_scalar(
+            "SELECT state FROM orb_policy_version WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(pol_id)
+        .fetch_one(&mut *verify_tx)
+        .await
+        .unwrap();
+        let int_st: String = sqlx::query_scalar(
+            "SELECT status FROM orb_intent WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(int_id)
+        .fetch_one(&mut *verify_tx)
+        .await
+        .unwrap();
+        let bad_proj: String = sqlx::query_scalar("SELECT projection_state FROM orb_preparation WHERE org_id = $1::uuid AND id = $2::uuid").bind(org_id).bind(p_bad).fetch_one(&mut *verify_tx).await.unwrap();
+        assert_eq!(pol_st, "ACTIVE");
+        assert_eq!(int_st, "PENDING");
+        assert_eq!(bad_proj, "QUARANTINED");
+        verify_tx.commit().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_f3_keyset_org_discovery_paginates_past_page_boundary_and_reports_truncation() {
+        let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
+            .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
+        let pg = crate::pg::PgIndexerStore::connect(&db_url)
+            .await
+            .expect("connect pg");
+        pg.ensure_schema().await.expect("apply migrations");
+
+        // Seed 5 orgs with colliding identical timestamps + differing timestamps across page boundaries.
+        let org_ids_seeded = [
+            "00000000-0000-4000-8000-00000000f301",
+            "00000000-0000-4000-8000-00000000f302",
+            "00000000-0000-4000-8000-00000000f303",
+            "00000000-0000-4000-8000-00000000f304",
+            "00000000-0000-4000-8000-00000000f305",
+        ];
+        for (idx, oid) in org_ids_seeded.iter().enumerate() {
+            let ts = if idx < 3 {
+                "2099-01-01T00:00:00Z"
+            } else {
+                "2099-01-02T00:00:00Z"
+            };
+            sqlx::query(
+                "INSERT INTO orb_organization (id, name, created_at) VALUES ($1::uuid, $2, $3::timestamptz) ON CONFLICT (id) DO NOTHING",
+            )
+            .bind(oid)
+            .bind(format!("F3 Keyset Org {idx}"))
+            .bind(ts)
+            .execute(pg.pool())
+            .await
+            .unwrap();
+        }
+
+        // Paginate with page_size=2 across all orgs -> finds all 5 even with identical timestamps.
+        let (all_ids, ok_status) = discover_active_org_ids_paged(pg.pool(), &[], 2, 1024).await;
+        assert!(ok_status.ok);
+        assert!(!ok_status.truncated);
+        for oid in org_ids_seeded {
+            assert!(all_ids.iter().any(|x| x == oid), "missing org {oid}");
+        }
+
+        // Enforce cap=3 -> sets truncated=true when >= 4 orgs exist.
+        let (capped_ids, cap_status) = discover_active_org_ids_paged(pg.pool(), &[], 2, 3).await;
+        assert!(cap_status.ok);
+        assert!(cap_status.truncated);
+        assert_eq!(cap_status.discovered_count, 3);
+        assert_eq!(capped_ids.len(), 3);
     }
 }

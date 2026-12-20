@@ -135,27 +135,43 @@ async fn build_readiness(
     let checked_at = format_utc_rfc3339(state.auth.now_secs());
     let auth_ready = state.auth.is_ready();
 
-    let (backend_attached, open_reconciliation_incidents) = match &state.backend {
-        Some(backend) => {
-            let pg_ok = if let Some(ref pg) = backend.pg {
-                pg.ping().await.is_ok()
-            } else {
-                true
-            };
-            let store = backend.store.read().expect("backend read lock");
-            let open = store
-                .intents
-                .values()
-                .filter(|agg| {
-                    agg.intent.status == Status::ReconciliationRequired || agg.action_failed
-                })
-                .count();
-            (pg_ok, open)
-        }
-        None => (false, 0),
-    };
+    let now_secs = state.auth.now_secs();
+    let (backend_attached, open_reconciliation_incidents, indexer_lag_secs, cursor_gap_detected) =
+        match &state.backend {
+            Some(backend) => {
+                let (pg_ok, lag_secs, gap, dlq_open) = if let Some(ref pg) = backend.pg {
+                    if pg.ping().await.is_ok() {
+                        let org_ids = state.auth.org_ids();
+                        match pg.indexer_checkpoint_health(&org_ids, now_secs).await {
+                            Ok(h) => (
+                                true,
+                                h.lag_secs.unwrap_or(0),
+                                h.cursor_gap_detected,
+                                h.unresolved_dead_letters,
+                            ),
+                            Err(_) => (true, 0, true, 0),
+                        }
+                    } else {
+                        (false, 0, true, 0)
+                    }
+                } else {
+                    (true, 0, false, 0)
+                };
+                let store = backend.store.read().expect("backend read lock");
+                let open = store
+                    .intents
+                    .values()
+                    .filter(|agg| {
+                        agg.intent.status == Status::ReconciliationRequired || agg.action_failed
+                    })
+                    .count()
+                    .saturating_add(dlq_open);
+                (pg_ok, open, lag_secs, gap)
+            }
+            None => (false, 0, 0, false),
+        };
 
-    // Wait: standalone AuthState routers tested without backend remain ready
+    // Standalone AuthState routers tested without backend remain ready
     // when auth is ready; backend readiness checks attachment explicitly via evaluate_ready.
     let effective_attached = if state.backend.is_none() {
         true
@@ -166,10 +182,10 @@ async fn build_readiness(
     let input = ReadinessInput {
         auth_ready,
         backend_attached: effective_attached,
-        indexer_lag_secs: 0,
+        indexer_lag_secs,
         max_allowed_lag_secs: DEFAULT_MAX_ALLOWED_LAG_SECS,
         open_reconciliation_incidents,
-        cursor_gap_detected: false,
+        cursor_gap_detected,
     };
 
     let (status, response, summary) = evaluate_ready(&input, checked_at);

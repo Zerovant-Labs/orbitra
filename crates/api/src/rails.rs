@@ -61,6 +61,8 @@ pub struct ApiRailConfig {
     pub funding_source_eoa: String,
     pub live_probe_routes: bool,
     pub live_verified_routes: BTreeSet<String>,
+    pub r3_policy_wasm_hash: Option<[u8; 32]>,
+    pub r3_default_rails: Vec<String>,
 }
 
 impl Default for ApiRailConfig {
@@ -109,6 +111,24 @@ impl Default for ApiRailConfig {
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned)
             .collect();
+        let r3_policy_wasm_hash = std::env::var("ORBITRA_R3_POLICY_WASM_HASH")
+            .ok()
+            .and_then(|v| {
+                let s = v.trim();
+                let raw = s.strip_prefix("0x").unwrap_or(s);
+                if raw.len() != 64 {
+                    return None;
+                }
+                let prefixed = format!("0x{}", raw.to_ascii_lowercase());
+                axelar_parse_hex32(&prefixed).ok()
+            });
+        let r3_default_rails = std::env::var("ORBITRA_R3_DEFAULT_RAILS")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .collect();
 
         Self {
             mode: "LOCAL".to_owned(),
@@ -146,6 +166,8 @@ impl Default for ApiRailConfig {
             funding_source_eoa,
             live_probe_routes,
             live_verified_routes,
+            r3_policy_wasm_hash,
+            r3_default_rails,
         }
     }
 }
@@ -585,6 +607,11 @@ fn push_sc_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     push_xdr_opaque(out, bytes);
 }
 
+fn push_sc_bool(out: &mut Vec<u8>, v: bool) {
+    out.extend_from_slice(&0u32.to_be_bytes()); // SCV_BOOL
+    out.extend_from_slice(&(u32::from(v)).to_be_bytes());
+}
+
 fn push_sc_u32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&3u32.to_be_bytes()); // SCV_U32
     out.extend_from_slice(&v.to_be_bytes());
@@ -601,7 +628,134 @@ fn push_sc_i128(out: &mut Vec<u8>, v: i128) {
     out.extend_from_slice(&(v as u64).to_be_bytes());
 }
 
-fn encode_bound_intent_scval(bound: &orbitra_rail_common::BoundIntent) -> Option<Vec<u8>> {
+pub fn encode_sc_bool(v: bool) -> Vec<u8> {
+    let mut out = Vec::with_capacity(8);
+    push_sc_bool(&mut out, v);
+    out
+}
+
+pub fn encode_sc_u32(v: u32) -> Vec<u8> {
+    let mut out = Vec::with_capacity(8);
+    push_sc_u32(&mut out, v);
+    out
+}
+
+pub fn encode_sc_u64(v: u64) -> Vec<u8> {
+    let mut out = Vec::with_capacity(12);
+    push_sc_u64(&mut out, v);
+    out
+}
+
+pub fn encode_sc_bytes(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(8 + bytes.len());
+    push_sc_bytes(&mut out, bytes);
+    out
+}
+
+pub fn encode_sc_address(addr: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(44);
+    push_sc_address(&mut out, addr)?;
+    Some(out)
+}
+
+fn push_sc_vec(out: &mut Vec<u8>, items: &[Vec<u8>]) {
+    out.extend_from_slice(&16u32.to_be_bytes()); // SCV_VEC
+    out.extend_from_slice(&1u32.to_be_bytes()); // SCVec *vec present
+    out.extend_from_slice(&(items.len() as u32).to_be_bytes());
+    for item in items {
+        out.extend_from_slice(item);
+    }
+}
+
+pub fn encode_sc_grant(
+    id: &[u8; 32],
+    agent: &str,
+    route: u32,
+    asset: &[u8],
+    cap: i128,
+    until: u64,
+) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(256);
+    out.extend_from_slice(&17u32.to_be_bytes()); // SCV_MAP
+    out.extend_from_slice(&1u32.to_be_bytes()); // SCMap *map present
+    out.extend_from_slice(&6u32.to_be_bytes()); // 6 sorted fields
+    push_sc_symbol(&mut out, "agent");
+    push_sc_address(&mut out, agent)?;
+    push_sc_symbol(&mut out, "asset");
+    push_sc_bytes(&mut out, asset);
+    push_sc_symbol(&mut out, "cap");
+    push_sc_i128(&mut out, cap);
+    push_sc_symbol(&mut out, "id");
+    push_sc_bytes(&mut out, id);
+    push_sc_symbol(&mut out, "route");
+    push_sc_u32(&mut out, route);
+    push_sc_symbol(&mut out, "until");
+    push_sc_u64(&mut out, until);
+    Some(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn encode_sc_rules(
+    start: u64,
+    end: u64,
+    asset: &[u8],
+    routes: &[u32],
+    beneficiaries: &[Vec<u8>],
+    actions: &[u32],
+    per_intent: i128,
+    daily: i128,
+    exposure: i128,
+    fee_cap: i128,
+    native_cap: i128,
+    minimum: i128,
+    threshold: u32,
+    approvers: &[String],
+) -> Option<Vec<u8>> {
+    let action_sc: Vec<Vec<u8>> = actions.iter().map(|&v| encode_sc_u32(v)).collect();
+    let mut approver_sc = Vec::with_capacity(approvers.len());
+    for a in approvers {
+        approver_sc.push(encode_sc_address(a)?);
+    }
+    let ben_sc: Vec<Vec<u8>> = beneficiaries.iter().map(|b| encode_sc_bytes(b)).collect();
+    let route_sc: Vec<Vec<u8>> = routes.iter().map(|&v| encode_sc_u32(v)).collect();
+
+    let mut out = Vec::with_capacity(512);
+    out.extend_from_slice(&17u32.to_be_bytes()); // SCV_MAP
+    out.extend_from_slice(&1u32.to_be_bytes()); // SCMap *map present
+    out.extend_from_slice(&14u32.to_be_bytes()); // 14 exact alphabetically sorted fields
+
+    push_sc_symbol(&mut out, "actions");
+    push_sc_vec(&mut out, &action_sc);
+    push_sc_symbol(&mut out, "approvers");
+    push_sc_vec(&mut out, &approver_sc);
+    push_sc_symbol(&mut out, "asset");
+    push_sc_bytes(&mut out, asset);
+    push_sc_symbol(&mut out, "beneficiaries");
+    push_sc_vec(&mut out, &ben_sc);
+    push_sc_symbol(&mut out, "daily");
+    push_sc_i128(&mut out, daily);
+    push_sc_symbol(&mut out, "end");
+    push_sc_u64(&mut out, end);
+    push_sc_symbol(&mut out, "exposure");
+    push_sc_i128(&mut out, exposure);
+    push_sc_symbol(&mut out, "fee_cap");
+    push_sc_i128(&mut out, fee_cap);
+    push_sc_symbol(&mut out, "minimum");
+    push_sc_i128(&mut out, minimum);
+    push_sc_symbol(&mut out, "native_cap");
+    push_sc_i128(&mut out, native_cap);
+    push_sc_symbol(&mut out, "per_intent");
+    push_sc_i128(&mut out, per_intent);
+    push_sc_symbol(&mut out, "routes");
+    push_sc_vec(&mut out, &route_sc);
+    push_sc_symbol(&mut out, "start");
+    push_sc_u64(&mut out, start);
+    push_sc_symbol(&mut out, "threshold");
+    push_sc_u32(&mut out, threshold);
+    Some(out)
+}
+
+pub fn encode_bound_intent_scval(bound: &orbitra_rail_common::BoundIntent) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(1024);
     out.extend_from_slice(&17u32.to_be_bytes()); // SCV_MAP
     out.extend_from_slice(&1u32.to_be_bytes()); // SCMap *map present
@@ -677,17 +831,18 @@ fn encode_bound_intent_scval(bound: &orbitra_rail_common::BoundIntent) -> Option
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_soroban_dispatch_tx_xdr(
+fn build_soroban_invoke_tx_xdr(
     signer_pk: &[u8; 32],
     fee: u32,
     seq_num: i64,
     contract_id: &[u8; 32],
-    operator_scval: &[u8],
-    intent_scval: &[u8],
+    fn_name: &str,
+    args: &[Vec<u8>],
     auth_entries: &[Vec<u8>],
     soroban_data: Option<&[u8]>,
 ) -> Vec<u8> {
-    let mut out = Vec::with_capacity(512 + operator_scval.len() + intent_scval.len());
+    let args_bytes: usize = args.iter().map(Vec::len).sum();
+    let mut out = Vec::with_capacity(512 + args_bytes);
     out.extend_from_slice(&2u32.to_be_bytes()); // ENVELOPE_TYPE_TX
     out.extend_from_slice(&0u32.to_be_bytes()); // KEY_TYPE_ED25519
     out.extend_from_slice(signer_pk);
@@ -701,10 +856,11 @@ fn build_soroban_dispatch_tx_xdr(
     out.extend_from_slice(&0u32.to_be_bytes()); // HOST_FUNCTION_TYPE_INVOKE_CONTRACT
     out.extend_from_slice(&1u32.to_be_bytes()); // SC_ADDRESS_TYPE_CONTRACT
     out.extend_from_slice(contract_id);
-    push_xdr_opaque(&mut out, b"dispatch");
-    out.extend_from_slice(&2u32.to_be_bytes()); // args len = 2
-    out.extend_from_slice(operator_scval);
-    out.extend_from_slice(intent_scval);
+    push_xdr_opaque(&mut out, fn_name.as_bytes());
+    out.extend_from_slice(&(args.len() as u32).to_be_bytes());
+    for arg in args {
+        out.extend_from_slice(arg);
+    }
     out.extend_from_slice(&(auth_entries.len() as u32).to_be_bytes());
     for entry in auth_entries {
         out.extend_from_slice(entry);
@@ -719,22 +875,23 @@ fn build_soroban_dispatch_tx_xdr(
     out
 }
 
-pub async fn try_prepare_soroban_xdr(
+pub async fn try_prepare_soroban_invoke_xdr(
     soroban_rpc_url: &str,
     signer: &str,
     treasury_contract: &str,
-    bound: &orbitra_rail_common::BoundIntent,
+    fn_name: &str,
+    args: &[Vec<u8>],
 ) -> Option<String> {
     let url = soroban_rpc_url.trim();
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return None;
     }
+    if fn_name.trim().is_empty() || fn_name.len() > 64 {
+        return None;
+    }
     let signer_pk = decode_stellar_strkey(signer, Some(StellarAddressKind::Account)).ok()?;
     let contract_id =
         decode_stellar_strkey(treasury_contract, Some(StellarAddressKind::Contract)).ok()?;
-    let mut operator_scval = Vec::with_capacity(44);
-    push_sc_address(&mut operator_scval, signer)?;
-    let intent_scval = encode_bound_intent_scval(bound)?;
 
     let mut account_key = Vec::with_capacity(40);
     account_key.extend_from_slice(&0u32.to_be_bytes()); // LEDGER_ENTRY_ACCOUNT
@@ -777,13 +934,13 @@ pub async fn try_prepare_soroban_xdr(
     let seq_num = i64::from_be_bytes(entry_raw[48..56].try_into().ok()?);
     let next_seq = seq_num.checked_add(1)?;
 
-    let sim_tx = build_soroban_dispatch_tx_xdr(
+    let sim_tx = build_soroban_invoke_tx_xdr(
         &signer_pk,
         100,
         next_seq,
         &contract_id,
-        &operator_scval,
-        &intent_scval,
+        fn_name,
+        args,
         &[],
         None,
     );
@@ -829,17 +986,323 @@ pub async fn try_prepare_soroban_xdr(
         }
     }
     let total_fee = 100u32.saturating_add(u32::try_from(min_fee).unwrap_or(u32::MAX));
-    let final_tx = build_soroban_dispatch_tx_xdr(
+    let final_tx = build_soroban_invoke_tx_xdr(
         &signer_pk,
         total_fee,
         next_seq,
         &contract_id,
-        &operator_scval,
-        &intent_scval,
+        fn_name,
+        args,
         &auth_entries,
         Some(&tx_data_raw),
     );
     Some(base64_encode(&final_tx))
+}
+
+pub fn derive_create_contract_id(
+    network_id: [u8; 32],
+    deployer_pk: [u8; 32],
+    salt: [u8; 32],
+) -> Option<String> {
+    use stellar_xdr::curr::{
+        AccountId, ContractIdPreimage, ContractIdPreimageFromAddress, Hash, HashIdPreimage,
+        HashIdPreimageContractId, Limits, PublicKey, ScAddress, Uint256, WriteXdr,
+    };
+    let preimage = HashIdPreimage::ContractId(HashIdPreimageContractId {
+        network_id: Hash(network_id),
+        contract_id_preimage: ContractIdPreimage::Address(ContractIdPreimageFromAddress {
+            address: ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(
+                deployer_pk,
+            )))),
+            salt: Uint256(salt),
+        }),
+    });
+    let bytes = preimage.to_xdr(Limits::len(16 * 1024)).ok()?;
+    let id = crate::auth::sha256(&bytes);
+    Some(stellar_strkey::Contract(id).to_string())
+}
+
+fn strkey_to_sc_address(raw: &str) -> Option<stellar_xdr::curr::ScAddress> {
+    use stellar_xdr::curr::{AccountId, ContractId, Hash, PublicKey, ScAddress, Uint256};
+    if let Ok(pk) = decode_stellar_strkey(raw, Some(StellarAddressKind::Account)) {
+        return Some(ScAddress::Account(AccountId(
+            PublicKey::PublicKeyTypeEd25519(Uint256(pk)),
+        )));
+    }
+    if let Ok(cid) = decode_stellar_strkey(raw, Some(StellarAddressKind::Contract)) {
+        return Some(ScAddress::Contract(ContractId(Hash(cid))));
+    }
+    None
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn try_prepare_create_treasury_xdr(
+    soroban_rpc_url: &str,
+    signer: &str,
+    wasm_hash: [u8; 32],
+    salt: [u8; 32],
+    admins: &[String],
+    operators: &[String],
+    epoch: [u8; 32],
+    rails: &[String],
+) -> Option<(String, String)> {
+    use stellar_xdr::curr::{
+        AccountId, ContractExecutable, ContractIdPreimage, ContractIdPreimageFromAddress,
+        CreateContractArgsV2, Hash, HostFunction, InvokeHostFunctionOp, LedgerEntryData, LedgerKey,
+        LedgerKeyAccount, Limits, Memo, Operation, OperationBody, Preconditions, PublicKey,
+        ReadXdr, ScAddress, ScBytes, ScVal, ScVec, SequenceNumber, SorobanAuthorizationEntry,
+        SorobanTransactionData, Transaction, TransactionEnvelope, TransactionExt,
+        TransactionV1Envelope, Uint256, VecM, WriteXdr,
+    };
+
+    let url = soroban_rpc_url.trim();
+    if !url.starts_with("https://") && !url.starts_with("http://127.0.0.1") {
+        return None;
+    }
+    if admins.is_empty()
+        || admins.len() > 8
+        || operators.is_empty()
+        || operators.len() > 8
+        || rails.is_empty()
+        || rails.len() > 8
+        || admins[0] != signer
+    {
+        return None;
+    }
+
+    let signer_pk = decode_stellar_strkey(signer, Some(StellarAddressKind::Account)).ok()?;
+    let network_id = stellar_testnet_network_hash();
+    let expected_contract_id = derive_create_contract_id(network_id, signer_pk, salt)?;
+
+    let mut admin_vals = Vec::with_capacity(admins.len());
+    for a in admins {
+        admin_vals.push(ScVal::Address(strkey_to_sc_address(a)?));
+    }
+    let mut op_vals = Vec::with_capacity(operators.len());
+    for o in operators {
+        op_vals.push(ScVal::Address(strkey_to_sc_address(o)?));
+    }
+    let mut rail_vals = Vec::with_capacity(rails.len());
+    for r in rails {
+        let cid = decode_stellar_strkey(r, Some(StellarAddressKind::Contract)).ok()?;
+        rail_vals.push(ScVal::Address(ScAddress::Contract(
+            stellar_xdr::curr::ContractId(Hash(cid)),
+        )));
+    }
+    let ctor_args: VecM<ScVal> = vec![
+        ScVal::Vec(Some(ScVec(admin_vals.try_into().ok()?))),
+        ScVal::Vec(Some(ScVec(op_vals.try_into().ok()?))),
+        ScVal::Bytes(ScBytes(epoch.to_vec().try_into().ok()?)),
+        ScVal::Vec(Some(ScVec(rail_vals.try_into().ok()?))),
+    ]
+    .try_into()
+    .ok()?;
+
+    let limits = Limits::len(128 * 1024);
+    let account_key = LedgerKey::Account(LedgerKeyAccount {
+        account_id: AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(signer_pk))),
+    });
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .ok()?;
+    let ledger_req = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "getLedgerEntries",
+        "params": { "keys": [account_key.to_xdr_base64(limits.clone()).ok()?] }
+    });
+    let ledger_resp: serde_json::Value = client
+        .post(url)
+        .json(&ledger_req)
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let entry_b64 = ledger_resp
+        .get("result")?
+        .get("entries")?
+        .as_array()?
+        .first()?
+        .get("xdr")?
+        .as_str()?;
+    let entry_data = LedgerEntryData::from_xdr_base64(entry_b64, limits.clone()).ok()?;
+    let seq_num = match entry_data {
+        LedgerEntryData::Account(acc) => acc.seq_num.0,
+        _ => return None,
+    };
+    let next_seq = seq_num.checked_add(1)?;
+
+    let preimage = ContractIdPreimage::Address(ContractIdPreimageFromAddress {
+        address: ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(
+            signer_pk,
+        )))),
+        salt: Uint256(salt),
+    });
+    let host_fn = HostFunction::CreateContractV2(CreateContractArgsV2 {
+        contract_id_preimage: preimage,
+        executable: ContractExecutable::Wasm(Hash(wasm_hash)),
+        constructor_args: ctor_args,
+    });
+    let sim_env = TransactionEnvelope::Tx(TransactionV1Envelope {
+        tx: Transaction {
+            source_account: stellar_xdr::curr::MuxedAccount::Ed25519(Uint256(signer_pk)),
+            fee: 100,
+            seq_num: SequenceNumber(next_seq),
+            cond: Preconditions::None,
+            memo: Memo::None,
+            operations: vec![Operation {
+                source_account: None,
+                body: OperationBody::InvokeHostFunction(InvokeHostFunctionOp {
+                    host_function: host_fn.clone(),
+                    auth: VecM::default(),
+                }),
+            }]
+            .try_into()
+            .ok()?,
+            ext: TransactionExt::V0,
+        },
+        signatures: VecM::default(),
+    });
+    let sim_req = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "simulateTransaction",
+        "params": { "transaction": sim_env.to_xdr_base64(limits.clone()).ok()? }
+    });
+    let sim_resp: serde_json::Value = client
+        .post(url)
+        .json(&sim_req)
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let res = sim_resp.get("result")?;
+    if res.get("error").is_some_and(|v| !v.is_null()) {
+        return None;
+    }
+    let tx_data = SorobanTransactionData::from_xdr_base64(
+        res.get("transactionData")?.as_str()?,
+        limits.clone(),
+    )
+    .ok()?;
+    let min_fee = match res.get("minResourceFee")? {
+        serde_json::Value::String(s) => s.parse::<u64>().ok()?,
+        serde_json::Value::Number(n) => n.as_u64()?,
+        _ => return None,
+    };
+    let mut auth_entries: Vec<SorobanAuthorizationEntry> = Vec::new();
+    if let Some(auth_arr) = res
+        .get("results")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first())
+        .and_then(|r| r.get("auth"))
+        .and_then(|v| v.as_array())
+    {
+        for item in auth_arr {
+            let s = item.as_str()?;
+            let entry = SorobanAuthorizationEntry::from_xdr_base64(s, limits.clone()).ok()?;
+            auth_entries.push(entry);
+        }
+    }
+    let final_env = TransactionEnvelope::Tx(TransactionV1Envelope {
+        tx: Transaction {
+            source_account: stellar_xdr::curr::MuxedAccount::Ed25519(Uint256(signer_pk)),
+            fee: 100u32.saturating_add(u32::try_from(min_fee).unwrap_or(u32::MAX)),
+            seq_num: SequenceNumber(next_seq),
+            cond: Preconditions::None,
+            memo: Memo::None,
+            operations: vec![Operation {
+                source_account: None,
+                body: OperationBody::InvokeHostFunction(InvokeHostFunctionOp {
+                    host_function: host_fn,
+                    auth: auth_entries.try_into().ok()?,
+                }),
+            }]
+            .try_into()
+            .ok()?,
+            ext: TransactionExt::V1(tx_data),
+        },
+        signatures: VecM::default(),
+    });
+    Some((final_env.to_xdr_base64(limits).ok()?, expected_contract_id))
+}
+
+pub async fn try_prepare_soroban_xdr(
+    soroban_rpc_url: &str,
+    signer: &str,
+    treasury_contract: &str,
+    bound: &orbitra_rail_common::BoundIntent,
+) -> Option<String> {
+    let operator_scval = encode_sc_address(signer)?;
+    let intent_scval = encode_bound_intent_scval(bound)?;
+    try_prepare_soroban_invoke_xdr(
+        soroban_rpc_url,
+        signer,
+        treasury_contract,
+        "dispatch",
+        &[operator_scval, intent_scval],
+    )
+    .await
+}
+
+/// Reads the real ERC-20 allowance(owner, spender) on Sepolia USDC via eth_call.
+pub async fn fetch_sepolia_usdc_allowance(
+    rpc_url: &str,
+    owner: &str,
+    spender: &str,
+) -> Result<u128, String> {
+    let owner_hex = owner.trim().trim_start_matches("0x").to_ascii_lowercase();
+    let spender_hex = spender.trim().trim_start_matches("0x").to_ascii_lowercase();
+    let is_addr = |s: &str| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    if !is_addr(&owner_hex) || !is_addr(&spender_hex) {
+        return Err("invalid EVM address for allowance query".to_owned());
+    }
+    let data = format!("0xdd62ed3e{owner_hex:0>64}{spender_hex:0>64}");
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .map_err(|_| "http client build failed".to_owned())?;
+    let body = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "eth_call",
+        "params": [{"to": orbitra_rail_cctp::message::SEPOLIA_USDC_ERC20, "data": data}, "latest"]
+    });
+    let resp = client
+        .post(rpc_url.trim())
+        .json(&body)
+        .send()
+        .await
+        .map_err(|_| "sepolia rpc unreachable".to_owned())?;
+    if !resp.status().is_success() {
+        return Err("sepolia rpc returned an error status".to_owned());
+    }
+    let val: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|_| "sepolia rpc returned invalid json".to_owned())?;
+    let hex = val
+        .get("result")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "sepolia rpc result missing".to_owned())?;
+    let digits = hex.trim_start_matches("0x");
+    if digits.is_empty() || digits.len() > 64 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("sepolia rpc result malformed".to_owned());
+    }
+    // Clamp anything above u128::MAX (e.g. infinite approvals) to u128::MAX.
+    let trimmed = digits.trim_start_matches('0');
+    if trimmed.len() > 32 {
+        return Ok(u128::MAX);
+    }
+    if trimmed.is_empty() {
+        return Ok(0);
+    }
+    u128::from_str_radix(trimmed, 16).map_err(|_| "sepolia rpc result malformed".to_owned())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -901,10 +1364,28 @@ pub async fn prepare_dispatch_payload(
             }
         }
         RouteId::CctpSepoliaStellarUsdcV1 => {
-            let source_eoa = if cfg.rails.funding_source_eoa.is_empty() {
+            let source_eoa = if parse_evm_bytes(signer).is_some() {
                 signer.to_owned()
-            } else {
+            } else if !cfg.rails.funding_source_eoa.is_empty() {
                 cfg.rails.funding_source_eoa.clone()
+            } else {
+                signer.to_owned()
+            };
+            let required_allowance = u128::try_from(normalized_bound.gross).unwrap_or(0);
+            let current_allowance = if strict_live {
+                // Real on-chain read; fail closed if the RPC is unavailable.
+                // If live < required_allowance, pass live into prepare_funding so it emits
+                // an actionable ERC-20 approve(SEPOLIA_MESSENGER, gross) payload first.
+                let live = fetch_sepolia_usdc_allowance(
+                    &cfg.rails.sepolia_rpc_url,
+                    &source_eoa,
+                    SEPOLIA_MESSENGER,
+                )
+                .await
+                .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+                u64::try_from(live).unwrap_or(u64::MAX)
+            } else {
+                u64::try_from(normalized_bound.gross).unwrap_or(0)
             };
             let params = PrepareFundingParams {
                 preparation_id: prep_id.to_owned(),
@@ -913,7 +1394,7 @@ pub async fn prepare_dispatch_payload(
                 org: normalized_bound.org,
                 source_eoa,
                 nonce: normalized_bound.nonce,
-                current_allowance: u64::try_from(normalized_bound.gross).unwrap_or(0),
+                current_allowance,
                 sepolia_messenger: SEPOLIA_MESSENGER.to_owned(),
                 stellar_forwarder: STELLAR_FORWARDER.to_owned(),
                 min_finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
@@ -941,8 +1422,40 @@ pub async fn prepare_dispatch_payload(
                     funding_quote.minimum = rounded.max(10).to_string();
                 }
             }
+            let _ = required_allowance;
             match prepare_funding(&funding_quote, &params) {
                 Ok(mut bundle) => {
+                    if let Some(mut allow_prep) = bundle.allowance_prepared.take() {
+                        allow_prep.id = prep_id.to_owned();
+                        allow_prep.phase = Phase::Approve;
+                        allow_prep.digest = agg.intent.digest.clone();
+                        let unsigned_b64 =
+                            if let Some(decoded) = decode_binary_evm_call(&allow_prep.unsigned) {
+                                let gross_s = agg.bound.gross.to_string();
+                                let min_s = agg.bound.minimum.to_string();
+                                let fee_cap_s = agg.bound.fee_cap.to_string();
+                                let nonce_s = hex_prefixed(&agg.bound.nonce);
+                                encode_evm_json_envelope(
+                                    "eip155:11155111",
+                                    &allow_prep.signer,
+                                    &decoded.to,
+                                    "approve",
+                                    &format!("0x{:x}", decoded.chain_id),
+                                    &decoded.calldata,
+                                    &agg.intent.digest,
+                                    Some(&quote.beneficiary),
+                                    Some(&gross_s),
+                                    Some(&min_s),
+                                    Some(&fee_cap_s),
+                                    Some(&nonce_s),
+                                    Some(&agg.intent.deadline),
+                                )
+                            } else {
+                                allow_prep.unsigned.clone()
+                            };
+                        allow_prep.unsigned = unsigned_b64.clone();
+                        return Ok(Some((allow_prep, unsigned_b64)));
+                    }
                     bundle.deposit_prepared.digest = agg.intent.digest.clone();
                     let unsigned_b64 = if let Some(decoded) =
                         decode_binary_evm_call(&bundle.deposit_prepared.unsigned)
@@ -1152,7 +1665,9 @@ pub async fn prepare_dispatch_payload(
                 return Ok(Some((prepared, xdr_b64)));
             }
             let unsigned = prepared.unsigned.clone();
-            return Ok(Some((prepared, unsigned)));
+            // Never hand out a non-signable placeholder payload in TESTNET (AUD fail-closed).
+            let _ = unsigned;
+            return Err(ApiError::dependency_unavailable(trace_id));
         }
     }
     Ok(prepared_opt)
@@ -1184,6 +1699,43 @@ mod tests {
             }
         });
         format!("http://{addr}")
+    }
+
+    #[test]
+    fn sepolia_allowance_reads_real_eth_call_result_and_rejects_bad_input() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let owner = "0x45dd6fda83940b98a5a368fc9971ef84b5c6467b";
+        let spender = "0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa";
+
+        let url = spawn_http_mock(&format!(
+            r#"{{"jsonrpc":"2.0","id":1,"result":"0x{:064x}"}}"#,
+            3_000_000u64
+        ));
+        let got = rt
+            .block_on(fetch_sepolia_usdc_allowance(&url, owner, spender))
+            .expect("allowance");
+        assert_eq!(got, 3_000_000u128);
+
+        let url_inf = spawn_http_mock(&format!(
+            r#"{{"jsonrpc":"2.0","id":1,"result":"0x{}"}}"#,
+            "f".repeat(64)
+        ));
+        let inf = rt
+            .block_on(fetch_sepolia_usdc_allowance(&url_inf, owner, spender))
+            .expect("infinite allowance clamps");
+        assert_eq!(inf, u128::MAX);
+
+        let url_bad = spawn_http_mock(r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32000}}"#);
+        assert!(rt
+            .block_on(fetch_sepolia_usdc_allowance(&url_bad, owner, spender))
+            .is_err());
+        assert!(rt
+            .block_on(fetch_sepolia_usdc_allowance(
+                "http://127.0.0.1:1",
+                "0x12",
+                spender
+            ))
+            .is_err());
     }
 
     #[test]
@@ -1319,9 +1871,33 @@ mod tests {
             expires_at: "2026-12-20T00:00:00Z".to_owned(),
             snapshot: DEFAULT_EPOCH_HEX.to_owned(),
         };
-        let (prepared, _) = rt
+        // TESTNET strict-live without a reachable Soroban RPC must fail closed (no non-signable payload).
+        let strict_err = rt
             .block_on(prepare_dispatch_payload(
                 &cfg,
+                &agg,
+                &quote,
+                [0x44; 32],
+                &t_row,
+                &agg.bound.proposer,
+                "11111111-1111-4111-8111-700000000001",
+                1_800_000_000,
+                "2026-12-20T00:00:00Z",
+                "0x01",
+            ))
+            .expect_err("strict live must not return a non-signable raw payload");
+        assert_eq!(
+            strict_err.status,
+            axum::http::StatusCode::SERVICE_UNAVAILABLE
+        );
+
+        // LOCAL simulation still builds the deterministic SOROBAN/CCTP/BURN/1 payload.
+        let mut local_cfg = cfg.clone();
+        local_cfg.rails.mode = "LOCAL".to_owned();
+        local_cfg.rails.routes_enabled.clear();
+        let (prepared, _) = rt
+            .block_on(prepare_dispatch_payload(
+                &local_cfg,
                 &agg,
                 &quote,
                 [0x44; 32],
@@ -1535,5 +2111,462 @@ mod tests {
         let raw = base64_decode(&xdr_b64).expect("base64");
         assert!(raw.len() > 64);
         assert_eq!(&raw[0..4], &2u32.to_be_bytes());
+    }
+
+    #[test]
+    fn try_prepare_soroban_invoke_xdr_supports_governance_and_funding_calls() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock soroban rpc");
+        let port = listener.local_addr().unwrap().port();
+        let entry_raw = vec![0u8; 56];
+        let entry_b64 = base64_encode(&entry_raw);
+        let tx_data_b64 = base64_encode(&[0u8; 24]);
+        std::thread::spawn(move || {
+            for _ in 0..18 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buf = vec![0u8; 8192];
+                let n = stream.read(&mut buf).expect("read");
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let body = if req.contains("getLedgerEntries") {
+                    format!(
+                        r#"{{"jsonrpc":"2.0","id":1,"result":{{"entries":[{{"xdr":"{entry_b64}"}}]}}}}"#
+                    )
+                } else {
+                    format!(
+                        r#"{{"jsonrpc":"2.0","id":2,"result":{{"minResourceFee":"18000","transactionData":"{tx_data_b64}","results":[{{"auth":[]}}]}}}}"#
+                    )
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream.write_all(resp.as_bytes()).expect("write");
+            }
+        });
+        let admin = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+        let contract = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
+        let url = format!("http://127.0.0.1:{port}");
+        let admin_sc = encode_sc_address(admin).expect("admin");
+        let grant_sc = encode_sc_grant(&[7u8; 32], admin, 1, b"USDC", 1_000_000, 1_800_000_000)
+            .expect("grant");
+        let rules_sc = encode_sc_rules(
+            1_797_000_000,
+            1_800_000_000,
+            b"USDC",
+            &[1],
+            &[vec![0x11; 20]],
+            &[1],
+            5_000_000,
+            10_000_000,
+            20_000_000,
+            100_000,
+            500_000,
+            10,
+            1,
+            &[admin.to_owned()],
+        )
+        .expect("rules");
+        let sample_bound = orbitra_rail_common::BoundIntent {
+            epoch: [0x11; 32],
+            org: [0x22; 16],
+            treasury: contract.to_owned(),
+            network_hash: [0x33; 32],
+            version: 1,
+            policy_hash: [0x44; 32],
+            proposer: admin.to_owned(),
+            grant_id: [0u8; 32],
+            route: 1,
+            chain_id: 11_155_111,
+            source_asset: "USDC".to_owned(),
+            destination_asset: "USDC".to_owned(),
+            gross: 10_000_000,
+            beneficiary: [0x55; 20],
+            action: 1,
+            handler: [0x66; 20],
+            minimum: 990_000,
+            fee_cap: 100_000,
+            native_cap: 500_000,
+            quote_hash: [0x77; 32],
+            nonce: [0x88; 32],
+            deadline: 1_800_000_000,
+        };
+        let bound_sc = encode_bound_intent_scval(&sample_bound).expect("bound");
+        let cases: [(&str, Vec<Vec<u8>>); 9] = [
+            (
+                "approve_funding",
+                vec![
+                    admin_sc.clone(),
+                    encode_sc_bytes(&[9u8; 32]),
+                    encode_sc_u64(1_800_000_000),
+                ],
+            ),
+            ("set_pause", vec![admin_sc.clone(), encode_sc_bool(true)]),
+            ("revoke", vec![admin_sc.clone(), encode_sc_u32(2)]),
+            (
+                "remove",
+                vec![admin_sc.clone(), encode_sc_bytes(&[7u8; 32])],
+            ),
+            ("delegate", vec![admin_sc.clone(), grant_sc]),
+            (
+                "activate",
+                vec![admin_sc.clone(), encode_sc_u32(1), rules_sc],
+            ),
+            (
+                "approve",
+                vec![
+                    admin_sc.clone(),
+                    bound_sc.clone(),
+                    encode_sc_u64(1_800_000_000),
+                ],
+            ),
+            ("reserve", vec![admin_sc.clone(), bound_sc]),
+            ("void", vec![admin_sc, encode_sc_bytes(&[0x99; 32])]),
+        ];
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("rt");
+        for (fn_name, args) in cases {
+            let xdr_b64 = rt
+                .block_on(try_prepare_soroban_invoke_xdr(
+                    &url, admin, contract, fn_name, &args,
+                ))
+                .expect("assembled governance XDR");
+            let raw = base64_decode(&xdr_b64).expect("base64");
+            assert_eq!(&raw[0..4], &2u32.to_be_bytes());
+            assert!(raw.windows(fn_name.len()).any(|w| w == fn_name.as_bytes()));
+        }
+    }
+
+    #[test]
+    fn dep_01_to_05_create_treasury_xdr_canonical_and_fail_closed() {
+        use stellar_xdr::curr::{
+            AccountEntry, AccountEntryExt, AccountId, HostFunction, LedgerEntryData, Limits,
+            OperationBody, PublicKey, ReadXdr, SequenceNumber, SorobanResources,
+            SorobanTransactionData, SorobanTransactionDataExt, String32, Thresholds,
+            TransactionEnvelope, Uint256, WriteXdr,
+        };
+        let admin = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+        let op = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+        let rail = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
+        let admin_pk = decode_stellar_strkey(admin, Some(StellarAddressKind::Account)).unwrap();
+        let net = stellar_testnet_network_hash();
+        let salt_a = [0x11u8; 32];
+        let salt_b = [0x12u8; 32];
+        let cid_a1 = derive_create_contract_id(net, admin_pk, salt_a).expect("cid a1");
+        let cid_a2 = derive_create_contract_id(net, admin_pk, salt_a).expect("cid a2");
+        let cid_b = derive_create_contract_id(net, admin_pk, salt_b).expect("cid b");
+        assert!(cid_a1.starts_with('C') && cid_a1.len() == 56);
+        assert_eq!(cid_a1, cid_a2);
+        assert_ne!(cid_a1, cid_b);
+
+        let limits = Limits::len(128 * 1024);
+        let entry_b64 = LedgerEntryData::Account(AccountEntry {
+            account_id: AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(admin_pk))),
+            balance: 1_000_000_000,
+            seq_num: SequenceNumber(41),
+            num_sub_entries: 0,
+            inflation_dest: None,
+            flags: 0,
+            home_domain: String32::default(),
+            thresholds: Thresholds([1, 0, 0, 0]),
+            signers: Default::default(),
+            ext: AccountEntryExt::V0,
+        })
+        .to_xdr_base64(limits.clone())
+        .unwrap();
+        let tx_data_b64 = SorobanTransactionData {
+            ext: SorobanTransactionDataExt::V0,
+            resources: SorobanResources {
+                footprint: Default::default(),
+                instructions: 100_000,
+                disk_read_bytes: 512,
+                write_bytes: 512,
+            },
+            resource_fee: 42_000,
+        }
+        .to_xdr_base64(limits.clone())
+        .unwrap();
+
+        // Happy path (DEP-01/DEP-02): builds valid CreateContractV2 with 4 constructor args.
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock rpc");
+        let port = listener.local_addr().unwrap().port();
+        let entry_b64_ok = entry_b64.clone();
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buf = vec![0u8; 16384];
+                let n = stream.read(&mut buf).expect("read");
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let body = if req.contains("getLedgerEntries") {
+                    format!(
+                        r#"{{"jsonrpc":"2.0","id":1,"result":{{"entries":[{{"xdr":"{entry_b64_ok}"}}]}}}}"#
+                    )
+                } else {
+                    format!(
+                        r#"{{"jsonrpc":"2.0","id":2,"result":{{"minResourceFee":"42000","transactionData":"{tx_data_b64}","results":[{{"auth":[]}}]}}}}"#
+                    )
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream.write_all(resp.as_bytes()).expect("write");
+            }
+        });
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("rt");
+        let (xdr_b64, got_cid) = rt
+            .block_on(try_prepare_create_treasury_xdr(
+                &format!("http://127.0.0.1:{port}"),
+                admin,
+                [0xaa; 32],
+                salt_a,
+                &[admin.to_owned()],
+                &[op.to_owned()],
+                [0xbb; 32],
+                &[rail.to_owned()],
+            ))
+            .expect("create treasury xdr");
+        assert_eq!(got_cid, cid_a1);
+        let parsed = TransactionEnvelope::from_xdr_base64(&xdr_b64, limits).expect("decode env");
+        match parsed {
+            TransactionEnvelope::Tx(v1) => {
+                assert_eq!(v1.tx.seq_num.0, 42);
+                assert_eq!(v1.tx.fee, 42_100);
+                match &v1.tx.operations.as_slice()[0].body {
+                    OperationBody::InvokeHostFunction(inv) => match &inv.host_function {
+                        HostFunction::CreateContractV2(args) => {
+                            assert_eq!(args.constructor_args.len(), 4);
+                        }
+                        _ => panic!("expected CreateContractV2"),
+                    },
+                    _ => panic!("expected InvokeHostFunction"),
+                }
+            }
+            _ => panic!("expected Tx V1"),
+        }
+
+        // Simulation error (DEP-04) fails closed returning None.
+        let err_listener = TcpListener::bind("127.0.0.1:0").expect("bind err rpc");
+        let err_port = err_listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = err_listener.accept().expect("accept");
+                let mut buf = vec![0u8; 16384];
+                let n = stream.read(&mut buf).expect("read");
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let body = if req.contains("getLedgerEntries") {
+                    format!(
+                        r#"{{"jsonrpc":"2.0","id":1,"result":{{"entries":[{{"xdr":"{entry_b64}"}}]}}}}"#
+                    )
+                } else {
+                    r#"{"jsonrpc":"2.0","id":2,"result":{"error":"Missing wasm entry"}}"#.to_owned()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream.write_all(resp.as_bytes()).expect("write");
+            }
+        });
+        let sim_err = rt.block_on(try_prepare_create_treasury_xdr(
+            &format!("http://127.0.0.1:{err_port}"),
+            admin,
+            [0xaa; 32],
+            salt_a,
+            &[admin.to_owned()],
+            &[op.to_owned()],
+            [0xbb; 32],
+            &[rail.to_owned()],
+        ));
+        assert!(sim_err.is_none());
+
+        // Signer mismatch (DEP-05) fails closed before any RPC call.
+        assert!(rt
+            .block_on(try_prepare_create_treasury_xdr(
+                &format!("http://127.0.0.1:{err_port}"),
+                op,
+                [0xaa; 32],
+                salt_a,
+                &[admin.to_owned()],
+                &[op.to_owned()],
+                [0xbb; 32],
+                &[rail.to_owned()],
+            ))
+            .is_none());
+    }
+
+    #[test]
+    fn inbound_cctp_strict_live_preserves_signer_and_returns_approve_when_allowance_insufficient() {
+        let mut cfg = BackendConfig::default();
+        cfg.rails.mode = "TESTNET".to_owned();
+        cfg.rails
+            .routes_enabled
+            .insert("cctp-sepolia-stellar-usdc-v1".to_owned());
+        cfg.rails.funding_source_eoa = "0x9999999999999999999999999999999999999999".to_owned();
+
+        let explicit_signer = "0x1111111111111111111111111111111111111111";
+        let beneficiary_g = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+        let treasury_c = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
+        let quote = Quote {
+            id: "01900000-0000-7000-8000-000000000199".to_owned(),
+            org_id: "01900000-0000-7000-8000-000000000110".to_owned(),
+            treasury_id: "01900000-0000-7000-8000-000000000120".to_owned(),
+            account_id: "01900000-0000-7000-8000-000000000130".to_owned(),
+            route: RouteId::CctpSepoliaStellarUsdcV1,
+            asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
+            gross: "1000000".to_owned(),
+            beneficiary: treasury_c.to_owned(),
+            action: Action::Transfer,
+            destination_asset: STELLAR_USDC_ASSET_ID.to_owned(),
+            fee: "0".to_owned(),
+            fee_cap: "10000".to_owned(),
+            native_asset: "eip155:11155111/native/ETH".to_owned(),
+            native_cap: "100000000000000".to_owned(),
+            minimum: "9900000".to_owned(),
+            expires_at: "2026-12-18T12:00:00Z".to_owned(),
+            snapshot: DEFAULT_EPOCH_HEX.to_owned(),
+        };
+        let bound = BoundIntent {
+            epoch: [1u8; 32],
+            org: [2u8; 16],
+            treasury: treasury_c.to_owned(),
+            network_hash: stellar_testnet_network_hash(),
+            version: 1,
+            policy_hash: [3u8; 32],
+            proposer: explicit_signer.to_owned(),
+            grant_id: [0u8; 32],
+            route: 2,
+            chain_id: 11_155_111,
+            source_asset: quote.asset.clone(),
+            destination_asset: quote.destination_asset.clone(),
+            gross: 1_000_000,
+            beneficiary: [0u8; 20],
+            action: 0,
+            handler: [0u8; 20],
+            minimum: 9_900_000,
+            fee_cap: 10_000,
+            native_cap: 100_000_000_000_000,
+            quote_hash: [4u8; 32],
+            nonce: [5u8; 32],
+            deadline: 1_797_600_000,
+        };
+        let intent = Intent {
+            id: "01900000-0000-7000-8000-000000000189".to_owned(),
+            org_id: quote.org_id.clone(),
+            treasury_id: quote.treasury_id.clone(),
+            quote_id: quote.id.clone(),
+            policy_id: "01900000-0000-7000-8000-000000000140".to_owned(),
+            proposer_id: "01900000-0000-7000-8000-000000000101".to_owned(),
+            nonce: "0x0505050505050505050505050505050505050505050505050505050505050505".to_owned(),
+            digest: "0x0606060606060606060606060606060606060606060606060606060606060606".to_owned(),
+            deadline: "2026-12-18T12:00:00Z".to_owned(),
+            status: Status::Authorized,
+            revision: 1,
+        };
+        let agg = IntentAggregate {
+            row_no: 1,
+            intent,
+            bound,
+            assisted_funding: false,
+            transitions: Vec::new(),
+            approvals: std::collections::BTreeMap::new(),
+            reservation: None,
+            attempts: Vec::new(),
+            chain_txs: Vec::new(),
+            provider_message: None,
+            receipt: None,
+            dest_actions: Vec::new(),
+            recovery_claims: Vec::new(),
+            funded_at_secs: None,
+            action_failed: false,
+            last_action_attempt: 0,
+        };
+        let t_row = TreasuryRow {
+            row_no: 1,
+            treasury: orbitra_rail_common::Treasury {
+                id: quote.treasury_id.clone(),
+                org_id: quote.org_id.clone(),
+                name: "Test".to_owned(),
+                contract: treasury_c.to_owned(),
+                epoch: DEFAULT_EPOCH_HEX.to_owned(),
+                paused: false,
+                created_at: "2026-12-17T00:00:00Z".to_owned(),
+            },
+            admins: vec![beneficiary_g.to_owned()],
+            operators: vec![beneficiary_g.to_owned()],
+            spend_suppressed: false,
+            lifetime_dispatched_by_asset: std::collections::BTreeMap::new(),
+            daily_used_by_asset_day: std::collections::BTreeMap::new(),
+        };
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("rt");
+
+        cfg.rails.sepolia_rpc_url = spawn_http_mock(&format!(
+            r#"{{"jsonrpc":"2.0","id":1,"result":"0x{:064x}"}}"#,
+            0u64
+        ));
+        let (approve_prep, _) = rt
+            .block_on(prepare_dispatch_payload(
+                &cfg,
+                &agg,
+                &quote,
+                [4u8; 32],
+                &t_row,
+                explicit_signer,
+                "01900000-0000-7000-8000-000000000198",
+                1_797_500_000,
+                "2026-12-18T00:10:00Z",
+                "tr-cctp-approve",
+            ))
+            .expect("approve phase")
+            .expect("returns approve payload");
+        assert_eq!(approve_prep.phase, Phase::Approve);
+        assert_eq!(approve_prep.signer, explicit_signer);
+        let raw_approve = base64_decode(&approve_prep.unsigned).expect("valid b64");
+        let parsed_approve: serde_json::Value = serde_json::from_slice(&raw_approve).expect("json");
+        assert_eq!(parsed_approve["signer"], explicit_signer);
+        assert_eq!(parsed_approve["method"], "approve");
+        assert!(parsed_approve["to"]
+            .as_str()
+            .is_some_and(|v| v.eq_ignore_ascii_case("0x1c7d4b196cb0c7b01d743fbc6116a902379c7238")));
+        assert!(parsed_approve["data"]
+            .as_str()
+            .is_some_and(|d| d.starts_with("0x095ea7b3")));
+
+        cfg.rails.sepolia_rpc_url = spawn_http_mock(&format!(
+            r#"{{"jsonrpc":"2.0","id":1,"result":"0x{:064x}"}}"#,
+            1_000_000u64
+        ));
+        let (dispatch_prep, _) = rt
+            .block_on(prepare_dispatch_payload(
+                &cfg,
+                &agg,
+                &quote,
+                [4u8; 32],
+                &t_row,
+                explicit_signer,
+                "01900000-0000-7000-8000-000000000197",
+                1_797_500_000,
+                "2026-12-18T00:10:00Z",
+                "tr-cctp-dispatch",
+            ))
+            .expect("dispatch phase")
+            .expect("returns deposit payload");
+        assert_eq!(dispatch_prep.phase, Phase::Dispatch);
+        assert_eq!(dispatch_prep.signer, explicit_signer);
+        let raw_dispatch = base64_decode(&dispatch_prep.unsigned).expect("valid b64");
+        let parsed_dispatch: serde_json::Value =
+            serde_json::from_slice(&raw_dispatch).expect("json");
+        assert_eq!(parsed_dispatch["signer"], explicit_signer);
+        assert_eq!(parsed_dispatch["method"], "depositForBurnWithHook");
+        assert_eq!(parsed_dispatch["to"], SEPOLIA_MESSENGER);
     }
 }
