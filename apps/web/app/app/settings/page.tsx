@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { AppShellProvider, SettingsView } from "../../../src/controls";
+import { AppShellProvider } from "../../../src/ui/app-shell";
+import { SettingsView } from "../../../src/ui/views/settings";
 
 export const metadata: Metadata = {
   title: "Settings | Orbitra",

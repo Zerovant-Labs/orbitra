@@ -40,36 +40,42 @@ const STORAGE_KEY = "orbitra-hero-light";
 interface LightTheme {
   base: string;
   glowInner: string;
+  glowMid: string;
   glowOuter: string;
   smoke: string[];
   smokeAlpha: number;
-  embers: { core: string; glow: string }[];
+  embers: { core: string; glow: string; trail: string }[];
+  isLight: boolean;
 }
 
 const THEMES: Record<HeroLight, LightTheme> = {
   ember: {
     base: "#0d0708",
     glowInner: "rgba(196, 52, 24, 0.34)",
-    glowOuter: "rgba(120, 22, 12, 0.14)",
+    glowMid: "rgba(120, 22, 12, 0.16)",
+    glowOuter: "rgba(120, 22, 12, 0.04)",
     smoke: ["#8c7a76", "#b79d93", "#b8472a", "#7e2a1f"],
     smokeAlpha: 1.0,
     embers: [
-      { core: "#fff1d0", glow: "rgba(255, 170, 70, 0.8)" },
-      { core: "#ffb347", glow: "rgba(255, 120, 40, 0.8)" },
-      { core: "#ff5a2a", glow: "rgba(230, 50, 20, 0.8)" },
+      { core: "#fff1d0", glow: "rgba(255, 170, 70, 0.8)", trail: "rgba(255, 90, 30, 0)" },
+      { core: "#ffb347", glow: "rgba(255, 120, 40, 0.8)", trail: "rgba(255, 90, 30, 0)" },
+      { core: "#ff5a2a", glow: "rgba(230, 50, 20, 0.8)", trail: "rgba(230, 50, 20, 0)" },
     ],
+    isLight: false,
   },
   light: {
     base: "#f6f4ef",
-    glowInner: "rgba(224, 120, 47, 0.16)",
-    glowOuter: "rgba(196, 83, 27, 0.06)",
-    smoke: ["#e6ddd2", "#dcd1c4", "#f0d6c2", "#cfd7e6"],
-    smokeAlpha: 0.42,
+    glowInner: "rgba(255, 202, 150, 0.42)",
+    glowMid: "rgba(247, 214, 182, 0.22)",
+    glowOuter: "rgba(246, 244, 239, 0)",
+    smoke: ["#fffaf2", "#fce7d2", "#f4d5c0", "#e6ecf7"],
+    smokeAlpha: 0.26,
     embers: [
-      { core: "#c4531b", glow: "rgba(196, 83, 27, 0.42)" },
-      { core: "#e0782f", glow: "rgba(224, 120, 47, 0.36)" },
-      { core: "#946400", glow: "rgba(148, 100, 0, 0.28)" },
+      { core: "#ffffff", glow: "rgba(255, 186, 112, 0.52)", trail: "rgba(240, 164, 94, 0)" },
+      { core: "#fff7e2", glow: "rgba(242, 154, 78, 0.48)", trail: "rgba(224, 128, 60, 0)" },
+      { core: "#fff2d4", glow: "rgba(228, 126, 72, 0.44)", trail: "rgba(196, 108, 68, 0)" },
     ],
+    isLight: true,
   },
 };
 
@@ -284,15 +290,16 @@ function useSmokeAndEmbers(light: HeroLight) {
 
         const gradRadius = Math.max(1, W * 0.8);
         const bgGrad = ctx.createRadialGradient(
-          W * 0.68,
-          H * 0.9,
+          W * (theme.isLight ? 0.72 : 0.68),
+          H * (theme.isLight ? 0.86 : 0.9),
           20,
           W * 0.62,
           H * 0.62,
           gradRadius,
         );
         bgGrad.addColorStop(0, theme.glowInner);
-        bgGrad.addColorStop(0.5, theme.glowOuter);
+        bgGrad.addColorStop(0.45, theme.glowMid);
+        bgGrad.addColorStop(0.85, theme.glowOuter);
         bgGrad.addColorStop(1, "rgba(0,0,0,0)");
         ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, W, H);
@@ -332,12 +339,13 @@ function useSmokeAndEmbers(light: HeroLight) {
           }
         }
 
-        // Embers fly up and to the right at exactly 45 degrees (+x, -y), fading in and out over their life.
+        // Embers / sunlit comet-stars fly up and to the right at 45 degrees (+x, -y).
         ctx.save();
         try {
-          ctx.globalCompositeOperation = light === "light" ? "source-over" : "lighter";
+          ctx.globalCompositeOperation = theme.isLight ? "source-over" : "lighter";
           ctx.lineCap = "round";
-          for (const e of embers) {
+          for (let ei = 0; ei < embers.length; ei += 1) {
+            const e = embers[ei];
             if (!reducedMotion) {
               e.age += dt;
               if (e.age >= e.life || e.y < -40 || e.x > W + 40) {
@@ -350,35 +358,105 @@ function useSmokeAndEmbers(light: HeroLight) {
             const t = e.age / Math.max(0.001, e.life);
             const envelope = Math.min(1, t * 6) * Math.min(1, (1 - t) * 3.2);
             const twinkle = 0.75 + 0.25 * Math.sin(simTime * 6 + e.phase);
-            const textSafe = e.x < W * 0.3 ? 0.55 : 1.0;
+            const textSafe = e.x < W * 0.34 ? (theme.isLight ? 0.38 : 0.55) : 1.0;
             const alpha = Math.max(0, envelope * twinkle * textSafe);
             if (alpha <= 0.02 || !Number.isFinite(e.x) || !Number.isFinite(e.y)) continue;
 
             const tone = theme.embers[e.tone] ?? theme.embers[0];
-            const tx = e.x - COS45 * e.tail;
-            const ty = e.y + SIN45 * e.tail;
-            const trail = ctx.createLinearGradient(tx, ty, e.x, e.y);
-            trail.addColorStop(0, light === "light" ? "rgba(196, 83, 27, 0)" : "rgba(255, 90, 30, 0)");
-            trail.addColorStop(0.7, tone.glow);
-            trail.addColorStop(1, tone.core);
-            ctx.globalAlpha = alpha * (light === "light" ? 0.55 : 0.85);
-            ctx.strokeStyle = trail;
-            ctx.lineWidth = Math.max(1.2, e.size * 0.7);
-            ctx.beginPath();
-            ctx.moveTo(tx, ty);
-            ctx.lineTo(e.x, e.y);
-            ctx.stroke();
+            const tailLen = theme.isLight ? e.tail * 2.15 : e.tail;
+            const tx = e.x - COS45 * tailLen;
+            const ty = e.y + SIN45 * tailLen;
 
-            const haloR = Math.max(1, e.size * 3.6);
-            const halo = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, haloR);
-            halo.addColorStop(0, tone.core);
-            halo.addColorStop(0.35, tone.glow);
-            halo.addColorStop(1, "rgba(0,0,0,0)");
-            ctx.globalAlpha = alpha;
-            ctx.fillStyle = halo;
-            ctx.beginPath();
-            ctx.arc(e.x, e.y, haloR, 0, Math.PI * 2);
-            ctx.fill();
+            if (theme.isLight) {
+              // Layer 1: subtle warm amber under-streak so golden tails pop naturally over cream
+              const outerTrail = ctx.createLinearGradient(tx, ty, e.x, e.y);
+              outerTrail.addColorStop(0, "rgba(224, 134, 68, 0)");
+              outerTrail.addColorStop(0.55, "rgba(232, 146, 76, 0.28)");
+              outerTrail.addColorStop(0.88, "rgba(244, 174, 96, 0.58)");
+              outerTrail.addColorStop(1, "rgba(255, 224, 168, 0.85)");
+              ctx.globalAlpha = alpha * 0.82;
+              ctx.strokeStyle = outerTrail;
+              ctx.lineWidth = Math.max(1.2, e.size * 0.95);
+              ctx.beginPath();
+              ctx.moveTo(tx, ty);
+              ctx.lineTo(e.x, e.y);
+              ctx.stroke();
+
+              // Razor-thin luminous inner filament
+              const coreTrail = ctx.createLinearGradient(
+                e.x - COS45 * tailLen * 0.65,
+                e.y + SIN45 * tailLen * 0.65,
+                e.x,
+                e.y,
+              );
+              coreTrail.addColorStop(0, "rgba(255, 240, 204, 0)");
+              coreTrail.addColorStop(0.75, "rgba(255, 232, 180, 0.72)");
+              coreTrail.addColorStop(1, "rgba(255, 255, 255, 0.96)");
+              ctx.globalAlpha = alpha * 0.9;
+              ctx.strokeStyle = coreTrail;
+              ctx.lineWidth = Math.max(0.75, e.size * 0.36);
+              ctx.beginPath();
+              ctx.moveTo(e.x - COS45 * tailLen * 0.65, e.y + SIN45 * tailLen * 0.65);
+              ctx.lineTo(e.x, e.y);
+              ctx.stroke();
+
+              // Layer 2: sunlit apricot-gold atmospheric halo
+              const haloR = Math.max(3, e.size * 5.2);
+              const halo = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, haloR);
+              halo.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+              halo.addColorStop(0.18, "rgba(255, 224, 152, 0.78)");
+              halo.addColorStop(0.45, tone.glow);
+              halo.addColorStop(1, "rgba(255, 198, 128, 0)");
+              ctx.globalAlpha = alpha * 0.92;
+              ctx.fillStyle = halo;
+              ctx.beginPath();
+              ctx.arc(e.x, e.y, haloR, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Layer 3: pinpoint bright white-gold star core + delicate 4-point diffraction glint
+              const coreR = Math.max(1.0, e.size * 0.56);
+              ctx.globalAlpha = Math.min(1, alpha * 1.15);
+              ctx.fillStyle = "#ffffff";
+              ctx.beginPath();
+              ctx.arc(e.x, e.y, coreR, 0, Math.PI * 2);
+              ctx.fill();
+
+              if (ei % 6 === 0 && alpha > 0.35) {
+                const glint = Math.max(4, e.size * 3.8);
+                ctx.globalAlpha = alpha * 0.68;
+                ctx.strokeStyle = "#d97d32";
+                ctx.lineWidth = 0.8;
+                ctx.beginPath();
+                ctx.moveTo(e.x - glint, e.y);
+                ctx.lineTo(e.x + glint, e.y);
+                ctx.moveTo(e.x, e.y - glint);
+                ctx.lineTo(e.x, e.y + glint);
+                ctx.stroke();
+              }
+            } else {
+              const trail = ctx.createLinearGradient(tx, ty, e.x, e.y);
+              trail.addColorStop(0, tone.trail);
+              trail.addColorStop(0.7, tone.glow);
+              trail.addColorStop(1, tone.core);
+              ctx.globalAlpha = alpha * 0.85;
+              ctx.strokeStyle = trail;
+              ctx.lineWidth = Math.max(1.2, e.size * 0.7);
+              ctx.beginPath();
+              ctx.moveTo(tx, ty);
+              ctx.lineTo(e.x, e.y);
+              ctx.stroke();
+
+              const haloR = Math.max(1, e.size * 3.6);
+              const halo = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, haloR);
+              halo.addColorStop(0, tone.core);
+              halo.addColorStop(0.35, tone.glow);
+              halo.addColorStop(1, "rgba(0,0,0,0)");
+              ctx.globalAlpha = alpha;
+              ctx.fillStyle = halo;
+              ctx.beginPath();
+              ctx.arc(e.x, e.y, haloR, 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
         } finally {
           ctx.restore();
@@ -403,6 +481,32 @@ function useSmokeAndEmbers(light: HeroLight) {
   }, [light]);
 
   return canvasRef;
+}
+
+export function HeroStarfieldCanvas({ className = "orb-hero-starfield" }: { className?: string }) {
+  const [light, setLight] = useState<HeroLight>("ember");
+
+  useEffect(() => {
+    const read = () => {
+      const attr = document.documentElement.getAttribute("data-theme");
+      setLight(attr === "light" ? "light" : "ember");
+    };
+    read();
+    const mo = new MutationObserver(read);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const onThemeChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      setLight(detail === "light" ? "light" : "ember");
+    };
+    window.addEventListener("orbitra-theme-change", onThemeChange);
+    return () => {
+      mo.disconnect();
+      window.removeEventListener("orbitra-theme-change", onThemeChange);
+    };
+  }, []);
+
+  const canvasRef = useSmokeAndEmbers(light);
+  return <canvas ref={canvasRef} className={className} aria-hidden="true" />;
 }
 
 export function AnimatedShaderHero({

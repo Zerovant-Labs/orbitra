@@ -46,10 +46,10 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
   {
     id: "UI-01",
     route: "/",
-    title: "Move capital across chains. Know it settles. | Orbitra",
-    description: "Set treasury limits, follow funds across networks and verify the destination action.",
-    h1: "Move capital across chains. Know it settles.",
-    lead: "Set treasury limits, follow funds across networks and verify the destination action.",
+    title: "One treasury. Multiple chains. Verify every outcome. | Orbitra",
+    description: "Set your spending limits once. Orbitra moves funds between Stellar and Ethereum Sepolia, then confirms what happened on the other side.",
+    h1: "One treasury. Multiple chains. Verify every outcome.",
+    lead: "Set your spending limits once. Orbitra moves funds between Stellar and Ethereum Sepolia, then confirms what happened on the other side.",
     orderedRegions: [
       "A transfer can arrive before the job is done.",
       "From intent to verified outcome.",
@@ -296,11 +296,10 @@ describe("E08-A design tokens, safety, and shell", () => {
 
   test("original Orbitra SVG logo, skip link, header order, and footer groups match specification", () => {
     const layoutSrc = fs.readFileSync(path.join(WEB_DIR, "app/layout.tsx"), "utf8");
-    const errorSrc = fs.readFileSync(path.join(WEB_DIR, "app/error.tsx"), "utf8");
-
+    const shellSrc = fs.readFileSync(path.join(WEB_DIR, "src/ui/public-shell.tsx"), "utf8");
     const brandSrc = fs.readFileSync(path.join(WEB_DIR, "src/brand.ts"), "utf8");
-    assert.match(errorSrc, /OrbitraMark/);
-    assert.match(errorSrc, /OrbitraWordmark/);
+    assert.match(shellSrc, /className="brand"/);
+    assert.match(shellSrc, /footer-wordmark/);
     assert.match(brandSrc, /export const MARK_PATHS/);
     assert.match(brandSrc, /export const WORDMARK_PATHS/);
     assert.match(layoutSrc, /href="#main-content"/);

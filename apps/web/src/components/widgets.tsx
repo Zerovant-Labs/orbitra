@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Orbitra, OrbitraUnavailableError } from "@orbitra/sdk";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import type { CanonicalRouteEntry, DocSearchResult, Mode } from "../docs";
 
 export function CopyCodeButton({
@@ -12,21 +12,18 @@ export function CopyCodeButton({
   text: string;
   label?: string;
 }) {
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const [copied, setCopied] = useState(false);
 
   async function handleCopy() {
     try {
-      if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
-        setCopyState("failed");
-        window.setTimeout(() => setCopyState("idle"), 2500);
-        return;
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
       }
-      await navigator.clipboard.writeText(text);
-      setCopyState("copied");
-      window.setTimeout(() => setCopyState("idle"), 2000);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      setCopyState("failed");
-      window.setTimeout(() => setCopyState("idle"), 2500);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
     }
   }
 
@@ -38,10 +35,10 @@ export function CopyCodeButton({
         onClick={handleCopy}
         aria-label={`${label} snippet`}
       >
-        {copyState === "copied" ? "Copied" : copyState === "failed" ? "Copy failed" : label}
+        {copied ? "Copied" : label}
       </button>
       <span className="orb-muted" aria-live="polite">
-        {copyState === "copied" ? "Copied." : copyState === "failed" ? "Clipboard unavailable." : ""}
+        {copied ? "Copied." : ""}
       </span>
     </span>
   );
@@ -50,20 +47,80 @@ export function CopyCodeButton({
 export function CodeBlockPanel({
   code,
   language,
+  children,
 }: {
   code: string;
   language: string;
+  children?: ReactNode;
 }) {
   return (
-    <div className="orb-code-block" style={{ minWidth: 0, maxWidth: "100%" }}>
-      <div className="orb-code-header" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
-        <span className="orb-mono">{language}</span>
+    <div className="orb-code-block">
+      <div className="orb-code-header">
+        <span className="orb-mono orb-code-lang">{language}</span>
         <CopyCodeButton text={code} label="Copy" />
       </div>
-      <pre className="orb-code-pre" style={{ maxWidth: "100%", overflowX: "auto", overscrollBehaviorX: "contain" }}>
-        <code>{code}</code>
+      <pre className="orb-code-pre" tabIndex={0}>
+        <code>{children ?? code}</code>
       </pre>
     </div>
+  );
+}
+
+export function DocsToc({
+  items,
+  label: _label,
+  spy = true,
+}: {
+  items: readonly { id: string; text: string; depth: 2 | 3 }[];
+  label: string;
+  spy?: boolean;
+}) {
+  const [active, setActive] = useState<string>("");
+
+  useEffect(() => {
+    // Headings are rendered by the shared markdown renderer without ids; assign
+    // the same deterministic ids the server used to build this list, by order.
+    const headings = Array.from(
+      document.querySelectorAll<HTMLElement>(".docs-main .article h2, .docs-main .article h3"),
+    );
+    headings.forEach((heading, index) => {
+      const item = items[index];
+      if (item && !heading.id) {
+        heading.id = item.id;
+      }
+    });
+    if (!spy || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.filter((entry) => entry.isIntersecting);
+        if (visible.length > 0) {
+          setActive(visible[0].target.id);
+        }
+      },
+      { rootMargin: "-80px 0px -70% 0px" },
+    );
+    headings.forEach((heading) => observer.observe(heading));
+    return () => observer.disconnect();
+  }, [items, spy]);
+
+  return (
+    <>
+      {items.map((item) => (
+        <a
+          key={item.id}
+          href={`#${item.id}`}
+          data-scroll={item.id}
+          data-depth={item.depth}
+          className={active === item.id ? "is-active" : undefined}
+          aria-current={active === item.id ? "location" : undefined}
+          style={item.depth === 3 ? { paddingLeft: 12 } : undefined}
+        >
+          {item.text}
+        </a>
+      ))}
+    </>
   );
 }
 
@@ -649,49 +706,36 @@ export function DocsSearchClient({
     : [];
 
   return (
-    <section className="orb-panel" aria-labelledby="docs-search-heading">
-      <h2 id="docs-search-heading">Search</h2>
-      <div className="orb-field">
-        <label htmlFor={inputId} className="orb-label">
-          Search documentation by title or topic
-        </label>
-        <input
-          id={inputId}
-          type="search"
-          className="orb-input"
-          placeholder="Search policies, CCTP, recovery, errors..."
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
+    <div className="doc-search" role="search">
+      <label htmlFor={inputId} className="field-label">
+        Search all {entries.length} documentation pages
+      </label>
+      <input
+        id={inputId}
+        type="search"
+        placeholder="Search policies, CCTP, recovery, errors..."
+        autoComplete="off"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      <p className="orb-sr-only" aria-live="polite">
+        {normalized
+          ? `${matches.length} matching documentation ${matches.length === 1 ? "page" : "pages"} for "${query.trim()}".`
+          : ""}
+      </p>
+      <div className={normalized ? "doc-results open" : "doc-results"} id="doc-results" data-lenis-prevent>
+        {normalized && matches.length === 0 ? (
+          <p className="search-row small">No documentation pages match that query.</p>
+        ) : null}
+        {matches.map((item) => (
+          <Link key={item.id} href={item.href} className="search-row">
+            <b>{item.title}</b>
+            <small>
+              {item.section} - {item.description}
+            </small>
+          </Link>
+        ))}
       </div>
-      {normalized ? (
-        <div className="orb-stack-12">
-          <p className="orb-muted" aria-live="polite">
-            {matches.length} matching documentation {matches.length === 1 ? "page" : "pages"} for &quot;{query.trim()}&quot;.
-          </p>
-          {matches.length === 0 ? (
-            <p className="orb-muted">No documentation pages match that query.</p>
-          ) : (
-            <ul className="orb-search-results">
-              {matches.map((item) => (
-                <li key={item.id} className="orb-search-item">
-                  <div className="orb-stack-8">
-                    <div className="orb-row-wrap">
-                      <Link href={item.href}>{item.title}</Link>
-                      <span className="orb-chip orb-chip-unknown">{item.section}</span>
-                    </div>
-                    <p className="orb-muted">{item.description}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ) : (
-        <p className="orb-muted">
-          Enter a keyword to search across all {entries.length} canonical Orbitra documentation pages.
-        </p>
-      )}
-    </section>
+    </div>
   );
 }

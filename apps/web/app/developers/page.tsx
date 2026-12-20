@@ -1,7 +1,18 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { CodeBlockPanel } from "../../src/components/widgets";
 import { API_VERSION, getCanonicalUrl, getOrbitraMode } from "../../src/docs";
+import { CodePanel } from "../../src/ui/marketing/code-panel";
+import {
+  BtnLink,
+  Card,
+  ExtLink,
+  Feature,
+  Icon,
+  Kv,
+  LiveBadge,
+  Pill,
+  PubSub,
+  TextLink,
+} from "../../src/ui/marketing/kit";
 
 export const metadata: Metadata = {
   title: "Build with Orbitra | Orbitra",
@@ -29,111 +40,111 @@ export default function DevelopersPage() {
   const isTestnet = mode === "TESTNET";
 
   return (
-    <div className="orb-container">
-      <div className="orb-grid">
-        <header className="orb-hero-panel orb-span-full">
-          <div className="orb-row-wrap">
-            <span className="orb-chip orb-chip-accent">API {API_VERSION} · {mode}</span>
-            <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
-              {isTestnet ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
-            </span>
-          </div>
-          <h1 className="orb-hero-title">Build with Orbitra</h1>
-          <p className="orb-lead">
-            Request a quote, prepare a transfer and inspect its receipt with the SDK.
-          </p>
-          <div className="orb-row-wrap">
-            <Link href="/docs/developers/api-reference" className="orb-btn orb-btn-primary">
-              Open API reference
-            </Link>
-            <Link href="/docs/developers/sdk" className="orb-btn orb-btn-secondary">
-              Read SDK guide
-            </Link>
-          </div>
-        </header>
-
-        <div className="orb-rail-nav" style={{ minWidth: 0 }}>
-          <nav className="orb-panel" aria-label="Developer sections">
-            <h2>Developer sections</h2>
-            <ul className="orb-docs-nav-list">
-              <li><a href="#dev-quickstart" className="orb-docs-nav-link">Quickstart</a></li>
-              <li><a href="#dev-api" className="orb-docs-nav-link">API</a></li>
-              <li><a href="#dev-events" className="orb-docs-nav-link">Events</a></li>
-              <li><a href="#dev-examples" className="orb-docs-nav-link">Examples</a></li>
-              <li><a href="#dev-source" className="orb-docs-nav-link">Source</a></li>
-            </ul>
-          </nav>
+    <main id="main-content" tabIndex={-1}>
+      <PubSub
+        kicker="Developers"
+        badges={
+          <>
+            <Pill tone="brand">
+              API {API_VERSION} · {mode}
+            </Pill>
+            <LiveBadge mode={mode} />
+          </>
+        }
+        title="Build with Orbitra"
+        desc="Request a quote, prepare a transfer and inspect its receipt with the SDK. The typed API and clients share one schema."
+        actions={
+          <>
+            <BtnLink href="/docs/developers/api-reference" primary>
+              Open API reference <Icon name="arrow" />
+            </BtnLink>
+            <BtnLink href="/docs/developers/sdk">Read SDK guide</BtnLink>
+          </>
+        }
+      />
+      <div className="wrap page-block">
+        <div className="grid g2">
+          <Card id="dev-quickstart">
+            <div className="card-heading">
+              <h3>Quickstart · TypeScript SDK</h3>
+              <Pill tone="brand">API {API_VERSION}</Pill>
+            </div>
+            <p style={{ marginBottom: 14 }}>
+              Install <code>@orbitra/sdk</code> (TypeScript) or <code>orbitra-sdk</code> (Rust), generated from OpenAPI
+              3.1.0. Standalone clients under <code>examples/</code> support <code>health</code>, <code>routes</code>,{" "}
+              <code>quickstart</code> and <code>inspect</code>.
+            </p>
+            <CodePanel code={QUICKSTART_TS} language="TypeScript" />
+            <div style={{ marginTop: 15 }}>
+              <TextLink href="/docs/developers/sdk">SDK guide</TextLink>
+            </div>
+          </Card>
+          <Card id="dev-api">
+            <div className="card-heading">
+              <h3>API · runtime endpoints</h3>
+              <Pill tone="info">Read-only discovery</Pill>
+            </div>
+            <p style={{ marginBottom: 14 }}>
+              Public endpoints report health, manifest capabilities, networks, assets and route verification status.
+              Authenticated mutations enforce session cookies, CSRF headers and idempotency keys.
+            </p>
+            <CodePanel code={API_SAMPLE} language="HTTP" />
+            <div style={{ marginTop: 15 }}>
+              <TextLink href="/docs/developers/api-reference">API reference</TextLink>
+            </div>
+          </Card>
         </div>
 
-        <div className="orb-rail-primary" style={{ minWidth: 0 }}>
-          <section id="dev-quickstart" className="orb-panel" aria-labelledby="dev-quickstart-h">
-            <h2 id="dev-quickstart-h">Quickstart</h2>
-            <p>
-              Install <code className="orb-mono">@orbitra/sdk</code> (TypeScript) or <code className="orb-mono">orbitra-sdk</code> (Rust) generated directly from OpenAPI 3.1.0. Standalone clients under <code className="orb-mono">examples/</code> support <code className="orb-mono">health</code>, <code className="orb-mono">routes</code>, <code className="orb-mono">quickstart</code>, and <code className="orb-mono">inspect</code>.
-            </p>
-            <CodeBlockPanel code={QUICKSTART_TS} language="typescript" />
-          </section>
+        <div className="grid g3" style={{ marginTop: 17 }}>
+          <Feature
+            icon="activity"
+            title="Events and timeline"
+            desc="State transitions validate against transition.schema.json and expose causal history via the intent timeline. Outbound webhooks are not routed in this release."
+            href="/docs/developers/events-webhooks"
+            label="Event reference"
+          />
+          <Feature
+            icon="alert"
+            title="Error codes"
+            desc="Handle denial, amount precision, unknown submission and discrepancy failures."
+            href="/docs/developers/errors"
+            label="Error reference"
+          />
+          <Feature
+            icon="code"
+            title="Examples"
+            desc="Deterministic worked accounting examples and canonical HTTP fixture vectors under spec/fixtures/."
+            href="/docs/developers/examples"
+            label="View examples"
+          />
+        </div>
 
-          <section id="dev-api" className="orb-panel" aria-labelledby="dev-api-h">
-            <h2 id="dev-api-h">API</h2>
-            <p>
-              Public endpoints report service health, manifest capabilities, networks, assets, and route verification status. Authenticated mutations enforce session cookies, CSRF headers, and strict idempotency keys.
-            </p>
-            <CodeBlockPanel code={API_SAMPLE} language="http" />
-          </section>
-
-          <section id="dev-events" className="orb-panel" aria-labelledby="dev-events-h">
-            <h2 id="dev-events-h">Events</h2>
-            <p>
-              State transitions validate against <code className="orb-mono" style={{ overflowWrap: "anywhere" }}>transition.schema.json</code> and expose causal history via <code className="orb-mono" style={{ overflowWrap: "anywhere" }}>/api/v1/intents/&#123;intentId&#125;/timeline</code>. Outbound webhooks remain disabled in H (Tier P only).
-            </p>
-            <Link href="/docs/developers/events-webhooks" className="orb-footer-link">
-              View events and webhook boundaries
-            </Link>
-          </section>
-
-          <section id="dev-examples" className="orb-panel" aria-labelledby="dev-examples-h">
-            <h2 id="dev-examples-h">Examples</h2>
-            <p>
-              Review deterministic worked accounting examples and canonical HTTP fixture vectors under <code className="orb-mono">spec/fixtures/</code>.
-            </p>
-            <div className="orb-row-wrap">
-              <Link href="/docs/developers/examples" className="orb-btn orb-btn-secondary">
-                Worked examples
-              </Link>
-              <Link href="/docs/developers/errors" className="orb-btn orb-btn-secondary">
-                Error catalog
-              </Link>
-            </div>
-          </section>
-
-          <section id="dev-source" className="orb-panel" aria-labelledby="dev-source-h">
-            <h2 id="dev-source-h">Source</h2>
-            <p>
-              Monorepo workspace target: <code className="orb-mono">Zerovant-Labs/orbitra</code> (<code className="orb-mono">apps/web</code>, <code className="orb-mono">packages/sdk</code>, <code className="orb-mono">packages/generated-types</code>, <code className="orb-mono">crates/*</code>, <code className="orb-mono">contracts/*</code>).
-            </p>
-            <p className="orb-muted" style={{ overflowWrap: "anywhere" }}>
+        <section className="section compact" id="dev-source">
+          <Card>
+            <h3>Source and canonical specification</h3>
+            <Kv label="API version">
+              <code>{API_VERSION}</code>
+            </Kv>
+            <Kv label="Schema">
+              <code>spec/openapi.yaml</code>
+            </Kv>
+            <Kv label="Monorepo">
+              <code>Zerovant-Labs/orbitra</code> (apps/web, packages/sdk, crates/*, contracts/*)
+            </Kv>
+            {isTestnet ? (
+              <Kv label="Source">
+                <ExtLink href="https://github.com/Zerovant-Labs/orbitra/tree/main/spec">spec/</ExtLink>
+              </Kv>
+            ) : null}
+            <p className="small" style={{ margin: "12px 0" }}>
               {isTestnet
                 ? "Connected to live TESTNET manifest routes (/api/v1/capabilities and /api/v1/routes)."
-                : "Public repository link unavailable until publication verification."}
+                : "Local development: no unverified remote proof links are published."}
             </p>
-          </section>
-        </div>
-
-        <aside className="orb-rail-context" aria-label="SDK status" style={{ minWidth: 0 }}>
-          <section className="orb-panel">
-            <h3>Schema pinning</h3>
-            <p className="orb-muted">
-              {isTestnet
-                ? <>Generated from <code className="orb-mono" style={{ overflowWrap: "anywhere" }}>spec/openapi.yaml</code> (<code className="orb-mono">{API_VERSION}</code>). Live CCTP V2, LayerZero OFT V2, and Axelar ITS contracts verified on Stellar Testnet and Sepolia.</>
-                : <>Generated from <code className="orb-mono" style={{ overflowWrap: "anywhere" }}>spec/openapi.yaml</code> (<code className="orb-mono">{API_VERSION}</code>). No unverified remote proof links are published.</>}
-            </p>
-            <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-warning"}>
-              {isTestnet ? "Live API · TESTNET" : "Local development · LOCAL"}
-            </span>
-          </section>
-        </aside>
+            <TextLink href="/docs">Browse all developer documentation</TextLink>
+          </Card>
+        </section>
       </div>
-    </div>
+    </main>
   );
 }

@@ -1556,3 +1556,221 @@ export function Docs({ doc, renderCodeBlock }: DocsProps): ReactNode {
     ),
   );
 }
+
+export type InlineNode =
+  | { type: "text"; value: string }
+  | { type: "code"; value: string }
+  | { type: "strong"; children: InlineNode[] }
+  | { type: "link"; label: string; href: string }
+  | { type: "blocked_link"; label: string; reason: string };
+
+export type MarkdownBlock =
+  | { type: "heading"; depth: 1 | 2 | 3 | 4; children: InlineNode[] }
+  | { type: "paragraph"; children: InlineNode[] }
+  | { type: "code"; language: string; value: string }
+  | { type: "list"; ordered: boolean; items: InlineNode[][] }
+  | { type: "blockquote"; children: InlineNode[] }
+  | { type: "table"; headers: InlineNode[][]; rows: InlineNode[][][] }
+  | { type: "hr" };
+
+export function parseInlineMarkdown(input: string, sourceFile = "docs/index.md"): InlineNode[] {
+  const nodes: InlineNode[] = [];
+  let cursor = 0;
+
+  while (cursor < input.length) {
+    // Inline code `...`
+    if (input[cursor] === "`") {
+      const end = input.indexOf("`", cursor + 1);
+      if (end !== -1) {
+        nodes.push({ type: "code", value: input.slice(cursor + 1, end) });
+        cursor = end + 1;
+        continue;
+      }
+    }
+
+    // Bold **...**
+    if (input.startsWith("**", cursor)) {
+      const end = input.indexOf("**", cursor + 2);
+      if (end !== -1) {
+        nodes.push({
+          type: "strong",
+          children: parseInlineMarkdown(input.slice(cursor + 2, end), sourceFile),
+        });
+        cursor = end + 2;
+        continue;
+      }
+    }
+
+    // Link [label](href)
+    if (input[cursor] === "[") {
+      const closeBracket = input.indexOf("]", cursor + 1);
+      if (closeBracket !== -1 && input[closeBracket + 1] === "(") {
+        const closeParen = input.indexOf(")", closeBracket + 2);
+        if (closeParen !== -1) {
+          const label = input.slice(cursor + 1, closeBracket);
+          const rawHref = input.slice(closeBracket + 2, closeParen);
+          const sanitized = sanitizeDocHref(rawHref, sourceFile);
+          if (sanitized.safe && sanitized.href) {
+            nodes.push({ type: "link", label, href: sanitized.href });
+          } else {
+            nodes.push({
+              type: "blocked_link",
+              label,
+              reason: sanitized.reason ?? "Link unavailable",
+            });
+          }
+          cursor = closeParen + 1;
+          continue;
+        }
+      }
+    }
+
+    // Plain text up to next special token
+    let next = cursor + 1;
+    while (
+      next < input.length &&
+      input[next] !== "`" &&
+      input[next] !== "[" &&
+      !input.startsWith("**", next)
+    ) {
+      next += 1;
+    }
+    nodes.push({ type: "text", value: input.slice(cursor, next) });
+    cursor = next;
+  }
+
+  return nodes;
+}
+
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return trimmed.split("|").map((cell) => cell.trim());
+}
+
+function isTableSeparator(line: string): boolean {
+  const cells = splitTableRow(line);
+  return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+}
+
+export function parseMarkdownToAst(markdown: string, sourceFile = "docs/index.md"): MarkdownBlock[] {
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+  const blocks: MarkdownBlock[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
+
+    // Fenced code block
+    if (trimmed.startsWith("```")) {
+      const language = trimmed.slice(3).trim() || "text";
+      const codeLines: string[] = [];
+      i += 1;
+      while (i < lines.length && !lines[i].trim().startsWith("```")) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) {
+        i += 1;
+      }
+      blocks.push({ type: "code", language, value: codeLines.join("\n") });
+      continue;
+    }
+
+    // Horizontal rule
+    if (/^---+$/.test(trimmed)) {
+      blocks.push({ type: "hr" });
+      i += 1;
+      continue;
+    }
+
+    // Heading
+    const headingMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed);
+    if (headingMatch) {
+      const depth = headingMatch[1].length as 1 | 2 | 3 | 4;
+      blocks.push({
+        type: "heading",
+        depth,
+        children: parseInlineMarkdown(headingMatch[2], sourceFile),
+      });
+      i += 1;
+      continue;
+    }
+
+    // Blockquote
+    if (trimmed.startsWith("> ")) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith("> ")) {
+        quoteLines.push(lines[i].trim().slice(2));
+        i += 1;
+      }
+      blocks.push({
+        type: "blockquote",
+        children: parseInlineMarkdown(quoteLines.join(" "), sourceFile),
+      });
+      continue;
+    }
+
+    // Markdown table
+    if (trimmed.includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      const headers = splitTableRow(line).map((cell) => parseInlineMarkdown(cell, sourceFile));
+      i += 2;
+      const rows: InlineNode[][][] = [];
+      while (i < lines.length && lines[i].trim().includes("|") && lines[i].trim().length > 0) {
+        rows.push(splitTableRow(lines[i]).map((cell) => parseInlineMarkdown(cell, sourceFile)));
+        i += 1;
+      }
+      blocks.push({ type: "table", headers, rows });
+      continue;
+    }
+
+    // Unordered list
+    if (/^[-*]\s+/.test(trimmed)) {
+      const items: InlineNode[][] = [];
+      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+        items.push(parseInlineMarkdown(lines[i].trim().replace(/^[-*]\s+/, ""), sourceFile));
+        i += 1;
+      }
+      blocks.push({ type: "list", ordered: false, items });
+      continue;
+    }
+
+    // Ordered list
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items: InlineNode[][] = [];
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        items.push(parseInlineMarkdown(lines[i].trim().replace(/^\d+\.\s+/, ""), sourceFile));
+        i += 1;
+      }
+      blocks.push({ type: "list", ordered: true, items });
+      continue;
+    }
+
+    // Paragraph
+    const paraLines: string[] = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() !== "" &&
+      !lines[i].trim().startsWith("```") &&
+      !/^#{1,4}\s+/.test(lines[i].trim()) &&
+      !/^[-*]\s+/.test(lines[i].trim()) &&
+      !/^\d+\.\s+/.test(lines[i].trim()) &&
+      !lines[i].trim().startsWith("> ") &&
+      !/^---+$/.test(lines[i].trim())
+    ) {
+      paraLines.push(lines[i].trim());
+      i += 1;
+    }
+    blocks.push({
+      type: "paragraph",
+      children: parseInlineMarkdown(paraLines.join(" "), sourceFile),
+    });
+  }
+
+  return blocks;
+}

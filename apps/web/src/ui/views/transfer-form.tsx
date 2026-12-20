@@ -1,0 +1,261 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import {
+  FIXTURE_IDS,
+  hasSeventhDigitDust,
+  isPositiveCanonicalAmount,
+  useTreasury,
+  type Action,
+  type ActionGuardResult,
+  type Decision,
+  type Quote,
+  type RouteId,
+} from "../../client";
+import { AppFrame } from "../app-shell";
+import { AlertBox, Card, CardHead, Empty, Field, GuardNotice, Kv, Pill } from "./transfer-bits";
+
+export function TransferForm() {
+  const { state, guard, requestQuote, createTransferIntent, evaluateTransferIntent } = useTreasury();
+  const router = useRouter();
+  const [accountId, setAccountId] = useState<string>(
+    state.mode === "LOCAL" ? FIXTURE_IDS.primaryAccountId : "",
+  );
+  const [asset, setAsset] = useState<string>(
+    state.mode === "LOCAL" ? FIXTURE_IDS.usdcStellarAsset : "",
+  );
+  const [route, setRoute] = useState<RouteId>("cctp-stellar-sepolia-usdc-v1");
+  const [gross, setGross] = useState("10000000");
+  const [beneficiary, setBeneficiary] = useState<string>(
+    state.mode === "LOCAL" ? FIXTURE_IDS.sepoliaBeneficiary : "",
+  );
+  const [action, setAction] = useState<Action>("REFERENCE_DEPOSIT");
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [createdIntentId, setCreatedIntentId] = useState<string | null>(null);
+  const [decision, setDecision] = useState<Decision | null>(null);
+  const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
+
+  useEffect(() => {
+    const firstValid =
+      state.accounts.find((a) => a.treasuryId === state.activeTreasuryId && a.enabled) ?? state.accounts[0];
+    if (firstValid && !state.accounts.some((a) => a.id === accountId && a.enabled)) {
+      setAccountId(firstValid.id);
+    }
+  }, [state.accounts, state.activeTreasuryId, accountId]);
+
+  useEffect(() => {
+    if (state.lastQuote) setQuote(state.lastQuote);
+  }, [state.lastQuote]);
+
+  useEffect(() => {
+    if (state.lastCreatedIntentId) setCreatedIntentId(state.lastCreatedIntentId);
+  }, [state.lastCreatedIntentId]);
+
+  useEffect(() => {
+    if (state.lastSimulationDecision) setDecision(state.lastSimulationDecision);
+  }, [state.lastSimulationDecision]);
+
+  const activePolicy =
+    state.policies.find((p) => p.treasuryId === state.activeTreasuryId && p.state === "ACTIVE") ??
+    state.policies[0];
+  const quoteGuard = guard("quote", { hasActiveGrant: state.delegations.some((d) => !d.revoked) });
+  const createGuard = guard("createIntent", {
+    requiresFreshQuote: true,
+    quoteExpiresAt: quote?.expiresAt,
+  });
+  const evalGuard = guard("evaluate");
+
+  const dustWarning = isPositiveCanonicalAmount(gross) && hasSeventhDigitDust(gross);
+  const steps = ["Route & amount", "Quote", "Policy check", "Approval", "Dispatch"];
+  const stepClass = (i: number) =>
+    i === 0 ? (quote ? "done" : "active") : i === 1 ? (quote ? (createdIntentId ? "done" : "active") : "") : i === 2 ? (createdIntentId ? (decision ? "done" : "active") : "") : i === 3 && decision ? "active" : "";
+
+  return (
+    <AppFrame
+      title="New transfer"
+      description="Check the route, beneficiary, fee ceiling and minimum receipt."
+      actions={
+        <Link href="/app/transfers" className="btn">
+          &larr; Transfers
+        </Link>
+      }
+    >
+      <div className="flow-steps">
+        {steps.map((x, i) => (
+          <div key={x} className={`flowstep ${stepClass(i)}`.trim()}>
+            {i + 1} · {x}
+          </div>
+        ))}
+      </div>
+
+      {feedback && !feedback.allowed ? (
+        <div style={{ marginBottom: 16 }}>
+          <GuardNotice guardResult={feedback} />
+        </div>
+      ) : null}
+
+      <div className="app-split">
+        <div className="stack">
+          <Card labelledBy="nt-source-h">
+            <CardHead title="Source" id="nt-source-h" />
+            <div className="form-grid">
+              <Field label="Source treasury account" htmlFor="nt-account" full>
+                <select id="nt-account" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+                  {state.accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.network} · {a.address}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <h4 style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>Asset</h4>
+              <Field label="Source asset" htmlFor="nt-asset">
+                <select id="nt-asset" value={asset} onChange={(e) => setAsset(e.target.value)}>
+                  <option value={FIXTURE_IDS.usdcStellarAsset}>Stellar Testnet USDC (7 decimals)</option>
+                  <option value={FIXTURE_IDS.usdcSepoliaAsset}>Sepolia USDC (6 decimals)</option>
+                  <option value={FIXTURE_IDS.orblzAsset}>ORBLZ (7 decimals)</option>
+                  <option value="stellar:testnet/credit/ORBAX:CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4">
+                    ORBAX (7 decimals)
+                  </option>
+                </select>
+              </Field>
+              <h4 style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>Direction</h4>
+              <Field label="Directed route" htmlFor="nt-route">
+                <select id="nt-route" value={route} onChange={(e) => setRoute(e.target.value as RouteId)}>
+                  <option value="cctp-stellar-sepolia-usdc-v1">cctp-stellar-sepolia-usdc-v1 (Stellar -&gt; Sepolia)</option>
+                  <option value="cctp-sepolia-stellar-usdc-v1">cctp-sepolia-stellar-usdc-v1 (Sepolia -&gt; Stellar)</option>
+                  <option value="oft-stellar-sepolia-orblz-v1">oft-stellar-sepolia-orblz-v1 (Stellar -&gt; Sepolia)</option>
+                  <option value="its-stellar-sepolia-orbax-v1">its-stellar-sepolia-orbax-v1 (Stellar -&gt; Sepolia)</option>
+                </select>
+              </Field>
+              <Field label="Destination beneficiary" htmlFor="nt-ben" help="Must match policy allowlist." full>
+                <input id="nt-ben" value={beneficiary} onChange={(e) => setBeneficiary(e.target.value)} />
+              </Field>
+            </div>
+          </Card>
+
+          <Card labelledBy="nt-amt-h">
+            <CardHead title="Amount and destination action" id="nt-amt-h" />
+            <div className="form-grid">
+              <Field label="Gross atomic units (7 decimals)" htmlFor="nt-gross">
+                <input id="nt-gross" inputMode="numeric" value={gross} onChange={(e) => setGross(e.target.value)} />
+              </Field>
+              <h4 style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>Action</h4>
+              <Field label="Destination action" htmlFor="nt-action">
+                <select id="nt-action" value={action} onChange={(e) => setAction(e.target.value as Action)}>
+                  <option value="REFERENCE_DEPOSIT">REFERENCE_DEPOSIT</option>
+                  <option value="TRANSFER">TRANSFER</option>
+                </select>
+              </Field>
+            </div>
+            <div className="data-note" style={{ marginTop: 14 }}>
+              Amounts must be exactly representable. Stellar to Sepolia on CCTP and OFT rejects seventh-digit dust.
+            </div>
+            {dustWarning ? (
+              <div style={{ marginTop: 12 }}>
+                <AlertBox
+                  title="Invalid amount"
+                  desc="Reject seventh-digit dust on 7-to-6 routes (amount must be divisible by 10)."
+                  tone="error"
+                  role="alert"
+                />
+              </div>
+            ) : null}
+          </Card>
+
+          <Card labelledBy="nt-quote-h">
+            <CardHead title="Quote" id="nt-quote-h" />
+            <GuardNotice guardResult={quoteGuard} />
+            <div className="flex wraprow" style={{ marginTop: quoteGuard.allowed ? 0 : 12 }}>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={!quoteGuard.allowed}
+                onClick={() => {
+                  const res = requestQuote(route, accountId, asset, gross, beneficiary, action);
+                  setFeedback(res.guard);
+                  if (res.quote) setQuote(res.quote);
+                }}
+              >
+                Get quote
+              </button>
+            </div>
+          </Card>
+
+          <Card labelledBy="nt-policy-h">
+            <CardHead title="Policy" id="nt-policy-h" />
+            <GuardNotice guardResult={createGuard} />
+            <div className="flex wraprow" style={{ marginTop: createGuard.allowed ? 0 : 12 }}>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={!createGuard.allowed || !quote || !activePolicy}
+                onClick={() => {
+                  if (!quote || !activePolicy) return;
+                  const res = createTransferIntent(quote.id, activePolicy.id);
+                  setFeedback(res.guard);
+                  if (res.intentId) setCreatedIntentId(res.intentId);
+                }}
+              >
+                Create intent
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={!evalGuard.allowed || !createdIntentId}
+                onClick={() => {
+                  if (!createdIntentId) return;
+                  const res = evaluateTransferIntent(createdIntentId);
+                  setFeedback(res.guard);
+                  if (res.decision) setDecision(res.decision);
+                  if (res.guard.allowed) router.push(`/app/transfers/${createdIntentId}`);
+                }}
+              >
+                Check policy
+              </button>
+            </div>
+            {decision ? <p style={{ marginTop: 12 }}>{decision.reasons.join(" ")}</p> : null}
+          </Card>
+        </div>
+
+        <div className="stack">
+          <div id="quote-summary">
+            {quote ? (
+              <Card>
+                <CardHead title="Quote preview" action={<Pill label="Quote" tone="brand" />} />
+                <Kv label="Fee estimate"><span className="num">{quote.fee}</span></Kv>
+                <Kv label="Fee ceiling"><span className="num">{quote.feeCap}</span></Kv>
+                <Kv label="Minimum receipt"><span className="num">{quote.minimum}</span></Kv>
+                <Kv label="Expiry">
+                  <span className="num">Quote expires at: {quote.expiresAt} (120s window)</span>
+                </Kv>
+                <AlertBox
+                  title="Review required"
+                  desc="A quote is not authorization. Create an intent and check policy before admin approval."
+                />
+              </Card>
+            ) : (
+              <Card>
+                <CardHead title="Quote preview" />
+                <Empty title="No quote yet" desc="Enter a route, beneficiary and amount, then request a quote." />
+              </Card>
+            )}
+          </div>
+          <Card labelledBy="nt-approval-h">
+            <CardHead title="Approval" id="nt-approval-h" />
+            <Kv label="Active policy">{activePolicy ? <Pill label={activePolicy.state} tone="success" /> : "None"}</Kv>
+            <Kv label="Replay protection">Single-use nonce</Kv>
+            <Kv label="Destination action">Verified separately</Kv>
+            <AlertBox
+              title="Human approval"
+              desc="Authorized human administrators review and sign the bound digest before any reservation or dispatch."
+              tone="warn"
+            />
+          </Card>
+        </div>
+      </div>
+    </AppFrame>
+  );
+}

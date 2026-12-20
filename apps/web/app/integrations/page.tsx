@@ -1,12 +1,28 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { NetworkRouteFilter } from "../../src/components/widgets";
 import {
   LIVE_TESTNET_CONTRACTS,
+  LIVE_TESTNET_PROOFS,
   getCanonicalRoutes,
   getCanonicalUrl,
   getOrbitraMode,
 } from "../../src/docs";
+import { IntegrationsExplorer } from "../../src/ui/marketing/integrations-explorer";
+import {
+  AlertBox,
+  BtnLink,
+  Card,
+  Coin,
+  DataTable,
+  ExtLink,
+  Icon,
+  Kv,
+  LiveBadge,
+  Pill,
+  PubSub,
+  TextLink,
+  toRouteView,
+  trunc,
+} from "../../src/ui/marketing/kit";
 
 export const metadata: Metadata = {
   title: "Supported routes | Orbitra",
@@ -16,88 +32,151 @@ export const metadata: Metadata = {
   },
 };
 
+const chainLabel = (id: string) => (id.startsWith("stellar") ? "Stellar Testnet" : "Ethereum Sepolia");
+
 export default function IntegrationsPage() {
   const mode = getOrbitraMode();
   const isTestnet = mode === "TESTNET";
   const routes = getCanonicalRoutes(mode);
+  const views = routes.map(toRouteView);
+  const providerCards = ["CCTP_V2", "LZ_OFT_V2", "AXELAR_ITS"]
+    .map((k) => views.find((r) => r.providerKey === k))
+    .filter((r): r is NonNullable<typeof r> => Boolean(r));
 
   return (
-    <div className="orb-container">
-      <div className="orb-grid">
-        <header className="orb-hero-panel orb-span-full">
-          <div className="orb-row-wrap">
-            <span className="orb-chip orb-chip-accent">Testnet routes · {mode}</span>
-            <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-unknown"}>
-              {isTestnet ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
-            </span>
-          </div>
-          <h1 className="orb-hero-title">Supported routes</h1>
-          <p className="orb-lead">
-            Check the asset, direction and evidence before you send.
-          </p>
-          <div className="orb-row-wrap">
-            <Link href="/demo" className="orb-btn orb-btn-primary">
-              Inspect proof
-            </Link>
-            <Link href="/docs/reference/route-capabilities" className="orb-btn orb-btn-secondary">
-              Route capability reference
-            </Link>
-          </div>
-        </header>
-
-        <div className="orb-span-full">
-          <NetworkRouteFilter routes={routes} mode={mode} />
+    <main id="main-content" tabIndex={-1}>
+      <PubSub
+        kicker="Integrations"
+        badges={
+          <>
+            <Pill tone="brand">Testnet routes · {mode}</Pill>
+            <LiveBadge mode={mode} />
+          </>
+        }
+        title="Supported routes"
+        desc="Check the asset, direction and evidence before you send. Explore supported testnet assets, directed paths, precision and trust assumptions."
+        actions={
+          <>
+            <BtnLink href="/demo" primary>
+              Inspect proof <Icon name="external" />
+            </BtnLink>
+            <BtnLink href="/docs/reference/route-capabilities">Route capability reference</BtnLink>
+          </>
+        }
+      />
+      <div className="wrap page-block stack">
+        <div className="grid g3">
+          {providerCards.map((r) => (
+            <Card key={r.id} className="provider-card">
+              <div className="between">
+                <Coin symbol={r.symbol} />
+                <Pill tone={r.available ? "success" : "warn"}>{r.available ? "Testnet" : "Documented"}</Pill>
+              </div>
+              <h3 style={{ margin: "17px 0 7px" }}>{r.provider}</h3>
+              <p>{r.trust}</p>
+              <hr />
+              <Kv label="Asset">{r.symbol}</Kv>
+              <Kv label="Precision">{r.precision}</Kv>
+              <TextLink href={r.doc}>Integration guide</TextLink>
+            </Card>
+          ))}
         </div>
 
-        <section
-          className="orb-panel orb-col-6"
-          aria-labelledby="integrations-trust-heading"
-        >
-          <h2 id="integrations-trust-heading">Provider trust</h2>
-          <p>
-            Each route relies on explicit external protocol assumptions and has zero automatic fallback after irreversible source submission.
-          </p>
-          <ul className="orb-stack-8">
-            <li>Circle CCTP V2: Circle attestation service and USDC issuer, Standard finality threshold &gt;= 2000.</li>
-            <li>LayerZero OFT V2: Mutually configured DVNs, OFT peer wiring, and source executor (<code className="orb-mono">ORBLZ</code> test token only).</li>
-            <li>Axelar ITS: Amplifier verifiers, ITS Hub, and native token managers (<code className="orb-mono">ORBAX</code> test token only).</li>
-            <li>Unsupported: Mainnet networks, USDT0, exact-output quotes, and arbitrary GMP execution.</li>
-          </ul>
-        </section>
+        <IntegrationsExplorer routes={routes} mode={mode} />
 
-        <section
-          className="orb-panel orb-col-6"
-          aria-labelledby="integrations-refs-heading"
-        >
-          <h2 id="integrations-refs-heading">References</h2>
-          <p>
-            {isTestnet
-              ? "Live Circle CCTP V2, LayerZero OFT V2, and Axelar ITS deployments on Stellar Testnet and Ethereum Sepolia are linked below."
-              : "Pinned upstream specifications and contract manifests are documented internally; external live explorer proof links remain omitted until verified testnet evidence is published."}
+        <Card>
+          <h3>Provider trust and boundaries</h3>
+          <p className="desc">
+            Each route relies on explicit external protocol assumptions and has no automatic fallback after irreversible
+            source submission.
           </p>
-          <div className="orb-stack-8">
-            <Link href="/docs/integrations/cctp" className="orb-footer-link">Circle CCTP V2 integration</Link>
-            <Link href="/docs/integrations/layerzero" className="orb-footer-link">LayerZero OFT V2 integration</Link>
-            <Link href="/docs/integrations/axelar" className="orb-footer-link">Axelar ITS integration</Link>
-            <Link href="/docs/reference/contract-addresses" className="orb-footer-link">Pinned contract addresses</Link>
+          <div className="grid g3" style={{ marginTop: 17 }}>
+            {providerCards.map((r) => (
+              <div key={r.id}>
+                <b>{r.provider}</b>
+                <p style={{ marginTop: 6 }}>
+                  {r.trust}. Required evidence: {r.proof}.
+                </p>
+              </div>
+            ))}
           </div>
-          {isTestnet ? (
-            <ul className="orb-stack-8">
-              {LIVE_TESTNET_CONTRACTS.map((item) => (
-                <li key={item.address}>
-                  <a href={item.explorerUrl} target="_blank" rel="noreferrer" className="orb-footer-link">
-                    {item.label}: <code className="orb-mono">{item.address}</code>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="orb-muted">
-              No published testnet proof yet. External explorer URLs are unavailable in local mode.
-            </p>
-          )}
-        </section>
+          <hr />
+          <AlertBox title="Unsupported" tone="warn">
+            Mainnet networks, USDT0, exact-output quotes and arbitrary GMP execution. ORBLZ and ORBAX are test tokens
+            only.
+          </AlertBox>
+        </Card>
+
+        <Card>
+          <h3>References</h3>
+          <div className="flex wraprow" style={{ marginTop: 12, gap: 18 }}>
+            <TextLink href="/docs/integrations/cctp">Circle CCTP V2 integration</TextLink>
+            <TextLink href="/docs/integrations/layerzero">LayerZero OFT V2 integration</TextLink>
+            <TextLink href="/docs/integrations/axelar">Axelar ITS integration</TextLink>
+            <TextLink href="/docs/reference/contract-addresses">Pinned contract addresses</TextLink>
+          </div>
+        </Card>
+
+        {isTestnet ? (
+          <>
+            <Card className="flush table-card">
+              <div className="card-heading">
+                <div>
+                  <h3>Recorded testnet transactions</h3>
+                  <p className="small">Published in the repository. Explorer links open the original records.</p>
+                </div>
+                <Pill tone="brand">Repository evidence</Pill>
+              </div>
+              <DataTable
+                label="Recorded transaction evidence"
+                heads={["Evidence", "Network", "Transaction", "Details"]}
+                rows={LIVE_TESTNET_PROOFS.map((p) => [
+                  <div key="e">
+                    <Pill tone="brand">{p.id}</Pill>
+                    <div style={{ marginTop: 6, maxWidth: 260, whiteSpace: "normal" }}>
+                      <strong>{p.label}</strong>
+                    </div>
+                  </div>,
+                  chainLabel(p.chain),
+                  <ExtLink key="t" href={p.explorerUrl} className="textlink mono">
+                    {trunc(p.txHash)}
+                  </ExtLink>,
+                  <span key="d" className="small" style={{ maxWidth: 350 }}>
+                    {p.detail}
+                  </span>,
+                ])}
+              />
+            </Card>
+            <Card className="flush table-card">
+              <div className="card-heading">
+                <div>
+                  <h3>Pinned testnet contracts</h3>
+                  <p className="small">Addresses from the current repository.</p>
+                </div>
+              </div>
+              <DataTable
+                label="Testnet contracts"
+                heads={["Contract", "Network", "Address", "Purpose"]}
+                rows={LIVE_TESTNET_CONTRACTS.map((c) => [
+                  <b key="l">{c.label}</b>,
+                  chainLabel(c.chain),
+                  <ExtLink key="a" href={c.explorerUrl} className="textlink mono">
+                    {trunc(c.address)}
+                  </ExtLink>,
+                  <span key="d" className="small" style={{ maxWidth: 360 }}>
+                    {c.detail}
+                  </span>,
+                ])}
+              />
+            </Card>
+          </>
+        ) : (
+          <AlertBox title="No published testnet proof yet" tone="warn">
+            Pinned upstream specifications and contract manifests are documented internally. External explorer links stay
+            omitted until verified testnet evidence is published.
+          </AlertBox>
+        )}
       </div>
-    </div>
+    </main>
   );
 }
