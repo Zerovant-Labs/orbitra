@@ -63,6 +63,7 @@ small,.small{font-size:12px;color:var(--muted)}
 strong{font-weight:700}
 code,.mono,.num{font-family:"JetBrains Mono","SFMono-Regular",ui-monospace,Consolas,"Liberation Mono",monospace;font-variant-numeric:tabular-nums}
 code{font-size:.88em;overflow-wrap:anywhere}
+p.mono,.card .mono{overflow-wrap:anywhere}
 svg{vertical-align:middle;flex-shrink:0}
 ul,ol{padding-left:21px}
 hr{height:1px;border:0;background:linear-gradient(90deg,transparent,var(--line2) 12%,var(--line2) 88%,transparent);margin:18px 0}

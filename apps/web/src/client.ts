@@ -14,8 +14,10 @@ import {
 import type { components } from "@orbitra/generated-types";
 import {
   OrbitraSessionClient,
+  SESSION_STORAGE_KEY,
   SessionError,
   clearPendingIntentSnapshot,
+  loadPendingIntentSnapshot,
   restoreIntentAfterReload,
   savePendingIntentSnapshot,
 } from "./session";
@@ -1912,20 +1914,23 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         let apiConfigured =
           document.documentElement.getAttribute("data-orbitra-api") === "configured";
         let runtimeMode = document.documentElement.getAttribute("data-orbitra-mode");
-        if (!apiConfigured) {
+        const hasLocalMeta = Boolean(window.sessionStorage.getItem(SESSION_STORAGE_KEY));
+        let hasSessionCookie: boolean | undefined;
+        if (!apiConfigured || !hasLocalMeta) {
           const rtRes = await window
-            .fetch("/api/runtime", { credentials: "same-origin" })
+            .fetch("/api/runtime", { credentials: "same-origin", cache: "no-store" })
             .catch(() => null);
           if (cancelled || !rtRes || !rtRes.ok) {
             return;
           }
           const rt = (await rtRes.json().catch(() => null)) as
-            | { mode?: "LOCAL" | "TESTNET"; apiConfigured?: boolean }
+            | { mode?: "LOCAL" | "TESTNET"; apiConfigured?: boolean; hasSessionCookie?: boolean }
             | null;
           if (cancelled || !rt) {
             return;
           }
           apiConfigured = Boolean(rt.apiConfigured);
+          hasSessionCookie = rt.hasSessionCookie;
           if (rt.mode) {
             runtimeMode = rt.mode;
           }
@@ -1941,9 +1946,17 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         if (cancelled) {
           return;
         }
-        const restored = await restoreIntentAfterReload(client, window.sessionStorage, {
-          stopOnRecoverable: true,
-        });
+        const shouldProbeMe = hasLocalMeta || hasSessionCookie !== false;
+        const restored = shouldProbeMe
+          ? await restoreIntentAfterReload(client, window.sessionStorage, {
+              stopOnRecoverable: true,
+            })
+          : {
+              identity: null,
+              pending: loadPendingIntentSnapshot(window.sessionStorage),
+              snapshot: null,
+              message: SCREEN_STATES.disconnected,
+            };
         if (cancelled) {
           return;
         }
