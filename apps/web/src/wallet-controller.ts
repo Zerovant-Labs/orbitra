@@ -1141,12 +1141,13 @@ export class OrbitraWalletController {
       if (!this.#detachStellar) {
         this.#detachStellar = this.#stellar.subscribe((ev) => {
           if (this.#activeScope?.ecosystem !== "stellar") return;
+          const accountChanged = Boolean(ev.address && ev.address !== this.#activeScope.address);
           if (
             ev.disconnected ||
-            (ev.address && ev.address !== this.#activeScope.address) ||
+            accountChanged ||
             (ev.networkPassphrase && ev.networkPassphrase !== STELLAR_TESTNET_PASSPHRASE)
           ) {
-            if (ev.disconnected) {
+            if (ev.disconnected || accountChanged) {
               persistSavedWalletChoice(null, this.#storage);
             }
             this.#invalidateScope("IDLE");
@@ -1189,9 +1190,7 @@ export class OrbitraWalletController {
           ? accountsRaw[0].trim().toLowerCase()
           : "";
       if (!acc || acc !== saved.address.toLowerCase() || !isValidEvmAddress(acc)) {
-        if (!acc) {
-          persistSavedWalletChoice(null, this.#storage);
-        }
+        persistSavedWalletChoice(null, this.#storage);
         return null;
       }
       const chainRaw = await withTimeout(
@@ -1232,7 +1231,14 @@ export class OrbitraWalletController {
       ? null
       : { code: "NETWORK_MISMATCH", message: "Switch wallet to Ethereum Sepolia." };
     if (typeof provider.on === "function") {
-      const onAccounts = () => this.#invalidateScope("IDLE");
+      const onAccounts = (...args: unknown[]) => {
+        const list = Array.isArray(args[0]) ? (args[0] as unknown[]) : [];
+        const first = typeof list[0] === "string" ? list[0].trim().toLowerCase() : "";
+        if (!first || first !== addr.toLowerCase()) {
+          persistSavedWalletChoice(null, this.#storage);
+        }
+        this.#invalidateScope("IDLE");
+      };
       const onChain = () => this.#invalidateScope("IDLE");
       const onDisconnect = () => {
         persistSavedWalletChoice(null, this.#storage);
@@ -1263,7 +1269,11 @@ export class OrbitraWalletController {
       return this.#restoreEvmChoice(saved);
     }
     const stellarId = mapStellarId(saved.candidateId);
-    if (!stellarId || !this.#stellar.restore) {
+    if (!stellarId || stellarId === "xbull" || stellarId === "albedo") {
+      persistSavedWalletChoice(null, this.#storage);
+      return null;
+    }
+    if (!this.#stellar.restore) {
       return null;
     }
     const startEpoch = this.#scopeEpoch;
@@ -1273,9 +1283,7 @@ export class OrbitraWalletController {
         return null;
       }
       if (!restored || !isValidStellarGAddress(restored.address) || isSeedOrSecretInput(restored.address)) {
-        if (stellarId === "wallet_connect") {
-          persistSavedWalletChoice(null, this.#storage);
-        }
+        persistSavedWalletChoice(null, this.#storage);
         return null;
       }
       const matched = restored.networkPassphrase === STELLAR_TESTNET_PASSPHRASE;
@@ -1381,10 +1389,14 @@ export class OrbitraWalletController {
       this.#lastError = matched
         ? null
         : { code: "NETWORK_MISMATCH", message: "Switch wallet to Stellar Testnet." };
-      persistSavedWalletChoice(
-        { ecosystem: "stellar", candidateId: stellarId, address: res.address },
-        this.#storage
-      );
+      if (stellarId !== "xbull" && stellarId !== "albedo") {
+        persistSavedWalletChoice(
+          { ecosystem: "stellar", candidateId: stellarId, address: res.address },
+          this.#storage
+        );
+      } else {
+        persistSavedWalletChoice(null, this.#storage);
+      }
       this.#emit();
       return scope;
     }

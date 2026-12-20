@@ -729,4 +729,84 @@ describe("W5-B OrbitraWalletController (SWK allowlist + EIP-6963 + SE-R3-01)", (
     assert.equal(c.getSnapshot().status, "READY");
     c.dispose();
   });
+
+  it("clears stale saved choice on account/wallet error paths and enforces WRONG_NETWORK on silent EVM reload", async () => {
+    const storeMap = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => storeMap.get(k) ?? null,
+      setItem: (k: string, v: string) => { storeMap.set(k, v); },
+      removeItem: (k: string) => { storeMap.delete(k); },
+    };
+
+    // 1) Popup-only wallets (albedo / xbull) must never persist to storage
+    const sBase = makeFakeStellar({ address: VALID_G, networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE });
+    const cPopup = new ctrl.OrbitraWalletController({ window: makeFakeWindow(), storage, stellar: sBase });
+    await cPopup.init();
+    await cPopup.connect("stellar", "albedo");
+    assert.equal(storeMap.has(ctrl.WALLET_CHOICE_STORAGE_NAME), false);
+
+    // 2) Connecting Varial persists choice; Stellar account switch event clears stale saved address
+    await cPopup.connect("stellar", "varial");
+    assert.equal(storeMap.has(ctrl.WALLET_CHOICE_STORAGE_NAME), true);
+    sBase.emitChange({ address: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5" });
+    assert.equal(cPopup.getSnapshot().activeScope, null);
+    assert.equal(storeMap.has(ctrl.WALLET_CHOICE_STORAGE_NAME), false);
+    cPopup.dispose();
+
+    // 3) EVM silent reload on wrong network (0x1 Mainnet) keeps WRONG_NETWORK and blocks sendEvmTransaction
+    let ethReqCalls = 0;
+    let ethSendCalls = 0;
+    const evmWrongNet = makeFakeEvmProvider({
+      address: VALID_EVM,
+      chainIdHex: "0x1",
+      onSend: () => { ethSendCalls += 1; },
+    });
+    const origReq = evmWrongNet.request.bind(evmWrongNet);
+    evmWrongNet.request = async (args: { method: string; params?: unknown }) => {
+      if (args.method === "eth_requestAccounts") ethReqCalls += 1;
+      return origReq(args);
+    };
+    storeMap.set(
+      ctrl.WALLET_CHOICE_STORAGE_NAME,
+      JSON.stringify({ ecosystem: "evm", candidateId: "io.metamask", address: VALID_EVM.toLowerCase() })
+    );
+    const winWrong = makeFakeWindow();
+    const cWrong = new ctrl.OrbitraWalletController({ window: winWrong, storage, stellar: sBase });
+    await cWrong.init();
+    winWrong.dispatchEvent(new CustomEvent("eip6963:announceProvider", {
+      detail: { info: { uuid: "mm-w", name: "MetaMask", icon: "", rdns: "io.metamask" }, provider: evmWrongNet },
+    }));
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(ethReqCalls, 0);
+    assert.equal(cWrong.getSnapshot().status, "WRONG_NETWORK");
+    assert.equal(cWrong.getSnapshot().activeScope?.networkMatched, false);
+    await assert.rejects(
+      () => cWrong.sendEvmTransaction({ to: VALID_EVM, data: "0x" }),
+      (e: { code?: string }) => e.code === "NETWORK_MISMATCH"
+    );
+    assert.equal(ethSendCalls, 0);
+
+    // 4) EVM account switch to a different address clears stale saved choice immediately
+    evmWrongNet.emit("accountsChanged", ["0x2222222222222222222222222222222222222222"]);
+    assert.equal(cWrong.getSnapshot().activeScope, null);
+    assert.equal(storeMap.has(ctrl.WALLET_CHOICE_STORAGE_NAME), false);
+    cWrong.dispose();
+
+    // 5) Reload when MetaMask returns a different eth_accounts[0] clears stale saved choice without activating
+    storeMap.set(
+      ctrl.WALLET_CHOICE_STORAGE_NAME,
+      JSON.stringify({ ecosystem: "evm", candidateId: "io.metamask", address: VALID_EVM.toLowerCase() })
+    );
+    evmWrongNet.setAddress("0x3333333333333333333333333333333333333333");
+    const winMismatch = makeFakeWindow();
+    const cMismatch = new ctrl.OrbitraWalletController({ window: winMismatch, storage, stellar: sBase });
+    await cMismatch.init();
+    winMismatch.dispatchEvent(new CustomEvent("eip6963:announceProvider", {
+      detail: { info: { uuid: "mm-m", name: "MetaMask", icon: "", rdns: "io.metamask" }, provider: evmWrongNet },
+    }));
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(cMismatch.getSnapshot().activeScope, null);
+    assert.equal(storeMap.has(ctrl.WALLET_CHOICE_STORAGE_NAME), false);
+    cMismatch.dispose();
+  });
 });

@@ -1958,20 +1958,20 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             : isLiveTestnet
               ? "PUBLIC"
               : prev.role,
-          activeAddress: restored.identity
-            ? restored.identity.user.wallet
-            : liveWalletScope?.address
-              ? liveWalletScope.address
+          activeAddress: liveWalletScope?.address
+            ? liveWalletScope.address
+            : restored.identity
+              ? restored.identity.user.wallet
               : isLiveTestnet
                 ? ""
                 : prev.activeAddress,
-          activeNetwork: !restored.identity && liveWalletScope?.networkId
+          activeNetwork: liveWalletScope?.networkId
             ? liveWalletScope.networkId
             : prev.activeNetwork,
-          walletConnected: restored.identity
-            ? true
-            : liveWalletScope
-              ? liveWalletScope.networkMatched
+          walletConnected: liveWalletScope
+            ? liveWalletScope.networkMatched
+            : restored.identity
+              ? true
               : isLiveTestnet
                 ? false
                 : prev.walletConnected,

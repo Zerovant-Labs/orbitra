@@ -290,9 +290,10 @@ export function AppFrame({
               <Icon name="menu" size={18} />
             </button>
             <WalletTopTrigger
-              connected={state.walletConnected}
-              address={state.activeAddress}
-              networkId={state.activeNetwork}
+              connected={Boolean(walletController?.getSnapshot().activeScope) || state.walletConnected}
+              address={walletController?.getSnapshot().activeScope?.address || state.activeAddress}
+              networkId={walletController?.getSnapshot().activeScope?.networkId || state.activeNetwork}
+              networkMatched={walletController?.getSnapshot().activeScope?.networkMatched ?? true}
               onClick={openWalletPicker}
             />
             <div className="breadcrumb">
