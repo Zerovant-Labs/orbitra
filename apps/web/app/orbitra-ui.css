@@ -773,13 +773,13 @@ html:root:root:root:root .btn:not(.primary):not(.ghost):not(.danger):not(:disabl
 html[data-theme=light]:root:root{--shadow-lg:0 16px 40px -20px #1b1d2040}
 *:not(.btn.primary,dialog,.toast,.doc-results),*:not(.btn.primary)::before,*:not(.btn.primary)::after{box-shadow:none!important;text-shadow:none!important}
 /* Ambient glows, grain and spotlights */
-.orb-hero-starfield{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:-1;opacity:.88;transition:opacity .4s var(--ease)}
-html[data-theme=light] .orb-hero-starfield{opacity:.95}
-body::after{display:none!important}
-.footer-wordmark{background:radial-gradient(var(--gr) circle at var(--gx) var(--gy),var(--lit),var(--lit2) 35%,var(--lit3) 55%,transparent 72%),linear-gradient(180deg,color-mix(in srgb,var(--text) 20%,transparent),color-mix(in srgb,var(--text) 5%,transparent) 85%)!important;-webkit-background-clip:text!important;background-clip:text!important}
-.footer-glow{opacity:.52}
-.footer:hover .footer-glow{opacity:1}
-html[data-theme=ember] :is(.app-sidebar,.footer){background:color-mix(in srgb,var(--bg-elev) 90%,transparent)}
+.orb-hero-starfield{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:-1;opacity:.92}
+html[data-theme=light] .orb-hero-starfield{opacity:.96}
+body::before,body::after,.aurora,.cursor-glow,.zone-glow,.footer-glow,.hero-sub::before,.spot-text::after,.status-track::after{display:none!important}
+.pub-header .pub-nav,.pub-header.is-scrolled .pub-nav{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:color-mix(in srgb,var(--bg-elev) 96%,transparent)!important}
+.app-sidebar,.footer,.card,.graph{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.footer-wordmark{background:linear-gradient(180deg,color-mix(in srgb,var(--text) 20%,transparent),color-mix(in srgb,var(--text) 5%,transparent) 85%)!important;-webkit-background-clip:text!important;background-clip:text!important}
+html[data-theme=ember] :is(.app-sidebar,.footer){background:var(--bg-elev)}
 /* Gradient surfaces become solid */
 .prooftape,.graph,.doc-pagination a,dialog,.app-sidebar,.footer,.code-panel,.flow-detail .flow-big{background:var(--surface)}
 .graph:after,.cta-band::before{display:none}
