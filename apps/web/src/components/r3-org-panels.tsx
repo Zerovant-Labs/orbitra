@@ -81,6 +81,7 @@ export function R3OnboardingAccessPanel({
   const [invWallet, setInvWallet] = useState(walletAddress);
   const [invToken, setInvToken] = useState("");
   const [invBusy, setInvBusy] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -222,10 +223,10 @@ export function R3OnboardingAccessPanel({
             onChange={(e) => setRegWallet(e.target.value)}
           />
         </div>
-        <div>
+        <div className="orb-row-wrap">
           <button
             type="button"
-            className="orb-btn orb-btn-secondary"
+            className="orb-btn orb-btn-primary"
             disabled={regBusy || !state.backendReachable}
             onClick={() => {
               void handleRegisterOrg();
@@ -233,71 +234,82 @@ export function R3OnboardingAccessPanel({
           >
             {regBusy ? "Registering..." : "Create organization"}
           </button>
-        </div>
-      </div>
-
-      <div className="orb-stack-8">
-        <h3 className="orb-label">Accept invitation</h3>
-        <div className="orb-field">
-          <label htmlFor="r3-inv-org-id" className="orb-label">
-            Organization ID
-          </label>
-          <input
-            id="r3-inv-org-id"
-            className="orb-input"
-            autoComplete="off"
-            placeholder="00000000-0000-4000-8000-..."
-            value={invOrgId}
-            onChange={(e) => setInvOrgId(e.target.value)}
-          />
-        </div>
-        <div className="orb-field">
-          <label htmlFor="r3-inv-wallet" className="orb-label">
-            Invited Stellar G address
-          </label>
-          <input
-            id="r3-inv-wallet"
-            className="orb-input"
-            autoComplete="off"
-            value={invWallet}
-            onChange={(e) => setInvWallet(e.target.value)}
-          />
-        </div>
-        <div className="orb-field">
-          <label htmlFor="r3-inv-token" className="orb-label">
-            Invitation token (memory only)
-          </label>
-          <input
-            id="r3-inv-token"
-            type="password"
-            className="orb-input"
-            autoComplete="off"
-            value={invToken}
-            onChange={(e) => setInvToken(e.target.value)}
-          />
-        </div>
-        <div className="orb-row-wrap">
           <button
             type="button"
             className="orb-btn orb-btn-secondary"
-            disabled={invBusy || !state.backendReachable}
-            onClick={() => {
-              void handleAcceptInvite();
-            }}
+            aria-expanded={inviteOpen}
+            aria-controls="r3-accept-invite-panel"
+            onClick={() => setInviteOpen((prev) => !prev)}
           >
-            {invBusy ? "Accepting..." : "Accept invitation"}
+            {inviteOpen ? "Hide invite" : "Invite"}
           </button>
-          {invToken ? (
-            <button
-              type="button"
-              className="orb-btn orb-btn-secondary orb-btn-sm"
-              onClick={() => setInvToken("")}
-            >
-              Clear token
-            </button>
-          ) : null}
         </div>
       </div>
+
+      {inviteOpen ? (
+        <div id="r3-accept-invite-panel" className="orb-stack-8">
+          <h3 className="orb-label">Accept invitation</h3>
+          <div className="orb-field">
+            <label htmlFor="r3-inv-org-id" className="orb-label">
+              Organization ID
+            </label>
+            <input
+              id="r3-inv-org-id"
+              className="orb-input"
+              autoComplete="off"
+              placeholder="00000000-0000-4000-8000-..."
+              value={invOrgId}
+              onChange={(e) => setInvOrgId(e.target.value)}
+            />
+          </div>
+          <div className="orb-field">
+            <label htmlFor="r3-inv-wallet" className="orb-label">
+              Invited Stellar G address
+            </label>
+            <input
+              id="r3-inv-wallet"
+              className="orb-input"
+              autoComplete="off"
+              value={invWallet}
+              onChange={(e) => setInvWallet(e.target.value)}
+            />
+          </div>
+          <div className="orb-field">
+            <label htmlFor="r3-inv-token" className="orb-label">
+              Invitation token (memory only)
+            </label>
+            <input
+              id="r3-inv-token"
+              type="password"
+              className="orb-input"
+              autoComplete="off"
+              value={invToken}
+              onChange={(e) => setInvToken(e.target.value)}
+            />
+          </div>
+          <div className="orb-row-wrap">
+            <button
+              type="button"
+              className="orb-btn orb-btn-secondary"
+              disabled={invBusy || !state.backendReachable}
+              onClick={() => {
+                void handleAcceptInvite();
+              }}
+            >
+              {invBusy ? "Accepting..." : "Accept invitation"}
+            </button>
+            {invToken ? (
+              <button
+                type="button"
+                className="orb-btn orb-btn-secondary orb-btn-sm"
+                onClick={() => setInvToken("")}
+              >
+                Clear token
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }
