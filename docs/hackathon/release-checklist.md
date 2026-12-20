@@ -31,7 +31,7 @@ Target deadline: **`2026-12-29 12:00 PM UTC-8`** (DoraHacks `stellar-hacks-full-
 
 ## Packaging, Hygiene, and Submission Gates
 
-- [ ] Record demo video following [demo-script.md](demo-script.md) and add verified video link to [submission.md](submission.md).
+- [x] Record demo video following [demo-script.md](demo-script.md) and add verified video link to [submission.md](submission.md) (`docs/assets/demo/Orbitra-Product-Demo.mp4`, `.srt`, and animated GIF preview).
 - [ ] Export presentation deck from [presentation-outline.md](presentation-outline.md) with no fabricated metrics or audit badges.
 - [ ] Confirm owner-approved contributor names and public contact info directly in the DoraHacks submission form.
 - [ ] Run repository verification commands listed in [README.md](../../README.md) (`scripts/doctor.sh`, `scripts/check-schema.sh`, `scripts/test-db.sh`, `ORBITRA_MODE=TESTNET bash scripts/release-check.sh`, `scripts/audit-coverage.sh`, `scripts/scan-secrets.sh`).

@@ -16,6 +16,19 @@ node scripts/verify-evidence.mjs
 
 This validates the stored evidence, not a fresh on-chain execution or independent browser-wallet acceptance test.
 
+## Recorded walkthrough preview
+
+Full narrated screen capture (`02:12`, 1080p MP4) against `https://orbitra.zerovant-labs.tech`, moving from `/app/onboarding` and wallet discovery through `Policies`, `Overview`, and all four `/demo` settlement paths.
+
+<p align="center">
+<a href="assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
+  <img src="assets/demo/orbitra-demo-preview.gif" alt="Orbitra product demo animated preview" width="100%">
+</a>
+</p>
+
+- **Narrated video (`02:12`, 1080p MP4):** [assets/demo/Orbitra-Product-Demo.mp4](assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
+- **Subtitles (`.srt`):** [assets/demo/Orbitra-Product-Demo.srt](assets/demo/Orbitra-Product-Demo.srt)
+
 ## Read this first: how the live proofs were produced
 
 - The live transactions below were executed by the **operator harness** (`scripts/testnet/*.sh`, `scripts/testnet/*.mjs`, the `stellar` CLI and `forge`/RPC calls) using funded testnet identities held by the operator.
