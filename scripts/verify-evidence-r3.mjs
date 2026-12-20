@@ -53,6 +53,18 @@ function isNonNegativeBigInt(value) {
   }
 }
 
+const WALLET_PROVIDER_ALIASES = new Map([
+  ["freighter", "Varial"],
+  ["varial", "Varial"],
+]);
+
+export function normalizeWalletProvider(name) {
+  if (typeof name !== "string") return "";
+  const trimmed = name.trim();
+  if (!trimmed) return "";
+  return WALLET_PROVIDER_ALIASES.get(trimmed.toLowerCase()) ?? trimmed;
+}
+
 function checkNoSecrets(text, label, errors) {
   for (const pat of SECRET_PATTERNS) {
     if (pat.test(text)) {
@@ -369,10 +381,10 @@ export function verifyR3EvidenceBundle(repoRoot) {
     } else if (entry.id === "L-R3-09") {
       const sw = Array.isArray(c?.stellar_wallets) ? c.stellar_wallets : [];
       const ew = Array.isArray(c?.evm_wallets) ? c.evm_wallets : [];
-      const sNames = new Set(sw.filter((w) => w?.connect_ok === true && isNonZeroAddress(w?.address) && isRealHash(w?.sign_tx_hash, "stellar-testnet")).map((w) => w.provider));
-      const eNames = new Set(ew.filter((w) => w?.connect_ok === true && isNonZeroAddress(w?.address) && isRealHash(w?.sign_tx_hash, "ethereum-sepolia")).map((w) => w.provider));
+      const sNames = new Set(sw.filter((w) => w?.connect_ok === true && isNonZeroAddress(w?.address) && isRealHash(w?.sign_tx_hash, "stellar-testnet")).map((w) => normalizeWalletProvider(w.provider)));
+      const eNames = new Set(ew.filter((w) => w?.connect_ok === true && isNonZeroAddress(w?.address) && isRealHash(w?.sign_tx_hash, "ethereum-sepolia")).map((w) => normalizeWalletProvider(w.provider)));
       const walletsOk =
-        sNames.has("Freighter") &&
+        sNames.has("Varial") &&
         sNames.has("xBull") &&
         (sNames.has("Hana") || sNames.has("Albedo")) &&
         eNames.has("MetaMask") &&

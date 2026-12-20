@@ -1404,6 +1404,205 @@ impl PgStore {
         Ok(())
     }
 
+    pub async fn refresh_org_projection(
+        &self,
+        auth: &crate::auth::AuthState,
+        backend: &BackendState,
+        org_id: &str,
+    ) -> Result<usize, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("begin refresh tx: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+
+        let treasuries = sqlx::query(
+            "SELECT id::text, org_id::text, name, contract, epoch, paused, \
+             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, row_no \
+             FROM orb_treasury WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| format!("refresh orb_treasury: {e}"))?;
+
+        let accounts = sqlx::query(
+            "SELECT id::text, org_id::text, treasury_id::text, network, address, \
+             to_char(verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS verified_at, enabled, row_no \
+             FROM orb_account_binding WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| format!("refresh orb_account_binding: {e}"))?;
+
+        let balances = sqlx::query(
+            "SELECT id::text, org_id::text, treasury_id::text, account_id::text, asset, height::text, block_hash, observed::text, \
+             to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS observed_at, row_no \
+             FROM orb_balance_observation WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| format!("refresh orb_balance_observation: {e}"))?;
+
+        let policies = sqlx::query(
+            "SELECT id::text, org_id::text, treasury_id::text, version, rules::text AS rules_json, digest, state, row_no \
+             FROM orb_policy_version WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| format!("refresh orb_policy_version: {e}"))?;
+
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit refresh tx: {e}"))?;
+
+        let mut merged = 0usize;
+        let mut seed_tr = Vec::new();
+        let mut seed_acc = Vec::new();
+        let mut seed_pol = Vec::new();
+        {
+            let mut s = backend.store.write().expect("backend write lock");
+            let admins: Vec<String> = s
+                .users
+                .values()
+                .filter(|u| u.org_id == org_id && u.role == Role::Admin && u.enabled)
+                .map(|u| u.id.clone())
+                .collect();
+            let operators: Vec<String> = s
+                .users
+                .values()
+                .filter(|u| u.org_id == org_id && u.role == Role::Operator && u.enabled)
+                .map(|u| u.id.clone())
+                .collect();
+
+            for r in treasuries {
+                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
+                s.next_row_no = s.next_row_no.max(row_no);
+                let id: String = r.get("id");
+                let t = Treasury {
+                    id: id.clone(),
+                    org_id: r.get("org_id"),
+                    name: r.get("name"),
+                    contract: r.get("contract"),
+                    epoch: r.get("epoch"),
+                    paused: r.get("paused"),
+                    created_at: r.get("created_at"),
+                };
+                if let Some(existing) = s.treasuries.get_mut(&id) {
+                    existing.treasury = t;
+                } else {
+                    s.treasuries.insert(
+                        id.clone(),
+                        TreasuryRow {
+                            row_no,
+                            treasury: t,
+                            admins: admins.clone(),
+                            operators: operators.clone(),
+                            spend_suppressed: false,
+                            lifetime_dispatched_by_asset: BTreeMap::new(),
+                            daily_used_by_asset_day: BTreeMap::new(),
+                        },
+                    );
+                }
+                seed_tr.push(id);
+                merged += 1;
+            }
+
+            for r in accounts {
+                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
+                s.next_row_no = s.next_row_no.max(row_no);
+                let id: String = r.get("id");
+                let treasury_id: String = r.get("treasury_id");
+                let network: NetworkId = enum_from_db_str(r.get::<&str, _>("network"))?;
+                s.accounts.insert(
+                    id.clone(),
+                    AccountRow {
+                        row_no,
+                        binding: AccountBinding {
+                            id: id.clone(),
+                            org_id: r.get("org_id"),
+                            treasury_id: treasury_id.clone(),
+                            network,
+                            address: r.get("address"),
+                            verified_at: r.get("verified_at"),
+                            enabled: r.get("enabled"),
+                        },
+                    },
+                );
+                seed_acc.push((treasury_id, id));
+                merged += 1;
+            }
+
+            for r in balances {
+                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
+                s.next_row_no = s.next_row_no.max(row_no);
+                let obs = BalanceObservation {
+                    id: r.get("id"),
+                    org_id: r.get("org_id"),
+                    treasury_id: r.get("treasury_id"),
+                    account_id: r.get("account_id"),
+                    asset: r.get("asset"),
+                    height: r.get("height"),
+                    block_hash: r.get("block_hash"),
+                    observed: r.get("observed"),
+                    observed_at: r.get("observed_at"),
+                };
+                s.balances.insert(
+                    (
+                        obs.org_id.clone(),
+                        obs.account_id.clone(),
+                        obs.asset.clone(),
+                    ),
+                    BalanceObsRow { row_no, obs },
+                );
+                merged += 1;
+            }
+
+            for r in policies {
+                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
+                s.next_row_no = s.next_row_no.max(row_no);
+                let id: String = r.get("id");
+                let treasury_id: String = r.get("treasury_id");
+                let rules: Rules = serde_json::from_str(r.get::<&str, _>("rules_json"))
+                    .map_err(|e| format!("decode rules json: {e}"))?;
+                let state: PolicyState = enum_from_db_str(r.get::<&str, _>("state"))?;
+                let revision = s.policies.get(&id).map(|p| p.revision).unwrap_or(1);
+                s.policies.insert(
+                    id.clone(),
+                    PolicyRow {
+                        row_no,
+                        policy: PolicyVersion {
+                            id: id.clone(),
+                            org_id: r.get("org_id"),
+                            treasury_id: treasury_id.clone(),
+                            version: u32::try_from(r.get::<i32, _>("version")).unwrap_or(1),
+                            rules,
+                            digest: r.get("digest"),
+                            state,
+                        },
+                        revision,
+                    },
+                );
+                seed_pol.push((treasury_id, id));
+                merged += 1;
+            }
+        }
+        for tid in seed_tr {
+            auth.seed_treasury(org_id, &tid);
+        }
+        for (tid, aid) in seed_acc {
+            auth.seed_account(org_id, &tid, &aid);
+        }
+        for (tid, pid) in seed_pol {
+            auth.seed_policy(org_id, &tid, &pid);
+        }
+        Ok(merged)
+    }
+
     pub async fn hydrate_store(&self, backend: &BackendState) -> Result<usize, String> {
         let org_rows = sqlx::query(
             "SELECT id::text, name, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
@@ -3526,5 +3725,61 @@ mod tests {
                 .copied(),
             Some(10_000_000)
         );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_stub04_refresh_org_projection_sees_new_treasury() {
+        let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
+            .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
+        let pg = PgStore::connect(&db_url).await.expect("connect pg");
+        pg.ensure_schema().await.expect("ensure schema");
+
+        let org_id = "00000000-0000-4000-8000-0000000000f1";
+        let tr_id = "00000000-0000-4000-8000-0000000000f2";
+        let other_org = "00000000-0000-4000-8000-0000000000f9";
+        sqlx::query(
+            "INSERT INTO orb_organization (id, name, created_at) VALUES ($1::uuid, 'RefreshOrg', now()) ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(org_id)
+        .execute(pg.pool())
+        .await
+        .expect("insert org");
+
+        let auth = crate::auth::AuthState::empty("http://localhost:3000");
+        auth.seed_org(org_id, "RefreshOrg");
+        let mut backend = BackendState::empty();
+        backend.pg = Some(pg.clone());
+        backend.seed_org(org_id, "RefreshOrg", "2026-12-20T00:00:00Z");
+        backend.seed_org(other_org, "OtherOrg", "2026-12-20T00:00:00Z");
+
+        // Simulate orbitra-indexer inserting a newly finalized treasury directly into PG.
+        let mut tx = pg.pool().begin().await.expect("begin insert tx");
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_treasury (id, org_id, name, contract, epoch, paused, created_at) \
+             VALUES ($1::uuid, $2::uuid, 'IndexerCreated', 'CDSJ2VM6UWA6DWE67OTHUX2TD4JILQRO7Q2V2CBGAYLS73JKYKVDUG2A', $3, false, now()) \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(tr_id)
+        .bind(org_id)
+        .bind(format!("0x{}", "99".repeat(32)))
+        .execute(&mut *tx)
+        .await
+        .expect("insert treasury");
+        tx.commit().await.unwrap();
+
+        assert!(!backend.store.read().unwrap().treasuries.contains_key(tr_id));
+        let merged = pg
+            .refresh_org_projection(&auth, &backend, org_id)
+            .await
+            .expect("refresh org projection");
+        assert!(merged >= 1);
+        assert!(backend.store.read().unwrap().treasuries.contains_key(tr_id));
+        assert!(backend.store.read().unwrap().orgs.contains_key(other_org));
     }
 }

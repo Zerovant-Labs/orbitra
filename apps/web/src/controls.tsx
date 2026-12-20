@@ -844,8 +844,11 @@ export function OnboardingView() {
   const [challengeIssued, setChallengeIssued] = useState(false);
   const [challengeId, setChallengeId] = useState<string | undefined>(undefined);
   const [challengePayload, setChallengePayload] = useState<string | undefined>(undefined);
-  const [walletAddr, setWalletAddr] = useState<string>(state.activeAddress || FIXTURE_IDS.stellarAdmin);
-  const [loginOrgId, setLoginOrgId] = useState<string>(FIXTURE_IDS.orgId);
+  const isTestnet = state.mode === "TESTNET";
+  const [walletAddr, setWalletAddr] = useState<string>(
+    state.activeAddress || (isTestnet ? "" : FIXTURE_IDS.stellarAdmin)
+  );
+  const [loginOrgId, setLoginOrgId] = useState<string>(isTestnet ? "" : FIXTURE_IDS.orgId);
   useEffect(() => {
     const saved = readLastOrgId();
     if (saved) {
@@ -853,9 +856,13 @@ export function OnboardingView() {
     }
   }, []);
   const [treasuryName, setTreasuryName] = useState("Operations Treasury");
-  const [adminAddr, setAdminAddr] = useState<string>(FIXTURE_IDS.stellarAdmin);
-  const [operatorAddr, setOperatorAddr] = useState<string>(FIXTURE_IDS.stellarOperator);
-  const [bindAddr, setBindAddr] = useState<string>(FIXTURE_IDS.sepoliaBeneficiary);
+  const [adminAddr, setAdminAddr] = useState<string>(isTestnet ? "" : FIXTURE_IDS.stellarAdmin);
+  const [operatorAddr, setOperatorAddr] = useState<string>(
+    isTestnet ? "" : FIXTURE_IDS.stellarOperator
+  );
+  const [bindAddr, setBindAddr] = useState<string>(
+    isTestnet ? "" : FIXTURE_IDS.sepoliaBeneficiary
+  );
   const [bindNet, setBindNet] = useState<NetworkId>("eip155:11155111");
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
 
@@ -874,7 +881,7 @@ export function OnboardingView() {
         onConnected={(addr, ecosystem) => {
           if (ecosystem === "stellar") {
             setWalletAddr(addr);
-            setAdminAddr((prev) => (prev === FIXTURE_IDS.stellarAdmin ? addr : prev));
+            setAdminAddr((prev) => (!prev || prev === FIXTURE_IDS.stellarAdmin ? addr : prev));
           } else {
             setBindNet("eip155:11155111");
             setBindAddr(addr);
@@ -1139,7 +1146,9 @@ export function TreasuriesView() {
 
 export function AccountsView() {
   const { state, guard, linkAccountAddress, unlinkAccountAddress } = useTreasury();
-  const [address, setAddress] = useState<string>(FIXTURE_IDS.stellarOperator);
+  const [address, setAddress] = useState<string>(
+    state.mode === "TESTNET" ? "" : FIXTURE_IDS.stellarOperator
+  );
   const [network, setNetwork] = useState<NetworkId>("stellar:testnet");
   const [unlinkReason, setUnlinkReason] = useState("Account rotated");
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
@@ -1414,16 +1423,19 @@ export function PoliciesView() {
 }
 
 export function NewPolicyView() {
-  const { guard, createPolicyDraft } = useTreasury();
+  const { state, guard, createPolicyDraft } = useTreasury();
   const router = useRouter();
   const errorSummaryRef = useRef<HTMLDivElement | null>(null);
+  const isTestnet = state.mode === "TESTNET";
 
   // Ordered Rules fields: start, end, asset, routes, beneficiaries, actions, perIntent, daily, exposure, feeCap, nativeCap, minimum, threshold, approvers
   const [start, setStart] = useState("2026-12-18T12:00:00Z");
   const [end, setEnd] = useState("2026-12-29T12:00:00Z");
   const [asset, setAsset] = useState<string>(FIXTURE_IDS.usdcStellarAsset);
   const [route, setRoute] = useState<RouteId>("cctp-stellar-sepolia-usdc-v1");
-  const [beneficiary, setBeneficiary] = useState<string>(FIXTURE_IDS.sepoliaBeneficiary);
+  const [beneficiary, setBeneficiary] = useState<string>(
+    isTestnet ? "" : FIXTURE_IDS.sepoliaBeneficiary
+  );
   const [action, setAction] = useState<Action>("REFERENCE_DEPOSIT");
   const [perIntent, setPerIntent] = useState("30000000");
   const [daily, setDaily] = useState("40000000");
@@ -1432,7 +1444,9 @@ export function NewPolicyView() {
   const [nativeCap, setNativeCap] = useState("5000000");
   const [minimum, setMinimum] = useState("990000");
   const [threshold, setThreshold] = useState("1");
-  const [approver, setApprover] = useState<string>(FIXTURE_IDS.stellarAdmin);
+  const [approver, setApprover] = useState<string>(
+    isTestnet ? (state.activeAddress.startsWith("G") ? state.activeAddress : "") : FIXTURE_IDS.stellarAdmin
+  );
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const createGuard = guard("createPolicy", { expectedNetwork: "stellar:testnet" });
@@ -1590,10 +1604,28 @@ export function NewPolicyView() {
 
 export function AgentsView() {
   const { state, guard, grantDelegation, revokeDelegation, generateAgentProposal } = useTreasury();
-  const [agentUserId, setAgentUserId] = useState("00000000-0000-4000-8000-000000000005");
+  const isTestnet = state.mode === "TESTNET";
+  const scopedAccounts = state.accounts.filter(
+    (a) => a.treasuryId === state.activeTreasuryId && a.enabled
+  );
+  const [agentUserId, setAgentUserId] = useState(
+    isTestnet ? "" : "00000000-0000-4000-8000-000000000005"
+  );
   const [cap, setCap] = useState("10000000");
   const [target, setTarget] = useState("10000000");
+  const [proposalAccountId, setProposalAccountId] = useState(
+    isTestnet ? "" : FIXTURE_IDS.primaryAccountId
+  );
+  const [proposalBeneficiary, setProposalBeneficiary] = useState(
+    isTestnet ? "" : FIXTURE_IDS.sepoliaBeneficiary
+  );
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
+
+  useEffect(() => {
+    if (!proposalAccountId && scopedAccounts.length > 0) {
+      setProposalAccountId(scopedAccounts[0].id);
+    }
+  }, [proposalAccountId, scopedAccounts]);
 
   const scopedDelegations = state.delegations.filter((d) => d.treasuryId === state.activeTreasuryId);
   const scopedProposals = state.proposals.filter((p) => p.treasuryId === state.activeTreasuryId);
@@ -1602,6 +1634,10 @@ export function AgentsView() {
   const delegateGuard = guard("delegate", { expectedNetwork: "stellar:testnet" });
   const revokeGuard = guard("revokeDelegation", { expectedNetwork: "stellar:testnet" });
   const proposeGuard = guard("propose", { hasActiveGrant: Boolean(activeGrant) });
+  const proposalReady =
+    Boolean(activeGrant) &&
+    proposalAccountId.trim().length > 0 &&
+    proposalBeneficiary.trim().length > 0;
 
   return (
     <WorkspaceFrame
@@ -1614,21 +1650,50 @@ export function AgentsView() {
         <h2 id="ag-trigger-h">Manual trigger</h2>
         <GuardedActionNotice guardResult={proposeGuard} />
         <div className="orb-field">
+          <label htmlFor="ag-account" className="orb-label">Source linked account</label>
+          <select
+            id="ag-account"
+            className="orb-select"
+            value={proposalAccountId}
+            onChange={(e) => setProposalAccountId(e.target.value)}
+          >
+            <option value="">Select linked account...</option>
+            {scopedAccounts.map((acc) => (
+              <option key={acc.id} value={acc.id}>
+                {acc.network} · {acc.address}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="orb-field">
+          <label htmlFor="ag-beneficiary" className="orb-label">Destination beneficiary</label>
+          <input
+            id="ag-beneficiary"
+            className="orb-input"
+            placeholder="0x..."
+            value={proposalBeneficiary}
+            onChange={(e) => setProposalBeneficiary(e.target.value)}
+          />
+        </div>
+        <div className="orb-field">
           <label htmlFor="ag-target" className="orb-label">Target destination balance (atomic units)</label>
           <input id="ag-target" className="orb-input" value={target} onChange={(e) => setTarget(e.target.value)} />
         </div>
+        {!proposalReady && isTestnet ? (
+          <p className="orb-muted">Select a linked source account and enter a destination beneficiary before proposing.</p>
+        ) : null}
         <div>
           <button
             type="button"
             className="orb-btn orb-btn-primary"
-            disabled={!proposeGuard.allowed || !activeGrant}
+            disabled={!proposeGuard.allowed || !proposalReady}
             onClick={() => {
-              if (!activeGrant) return;
+              if (!activeGrant || !proposalReady) return;
               setFeedback(
                 generateAgentProposal(
                   activeGrant.id,
-                  FIXTURE_IDS.primaryAccountId,
-                  FIXTURE_IDS.sepoliaBeneficiary,
+                  proposalAccountId.trim(),
+                  proposalBeneficiary.trim(),
                   target
                 )
               );
@@ -1879,11 +1944,16 @@ export function TransfersView() {
 export function TransferForm() {
   const { state, guard, requestQuote, createTransferIntent, evaluateTransferIntent } = useTreasury();
   const router = useRouter();
-  const [accountId, setAccountId] = useState<string>(FIXTURE_IDS.primaryAccountId);
+  const isTestnet = state.mode === "TESTNET";
+  const [accountId, setAccountId] = useState<string>(
+    isTestnet ? "" : FIXTURE_IDS.primaryAccountId
+  );
   const [asset, setAsset] = useState<string>(FIXTURE_IDS.usdcStellarAsset);
   const [route, setRoute] = useState<RouteId>("cctp-stellar-sepolia-usdc-v1");
   const [gross, setGross] = useState("10000000");
-  const [beneficiary, setBeneficiary] = useState<string>(FIXTURE_IDS.sepoliaBeneficiary);
+  const [beneficiary, setBeneficiary] = useState<string>(
+    isTestnet ? "" : FIXTURE_IDS.sepoliaBeneficiary
+  );
   const [action, setAction] = useState<Action>("REFERENCE_DEPOSIT");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [createdIntentId, setCreatedIntentId] = useState<string | null>(null);
@@ -2367,14 +2437,19 @@ export function RecoveryView() {
   const eligible = scoped.filter((i) => i.recovery.claims.some((c) => c.state === "RECOVERABLE"));
   const reclaimedHistory = scoped.filter((i) => i.intent.status === "RECLAIMED");
 
+  const isClaimBeneficiary =
+    eligible.length > 0
+      ? eligible.some((i) => i.beneficiary.toLowerCase() === state.activeAddress.toLowerCase())
+      : state.mode !== "TESTNET" &&
+        state.activeAddress.toLowerCase() === FIXTURE_IDS.sepoliaBeneficiary;
   const retryGuard = guard("retry", {
     expectedNetwork: "eip155:11155111",
-    isBeneficiaryWallet: state.activeAddress.toLowerCase() === FIXTURE_IDS.sepoliaBeneficiary,
+    isBeneficiaryWallet: isClaimBeneficiary,
     bypassPause: true,
   });
   const reclaimGuard = guard("reclaim", {
     expectedNetwork: "eip155:11155111",
-    isBeneficiaryWallet: state.activeAddress.toLowerCase() === FIXTURE_IDS.sepoliaBeneficiary,
+    isBeneficiaryWallet: isClaimBeneficiary,
     bypassPause: true,
   });
 

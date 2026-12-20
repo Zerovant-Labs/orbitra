@@ -1251,6 +1251,61 @@ pub async fn try_prepare_soroban_xdr(
     .await
 }
 
+/// Reads the real ERC-20 allowance(owner, spender) on Sepolia USDC via eth_call.
+pub async fn fetch_sepolia_usdc_allowance(
+    rpc_url: &str,
+    owner: &str,
+    spender: &str,
+) -> Result<u128, String> {
+    let owner_hex = owner.trim().trim_start_matches("0x").to_ascii_lowercase();
+    let spender_hex = spender.trim().trim_start_matches("0x").to_ascii_lowercase();
+    let is_addr = |s: &str| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    if !is_addr(&owner_hex) || !is_addr(&spender_hex) {
+        return Err("invalid EVM address for allowance query".to_owned());
+    }
+    let data = format!("0xdd62ed3e{owner_hex:0>64}{spender_hex:0>64}");
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .map_err(|_| "http client build failed".to_owned())?;
+    let body = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "eth_call",
+        "params": [{"to": orbitra_rail_cctp::message::SEPOLIA_USDC_ERC20, "data": data}, "latest"]
+    });
+    let resp = client
+        .post(rpc_url.trim())
+        .json(&body)
+        .send()
+        .await
+        .map_err(|_| "sepolia rpc unreachable".to_owned())?;
+    if !resp.status().is_success() {
+        return Err("sepolia rpc returned an error status".to_owned());
+    }
+    let val: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|_| "sepolia rpc returned invalid json".to_owned())?;
+    let hex = val
+        .get("result")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "sepolia rpc result missing".to_owned())?;
+    let digits = hex.trim_start_matches("0x");
+    if digits.is_empty() || digits.len() > 64 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("sepolia rpc result malformed".to_owned());
+    }
+    // Clamp anything above u128::MAX (e.g. infinite approvals) to u128::MAX.
+    let trimmed = digits.trim_start_matches('0');
+    if trimmed.len() > 32 {
+        return Ok(u128::MAX);
+    }
+    if trimmed.is_empty() {
+        return Ok(0);
+    }
+    u128::from_str_radix(trimmed, 16).map_err(|_| "sepolia rpc result malformed".to_owned())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_dispatch_payload(
     cfg: &BackendConfig,
@@ -1315,6 +1370,24 @@ pub async fn prepare_dispatch_payload(
             } else {
                 cfg.rails.funding_source_eoa.clone()
             };
+            let required_allowance = u128::try_from(normalized_bound.gross).unwrap_or(0);
+            let current_allowance = if strict_live {
+                // Real on-chain read; fail closed if the RPC is unavailable.
+                let live = fetch_sepolia_usdc_allowance(
+                    &cfg.rails.sepolia_rpc_url,
+                    &source_eoa,
+                    SEPOLIA_MESSENGER,
+                )
+                .await
+                .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+                if live < required_allowance {
+                    // Depositing without allowance would revert on Sepolia and burn gas.
+                    return Err(crate::treasury::state_conflict(trace_id));
+                }
+                u64::try_from(live).unwrap_or(u64::MAX)
+            } else {
+                u64::try_from(normalized_bound.gross).unwrap_or(0)
+            };
             let params = PrepareFundingParams {
                 preparation_id: prep_id.to_owned(),
                 allowance_preparation_id: format!("allow-{prep_id}"),
@@ -1322,7 +1395,7 @@ pub async fn prepare_dispatch_payload(
                 org: normalized_bound.org,
                 source_eoa,
                 nonce: normalized_bound.nonce,
-                current_allowance: u64::try_from(normalized_bound.gross).unwrap_or(0),
+                current_allowance,
                 sepolia_messenger: SEPOLIA_MESSENGER.to_owned(),
                 stellar_forwarder: STELLAR_FORWARDER.to_owned(),
                 min_finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
@@ -1561,7 +1634,9 @@ pub async fn prepare_dispatch_payload(
                 return Ok(Some((prepared, xdr_b64)));
             }
             let unsigned = prepared.unsigned.clone();
-            return Ok(Some((prepared, unsigned)));
+            // Never hand out a non-signable placeholder payload in TESTNET (AUD fail-closed).
+            let _ = unsigned;
+            return Err(ApiError::dependency_unavailable(trace_id));
         }
     }
     Ok(prepared_opt)
@@ -1593,6 +1668,39 @@ mod tests {
             }
         });
         format!("http://{addr}")
+    }
+
+    #[test]
+    fn sepolia_allowance_reads_real_eth_call_result_and_rejects_bad_input() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let owner = "0x45dd6fda83940b98a5a368fc9971ef84b5c6467b";
+        let spender = "0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa";
+
+        let url = spawn_http_mock(&format!(
+            r#"{{"jsonrpc":"2.0","id":1,"result":"0x{:064x}"}}"#,
+            3_000_000u64
+        ));
+        let got = rt
+            .block_on(fetch_sepolia_usdc_allowance(&url, owner, spender))
+            .expect("allowance");
+        assert_eq!(got, 3_000_000u128);
+
+        let url_inf = spawn_http_mock(&format!(
+            r#"{{"jsonrpc":"2.0","id":1,"result":"0x{}"}}"#,
+            "f".repeat(64)
+        ));
+        let inf = rt
+            .block_on(fetch_sepolia_usdc_allowance(&url_inf, owner, spender))
+            .expect("infinite allowance clamps");
+        assert_eq!(inf, u128::MAX);
+
+        let url_bad = spawn_http_mock(r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32000}}"#);
+        assert!(rt
+            .block_on(fetch_sepolia_usdc_allowance(&url_bad, owner, spender))
+            .is_err());
+        assert!(rt
+            .block_on(fetch_sepolia_usdc_allowance("http://127.0.0.1:1", "0x12", spender))
+            .is_err());
     }
 
     #[test]
@@ -1728,9 +1836,30 @@ mod tests {
             expires_at: "2026-12-20T00:00:00Z".to_owned(),
             snapshot: DEFAULT_EPOCH_HEX.to_owned(),
         };
-        let (prepared, _) = rt
+        // TESTNET strict-live without a reachable Soroban RPC must fail closed (no non-signable payload).
+        let strict_err = rt
             .block_on(prepare_dispatch_payload(
                 &cfg,
+                &agg,
+                &quote,
+                [0x44; 32],
+                &t_row,
+                &agg.bound.proposer,
+                "11111111-1111-4111-8111-700000000001",
+                1_800_000_000,
+                "2026-12-20T00:00:00Z",
+                "0x01",
+            ))
+            .expect_err("strict live must not return a non-signable raw payload");
+        assert_eq!(strict_err.status, axum::http::StatusCode::SERVICE_UNAVAILABLE);
+
+        // LOCAL simulation still builds the deterministic SOROBAN/CCTP/BURN/1 payload.
+        let mut local_cfg = cfg.clone();
+        local_cfg.rails.mode = "LOCAL".to_owned();
+        local_cfg.rails.routes_enabled.clear();
+        let (prepared, _) = rt
+            .block_on(prepare_dispatch_payload(
+                &local_cfg,
                 &agg,
                 &quote,
                 [0x44; 32],

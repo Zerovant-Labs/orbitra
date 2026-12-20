@@ -391,6 +391,37 @@ impl BackendState {
         }
     }
 
+    pub async fn maybe_refresh_org(&self, auth: &AuthState, org_id: &str) {
+        let Some(pg) = &self.pg else {
+            return;
+        };
+        static LAST_REFRESH: std::sync::OnceLock<
+            std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
+        > = std::sync::OnceLock::new();
+        let should_run = {
+            let map = LAST_REFRESH.get_or_init(|| {
+                std::sync::Mutex::new(std::collections::HashMap::new())
+            });
+            let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+            let now = std::time::Instant::now();
+            match guard.get(org_id) {
+                Some(prev) if now.duration_since(*prev) < std::time::Duration::from_secs(2) => {
+                    false
+                }
+                _ => {
+                    guard.insert(org_id.to_owned(), now);
+                    true
+                }
+            }
+        };
+        if !should_run {
+            return;
+        }
+        if let Err(err) = pg.refresh_org_projection(auth, self, org_id).await {
+            eprintln!("orbitra-api refresh_org_projection deferred org={org_id}: {err}");
+        }
+    }
+
     pub async fn connect_pg(&mut self, database_url: &str) -> Result<usize, String> {
         self.connect_pg_with_admin(database_url, None).await
     }
@@ -587,6 +618,14 @@ impl BackendState {
         {
             return Err("quarantined legacy preparation cannot auto-project".to_owned());
         }
+        // TESTNET finality needs a real on-chain tx hash; never substitute the prep digest.
+        let ev_id = match prep.tx_hash.clone() {
+            Some(h) if !h.trim().is_empty() => h,
+            _ if self.config.rails.mode == "TESTNET" => {
+                return Err("missing verified tx_hash for finality projection".to_owned());
+            }
+            _ => format!("local:{}", prep.digest),
+        };
         if let Some(p) = s.preparations.get_mut(prep_id) {
             p.closed = true;
             p.projection_state = "APPLIED".to_owned();
@@ -597,7 +636,6 @@ impl BackendState {
             prep.nonce.clone(),
         );
         s.active_nonces.remove(&nonce_key);
-        let ev_id = prep.tx_hash.clone().unwrap_or_else(|| prep.digest.clone());
 
         match prep.action {
             GovernanceAction::CreateTreasury {
@@ -1893,6 +1931,7 @@ pub async fn list_treasuries(
     trace_id: &str,
 ) -> Result<Response, ApiError> {
     let session = auth_read(auth, headers, Permission::Member, false, trace_id)?;
+    backend.maybe_refresh_org(auth, &session.user.org_id).await;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
         raw_query,
@@ -2123,6 +2162,7 @@ pub async fn get_treasury(
     trace_id: &str,
 ) -> Result<Response, ApiError> {
     let session = auth_read(auth, headers, Permission::Member, false, trace_id)?;
+    backend.maybe_refresh_org(auth, &session.user.org_id).await;
     let row = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     Ok(json_private_response(StatusCode::OK, &row.treasury))
 }

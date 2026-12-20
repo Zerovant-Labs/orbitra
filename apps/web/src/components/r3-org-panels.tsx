@@ -8,13 +8,6 @@ import type { OrbitraWalletController } from "../wallet-controller";
 
 type Role = components["schemas"]["Role"];
 
-interface FreighterSignProvider {
-  signTransaction?: (
-    xdr: string,
-    opts?: { address?: string; networkPassphrase?: string }
-  ) => Promise<string | { signedTxXdr?: string; error?: string }>;
-}
-
 const STELLAR_TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 const INVITE_ROLES: readonly Role[] = ["ADMIN", "OPERATOR", "AUDITOR", "DEVELOPER", "AGENT"];
 
@@ -31,7 +24,7 @@ function defaultInviteExpiryIso(): string {
 
 async function signSep10Challenge(
   payloadXdr: string,
-  wallet: string,
+  _wallet: string,
   controller: OrbitraWalletController | null
 ): Promise<string> {
   if (controller) {
@@ -41,26 +34,9 @@ async function signSep10Challenge(
       return res.signedTxXdr;
     }
   }
-  const provider = (
-    window as unknown as { freighterApi?: FreighterSignProvider }
-  ).freighterApi;
-  if (!provider?.signTransaction) {
-    throw new Error(
-      "Connect a compatible Stellar browser wallet (Varial / formerly Freighter, xBull, Hana, or Albedo) to sign the SEP-10 challenge."
-    );
-  }
-  const signed = await provider.signTransaction(payloadXdr, {
-    address: wallet,
-    networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-  });
-  if (typeof signed !== "string" && signed?.error) {
-    throw new Error(signed.error);
-  }
-  const signedXdr = typeof signed === "string" ? signed : signed?.signedTxXdr ?? "";
-  if (!signedXdr) {
-    throw new Error("Wallet did not return a signed SEP-10 envelope.");
-  }
-  return signedXdr;
+  throw new Error(
+    "Connect Varial, xBull, Hana, or Albedo on Stellar Testnet to sign the SEP-10 challenge."
+  );
 }
 
 export function R3OnboardingAccessPanel({

@@ -1720,4 +1720,328 @@ mod tests {
         assert_eq!(q_prep.projection_state, "QUARANTINED");
         assert!(matches!(q_prep.action, GovernanceAction::LegacyQuarantined { .. }));
     }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_tx04_concurrent_broadcast_single_winner() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
+            .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
+        let pg = crate::pg::PgStore::connect(&db_url)
+            .await
+            .expect("connect pg");
+        pg.ensure_schema().await.expect("ensure schema");
+
+        let now = 1_797_600_100u64;
+        let org_id = "00000000-0000-4000-8000-000000000401";
+        let user_id = "00000000-0000-4000-8000-000000000402";
+        let tr_id = "00000000-0000-4000-8000-000000000403";
+        let prep_id = "00000000-0000-4000-8000-000000000404";
+
+        let signer_sk = [0x51u8; 32];
+        let (signer_g, unsigned_b64) = make_unsigned_tx_b64(&signer_sk, 9);
+        let signed_b64 = sign_tx_b64(&unsigned_b64, &signer_sk);
+
+        let rpc_calls = Arc::new(AtomicUsize::new(0));
+        let rpc_calls_srv = rpc_calls.clone();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let rpc_addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                if let Ok((mut sock, _)) = listener.accept().await {
+                    rpc_calls_srv.fetch_add(1, Ordering::SeqCst);
+                    let mut buf = [0u8; 8192];
+                    let _ = sock.read(&mut buf).await;
+                    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+                    let body = r#"{"jsonrpc":"2.0","id":1,"result":{"status":"PENDING","hash":"deadbeef"}}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                }
+            }
+        });
+
+        let mut auth = AuthState::empty("http://localhost:3000");
+        auth.mode = Mode::Local;
+        auth.set_fixed_now_secs(now);
+        auth.seed_org(org_id, "Tx04Org");
+        let test_user = User {
+            id: user_id.to_owned(),
+            org_id: org_id.to_owned(),
+            wallet: signer_g.clone(),
+            role: Role::Admin,
+            enabled: true,
+        };
+        auth.seed_user(test_user.clone());
+
+        let mut backend1 = BackendState::empty();
+        backend1.pg = Some(pg.clone());
+        backend1.config.rails.soroban_rpc_url = format!("http://{rpc_addr}");
+        backend1.seed_org(org_id, "Tx04Org", &format_utc_rfc3339(now));
+        backend1.seed_user(test_user);
+        backend1.seed_treasury(
+            Treasury {
+                id: tr_id.to_owned(),
+                org_id: org_id.to_owned(),
+                name: "Tx04T".to_owned(),
+                contract: "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ".to_owned(),
+                epoch: format!("0x{}", "11".repeat(32)),
+                paused: false,
+                created_at: format_utc_rfc3339(now),
+            },
+            vec![signer_g.clone()],
+            vec![],
+        );
+        {
+            let mut s = backend1.store.write().unwrap();
+            s.preparations.insert(
+                prep_id.to_owned(),
+                PreparationRecord {
+                    id: prep_id.to_owned(),
+                    org_id: org_id.to_owned(),
+                    subject_id: tr_id.to_owned(),
+                    treasury_id: tr_id.to_owned(),
+                    phase: Phase::Approve,
+                    signer: signer_g.clone(),
+                    network: NetworkId::StellarTestnet,
+                    nonce: format!("0x{}", "41".repeat(32)),
+                    digest: format!("0x{}", "42".repeat(32)),
+                    unsigned_b64,
+                    expires_at: format_utc_rfc3339(now + 120),
+                    expires_at_secs: now + 120,
+                    tx_hash: None,
+                    closed: false,
+                    projection_state: "UNAPPLIED".to_owned(),
+                    verified_observation_id: None,
+                    quarantine_reason: None,
+                    reserved_subject_id: None,
+                    action: GovernanceAction::ApproveFunding {
+                        treasury_id: tr_id.to_owned(),
+                        contract: "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ".to_owned(),
+                        asset: "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".to_owned(),
+                        amount: "1000000".to_owned(),
+                        network: NetworkId::StellarTestnet,
+                        funding_digest: format!("0x{}", "42".repeat(32)),
+                        signer: signer_g.clone(),
+                        until: now + 120,
+                    },
+                },
+            );
+        }
+        pg.sync_from_backend(&backend1).await.expect("seed tx04");
+
+        // Second independent BackendState simulating a separate API replica sharing PG.
+        let mut backend2 = BackendState::empty();
+        backend2.pg = Some(pg.clone());
+        backend2.config.rails.soroban_rpc_url = format!("http://{rpc_addr}");
+        pg.hydrate_store(&backend2).await.expect("hydrate backend2");
+
+        let base1 = spawn_api(router_with_backend(auth.clone(), Some(backend1))).await;
+        let base2 = spawn_api(router_with_backend(auth.clone(), Some(backend2))).await;
+        let client = reqwest::Client::new();
+        let (cookie, csrf) = login_local(&auth, org_id, &signer_g).await;
+        let payload = format!(r#"{{"signedTxXdr":"{signed_b64}","network":"stellar:testnet"}}"#);
+
+        let f1 = client
+            .post(format!("{base1}/api/v1/preparations/{prep_id}/broadcast"))
+            .header("Origin", "http://localhost:3000")
+            .header("Cookie", &cookie)
+            .header(CSRF_HEADER, &csrf)
+            .header("idempotency-key", "77777777-7777-4777-8777-777777777701")
+            .header("Content-Type", "application/json")
+            .body(payload.clone())
+            .send();
+        let f2 = client
+            .post(format!("{base2}/api/v1/preparations/{prep_id}/broadcast"))
+            .header("Origin", "http://localhost:3000")
+            .header("Cookie", &cookie)
+            .header(CSRF_HEADER, &csrf)
+            .header("idempotency-key", "77777777-7777-4777-8777-777777777702")
+            .header("Content-Type", "application/json")
+            .body(payload)
+            .send();
+        let (r1, r2) = tokio::join!(f1, f2);
+        let s1 = r1.unwrap().status();
+        let s2 = r2.unwrap().status();
+        let statuses = [s1, s2];
+        assert!(statuses.contains(&reqwest::StatusCode::ACCEPTED), "expected one 202 winner, got {statuses:?}");
+        assert!(statuses.contains(&reqwest::StatusCode::CONFLICT), "expected one 409 loser, got {statuses:?}");
+        assert_eq!(rpc_calls.load(Ordering::SeqCst), 1);
+
+        let mut tx = pg.pool().begin().await.unwrap();
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let lease_cnt: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM orb_broadcast_lease WHERE org_id = $1::uuid AND preparation_id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(prep_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!(lease_cnt, 1);
+        tx.commit().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_tx05_crash_stages_preserve_lease() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
+            .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
+        let pg = crate::pg::PgStore::connect(&db_url)
+            .await
+            .expect("connect pg");
+        pg.ensure_schema().await.expect("ensure schema");
+
+        let now = 1_797_600_200u64;
+        let org_id = "00000000-0000-4000-8000-000000000501";
+        let user_id = "00000000-0000-4000-8000-000000000502";
+        let tr_id = "00000000-0000-4000-8000-000000000503";
+        let prep_id = "00000000-0000-4000-8000-000000000504";
+
+        let signer_sk = [0x61u8; 32];
+        let (signer_g, unsigned_b64) = make_unsigned_tx_b64(&signer_sk, 11);
+        let signed_b64 = sign_tx_b64(&unsigned_b64, &signer_sk);
+
+        let rpc_calls = Arc::new(AtomicUsize::new(0));
+        let rpc_calls_srv = rpc_calls.clone();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let rpc_addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                if let Ok((mut sock, _)) = listener.accept().await {
+                    rpc_calls_srv.fetch_add(1, Ordering::SeqCst);
+                    let mut buf = [0u8; 8192];
+                    let _ = sock.read(&mut buf).await;
+                    let body = r#"{"jsonrpc":"2.0","id":1,"result":{"status":"PENDING","hash":"deadbeef"}}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                }
+            }
+        });
+
+        let mut auth = AuthState::empty("http://localhost:3000");
+        auth.mode = Mode::Local;
+        auth.set_fixed_now_secs(now);
+        auth.seed_org(org_id, "Tx05Org");
+        let test_user = User {
+            id: user_id.to_owned(),
+            org_id: org_id.to_owned(),
+            wallet: signer_g.clone(),
+            role: Role::Admin,
+            enabled: true,
+        };
+        auth.seed_user(test_user.clone());
+        let mut backend = BackendState::empty();
+        backend.pg = Some(pg.clone());
+        backend.config.rails.soroban_rpc_url = format!("http://{rpc_addr}");
+        backend.seed_org(org_id, "Tx05Org", &format_utc_rfc3339(now));
+        backend.seed_user(test_user);
+        backend.seed_treasury(
+            Treasury {
+                id: tr_id.to_owned(),
+                org_id: org_id.to_owned(),
+                name: "Tx05T".to_owned(),
+                contract: "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ".to_owned(),
+                epoch: format!("0x{}", "11".repeat(32)),
+                paused: false,
+                created_at: format_utc_rfc3339(now),
+            },
+            vec![signer_g.clone()],
+            vec![],
+        );
+        {
+            let mut s = backend.store.write().unwrap();
+            s.preparations.insert(
+                prep_id.to_owned(),
+                PreparationRecord {
+                    id: prep_id.to_owned(),
+                    org_id: org_id.to_owned(),
+                    subject_id: tr_id.to_owned(),
+                    treasury_id: tr_id.to_owned(),
+                    phase: Phase::Approve,
+                    signer: signer_g.clone(),
+                    network: NetworkId::StellarTestnet,
+                    nonce: format!("0x{}", "51".repeat(32)),
+                    digest: format!("0x{}", "52".repeat(32)),
+                    unsigned_b64,
+                    expires_at: format_utc_rfc3339(now + 120),
+                    expires_at_secs: now + 120,
+                    tx_hash: None,
+                    closed: false,
+                    projection_state: "UNAPPLIED".to_owned(),
+                    verified_observation_id: None,
+                    quarantine_reason: None,
+                    reserved_subject_id: None,
+                    action: GovernanceAction::ApproveFunding {
+                        treasury_id: tr_id.to_owned(),
+                        contract: "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ".to_owned(),
+                        asset: "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".to_owned(),
+                        amount: "1000000".to_owned(),
+                        network: NetworkId::StellarTestnet,
+                        funding_digest: format!("0x{}", "52".repeat(32)),
+                        signer: signer_g.clone(),
+                        until: now + 120,
+                    },
+                },
+            );
+        }
+        pg.sync_from_backend(&backend).await.expect("seed tx05");
+
+        // Crash stage (a): lease committed before RPC send, process crashes before calling RPC.
+        let mut tx = pg.pool().begin().await.unwrap();
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_broadcast_lease \
+             (id, org_id, preparation_id, network, tx_hash, envelope_digest, status, lease_expires_at, created_at) \
+             VALUES ('00000000-0000-4000-8000-000000000505'::uuid, $1::uuid, $2::uuid, 'stellar:testnet', $3, $4, 'HELD', now() - interval '1 hour', now() - interval '2 hour')",
+        )
+        .bind(org_id)
+        .bind(prep_id)
+        .bind(format!("0x{}", "59".repeat(32)))
+        .bind(format!("0x{}", "5a".repeat(32)))
+        .execute(&mut *tx)
+        .await
+        .expect("insert crashed lease");
+        tx.commit().await.unwrap();
+        drop(backend);
+
+        // Fresh restarted process: even though lease_expires_at is in the past, resend MUST return 409 with 0 RPC calls.
+        let mut restarted = BackendState::empty();
+        restarted.pg = Some(pg.clone());
+        restarted.config.rails.soroban_rpc_url = format!("http://{rpc_addr}");
+        pg.hydrate_store(&restarted).await.expect("hydrate restarted");
+
+        let base = spawn_api(router_with_backend(auth.clone(), Some(restarted))).await;
+        let client = reqwest::Client::new();
+        let (cookie, csrf) = login_local(&auth, org_id, &signer_g).await;
+        let resp = client
+            .post(format!("{base}/api/v1/preparations/{prep_id}/broadcast"))
+            .header("Origin", "http://localhost:3000")
+            .header("Cookie", &cookie)
+            .header(CSRF_HEADER, &csrf)
+            .header("idempotency-key", "88888888-8888-4888-8888-888888888801")
+            .header("Content-Type", "application/json")
+            .body(format!(r#"{{"signedTxXdr":"{signed_b64}","network":"stellar:testnet"}}"#))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), reqwest::StatusCode::CONFLICT);
+        assert_eq!(rpc_calls.load(Ordering::SeqCst), 0);
+    }
 }

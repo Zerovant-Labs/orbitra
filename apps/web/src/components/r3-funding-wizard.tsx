@@ -1,8 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { FIXTURE_IDS, useTreasury } from "../client";
 import { STELLAR_TESTNET_PASSPHRASE } from "../wallet-controller";
+
+const ORBAX_STELLAR_ASSET =
+  "stellar:testnet/credit/ORBAX:CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4";
 
 type FundingPhase =
   | "IDLE"
@@ -297,66 +301,85 @@ export function R3FundingWizard() {
       {!activeTreasury ? (
         <p className="orb-muted">Select an active treasury before preparing funding approval.</p>
       ) : (
-        <form onSubmit={handleSubmit} className="orb-stack-12">
-          <div className="orb-field">
-            <label htmlFor="fund-asset" className="orb-label">Canonical asset</label>
-            <select
-              id="fund-asset"
-              className="orb-select"
-              value={asset}
-              onChange={(e) => setAsset(e.target.value)}
-              disabled={busy || lockedByUnknown}
-            >
-              <option value={FIXTURE_IDS.usdcStellarAsset}>Stellar Testnet USDC (7 decimals)</option>
-              <option value={FIXTURE_IDS.orblzAsset}>Stellar Testnet ORBLZ (7 decimals)</option>
-              <option value="stellar:testnet/credit/ORBAX:CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4">
-                Stellar Testnet ORBAX (6 decimals)
-              </option>
-            </select>
+        <div className="orb-stack-12">
+          <div className="orb-notice">
+            <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
+              <strong>Destination treasury: {activeTreasury.name}</strong>
+              <span className="orb-chip orb-chip-accent">{activeTreasury.paused ? "PAUSED" : "ACTIVE"}</span>
+            </div>
+            <p className="orb-mono orb-muted" style={{ overflowWrap: "anywhere", marginTop: "4px" }}>
+              Contract: {activeTreasury.contract}
+            </p>
+            <ol className="orb-muted" style={{ marginTop: "8px", paddingLeft: "18px" }}>
+              <li>
+                <strong>Step 1 - Approve funding:</strong> authorize{" "}
+                <code className="orb-mono">TreasuryPolicy::approve_funding</code> below. Approval does not move tokens or credit balance.
+              </li>
+              <li>
+                <strong>Step 2 - Deposit tokens:</strong> send Stellar Testnet tokens to the treasury contract above or use{" "}
+                <Link href="/app/transfers/new">New transfer</Link> for Sepolia-&gt;Stellar CCTP inbound funding. Available balance updates only after independent observation.
+              </li>
+            </ol>
           </div>
-          <div className="orb-field">
-            <label htmlFor="fund-amount" className="orb-label">Atomic integer amount</label>
-            <input
-              id="fund-amount"
-              className="orb-input orb-mono"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              inputMode="numeric"
-              disabled={busy || lockedByUnknown}
-            />
-          </div>
-          <div className="orb-field">
-            <label htmlFor="fund-signer" className="orb-label">Admin Stellar signer (G...)</label>
-            <input
-              id="fund-signer"
-              className="orb-input orb-mono"
-              value={signer}
-              onChange={(e) => setSigner(e.target.value)}
-              placeholder="G..."
-              disabled={busy || lockedByUnknown}
-            />
-          </div>
-          <div className="orb-row-wrap">
-            <button
-              type="submit"
-              className="orb-btn orb-btn-primary"
-              disabled={!isAdmin || busy || lockedByUnknown}
-              aria-disabled={!isAdmin || busy || lockedByUnknown}
-            >
-              {busy ? `Working (${phase})...` : "Prepare funding approval"}
-            </button>
-            {draft ? (
-              <button type="button" className="orb-btn orb-btn-secondary" onClick={recheckStatus}>
-                Re-check status
+          <form onSubmit={handleSubmit} className="orb-stack-12">
+            <div className="orb-field">
+              <label htmlFor="fund-asset" className="orb-label">Canonical asset</label>
+              <select
+                id="fund-asset"
+                className="orb-select"
+                value={asset}
+                onChange={(e) => setAsset(e.target.value)}
+                disabled={busy || lockedByUnknown}
+              >
+                <option value={FIXTURE_IDS.usdcStellarAsset}>Stellar Testnet USDC (7 decimals)</option>
+                <option value={FIXTURE_IDS.orblzAsset}>Stellar Testnet ORBLZ (7 decimals)</option>
+                <option value={ORBAX_STELLAR_ASSET}>Stellar Testnet ORBAX (6 decimals)</option>
+              </select>
+            </div>
+            <div className="orb-field">
+              <label htmlFor="fund-amount" className="orb-label">Atomic integer amount</label>
+              <input
+                id="fund-amount"
+                className="orb-input orb-mono"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                inputMode="numeric"
+                disabled={busy || lockedByUnknown}
+              />
+            </div>
+            <div className="orb-field">
+              <label htmlFor="fund-signer" className="orb-label">Admin Stellar signer (G...)</label>
+              <input
+                id="fund-signer"
+                className="orb-input orb-mono"
+                value={signer}
+                onChange={(e) => setSigner(e.target.value)}
+                placeholder="G..."
+                disabled={busy || lockedByUnknown}
+              />
+            </div>
+            <div className="orb-row-wrap">
+              <button
+                type="submit"
+                className="orb-btn orb-btn-primary"
+                disabled={!isAdmin || busy || lockedByUnknown}
+                aria-disabled={!isAdmin || busy || lockedByUnknown}
+              >
+                {busy ? `Working (${phase})...` : "Prepare funding approval"}
               </button>
-            ) : null}
-            {draft && !lockedByUnknown && !busy ? (
-              <button type="button" className="orb-btn orb-btn-secondary" onClick={clearDismissedDraft}>
-                Dismiss
-              </button>
-            ) : null}
-          </div>
-        </form>
+              {draft ? (
+                <button type="button" className="orb-btn orb-btn-secondary" onClick={recheckStatus}>
+                  Re-check status
+                </button>
+              ) : null}
+              {draft && !lockedByUnknown && !busy ? (
+                <button type="button" className="orb-btn orb-btn-secondary" onClick={clearDismissedDraft}>
+                  Dismiss
+                </button>
+              ) : null}
+            </div>
+          </form>
+        </div>
       )}
 
       {draft ? (
