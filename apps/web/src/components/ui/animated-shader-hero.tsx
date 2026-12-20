@@ -379,6 +379,7 @@ function useSmokeAndEmbers(light: HeroLight) {
     };
 
     syncSize();
+    rebuildBackdrop();
     for (const e of embers) respawn(e, true);
     renderFrame(performance.now());
 
