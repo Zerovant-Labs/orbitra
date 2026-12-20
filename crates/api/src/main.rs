@@ -2634,6 +2634,49 @@ pub fn seed_local_demo_state(backend: &BackendState) {
     );
 }
 
+fn sync_auth_from_backend(auth: &AuthState, backend: &BackendState) -> (usize, usize, usize) {
+    let s = backend.store.read().expect("backend store read lock");
+    for org in s.orgs.values() {
+        auth.seed_org(&org.id, &org.name);
+    }
+    for user in s.users.values() {
+        auth.seed_user(user.clone());
+    }
+    for tr in s.treasuries.values() {
+        auth.seed_treasury(&tr.treasury.org_id, &tr.treasury.id);
+    }
+    for acc in s.accounts.values() {
+        auth.seed_account(
+            &acc.binding.org_id,
+            &acc.binding.treasury_id,
+            &acc.binding.id,
+        );
+    }
+    for pol in s.policies.values() {
+        auth.seed_policy(
+            &pol.policy.org_id,
+            &pol.policy.treasury_id,
+            &pol.policy.id,
+        );
+    }
+    for del in s.delegations.values() {
+        auth.seed_delegation(
+            &del.delegation.org_id,
+            &del.delegation.treasury_id,
+            &del.delegation.id,
+            &del.delegation.user_id,
+            !del.delegation.revoked,
+        );
+    }
+    for agg in s.intents.values() {
+        auth.seed_intent(&agg.intent.org_id, &agg.intent.treasury_id, &agg.intent.id);
+    }
+    for prep in s.preparations.values() {
+        auth.seed_preparation(&prep.org_id, &prep.subject_id, &prep.id);
+    }
+    (s.orgs.len(), s.users.len(), s.treasuries.len())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mode_raw = std::env::var("ORBITRA_MODE").unwrap_or_else(|_| "LOCAL".into());
@@ -2654,6 +2697,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .connect_pg(trimmed)
                         .await
                         .map_err(std::io::Error::other)?;
+                    let _ = sync_auth_from_backend(&auth, &backend);
                 }
             }
             if std::env::var("ORBITRA_SEED_DEMO").as_deref() == Ok("1") {
@@ -2697,11 +2741,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(ref url) = config.axelarscan_base_url {
                 backend.config.rails.axelarscan_base_url = url.clone();
             }
-            backend
+            let hydrated_rows = backend
                 .connect_pg(&config.database_url)
                 .await
                 .map_err(std::io::Error::other)?;
-            eprintln!("orbitra-api {}", config.summary());
+            let (auth_orgs, auth_users, auth_treasuries) =
+                sync_auth_from_backend(&auth, &backend);
+            eprintln!(
+                "orbitra-api {} hydrated_rows={} auth_orgs={} auth_users={} auth_treasuries={}",
+                config.summary(),
+                hydrated_rows,
+                auth_orgs,
+                auth_users,
+                auth_treasuries
+            );
             auth.set_ready(true);
             let app = router_with_backend(auth, Some(backend));
             axum::serve(listener, app).await?;
@@ -2721,6 +2774,40 @@ mod tests {
         assert_eq!(local_bind("TESTNET", "1", true).unwrap().port(), 8080);
         assert!(local_bind("LOCAL", "9", false).is_err());
         assert!(local_bind("MAINNET", "1", true).is_err());
+    }
+
+    #[test]
+    fn sync_auth_from_backend_copies_hydrated_orgs_users_and_treasuries() {
+        let auth = AuthState::local_default();
+        let backend = BackendState::empty();
+        let org_id = "b3e2593b-545c-46b5-b208-4b0aacb5fad3";
+        let user_id = "443dd68d-7ba1-4799-b82a-dde4b5fdef66";
+        let tr_id = "60c03fe9-d356-4b7b-8454-60ce68134a59";
+        backend.seed_org(org_id, "R3 Live", "2026-12-20T00:00:00Z");
+        backend.seed_user(User {
+            id: user_id.to_owned(),
+            org_id: org_id.to_owned(),
+            wallet: "GBQP5DB5QMU3WJ46H7RKLTNYE55ARLMT7CZ2DXVPGZYNN5CGTWPIHP3C".to_owned(),
+            role: Role::Admin,
+            enabled: true,
+        });
+        backend.seed_treasury(
+            Treasury {
+                id: tr_id.to_owned(),
+                org_id: org_id.to_owned(),
+                name: "Operations Treasury".to_owned(),
+                contract: "CDSJ2VM6UWA6DWE67OTHUX2TD4JILQRO7Q2V2CBGAYLS73JKYKVDUG2A".to_owned(),
+                epoch: format!("0x{}", "11".repeat(32)),
+                paused: false,
+                created_at: "2026-12-20T00:00:00Z".to_owned(),
+            },
+            vec![user_id.to_owned()],
+            vec![],
+        );
+
+        let (orgs, users, treasuries) = sync_auth_from_backend(&auth, &backend);
+        assert_eq!((orgs, users, treasuries), (1, 1, 1));
+        assert!(auth.org_ids().iter().any(|id| id == org_id));
     }
 }
 
