@@ -46,7 +46,7 @@ async function signSep10Challenge(
   ).freighterApi;
   if (!provider?.signTransaction) {
     throw new Error(
-      "Connect a compatible Stellar browser wallet (Freighter, xBull, Hana, or Albedo) to sign the SEP-10 challenge."
+      "Connect a compatible Stellar browser wallet (Varial / formerly Freighter, xBull, Hana, or Albedo) to sign the SEP-10 challenge."
     );
   }
   const signed = await provider.signTransaction(payloadXdr, {

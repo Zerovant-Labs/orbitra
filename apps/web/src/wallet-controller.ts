@@ -12,7 +12,7 @@ import {
 export const STELLAR_TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 
 export type WalletEcosystem = "stellar" | "evm";
-export type StellarWalletId = "freighter" | "xbull" | "hana" | "albedo";
+export type StellarWalletId = "varial" | "xbull" | "hana" | "albedo";
 export type EvmAllowlistedRdns = "io.metamask" | "io.rabby" | "com.coinbase.wallet";
 export type EvmWalletId = EvmAllowlistedRdns | "legacy-injected";
 export type WalletCandidateId = StellarWalletId | EvmWalletId;
@@ -130,7 +130,7 @@ export interface WindowLike {
 }
 
 const ALLOWLISTED_STELLAR: Readonly<Record<StellarWalletId, { label: string; transport: "extension" | "web-popup" }>> = {
-  freighter: { label: "Freighter", transport: "extension" },
+  varial: { label: "Varial", transport: "extension" },
   xbull: { label: "xBull", transport: "extension" },
   hana: { label: "Hana", transport: "extension" },
   albedo: { label: "Albedo", transport: "web-popup" },
@@ -152,11 +152,28 @@ function isAllowlistedRdns(rdns: string): rdns is EvmAllowlistedRdns {
 
 function mapStellarId(rawId: string): StellarWalletId | null {
   const lower = rawId.trim().toLowerCase();
-  if (lower === "freighter" || lower === "varial") return "freighter";
+  if (lower === "varial" || lower === "freighter") return "varial";
   if (lower === "xbull") return "xbull";
   if (lower === "hana") return "hana";
   if (lower === "albedo") return "albedo";
   return null;
+}
+
+function safeWalletErrorMessage(err: unknown, fallback: string): string {
+  const raw =
+    err && typeof err === "object" && "message" in err && typeof (err as { message?: unknown }).message === "string"
+      ? (err as { message: string }).message
+      : typeof err === "string"
+      ? err
+      : "";
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned || isSeedOrSecretInput(cleaned)) {
+    return fallback;
+  }
+  return cleaned.length > 140 ? `${cleaned.slice(0, 140)}...` : cleaned;
 }
 
 export function sanitizeWalletLabel(raw: string, fallback: string): string {
@@ -219,19 +236,21 @@ function normalizeEvmChainIdHex(raw: unknown): string {
   return "";
 }
 
+type SwkKitType = typeof import("@creit.tech/stellar-wallets-kit/sdk").StellarWalletsKit;
+type SwkTypesMod = typeof import("@creit.tech/stellar-wallets-kit/types");
+
 function parseSwkKitState(): {
   initPromise: Promise<void> | null;
   initialized: boolean;
+  kit: SwkKitType | null;
+  types: SwkTypesMod | null;
 } {
-  return { initPromise: null, initialized: false };
+  return { initPromise: null, initialized: false, kit: null, types: null };
 }
 
 const swkSingleton = parseSwkKitState();
 
 export function createBrowserStellarKitAdapter(): StellarKitAdapter {
-  let cachedKit: typeof import("@creit.tech/stellar-wallets-kit/sdk").StellarWalletsKit | null = null;
-  let cachedTypes: typeof import("@creit.tech/stellar-wallets-kit/types") | null = null;
-
   async function ensureKit(): Promise<void> {
     if (typeof window === "undefined") {
       throw makeError("SSR_UNAVAILABLE", "Stellar wallet kit requires a browser window.");
@@ -239,28 +258,27 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
     if (!swkSingleton.initPromise) {
       swkSingleton.initPromise = (async () => {
         // Deep-import ONLY the 4 allowlisted modules per SE-R3-01 (no defaultModules, no wallet-connect/QR).
+        // Freighter was rebranded to Varial (productId="varial"); use VarialModule directly.
         const [
           { StellarWalletsKit },
           typesMod,
-          { FreighterModule },
+          { VarialModule },
           { xBullModule },
           { HanaModule },
           { AlbedoModule },
         ] = await Promise.all([
           import("@creit.tech/stellar-wallets-kit/sdk"),
           import("@creit.tech/stellar-wallets-kit/types"),
-          import("@creit.tech/stellar-wallets-kit/modules/freighter"),
+          import("@creit.tech/stellar-wallets-kit/modules/varial"),
           import("@creit.tech/stellar-wallets-kit/modules/xbull"),
           import("@creit.tech/stellar-wallets-kit/modules/hana"),
           import("@creit.tech/stellar-wallets-kit/modules/albedo"),
         ]);
-        cachedKit = StellarWalletsKit;
-        cachedTypes = typesMod;
         if (!swkSingleton.initialized) {
           StellarWalletsKit.init({
             network: typesMod.Networks.TESTNET,
             modules: [
-              new FreighterModule(),
+              new VarialModule(),
               new xBullModule(),
               new HanaModule(),
               new AlbedoModule(),
@@ -268,7 +286,13 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
           });
           swkSingleton.initialized = true;
         }
-      })();
+        // Cache kit/types on the module singleton so every adapter instance shares them.
+        swkSingleton.kit = StellarWalletsKit;
+        swkSingleton.types = typesMod;
+      })().catch((err) => {
+        swkSingleton.initPromise = null;
+        throw err;
+      });
     }
     await swkSingleton.initPromise;
   }
@@ -277,52 +301,59 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
     initOnce: ensureKit,
     async listSupported() {
       await ensureKit();
-      if (!cachedKit) return [];
-      const list = await cachedKit.refreshSupportedWallets();
+      const kit = swkSingleton.kit;
+      if (!kit) return [];
+      const list = await kit.refreshSupportedWallets();
       return list.map((w) => ({ id: w.id, name: w.name, isAvailable: w.isAvailable }));
     },
     async connect(candidateId) {
       await ensureKit();
-      if (!cachedKit) {
+      const kit = swkSingleton.kit;
+      if (!kit) {
         throw makeError("PROVIDER_UNAVAILABLE", "Stellar wallet kit is unavailable.");
       }
-      cachedKit.setWallet(candidateId);
-      const addr = await cachedKit.fetchAddress();
-      const net = await cachedKit.getNetwork();
+      kit.setWallet(candidateId);
+      const addr = await kit.fetchAddress();
+      const net = await kit.getNetwork();
       return { address: addr.address, networkPassphrase: net.networkPassphrase };
     },
     async getLiveState() {
       await ensureKit();
-      if (!cachedKit) {
+      const kit = swkSingleton.kit;
+      if (!kit) {
         throw makeError("PROVIDER_UNAVAILABLE", "Stellar wallet kit is unavailable.");
       }
-      const addr = await cachedKit.getAddress();
-      const net = await cachedKit.getNetwork();
+      const addr = await kit.getAddress();
+      const net = await kit.getNetwork();
       return { address: addr.address, networkPassphrase: net.networkPassphrase };
     },
     async signTransaction(unsignedXdr, opts) {
       await ensureKit();
-      if (!cachedKit) {
+      const kit = swkSingleton.kit;
+      if (!kit) {
         throw makeError("PROVIDER_UNAVAILABLE", "Stellar wallet kit is unavailable.");
       }
-      return cachedKit.signTransaction(unsignedXdr, opts);
+      return kit.signTransaction(unsignedXdr, opts);
     },
     async signMessage(message, opts) {
       await ensureKit();
-      if (!cachedKit) {
+      const kit = swkSingleton.kit;
+      if (!kit) {
         throw makeError("PROVIDER_UNAVAILABLE", "Stellar wallet kit is unavailable.");
       }
-      return cachedKit.signMessage(message, opts);
+      return kit.signMessage(message, opts);
     },
     subscribe(onChange) {
-      if (!cachedKit || !cachedTypes) return () => {};
-      const offState = cachedKit.on(cachedTypes.KitEventType.STATE_UPDATED, (ev) => {
+      const kit = swkSingleton.kit;
+      const typesMod = swkSingleton.types;
+      if (!kit || !typesMod) return () => {};
+      const offState = kit.on(typesMod.KitEventType.STATE_UPDATED, (ev) => {
         onChange({
           address: ev.payload.address,
           networkPassphrase: ev.payload.networkPassphrase,
         });
       });
-      const offDisconnect = cachedKit.on(cachedTypes.KitEventType.DISCONNECT, () => {
+      const offDisconnect = kit.on(typesMod.KitEventType.DISCONNECT, () => {
         onChange({ disconnected: true });
       });
       return () => {
@@ -331,8 +362,8 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
       };
     },
     async disconnect() {
-      if (cachedKit) {
-        await cachedKit.disconnect();
+      if (swkSingleton.kit) {
+        await swkSingleton.kit.disconnect();
       }
     },
   };
@@ -553,8 +584,9 @@ export class OrbitraWalletController {
         res = await this.#stellar.connect(stellarId);
       } catch (err) {
         const code = isUserRejected(err) ? "USER_REJECTED" : "PROVIDER_UNAVAILABLE";
-        this.#invalidateScope("IDLE", { code, message: "Stellar wallet connection failed." });
-        throw makeError(code, "Stellar wallet connection failed.");
+        const msg = safeWalletErrorMessage(err, "Stellar wallet connection failed.");
+        this.#invalidateScope("IDLE", { code, message: msg });
+        throw makeError(code, msg);
       }
       if (reqEpoch !== this.#scopeEpoch) {
         throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet scope changed during connection.");

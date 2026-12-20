@@ -131,7 +131,7 @@ export function WalletPickerPanel({
       ) : null}
 
       <div className="orb-stack-8">
-        <p className="orb-label">Stellar Testnet (Freighter, xBull, Hana, Albedo)</p>
+        <p className="orb-label">Stellar Testnet (Varial, formerly Freighter · xBull · Hana · Albedo)</p>
         <div className="orb-row-wrap">
           {stellarWallets.map((w) => (
             <button
@@ -144,7 +144,7 @@ export function WalletPickerPanel({
               }}
             >
               {busyId === w.id ? `Connecting ${w.label}...` : w.label}
-              {!w.installed ? " (check extension)" : ""}
+              {!w.installed ? (w.id === "varial" ? " (formerly Freighter; check extension)" : " (check extension)") : ""}
             </button>
           ))}
         </div>

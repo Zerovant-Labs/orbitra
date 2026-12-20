@@ -373,7 +373,9 @@ export function WorkspaceFrame({
               />
               {activeTreasury?.paused ? <StatusChip label="Transfers paused" tone="warning" /> : null}
             </div>
-            <span className="orb-muted orb-num">Last observed: {state.lastObservedAt}</span>
+            {state.lastObservedAt ? (
+              <span className="orb-muted orb-num">Last observed: {state.lastObservedAt}</span>
+            ) : null}
           </div>
           <h1>{title}</h1>
           <p className="orb-lead">{description}</p>
@@ -499,7 +501,7 @@ export function WorkspaceFrame({
                 <span className="orb-muted">
                   {state.sessionAuthenticated
                     ? `Signed in as ${state.activeAddress} (${state.role})`
-                    : "Sign in with Freighter or MetaMask to access live treasury state."}
+                    : "Sign in with Varial (formerly Freighter) or MetaMask to access live treasury state."}
                 </span>
               </div>
               {state.sessionAuthenticated ? (

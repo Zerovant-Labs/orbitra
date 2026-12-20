@@ -2045,7 +2045,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
                 throw new WalletError(
                   "USER_REJECTED",
                   SCREEN_STATES.rejected,
-                  "Authorize SEP-10 signature in Freighter to link this account."
+                  "Authorize SEP-10 signature in Varial (formerly Freighter) to link this account."
                 );
               }
               binding = await client.linkAccount(treasuryId, {
@@ -3515,7 +3515,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           throw new WalletError(
             "WALLET_UNAVAILABLE",
             SCREEN_STATES.disconnected,
-            "Connect Freighter on Stellar Testnet to sign and broadcast this transaction."
+            "Connect Varial (formerly Freighter) on Stellar Testnet to sign and broadcast this transaction."
           );
         }
         return { outcome: "CONFIRMED", txHash: prepared.digest };

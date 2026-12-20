@@ -1477,7 +1477,14 @@ export function Docs({ doc, renderCodeBlock }: DocsProps): ReactNode {
             return createElement("a", { href }, children);
           },
           code: ({ className, children }) =>
-            createElement("code", { className: className ?? "orb-mono" }, children),
+            createElement(
+              "code",
+              {
+                className: className ?? "orb-mono",
+                style: className ? undefined : { overflowWrap: "anywhere", wordBreak: "break-word" },
+              },
+              children,
+            ),
           pre: ({ children }) => {
             codeCounter += 1;
             const blockKey = `code-${codeCounter}`;
@@ -1521,6 +1528,7 @@ export function Docs({ doc, renderCodeBlock }: DocsProps): ReactNode {
                 tabIndex: 0,
                 role: "region",
                 "aria-label": `${doc.spec.title} data table`,
+                style: { minWidth: 0, maxWidth: "100%", overflowX: "auto", overscrollBehaviorX: "contain" },
               },
               createElement("table", { className: "orb-table" }, children),
             ),

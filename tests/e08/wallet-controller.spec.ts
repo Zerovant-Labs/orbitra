@@ -111,7 +111,7 @@ function makeFakeStellar(opts: {
     async initOnce() { initCalls += 1; },
     async listSupported() {
       return [
-        { id: "varial", name: "Freighter", isAvailable: true },
+        { id: "varial", name: "Varial", isAvailable: true },
         { id: "xbull", name: "xBull", isAvailable: true },
         { id: "hana", name: "Hana", isAvailable: false },
         { id: "albedo", name: "Albedo", isAvailable: true },
@@ -153,6 +153,7 @@ describe("W5-B OrbitraWalletController (SWK allowlist + EIP-6963 + SE-R3-01)", (
     assert.ok(list1.some((w) => w.id === "legacy-injected" && w.label === "Injected EVM Wallet"));
     assert.equal(list1.some((w) => w.label.toLowerCase().includes("walletconnect")), false);
     assert.equal(list1.filter((w) => w.ecosystem === "stellar").length, 4);
+    assert.ok(list1.some((w) => w.id === "varial" && w.label === "Varial"));
 
     // Non-allowlisted RDNS is ignored
     win.dispatchEvent(new CustomEvent("eip6963:announceProvider", {
@@ -231,7 +232,7 @@ describe("W5-B OrbitraWalletController (SWK allowlist + EIP-6963 + SE-R3-01)", (
     await assert.rejects(() => c.signPrepared("p-evm"), /Switch wallet to Ethereum Sepolia/);
     assert.equal(evmSends, 0);
 
-    await c.connect("stellar", "freighter");
+    await c.connect("stellar", "varial");
     c.setUnsignedPreparation({
       preparationId: "p-xlm",
       ecosystem: "stellar",
@@ -364,7 +365,7 @@ describe("W5-B OrbitraWalletController (SWK allowlist + EIP-6963 + SE-R3-01)", (
     assert.equal(evmSignCalls, 2);
 
     // Stellar happy path, locked-extension throw recovery, rejection, and wrong network
-    await c.connect("stellar", "freighter");
+    await c.connect("stellar", "varial");
     const xdrRes = await c.signStellarXdr("AAAA_UNSIGNED");
     assert.equal(xdrRes.signedTxXdr, "AAAA_SIGNED");
     assert.equal(c.getSnapshot().status, "READY");
@@ -386,13 +387,31 @@ describe("W5-B OrbitraWalletController (SWK allowlist + EIP-6963 + SE-R3-01)", (
 
     // Mid-flight account switch invalidates signing result cleanly
     stellar.setNetwork(ctrl.STELLAR_TESTNET_PASSPHRASE);
-    await c.connect("stellar", "freighter");
+    await c.connect("stellar", "varial");
     stellar.signTransaction = async () => {
       stellar.emitChange({ address: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5" });
       return { signedTxXdr: "AAAA_STALE", signerAddress: VALID_G };
     };
     await assert.rejects(() => c.signStellarXdr("AAAA_MIDFLIGHT"), (e: { code?: string }) => e.code === "SCOPE_CHANGED_MID_FLIGHT");
     assert.equal(c.getSnapshot().activeScope, null);
+    c.dispose();
+  });
+
+  it("maps legacy freighter alias to varial id", async () => {
+    const seenIds: string[] = [];
+    const base = makeFakeStellar({ address: VALID_G, networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE });
+    const stellar = {
+      ...base,
+      async connect(id: string) {
+        seenIds.push(id);
+        return base.connect();
+      },
+    };
+    const c = new ctrl.OrbitraWalletController({ window: makeFakeWindow(), stellar });
+    await c.init();
+    const scope = await c.connect("stellar", "freighter" as "varial");
+    assert.equal(scope.candidateId, "varial");
+    assert.deepEqual(seenIds, ["varial"]);
     c.dispose();
   });
 });
