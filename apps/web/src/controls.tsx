@@ -866,6 +866,7 @@ export function OnboardingView() {
         onConnected={(addr, ecosystem) => {
           if (ecosystem === "stellar") {
             setWalletAddr(addr);
+            setAdminAddr((prev) => (prev === FIXTURE_IDS.stellarAdmin ? addr : prev));
           } else {
             setBindNet("eip155:11155111");
             setBindAddr(addr);

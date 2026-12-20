@@ -2094,6 +2094,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       state.activeTreasuryId,
       state.backendReachable,
       state.sessionAuthenticated,
+      walletController,
     ]
   );
 
@@ -3400,7 +3401,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }
       return verifyChallenge(walletAddress, kind);
     },
-    [getSessionClient, hydrateWorkspaceFromApi, state.backendReachable, verifyChallenge]
+    [getSessionClient, hydrateWorkspaceFromApi, state.backendReachable, verifyChallenge, walletController]
   );
 
   const signAndBroadcastPrepared = useCallback(
@@ -3568,7 +3569,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }
       return { outcome: "CONFIRMED", txHash: prepared.digest };
     },
-    [getSessionClient, state.mode]
+    [getSessionClient, state.mode, walletController]
   );
 
   const submitPreparedReferenceToApi = useCallback(
@@ -3657,6 +3658,23 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     async (treasuryId?: string) => {
       const client = getSessionClient();
       if (!client) return;
+      try {
+        const me = await client.restoreSession();
+        if (me) {
+          setState((prev) => ({
+            ...prev,
+            backendReachable: true,
+            walletConnected: true,
+            sessionAuthenticated: true,
+            role: me.user.role,
+            activeAddress: me.user.wallet,
+            activeNetwork: me.user.wallet.startsWith("0x") ? "eip155:11155111" : "stellar:testnet",
+            simulatedState: prev.simulatedState === "disconnected" ? "normal" : prev.simulatedState,
+          }));
+        }
+      } catch {
+        // Keep current auth flags if session check is temporarily unavailable or unauthenticated.
+      }
       await hydrateWorkspaceFromApi(client, treasuryId);
     },
     [getSessionClient, hydrateWorkspaceFromApi]
