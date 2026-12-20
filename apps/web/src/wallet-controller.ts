@@ -382,11 +382,26 @@ function parseSwkKitState(): {
 const swkSingleton = parseSwkKitState();
 
 let swkWcMod: {
+  isAvailable?: () => Promise<boolean>;
   getSessions?: () => Promise<Array<{ topic?: string; namespaces?: Record<string, { accounts?: string[] }> }>>;
   disconnect?: () => Promise<void>;
   modal?: { close?: () => void };
 } | null = null;
 let swkWcProjectId: string | null = null;
+
+function clearKitStorage(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith("@StellarWalletsKit/")) keys.push(k);
+    }
+    for (const k of keys) window.localStorage.removeItem(k);
+  } catch {
+    /* ignore storage errors */
+  }
+}
 
 export function createBrowserStellarKitAdapter(): StellarKitAdapter {
   async function ensureKit(): Promise<void> {
@@ -483,20 +498,58 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
       if (!kit) {
         throw makeError("PROVIDER_UNAVAILABLE", "Stellar wallet kit is unavailable.");
       }
+      if (candidateId === "wallet_connect") {
+        if (!swkWcMod) {
+          throw makeError(
+            "PROVIDER_UNAVAILABLE",
+            "Mobile WalletConnect requires NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID."
+          );
+        }
+        let wcReady = !swkWcMod.isAvailable;
+        if (swkWcMod.isAvailable) {
+          for (let i = 0; i < 20; i += 1) {
+            if (await swkWcMod.isAvailable().catch(() => false)) {
+              wcReady = true;
+              break;
+            }
+            await new Promise((r) => setTimeout(r, 200));
+          }
+        }
+        if (!wcReady) {
+          swkSingleton.initPromise = null;
+          swkSingleton.initialized = false;
+          swkWcMod = null;
+          throw makeError(
+            "PROVIDER_UNAVAILABLE",
+            "WalletConnect is unavailable right now. Reload the page and retry."
+          );
+        }
+      }
       kit.setWallet(candidateId);
       const addr = await kit.fetchAddress();
       if (candidateId === "wallet_connect" && swkWcMod?.getSessions) {
         const sessions = await swkWcMod.getSessions().catch(() => []);
         const expectedAccount = `stellar:testnet:${addr.address}`;
-        const hasTestnet = sessions.some((s) =>
+        const matching = sessions.find((s) =>
           (s.namespaces?.stellar?.accounts ?? []).includes(expectedAccount)
         );
-        if (!hasTestnet) {
+        if (!matching) {
           await swkWcMod.disconnect?.().catch(() => undefined);
           throw makeError(
             "NETWORK_MISMATCH",
             "Mobile wallet must connect on Stellar Testnet."
           );
+        }
+        if (matching.topic) {
+          try {
+            const state = await import("@creit.tech/stellar-wallets-kit/state");
+            const existing = state.wcSessionPaths.value;
+            if (!existing.some((p) => p.publicKey === addr.address && p.topic === matching.topic)) {
+              state.wcSessionPaths.value = [...existing, { publicKey: addr.address, topic: matching.topic }];
+            }
+          } catch {
+            /* best-effort topic registration */
+          }
         }
         return { address: addr.address, networkPassphrase: STELLAR_TESTNET_PASSPHRASE };
       }
@@ -556,8 +609,12 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
       if (swkWcMod?.disconnect) {
         await swkWcMod.disconnect().catch(() => undefined);
       }
-      if (swkSingleton.kit) {
-        await swkSingleton.kit.disconnect();
+      try {
+        if (swkSingleton.kit) {
+          await swkSingleton.kit.disconnect();
+        }
+      } finally {
+        clearKitStorage();
       }
     },
   };
