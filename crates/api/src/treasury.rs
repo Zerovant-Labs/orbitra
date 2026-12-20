@@ -387,8 +387,8 @@ static LAST_ORG_REFRESH: std::sync::OnceLock<
 > = std::sync::OnceLock::new();
 
 pub fn invalidate_org_refresh_cache(org_id: &str) {
-    let map = LAST_ORG_REFRESH
-        .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let map =
+        LAST_ORG_REFRESH.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
     let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
     guard.remove(org_id);
 }
@@ -443,21 +443,20 @@ impl BackendState {
         admin_database_url: Option<&str>,
     ) -> Result<usize, String> {
         let store = crate::pg::PgStore::connect(database_url).await?;
-        let hydrated = if let Some(admin_url) =
-            admin_database_url.map(str::trim).filter(|s| !s.is_empty())
-        {
-            let admin_store = crate::pg::PgStore::connect(admin_url).await?;
-            let res = async {
-                admin_store.ensure_schema().await?;
-                admin_store.hydrate_store(self).await
-            }
-            .await;
-            admin_store.pool().close().await;
-            res?
-        } else {
-            store.ensure_schema().await?;
-            store.hydrate_store(self).await?
-        };
+        let hydrated =
+            if let Some(admin_url) = admin_database_url.map(str::trim).filter(|s| !s.is_empty()) {
+                let admin_store = crate::pg::PgStore::connect(admin_url).await?;
+                let res = async {
+                    admin_store.ensure_schema().await?;
+                    admin_store.hydrate_store(self).await
+                }
+                .await;
+                admin_store.pool().close().await;
+                res?
+            } else {
+                store.ensure_schema().await?;
+                store.hydrate_store(self).await?
+            };
         self.pg = Some(store);
         Ok(hydrated)
     }
@@ -1955,7 +1954,8 @@ pub async fn list_treasuries(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     backend.maybe_refresh_org(auth, &session.user.org_id).await;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -2052,8 +2052,11 @@ pub async fn create_treasury(
     );
     let signer = body.admins[0].clone();
     let epoch_raw = sha256(
-        format!("ORBITRA/TREASURY_EPOCH/1:{}:{treasury_id}:{nonce}", ctx.session.user.org_id)
-            .as_bytes(),
+        format!(
+            "ORBITRA/TREASURY_EPOCH/1:{}:{treasury_id}:{nonce}",
+            ctx.session.user.org_id
+        )
+        .as_bytes(),
     );
     let epoch_hex = hex_prefixed(&epoch_raw);
 
@@ -2080,8 +2083,11 @@ pub async fn create_treasury(
             }
         }
         let salt = sha256(
-            format!("ORBITRA/CREATE_TREASURY_SALT/1:{}:{treasury_id}:{nonce}", ctx.session.user.org_id)
-                .as_bytes(),
+            format!(
+                "ORBITRA/CREATE_TREASURY_SALT/1:{}:{treasury_id}:{nonce}",
+                ctx.session.user.org_id
+            )
+            .as_bytes(),
         );
         let (xdr_b64, expected_contract) = crate::rails::try_prepare_create_treasury_xdr(
             &backend.config.rails.soroban_rpc_url,
@@ -2186,7 +2192,8 @@ pub async fn get_treasury(
     headers: &HeaderMap,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     backend.maybe_refresh_org(auth, &session.user.org_id).await;
     let row = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     Ok(json_private_response(StatusCode::OK, &row.treasury))
@@ -2200,7 +2207,8 @@ pub async fn list_accounts(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read_fresh(auth, backend, headers, Permission::Member, true, trace_id).await?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Member, true, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -2533,7 +2541,8 @@ pub async fn list_balances(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -2651,7 +2660,8 @@ pub async fn list_policies(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read_fresh(auth, backend, headers, Permission::Member, true, trace_id).await?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Member, true, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -2797,7 +2807,8 @@ pub async fn get_policy(
     headers: &HeaderMap,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read_fresh(auth, backend, headers, Permission::Member, true, trace_id).await?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Member, true, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     if !is_valid_uuid_v4(policy_id) {
         return Err(ApiError::invalid_request(trace_id));
@@ -3276,7 +3287,8 @@ pub async fn list_delegations(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -3717,7 +3729,8 @@ pub async fn list_ledger(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read_fresh(auth, backend, headers, Permission::Member, true, trace_id).await?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Member, true, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -3773,7 +3786,15 @@ pub async fn list_audit(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read_fresh(auth, backend, headers, Permission::HumanAuditExport, true, trace_id).await?;
+    let session = auth_read_fresh(
+        auth,
+        backend,
+        headers,
+        Permission::HumanAuditExport,
+        true,
+        trace_id,
+    )
+    .await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(

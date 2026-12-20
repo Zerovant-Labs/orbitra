@@ -124,7 +124,10 @@ fn make_hint(pubkey: &[u8; 32]) -> SignatureHint {
     SignatureHint(hint)
 }
 
-fn sign_ed25519(signing_key: &SigningKey, msg: &[u8; 32]) -> Result<DecoratedSignature, IdentityError> {
+fn sign_ed25519(
+    signing_key: &SigningKey,
+    msg: &[u8; 32],
+) -> Result<DecoratedSignature, IdentityError> {
     use ed25519_dalek::Signer;
     let sig: EdSignature = signing_key.sign(msg);
     let pubkey = signing_key.verifying_key().to_bytes();
@@ -146,7 +149,8 @@ fn verify_decorated_ed25519(
     tx_hash: &[u8; 32],
 ) -> Result<(), IdentityError> {
     let expected_hint = make_hint(expected_pubkey);
-    let vk = EdVerifyingKey::from_bytes(expected_pubkey).map_err(|_| IdentityError::InvalidInput)?;
+    let vk =
+        EdVerifyingKey::from_bytes(expected_pubkey).map_err(|_| IdentityError::InvalidInput)?;
     let mut matched = 0usize;
     for ds in signatures {
         if ds.hint != expected_hint {
@@ -182,7 +186,9 @@ pub struct Sep10ChallengeParams<'a> {
     pub network_passphrase: &'a str,
 }
 
-pub fn build_sep10_challenge(params: &Sep10ChallengeParams<'_>) -> Result<Sep10Challenge, IdentityError> {
+pub fn build_sep10_challenge(
+    params: &Sep10ChallengeParams<'_>,
+) -> Result<Sep10Challenge, IdentityError> {
     if params.expires_at < params.issued_at || params.network_passphrase.trim().is_empty() {
         return Err(IdentityError::InvalidInput);
     }
@@ -230,7 +236,9 @@ pub fn build_sep10_challenge(params: &Sep10ChallengeParams<'_>) -> Result<Sep10C
             max_time: TimePoint(params.expires_at),
         }),
         memo: Memo::None,
-        operations: ops.try_into().map_err(|_| IdentityError::InvalidOperations)?,
+        operations: ops
+            .try_into()
+            .map_err(|_| IdentityError::InvalidOperations)?,
         ext: TransactionExt::V0,
     };
 
@@ -267,11 +275,14 @@ pub struct Sep10VerifyParams<'a> {
     pub now_secs: u64,
 }
 
-pub fn verify_sep10_response(params: &Sep10VerifyParams<'_>) -> Result<VerifiedSep10Proof, IdentityError> {
+pub fn verify_sep10_response(
+    params: &Sep10VerifyParams<'_>,
+) -> Result<VerifiedSep10Proof, IdentityError> {
     let expected_client_pubkey = decode_g_account(params.expected_client_account)?;
     let limits = Limits::len(MAX_CHALLENGE_XDR_BYTES);
-    let expected_env = TransactionEnvelope::from_xdr_base64(params.expected_challenge_xdr_b64, limits.clone())
-        .map_err(|_| IdentityError::InvalidXdr)?;
+    let expected_env =
+        TransactionEnvelope::from_xdr_base64(params.expected_challenge_xdr_b64, limits.clone())
+            .map_err(|_| IdentityError::InvalidXdr)?;
     let signed_env = TransactionEnvelope::from_xdr_base64(params.signed_xdr_b64, limits)
         .map_err(|_| IdentityError::InvalidXdr)?;
 
@@ -336,7 +347,11 @@ pub fn verify_sep10_response(params: &Sep10VerifyParams<'_>) -> Result<VerifiedS
     }
 
     let tx_hash = tx_signature_hash(tx, params.network_passphrase)?;
-    verify_decorated_ed25519(&signed_v1.signatures, params.expected_server_pubkey, &tx_hash)?;
+    verify_decorated_ed25519(
+        &signed_v1.signatures,
+        params.expected_server_pubkey,
+        &tx_hash,
+    )?;
     verify_decorated_ed25519(&signed_v1.signatures, &expected_client_pubkey, &tx_hash)?;
 
     Ok(VerifiedSep10Proof {
@@ -412,7 +427,9 @@ pub fn eip191_personal_sign_hash(message: &[u8]) -> [u8; 32] {
 }
 
 fn parse_evm_address_bytes(address: &str) -> Result<[u8; 20], IdentityError> {
-    let raw = address.strip_prefix("0x").ok_or(IdentityError::InvalidInput)?;
+    let raw = address
+        .strip_prefix("0x")
+        .ok_or(IdentityError::InvalidInput)?;
     if raw.len() != 40 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(IdentityError::InvalidInput);
     }
@@ -445,7 +462,9 @@ pub struct SiweVerifyParams<'a> {
     pub now_secs: u64,
 }
 
-pub fn verify_siwe_signature(params: &SiweVerifyParams<'_>) -> Result<VerifiedSiweProof, IdentityError> {
+pub fn verify_siwe_signature(
+    params: &SiweVerifyParams<'_>,
+) -> Result<VerifiedSiweProof, IdentityError> {
     let expected_addr = parse_evm_address_bytes(params.expected_address)?;
     let lines: Vec<&str> = params.message.split('\n').collect();
     if lines.len() != 12 {
@@ -463,15 +482,23 @@ pub fn verify_siwe_signature(params: &SiweVerifyParams<'_>) -> Result<VerifiedSi
         return Err(IdentityError::AddressMismatch);
     }
 
-    let uri = lines[5].strip_prefix("URI: ").ok_or(IdentityError::FieldMismatch)?;
-    let version = lines[6].strip_prefix("Version: ").ok_or(IdentityError::FieldMismatch)?;
+    let uri = lines[5]
+        .strip_prefix("URI: ")
+        .ok_or(IdentityError::FieldMismatch)?;
+    let version = lines[6]
+        .strip_prefix("Version: ")
+        .ok_or(IdentityError::FieldMismatch)?;
     let chain_id: u64 = lines[7]
         .strip_prefix("Chain ID: ")
         .ok_or(IdentityError::FieldMismatch)?
         .parse()
         .map_err(|_| IdentityError::FieldMismatch)?;
-    let nonce = lines[8].strip_prefix("Nonce: ").ok_or(IdentityError::FieldMismatch)?;
-    let issued_str = lines[9].strip_prefix("Issued At: ").ok_or(IdentityError::FieldMismatch)?;
+    let nonce = lines[8]
+        .strip_prefix("Nonce: ")
+        .ok_or(IdentityError::FieldMismatch)?;
+    let issued_str = lines[9]
+        .strip_prefix("Issued At: ")
+        .ok_or(IdentityError::FieldMismatch)?;
     let expires_str = lines[10]
         .strip_prefix("Expiration Time: ")
         .ok_or(IdentityError::FieldMismatch)?;
@@ -488,8 +515,10 @@ pub fn verify_siwe_signature(params: &SiweVerifyParams<'_>) -> Result<VerifiedSi
         return Err(IdentityError::FieldMismatch);
     }
 
-    let issued_at = parse_rfc3339_utc_seconds(issued_str).map_err(|_| IdentityError::FieldMismatch)?;
-    let expires_at = parse_rfc3339_utc_seconds(expires_str).map_err(|_| IdentityError::FieldMismatch)?;
+    let issued_at =
+        parse_rfc3339_utc_seconds(issued_str).map_err(|_| IdentityError::FieldMismatch)?;
+    let expires_at =
+        parse_rfc3339_utc_seconds(expires_str).map_err(|_| IdentityError::FieldMismatch)?;
     if expires_at < issued_at {
         return Err(IdentityError::InvalidTimeBounds);
     }
@@ -542,9 +571,14 @@ mod tests {
         StrkeyPublicKey(sk.verifying_key().to_bytes()).to_string()
     }
 
-    fn sign_sep10_as_client(unsigned_xdr: &str, client_secret: &[u8; 32], passphrase: &str) -> String {
+    fn sign_sep10_as_client(
+        unsigned_xdr: &str,
+        client_secret: &[u8; 32],
+        passphrase: &str,
+    ) -> String {
         let limits = Limits::len(MAX_CHALLENGE_XDR_BYTES);
-        let mut env = TransactionEnvelope::from_xdr_base64(unsigned_xdr, limits.clone()).expect("decode");
+        let mut env =
+            TransactionEnvelope::from_xdr_base64(unsigned_xdr, limits.clone()).expect("decode");
         if let TransactionEnvelope::Tx(ref mut v1) = env {
             let hash = tx_signature_hash(&v1.tx, passphrase).expect("hash");
             let client_sk = SigningKey::from_bytes(client_secret);
@@ -561,7 +595,9 @@ mod tests {
         let server_secret = [0x11u8; 32];
         let client_secret = [0x22u8; 32];
         let other_secret = [0x33u8; 32];
-        let server_pub = SigningKey::from_bytes(&server_secret).verifying_key().to_bytes();
+        let server_pub = SigningKey::from_bytes(&server_secret)
+            .verifying_key()
+            .to_bytes();
         let client_g = test_g_address(&client_secret);
         let nonce = [0x44u8; 32];
         let issued = 1_797_600_000u64;
@@ -580,7 +616,11 @@ mod tests {
         })
         .expect("build challenge");
 
-        let signed = sign_sep10_as_client(&ch.unsigned_xdr_b64, &client_secret, STELLAR_TESTNET_PASSPHRASE);
+        let signed = sign_sep10_as_client(
+            &ch.unsigned_xdr_b64,
+            &client_secret,
+            STELLAR_TESTNET_PASSPHRASE,
+        );
         let ok = verify_sep10_response(&Sep10VerifyParams {
             signed_xdr_b64: &signed,
             expected_challenge_xdr_b64: &ch.unsigned_xdr_b64,
@@ -597,7 +637,11 @@ mod tests {
         assert_eq!(ok.tx_hash, ch.tx_hash);
 
         // Reject wrong signer
-        let wrong_sig = sign_sep10_as_client(&ch.unsigned_xdr_b64, &other_secret, STELLAR_TESTNET_PASSPHRASE);
+        let wrong_sig = sign_sep10_as_client(
+            &ch.unsigned_xdr_b64,
+            &other_secret,
+            STELLAR_TESTNET_PASSPHRASE,
+        );
         assert_eq!(
             verify_sep10_response(&Sep10VerifyParams {
                 signed_xdr_b64: &wrong_sig,
@@ -702,7 +746,8 @@ mod tests {
 
         // Reject tampered sequence number
         let limits = Limits::len(MAX_CHALLENGE_XDR_BYTES);
-        let mut tampered_env = TransactionEnvelope::from_xdr_base64(&signed, limits.clone()).unwrap();
+        let mut tampered_env =
+            TransactionEnvelope::from_xdr_base64(&signed, limits.clone()).unwrap();
         if let TransactionEnvelope::Tx(ref mut v1) = tampered_env {
             v1.tx.seq_num = SequenceNumber(1);
         }
@@ -753,7 +798,9 @@ mod tests {
         .expect("format siwe");
 
         let digest = eip191_personal_sign_hash(msg.as_bytes());
-        let (sig, rec_id) = sk.sign_prehash_recoverable(&digest).expect("sign recoverable");
+        let (sig, rec_id) = sk
+            .sign_prehash_recoverable(&digest)
+            .expect("sign recoverable");
         let mut sig65 = [0u8; 65];
         sig65[..64].copy_from_slice(&sig.to_bytes());
         sig65[64] = rec_id.to_byte() + 27;

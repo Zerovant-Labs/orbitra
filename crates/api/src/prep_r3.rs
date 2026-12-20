@@ -130,8 +130,7 @@ pub fn verify_signed_soroban_envelope(
         .map_err(|_| EnvelopeVerifyError::InvalidXdr)?;
     let signed_env = TransactionEnvelope::from_xdr_base64(signed_b64, limits)
         .map_err(|_| EnvelopeVerifyError::InvalidXdr)?;
-    let (TransactionEnvelope::Tx(u_v1), TransactionEnvelope::Tx(s_v1)) =
-        (unsigned_env, signed_env)
+    let (TransactionEnvelope::Tx(u_v1), TransactionEnvelope::Tx(s_v1)) = (unsigned_env, signed_env)
     else {
         return Err(EnvelopeVerifyError::EnvelopeMismatch);
     };
@@ -155,7 +154,8 @@ pub async fn get_preparation(
     headers: &HeaderMap,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read_fresh(auth, backend, headers, Permission::Signer, false, trace_id).await?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Signer, false, trace_id).await?;
     if !is_valid_uuid_v4(preparation_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
@@ -552,7 +552,10 @@ fn classify_broadcast_outcome(
                     "SUBMITTED",
                     Some(upper),
                     None,
-                    Some("Transaction accepted by RPC; awaiting independent finality observation.".to_owned()),
+                    Some(
+                        "Transaction accepted by RPC; awaiting independent finality observation."
+                            .to_owned(),
+                    ),
                     true,
                 )
             } else {
@@ -592,7 +595,12 @@ async fn send_soroban_tx(rpc_url: &str, signed_xdr_b64: &str) -> Result<String, 
         "method": "sendTransaction",
         "params": { "transaction": signed_xdr_b64 }
     });
-    let resp = client.post(rpc_url).json(&payload).send().await.map_err(|_| ())?;
+    let resp = client
+        .post(rpc_url)
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|_| ())?;
     if !resp.status().is_success() {
         return Err(());
     }
@@ -719,7 +727,11 @@ pub async fn prepare_funding(
     };
     {
         let mut s = backend.store.write().expect("backend write lock");
-        let nkey = ("stellar:testnet".to_owned(), body.signer.clone(), nonce.clone());
+        let nkey = (
+            "stellar:testnet".to_owned(),
+            body.signer.clone(),
+            nonce.clone(),
+        );
         if !s.active_nonces.insert(nkey) {
             return Err(state_conflict(trace_id));
         }
@@ -958,7 +970,11 @@ mod tests {
             enabled: true,
         });
 
-        let rpc_ok = spawn_mock_rpc(r#"{"jsonrpc":"2.0","id":1,"result":{"status":"PENDING"}}"#, "200 OK").await;
+        let rpc_ok = spawn_mock_rpc(
+            r#"{"jsonrpc":"2.0","id":1,"result":{"status":"PENDING"}}"#,
+            "200 OK",
+        )
+        .await;
         let mut backend = BackendState::empty();
         backend.config.rails.soroban_rpc_url = rpc_ok;
         backend.seed_org(org_id, "Org", &format_utc_rfc3339(now));
@@ -968,7 +984,8 @@ mod tests {
                 org_id: org_id.to_owned(),
                 name: "T".to_owned(),
                 contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM".to_owned(),
-                epoch: "0x1111111111111111111111111111111111111111111111111111111111111111".to_owned(),
+                epoch: "0x1111111111111111111111111111111111111111111111111111111111111111"
+                    .to_owned(),
                 paused: false,
                 created_at: format_utc_rfc3339(now),
             },
@@ -1056,7 +1073,9 @@ mod tests {
         backend_unk.config.rails.soroban_rpc_url = rpc_bad;
         let base_unk = spawn_api(router_with_backend(auth.clone(), Some(backend_unk))).await;
         let resp_unk = client
-            .post(format!("{base_unk}/api/v1/preparations/{prep_unk_id}/broadcast"))
+            .post(format!(
+                "{base_unk}/api/v1/preparations/{prep_unk_id}/broadcast"
+            ))
             .header("Origin", "http://localhost:3000")
             .header("Cookie", &cookie)
             .header(CSRF_HEADER, &csrf)
@@ -1074,7 +1093,9 @@ mod tests {
         assert!(parsed_unk.next_step.unwrap().contains("Do not send again."));
 
         let resp_unk_retry = client
-            .post(format!("{base_unk}/api/v1/preparations/{prep_unk_id}/broadcast"))
+            .post(format!(
+                "{base_unk}/api/v1/preparations/{prep_unk_id}/broadcast"
+            ))
             .header("Origin", "http://localhost:3000")
             .header("Cookie", &cookie)
             .header(CSRF_HEADER, &csrf)
@@ -1119,7 +1140,8 @@ mod tests {
                 org_id: org_id.to_owned(),
                 name: "T".to_owned(),
                 contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM".to_owned(),
-                epoch: "0x1111111111111111111111111111111111111111111111111111111111111111".to_owned(),
+                epoch: "0x1111111111111111111111111111111111111111111111111111111111111111"
+                    .to_owned(),
                 paused: false,
                 created_at: format_utc_rfc3339(now),
             },
@@ -1131,7 +1153,10 @@ mod tests {
 
         // Login with real SEP-10 signature
         let mut h = HeaderMap::new();
-        h.insert(header::ORIGIN, "https://orbitra.79-137-204-191.nip.io".parse().unwrap());
+        h.insert(
+            header::ORIGIN,
+            "https://orbitra.79-137-204-191.nip.io".parse().unwrap(),
+        );
         h.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
         let ch_resp = handle_challenge(
             &auth,
@@ -1168,8 +1193,23 @@ mod tests {
         )
         .await
         .unwrap();
-        let cookie = vf_resp.headers().get(header::SET_COOKIE).unwrap().to_str().unwrap().split(';').next().unwrap().to_owned();
-        let csrf = vf_resp.headers().get(CSRF_HEADER).unwrap().to_str().unwrap().to_owned();
+        let cookie = vf_resp
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned();
+        let csrf = vf_resp
+            .headers()
+            .get(CSRF_HEADER)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
 
         let resp_ct = client
             .post(format!("{base}/api/v1/treasuries"))
@@ -1219,7 +1259,8 @@ mod tests {
         let (admin_g, _) = make_unsigned_tx_b64(&admin_sk, 1);
         let (op_g, _) = make_unsigned_tx_b64(&op_sk, 1);
         let contract = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
-        let usdc_xlm = "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+        let usdc_xlm =
+            "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
         let usdc_eth = "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
 
         let mut auth = AuthState::empty("https://orbitra.79-137-204-191.nip.io");
@@ -1244,7 +1285,8 @@ mod tests {
                 org_id: org_id.to_owned(),
                 name: "T".to_owned(),
                 contract: contract.to_owned(),
-                epoch: "0x1111111111111111111111111111111111111111111111111111111111111111".to_owned(),
+                epoch: "0x1111111111111111111111111111111111111111111111111111111111111111"
+                    .to_owned(),
                 paused: false,
                 created_at: format_utc_rfc3339(now),
             },
@@ -1299,9 +1341,13 @@ mod tests {
                         native_cap: "100000".to_owned(),
                         minimum: "99000".to_owned(),
                         expires_at: deadline.clone(),
-                        snapshot: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(),
+                        snapshot:
+                            "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                                .to_owned(),
                     },
-                    quote_hash: "0x7777777777777777777777777777777777777777777777777777777777777777".to_owned(),
+                    quote_hash:
+                        "0x7777777777777777777777777777777777777777777777777777777777777777"
+                            .to_owned(),
                     account_network: NetworkId::StellarTestnet,
                 },
             );
@@ -1317,7 +1363,8 @@ mod tests {
                         quote_id: q_id.to_owned(),
                         policy_id: pol_id.to_owned(),
                         proposer_id: user_id.to_owned(),
-                        nonce: "0x8888888888888888888888888888888888888888888888888888888888888888".to_owned(),
+                        nonce: "0x8888888888888888888888888888888888888888888888888888888888888888"
+                            .to_owned(),
                         digest: digest.to_owned(),
                         deadline: deadline.clone(),
                         status: orbitra_rail_common::Status::AwaitingApproval,
@@ -1367,7 +1414,10 @@ mod tests {
         let client = reqwest::Client::new();
 
         let mut h = HeaderMap::new();
-        h.insert(header::ORIGIN, "https://orbitra.79-137-204-191.nip.io".parse().unwrap());
+        h.insert(
+            header::ORIGIN,
+            "https://orbitra.79-137-204-191.nip.io".parse().unwrap(),
+        );
         h.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
         let ch_resp = handle_challenge(
             &auth,
@@ -1404,8 +1454,23 @@ mod tests {
         )
         .await
         .unwrap();
-        let cookie = vf_resp.headers().get(header::SET_COOKIE).unwrap().to_str().unwrap().split(';').next().unwrap().to_owned();
-        let csrf = vf_resp.headers().get(CSRF_HEADER).unwrap().to_str().unwrap().to_owned();
+        let cookie = vf_resp
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned();
+        let csrf = vf_resp
+            .headers()
+            .get(CSRF_HEADER)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
 
         // approve_intent with approve=true and approve=false both fail closed 503 without RPC.
         for (idx, flag) in ["true", "false"].iter().enumerate() {
@@ -1414,7 +1479,10 @@ mod tests {
                 .header("Origin", "https://orbitra.79-137-204-191.nip.io")
                 .header("Cookie", &cookie)
                 .header(CSRF_HEADER, &csrf)
-                .header("idempotency-key", format!("44444444-4444-4444-8444-44444444440{idx}"))
+                .header(
+                    "idempotency-key",
+                    format!("44444444-4444-4444-8444-44444444440{idx}"),
+                )
                 .header("Content-Type", "application/json")
                 .body(format!(r#"{{"digest":"{digest}","approve":{flag}}}"#))
                 .send()
@@ -1437,8 +1505,15 @@ mod tests {
             .unwrap();
         assert_eq!(void_r.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
 
-        backend.store.write().unwrap().intents.get_mut(intent_id).unwrap().intent.status =
-            orbitra_rail_common::Status::Authorized;
+        backend
+            .store
+            .write()
+            .unwrap()
+            .intents
+            .get_mut(intent_id)
+            .unwrap()
+            .intent
+            .status = orbitra_rail_common::Status::Authorized;
         let res_r = client
             .post(format!("{base}/api/v1/intents/{intent_id}/prepare"))
             .header("Origin", "https://orbitra.79-137-204-191.nip.io")
@@ -1452,15 +1527,25 @@ mod tests {
             .unwrap();
         assert_eq!(res_r.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
 
-        backend.store.write().unwrap().intents.get_mut(intent_id).unwrap().intent.status =
-            orbitra_rail_common::Status::Pending;
+        backend
+            .store
+            .write()
+            .unwrap()
+            .intents
+            .get_mut(intent_id)
+            .unwrap()
+            .intent
+            .status = orbitra_rail_common::Status::Pending;
         for (idx, phase) in ["MINT", "DEPOSIT"].iter().enumerate() {
             let r = client
                 .post(format!("{base}/api/v1/intents/{intent_id}/prepare"))
                 .header("Origin", "https://orbitra.79-137-204-191.nip.io")
                 .header("Cookie", &cookie)
                 .header(CSRF_HEADER, &csrf)
-                .header("idempotency-key", format!("44444444-4444-4444-8444-44444444442{idx}"))
+                .header(
+                    "idempotency-key",
+                    format!("44444444-4444-4444-8444-44444444442{idx}"),
+                )
                 .header("Content-Type", "application/json")
                 .body(format!(r#"{{"phase":"{phase}","digest":"{digest}"}}"#))
                 .send()
@@ -1499,7 +1584,8 @@ mod tests {
                 org_id: org_id.to_owned(),
                 name: "FundingT".to_owned(),
                 contract: "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ".to_owned(),
-                epoch: "0x1111111111111111111111111111111111111111111111111111111111111111".to_owned(),
+                epoch: "0x1111111111111111111111111111111111111111111111111111111111111111"
+                    .to_owned(),
                 paused: false,
                 created_at: format_utc_rfc3339(now),
             },
@@ -1532,7 +1618,9 @@ mod tests {
             let p = s.preparations.get_mut(&prepared.id).unwrap();
             assert!(matches!(p.action, GovernanceAction::ApproveFunding { .. }));
             p.closed = true;
-            p.tx_hash = Some("0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned());
+            p.tx_hash = Some(
+                "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(),
+            );
         }
 
         // Observation MUST still run even though closed=true, and MUST NOT pause treasury or credit balance (AUD-003).
@@ -1557,7 +1645,9 @@ mod tests {
 
         let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
             .expect("ORBITRA_TEST_DATABASE_URL must be set");
-        let pg = crate::pg::PgStore::connect(&db_url).await.expect("connect pg");
+        let pg = crate::pg::PgStore::connect(&db_url)
+            .await
+            .expect("connect pg");
         pg.ensure_schema().await.expect("ensure schema");
 
         let org_id = "00000000-0000-4000-8000-000000000091";
@@ -1579,7 +1669,8 @@ mod tests {
                     rpc_calls_srv.fetch_add(1, Ordering::SeqCst);
                     let mut buf = [0u8; 8192];
                     let _ = sock.read(&mut buf).await;
-                    let body = r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"timeout"}}"#;
+                    let body =
+                        r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"timeout"}}"#;
                     let resp = format!(
                         "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
@@ -1655,7 +1746,9 @@ mod tests {
                 },
             );
         }
-        pg.sync_from_backend(&backend).await.expect("initial seed sync");
+        pg.sync_from_backend(&backend)
+            .await
+            .expect("initial seed sync");
 
         let base = spawn_api(router_with_backend(auth.clone(), Some(backend.clone()))).await;
         let client = reqwest::Client::new();
@@ -1680,7 +1773,9 @@ mod tests {
         // Simulate full API restart using a fresh BackendState hydrated from PG17.
         let mut restarted = BackendState::empty();
         restarted.pg = Some(pg.clone());
-        pg.hydrate_store(&restarted).await.expect("hydrate after restart");
+        pg.hydrate_store(&restarted)
+            .await
+            .expect("hydrate after restart");
         assert!(matches!(
             restarted
                 .store
@@ -1752,7 +1847,9 @@ mod tests {
             tx.commit().await.unwrap();
         }
         let quarantined = BackendState::empty();
-        pg.hydrate_store(&quarantined).await.expect("hydrate legacy quarantined");
+        pg.hydrate_store(&quarantined)
+            .await
+            .expect("hydrate legacy quarantined");
         let q_prep = quarantined
             .store
             .read()
@@ -1762,7 +1859,10 @@ mod tests {
             .expect("legacy prep hydrated")
             .clone();
         assert_eq!(q_prep.projection_state, "QUARANTINED");
-        assert!(matches!(q_prep.action, GovernanceAction::LegacyQuarantined { .. }));
+        assert!(matches!(
+            q_prep.action,
+            GovernanceAction::LegacyQuarantined { .. }
+        ));
     }
 
     #[tokio::test]
@@ -1911,8 +2011,14 @@ mod tests {
         let s1 = r1.unwrap().status();
         let s2 = r2.unwrap().status();
         let statuses = [s1, s2];
-        assert!(statuses.contains(&reqwest::StatusCode::ACCEPTED), "expected one 202 winner, got {statuses:?}");
-        assert!(statuses.contains(&reqwest::StatusCode::CONFLICT), "expected one 409 loser, got {statuses:?}");
+        assert!(
+            statuses.contains(&reqwest::StatusCode::ACCEPTED),
+            "expected one 202 winner, got {statuses:?}"
+        );
+        assert!(
+            statuses.contains(&reqwest::StatusCode::CONFLICT),
+            "expected one 409 loser, got {statuses:?}"
+        );
         assert_eq!(rpc_calls.load(Ordering::SeqCst), 1);
 
         let mut tx = pg.pool().begin().await.unwrap();
@@ -2070,7 +2176,9 @@ mod tests {
         let mut restarted = BackendState::empty();
         restarted.pg = Some(pg.clone());
         restarted.config.rails.soroban_rpc_url = format!("http://{rpc_addr}");
-        pg.hydrate_store(&restarted).await.expect("hydrate restarted");
+        pg.hydrate_store(&restarted)
+            .await
+            .expect("hydrate restarted");
 
         let base = spawn_api(router_with_backend(auth.clone(), Some(restarted))).await;
         let client = reqwest::Client::new();
@@ -2082,7 +2190,9 @@ mod tests {
             .header(CSRF_HEADER, &csrf)
             .header("idempotency-key", "88888888-8888-4888-8888-888888888801")
             .header("Content-Type", "application/json")
-            .body(format!(r#"{{"signedTxXdr":"{signed_b64}","network":"stellar:testnet"}}"#))
+            .body(format!(
+                r#"{{"signedTxXdr":"{signed_b64}","network":"stellar:testnet"}}"#
+            ))
             .send()
             .await
             .unwrap();
@@ -2118,7 +2228,9 @@ mod tests {
                     rpc_calls_srv.fetch_add(1, Ordering::SeqCst);
                     let mut buf = [0u8; 4096];
                     let _ = sock.read(&mut buf).await;
-                    let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}").await;
+                    let _ = sock
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                        .await;
                 }
             }
         });
@@ -2202,20 +2314,26 @@ mod tests {
             .header(CSRF_HEADER, &csrf)
             .header("idempotency-key", "99999999-9999-4999-8999-999999999901")
             .header("Content-Type", "application/json")
-            .body(format!(r#"{{"signedTxXdr":"{signed_tampered}","network":"stellar:testnet"}}"#))
+            .body(format!(
+                r#"{{"signedTxXdr":"{signed_tampered}","network":"stellar:testnet"}}"#
+            ))
             .send()
             .await
             .unwrap();
         assert_eq!(bad_sig.status(), reqwest::StatusCode::UNPROCESSABLE_ENTITY);
 
         let expired = client
-            .post(format!("{base}/api/v1/preparations/{prep_exp_id}/broadcast"))
+            .post(format!(
+                "{base}/api/v1/preparations/{prep_exp_id}/broadcast"
+            ))
             .header("Origin", "http://localhost:3000")
             .header("Cookie", &cookie)
             .header(CSRF_HEADER, &csrf)
             .header("idempotency-key", "99999999-9999-4999-8999-999999999902")
             .header("Content-Type", "application/json")
-            .body(format!(r#"{{"signedTxXdr":"{signed_for_expired}","network":"stellar:testnet"}}"#))
+            .body(format!(
+                r#"{{"signedTxXdr":"{signed_for_expired}","network":"stellar:testnet"}}"#
+            ))
             .send()
             .await
             .unwrap();
@@ -2335,7 +2453,9 @@ mod tests {
                 },
             );
         }
-        pg.sync_from_backend(&backend).await.expect("seed fail pg test");
+        pg.sync_from_backend(&backend)
+            .await
+            .expect("seed fail pg test");
 
         let base = spawn_api(router_with_backend(auth.clone(), Some(backend))).await;
         let client = reqwest::Client::new();
@@ -2347,7 +2467,9 @@ mod tests {
             .header(CSRF_HEADER, &csrf)
             .header("idempotency-key", "77777777-7777-4777-8777-777777777701")
             .header("Content-Type", "application/json")
-            .body(format!(r#"{{"signedTxXdr":"{signed_b64}","network":"stellar:testnet"}}"#))
+            .body(format!(
+                r#"{{"signedTxXdr":"{signed_b64}","network":"stellar:testnet"}}"#
+            ))
             .send()
             .await
             .unwrap();
@@ -2357,11 +2479,15 @@ mod tests {
         assert_eq!(rpc_calls.load(Ordering::SeqCst), 1);
 
         // Fresh PG pool reconnect: durable lease remains locked in PG, so resend MUST return 409 with 0 extra RPC calls.
-        let pg2 = crate::pg::PgStore::connect(&db_url).await.expect("reconnect pg2");
+        let pg2 = crate::pg::PgStore::connect(&db_url)
+            .await
+            .expect("reconnect pg2");
         let mut restarted = BackendState::empty();
         restarted.pg = Some(pg2.clone());
         restarted.config.rails.soroban_rpc_url = format!("http://{rpc_addr}");
-        pg2.hydrate_store(&restarted).await.expect("hydrate after pg reconnect");
+        pg2.hydrate_store(&restarted)
+            .await
+            .expect("hydrate after pg reconnect");
         let base2 = spawn_api(router_with_backend(auth.clone(), Some(restarted))).await;
         let resend = client
             .post(format!("{base2}/api/v1/preparations/{prep_id}/broadcast"))
@@ -2370,7 +2496,9 @@ mod tests {
             .header(CSRF_HEADER, &csrf)
             .header("idempotency-key", "77777777-7777-4777-8777-777777777702")
             .header("Content-Type", "application/json")
-            .body(format!(r#"{{"signedTxXdr":"{signed_b64}","network":"stellar:testnet"}}"#))
+            .body(format!(
+                r#"{{"signedTxXdr":"{signed_b64}","network":"stellar:testnet"}}"#
+            ))
             .send()
             .await
             .unwrap();

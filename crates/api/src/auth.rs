@@ -1348,8 +1348,9 @@ pub async fn handle_verify(
             return Err(ApiError::session_required(trace_id));
         }
         if state.mode == Mode::Local {
-            let expected_sig =
-                sha256(format!("ORBITRA-LOCAL-PROOF-V1:{}:{}", ch.wallet, ch.payload_b64).as_bytes());
+            let expected_sig = sha256(
+                format!("ORBITRA-LOCAL-PROOF-V1:{}:{}", ch.wallet, ch.payload_b64).as_bytes(),
+            );
             if !ct_eq(&sig_bytes, &expected_sig) {
                 return Err(ApiError::invalid_proof(trace_id));
             }
@@ -2160,8 +2161,8 @@ mod r3_auth_tests {
         passphrase: &str,
     ) -> String {
         let limits = Limits::len(16_384);
-        let mut env = TransactionEnvelope::from_xdr_base64(unsigned_xdr, limits.clone())
-            .expect("decode xdr");
+        let mut env =
+            TransactionEnvelope::from_xdr_base64(unsigned_xdr, limits.clone()).expect("decode xdr");
         if let TransactionEnvelope::Tx(ref mut v1) = env {
             let network_id = Hash(sha256(passphrase.as_bytes()));
             let payload = TransactionSignaturePayload {
@@ -2280,7 +2281,10 @@ mod r3_auth_tests {
             expected
         );
 
-        assert_eq!(parse_auth_signing_key("bad").unwrap_err(), AUTH_SIGNING_KEY_ERR);
+        assert_eq!(
+            parse_auth_signing_key("bad").unwrap_err(),
+            AUTH_SIGNING_KEY_ERR
+        );
         assert_eq!(
             parse_auth_signing_key("0x1234").unwrap_err(),
             AUTH_SIGNING_KEY_ERR
@@ -2394,8 +2398,8 @@ mod r3_auth_tests {
         assert!(is_valid_hash(csrf));
 
         let cookie_pair = cookie_hdr.split(';').next().expect("cookie pair");
-        let me_resp = handle_me(&auth, &json_headers(Some(cookie_pair)), "trace-me")
-            .expect("me ok");
+        let me_resp =
+            handle_me(&auth, &json_headers(Some(cookie_pair)), "trace-me").expect("me ok");
         assert_eq!(me_resp.status(), StatusCode::OK);
     }
 
@@ -2416,9 +2420,7 @@ mod r3_auth_tests {
         assert_eq!(err_literal.body.code, ErrorCode::InvalidProof);
 
         let legacy_sig = sign_local_challenge(&client_g, &ch.payload);
-        let err_legacy = submit_verify(&auth, &ch.id, &legacy_sig)
-            .await
-            .unwrap_err();
+        let err_legacy = submit_verify(&auth, &ch.id, &legacy_sig).await.unwrap_err();
         assert_eq!(err_legacy.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(err_legacy.body.code, ErrorCode::InvalidProof);
 
@@ -2445,9 +2447,7 @@ mod r3_auth_tests {
         assert_eq!(ok.status(), StatusCode::OK);
 
         // Replaying the consumed challenge must fail.
-        let err_replay = submit_verify(&auth, &ch.id, &valid_sig)
-            .await
-            .unwrap_err();
+        let err_replay = submit_verify(&auth, &ch.id, &valid_sig).await.unwrap_err();
         assert_eq!(err_replay.status, StatusCode::UNAUTHORIZED);
         assert_eq!(err_replay.body.code, ErrorCode::SessionRequired);
 
@@ -2533,7 +2533,9 @@ mod r3_auth_tests {
             "{TEST_DOMAIN} wants you to sign in with your Ethereum account:\n{evm_addr}"
         )));
         assert!(msg.contains("Chain ID: 11155111"));
-        assert!(msg.contains(&format!("Request ID: LINK_ACCOUNT:{TEST_ORG_ID}:{TEST_ORG_ID}")));
+        assert!(msg.contains(&format!(
+            "Request ID: LINK_ACCOUNT:{TEST_ORG_ID}:{TEST_ORG_ID}"
+        )));
 
         let siwe_sig = sign_siwe_b64(msg, &evm_secret);
         let err_login = submit_verify(&auth, &siwe_ch.id, &siwe_sig)

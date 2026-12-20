@@ -414,7 +414,8 @@ pub async fn invitation_challenge(
             return Err(ApiError::session_required(trace_id));
         };
         let exp_secs = parse_rfc3339_utc_seconds(&exp_str).unwrap_or(0);
-        if inv_wallet != body.wallet || used_at.is_some() || revoked_at.is_some() || now > exp_secs {
+        if inv_wallet != body.wallet || used_at.is_some() || revoked_at.is_some() || now > exp_secs
+        {
             return Err(ApiError::session_required(trace_id));
         }
         (inv_id, inv_role)
@@ -423,7 +424,9 @@ pub async fn invitation_challenge(
         let found = store
             .invitations
             .values()
-            .find(|inv| inv.org_id == body.org_id && ct_eq(inv.token_hash.as_bytes(), token_hash.as_bytes()))
+            .find(|inv| {
+                inv.org_id == body.org_id && ct_eq(inv.token_hash.as_bytes(), token_hash.as_bytes())
+            })
             .cloned()
             .ok_or_else(|| ApiError::session_required(trace_id))?;
         let exp_secs = parse_rfc3339_utc_seconds(&found.expires_at).unwrap_or(0);
@@ -693,7 +696,9 @@ mod tests {
             .post(format!("{base}/api/v1/auth/register/challenge"))
             .header("Origin", origin)
             .header("Content-Type", "application/json")
-            .body(format!(r#"{{"wallet":"{founder_g}","orgName":"Alpha Treasury"}}"#))
+            .body(format!(
+                r#"{{"wallet":"{founder_g}","orgName":"Alpha Treasury"}}"#
+            ))
             .send()
             .await
             .unwrap();
@@ -721,7 +726,9 @@ mod tests {
             .post(format!("{base}/api/v1/auth/register/challenge"))
             .header("Origin", origin)
             .header("Content-Type", "application/json")
-            .body(format!(r#"{{"wallet":"{founder_g}","orgName":"Alpha Treasury"}}"#))
+            .body(format!(
+                r#"{{"wallet":"{founder_g}","orgName":"Alpha Treasury"}}"#
+            ))
             .send()
             .await
             .unwrap()
@@ -882,11 +889,29 @@ mod tests {
         )
         .await
         .unwrap();
-        let lcookie = lv.headers().get(header::SET_COOKIE).unwrap().to_str().unwrap().split(';').next().unwrap().to_owned();
-        let lcsrf = lv.headers().get(CSRF_HEADER).unwrap().to_str().unwrap().to_owned();
+        let lcookie = lv
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned();
+        let lcsrf = lv
+            .headers()
+            .get(CSRF_HEADER)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
         hl.insert(header::COOKIE, lcookie.parse().unwrap());
         hl.insert(CSRF_HEADER, lcsrf.parse().unwrap());
-        hl.insert("idempotency-key", "55555555-5555-4555-8555-555555555501".parse().unwrap());
+        hl.insert(
+            "idempotency-key",
+            "55555555-5555-4555-8555-555555555501".parse().unwrap(),
+        );
         assert!(handle_logout(&auth_local, &hl, b"{}", "tr-lo").is_ok());
     }
 
@@ -895,7 +920,9 @@ mod tests {
     async fn live_pg_r3_register_accept_invite_and_session_rls() {
         let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
             .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
-        let pg = crate::pg::PgStore::connect(&db_url).await.expect("connect pg");
+        let pg = crate::pg::PgStore::connect(&db_url)
+            .await
+            .expect("connect pg");
         pg.ensure_schema().await.expect("ensure schema");
 
         let now = 1_797_600_000u64;
@@ -919,9 +946,19 @@ mod tests {
             "tr-pg",
         )
         .unwrap();
-        pg.persist_auth_challenge_r3(&ch, None).await.expect("persist challenge");
-        assert!(pg.consume_auth_challenge_r3(BOOTSTRAP_ORG_ID, &ch.id, now).await.unwrap().is_some());
-        assert!(pg.consume_auth_challenge_r3(BOOTSTRAP_ORG_ID, &ch.id, now).await.unwrap().is_none());
+        pg.persist_auth_challenge_r3(&ch, None)
+            .await
+            .expect("persist challenge");
+        assert!(pg
+            .consume_auth_challenge_r3(BOOTSTRAP_ORG_ID, &ch.id, now)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(pg
+            .consume_auth_challenge_r3(BOOTSTRAP_ORG_ID, &ch.id, now)
+            .await
+            .unwrap()
+            .is_none());
 
         let token_hash = sha256(b"pg-session-token-1");
         let rec = SessionRecord {
@@ -935,8 +972,12 @@ mod tests {
             abs_expires_at: now + 28_800,
             revoked: false,
         };
-        pg.insert_session_r3(&token_hash, &rec).await.expect("insert session");
-        pg.revoke_session_r3(&reg_org_id, &token_hash).await.expect("revoke session");
+        pg.insert_session_r3(&token_hash, &rec)
+            .await
+            .expect("insert session");
+        pg.revoke_session_r3(&reg_org_id, &token_hash)
+            .await
+            .expect("revoke session");
 
         let inv_id = auth.new_uuid();
         let inv_hash = hex_prefixed(&sha256(b"0xinvtoken"));
@@ -972,11 +1013,10 @@ mod tests {
             .expect("accept invite")
             .expect("must succeed first time");
         assert_eq!(accepted.role, Role::Auditor);
-        assert!(
-            pg.accept_invitation_atomic(&reg_org_id, &inv_id, &invitee_g, &auth.new_uuid(), now)
-                .await
-                .expect("second accept")
-                .is_none()
-        );
+        assert!(pg
+            .accept_invitation_atomic(&reg_org_id, &inv_id, &invitee_g, &auth.new_uuid(), now)
+            .await
+            .expect("second accept")
+            .is_none());
     }
 }

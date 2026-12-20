@@ -13,9 +13,8 @@ use crate::auth::{
     Permission, BOOTSTRAP_ORG_ID, CSRF_HEADER, SESSION_COOKIE_NAME, SESSION_IDLE_TTL_SECS,
 };
 use crate::treasury::{
-    auth_mutation, auth_read_fresh, json_private_response, lookup_idem,
-    parse_rfc3339_utc_seconds, save_idem, serialize_json_str, state_conflict, BackendState,
-    InvitationRecord,
+    auth_mutation, auth_read_fresh, json_private_response, lookup_idem, parse_rfc3339_utc_seconds,
+    save_idem, serialize_json_str, state_conflict, BackendState, InvitationRecord,
 };
 
 const MAX_INVITE_TTL_SECS: u64 = 86_400;
@@ -121,7 +120,8 @@ pub async fn list_members(
     headers: &axum::http::HeaderMap,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read_fresh(auth, backend, headers, Permission::Admin, false, trace_id).await?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Admin, false, trace_id).await?;
     if !is_valid_uuid_v4(org_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
@@ -144,7 +144,10 @@ pub async fn list_members(
         items = auth.list_org_users(org_id);
     }
     items.sort_by(|a, b| a.id.cmp(&b.id));
-    Ok(json_private_response(StatusCode::OK, &ListResponse { items }))
+    Ok(json_private_response(
+        StatusCode::OK,
+        &ListResponse { items },
+    ))
 }
 
 pub async fn list_invitations(
@@ -154,7 +157,8 @@ pub async fn list_invitations(
     headers: &axum::http::HeaderMap,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read_fresh(auth, backend, headers, Permission::Admin, false, trace_id).await?;
+    let session =
+        auth_read_fresh(auth, backend, headers, Permission::Admin, false, trace_id).await?;
     if !is_valid_uuid_v4(org_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
@@ -173,8 +177,15 @@ pub async fn list_invitations(
         .filter(|inv| inv.org_id == org_id)
         .map(InvitationSummary::from)
         .collect();
-    items.sort_by(|a, b| a.created_at.cmp(&b.created_at).then_with(|| a.id.cmp(&b.id)));
-    Ok(json_private_response(StatusCode::OK, &ListResponse { items }))
+    items.sort_by(|a, b| {
+        a.created_at
+            .cmp(&b.created_at)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    Ok(json_private_response(
+        StatusCode::OK,
+        &ListResponse { items },
+    ))
 }
 
 pub async fn create_invitation(
@@ -203,15 +214,14 @@ pub async fn create_invitation(
         return Err(ApiError::invalid_request(trace_id));
     }
     let now = auth.now_secs();
-    let expires_at_secs =
-        parse_rfc3339_utc_seconds(&body.expires_at).map_err(|_| ApiError::invalid_request(trace_id))?;
+    let expires_at_secs = parse_rfc3339_utc_seconds(&body.expires_at)
+        .map_err(|_| ApiError::invalid_request(trace_id))?;
     if expires_at_secs <= now || expires_at_secs > now.saturating_add(MAX_INVITE_TTL_SECS) {
         return Err(ApiError::invalid_request(trace_id));
     }
 
     let mut token_raw = [0u8; 32];
-    getrandom::getrandom(&mut token_raw)
-        .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+    getrandom::getrandom(&mut token_raw).map_err(|_| ApiError::dependency_unavailable(trace_id))?;
     let token_hex = hex_prefixed(&token_raw);
     let token_hash = hex_prefixed(&sha256(token_hex.as_bytes()));
     let inv_id = auth.new_uuid();

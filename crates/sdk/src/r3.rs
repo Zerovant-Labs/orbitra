@@ -429,7 +429,14 @@ impl<T: Transport> Client<T> {
         json_kv(&mut body, &mut first, "role", role_to_str(&req.role));
         json_kv(&mut body, &mut first, "expiresAt", &req.expires_at);
         body.push('}');
-        let resp = self.execute_raw(HttpMethod::Post, &path, &[], Some(headers), Some(body), false)?;
+        let resp = self.execute_raw(
+            HttpMethod::Post,
+            &path,
+            &[],
+            Some(headers),
+            Some(body),
+            false,
+        )?;
         let mut m = obj_of(json::parse(&resp.body)?, "CreatedInvitation")?;
         let invitation = decode_invitation_obj(
             m.remove("invitation")
@@ -517,9 +524,16 @@ impl<T: Transport> Client<T> {
         let mut body = String::from("{");
         let mut first = true;
         json_kv(&mut body, &mut first, "signedTxXdr", &req.signed_tx_xdr);
-        json_kv(&mut body, &mut first, "network", network_to_str(&req.network));
+        json_kv(
+            &mut body,
+            &mut first,
+            "network",
+            network_to_str(&req.network),
+        );
         body.push('}');
-        let HttpResponse { status, body: raw, .. } = self.transport.send(HttpRequest {
+        let HttpResponse {
+            status, body: raw, ..
+        } = self.transport.send(HttpRequest {
             method: HttpMethod::Post,
             url: self.base.render_url(&path, &[]),
             headers: hdrs,
@@ -533,8 +547,8 @@ impl<T: Transport> Client<T> {
                 });
             }
         }
-        let parsed_err = json::decode_error(&raw)
-            .unwrap_or_else(|_| crate::fallback_error_for_status(status));
+        let parsed_err =
+            json::decode_error(&raw).unwrap_or_else(|_| crate::fallback_error_for_status(status));
         Err(OrbitraError::new(status, parsed_err))
     }
 
@@ -548,7 +562,12 @@ impl<T: Transport> Client<T> {
         let path = format!("/api/v1/treasuries/{seg}/funding/prepare");
         let mut body = String::from("{");
         let mut first = true;
-        json_kv(&mut body, &mut first, "network", network_to_str(&req.network));
+        json_kv(
+            &mut body,
+            &mut first,
+            "network",
+            network_to_str(&req.network),
+        );
         json_kv(&mut body, &mut first, "asset", &req.asset);
         json_kv(&mut body, &mut first, "amount", &req.amount);
         json_kv(&mut body, &mut first, "signer", &req.signer);
@@ -556,7 +575,14 @@ impl<T: Transport> Client<T> {
             json_kv(&mut body, &mut first, "until", until);
         }
         body.push('}');
-        let resp = self.execute_raw(HttpMethod::Post, &path, &[], Some(headers), Some(body), false)?;
+        let resp = self.execute_raw(
+            HttpMethod::Post,
+            &path,
+            &[],
+            Some(headers),
+            Some(body),
+            false,
+        )?;
         Ok(Response {
             http_status: resp.status,
             body: json::decode_prepared(&resp.body)?,
@@ -679,20 +705,93 @@ mod tests {
             .expect("client")
             .with_csrf("csrf-init");
         let mh = MutationHeaders::default();
-        assert!(client.register_challenge(&RegisterChallengeRequest { wallet: WALLET.into(), org_name: "O".into() }).is_ok());
-        assert_eq!(client.register_verify(&RegisterVerifyRequest { challenge_id: PREP.into(), signature: "AAAA".into(), org_name: "O".into() }).unwrap().csrf_token.as_deref(), Some("csrf-rot"));
-        assert!(client.invite_challenge(&InviteChallengeRequest { org_id: ORG.into(), wallet: WALLET.into(), invite_token: "t".into() }).is_ok());
-        assert!(client.invite_accept(&InviteAcceptRequest { challenge_id: PREP.into(), signature: "AAAA".into() }).is_ok());
+        assert!(client
+            .register_challenge(&RegisterChallengeRequest {
+                wallet: WALLET.into(),
+                org_name: "O".into()
+            })
+            .is_ok());
+        assert_eq!(
+            client
+                .register_verify(&RegisterVerifyRequest {
+                    challenge_id: PREP.into(),
+                    signature: "AAAA".into(),
+                    org_name: "O".into()
+                })
+                .unwrap()
+                .csrf_token
+                .as_deref(),
+            Some("csrf-rot")
+        );
+        assert!(client
+            .invite_challenge(&InviteChallengeRequest {
+                org_id: ORG.into(),
+                wallet: WALLET.into(),
+                invite_token: "t".into()
+            })
+            .is_ok());
+        assert!(client
+            .invite_accept(&InviteAcceptRequest {
+                challenge_id: PREP.into(),
+                signature: "AAAA".into()
+            })
+            .is_ok());
         assert!(client.select_organization(ORG, &mh).is_ok());
         assert_eq!(client.list_org_members(ORG).unwrap().body.len(), 1);
         assert_eq!(client.list_org_invitations(ORG).unwrap().body.len(), 1);
-        assert_eq!(client.create_org_invitation(ORG, &CreateInvitationRequest { wallet: WALLET.into(), role: Role::Operator, expires_at: "2026-12-20T00:00:00Z".into() }, &mh).unwrap().body.token, "once");
-        assert!(client.revoke_org_invitation(ORG, PREP, &mh).unwrap().body.revoked_at.is_some());
+        assert_eq!(
+            client
+                .create_org_invitation(
+                    ORG,
+                    &CreateInvitationRequest {
+                        wallet: WALLET.into(),
+                        role: Role::Operator,
+                        expires_at: "2026-12-20T00:00:00Z".into()
+                    },
+                    &mh
+                )
+                .unwrap()
+                .body
+                .token,
+            "once"
+        );
+        assert!(client
+            .revoke_org_invitation(ORG, PREP, &mh)
+            .unwrap()
+            .body
+            .revoked_at
+            .is_some());
         assert_eq!(client.get_preparation(PREP).unwrap().body.id, PREP);
-        let bc = client.broadcast_preparation(PREP, &BroadcastRequest { signed_tx_xdr: "AAAA".into(), network: NetworkId::StellarTestnet }, &mh).unwrap();
+        let bc = client
+            .broadcast_preparation(
+                PREP,
+                &BroadcastRequest {
+                    signed_tx_xdr: "AAAA".into(),
+                    network: NetworkId::StellarTestnet,
+                },
+                &mh,
+            )
+            .unwrap();
         assert_eq!(bc.status(), 502);
         assert_eq!(bc.body.status, "SUBMISSION_UNKNOWN");
-        assert_eq!(client.prepare_funding(ORG, &PrepareFundingRequest { network: NetworkId::StellarTestnet, asset: "USDC".into(), amount: "100".into(), signer: WALLET.into(), until: None }, &mh).unwrap().body.id, PREP);
+        assert_eq!(
+            client
+                .prepare_funding(
+                    ORG,
+                    &PrepareFundingRequest {
+                        network: NetworkId::StellarTestnet,
+                        asset: "USDC".into(),
+                        amount: "100".into(),
+                        signer: WALLET.into(),
+                        until: None
+                    },
+                    &mh
+                )
+                .unwrap()
+                .body
+                .id,
+            PREP
+        );
         assert_eq!(*count.borrow(), 12);
     }
 }

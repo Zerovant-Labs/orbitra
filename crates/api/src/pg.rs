@@ -143,7 +143,10 @@ where
             _ => {}
         }
     }
-    (admins.into_iter().collect(), operators.into_iter().collect())
+    (
+        admins.into_iter().collect(),
+        operators.into_iter().collect(),
+    )
 }
 
 async fn fetch_finalized_create_treasury_roles_tx(
@@ -215,13 +218,8 @@ pub struct BroadcastClaimRow {
 
 #[derive(Clone, Debug)]
 pub enum BroadcastClaimOutcome {
-    Claimed {
-        treasury_id: Option<String>,
-    },
-    IdemReplay {
-        http_status: u16,
-        body_json: String,
-    },
+    Claimed { treasury_id: Option<String> },
+    IdemReplay { http_status: u16, body_json: String },
     IdemConflict,
     NotFound,
     Conflict,
@@ -753,7 +751,8 @@ impl PgStore {
         &self,
         org_id: &str,
         token_hash: &str,
-    ) -> Result<Option<(String, String, Role, String, Option<String>, Option<String>)>, String> {
+    ) -> Result<Option<(String, String, Role, String, Option<String>, Option<String>)>, String>
+    {
         let mut tx = self
             .pool
             .begin()
@@ -778,7 +777,14 @@ impl PgStore {
         match row {
             Some(r) => {
                 let role: Role = enum_from_db_str(r.get::<&str, _>(2))?;
-                Ok(Some((r.get(0), r.get(1), role, r.get(3), r.get(4), r.get(5))))
+                Ok(Some((
+                    r.get(0),
+                    r.get(1),
+                    role,
+                    r.get(3),
+                    r.get(4),
+                    r.get(5),
+                )))
             }
             None => Ok(None),
         }
@@ -2599,7 +2605,11 @@ impl PgStore {
                 ))
             })
             .collect();
-        for tr in loaded.treasuries.values_mut().filter(|t| t.treasury.org_id == org_id) {
+        for tr in loaded
+            .treasuries
+            .values_mut()
+            .filter(|t| t.treasury.org_id == org_id)
+        {
             tr.lifetime_dispatched_by_asset.clear();
             tr.daily_used_by_asset_day.clear();
         }
@@ -2621,7 +2631,11 @@ impl PgStore {
                     .insert((asset, day), dcur.saturating_add(gross));
             }
         }
-        for agg in loaded.intents.values_mut().filter(|a| a.intent.org_id == org_id) {
+        for agg in loaded
+            .intents
+            .values_mut()
+            .filter(|a| a.intent.org_id == org_id)
+        {
             agg.last_action_attempt = agg
                 .attempts
                 .iter()
@@ -2945,7 +2959,9 @@ impl PgStore {
         .fetch_optional(&mut *tx)
         .await
         .map_err(|e| format!("query get_prep: {e}"))?;
-        tx.commit().await.map_err(|e| format!("commit get_prep: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit get_prep: {e}"))?;
         let Some(r) = row else {
             return Ok(None);
         };
@@ -3009,7 +3025,9 @@ impl PgStore {
         .fetch_optional(&mut *tx)
         .await
         .map_err(|e| format!("fetch_prep: {e}"))?;
-        tx.commit().await.map_err(|e| format!("commit fetch_prep: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit fetch_prep: {e}"))?;
         let Some(r) = row else {
             return Ok(None);
         };
@@ -3148,7 +3166,9 @@ impl PgStore {
             return Ok(BroadcastClaimOutcome::Conflict);
         }
 
-        let job_dedup = hex_prefixed(&sha256(format!("prep-observe:{org_id}:{prep_id}").as_bytes()));
+        let job_dedup = hex_prefixed(&sha256(
+            format!("prep-observe:{org_id}:{prep_id}").as_bytes(),
+        ));
         sqlx::query(
             "INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_until, attempts, outcome) \
              VALUES ($1::uuid, $2::uuid, 'orbitra.preparation.observe.v1', $3, $4::uuid, now() + make_interval(secs => $5), now() + make_interval(secs => $5), 0, 'PENDING') \
@@ -3299,7 +3319,10 @@ impl PgStore {
                 Err(err) => {
                     last_err = err;
                     if attempt < 2 && (last_err.contains("40001") || last_err.contains("40P01")) {
-                        tokio::time::sleep(std::time::Duration::from_millis(25 * (attempt as u64 + 1))).await;
+                        tokio::time::sleep(std::time::Duration::from_millis(
+                            25 * (attempt as u64 + 1),
+                        ))
+                        .await;
                         continue;
                     }
                     return Err(last_err);
@@ -4096,8 +4119,12 @@ mod tests {
 
         assert!(is_valid_stellar_g_address(admin_g));
         assert!(!is_valid_stellar_g_address(bad_uuid));
-        assert!(!is_valid_stellar_g_address("CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ"));
-        assert!(!is_valid_stellar_g_address("0x1111111111111111111111111111111111111111"));
+        assert!(!is_valid_stellar_g_address(
+            "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ"
+        ));
+        assert!(!is_valid_stellar_g_address(
+            "0x1111111111111111111111111111111111111111"
+        ));
 
         let org_id = "00000000-0000-4000-8000-000000000001";
         let tr_prep = "00000000-0000-4000-8000-000000000010";
@@ -4280,7 +4307,9 @@ mod tests {
         idx_tx.commit().await.unwrap();
 
         // Syncing stale Draft memory MUST NOT overwrite PG's indexer-applied ACTIVE policy.
-        pg.sync_from_backend(&backend).await.expect("monotonic sync");
+        pg.sync_from_backend(&backend)
+            .await
+            .expect("monotonic sync");
         let db_pol_state: String = sqlx::query_scalar(
             "SELECT state FROM orb_policy_version WHERE org_id = $1::uuid AND id = $2::uuid",
         )

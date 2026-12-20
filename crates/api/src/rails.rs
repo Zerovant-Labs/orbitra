@@ -1048,11 +1048,11 @@ pub async fn try_prepare_create_treasury_xdr(
 ) -> Option<(String, String)> {
     use stellar_xdr::curr::{
         AccountId, ContractExecutable, ContractIdPreimage, ContractIdPreimageFromAddress,
-        CreateContractArgsV2, Hash, HostFunction, InvokeHostFunctionOp, LedgerEntryData,
-        LedgerKey, LedgerKeyAccount, Limits, Memo, Operation, OperationBody, Preconditions,
-        PublicKey, ReadXdr, ScAddress, ScBytes, ScVal, ScVec, SequenceNumber,
-        SorobanAuthorizationEntry, SorobanTransactionData, Transaction, TransactionEnvelope,
-        TransactionExt, TransactionV1Envelope, Uint256, VecM, WriteXdr,
+        CreateContractArgsV2, Hash, HostFunction, InvokeHostFunctionOp, LedgerEntryData, LedgerKey,
+        LedgerKeyAccount, Limits, Memo, Operation, OperationBody, Preconditions, PublicKey,
+        ReadXdr, ScAddress, ScBytes, ScVal, ScVec, SequenceNumber, SorobanAuthorizationEntry,
+        SorobanTransactionData, Transaction, TransactionEnvelope, TransactionExt,
+        TransactionV1Envelope, Uint256, VecM, WriteXdr,
     };
 
     let url = soroban_rpc_url.trim();
@@ -1185,9 +1185,11 @@ pub async fn try_prepare_create_treasury_xdr(
     if res.get("error").is_some_and(|v| !v.is_null()) {
         return None;
     }
-    let tx_data =
-        SorobanTransactionData::from_xdr_base64(res.get("transactionData")?.as_str()?, limits.clone())
-            .ok()?;
+    let tx_data = SorobanTransactionData::from_xdr_base64(
+        res.get("transactionData")?.as_str()?,
+        limits.clone(),
+    )
+    .ok()?;
     let min_fee = match res.get("minResourceFee")? {
         serde_json::Value::String(s) => s.parse::<u64>().ok()?,
         serde_json::Value::Number(n) => n.as_u64()?,
@@ -1227,10 +1229,7 @@ pub async fn try_prepare_create_treasury_xdr(
         },
         signatures: VecM::default(),
     });
-    Some((
-        final_env.to_xdr_base64(limits).ok()?,
-        expected_contract_id,
-    ))
+    Some((final_env.to_xdr_base64(limits).ok()?, expected_contract_id))
 }
 
 pub async fn try_prepare_soroban_xdr(
@@ -1430,31 +1429,30 @@ pub async fn prepare_dispatch_payload(
                         allow_prep.id = prep_id.to_owned();
                         allow_prep.phase = Phase::Approve;
                         allow_prep.digest = agg.intent.digest.clone();
-                        let unsigned_b64 = if let Some(decoded) =
-                            decode_binary_evm_call(&allow_prep.unsigned)
-                        {
-                            let gross_s = agg.bound.gross.to_string();
-                            let min_s = agg.bound.minimum.to_string();
-                            let fee_cap_s = agg.bound.fee_cap.to_string();
-                            let nonce_s = hex_prefixed(&agg.bound.nonce);
-                            encode_evm_json_envelope(
-                                "eip155:11155111",
-                                &allow_prep.signer,
-                                &decoded.to,
-                                "approve",
-                                &format!("0x{:x}", decoded.chain_id),
-                                &decoded.calldata,
-                                &agg.intent.digest,
-                                Some(&quote.beneficiary),
-                                Some(&gross_s),
-                                Some(&min_s),
-                                Some(&fee_cap_s),
-                                Some(&nonce_s),
-                                Some(&agg.intent.deadline),
-                            )
-                        } else {
-                            allow_prep.unsigned.clone()
-                        };
+                        let unsigned_b64 =
+                            if let Some(decoded) = decode_binary_evm_call(&allow_prep.unsigned) {
+                                let gross_s = agg.bound.gross.to_string();
+                                let min_s = agg.bound.minimum.to_string();
+                                let fee_cap_s = agg.bound.fee_cap.to_string();
+                                let nonce_s = hex_prefixed(&agg.bound.nonce);
+                                encode_evm_json_envelope(
+                                    "eip155:11155111",
+                                    &allow_prep.signer,
+                                    &decoded.to,
+                                    "approve",
+                                    &format!("0x{:x}", decoded.chain_id),
+                                    &decoded.calldata,
+                                    &agg.intent.digest,
+                                    Some(&quote.beneficiary),
+                                    Some(&gross_s),
+                                    Some(&min_s),
+                                    Some(&fee_cap_s),
+                                    Some(&nonce_s),
+                                    Some(&agg.intent.deadline),
+                                )
+                            } else {
+                                allow_prep.unsigned.clone()
+                            };
                         allow_prep.unsigned = unsigned_b64.clone();
                         return Ok(Some((allow_prep, unsigned_b64)));
                     }
@@ -1732,7 +1730,11 @@ mod tests {
             .block_on(fetch_sepolia_usdc_allowance(&url_bad, owner, spender))
             .is_err());
         assert!(rt
-            .block_on(fetch_sepolia_usdc_allowance("http://127.0.0.1:1", "0x12", spender))
+            .block_on(fetch_sepolia_usdc_allowance(
+                "http://127.0.0.1:1",
+                "0x12",
+                spender
+            ))
             .is_err());
     }
 
@@ -1884,7 +1886,10 @@ mod tests {
                 "0x01",
             ))
             .expect_err("strict live must not return a non-signable raw payload");
-        assert_eq!(strict_err.status, axum::http::StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            strict_err.status,
+            axum::http::StatusCode::SERVICE_UNAVAILABLE
+        );
 
         // LOCAL simulation still builds the deterministic SOROBAN/CCTP/BURN/1 payload.
         let mut local_cfg = cfg.clone();
@@ -2197,7 +2202,10 @@ mod tests {
             ),
             ("set_pause", vec![admin_sc.clone(), encode_sc_bool(true)]),
             ("revoke", vec![admin_sc.clone(), encode_sc_u32(2)]),
-            ("remove", vec![admin_sc.clone(), encode_sc_bytes(&[7u8; 32])]),
+            (
+                "remove",
+                vec![admin_sc.clone(), encode_sc_bytes(&[7u8; 32])],
+            ),
             ("delegate", vec![admin_sc.clone(), grant_sc]),
             (
                 "activate",

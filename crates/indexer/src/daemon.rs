@@ -687,7 +687,10 @@ pub async fn run_sync_cycle_with_discovery(
             )
             .await
         }
-        None => (merge_active_org_ids(&cfg.org_ids, &[]), OrgDiscoveryStatus::default()),
+        None => (
+            merge_active_org_ids(&cfg.org_ids, &[]),
+            OrgDiscoveryStatus::default(),
+        ),
     };
     report.orgs_polled = org_ids.len();
     report.discovery_status = discovery_status;
@@ -1333,7 +1336,8 @@ fn verify_soroban_get_transaction_result(
         };
         if !matches!(
             tx_res.result,
-            TransactionResultResult::TxSuccess(_) | TransactionResultResult::TxFeeBumpInnerSuccess(_)
+            TransactionResultResult::TxSuccess(_)
+                | TransactionResultResult::TxFeeBumpInnerSuccess(_)
         ) {
             return SorobanTxObservation::FailedOnchain {
                 reason: "result_xdr_not_success".to_owned(),
@@ -1438,7 +1442,10 @@ fn verify_soroban_get_transaction_result(
         let ledger_s = ledger.map(|l| l.to_string()).unwrap_or_default();
         let obs_uuid = deterministic_uuid(
             "orb_soroban_observation",
-            &format!("{}:{}:{ledger_s}:{env_sha256_raw_hex}", job.prep_id, expected_tx_hash),
+            &format!(
+                "{}:{}:{ledger_s}:{env_sha256_raw_hex}",
+                job.prep_id, expected_tx_hash
+            ),
         );
         return SorobanTxObservation::VerifiedSuccess(VerifiedSorobanObservation {
             observation_uuid: obs_uuid,
@@ -1506,7 +1513,10 @@ fn verify_soroban_get_transaction_result(
     let ledger_s = ledger.map(|l| l.to_string()).unwrap_or_default();
     let obs_uuid = deterministic_uuid(
         "orb_soroban_observation_mock",
-        &format!("{}:{}:{ledger_s}:{rpc_source}", job.prep_id, expected_tx_hash),
+        &format!(
+            "{}:{}:{ledger_s}:{rpc_source}",
+            job.prep_id, expected_tx_hash
+        ),
     );
     SorobanTxObservation::VerifiedSuccess(VerifiedSorobanObservation {
         observation_uuid: obs_uuid,
@@ -1541,7 +1551,10 @@ fn resolve_expected_contract(job: &LeasedPreparationJob) -> Result<Option<String
     };
     match (from_db, from_payload) {
         (Some(db_c), Some(pay_c)) => {
-            let same = match (decode_stellar_contract_id(&db_c), decode_stellar_contract_id(&pay_c)) {
+            let same = match (
+                decode_stellar_contract_id(&db_c),
+                decode_stellar_contract_id(&pay_c),
+            ) {
                 (Some(a), Some(b)) => a == b,
                 _ => db_c == pay_c,
             };
@@ -1594,7 +1607,10 @@ fn sc_address_contract_bytes(addr: &ScAddress) -> Option<[u8; 32]> {
     }
 }
 
-fn collect_auth_invocation_contracts(inv: &SorobanAuthorizedInvocation, out: &mut HashSet<[u8; 32]>) {
+fn collect_auth_invocation_contracts(
+    inv: &SorobanAuthorizedInvocation,
+    out: &mut HashSet<[u8; 32]>,
+) {
     if let SorobanAuthorizedFunction::ContractFn(args) = &inv.function {
         if let Some(cid) = sc_address_contract_bytes(&args.contract_address) {
             out.insert(cid);
@@ -1622,7 +1638,10 @@ fn extract_envelope_contract_ids(envelope: &TransactionEnvelope) -> HashSet<[u8;
     contracts
 }
 
-fn collect_ledger_changes_contracts(changes: &[stellar_xdr::curr::LedgerEntryChange], out: &mut HashSet<[u8; 32]>) {
+fn collect_ledger_changes_contracts(
+    changes: &[stellar_xdr::curr::LedgerEntryChange],
+    out: &mut HashSet<[u8; 32]>,
+) {
     for ch in changes {
         let entry_opt = match ch {
             stellar_xdr::curr::LedgerEntryChange::Created(e)
@@ -1654,7 +1673,9 @@ fn extract_meta_contract_ids(meta: &TransactionMeta, out: &mut HashSet<[u8; 32]>
                 }
                 for diag in soroban.diagnostic_events.iter() {
                     if diag.in_successful_contract_call {
-                        if let Some(cid) = diag.event.contract_id.as_ref().and_then(xdr_fixed_32_bytes) {
+                        if let Some(cid) =
+                            diag.event.contract_id.as_ref().and_then(xdr_fixed_32_bytes)
+                        {
                             out.insert(cid);
                         }
                     }
@@ -1673,7 +1694,8 @@ fn extract_meta_contract_ids(meta: &TransactionMeta, out: &mut HashSet<[u8; 32]>
             }
             for diag in v4.diagnostic_events.iter() {
                 if diag.in_successful_contract_call {
-                    if let Some(cid) = diag.event.contract_id.as_ref().and_then(xdr_fixed_32_bytes) {
+                    if let Some(cid) = diag.event.contract_id.as_ref().and_then(xdr_fixed_32_bytes)
+                    {
                         out.insert(cid);
                     }
                 }
@@ -1688,7 +1710,12 @@ fn stellar_network_passphrase(network: &str) -> Option<&'static str> {
         "STELLAR:TESTNET" | "STELLAR_TESTNET" | "TESTNET" | "TEST SDF NETWORK ; SEPTEMBER 2015" => {
             Some("Test SDF Network ; September 2015")
         }
-        "STELLAR:PUBLIC" | "STELLAR:MAINNET" | "STELLAR_MAINNET" | "STELLAR_PUBLIC" | "MAINNET" | "PUBLIC"
+        "STELLAR:PUBLIC"
+        | "STELLAR:MAINNET"
+        | "STELLAR_MAINNET"
+        | "STELLAR_PUBLIC"
+        | "MAINNET"
+        | "PUBLIC"
         | "PUBLIC GLOBAL STELLAR NETWORK ; SEPTEMBER 2015" => {
             Some("Public Global Stellar Network ; September 2015")
         }
@@ -1702,7 +1729,10 @@ fn stellar_network_passphrase(network: &str) -> Option<&'static str> {
     }
 }
 
-fn compute_stellar_tx_hash(envelope: &TransactionEnvelope, passphrase: &str) -> Result<String, &'static str> {
+fn compute_stellar_tx_hash(
+    envelope: &TransactionEnvelope,
+    passphrase: &str,
+) -> Result<String, &'static str> {
     let network_id = stellar_xdr::curr::Hash(sha256_bytes(passphrase.as_bytes()));
     let tagged_transaction = match envelope {
         TransactionEnvelope::TxV0(e) => {
@@ -1720,14 +1750,20 @@ fn compute_stellar_tx_hash(envelope: &TransactionEnvelope, passphrase: &str) -> 
             };
             TransactionSignaturePayloadTaggedTransaction::Tx(upgraded)
         }
-        TransactionEnvelope::Tx(e) => TransactionSignaturePayloadTaggedTransaction::Tx(e.tx.clone()),
-        TransactionEnvelope::TxFeeBump(e) => TransactionSignaturePayloadTaggedTransaction::TxFeeBump(e.tx.clone()),
+        TransactionEnvelope::Tx(e) => {
+            TransactionSignaturePayloadTaggedTransaction::Tx(e.tx.clone())
+        }
+        TransactionEnvelope::TxFeeBump(e) => {
+            TransactionSignaturePayloadTaggedTransaction::TxFeeBump(e.tx.clone())
+        }
     };
     let payload = TransactionSignaturePayload {
         network_id,
         tagged_transaction,
     };
-    let raw = payload.to_xdr(Limits::none()).map_err(|_| "tx_payload_xdr_failed")?;
+    let raw = payload
+        .to_xdr(Limits::none())
+        .map_err(|_| "tx_payload_xdr_failed")?;
     Ok(hex_encode_lower(&sha256_bytes(&raw)))
 }
 
@@ -1782,7 +1818,9 @@ async fn apply_preparation_finality_tx(
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("fail missing prep outbox job: {e}"))?;
-        tx.commit().await.map_err(|e| format!("commit missing prep: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit missing prep: {e}"))?;
         return Ok(false);
     };
 
@@ -1809,7 +1847,9 @@ async fn apply_preparation_finality_tx(
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("complete applied outbox job: {e}"))?;
-        tx.commit().await.map_err(|e| format!("commit applied job: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit applied job: {e}"))?;
         return Ok(true);
     }
 
@@ -1823,20 +1863,44 @@ async fn apply_preparation_finality_tx(
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("quarantine prep job: {e}"))?;
-        tx.commit().await.map_err(|e| format!("commit quarantine: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit quarantine: {e}"))?;
         return Ok(false);
     }
 
-    let raw_hash = if prep.tx_hash.is_empty() { &job.tx_hash } else { &prep.tx_hash };
+    let raw_hash = if prep.tx_hash.is_empty() {
+        &job.tx_hash
+    } else {
+        &prep.tx_hash
+    };
     let Some(evidence_id) = normalize_hex32_strict(raw_hash) else {
-        quarantine_in_tx(&mut tx, &prep.org_id, &prep.id, &job.job_id, QUARANTINE_UNSUPPORTED_OR_MALFORMED).await?;
-        tx.commit().await.map_err(|e| format!("commit hash quarantine: {e}"))?;
+        quarantine_in_tx(
+            &mut tx,
+            &prep.org_id,
+            &prep.id,
+            &job.job_id,
+            QUARANTINE_UNSUPPORTED_OR_MALFORMED,
+        )
+        .await?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit hash quarantine: {e}"))?;
         return Ok(false);
     };
 
     let Ok(kind) = PrepActionKind::try_from(prep.action_kind.as_str()) else {
-        quarantine_in_tx(&mut tx, &prep.org_id, &prep.id, &job.job_id, QUARANTINE_UNSUPPORTED_OR_MALFORMED).await?;
-        tx.commit().await.map_err(|e| format!("commit kind quarantine: {e}"))?;
+        quarantine_in_tx(
+            &mut tx,
+            &prep.org_id,
+            &prep.id,
+            &job.job_id,
+            QUARANTINE_UNSUPPORTED_OR_MALFORMED,
+        )
+        .await?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit kind quarantine: {e}"))?;
         return Ok(false);
     };
 
@@ -2204,8 +2268,10 @@ async fn project_create_delegation(
     prep: &LockedPreparation,
     evidence_id: &str,
 ) -> Result<(), ProjectionError> {
-    let payload: CreateDelegationPayload =
-        parse_action_payload(prep.action_payload.as_ref(), PrepActionKind::CreateDelegation)?;
+    let payload: CreateDelegationPayload = parse_action_payload(
+        prep.action_payload.as_ref(),
+        PrepActionKind::CreateDelegation,
+    )?;
     let d = &payload.delegation;
     require_non_empty(&payload.treasury_id, "treasury_id")?;
     require_non_empty(&payload.grant_id, "grant_id")?;
@@ -2282,8 +2348,10 @@ async fn project_revoke_delegation(
     prep: &LockedPreparation,
     evidence_id: &str,
 ) -> Result<(), ProjectionError> {
-    let payload: RevokeDelegationPayload =
-        parse_action_payload(prep.action_payload.as_ref(), PrepActionKind::RevokeDelegation)?;
+    let payload: RevokeDelegationPayload = parse_action_payload(
+        prep.action_payload.as_ref(),
+        PrepActionKind::RevokeDelegation,
+    )?;
     require_non_empty(&payload.treasury_id, "treasury_id")?;
     require_non_empty(&payload.delegation_id, "delegation_id")?;
     require_matching_prep_treasury(prep, &payload.treasury_id)?;
@@ -2527,19 +2595,20 @@ async fn project_approve_intent(
 
     if let Some(eid) = existing_id {
         // orbitra_runtime only holds UPDATE(state) grant on orb_approval.
-        sqlx::query(
-            "UPDATE orb_approval SET state = $3 WHERE org_id = $1::uuid AND id = $2::uuid",
-        )
-        .bind(&prep.org_id)
-        .bind(&eid)
-        .bind(approval_state)
-        .execute(&mut **tx)
-        .await
-        .map_err(|e| ProjectionError::db("update orb_approval state", e))?;
+        sqlx::query("UPDATE orb_approval SET state = $3 WHERE org_id = $1::uuid AND id = $2::uuid")
+            .bind(&prep.org_id)
+            .bind(&eid)
+            .bind(approval_state)
+            .execute(&mut **tx)
+            .await
+            .map_err(|e| ProjectionError::db("update orb_approval state", e))?;
     } else {
         let apr_id = deterministic_uuid(
             "orb_approval",
-            &format!("{}:{}:{}", prep.org_id, payload.intent_id, payload.approver_user_id),
+            &format!(
+                "{}:{}:{}",
+                prep.org_id, payload.intent_id, payload.approver_user_id
+            ),
         );
         sqlx::query(
             "INSERT INTO orb_approval (id, org_id, intent_id, user_id, digest, expiry, state) \
@@ -2763,7 +2832,9 @@ async fn project_intent_phase(
         }
         IntentPhaseKind::Reserve => {
             if prior_status != "AUTHORIZED" {
-                return Err(ProjectionError::malformed("invalid_prior_status_for_reserve"));
+                return Err(ProjectionError::malformed(
+                    "invalid_prior_status_for_reserve",
+                ));
             }
             let (gross, asset) = if let Some(rr) = res_row {
                 let res_id: String = rr.get("id");
@@ -2779,7 +2850,10 @@ async fn project_intent_phase(
                 (g, a)
             } else {
                 require_positive_numeric(&quote_gross, "quote.gross")?;
-                let res_id = deterministic_uuid("orb_reservation", &format!("{}:{}", prep.org_id, payload.intent_id));
+                let res_id = deterministic_uuid(
+                    "orb_reservation",
+                    &format!("{}:{}", prep.org_id, payload.intent_id),
+                );
                 sqlx::query(
                     "INSERT INTO orb_reservation (id, org_id, intent_id, gross, asset, expires_at, state) \
                      VALUES ($1::uuid, $2::uuid, $3::uuid, ($4::text)::numeric(38,0), $5, ($6::text)::timestamptz, 'HELD') \
@@ -2868,7 +2942,9 @@ async fn project_intent_phase(
                 prior_status.as_str(),
                 "AUTHORIZED" | "RESERVED" | "PREPARED" | "SUBMISSION_UNKNOWN" | "SUBMITTED"
             ) {
-                return Err(ProjectionError::malformed("invalid_prior_status_for_dispatch"));
+                return Err(ProjectionError::malformed(
+                    "invalid_prior_status_for_dispatch",
+                ));
             }
             let (gross, asset, had_hold) = if let Some(rr) = res_row {
                 let res_id: String = rr.get("id");
@@ -3140,8 +3216,8 @@ async fn project_intent_retry(
     if payload.attempt == 0 {
         return Err(ProjectionError::malformed("retry_attempt_must_be_positive"));
     }
-    let attempt_i32 =
-        i32::try_from(payload.attempt).map_err(|_| ProjectionError::malformed("retry_attempt_overflow"))?;
+    let attempt_i32 = i32::try_from(payload.attempt)
+        .map_err(|_| ProjectionError::malformed("retry_attempt_overflow"))?;
 
     let row = sqlx::query(
         "SELECT treasury_id::text AS treasury_id, digest, status, revision \
@@ -3253,7 +3329,9 @@ async fn project_intent_reclaim(
         prior_status.as_str(),
         "ACTION_FAILED" | "RECOVERABLE" | "RETRY_PENDING"
     ) {
-        return Err(ProjectionError::malformed("invalid_prior_status_for_reclaim"));
+        return Err(ProjectionError::malformed(
+            "invalid_prior_status_for_reclaim",
+        ));
     }
 
     let claim_row = sqlx::query(
@@ -3643,7 +3721,9 @@ fn require_matching_prep_treasury(
 fn require_unsigned_numeric(val: &str, field: &str) -> Result<(), ProjectionError> {
     let s = val.trim();
     if s.is_empty() || s.len() > 38 || !s.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(ProjectionError::malformed(format!("invalid_numeric_{field}")));
+        return Err(ProjectionError::malformed(format!(
+            "invalid_numeric_{field}"
+        )));
     }
     Ok(())
 }
@@ -3696,7 +3776,10 @@ fn normalize_hex32_strict(input: &str) -> Option<String> {
 
 fn strip_hex32_raw(input: &str) -> Option<String> {
     let t = input.trim();
-    let hex_part = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")).unwrap_or(t);
+    let hex_part = t
+        .strip_prefix("0x")
+        .or_else(|| t.strip_prefix("0X"))
+        .unwrap_or(t);
     if hex_part.len() != 64 || !hex_part.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
@@ -4989,7 +5072,10 @@ mod tests {
         };
         let http = reqwest::Client::new();
         let (tips, tip_failures) = cfg.poll_chain_tips_with_status(&http).await;
-        assert!(tip_failures.is_empty(), "unexpected tip failures: {tip_failures:?}");
+        assert!(
+            tip_failures.is_empty(),
+            "unexpected tip failures: {tip_failures:?}"
+        );
         assert_eq!(tips.len(), 2);
         assert_eq!(tips[0].height, 987_654);
         assert_eq!(tips[0].finalized_height, Some(987_654));
@@ -5115,7 +5201,10 @@ mod tests {
         assert_eq!(row.get::<Option<String>, _>(0).as_deref(), Some("100"));
         assert!(row.get::<bool, _>(1));
         assert_eq!(row.get::<i32, _>(2), 3);
-        assert_eq!(row.get::<Option<String>, _>(3).as_deref(), Some("RPC_TIMEOUT"));
+        assert_eq!(
+            row.get::<Option<String>, _>(3).as_deref(),
+            Some("RPC_TIMEOUT")
+        );
         tx.commit().await.unwrap();
 
         let dlq = requeue_job_with_backoff(
@@ -5311,9 +5400,11 @@ mod tests {
             expected_signed_xdr_sha256: None,
             attempts: 1,
         };
-        assert!(apply_preparation_finality_tx(pg.pool(), org_id, &fund_job, &fund_obs)
-            .await
-            .expect("apply approve funding"));
+        assert!(
+            apply_preparation_finality_tx(pg.pool(), org_id, &fund_job, &fund_obs)
+                .await
+                .expect("apply approve funding")
+        );
 
         let quar_obs = VerifiedSorobanObservation {
             observation_uuid: derive_obs_uuid(prep_quar_id, &format!("0x{}", "72".repeat(32))),
@@ -5336,9 +5427,11 @@ mod tests {
             expected_signed_xdr_sha256: None,
             attempts: 1,
         };
-        assert!(!apply_preparation_finality_tx(pg.pool(), org_id, &quar_job, &quar_obs)
-            .await
-            .expect("skip quarantined"));
+        assert!(
+            !apply_preparation_finality_tx(pg.pool(), org_id, &quar_job, &quar_obs)
+                .await
+                .expect("skip quarantined")
+        );
 
         let mut tx5 = pg.pool().begin().await.expect("begin assert tx");
         sqlx::query("SELECT set_config('orbitra.org', $1, true)")
@@ -5429,8 +5522,16 @@ mod tests {
             let triple = (b0 << 16) | (b1 << 8) | b2;
             out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
             out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
-            out.push(if chunk.len() > 1 { TABLE[((triple >> 6) & 0x3f) as usize] as char } else { '=' });
-            out.push(if chunk.len() > 2 { TABLE[(triple & 0x3f) as usize] as char } else { '=' });
+            out.push(if chunk.len() > 1 {
+                TABLE[((triple >> 6) & 0x3f) as usize] as char
+            } else {
+                '='
+            });
+            out.push(if chunk.len() > 2 {
+                TABLE[(triple & 0x3f) as usize] as char
+            } else {
+                '='
+            });
         }
         out
     }
@@ -5443,8 +5544,14 @@ mod tests {
         orbitra_rail_cctp::message::encode_stellar_strkey(StellarAddressKind::Account, &id)
     }
 
-    fn build_test_invoke_envelope(signer_key: [u8; 32], contract_bytes: [u8; 32]) -> TransactionEnvelope {
-        use stellar_xdr::curr::{InvokeContractArgs, InvokeHostFunctionOp, Memo, ScSymbol, SequenceNumber, TransactionV1Envelope, Uint256, VecM};
+    fn build_test_invoke_envelope(
+        signer_key: [u8; 32],
+        contract_bytes: [u8; 32],
+    ) -> TransactionEnvelope {
+        use stellar_xdr::curr::{
+            InvokeContractArgs, InvokeHostFunctionOp, Memo, ScSymbol, SequenceNumber,
+            TransactionV1Envelope, Uint256, VecM,
+        };
         let mut addr_raw = Vec::with_capacity(36);
         addr_raw.extend_from_slice(&1u32.to_be_bytes());
         addr_raw.extend_from_slice(&contract_bytes);
@@ -5477,7 +5584,10 @@ mod tests {
     }
 
     fn build_test_meta_with_event(contract_bytes: [u8; 32]) -> TransactionMeta {
-        use stellar_xdr::curr::{ContractEvent, ContractEventBody, ContractEventType, ContractEventV0, ExtensionPoint, ScVal, SorobanTransactionMeta, SorobanTransactionMetaExt, TransactionMetaV3, VecM};
+        use stellar_xdr::curr::{
+            ContractEvent, ContractEventBody, ContractEventType, ContractEventV0, ExtensionPoint,
+            ScVal, SorobanTransactionMeta, SorobanTransactionMetaExt, TransactionMetaV3, VecM,
+        };
         let mut cid_raw = Vec::with_capacity(36);
         cid_raw.extend_from_slice(&1u32.to_be_bytes());
         cid_raw.extend_from_slice(&contract_bytes);
@@ -5505,7 +5615,11 @@ mod tests {
         })
     }
 
-    fn sample_f2_job(signer: String, contract: Option<String>, tx_hash: String) -> LeasedPreparationJob {
+    fn sample_f2_job(
+        signer: String,
+        contract: Option<String>,
+        tx_hash: String,
+    ) -> LeasedPreparationJob {
         LeasedPreparationJob {
             job_id: "00000000-0000-4000-8000-000000000f01".to_owned(),
             prep_id: "00000000-0000-4000-8000-000000000f02".to_owned(),
@@ -5516,7 +5630,9 @@ mod tests {
             network: "stellar:testnet".to_owned(),
             tx_hash,
             action_kind: "INTENT_PHASE".to_owned(),
-            action_payload: Some(json!({ "kind": "INTENT_PHASE", "intent_id": "00000000-0000-4000-8000-000000000f03", "phase": "DISPATCH", "digest": ZERO_HASH64 })),
+            action_payload: Some(
+                json!({ "kind": "INTENT_PHASE", "intent_id": "00000000-0000-4000-8000-000000000f03", "phase": "DISPATCH", "digest": ZERO_HASH64 }),
+            ),
             projection_state: "UNAPPLIED".to_owned(),
             expected_contract: contract,
             expected_signed_xdr_sha256: None,
@@ -5527,21 +5643,35 @@ mod tests {
     #[test]
     fn f2_prep_action_kind_exhaustive_and_quarantines_unknown() {
         let all = [
-            "CREATE_TREASURY", "ACTIVATE_POLICY", "REVOKE_POLICY",
-            "CREATE_DELEGATION", "REVOKE_DELEGATION", "PAUSE_TREASURY",
-            "RESUME_TREASURY", "APPROVE_FUNDING", "APPROVE_INTENT",
-            "INTENT_PHASE", "INTENT_RETRY", "INTENT_RECLAIM", "LEGACY_QUARANTINED",
+            "CREATE_TREASURY",
+            "ACTIVATE_POLICY",
+            "REVOKE_POLICY",
+            "CREATE_DELEGATION",
+            "REVOKE_DELEGATION",
+            "PAUSE_TREASURY",
+            "RESUME_TREASURY",
+            "APPROVE_FUNDING",
+            "APPROVE_INTENT",
+            "INTENT_PHASE",
+            "INTENT_RETRY",
+            "INTENT_RECLAIM",
+            "LEGACY_QUARANTINED",
         ];
         for k in all {
             let parsed = PrepActionKind::try_from(k).expect("known kind");
             assert_eq!(parsed.as_str(), k);
         }
         assert!(PrepActionKind::try_from("UNKNOWN_KIND").is_err());
-        assert!(parse_action_payload::<ActivatePolicyPayload>(None, PrepActionKind::ActivatePolicy).is_err());
+        assert!(parse_action_payload::<ActivatePolicyPayload>(
+            None,
+            PrepActionKind::ActivatePolicy
+        )
+        .is_err());
         assert!(parse_action_payload::<ActivatePolicyPayload>(
             Some(&json!({"kind": "PAUSE_TREASURY", "treasury_id": "x"})),
             PrepActionKind::ActivatePolicy
-        ).is_err());
+        )
+        .is_err());
         assert!(IntentPhaseKind::try_from("TELEPORT").is_err());
     }
 
@@ -5555,17 +5685,28 @@ mod tests {
 
         let env = build_test_invoke_envelope(signer_key, contract_key);
         let env_xdr = env.to_xdr(Limits::none()).unwrap();
-        let meta_xdr = build_test_meta_with_event(contract_key).to_xdr(Limits::none()).unwrap();
+        let meta_xdr = build_test_meta_with_event(contract_key)
+            .to_xdr(Limits::none())
+            .unwrap();
         let res_xdr = TransactionResult {
             fee_charged: 1000,
             result: TransactionResultResult::TxSuccess(VecM::default()),
             ext: TransactionResultExt::V0,
-        }.to_xdr(Limits::none()).unwrap();
+        }
+        .to_xdr(Limits::none())
+        .unwrap();
         let tx_hash = compute_stellar_tx_hash(&env, "Test SDF Network ; September 2015").unwrap();
 
-        let mut job = sample_f2_job(encode_account_test(signer_key), Some(encode_contract_test(contract_key)), format!("0x{tx_hash}"));
+        let mut job = sample_f2_job(
+            encode_account_test(signer_key),
+            Some(encode_contract_test(contract_key)),
+            format!("0x{tx_hash}"),
+        );
         let env_b64 = base64_encode_test(&env_xdr);
-        job.expected_signed_xdr_sha256 = Some(format!("0x{}", hex_encode_lower(&sha256_bytes(env_b64.as_bytes()))));
+        job.expected_signed_xdr_sha256 = Some(format!(
+            "0x{}",
+            hex_encode_lower(&sha256_bytes(env_b64.as_bytes()))
+        ));
 
         let ok_res = json!({
             "status": "SUCCESS",
@@ -5582,36 +5723,75 @@ mod tests {
 
         // Bare status=SUCCESS without envelopeXdr rejected under StrictXdr
         assert_eq!(
-            verify_soroban_get_transaction_result(&json!({"status": "SUCCESS", "ledger": 55}), &job, SorobanVerifyPolicy::StrictXdr),
-            SorobanTxObservation::Mismatch { reason: "missing_envelope_xdr".to_owned() }
+            verify_soroban_get_transaction_result(
+                &json!({"status": "SUCCESS", "ledger": 55}),
+                &job,
+                SorobanVerifyPolicy::StrictXdr
+            ),
+            SorobanTxObservation::Mismatch {
+                reason: "missing_envelope_xdr".to_owned()
+            }
         );
 
         // Forged sourceAccount rejected
-        let forged_env = build_test_invoke_envelope(attacker_key, contract_key).to_xdr(Limits::none()).unwrap();
-        let forged_hash = compute_stellar_tx_hash(&build_test_invoke_envelope(attacker_key, contract_key), "Test SDF Network ; September 2015").unwrap();
-        let mut forged_job = sample_f2_job(encode_account_test(signer_key), Some(encode_contract_test(contract_key)), format!("0x{forged_hash}"));
+        let forged_env = build_test_invoke_envelope(attacker_key, contract_key)
+            .to_xdr(Limits::none())
+            .unwrap();
+        let forged_hash = compute_stellar_tx_hash(
+            &build_test_invoke_envelope(attacker_key, contract_key),
+            "Test SDF Network ; September 2015",
+        )
+        .unwrap();
+        let mut forged_job = sample_f2_job(
+            encode_account_test(signer_key),
+            Some(encode_contract_test(contract_key)),
+            format!("0x{forged_hash}"),
+        );
         forged_job.expected_signed_xdr_sha256 = None;
         assert_eq!(
-            verify_soroban_get_transaction_result(&json!({"status": "SUCCESS", "envelopeXdr": base64_encode_test(&forged_env)}), &forged_job, SorobanVerifyPolicy::StrictXdr),
-            SorobanTxObservation::Mismatch { reason: "envelope_source_account_mismatch".to_owned() }
+            verify_soroban_get_transaction_result(
+                &json!({"status": "SUCCESS", "envelopeXdr": base64_encode_test(&forged_env)}),
+                &forged_job,
+                SorobanVerifyPolicy::StrictXdr
+            ),
+            SorobanTxObservation::Mismatch {
+                reason: "envelope_source_account_mismatch".to_owned()
+            }
         );
 
         // Unrelated contract rejected
         let bad_c_env = build_test_invoke_envelope(signer_key, wrong_contract);
         let bad_c_xdr = bad_c_env.to_xdr(Limits::none()).unwrap();
-        let bad_c_hash = compute_stellar_tx_hash(&bad_c_env, "Test SDF Network ; September 2015").unwrap();
-        let bad_c_job = sample_f2_job(encode_account_test(signer_key), Some(encode_contract_test(contract_key)), format!("0x{bad_c_hash}"));
+        let bad_c_hash =
+            compute_stellar_tx_hash(&bad_c_env, "Test SDF Network ; September 2015").unwrap();
+        let bad_c_job = sample_f2_job(
+            encode_account_test(signer_key),
+            Some(encode_contract_test(contract_key)),
+            format!("0x{bad_c_hash}"),
+        );
         assert_eq!(
-            verify_soroban_get_transaction_result(&json!({"status": "SUCCESS", "envelopeXdr": base64_encode_test(&bad_c_xdr)}), &bad_c_job, SorobanVerifyPolicy::StrictXdr),
-            SorobanTxObservation::Mismatch { reason: "expected_contract_not_invoked_or_emitted".to_owned() }
+            verify_soroban_get_transaction_result(
+                &json!({"status": "SUCCESS", "envelopeXdr": base64_encode_test(&bad_c_xdr)}),
+                &bad_c_job,
+                SorobanVerifyPolicy::StrictXdr
+            ),
+            SorobanTxObservation::Mismatch {
+                reason: "expected_contract_not_invoked_or_emitted".to_owned()
+            }
         );
 
         // Wrong lease sha256 rejected
         let mut bad_sha_job = job.clone();
         bad_sha_job.expected_signed_xdr_sha256 = Some(format!("0x{}", "cc".repeat(32)));
         assert_eq!(
-            verify_soroban_get_transaction_result(&ok_res, &bad_sha_job, SorobanVerifyPolicy::StrictXdr),
-            SorobanTxObservation::Mismatch { reason: "signed_xdr_sha256_mismatch".to_owned() }
+            verify_soroban_get_transaction_result(
+                &ok_res,
+                &bad_sha_job,
+                SorobanVerifyPolicy::StrictXdr
+            ),
+            SorobanTxObservation::Mismatch {
+                reason: "signed_xdr_sha256_mismatch".to_owned()
+            }
         );
     }
 
@@ -5640,7 +5820,11 @@ mod tests {
         let mut seed_tx = pg.pool().begin().await.unwrap();
         sqlx::query("INSERT INTO orb_organization (id, name, created_at) VALUES ($1::uuid, 'F2 Org', '2026-12-20T00:00:00Z') ON CONFLICT (id) DO NOTHING")
             .bind(org_id).execute(&mut *seed_tx).await.unwrap();
-        sqlx::query("SELECT set_config('orbitra.org', $1, true)").bind(org_id).execute(&mut *seed_tx).await.unwrap();
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *seed_tx)
+            .await
+            .unwrap();
         sqlx::query("INSERT INTO orb_user (id, org_id, wallet, role, enabled) VALUES ($1::uuid, $2::uuid, $3, 'ADMIN', true) ON CONFLICT (id) DO NOTHING")
             .bind(user_id).bind(org_id).bind(&signer_g).execute(&mut *seed_tx).await.unwrap();
         sqlx::query("INSERT INTO orb_treasury (id, org_id, name, contract, epoch, paused, created_at) VALUES ($1::uuid, $2::uuid, 'F2 Tr', $3, $4, false, now()) ON CONFLICT (id) DO NOTHING")
@@ -5694,10 +5878,44 @@ mod tests {
         seed_tx.commit().await.unwrap();
 
         for (jid, pid, txh, kind, pay, expect_ok) in [
-            (j_act, p_act, &tx_act, "ACTIVATE_POLICY", Some(json!({"kind":"ACTIVATE_POLICY","treasury_id":tr_id,"policy_id":pol_id,"digest":digest_hex})), true),
-            (j_ap, p_ap, &tx_ap, "APPROVE_INTENT", Some(json!({"kind":"APPROVE_INTENT","intent_id":int_id,"approver_user_id":user_id,"approver_wallet":signer_g,"digest":digest_hex,"approve":true,"expiry":"2030-01-01T00:00:00Z"})), true),
-            (j_disp, p_disp, &tx_disp, "INTENT_PHASE", Some(json!({"kind":"INTENT_PHASE","intent_id":int_id,"phase":"DISPATCH","digest":digest_hex})), true),
-            (j_bad, p_bad, &tx_bad, "ACTIVATE_POLICY", Some(json!({"kind":"MALFORMED"})), false),
+            (
+                j_act,
+                p_act,
+                &tx_act,
+                "ACTIVATE_POLICY",
+                Some(
+                    json!({"kind":"ACTIVATE_POLICY","treasury_id":tr_id,"policy_id":pol_id,"digest":digest_hex}),
+                ),
+                true,
+            ),
+            (
+                j_ap,
+                p_ap,
+                &tx_ap,
+                "APPROVE_INTENT",
+                Some(
+                    json!({"kind":"APPROVE_INTENT","intent_id":int_id,"approver_user_id":user_id,"approver_wallet":signer_g,"digest":digest_hex,"approve":true,"expiry":"2030-01-01T00:00:00Z"}),
+                ),
+                true,
+            ),
+            (
+                j_disp,
+                p_disp,
+                &tx_disp,
+                "INTENT_PHASE",
+                Some(
+                    json!({"kind":"INTENT_PHASE","intent_id":int_id,"phase":"DISPATCH","digest":digest_hex}),
+                ),
+                true,
+            ),
+            (
+                j_bad,
+                p_bad,
+                &tx_bad,
+                "ACTIVATE_POLICY",
+                Some(json!({"kind":"MALFORMED"})),
+                false,
+            ),
         ] {
             let job = LeasedPreparationJob {
                 job_id: jid.to_owned(),
@@ -5720,14 +5938,34 @@ mod tests {
                 ledger: Some(500),
                 envelope_sha256: None,
             };
-            let got = apply_preparation_finality_tx(pg.pool(), org_id, &job, &obs).await.unwrap();
+            let got = apply_preparation_finality_tx(pg.pool(), org_id, &job, &obs)
+                .await
+                .unwrap();
             assert_eq!(got, expect_ok, "kind={kind} pid={pid}");
         }
 
         let mut verify_tx = pg.pool().begin().await.unwrap();
-        sqlx::query("SELECT set_config('orbitra.org', $1, true)").bind(org_id).execute(&mut *verify_tx).await.unwrap();
-        let pol_st: String = sqlx::query_scalar("SELECT state FROM orb_policy_version WHERE org_id = $1::uuid AND id = $2::uuid").bind(org_id).bind(pol_id).fetch_one(&mut *verify_tx).await.unwrap();
-        let int_st: String = sqlx::query_scalar("SELECT status FROM orb_intent WHERE org_id = $1::uuid AND id = $2::uuid").bind(org_id).bind(int_id).fetch_one(&mut *verify_tx).await.unwrap();
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *verify_tx)
+            .await
+            .unwrap();
+        let pol_st: String = sqlx::query_scalar(
+            "SELECT state FROM orb_policy_version WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(pol_id)
+        .fetch_one(&mut *verify_tx)
+        .await
+        .unwrap();
+        let int_st: String = sqlx::query_scalar(
+            "SELECT status FROM orb_intent WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(int_id)
+        .fetch_one(&mut *verify_tx)
+        .await
+        .unwrap();
         let bad_proj: String = sqlx::query_scalar("SELECT projection_state FROM orb_preparation WHERE org_id = $1::uuid AND id = $2::uuid").bind(org_id).bind(p_bad).fetch_one(&mut *verify_tx).await.unwrap();
         assert_eq!(pol_st, "ACTIVE");
         assert_eq!(int_st, "PENDING");
@@ -5771,8 +6009,7 @@ mod tests {
         }
 
         // Paginate with page_size=2 across all orgs -> finds all 5 even with identical timestamps.
-        let (all_ids, ok_status) =
-            discover_active_org_ids_paged(pg.pool(), &[], 2, 1024).await;
+        let (all_ids, ok_status) = discover_active_org_ids_paged(pg.pool(), &[], 2, 1024).await;
         assert!(ok_status.ok);
         assert!(!ok_status.truncated);
         for oid in org_ids_seeded {
@@ -5780,8 +6017,7 @@ mod tests {
         }
 
         // Enforce cap=3 -> sets truncated=true when >= 4 orgs exist.
-        let (capped_ids, cap_status) =
-            discover_active_org_ids_paged(pg.pool(), &[], 2, 3).await;
+        let (capped_ids, cap_status) = discover_active_org_ids_paged(pg.pool(), &[], 2, 3).await;
         assert!(cap_status.ok);
         assert!(cap_status.truncated);
         assert_eq!(cap_status.discovered_count, 3);

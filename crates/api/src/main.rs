@@ -512,10 +512,11 @@ async fn verify_endpoint(
         &trace_id,
     )?;
     let bytes = read_limited_body(req, &trace_id).await?;
-    let challenge_id_opt = parse_json_body::<orbitra_rail_common::Verify>(&headers, &bytes, &trace_id)
-        .await
-        .ok()
-        .map(|v| v.challenge_id);
+    let challenge_id_opt =
+        parse_json_body::<orbitra_rail_common::Verify>(&headers, &bytes, &trace_id)
+            .await
+            .ok()
+            .map(|v| v.challenge_id);
     let resp = handle_verify(&state.auth, &headers, &bytes, &trace_id).await?;
     if let Some(ref backend) = state.backend {
         if let Some(ref pg) = backend.pg {
@@ -524,7 +525,11 @@ async fn verify_endpoint(
                 if let Some(sess_rec) = state.auth.session_record_by_token(&tok) {
                     if let Some(ch_id) = challenge_id_opt.as_deref() {
                         match pg
-                            .consume_auth_challenge_r3(&sess_rec.org_id, ch_id, state.auth.now_secs())
+                            .consume_auth_challenge_r3(
+                                &sess_rec.org_id,
+                                ch_id,
+                                state.auth.now_secs(),
+                            )
                             .await
                         {
                             Ok(Some(_)) => {}
@@ -1910,7 +1915,9 @@ async fn select_org_endpoint(
                 if pg.insert_session_r3(new_hash, &new_rec).await.is_err() {
                     state.auth.set_session_revoked(new_hash, true);
                     if let Some(ref old_tok) = prior_tok {
-                        state.auth.set_session_revoked(&auth::sha256(old_tok.as_bytes()), false);
+                        state
+                            .auth
+                            .set_session_revoked(&auth::sha256(old_tok.as_bytes()), false);
                     }
                     return Err(ApiError::dependency_unavailable(&trace_id));
                 }
@@ -2045,7 +2052,15 @@ async fn org_invitations_revoke(
         .backend
         .as_ref()
         .ok_or_else(|| ApiError::dependency_unavailable(&trace_id))?;
-    org_r3::revoke_invitation(&state.auth, backend, &org_id, &invitation_id, req, &trace_id).await
+    org_r3::revoke_invitation(
+        &state.auth,
+        backend,
+        &org_id,
+        &invitation_id,
+        req,
+        &trace_id,
+    )
+    .await
 }
 
 async fn preparation_get(
@@ -2123,7 +2138,10 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .route("/api/v1/auth/challenge", post(challenge_endpoint))
         .route("/api/v1/auth/verify", post(verify_endpoint))
         .route("/api/v1/auth/logout", post(logout_endpoint))
-        .route("/api/v1/auth/select-organization", post(select_org_endpoint))
+        .route(
+            "/api/v1/auth/select-organization",
+            post(select_org_endpoint),
+        )
         .route(
             "/api/v1/auth/register/challenge",
             post(register_challenge_endpoint),
@@ -2232,10 +2250,7 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
             "/api/v1/treasuries/{treasuryId}/resume",
             post(resume_treasury),
         )
-        .route(
-            "/api/v1/preparations/{preparationId}",
-            get(preparation_get),
-        )
+        .route("/api/v1/preparations/{preparationId}", get(preparation_get))
         .route(
             "/api/v1/preparations/{preparationId}/broadcast",
             post(preparation_broadcast),
@@ -2653,11 +2668,7 @@ fn sync_auth_from_backend(auth: &AuthState, backend: &BackendState) -> (usize, u
         );
     }
     for pol in s.policies.values() {
-        auth.seed_policy(
-            &pol.policy.org_id,
-            &pol.policy.treasury_id,
-            &pol.policy.id,
-        );
+        auth.seed_policy(&pol.policy.org_id, &pol.policy.treasury_id, &pol.policy.id);
     }
     for del in s.delegations.values() {
         auth.seed_delegation(
@@ -2724,7 +2735,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 format!("0x{}", config.spec_digest)
             };
-            let auth = AuthState::from_testnet_env(prefixed_digest).map_err(std::io::Error::other)?;
+            let auth =
+                AuthState::from_testnet_env(prefixed_digest).map_err(std::io::Error::other)?;
             let mut backend = BackendState::from_env();
             backend.config.epoch = config.epoch.clone();
             backend.config.rails.mode = "TESTNET".to_owned();
@@ -2751,8 +2763,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .connect_pg_with_admin(&config.database_url, admin_url.as_deref())
                 .await
                 .map_err(std::io::Error::other)?;
-            let (auth_orgs, auth_users, auth_treasuries) =
-                sync_auth_from_backend(&auth, &backend);
+            let (auth_orgs, auth_users, auth_treasuries) = sync_auth_from_backend(&auth, &backend);
             eprintln!(
                 "orbitra-api {} hydrated_rows={} auth_orgs={} auth_users={} auth_treasuries={}",
                 config.summary(),
