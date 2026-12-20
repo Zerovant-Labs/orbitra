@@ -640,7 +640,7 @@ tbody tr:hover .routebadge:last-child .coin{animation-delay:.5s}
 
 /* Bridge: legacy theme.css (orb-*) variables follow the redesigned theme tokens so
    any remaining legacy rule (headings, body text) respects light and dark. */
-:root,:root[data-theme="dark"],:root[data-theme="light"]{
+:root,:root[data-theme="ember"],:root[data-theme="light"]{
   --orb-bg:var(--bg);--orb-surface:var(--surface);--orb-text:var(--text);--orb-muted:var(--muted);
   --orb-border:var(--line3);--orb-accent:var(--primary);--orb-warning:var(--warn);--orb-error:var(--danger);
   --orb-success:var(--success);--orb-unknown:var(--muted)}
@@ -775,6 +775,9 @@ html[data-theme=light]:root:root{--shadow-lg:0 16px 40px -20px #1b1d2040}
 /* Ambient glows, grain and spotlights */
 .orb-hero-starfield{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:-1;opacity:.92}
 html[data-theme=light] .orb-hero-starfield{opacity:.96}
+#hero-graph{position:relative;border-radius:22px;padding:22px 22px 18px;border:1px solid var(--line2);background:color-mix(in srgb,var(--surface) 90%,transparent);box-shadow:var(--shadow)}
+html[data-theme=ember] #hero-graph{background:rgba(22,16,18,0.88);border-color:rgba(255,138,76,0.22)}
+html[data-theme=light] #hero-graph{background:rgba(255,255,255,0.88);border-color:rgba(27,29,32,0.14);box-shadow:0 2px 6px rgba(27,29,32,0.05),0 24px 56px -28px rgba(27,29,32,0.18)}
 body::before,body::after,.aurora,.cursor-glow,.zone-glow,.footer-glow,.hero-sub::before,.spot-text::after,.status-track::after{display:none!important}
 .pub-header .pub-nav,.pub-header.is-scrolled .pub-nav{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:color-mix(in srgb,var(--bg-elev) 96%,transparent)!important}
 .app-sidebar,.footer,.card,.graph{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
@@ -906,9 +909,9 @@ html:root .trace .path-node{width:100%;flex-direction:column;align-items:center;
 }
 
 /* ---------- Dark theme: the same washes, dot grid and frosted cards as light ---------- */
-html[data-theme=dark]:root:root{--bg:#131110;--bg-elev:#181513;--surface:#1d1a18;--surface2:#242120;--surface3:#2d2927;--card-hi:#1d1a18;--card-lo:#1d1a18;--glass:#171412e0}
-html[data-theme=dark]{background:var(--bg)}
-html[data-theme=dark] body{
+
+html[data-theme=ember]{background:var(--bg)}
+html[data-theme=ember] body{
   background:
     radial-gradient(circle,#ffe9d61c 1px,transparent 1.5px) 0 0/22px 22px,
     radial-gradient(900px 620px at 92% -6%,#ff8a4c26,transparent 68%),
@@ -918,37 +921,37 @@ html[data-theme=dark] body{
   background-attachment:fixed;
 }
 html[data-theme=ember] :is(.app-sidebar,.footer){background:color-mix(in srgb,var(--bg-elev) 88%,transparent)}
-html[data-theme=dark] .hero-grid{opacity:.45}
-html[data-theme=dark] .card,html[data-theme=dark] .prooftape,html[data-theme=dark] .graph{
+html[data-theme=ember] .hero-grid{opacity:.45}
+html[data-theme=ember] .card,html[data-theme=ember] .prooftape,html[data-theme=ember] .graph{
   background:linear-gradient(160deg,#211d1ad6,#1a17159e);border:1px solid #ffdcbc1a;
   -webkit-backdrop-filter:blur(16px) saturate(1.35);backdrop-filter:blur(16px) saturate(1.35);
 }
-html[data-theme=dark] .card:hover{border-color:#ffdcbc30}
-html[data-theme=dark] .card:focus-within{z-index:5}
-html[data-theme=dark] .card .card{background:#ffffff08;-webkit-backdrop-filter:none;backdrop-filter:none;border-color:#ffdcbc14}
-html[data-theme=dark] :is(.app-stat,.feature-card,.provider-card){--wash:#ff8a4c24;
+html[data-theme=ember] .card:hover{border-color:#ffdcbc30}
+html[data-theme=ember] .card:focus-within{z-index:5}
+html[data-theme=ember] .card .card{background:#ffffff08;-webkit-backdrop-filter:none;backdrop-filter:none;border-color:#ffdcbc14}
+html[data-theme=ember] :is(.app-stat,.feature-card,.provider-card){--wash:#ff8a4c24;
   background:radial-gradient(240px 170px at 100% 0,var(--wash),transparent 72%),linear-gradient(160deg,#211d1ad6,#1a17159e)}
-html[data-theme=dark] :is(.app-stat,.feature-card,.provider-card):nth-child(4n+2){--wash:#5a8cf024}
-html[data-theme=dark] :is(.app-stat,.feature-card,.provider-card):nth-child(4n+3){--wash:#a878ee24}
-html[data-theme=dark] :is(.app-stat,.feature-card,.provider-card):nth-child(4n+4){--wash:#2fc79a20}
-html[data-theme=dark] .card .iconbox{background:#ffb27a1f;color:#ffb27a;border-color:transparent}
-html[data-theme=dark] .card:nth-child(4n+2) .iconbox{background:#6f9bf51f;color:#9dbcff}
-html[data-theme=dark] .card:nth-child(4n+3) .iconbox{background:#b08af01f;color:#c7aaff}
-html[data-theme=dark] .card:nth-child(4n+4) .iconbox{background:#3fd0a41f;color:#82e3c0}
+html[data-theme=ember] :is(.app-stat,.feature-card,.provider-card):nth-child(4n+2){--wash:#5a8cf024}
+html[data-theme=ember] :is(.app-stat,.feature-card,.provider-card):nth-child(4n+3){--wash:#a878ee24}
+html[data-theme=ember] :is(.app-stat,.feature-card,.provider-card):nth-child(4n+4){--wash:#2fc79a20}
+html[data-theme=ember] .card .iconbox{background:#ffb27a1f;color:#ffb27a;border-color:transparent}
+html[data-theme=ember] .card:nth-child(4n+2) .iconbox{background:#6f9bf51f;color:#9dbcff}
+html[data-theme=ember] .card:nth-child(4n+3) .iconbox{background:#b08af01f;color:#c7aaff}
+html[data-theme=ember] .card:nth-child(4n+4) .iconbox{background:#3fd0a41f;color:#82e3c0}
 
 /* Dark public QA: warm greys and code panels, hairline so the black pill reads on dark */
-html[data-theme=dark]:root:root{--muted:#aca49c;--soft:#8c847d}
-html[data-theme=dark] .code-panel{background:#161210;border-color:#ffdcbc1f;box-shadow:none}
-html[data-theme=dark] .code-head{background:#221d1a;border-bottom-color:#ffdcbc17;color:#aca49c}
-html[data-theme=dark] .article .code-panel code .orb-tok-c{color:#958a80}
-html[data-theme=dark] .btn.primary:not(:focus-visible){outline:1px solid #ffdcbc33;outline-offset:-1px}
+html[data-theme=ember]:root:root{--muted:#aca49c;--soft:#8c847d}
+html[data-theme=ember] .code-panel{background:#161210;border-color:#ffdcbc1f;box-shadow:none}
+html[data-theme=ember] .code-head{background:#221d1a;border-bottom-color:#ffdcbc17;color:#aca49c}
+html[data-theme=ember] .article .code-panel code .orb-tok-c{color:#958a80}
+html[data-theme=ember] .btn.primary:not(:focus-visible){outline:1px solid #ffdcbc33;outline-offset:-1px}
 
 /* ---------- Smoothness: cheap painting and one calm timing ---------- */
 /* A separate fixed layer replaces background-attachment:fixed, which repaints while scrolling. */
 html:root[data-theme] body{background-attachment:scroll;background:transparent;isolation:isolate}
 html[data-theme] body::before{display:block!important;content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--backdrop);transform:translateZ(0)}
 html[data-theme=light]{--backdrop:radial-gradient(circle,#3b2f2024 1px,transparent 1.5px) 0 0/22px 22px,radial-gradient(900px 620px at 92% -6%,#ffc9a870,transparent 68%),radial-gradient(820px 640px at -8% 34%,#d3c6f566,transparent 68%),radial-gradient(900px 700px at 70% 108%,#bfe6d766,transparent 70%),var(--bg)}
-html[data-theme=dark]{--backdrop:radial-gradient(circle,#ffe9d61c 1px,transparent 1.5px) 0 0/22px 22px,radial-gradient(900px 620px at 92% -6%,#ff8a4c26,transparent 68%),radial-gradient(820px 640px at -8% 34%,#8a63e01f,transparent 68%),radial-gradient(900px 700px at 70% 108%,#2fb38f1c,transparent 70%),var(--bg)}
+html[data-theme=ember]{--backdrop:radial-gradient(circle,#ffe9d61c 1px,transparent 1.5px) 0 0/22px 22px,radial-gradient(900px 620px at 92% -6%,#ff8a4c26,transparent 68%),radial-gradient(820px 640px at -8% 34%,#8a63e01f,transparent 68%),radial-gradient(900px 700px at 70% 108%,#2fb38f1c,transparent 70%),var(--bg)}
 /* Live blur on every card is costly and barely visible over soft washes. */
 html[data-theme] :is(.card,.prooftape,.graph){-webkit-backdrop-filter:none;backdrop-filter:none}
 :root{--smooth:cubic-bezier(.22,1,.36,1)}
@@ -1109,11 +1112,11 @@ html:root:root:root:root:root .graph .graph-detail{background:none;border:0;bord
   html:root .trace .chains .graph-detail{font-size:11px}}
 @media(prefers-reduced-motion:reduce){.conduit i,.block.ghost.pending{animation:none}.conduit i:first-child{opacity:1;top:40%}}
 
-html[data-theme=dark] :is(.chain-mark,.chain-medal).stellar{background:#f2f0ee;color:#141414}
+html[data-theme=ember] :is(.chain-mark,.chain-medal).stellar{background:#f2f0ee;color:#141414}
 
 /* ---------- Hero: two flat chains and one bridge ---------- */
 .trace{max-width:540px;--stellar:#26262e;--eth:#6273e6}
-html[data-theme=dark] .trace{--stellar:#dddbe6;--eth:#93a2ff}
+html[data-theme=ember] .trace{--stellar:#dddbe6;--eth:#93a2ff}
 .flowmap{position:relative;aspect-ratio:540/480;max-width:500px;margin:12px auto 0}
 .bridge-art{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:none;pointer-events:none}
 .bridge-art .band{stroke:url(#flowGrad);stroke-width:26;stroke-linecap:round;opacity:.16}
@@ -1202,13 +1205,13 @@ html:root .flowmap .station{position:absolute;top:42.59%;z-index:2;width:26px;he
 
 /* ---------- Soft chain identity: tinted glass, gradient marks, whole links ---------- */
 .trace{--stellar:#c4551c;--eth:#6273e6}
-html[data-theme=dark] .trace{--stellar:#ffb184;--eth:#93a2ff}
+html[data-theme=ember] .trace{--stellar:#ffb184;--eth:#93a2ff}
 
-.chain-mark.stellar,html[data-theme=dark] :is(.chain-mark,.chain-medal).stellar,.spot.source{--mark-a:#d85f1f;--mark-b:#8a46b8}
+.chain-mark.stellar,html[data-theme=ember] :is(.chain-mark,.chain-medal).stellar,.spot.source{--mark-a:#d85f1f;--mark-b:#8a46b8}
 .chain-mark.eth,.spot.destination{--mark-a:#5b6be0;--mark-b:#8a46b8}
-html[data-theme=dark] :is(.chain-mark.stellar,.spot.source){--mark-a:#ffb184;--mark-b:#f08ac0}
-html[data-theme=dark] :is(.chain-mark.eth,.spot.destination){--mark-a:#a9b5ff;--mark-b:#f08ac0}
-.chain-mark.stellar,.chain-mark.eth,html[data-theme=dark] :is(.chain-mark,.chain-medal).stellar{color:var(--mark-a);
+html[data-theme=ember] :is(.chain-mark.stellar,.spot.source){--mark-a:#ffb184;--mark-b:#f08ac0}
+html[data-theme=ember] :is(.chain-mark.eth,.spot.destination){--mark-a:#a9b5ff;--mark-b:#f08ac0}
+.chain-mark.stellar,.chain-mark.eth,html[data-theme=ember] :is(.chain-mark,.chain-medal).stellar{color:var(--mark-a);
   background:linear-gradient(145deg,color-mix(in srgb,var(--mark-a) 16%,var(--surface)),color-mix(in srgb,var(--mark-b) 8%,var(--surface)));
   box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--mark-a) 34%,transparent)}
 .chain-name .chain-mark{width:26px;height:26px}.chain-mark svg{width:14px;height:14px}
@@ -1255,7 +1258,7 @@ html:root .flowmap .station{display:grid;place-items:center;width:34px;height:34
 /* ---------- Preloader: chains branching out to fill the screen (CSS/SVG; lifts when the inline counter reaches 100) ---------- */
 .preloader{position:fixed;inset:0;z-index:400;overflow:hidden;background:var(--bg);pointer-events:none;transition:background-color .7s ease .25s,visibility 0s linear 1.5s;
   --stellar:#c4551c;--eth:#5b6be0}
-html[data-theme=dark] .preloader{--stellar:#ffb184;--eth:#93a2ff}
+html[data-theme=ember] .preloader{--stellar:#ffb184;--eth:#93a2ff}
 .preloader>svg{position:absolute;inset:0;width:100%;height:100%;fill:none}
 .preloader>svg.pre-tall{display:none}
 @media(max-aspect-ratio:4/5){.preloader>svg.pre-wide{display:none}.preloader>svg.pre-tall{display:block}}

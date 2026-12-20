@@ -338,7 +338,7 @@ function useSmokeAndEmbers(light: HeroLight) {
           }
           const t = e.age / Math.max(0.001, e.life);
           const envelope = Math.min(1, t * 6) * Math.min(1, (1 - t) * 3.0);
-          const textSafe = e.x < W * 0.34 ? (theme.isLight ? 0.36 : 0.5) : 1.0;
+          const textSafe = e.x < W * 0.4 ? (theme.isLight ? 0.22 : 0.34) : 1.0;
           const alpha = Math.max(0, envelope * textSafe);
           if (alpha <= 0.02 || !Number.isFinite(e.x) || !Number.isFinite(e.y)) continue;
 
