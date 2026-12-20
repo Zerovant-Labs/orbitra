@@ -774,7 +774,7 @@ html[data-theme=light]:root:root{--shadow-lg:0 16px 40px -20px #1b1d2040}
 *:not(.btn.primary,dialog,.toast,.doc-results),*:not(.btn.primary)::before,*:not(.btn.primary)::after{box-shadow:none!important;text-shadow:none!important}
 /* Ambient glows, grain and spotlights removed; hero starfield blends cleanly without frosted boxes */
 .orb-hero-starfield{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:-1;opacity:.92;mask-image:linear-gradient(180deg,#000 0%,#000 84%,transparent 100%);-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 84%,transparent 100%)}
-html[data-theme=ember] .orb-hero-starfield{opacity:.82;mask-image:linear-gradient(180deg,#000 0%,#000 58%,transparent 100%);-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 58%,transparent 100%)}
+html[data-theme=ember] .orb-hero-starfield{opacity:.9;mask-image:linear-gradient(180deg,#000 0%,#000 68%,rgba(0,0,0,.55) 86%,transparent 100%);-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 68%,rgba(0,0,0,.55) 86%,transparent 100%)}
 html[data-theme=light] .orb-hero-starfield{opacity:.96}
 #hero-graph,.hero-home .prooftape,.graph .tabs{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 .graph .tabs{background:var(--bg-elev);border-color:var(--line2)}
@@ -829,7 +829,7 @@ html[data-theme=light] .swatch.flight{background:#4fc0a4!important}
 /* ---------- Soft and fresh ----------
    Generous rounding, gentler borders and contrast, more air. Still no shadows. */
 :root:root{--radius:22px;--radius-sm:14px;--line:#ffffff0d;--line2:#ffffff14;--line3:#ffffff29;
-  --bg:#111216;--bg-elev:#16171c;--surface:#1a1b21;--surface2:#21232b;--surface3:#292b35}
+  --bg:#0f090a;--bg-elev:#150e10;--surface:#1b1214;--surface2:#24191b;--surface3:#2f2124}
 html[data-theme=light]:root:root{--line:#0000000b;--line2:#00000012;--line3:#0000002e;--text:#1c1d1f;--muted:#5b5e63;
   --bg:#f7f8f9;--bg-elev:#f3f4f5;--surface2:#f4f5f6;--surface3:#e9ebed}
 body{line-height:1.65}
@@ -920,7 +920,7 @@ html[data-theme=ember] body{
   background-attachment:fixed;
 }
 html[data-theme=ember] .app-sidebar{background:var(--bg-elev)}
-html[data-theme=ember] .hero-grid{opacity:.12}
+html[data-theme=ember] .hero-grid{opacity:.24}
 html[data-theme=ember] .card,html[data-theme=ember] .prooftape,html[data-theme=ember] .graph{
   background:none;border:0;border-top:1px dashed var(--line3);
   -webkit-backdrop-filter:none;backdrop-filter:none;
@@ -945,7 +945,7 @@ html[data-theme=ember] .btn.primary:not(:focus-visible){outline:1px solid #ffdcb
 html:root[data-theme] body{background-attachment:scroll;background:transparent;isolation:isolate}
 html[data-theme] body::before{display:block!important;content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--backdrop);transform:translateZ(0)}
 html[data-theme=light]{--backdrop:radial-gradient(circle,#3b2f2024 1px,transparent 1.5px) 0 0/22px 22px,radial-gradient(900px 620px at 92% -6%,#ffc9a870,transparent 68%),radial-gradient(820px 640px at -8% 34%,#d3c6f566,transparent 68%),radial-gradient(900px 700px at 70% 108%,#bfe6d766,transparent 70%),var(--bg)}
-html[data-theme=ember]{--backdrop:radial-gradient(circle,#ffe9d608 1px,transparent 1.5px) 0 0/24px 24px,radial-gradient(1160px 760px at 90% -6%,#ff8a4c10,transparent 76%),radial-gradient(1020px 740px at -8% 34%,#8a63e00c,transparent 76%),radial-gradient(1060px 760px at 70% 108%,#2fb38f0a,transparent 76%),var(--bg)}
+html[data-theme=ember]{--backdrop:radial-gradient(circle,#ffd9c214 1px,transparent 1.5px) 0 0/24px 24px,radial-gradient(1300px 880px at 86% -8%,#c8462426,transparent 76%),radial-gradient(1150px 840px at -6% 36%,#8a382c20,transparent 78%),radial-gradient(1200px 860px at 72% 106%,#6e3a5c1a,transparent 78%),var(--bg)}
 /* Live blur on every card is costly and barely visible over soft washes. */
 html[data-theme] :is(.card,.prooftape,.graph){-webkit-backdrop-filter:none;backdrop-filter:none}
 :root{--smooth:cubic-bezier(.22,1,.36,1)}
