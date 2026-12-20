@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { register } from "node:module";
+import { createRequire, register } from "node:module";
 
 const RESOLVE_HOOK_SOURCE = `
 export async function resolve(specifier, context, nextResolve) {
@@ -554,5 +554,179 @@ describe("W5-B OrbitraWalletController (SWK allowlist + EIP-6963 + SE-R3-01)", (
         process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID = prevEnv;
       }
     }
+  });
+
+  it("persists public wallet choice cleanly across reloads using silent EVM eth_accounts and Stellar restore", async () => {
+    const storeMap = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => storeMap.get(k) ?? null,
+      setItem: (k: string, v: string) => { storeMap.set(k, v); },
+      removeItem: (k: string) => { storeMap.delete(k); },
+    };
+
+    let ethRequestAccountsCalls = 0;
+    let ethAccountsCalls = 0;
+    const evm = makeFakeEvmProvider({ address: VALID_EVM, chainIdHex: "0xaa36a7" });
+    const baseReq = evm.request.bind(evm);
+    evm.request = async (args: { method: string; params?: unknown }) => {
+      if (args.method === "eth_requestAccounts") ethRequestAccountsCalls += 1;
+      if (args.method === "eth_accounts") ethAccountsCalls += 1;
+      return baseReq(args);
+    };
+
+    // Session 1: user connects MetaMask
+    const win1 = makeFakeWindow();
+    const stellar1 = makeFakeStellar({ address: VALID_G, networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE });
+    const c1 = new ctrl.OrbitraWalletController({ window: win1, storage, stellar: stellar1 });
+    await c1.init();
+    win1.dispatchEvent(new CustomEvent("eip6963:announceProvider", {
+      detail: { info: { uuid: "mm-r", name: "MetaMask", icon: "", rdns: "io.metamask" }, provider: evm },
+    }));
+    await c1.connect("evm", "io.metamask");
+    assert.equal(ethRequestAccountsCalls, 1);
+    const savedRaw = storeMap.get(ctrl.WALLET_CHOICE_STORAGE_NAME);
+    assert.ok(savedRaw);
+    assert.equal(savedRaw.includes(VALID_EVM.toLowerCase()), true);
+    c1.dispose();
+
+    // Session 2 (reload): silent restore uses eth_accounts ONLY even if EIP-6963 announces after init()
+    ethRequestAccountsCalls = 0;
+    ethAccountsCalls = 0;
+    const win2 = makeFakeWindow();
+    const stellar2 = makeFakeStellar({ address: VALID_G, networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE });
+    const c2 = new ctrl.OrbitraWalletController({ window: win2, storage, stellar: stellar2 });
+    await c2.init();
+    assert.equal(c2.getSnapshot().activeScope, null);
+    win2.dispatchEvent(new CustomEvent("eip6963:announceProvider", {
+      detail: { info: { uuid: "mm-r2", name: "MetaMask", icon: "", rdns: "io.metamask" }, provider: evm },
+    }));
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(ethRequestAccountsCalls, 0);
+    assert.equal(ethAccountsCalls, 1);
+    assert.equal(c2.getSnapshot().status, "READY");
+    assert.equal(c2.getSnapshot().activeScope?.address, VALID_EVM.toLowerCase());
+    await c2.disconnect();
+    assert.equal(storeMap.has(ctrl.WALLET_CHOICE_STORAGE_NAME), false);
+    c2.dispose();
+
+    // Session 3 (Stellar Varial restore + secret rejection in saved storage)
+    let restoredId: string | null = null;
+    const stellar3 = {
+      ...makeFakeStellar({ address: VALID_G, networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE }),
+      async restore(id: string, addr: string) {
+        restoredId = id;
+        return addr === VALID_G
+          ? { address: VALID_G, networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE }
+          : null;
+      },
+    };
+    const c3 = new ctrl.OrbitraWalletController({ window: makeFakeWindow(), storage, stellar: stellar3 });
+    await c3.init();
+    await c3.connect("stellar", "varial");
+    c3.dispose();
+
+    const c4 = new ctrl.OrbitraWalletController({ window: makeFakeWindow(), storage, stellar: stellar3 });
+    await c4.init();
+    assert.equal(restoredId, "varial");
+    assert.equal(c4.getSnapshot().status, "READY");
+    assert.equal(c4.getSnapshot().activeScope?.address, VALID_G);
+    c4.dispose();
+
+    // Corrupt/secret saved payload must never restore or leak
+    storeMap.set(
+      ctrl.WALLET_CHOICE_STORAGE_NAME,
+      JSON.stringify({ ecosystem: "stellar", candidateId: "varial", address: "S" + "A".repeat(55) })
+    );
+    assert.equal(ctrl.readSavedWalletChoice(storage), null);
+  });
+
+  it("shares one singleton controller across callers and cryptographically verifies signed Stellar XDR", async () => {
+    const sharedA = ctrl.getSharedWalletController();
+    const sharedB = ctrl.getSharedWalletController();
+    assert.equal(sharedA, sharedB);
+    assert.equal(ctrl.peekSharedWalletController(), sharedA);
+    ctrl.__resetSharedWalletControllerForTests();
+    assert.equal(ctrl.peekSharedWalletController(), null);
+
+    const requireFromWeb = createRequire(new URL("../../apps/web/package.json", import.meta.url));
+    const { Account, Keypair, Memo, Networks, Operation, TransactionBuilder } = requireFromWeb(
+      "@stellar/stellar-sdk"
+    ) as typeof import("@stellar/stellar-sdk");
+    const kp = Keypair.random();
+    const wrongKp = Keypair.random();
+
+    const buildUnsigned = (networkPassphrase: string, memoText: string) =>
+      new TransactionBuilder(new Account(kp.publicKey(), "1"), {
+        fee: "100",
+        networkPassphrase,
+      })
+        .addOperation(Operation.manageData({ name: "orbitra_auth", value: "1" }))
+        .addMemo(Memo.text(memoText))
+        .setTimeout(60)
+        .build();
+
+    const tx = buildUnsigned(Networks.TESTNET, "valid");
+    const unsignedXdr = tx.toXDR();
+
+    const signedValidTx = TransactionBuilder.fromXDR(unsignedXdr, Networks.TESTNET);
+    signedValidTx.sign(kp);
+    const validSignedXdr = signedValidTx.toXDR();
+
+    const signedWrongKeyTx = TransactionBuilder.fromXDR(unsignedXdr, Networks.TESTNET);
+    signedWrongKeyTx.sign(wrongKp);
+    const wrongKeyXdr = signedWrongKeyTx.toXDR();
+
+    const tamperedTx = buildUnsigned(Networks.TESTNET, "tampered");
+    tamperedTx.sign(kp);
+    const tamperedXdr = tamperedTx.toXDR();
+
+    const publicNetTx = buildUnsigned(Networks.PUBLIC, "valid");
+    publicNetTx.sign(kp);
+    const wrongNetworkSigXdr = publicNetTx.toXDR();
+
+    let nextSignedXdr = validSignedXdr;
+    const baseStellar = makeFakeStellar({
+      address: kp.publicKey(),
+      networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE,
+    });
+    const stellar = {
+      ...baseStellar,
+      async signTransaction() {
+        return { signedTxXdr: nextSignedXdr, signerAddress: kp.publicKey() };
+      },
+    };
+    const c = new ctrl.OrbitraWalletController({ window: makeFakeWindow(), stellar });
+    await c.init();
+    await c.connect("stellar", "varial");
+
+    const okRes = await c.signStellarXdr(unsignedXdr, ctrl.STELLAR_TESTNET_PASSPHRASE);
+    assert.equal(okRes.signedTxXdr, validSignedXdr);
+    assert.equal(c.getSnapshot().status, "READY");
+
+    nextSignedXdr = "";
+    await assert.rejects(
+      () => c.signStellarXdr(unsignedXdr, ctrl.STELLAR_TESTNET_PASSPHRASE),
+      (e: { code?: string }) => e.code === "SIGNING_FAILED"
+    );
+
+    nextSignedXdr = wrongKeyXdr;
+    await assert.rejects(
+      () => c.signStellarXdr(unsignedXdr, ctrl.STELLAR_TESTNET_PASSPHRASE),
+      (e: { code?: string }) => e.code === "SIGNING_FAILED"
+    );
+
+    nextSignedXdr = tamperedXdr;
+    await assert.rejects(
+      () => c.signStellarXdr(unsignedXdr, ctrl.STELLAR_TESTNET_PASSPHRASE),
+      (e: { code?: string }) => e.code === "SIGNING_FAILED"
+    );
+
+    nextSignedXdr = wrongNetworkSigXdr;
+    await assert.rejects(
+      () => c.signStellarXdr(unsignedXdr, ctrl.STELLAR_TESTNET_PASSPHRASE),
+      (e: { code?: string }) => e.code === "SIGNING_FAILED"
+    );
+    assert.equal(c.getSnapshot().status, "READY");
+    c.dispose();
   });
 });

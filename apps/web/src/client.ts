@@ -26,11 +26,16 @@ import {
   isLikelySorobanTxXdr,
   parsePreparedEnvelope,
   subscribeWalletEvents,
+  verifyPrepared,
   type Eip1193Provider,
   type FreighterLikeProvider,
   type SubmitReferenceResult,
 } from "./wallet";
-import { OrbitraWalletController } from "./wallet-controller";
+import {
+  ensureSharedWalletInitialized,
+  getSharedWalletController,
+  OrbitraWalletController,
+} from "./wallet-controller";
 
 export type Role = components["schemas"]["Role"];
 export type RouteId = components["schemas"]["RouteId"];
@@ -1681,13 +1686,15 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
   const sessionClientRef = useRef<OrbitraSessionClient | null>(null);
 
   useEffect(() => {
-    const ctrl = new OrbitraWalletController();
+    const ctrl = getSharedWalletController();
     setWalletController(ctrl);
-    let hadScope = false;
-    const unsub = ctrl.subscribe((snap) => {
-      if (snap.activeScope) {
+    let hadScope = Boolean(ctrl.getSnapshot().activeScope);
+    const syncScope = (
+      scope: ReturnType<OrbitraWalletController["getSnapshot"]>["activeScope"],
+      lastErrMsg?: string
+    ) => {
+      if (scope) {
         hadScope = true;
-        const scope = snap.activeScope;
         setState((prev) => {
           if (
             prev.walletConnected === scope.networkMatched &&
@@ -1701,7 +1708,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             walletConnected: scope.networkMatched,
             activeNetwork: scope.networkId,
             activeAddress: scope.address,
-            toast: snap.lastError?.message ?? prev.toast,
+            toast: lastErrMsg ?? prev.toast,
           };
         });
       } else if (hadScope) {
@@ -1710,14 +1717,20 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           ...prev,
           walletConnected: false,
           activePreparation: null,
-          toast: snap.lastError?.message ?? prev.toast,
+          toast: lastErrMsg ?? prev.toast,
         }));
       }
+    };
+    const initialSnap = ctrl.getSnapshot();
+    if (initialSnap.activeScope) {
+      syncScope(initialSnap.activeScope, initialSnap.lastError?.message);
+    }
+    const unsub = ctrl.subscribe((snap) => {
+      syncScope(snap.activeScope, snap.lastError?.message);
     });
-    void ctrl.init();
+    void ensureSharedWalletInitialized();
     return () => {
       unsub();
-      ctrl.dispose();
     };
   }, []);
 
@@ -1935,6 +1948,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           return;
         }
         const isLiveTestnet = caps.mode === "TESTNET" || runtimeMode === "TESTNET";
+        const liveWalletScope = getSharedWalletController().getSnapshot().activeScope;
         setState((prev) => ({
           ...prev,
           mode: isLiveTestnet ? "TESTNET" : prev.mode,
@@ -1946,10 +1960,21 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               : prev.role,
           activeAddress: restored.identity
             ? restored.identity.user.wallet
-            : isLiveTestnet
-              ? ""
-              : prev.activeAddress,
-          walletConnected: restored.identity ? true : isLiveTestnet ? false : prev.walletConnected,
+            : liveWalletScope?.address
+              ? liveWalletScope.address
+              : isLiveTestnet
+                ? ""
+                : prev.activeAddress,
+          activeNetwork: !restored.identity && liveWalletScope?.networkId
+            ? liveWalletScope.networkId
+            : prev.activeNetwork,
+          walletConnected: restored.identity
+            ? true
+            : liveWalletScope
+              ? liveWalletScope.networkMatched
+              : isLiveTestnet
+                ? false
+                : prev.walletConnected,
           sessionAuthenticated: restored.identity
             ? true
             : isLiveTestnet
@@ -3837,6 +3862,11 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           Boolean(walletController && ctrlScope?.ecosystem === "stellar" && ctrlScope.networkMatched);
         const freighter = (window as unknown as { freighterApi?: FreighterLikeProvider }).freighterApi;
         if ((hasCtrlStellar || freighter?.signTransaction) && prepared.unsigned !== "Zml4dHVyZQ==") {
+          verifyPrepared(prepared, {
+            network: prepared.network,
+            signer: hasCtrlStellar && ctrlScope ? ctrlScope.address : prepared.signer,
+            digest: prepared.digest,
+          });
           const envelope = parsePreparedEnvelope(prepared.unsigned);
           if (state.mode === "TESTNET" && envelope.format !== "XDR" && !isLikelySorobanTxXdr(prepared.unsigned)) {
             throw new WalletError(
@@ -3952,6 +3982,11 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         Boolean(walletController && ctrlEvmScope?.ecosystem === "evm" && ctrlEvmScope.networkMatched);
       const eth = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
       if ((hasCtrlEvm || eth) && prepared.unsigned !== "Zml4dHVyZQ==") {
+        verifyPrepared(prepared, {
+          network: prepared.network,
+          signer: hasCtrlEvm && ctrlEvmScope ? ctrlEvmScope.address : prepared.signer,
+          digest: prepared.digest,
+        });
         const envelope = parsePreparedEnvelope(prepared.unsigned);
         const to = envelope.to ?? envelope.contractTarget;
         if (!to) {

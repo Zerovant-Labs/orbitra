@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { FIXTURE_IDS, useTreasury } from "../client";
+import { verifyPrepared } from "../wallet";
 import { STELLAR_TESTNET_PASSPHRASE } from "../wallet-controller";
 
 const ORBAX_STELLAR_ASSET =
@@ -203,6 +204,11 @@ export function R3FundingWizard() {
       if (!walletController) {
         throw new Error("Connect a Stellar browser wallet before signing.");
       }
+      verifyPrepared(prepared, {
+        network: "stellar:testnet",
+        signer: effectiveSigner,
+        digest: prepared.digest,
+      });
       const { signedTxXdr } = await walletController.signStellarXdr(
         prepared.unsigned,
         STELLAR_TESTNET_PASSPHRASE

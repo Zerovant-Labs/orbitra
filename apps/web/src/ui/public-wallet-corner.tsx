@@ -1,48 +1,68 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { WalletTopTrigger } from "./wallet-top-trigger";
-import type { OrbitraWalletController, WalletScope } from "../wallet-controller";
+import type {
+  OrbitraWalletController,
+  WalletScope,
+} from "../wallet-controller";
+
+const WALLET_CHOICE_STORAGE_NAME = "orbitra.wallet.choice.v1";
 
 const LazyPublicWalletDialog = dynamic(
   () => import("../components/wallet-panel").then((m) => m.GlobalWalletPickerDialog),
   { ssr: false }
 );
 
+function hasPersistedChoiceFlag(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(WALLET_CHOICE_STORAGE_NAME) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function PublicWalletCorner() {
   const [open, setOpen] = useState(false);
-  const ctrlRef = useRef<OrbitraWalletController | null>(null);
-  const unsubRef = useRef<(() => void) | null>(null);
+  const [shouldAttach, setShouldAttach] = useState(false);
   const [loadedCtrl, setLoadedCtrl] = useState<OrbitraWalletController | null>(null);
   const [scope, setScope] = useState<WalletScope | null>(null);
 
   useEffect(() => {
-    if (!open || ctrlRef.current) return;
-    let active = true;
-    void import("../wallet-controller").then(async ({ OrbitraWalletController: Ctrl }) => {
-      if (!active || ctrlRef.current) return;
-      const created = new Ctrl();
-      ctrlRef.current = created;
-      setLoadedCtrl(created);
-      unsubRef.current = created.subscribe((snap) => {
-        setScope(snap.activeScope);
-      });
-      await created.init();
+    if (open || hasPersistedChoiceFlag()) {
+      setShouldAttach(true);
+      return;
+    }
+    // Also attach immediately if /app already created the shared browser controller in this SPA session.
+    void import("../wallet-controller").then(({ peekSharedWalletController }) => {
+      if (peekSharedWalletController()) {
+        setShouldAttach(true);
+      }
     });
-    return () => {
-      active = false;
-    };
   }, [open]);
 
   useEffect(() => {
+    if (!shouldAttach) return;
+    let active = true;
+    let unsub: (() => void) | null = null;
+    void import("../wallet-controller").then(async ({ ensureSharedWalletInitialized }) => {
+      if (!active) return;
+      const shared = await ensureSharedWalletInitialized();
+      if (!active) return;
+      setLoadedCtrl(shared);
+      setScope(shared.getSnapshot().activeScope);
+      unsub = shared.subscribe((snap) => {
+        if (active) setScope(snap.activeScope);
+      });
+    });
     return () => {
-      unsubRef.current?.();
-      unsubRef.current = null;
-      ctrlRef.current?.dispose();
-      ctrlRef.current = null;
+      active = false;
+      unsub?.();
+      unsub = null;
     };
-  }, []);
+  }, [shouldAttach]);
 
   return (
     <>
@@ -52,7 +72,10 @@ export function PublicWalletCorner() {
         address={scope?.address}
         networkId={scope?.networkId}
         networkMatched={scope?.networkMatched ?? true}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setShouldAttach(true);
+          setOpen(true);
+        }}
       />
       {open ? (
         <LazyPublicWalletDialog

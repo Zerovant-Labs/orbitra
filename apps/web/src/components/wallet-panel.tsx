@@ -5,6 +5,8 @@ import { useTreasury } from "../client";
 import { Dialog, Icon, Pill, Button } from "../ui/primitives";
 import {
   defaultStellarCandidates,
+  ensureSharedWalletInitialized,
+  getSharedWalletController,
   OrbitraWalletController,
   STELLAR_WALLET_CHOICE_META,
   walletConnectProjectId,
@@ -189,23 +191,22 @@ export function WalletPickerBody({
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
-    const resolved = controller ?? new OrbitraWalletController();
-    const ownsController = !controller;
+    const resolved = controller ?? getSharedWalletController();
     ctrlRef.current = resolved;
     let cancelled = false;
     const unsub = resolved.subscribe((next) => {
       if (!cancelled) setSnap(next);
     });
     setSnap(resolved.getSnapshot());
-    if (ownsController || resolved.getSnapshot().candidates.length === 0) {
-      void resolved.init().then(() => {
-        if (!cancelled) setSnap(resolved.getSnapshot());
-      });
-    }
+    void ensureSharedWalletInitialized().then((ready) => {
+      if (!cancelled) {
+        ctrlRef.current = ready;
+        setSnap(ready.getSnapshot());
+      }
+    });
     return () => {
       cancelled = true;
       unsub();
-      if (ownsController) resolved.dispose();
       ctrlRef.current = null;
     };
   }, [controller]);

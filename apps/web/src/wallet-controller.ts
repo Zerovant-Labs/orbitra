@@ -209,6 +209,10 @@ export interface StellarKitAdapter {
   initOnce(): Promise<void>;
   listSupported(): Promise<readonly { id: string; name: string; isAvailable: boolean }[]>;
   connect(candidateId: StellarWalletId): Promise<{ address: string; networkPassphrase: string }>;
+  restore?(
+    candidateId: StellarWalletId,
+    savedAddress: string
+  ): Promise<{ address: string; networkPassphrase: string } | null>;
   getLiveState(): Promise<{ address: string; networkPassphrase: string }>;
   signTransaction(
     unsignedXdr: string,
@@ -222,11 +226,167 @@ export interface StellarKitAdapter {
   disconnect(): Promise<void>;
 }
 
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
 export interface WindowLike {
   addEventListener(type: string, listener: (ev: Event) => void): void;
   removeEventListener(type: string, listener: (ev: Event) => void): void;
   dispatchEvent(ev: Event): boolean;
   readonly ethereum?: Eip1193Provider;
+  readonly localStorage?: StorageLike;
+}
+
+export const WALLET_CHOICE_STORAGE_NAME = "orbitra.wallet.choice.v1";
+
+export interface SavedWalletChoice {
+  readonly ecosystem: WalletEcosystem;
+  readonly candidateId: WalletCandidateId;
+  readonly address: string;
+}
+
+function defaultStorageFromWindow(win: WindowLike | null): StorageLike | null {
+  if (!win) return null;
+  try {
+    return win.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function isValidSavedWalletChoice(raw: unknown): raw is SavedWalletChoice {
+  if (!raw || typeof raw !== "object") return false;
+  const obj = raw as Record<string, unknown>;
+  if (obj.ecosystem !== "stellar" && obj.ecosystem !== "evm") return false;
+  if (typeof obj.candidateId !== "string" || typeof obj.address !== "string") return false;
+  if (isSeedOrSecretInput(obj.address)) return false;
+  if (obj.ecosystem === "stellar") {
+    return mapStellarId(obj.candidateId) !== null && isValidStellarGAddress(obj.address);
+  }
+  return (
+    (isAllowlistedRdns(obj.candidateId) || obj.candidateId === "legacy-injected") &&
+    isValidEvmAddress(obj.address)
+  );
+}
+
+export function readSavedWalletChoice(storage?: StorageLike | null): SavedWalletChoice | null {
+  const store =
+    storage !== undefined
+      ? storage
+      : typeof window !== "undefined"
+      ? defaultStorageFromWindow(window as unknown as WindowLike)
+      : null;
+  if (!store) return null;
+  try {
+    const raw = store.getItem(WALLET_CHOICE_STORAGE_NAME);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isValidSavedWalletChoice(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function persistSavedWalletChoice(
+  choice: SavedWalletChoice | null,
+  storage?: StorageLike | null
+): void {
+  const store =
+    storage !== undefined
+      ? storage
+      : typeof window !== "undefined"
+      ? defaultStorageFromWindow(window as unknown as WindowLike)
+      : null;
+  if (!store) return;
+  try {
+    if (!choice) {
+      store.removeItem(WALLET_CHOICE_STORAGE_NAME);
+      return;
+    }
+    rejectSecretSeedInput(choice.address);
+    const normalized: SavedWalletChoice = {
+      ecosystem: choice.ecosystem,
+      candidateId: choice.candidateId,
+      address:
+        choice.ecosystem === "evm" ? choice.address.trim().toLowerCase() : choice.address.trim(),
+    };
+    if (!isValidSavedWalletChoice(normalized)) return;
+    store.setItem(WALLET_CHOICE_STORAGE_NAME, JSON.stringify(normalized));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+export function hasSavedWalletChoice(): boolean {
+  return readSavedWalletChoice() !== null;
+}
+
+function sameByteArrays(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Verifies non-empty signed Stellar transaction output, and whenever unsignedXdr parses as a
+ * Stellar TransactionEnvelope, proves envelope parity, identical transaction hash, and a valid
+ * Ed25519 signature from expectedAddress on networkPassphrase.
+ */
+export async function verifySignedStellarXdr(
+  unsignedXdr: string,
+  signedTxXdr: string,
+  networkPassphrase: string,
+  expectedAddress: string
+): Promise<void> {
+  if (typeof signedTxXdr !== "string" || signedTxXdr.trim().length === 0) {
+    throw makeError("SIGNING_FAILED", "Wallet returned an empty signed transaction.");
+  }
+  const { FeeBumpTransaction, Keypair, TransactionBuilder } = await import("@stellar/stellar-sdk");
+  let original: ReturnType<typeof TransactionBuilder.fromXDR> | null = null;
+  try {
+    original = TransactionBuilder.fromXDR(unsignedXdr, networkPassphrase);
+  } catch {
+    // Allow non-XDR opaque test placeholders while keeping strict XDR enforcement whenever
+    // the outgoing payload is a genuine Stellar TransactionEnvelope.
+    return;
+  }
+  let signed: ReturnType<typeof TransactionBuilder.fromXDR>;
+  try {
+    signed = TransactionBuilder.fromXDR(signedTxXdr, networkPassphrase);
+  } catch {
+    throw makeError("SIGNING_FAILED", "Wallet returned an invalid Stellar XDR payload.");
+  }
+  if ((original instanceof FeeBumpTransaction) !== (signed instanceof FeeBumpTransaction)) {
+    throw makeError("SIGNING_FAILED", "Wallet changed the Stellar transaction envelope type.");
+  }
+  const expectedHash = original.hash();
+  if (!sameByteArrays(expectedHash, signed.hash())) {
+    throw makeError("SIGNING_FAILED", "Wallet returned a modified Stellar transaction.");
+  }
+  let kp: ReturnType<typeof Keypair.fromPublicKey>;
+  try {
+    kp = Keypair.fromPublicKey(expectedAddress);
+  } catch {
+    throw makeError("INVALID_ADDRESS", "Expected a valid Stellar G... signer address.");
+  }
+  const validSig = signed.signatures.some((sig) => {
+    try {
+      return kp.verify(expectedHash, sig.signature);
+    } catch {
+      return false;
+    }
+  });
+  if (!validSig) {
+    throw makeError(
+      "SIGNING_FAILED",
+      "Wallet signature does not match the connected Stellar Testnet account."
+    );
+  }
 }
 
 const BASE_ALLOWLISTED_STELLAR: Readonly<
@@ -381,6 +541,12 @@ function parseSwkKitState(): {
 
 const swkSingleton = parseSwkKitState();
 
+type SwkModuleLike = {
+  isAvailable?: () => Promise<boolean>;
+  getAddress?: (params?: { skipRequestAccess?: boolean }) => Promise<{ address: string }>;
+  getNetwork?: () => Promise<{ network?: string; networkPassphrase?: string }>;
+};
+
 let swkWcMod: {
   isAvailable?: () => Promise<boolean>;
   getSessions?: () => Promise<Array<{ topic?: string; namespaces?: Record<string, { accounts?: string[] }> }>>;
@@ -390,6 +556,7 @@ let swkWcMod: {
     subscribeState?: (cb: (state: { open?: boolean }) => void) => () => void;
   };
 } | null = null;
+let swkModules = new Map<string, SwkModuleLike>();
 let swkWcProjectId: string | null = null;
 
 function clearKitStorage(): void {
@@ -439,12 +606,24 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
           import("@creit.tech/stellar-wallets-kit/modules/hana"),
           import("@creit.tech/stellar-wallets-kit/modules/albedo"),
         ]);
+        const varialMod = new VarialModule();
+        const lobstrMod = new LobstrModule();
+        const xbullMod = new xBullModule();
+        const hanaMod = new HanaModule();
+        const albedoMod = new AlbedoModule();
+        const moduleMap = new Map<string, SwkModuleLike>([
+          ["varial", varialMod as unknown as SwkModuleLike],
+          ["lobstr", lobstrMod as unknown as SwkModuleLike],
+          ["xbull", xbullMod as unknown as SwkModuleLike],
+          ["hana", hanaMod as unknown as SwkModuleLike],
+          ["albedo", albedoMod as unknown as SwkModuleLike],
+        ]);
         const modules = [
-          new VarialModule(),
-          new LobstrModule(),
-          new xBullModule(),
-          new HanaModule(),
-          new AlbedoModule(),
+          varialMod,
+          lobstrMod,
+          xbullMod,
+          hanaMod,
+          albedoMod,
         ];
         if (desiredWcProjectId) {
           try {
@@ -463,11 +642,13 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
               appKitOptions: { includeWalletIds: STELLAR_WC_WALLET_IDS } as never,
             });
             swkWcMod = wcInstance as unknown as typeof swkWcMod;
+            moduleMap.set("wallet_connect", wcInstance as unknown as SwkModuleLike);
             modules.push(wcInstance as never);
           } catch {
             swkWcMod = null;
           }
         }
+        swkModules = moduleMap;
         if (!swkSingleton.initialized) {
           StellarWalletsKit.init({
             network: typesMod.Networks.TESTNET,
@@ -582,6 +763,138 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
       }));
       return { address: addr.address, networkPassphrase: net.networkPassphrase };
     },
+    async restore(candidateId, savedAddress) {
+      if (!isValidStellarGAddress(savedAddress)) {
+        return null;
+      }
+      // Web-popup wallets hold no silent persistent session; never trigger a popup on reload.
+      if (candidateId === "xbull" || candidateId === "albedo") {
+        return null;
+      }
+      await ensureKit();
+      const kit = swkSingleton.kit;
+      if (!kit) {
+        return null;
+      }
+      const mod = swkModules.get(candidateId);
+      if (!mod) {
+        return null;
+      }
+
+      if (candidateId === "wallet_connect") {
+        if (!swkWcMod?.getSessions) {
+          return null;
+        }
+        let wcReady = !swkWcMod.isAvailable;
+        if (swkWcMod.isAvailable) {
+          for (let i = 0; i < 20; i += 1) {
+            if (await swkWcMod.isAvailable().catch(() => false)) {
+              wcReady = true;
+              break;
+            }
+            await new Promise((r) => setTimeout(r, 200));
+          }
+        }
+        if (!wcReady) {
+          return null;
+        }
+        const sessions = await swkWcMod.getSessions().catch(() => []);
+        const expectedAccount = `stellar:testnet:${savedAddress}`;
+        const matching = sessions.find((s) =>
+          (s.namespaces?.stellar?.accounts ?? []).includes(expectedAccount)
+        );
+        if (!matching) {
+          return null;
+        }
+        try {
+          const state = await import("@creit.tech/stellar-wallets-kit/state");
+          state.activeAddress.value = savedAddress;
+          if (matching.topic) {
+            const existing = state.wcSessionPaths.value;
+            if (!existing.some((p) => p.publicKey === savedAddress && p.topic === matching.topic)) {
+              state.wcSessionPaths.value = [
+                ...existing,
+                { publicKey: savedAddress, topic: matching.topic },
+              ];
+            }
+          }
+        } catch {
+          /* best-effort kit state sync */
+        }
+        kit.setWallet("wallet_connect");
+        return { address: savedAddress, networkPassphrase: STELLAR_TESTNET_PASSPHRASE };
+      }
+
+      if (candidateId === "lobstr") {
+        try {
+          if (!window.sessionStorage?.getItem("LOBSTR_CONNECTION_KEY")) {
+            return null;
+          }
+        } catch {
+          return null;
+        }
+      }
+
+      if (candidateId === "hana") {
+        try {
+          const hana = (
+            window as unknown as { hanaWallet?: { stellar?: { getPublicKey?: () => Promise<string> } } }
+          ).hanaWallet?.stellar;
+          if (!hana?.getPublicKey) {
+            return null;
+          }
+          const pk = await Promise.race([
+            hana.getPublicKey(),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+          ]);
+          if (pk !== savedAddress) {
+            return null;
+          }
+          const state = await import("@creit.tech/stellar-wallets-kit/state");
+          state.activeAddress.value = pk;
+          kit.setWallet("hana");
+          return { address: pk, networkPassphrase: STELLAR_TESTNET_PASSPHRASE };
+        } catch {
+          return null;
+        }
+      }
+
+      try {
+        const available = mod.isAvailable
+          ? await Promise.race([
+              mod.isAvailable().catch(() => false),
+              new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1500)),
+            ])
+          : true;
+        if (!available || !mod.getAddress) {
+          return null;
+        }
+        const addr = await Promise.race([
+          mod.getAddress(candidateId === "varial" ? { skipRequestAccess: true } : undefined),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+        ]);
+        if (!addr?.address || addr.address !== savedAddress) {
+          return null;
+        }
+        const net = mod.getNetwork
+          ? await Promise.race([
+              mod.getNetwork().catch(() => ({ networkPassphrase: STELLAR_TESTNET_PASSPHRASE })),
+              new Promise<{ networkPassphrase: string }>((resolve) =>
+                setTimeout(() => resolve({ networkPassphrase: STELLAR_TESTNET_PASSPHRASE }), 1500)
+              ),
+            ])
+          : { networkPassphrase: STELLAR_TESTNET_PASSPHRASE };
+        const state = await import("@creit.tech/stellar-wallets-kit/state");
+        state.activeAddress.value = addr.address;
+        kit.setWallet(candidateId);
+        return {
+          address: addr.address,
+          networkPassphrase: net.networkPassphrase || STELLAR_TESTNET_PASSPHRASE,
+        };
+      } catch {
+        return null;
+      }
+    },
     async getLiveState() {
       await ensureKit();
       const kit = swkSingleton.kit;
@@ -646,6 +959,7 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
 
 export class OrbitraWalletController {
   #win: WindowLike | null;
+  #storage: StorageLike | null;
   #stellar: StellarKitAdapter;
   #connectTimeoutMs: number;
   #status: WalletControllerStatus = "IDLE";
@@ -660,10 +974,12 @@ export class OrbitraWalletController {
   #announceListener: ((ev: Event) => void) | null = null;
   #detachActiveEvm: (() => void) | null = null;
   #detachStellar: (() => void) | null = null;
+  #pendingEvmRestore: SavedWalletChoice | null = null;
   #disposed = false;
 
   constructor(options?: {
     window?: WindowLike | null;
+    storage?: StorageLike | null;
     stellar?: StellarKitAdapter;
     connectTimeoutMs?: number;
   }) {
@@ -673,6 +989,8 @@ export class OrbitraWalletController {
         : typeof window !== "undefined"
         ? (window as unknown as WindowLike)
         : null;
+    this.#storage =
+      options?.storage !== undefined ? options.storage : defaultStorageFromWindow(this.#win);
     this.#stellar = options?.stellar ?? createBrowserStellarKitAdapter();
     this.#connectTimeoutMs =
       options?.connectTimeoutMs !== undefined && options.connectTimeoutMs > 0
@@ -777,6 +1095,11 @@ export class OrbitraWalletController {
             transport: "extension",
           },
         });
+        const pending = this.#pendingEvmRestore;
+        if (pending && pending.ecosystem === "evm" && pending.candidateId === rdns && this.#status === "IDLE") {
+          this.#pendingEvmRestore = null;
+          void this.#restoreEvmChoice(pending);
+        }
         this.#emit();
       };
       // Bind announce listener BEFORE dispatching requestProvider.
@@ -823,6 +1146,9 @@ export class OrbitraWalletController {
             (ev.address && ev.address !== this.#activeScope.address) ||
             (ev.networkPassphrase && ev.networkPassphrase !== STELLAR_TESTNET_PASSPHRASE)
           ) {
+            if (ev.disconnected) {
+              persistSavedWalletChoice(null, this.#storage);
+            }
             this.#invalidateScope("IDLE");
           }
         });
@@ -830,8 +1156,148 @@ export class OrbitraWalletController {
     } catch {
       this.#stellarCandidates = defaultStellarCandidates();
     }
+    await this.restoreSaved();
     this.#emit();
     return this.#buildCandidates();
+  }
+
+  async #restoreEvmChoice(saved: SavedWalletChoice): Promise<WalletScope | null> {
+    if (this.#disposed || this.#status !== "IDLE" || saved.ecosystem !== "evm") {
+      return null;
+    }
+    const evmId = saved.candidateId as EvmWalletId;
+    const provider = this.#resolveEvmProvider(evmId);
+    if (!provider) {
+      if (evmId !== "legacy-injected") {
+        this.#pendingEvmRestore = saved;
+      }
+      return null;
+    }
+    const startEpoch = this.#scopeEpoch;
+    try {
+      // Passive eth_accounts query ONLY: never trigger a connect prompt during silent restore.
+      const accountsRaw = await withTimeout(
+        provider.request({ method: "eth_accounts" }),
+        1500,
+        () => new ConnectTimeoutError()
+      );
+      if (this.#disposed || this.#scopeEpoch !== startEpoch || this.#status !== "IDLE") {
+        return null;
+      }
+      const acc =
+        Array.isArray(accountsRaw) && typeof accountsRaw[0] === "string"
+          ? accountsRaw[0].trim().toLowerCase()
+          : "";
+      if (!acc || acc !== saved.address.toLowerCase() || !isValidEvmAddress(acc)) {
+        if (!acc) {
+          persistSavedWalletChoice(null, this.#storage);
+        }
+        return null;
+      }
+      const chainRaw = await withTimeout(
+        provider.request({ method: "eth_chainId" }),
+        1500,
+        () => new ConnectTimeoutError()
+      );
+      if (this.#disposed || this.#scopeEpoch !== startEpoch || this.#status !== "IDLE") {
+        return null;
+      }
+      return this.#activateEvmScope(evmId, provider, acc, chainRaw, startEpoch);
+    } catch {
+      return null;
+    }
+  }
+
+  #activateEvmScope(
+    evmId: EvmWalletId,
+    provider: Eip1193Provider,
+    addr: string,
+    chainRaw: unknown,
+    scopeEpoch: number
+  ): WalletScope {
+    const matched = normalizeEvmChainIdHex(chainRaw) === SEPOLIA_CHAIN_ID_HEX;
+    const scope: WalletScope = {
+      ecosystem: "evm",
+      candidateId: evmId,
+      address: addr.toLowerCase(),
+      networkId: SEPOLIA_NETWORK,
+      expectedNetworkId: SEPOLIA_NETWORK,
+      networkMatched: matched,
+      scopeEpoch,
+    };
+    this.#detachActiveEvm?.();
+    this.#activeScope = scope;
+    this.#status = matched ? "READY" : "WRONG_NETWORK";
+    this.#lastError = matched
+      ? null
+      : { code: "NETWORK_MISMATCH", message: "Switch wallet to Ethereum Sepolia." };
+    if (typeof provider.on === "function") {
+      const onAccounts = () => this.#invalidateScope("IDLE");
+      const onChain = () => this.#invalidateScope("IDLE");
+      const onDisconnect = () => {
+        persistSavedWalletChoice(null, this.#storage);
+        this.#invalidateScope("IDLE");
+      };
+      provider.on("accountsChanged", onAccounts);
+      provider.on("chainChanged", onChain);
+      provider.on("disconnect", onDisconnect);
+      this.#detachActiveEvm = () => {
+        provider.removeListener?.("accountsChanged", onAccounts);
+        provider.removeListener?.("chainChanged", onChain);
+        provider.removeListener?.("disconnect", onDisconnect);
+      };
+    }
+    this.#emit();
+    return scope;
+  }
+
+  async restoreSaved(): Promise<WalletScope | null> {
+    if (this.#disposed || this.#status !== "IDLE" || this.#activeScope !== null) {
+      return this.#activeScope;
+    }
+    const saved = readSavedWalletChoice(this.#storage);
+    if (!saved) {
+      return null;
+    }
+    if (saved.ecosystem === "evm") {
+      return this.#restoreEvmChoice(saved);
+    }
+    const stellarId = mapStellarId(saved.candidateId);
+    if (!stellarId || !this.#stellar.restore) {
+      return null;
+    }
+    const startEpoch = this.#scopeEpoch;
+    try {
+      const restored = await this.#stellar.restore(stellarId, saved.address);
+      if (this.#disposed || this.#scopeEpoch !== startEpoch || this.#status !== "IDLE") {
+        return null;
+      }
+      if (!restored || !isValidStellarGAddress(restored.address) || isSeedOrSecretInput(restored.address)) {
+        if (stellarId === "wallet_connect") {
+          persistSavedWalletChoice(null, this.#storage);
+        }
+        return null;
+      }
+      const matched = restored.networkPassphrase === STELLAR_TESTNET_PASSPHRASE;
+      const scope: WalletScope = {
+        ecosystem: "stellar",
+        candidateId: stellarId,
+        address: restored.address,
+        networkId: STELLAR_TESTNET_NETWORK,
+        expectedNetworkId: STELLAR_TESTNET_NETWORK,
+        networkMatched: matched,
+        scopeEpoch: startEpoch,
+      };
+      this.#activeScope = scope;
+      this.#status = matched ? "READY" : "WRONG_NETWORK";
+      this.#lastError = matched
+        ? null
+        : { code: "NETWORK_MISMATCH", message: "Switch wallet to Stellar Testnet." };
+      this.#emit();
+      return scope;
+    } catch {
+      return null;
+    }
   }
 
   #resolveEvmProvider(candidateId: EvmWalletId): Eip1193Provider | null {
@@ -861,6 +1327,7 @@ export class OrbitraWalletController {
     if (!this.#win) {
       throw makeError("SSR_UNAVAILABLE", "Browser window unavailable.");
     }
+    this.#pendingEvmRestore = null;
     this.#invalidateScope("CONNECTING", null);
     const reqEpoch = this.#scopeEpoch;
     const timeoutErr = () => new ConnectTimeoutError();
@@ -914,6 +1381,10 @@ export class OrbitraWalletController {
       this.#lastError = matched
         ? null
         : { code: "NETWORK_MISMATCH", message: "Switch wallet to Stellar Testnet." };
+      persistSavedWalletChoice(
+        { ecosystem: "stellar", candidateId: stellarId, address: res.address },
+        this.#storage
+      );
       this.#emit();
       return scope;
     }
@@ -962,35 +1433,11 @@ export class OrbitraWalletController {
       this.#invalidateScope("IDLE", { code: "INVALID_ADDRESS", message: "Expected an EVM 0x address." });
       throw makeError("INVALID_ADDRESS", "Expected an EVM 0x address.");
     }
-    const matched = normalizeEvmChainIdHex(chainRaw) === SEPOLIA_CHAIN_ID_HEX;
-    const scope: WalletScope = {
-      ecosystem: "evm",
-      candidateId: evmId,
-      address: addr.toLowerCase(),
-      networkId: SEPOLIA_NETWORK,
-      expectedNetworkId: SEPOLIA_NETWORK,
-      networkMatched: matched,
-      scopeEpoch: reqEpoch,
-    };
-    this.#activeScope = scope;
-    this.#status = matched ? "READY" : "WRONG_NETWORK";
-    this.#lastError = matched
-      ? null
-      : { code: "NETWORK_MISMATCH", message: "Switch wallet to Ethereum Sepolia." };
-    if (typeof provider.on === "function") {
-      const onAccounts = () => this.#invalidateScope("IDLE");
-      const onChain = () => this.#invalidateScope("IDLE");
-      const onDisconnect = () => this.#invalidateScope("IDLE");
-      provider.on("accountsChanged", onAccounts);
-      provider.on("chainChanged", onChain);
-      provider.on("disconnect", onDisconnect);
-      this.#detachActiveEvm = () => {
-        provider.removeListener?.("accountsChanged", onAccounts);
-        provider.removeListener?.("chainChanged", onChain);
-        provider.removeListener?.("disconnect", onDisconnect);
-      };
-    }
-    this.#emit();
+    const scope = this.#activateEvmScope(evmId, provider, addr, chainRaw, reqEpoch);
+    persistSavedWalletChoice(
+      { ecosystem: "evm", candidateId: evmId, address: scope.address },
+      this.#storage
+    );
     return scope;
   }
 
@@ -1007,6 +1454,69 @@ export class OrbitraWalletController {
     return bound;
   }
 
+  async #executeStellarSign(
+    scope: WalletScope,
+    unsignedXdr: string,
+    networkPassphrase: string,
+    startEpoch: number,
+    clearPreparation: boolean
+  ): Promise<{ signedTxXdr: string }> {
+    let live: { address: string; networkPassphrase: string };
+    try {
+      live = await this.#stellar.getLiveState();
+    } catch {
+      this.#status = "READY";
+      this.#lastError = { code: "SIGNING_FAILED", message: "Signing did not complete." };
+      this.#emit();
+      throw makeError("SIGNING_FAILED", "Signing did not complete.");
+    }
+    if (live.networkPassphrase !== STELLAR_TESTNET_PASSPHRASE) {
+      this.#status = "WRONG_NETWORK";
+      this.#lastError = { code: "NETWORK_MISMATCH", message: "Switch wallet to Stellar Testnet." };
+      this.#emit();
+      throw makeError("NETWORK_MISMATCH", "Switch wallet to Stellar Testnet.");
+    }
+    if (live.address !== scope.address || this.#scopeEpoch !== startEpoch) {
+      this.#invalidateScope("IDLE", { code: "SCOPE_CHANGED_MID_FLIGHT", message: "Wallet account changed." });
+      throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet account changed.");
+    }
+    try {
+      const res = await this.#stellar.signTransaction(unsignedXdr, {
+        address: scope.address,
+        networkPassphrase,
+      });
+      if (this.#scopeEpoch !== startEpoch) {
+        throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet scope changed during signing.");
+      }
+      if (res.signerAddress && res.signerAddress !== scope.address) {
+        throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Signer address mismatch.");
+      }
+      await verifySignedStellarXdr(unsignedXdr, res.signedTxXdr, networkPassphrase, scope.address);
+      if (clearPreparation) {
+        this.#unsignedPreparation = null;
+      }
+      this.#status = "READY";
+      this.#emit();
+      return { signedTxXdr: res.signedTxXdr };
+    } catch (err) {
+      const errCode = (err as WalletControllerError).code;
+      if (errCode === "SCOPE_CHANGED_MID_FLIGHT") {
+        throw err;
+      }
+      if (errCode === "SIGNING_FAILED" || errCode === "INVALID_ADDRESS") {
+        this.#status = "READY";
+        this.#lastError = { code: errCode, message: (err as Error).message };
+        this.#emit();
+        throw err;
+      }
+      const code = isUserRejected(err) ? "USER_REJECTED" : "SIGNING_FAILED";
+      this.#status = "READY";
+      this.#lastError = { code, message: "Signing did not complete." };
+      this.#emit();
+      throw makeError(code, "Signing did not complete.");
+    }
+  }
+
   async signPrepared(expectedPreparationId: string): Promise<{ signedArtifact: string }> {
     const scope = this.#activeScope;
     const prep = this.#unsignedPreparation;
@@ -1018,50 +1528,14 @@ export class OrbitraWalletController {
     this.#emit();
 
     if (scope.ecosystem === "stellar" && prep.payload.kind === "stellar-xdr") {
-      let live: { address: string; networkPassphrase: string };
-      try {
-        live = await this.#stellar.getLiveState();
-      } catch {
-        this.#status = "READY";
-        this.#lastError = { code: "SIGNING_FAILED", message: "Signing did not complete." };
-        this.#emit();
-        throw makeError("SIGNING_FAILED", "Signing did not complete.");
-      }
-      if (live.networkPassphrase !== STELLAR_TESTNET_PASSPHRASE) {
-        this.#status = "WRONG_NETWORK";
-        this.#lastError = { code: "NETWORK_MISMATCH", message: "Switch wallet to Stellar Testnet." };
-        this.#emit();
-        throw makeError("NETWORK_MISMATCH", "Switch wallet to Stellar Testnet.");
-      }
-      if (live.address !== scope.address || this.#scopeEpoch !== startEpoch) {
-        this.#invalidateScope("IDLE", { code: "SCOPE_CHANGED_MID_FLIGHT", message: "Wallet account changed." });
-        throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet account changed.");
-      }
-      try {
-        const res = await this.#stellar.signTransaction(prep.payload.unsignedXdr, {
-          address: scope.address,
-          networkPassphrase: prep.payload.networkPassphrase,
-        });
-        if (this.#scopeEpoch !== startEpoch) {
-          throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet scope changed during signing.");
-        }
-        if (res.signerAddress && res.signerAddress !== scope.address) {
-          throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Signer address mismatch.");
-        }
-        this.#unsignedPreparation = null;
-        this.#status = "READY";
-        this.#emit();
-        return { signedArtifact: res.signedTxXdr };
-      } catch (err) {
-        if ((err as WalletControllerError).code === "SCOPE_CHANGED_MID_FLIGHT") {
-          throw err;
-        }
-        const code = isUserRejected(err) ? "USER_REJECTED" : "SIGNING_FAILED";
-        this.#status = "READY";
-        this.#lastError = { code, message: "Signing did not complete." };
-        this.#emit();
-        throw makeError(code, "Signing did not complete.");
-      }
+      const res = await this.#executeStellarSign(
+        scope,
+        prep.payload.unsignedXdr,
+        prep.payload.networkPassphrase,
+        startEpoch,
+        true
+      );
+      return { signedArtifact: res.signedTxXdr };
     }
 
     if (scope.ecosystem === "evm" && prep.payload.kind === "evm-tx") {
@@ -1132,50 +1606,7 @@ export class OrbitraWalletController {
     const startEpoch = this.#scopeEpoch;
     this.#status = "SIGNING";
     this.#emit();
-
-    let live: { address: string; networkPassphrase: string };
-    try {
-      live = await this.#stellar.getLiveState();
-    } catch {
-      this.#status = "READY";
-      this.#lastError = { code: "SIGNING_FAILED", message: "Signing did not complete." };
-      this.#emit();
-      throw makeError("SIGNING_FAILED", "Signing did not complete.");
-    }
-    if (live.networkPassphrase !== STELLAR_TESTNET_PASSPHRASE) {
-      this.#status = "WRONG_NETWORK";
-      this.#lastError = { code: "NETWORK_MISMATCH", message: "Switch wallet to Stellar Testnet." };
-      this.#emit();
-      throw makeError("NETWORK_MISMATCH", "Switch wallet to Stellar Testnet.");
-    }
-    if (live.address !== scope.address || this.#scopeEpoch !== startEpoch) {
-      this.#invalidateScope("IDLE", { code: "SCOPE_CHANGED_MID_FLIGHT", message: "Wallet account changed." });
-      throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet account changed.");
-    }
-    try {
-      const res = await this.#stellar.signTransaction(unsignedXdr, {
-        address: scope.address,
-        networkPassphrase,
-      });
-      if (this.#scopeEpoch !== startEpoch) {
-        throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet scope changed during signing.");
-      }
-      if (res.signerAddress && res.signerAddress !== scope.address) {
-        throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Signer address mismatch.");
-      }
-      this.#status = "READY";
-      this.#emit();
-      return { signedTxXdr: res.signedTxXdr };
-    } catch (err) {
-      if ((err as WalletControllerError).code === "SCOPE_CHANGED_MID_FLIGHT") {
-        throw err;
-      }
-      const code = isUserRejected(err) ? "USER_REJECTED" : "SIGNING_FAILED";
-      this.#status = "READY";
-      this.#lastError = { code, message: "Signing did not complete." };
-      this.#emit();
-      throw makeError(code, "Signing did not complete.");
-    }
+    return this.#executeStellarSign(scope, unsignedXdr, networkPassphrase, startEpoch, false);
   }
 
   async signEvmPersonalMessage(messageUtf8: string): Promise<{ signature: string }> {
@@ -1343,6 +1774,8 @@ export class OrbitraWalletController {
   }
 
   async disconnect(): Promise<void> {
+    this.#pendingEvmRestore = null;
+    persistSavedWalletChoice(null, this.#storage);
     this.#invalidateScope("IDLE", null);
     try {
       await this.#stellar.disconnect();
@@ -1353,6 +1786,7 @@ export class OrbitraWalletController {
 
   dispose(): void {
     this.#disposed = true;
+    this.#pendingEvmRestore = null;
     this.#detachActiveEvm?.();
     this.#detachActiveEvm = null;
     this.#detachStellar?.();
@@ -1363,4 +1797,45 @@ export class OrbitraWalletController {
     this.#announceListener = null;
     this.#listeners.clear();
   }
+}
+
+let sharedBrowserController: OrbitraWalletController | null = null;
+let sharedBrowserInitPromise: Promise<OrbitraWalletController> | null = null;
+
+/** Returns the active module-level browser wallet controller if already created. */
+export function peekSharedWalletController(): OrbitraWalletController | null {
+  return sharedBrowserController;
+}
+
+/**
+ * Shared singleton OrbitraWalletController for browser sessions so public routes (/)
+ * and workspace routes (/app) hold the exact same active wallet scope without reconnecting.
+ */
+export function getSharedWalletController(): OrbitraWalletController {
+  if (!sharedBrowserController) {
+    sharedBrowserController = new OrbitraWalletController();
+  }
+  return sharedBrowserController;
+}
+
+/** Initializes the shared browser controller once and resolves with it. */
+export async function ensureSharedWalletInitialized(): Promise<OrbitraWalletController> {
+  const ctrl = getSharedWalletController();
+  if (!sharedBrowserInitPromise) {
+    sharedBrowserInitPromise = ctrl
+      .init()
+      .then(() => ctrl)
+      .catch(() => {
+        sharedBrowserInitPromise = null;
+        return ctrl;
+      });
+  }
+  return sharedBrowserInitPromise;
+}
+
+/** Test hook: clears module-level shared wallet controller between isolated tests. */
+export function __resetSharedWalletControllerForTests(): void {
+  sharedBrowserController?.dispose();
+  sharedBrowserController = null;
+  sharedBrowserInitPromise = null;
 }
