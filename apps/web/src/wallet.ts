@@ -505,13 +505,13 @@ function decodeBase64Bytes(payload: string): Uint8Array | null {
   return null;
 }
 
-function decodeBase64Utf8(payload: string): string | null {
+export function decodeBase64Utf8(payload: string): string | null {
   const bytes = decodeBase64Bytes(payload);
   if (!bytes) {
     return null;
   }
   try {
-    return new TextDecoder().decode(bytes);
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     return null;
   }

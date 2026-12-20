@@ -1255,5 +1255,13 @@ describe("E08-C (ORB-REQ-031 / INV-031 / T-031) - Wallet, Session, Confirm & Liv
       calls[2]?.url.endsWith("/api/v1/treasuries/00000000-0000-4000-8000-000000000012/accounts"),
       true,
     );
+
+    const siweSample =
+      "orbitra.zerovant-labs.tech wants you to sign in with your Ethereum account:\n0x45dd6fda83940b98a5a368fc9971ef84b5c6467b";
+    assert.equal(
+      wallet.decodeBase64Utf8(Buffer.from(siweSample, "utf8").toString("base64")),
+      siweSample,
+    );
+    assert.equal(wallet.decodeBase64Utf8(siweSample), null);
   });
 });

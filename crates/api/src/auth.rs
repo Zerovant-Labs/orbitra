@@ -547,8 +547,8 @@ impl AuthState {
         signature_b64: &str,
         now_secs: u64,
     ) -> Result<[u8; 32], identity_r3::IdentityError> {
-        let sig_bytes =
-            base64_decode(signature_b64).ok_or(identity_r3::IdentityError::InvalidSignature)?;
+        let sig_bytes = decode_link_signature(&kind, signature_b64)
+            .ok_or(identity_r3::IdentityError::InvalidSignature)?;
         if sig_bytes.is_empty() {
             return Err(identity_r3::IdentityError::InvalidSignature);
         }
@@ -2044,25 +2044,47 @@ pub fn origin_domain(origin: &str) -> &str {
     without_scheme.split('/').next().unwrap_or(without_scheme)
 }
 
+fn decode_hex_bytes(hex_str: &str) -> Option<Vec<u8>> {
+    if hex_str.is_empty()
+        || !hex_str.len().is_multiple_of(2)
+        || !hex_str.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    let mut out = Vec::with_capacity(hex_str.len() / 2);
+    for i in (0..hex_str.len()).step_by(2) {
+        out.push(u8::from_str_radix(&hex_str[i..i + 2], 16).ok()?);
+    }
+    Some(out)
+}
+
+fn decode_link_signature(kind: &ProofKind, raw: &str) -> Option<Vec<u8>> {
+    let trimmed = raw.trim();
+    if *kind == ProofKind::Siwe {
+        if let Some(hex_str) = trimmed
+            .strip_prefix("0x")
+            .or_else(|| trimmed.strip_prefix("0X"))
+        {
+            return decode_hex_bytes(hex_str);
+        }
+    }
+    base64_decode(trimmed)
+}
+
 fn parse_auth_signing_key(raw: &str) -> Result<[u8; 32], &'static str> {
     let trimmed = raw.trim();
     let hex_str = trimmed
         .strip_prefix("0x")
         .or_else(|| trimmed.strip_prefix("0X"))
         .unwrap_or(trimmed);
-    if hex_str.len() == 64 && hex_str.bytes().all(|b| b.is_ascii_hexdigit()) {
-        let mut out = [0u8; 32];
-        for (i, slot) in out.iter_mut().enumerate() {
-            *slot = u8::from_str_radix(&hex_str[i * 2..i * 2 + 2], 16)
-                .map_err(|_| AUTH_SIGNING_KEY_ERR)?;
+    if hex_str.len() == 64 {
+        if let Some(decoded) = decode_hex_bytes(hex_str) {
+            return decoded.try_into().map_err(|_| AUTH_SIGNING_KEY_ERR);
         }
-        return Ok(out);
     }
     if let Some(decoded) = base64_decode(trimmed) {
         if decoded.len() == 32 {
-            let mut out = [0u8; 32];
-            out.copy_from_slice(&decoded);
-            return Ok(out);
+            return decoded.try_into().map_err(|_| AUTH_SIGNING_KEY_ERR);
         }
     }
     Err(AUTH_SIGNING_KEY_ERR)
@@ -2199,7 +2221,7 @@ mod r3_auth_tests {
         format!("0x{}", hex_lower(&hash[12..32]))
     }
 
-    fn sign_siwe_b64(msg: &str, secret: &[u8; 32]) -> String {
+    fn sign_siwe_bytes(msg: &str, secret: &[u8; 32]) -> [u8; 65] {
         let sk = k256::ecdsa::SigningKey::from_bytes(secret.into()).expect("k256 key");
         let digest = identity_r3::eip191_personal_sign_hash(msg.as_bytes());
         let (sig, rec_id) = sk
@@ -2208,7 +2230,15 @@ mod r3_auth_tests {
         let mut sig65 = [0u8; 65];
         sig65[..64].copy_from_slice(&sig.to_bytes());
         sig65[64] = rec_id.to_byte() + 27;
-        base64_encode(&sig65)
+        sig65
+    }
+
+    fn sign_siwe_b64(msg: &str, secret: &[u8; 32]) -> String {
+        base64_encode(&sign_siwe_bytes(msg, secret))
+    }
+
+    fn sign_siwe_hex(msg: &str, secret: &[u8; 32]) -> String {
+        format!("0x{}", hex_lower(&sign_siwe_bytes(msg, secret)))
     }
 
     async fn read_challenge(resp: Response) -> Challenge {
@@ -2579,6 +2609,7 @@ mod r3_auth_tests {
         .expect("format siwe");
         let siwe_payload_b64 = base64_encode(siwe_msg.as_bytes());
         let siwe_sig_b64 = sign_siwe_b64(&siwe_msg, &evm_secret);
+        let siwe_sig_hex = sign_siwe_hex(&siwe_msg, &evm_secret);
         let expected_digest = identity_r3::eip191_personal_sign_hash(siwe_msg.as_bytes());
 
         assert_eq!(
@@ -2596,6 +2627,38 @@ mod r3_auth_tests {
             )
             .unwrap(),
             expected_digest
+        );
+        assert_eq!(
+            auth.verify_link_proof(
+                ProofKind::Siwe,
+                &siwe_payload_b64,
+                &evm_addr,
+                TEST_DOMAIN,
+                TEST_ORIGIN,
+                nonce,
+                request_id,
+                None,
+                &siwe_sig_hex,
+                TEST_NOW + 10,
+            )
+            .unwrap(),
+            expected_digest
+        );
+        assert_eq!(
+            auth.verify_link_proof(
+                ProofKind::Siwe,
+                &siwe_payload_b64,
+                &evm_addr,
+                TEST_DOMAIN,
+                TEST_ORIGIN,
+                nonce,
+                request_id,
+                None,
+                &siwe_sig_hex[..130],
+                TEST_NOW + 10,
+            )
+            .unwrap_err(),
+            identity_r3::IdentityError::InvalidSignature
         );
         assert_eq!(
             auth.verify_link_proof(
