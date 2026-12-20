@@ -11,6 +11,7 @@ One treasury. Multiple chains. Verify every outcome.
 
 [**Launch testnet app**](https://orbitra.79-137-204-191.nip.io/app) &nbsp;|&nbsp;
 [**Documentation**](docs/README.md) &nbsp;|&nbsp;
+[**Interactive demo**](https://orbitra.zerovant-labs.tech/demo) &nbsp;|&nbsp;
 [**Demo guide**](docs/DEMO.md) &nbsp;|&nbsp;
 [**On-chain evidence**](#on-chain-verification-evidence)
 
@@ -29,8 +30,8 @@ Orbitra is **policy-controlled cross-chain treasury and settlement infrastructur
 A bridge tells you a transfer was *delivered*. Orbitra tells you whether the money you meant to move actually did its job, under rules your treasury approved in advance, and gives you a defined path when the final step fails.
 
 1. A treasury publishes a **spending policy** on-chain: asset, routes, recipients, caps, approvers.
-2. Every transfer must match that policy and be **approved by named humans** over the exact intent before it can leave.
-3. Funds land in a **segregated destination claim**. The business action runs separately, and if it fails the beneficiary can retry or reclaim the exact funded amount.
+2. Every policy-controlled outbound transfer must match that policy and be **approved by named humans** over the exact intent before it can leave.
+3. On outbound CCTP with `REFERENCE_DEPOSIT`, funds land in a **segregated destination claim**. The business action runs separately, and if it fails the beneficiary can retry or reclaim the exact funded amount.
 4. An indexer and ledger record what happened. The database never grants authority.
 
 <table>
@@ -59,6 +60,25 @@ A bridge tells you a transfer was *delivered*. Orbitra tells you whether the mon
 </td>
 </tr>
 </table>
+
+---
+
+## Try Orbitra in two minutes
+
+**The problem:** Finance operators moving treasury liquidity between networks must prevent unauthorized spending, track what arrived after fees, and resolve failed destination actions. A successful bridge receipt alone does not tell them whether the intended business action succeeded.
+
+1. Open the [interactive demo](https://orbitra.zerovant-labs.tech/demo). No funded wallet is needed to inspect the recorded testnet proofs and try the clearly labelled fixture replay.
+2. Compare the [successful CCTP settlement (L03)](evidence/lead/live/L03.json) with the [failed destination action and reclaim (L04)](evidence/lead/live/L04.json). The recorded cases used the operator harness, not an independently verified browser-wallet walkthrough.
+3. Explore the [testnet app](https://orbitra.zerovant-labs.tech/app) and [policy configuration](docs/TREASURY_POLICIES.md#example-configuration). Signing or submitting operations requires eligible testnet wallets and roles; the public demo is read-only with respect to chain state.
+
+| Recorded outcome | What the evidence demonstrates |
+| :--- | :--- |
+| L03 — `COMPLETED` | 1 test USDC dispatched from Stellar, received in the Sepolia vault and credited to the reference deposit; beneficiary withdrawal recorded. |
+| L04 — `RECLAIMED` | 2 test USDC dispatched. The documented net claim of 1.99 USDC exceeded the reference deposit capacity of 1.50 USDC. The rejected action preserved the claim; the named beneficiary reclaimed the net amount. |
+
+To run the project locally, follow the [developer quickstart](#developer-quickstart) or [local development guide](docs/operators/local-development.md). Local mode uses fixtures, not live transactions.
+
+See the [demo guide](docs/DEMO.md) for original explorer links and the [documented amount breakdown](docs/concepts/settlement-and-recovery.md). These are historical testnet proofs, not a promise of universal bridge recovery or customer adoption. The reference deposit is a demonstrator, not an external customer integration.
 
 ---
 
@@ -107,7 +127,7 @@ Intent timelines, ledger, audit events and reports through the API and web app. 
 </tr>
 </table>
 
-Who it is for: treasury teams, fintech liquidity desks, DAOs, DeFi protocol treasuries, businesses paying suppliers across chains, and developers embedding settlement. See [use cases](docs/USE_CASES.md).
+Who it is for: treasury teams, fintech liquidity desks, DAOs, DeFi protocol treasuries, businesses paying suppliers across chains, and developers embedding settlement. See [use cases and validation status](docs/USE_CASES.md).
 
 <p align="center">
 <img src="docs/assets/diagrams/use-cases.svg" alt="Seven treasury use cases, marked as implemented or illustrative." width="100%">
@@ -148,6 +168,23 @@ A policy version holds: start and expiry, one permitted asset, allowed routes, a
 </p>
 
 The planner computes a deterministic deficit against a declared target and creates an explainable proposal. The contract re-checks the grant at approval, reservation and dispatch. A grant cap is a per-proposal cap, not a daily limit. There is no autonomous spending. See [Agent delegation](docs/AGENT_DELEGATION.md).
+
+---
+
+## Built with Stellar
+
+Stellar is the source of policy authority for outbound treasury operations, not just a payment network attached to the UI.
+
+| Stellar technology | How Orbitra uses it | Inspect the implementation |
+| :--- | :--- | :--- |
+| Soroban smart contracts and Rust `soroban-sdk` | Enforce policy versions, exact-intent approvals, spending limits, agent grants and rail dispatch on Stellar Testnet. | [`TreasuryPolicy`](contracts/stellar/treasury-policy/), [`Cargo.toml`](Cargo.toml) |
+| Stellar RPC | Simulate supported contract calls and read contract events into the settlement projection. | [API rail preparation](crates/api/src/rails.rs), [indexer RPC](crates/indexer/src/rpc.rs) |
+| Stellar accounts and wallet authentication | Single-key G-account login through an Orbitra SEP-10-style challenge; wallet approval is separate from session authentication. | [Wallets and signing](docs/integrations/wallets.md), [integration guide](docs/INTEGRATION.md) |
+| Stellar Asset Contract (SAC) | `ORBLZ` uses a Stellar Asset Contract on the outbound OFT route. Stellar USDC amounts use seven decimal places, with checked conversion on CCTP/OFT. | [Route and asset details](docs/SUPPORTED_ROUTES.md), [money and precision](docs/concepts/money-fees-and-finality.md) |
+| Stellar CLI and StellarExpert | The operator harness invokes Soroban contracts; reviewers can inspect original testnet transactions through the recorded explorer links. | [Testnet harness](scripts/testnet/README.md), [release evidence](docs/reference/release-evidence.md) |
+| Circle CCTP V2, LayerZero OFT V2, Axelar ITS | Connect Stellar Testnet to Sepolia: two USDC directions via CCTP and one outbound test-token route per additional rail. | [Provider integrations](docs/integrations/overview.md), [route matrix](#networks-assets-and-routes) |
+
+The in-repository Rust and TypeScript Orbitra SDKs provide typed access to the Orbitra API. See [SDK guide](docs/developers/sdk.md).
 
 ---
 

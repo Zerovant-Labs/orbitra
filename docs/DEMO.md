@@ -2,6 +2,20 @@
 
 This guide walks through the ten workflows Orbitra demonstrates on Stellar Testnet and Ethereum Sepolia. It is written so a judge can inspect every claim without funded accounts.
 
+## Start here (no wallet required)
+
+- [Open the interactive demo](https://orbitra.zerovant-labs.tech/demo): inspect the recorded transaction hashes, then use the settlement replay to see success and recovery. Replay scenarios are synthetic fixtures; only the separately labelled historical records are testnet evidence.
+- [Explore the public testnet app](https://orbitra.zerovant-labs.tech/app) and [service status](https://orbitra.zerovant-labs.tech/status). Wallet-gated writes require authorized, funded testnet identities.
+- For a short review, compare [L03](#5-successful-outbound-usdc-settlement-l03) with [L04](#7-recoverable-destination-action-and-authorized-reclaim-l04), then inspect the [policy example](TREASURY_POLICIES.md#example-configuration) and [route matrix](SUPPORTED_ROUTES.md).
+
+Verify the archived evidence structure from a checkout (Node.js, no wallet or RPC needed):
+
+```bash
+node scripts/verify-evidence.mjs
+```
+
+This validates the stored evidence, not a fresh on-chain execution or independent browser-wallet acceptance test.
+
 ## Read this first: how the live proofs were produced
 
 - The live transactions below were executed by the **operator harness** (`scripts/testnet/*.sh`, `scripts/testnet/*.mjs`, the `stellar` CLI and `forge`/RPC calls) using funded testnet identities held by the operator.

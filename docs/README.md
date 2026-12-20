@@ -6,13 +6,14 @@ Orbitra is policy-controlled, recoverable cross-chain treasury settlement on Ste
 
 ## Reading order for judges
 
-1. [Product overview](PRODUCT.md) - what Orbitra is and who it is for.
-2. [Architecture](ARCHITECTURE.md) - components and trust boundaries.
-3. [Treasury policies](TREASURY_POLICIES.md) and [Agent delegation](AGENT_DELEGATION.md) - how movement is controlled.
-4. [Settlement](SETTLEMENT.md) and [Recovery](RECOVERY.md) - delivered versus completed, and what happens on failure.
-5. [Supported routes](SUPPORTED_ROUTES.md) - the four routes and their evidence.
-6. [Demo guide](DEMO.md) - inspect the live proofs.
-7. [Security](SECURITY.md) and [Limitations](LIMITATIONS.md) - what is and is not claimed.
+1. [Interactive demo](https://orbitra.zerovant-labs.tech/demo) and [demo guide](DEMO.md) - inspect recorded testnet transactions without a funded wallet; fixture replay is labelled separately.
+2. [Product overview](PRODUCT.md) and [use cases](USE_CASES.md) - what Orbitra is, who it is for and what has been validated.
+3. [Built with Stellar](../README.md#built-with-stellar) - concrete technologies and implementation paths.
+4. [Architecture](ARCHITECTURE.md) - components and trust boundaries.
+5. [Treasury policies](TREASURY_POLICIES.md) and [Agent delegation](AGENT_DELEGATION.md) - how movement is controlled.
+6. [Settlement](SETTLEMENT.md) and [Recovery](RECOVERY.md) - delivered versus completed, and what happens on failure.
+7. [Supported routes](SUPPORTED_ROUTES.md) - the four routes and their evidence.
+8. [Security](SECURITY.md) and [Limitations](LIMITATIONS.md) - what is and is not claimed.
 
 ## Getting Started
 
