@@ -451,20 +451,24 @@ async fn challenge_endpoint(
                     .await
                     .map_err(|_| ApiError::dependency_unavailable(&trace_id))?;
             }
-            let request_id = format!("LINK_ACCOUNT:{}:{}", req_body.org_id, req_body.org_id);
-            backend.record_challenge_r3(
-                ch.id,
-                req_body.org_id,
-                req_body.wallet,
-                req_body.kind,
-                ch.payload,
-                exp,
-                rec.expected_domain,
-                rec.expected_uri,
-                rec.nonce,
-                request_id,
-                rec.server_pubkey,
-            );
+            if rec.purpose == identity_r3::ChallengePurpose::LinkAccount
+                || state.auth.mode == orbitra_rail_common::Mode::Local
+            {
+                let request_id = format!("LINK_ACCOUNT:{}:{}", req_body.org_id, req_body.org_id);
+                backend.record_challenge_r3(
+                    ch.id,
+                    req_body.org_id,
+                    req_body.wallet,
+                    req_body.kind,
+                    ch.payload,
+                    exp,
+                    rec.expected_domain,
+                    rec.expected_uri,
+                    rec.nonce,
+                    request_id,
+                    rec.server_pubkey,
+                );
+            }
         } else {
             backend.record_challenge(
                 ch.id,
@@ -963,6 +967,36 @@ async fn accounts_list(
     let session = check_authenticated_read(state, &headers, Permission::Member, true, &trace_id)?;
     check_treasury_scope(state, &session.user.org_id, &treasury_id, &trace_id)?;
     let _q = parse_page_query(raw_query.as_deref(), "accounts", false, &trace_id)?;
+    Err(ApiError::dependency_unavailable(trace_id))
+}
+
+async fn link_account_challenge(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    if let Some(ref backend) = state.backend {
+        return treasury::link_account_challenge(
+            &state.auth,
+            backend,
+            &treasury_id,
+            req,
+            &trace_id,
+        )
+        .await;
+    }
+    let state = &state.auth;
+    let ctx = check_authenticated_mutation(
+        state,
+        req,
+        Permission::Admin,
+        true,
+        Some(&treasury_id),
+        &trace_id,
+    )
+    .await?;
+    check_treasury_scope(state, &ctx.session.user.org_id, &treasury_id, &trace_id)?;
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
@@ -2181,6 +2215,10 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
             get(accounts_list).post(link_account),
         )
         .route(
+            "/api/v1/treasuries/{treasuryId}/accounts/challenge",
+            post(link_account_challenge),
+        )
+        .route(
             "/api/v1/treasuries/{treasuryId}/accounts/{accountId}",
             delete(unlink_account),
         )
@@ -2293,7 +2331,8 @@ async fn persist_after_mutation(
             | "/api/v1/auth/invitations/challenge"
             | "/api/v1/auth/invitations/accept"
             | "/api/v1/auth/select-organization"
-    );
+    ) || (path.starts_with("/api/v1/treasuries/")
+        && path.ends_with("/accounts/challenge"));
     let is_mutation = !matches!(
         *request.method(),
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
@@ -2825,6 +2864,289 @@ mod tests {
         let (orgs, users, treasuries) = sync_auth_from_backend(&auth, &backend);
         assert_eq!((orgs, users, treasuries), (1, 1, 1));
         assert!(auth.org_ids().iter().any(|id| id == org_id));
+    }
+
+    #[tokio::test]
+    async fn testnet_link_account_challenge_allows_external_sep10_and_siwe_and_rejects_purpose_mixup(
+    ) {
+        use ed25519_dalek::{Signer as _, SigningKey};
+        use stellar_strkey::ed25519::PublicKey as StrkeyPublicKey;
+        use stellar_xdr::curr::{
+            DecoratedSignature, Hash, Limits, ReadXdr, Signature, SignatureHint,
+            TransactionEnvelope, TransactionSignaturePayload,
+            TransactionSignaturePayloadTaggedTransaction, WriteXdr,
+        };
+
+        let server_secret = [0x11u8; 32];
+        let admin_secret = [0x22u8; 32];
+        let external_secret = [0x33u8; 32];
+        let evm_secret = [0x44u8; 32];
+
+        let g_of = |sec: &[u8; 32]| -> String {
+            let pk = SigningKey::from_bytes(sec).verifying_key().to_bytes();
+            StrkeyPublicKey(pk).to_string()
+        };
+        let sign_sep10 = |xdr_b64: &str, sec: &[u8; 32]| -> String {
+            let limits = Limits::len(16_384);
+            let mut env =
+                TransactionEnvelope::from_xdr_base64(xdr_b64, limits.clone()).expect("xdr");
+            if let TransactionEnvelope::Tx(ref mut v1) = env {
+                let net_id = Hash(auth::sha256(
+                    identity_r3::STELLAR_TESTNET_PASSPHRASE.as_bytes(),
+                ));
+                let payload = TransactionSignaturePayload {
+                    network_id: net_id,
+                    tagged_transaction: TransactionSignaturePayloadTaggedTransaction::Tx(
+                        v1.tx.clone(),
+                    ),
+                };
+                let tx_hash = auth::sha256(&payload.to_xdr(limits.clone()).expect("payload xdr"));
+                let sk = SigningKey::from_bytes(sec);
+                let sig = sk.sign(&tx_hash);
+                let pk = sk.verifying_key().to_bytes();
+                let mut hint = [0u8; 4];
+                hint.copy_from_slice(&pk[28..32]);
+                let mut sigs = v1.signatures.to_vec();
+                sigs.push(DecoratedSignature {
+                    hint: SignatureHint(hint),
+                    signature: Signature(sig.to_bytes().to_vec().try_into().expect("sig64")),
+                });
+                v1.signatures = sigs.try_into().expect("sigs");
+            }
+            env.to_xdr_base64(limits).expect("signed xdr")
+        };
+
+        let admin_wallet = g_of(&admin_secret);
+        let external_wallet = g_of(&external_secret);
+        let evm_sk = k256::ecdsa::SigningKey::from_bytes((&evm_secret).into()).expect("k256");
+        let evm_encoded = evm_sk.verifying_key().to_encoded_point(false);
+        let evm_hash = identity_r3::keccak256(&evm_encoded.as_bytes()[1..65]);
+        let evm_wallet = format!("0x{}", auth::hex_lower(&evm_hash[12..32]));
+
+        let mut auth_state = AuthState::empty("https://orbitra.example");
+        auth_state.mode = orbitra_rail_common::Mode::Testnet;
+        auth_state.set_auth_signing_secret_for_test(server_secret);
+        auth_state.set_ready(true);
+
+        let backend = BackendState::empty();
+        let org_id = "b3e2593b-545c-46b5-b208-4b0aacb5fad3";
+        let user_id = "443dd68d-7ba1-4799-b82a-dde4b5fdef66";
+        let tr_id = "60c03fe9-d356-4b7b-8454-60ce68134a59";
+        backend.seed_org(org_id, "R3 Live", "2026-12-20T00:00:00Z");
+        backend.seed_user(User {
+            id: user_id.to_owned(),
+            org_id: org_id.to_owned(),
+            wallet: admin_wallet.clone(),
+            role: Role::Admin,
+            enabled: true,
+        });
+        backend.seed_treasury(
+            Treasury {
+                id: tr_id.to_owned(),
+                org_id: org_id.to_owned(),
+                name: "Operations Treasury".to_owned(),
+                contract: "CDSJ2VM6UWA6DWE67OTHUX2TD4JILQRO7Q2V2CBGAYLS73JKYKVDUG2A".to_owned(),
+                epoch: format!("0x{}", "f0".repeat(32)),
+                paused: false,
+                created_at: "2026-12-20T00:00:00Z".to_owned(),
+            },
+            vec![user_id.to_owned()],
+            vec![user_id.to_owned()],
+        );
+        let _ = sync_auth_from_backend(&auth_state, &backend);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let app = router_with_backend(auth_state, Some(backend));
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = reqwest::Client::new();
+        let base = format!("http://{addr}");
+
+        // 1. Login via SEP-10 as org ADMIN
+        let login_ch_resp = client
+            .post(format!("{base}/api/v1/auth/challenge"))
+            .header("origin", "https://orbitra.example")
+            .json(&serde_json::json!({
+                "orgId": org_id,
+                "wallet": admin_wallet,
+                "kind": "SEP10"
+            }))
+            .send()
+            .await
+            .expect("login challenge");
+        assert_eq!(login_ch_resp.status(), 200);
+        let login_ch: Challenge = login_ch_resp.json().await.expect("challenge json");
+        let login_sig = sign_sep10(&login_ch.payload, &admin_secret);
+
+        let verify_resp = client
+            .post(format!("{base}/api/v1/auth/verify"))
+            .header("origin", "https://orbitra.example")
+            .json(&serde_json::json!({
+                "challengeId": login_ch.id,
+                "signature": login_sig
+            }))
+            .send()
+            .await
+            .expect("login verify");
+        assert_eq!(verify_resp.status(), 200);
+        let csrf = verify_resp
+            .headers()
+            .get("x-orbitra-csrf")
+            .expect("csrf header")
+            .to_str()
+            .expect("csrf str")
+            .to_owned();
+        let set_cookie = verify_resp
+            .headers()
+            .get("set-cookie")
+            .expect("set-cookie header")
+            .to_str()
+            .expect("cookie str")
+            .to_owned();
+        let cookie_pair = set_cookie
+            .split(';')
+            .next()
+            .expect("cookie pair")
+            .to_owned();
+
+        // 2. Link external Stellar account (not an org member!) via /accounts/challenge + /accounts
+        let link_ch_resp = client
+            .post(format!(
+                "{base}/api/v1/treasuries/{tr_id}/accounts/challenge"
+            ))
+            .header("origin", "https://orbitra.example")
+            .header("cookie", &cookie_pair)
+            .header("x-orbitra-csrf", &csrf)
+            .header("idempotency-key", "00000000-0000-4000-8000-000000000100")
+            .json(&serde_json::json!({
+                "orgId": org_id,
+                "wallet": external_wallet,
+                "kind": "SEP10"
+            }))
+            .send()
+            .await
+            .expect("link challenge");
+        assert_eq!(link_ch_resp.status(), 200);
+        let link_ch: Challenge = link_ch_resp.json().await.expect("link ch json");
+        let link_sig = sign_sep10(&link_ch.payload, &external_secret);
+
+        // Reject LINK_ACCOUNT challenge on /auth/verify (purpose separation)
+        let misused_login = client
+            .post(format!("{base}/api/v1/auth/verify"))
+            .header("origin", "https://orbitra.example")
+            .json(&serde_json::json!({
+                "challengeId": link_ch.id,
+                "signature": link_sig
+            }))
+            .send()
+            .await
+            .expect("misused login");
+        assert_eq!(misused_login.status(), 401);
+
+        let link_resp = client
+            .post(format!("{base}/api/v1/treasuries/{tr_id}/accounts"))
+            .header("origin", "https://orbitra.example")
+            .header("cookie", &cookie_pair)
+            .header("x-orbitra-csrf", &csrf)
+            .header("idempotency-key", "00000000-0000-4000-8000-000000000101")
+            .json(&serde_json::json!({
+                "address": external_wallet,
+                "network": "stellar:testnet",
+                "proof": {
+                    "challengeId": link_ch.id,
+                    "signature": link_sig
+                }
+            }))
+            .send()
+            .await
+            .expect("link account");
+        assert_eq!(link_resp.status(), 201);
+
+        // 3. Reject LOGIN challenge passed to /accounts (purpose separation)
+        let second_login_ch: Challenge = client
+            .post(format!("{base}/api/v1/auth/challenge"))
+            .header("origin", "https://orbitra.example")
+            .json(&serde_json::json!({
+                "orgId": org_id,
+                "wallet": admin_wallet,
+                "kind": "SEP10"
+            }))
+            .send()
+            .await
+            .expect("login ch 2")
+            .json()
+            .await
+            .expect("json");
+        let second_login_sig = sign_sep10(&second_login_ch.payload, &admin_secret);
+        let rejected_mixup = client
+            .post(format!("{base}/api/v1/treasuries/{tr_id}/accounts"))
+            .header("origin", "https://orbitra.example")
+            .header("cookie", &cookie_pair)
+            .header("x-orbitra-csrf", &csrf)
+            .header("idempotency-key", "00000000-0000-4000-8000-000000000102")
+            .json(&serde_json::json!({
+                "address": admin_wallet,
+                "network": "stellar:testnet",
+                "proof": {
+                    "challengeId": second_login_ch.id,
+                    "signature": second_login_sig
+                }
+            }))
+            .send()
+            .await
+            .expect("rejected mixup");
+        assert_eq!(rejected_mixup.status(), 422);
+
+        // 4. Link Sepolia EOA via /accounts/challenge SIWE
+        let siwe_ch_resp = client
+            .post(format!(
+                "{base}/api/v1/treasuries/{tr_id}/accounts/challenge"
+            ))
+            .header("origin", "https://orbitra.example")
+            .header("cookie", &cookie_pair)
+            .header("x-orbitra-csrf", &csrf)
+            .header("idempotency-key", "00000000-0000-4000-8000-000000000104")
+            .json(&serde_json::json!({
+                "orgId": org_id,
+                "wallet": evm_wallet,
+                "kind": "SIWE"
+            }))
+            .send()
+            .await
+            .expect("siwe ch");
+        assert_eq!(siwe_ch_resp.status(), 200);
+        let siwe_ch: Challenge = siwe_ch_resp.json().await.expect("siwe ch json");
+        let msg_bytes = auth::base64_decode(&siwe_ch.payload).expect("b64");
+        let digest = identity_r3::eip191_personal_sign_hash(&msg_bytes);
+        let (esig, rec_id) = evm_sk.sign_prehash_recoverable(&digest).expect("sign");
+        let mut sig65 = [0u8; 65];
+        sig65[..64].copy_from_slice(&esig.to_bytes());
+        sig65[64] = rec_id.to_byte() + 27;
+        let siwe_sig = auth::base64_encode(&sig65);
+
+        let siwe_link_resp = client
+            .post(format!("{base}/api/v1/treasuries/{tr_id}/accounts"))
+            .header("origin", "https://orbitra.example")
+            .header("cookie", &cookie_pair)
+            .header("x-orbitra-csrf", &csrf)
+            .header("idempotency-key", "00000000-0000-4000-8000-000000000103")
+            .json(&serde_json::json!({
+                "address": evm_wallet,
+                "network": "eip155:11155111",
+                "proof": {
+                    "challengeId": siwe_ch.id,
+                    "signature": siwe_sig
+                }
+            }))
+            .send()
+            .await
+            .expect("siwe link");
+        assert_eq!(siwe_link_resp.status(), 201);
     }
 }
 

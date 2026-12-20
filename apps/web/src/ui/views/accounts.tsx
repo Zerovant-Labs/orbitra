@@ -135,7 +135,7 @@ function readGuardMessage(result: ActionGuardResult): string | null {
 
 export function AccountsView() {
   const treasury = useTreasury();
-  const { state, guard, linkAccountAddress, unlinkAccountAddress, openWalletPicker } = treasury;
+  const { state, guard, linkAccountAddressAsync, unlinkAccountAddress, openWalletPicker } = treasury;
   const [address, setAddress] = useState<string>(
     state.mode === "LOCAL" ? FIXTURE_IDS.stellarOperator : "",
   );
@@ -199,7 +199,7 @@ export function AccountsView() {
     setLinking(true);
     setLinkNotice(null);
     try {
-      const res = await Promise.resolve(linkAccountAddress(targetAddress, network));
+      const res = await linkAccountAddressAsync(targetAddress, network);
       setFeedback(res);
       const detail = readGuardMessage(res);
       if (res.allowed) {
@@ -208,8 +208,8 @@ export function AccountsView() {
           message:
             detail ??
             (isSepoliaSelected
-              ? `Sepolia EOA link requested for ${truncateAddress(targetAddress)} via EIP-1193 SIWE.`
-              : `Stellar account link requested for ${truncateAddress(targetAddress)} via SEP-10.`),
+              ? `Sepolia EOA linked for ${truncateAddress(targetAddress)} via EIP-1193 SIWE.`
+              : `Stellar account linked for ${truncateAddress(targetAddress)} via SEP-10.`),
         });
       } else {
         setLinkNotice({

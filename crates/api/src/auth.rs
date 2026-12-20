@@ -408,6 +408,11 @@ impl AuthState {
             .expect("auth signing secret read lock")
     }
 
+    pub(crate) fn testnet_server_pubkey(&self) -> Option<[u8; 32]> {
+        self.auth_signing_secret()
+            .map(|secret| SigningKey::from_bytes(&secret).verifying_key().to_bytes())
+    }
+
     pub fn store_challenge(&self, rec: ChallengeRecord) {
         let mut store = self.store.write().expect("auth store write lock");
         store.challenges.insert(rec.id.clone(), rec);

@@ -105,7 +105,7 @@ export function OnboardingView() {
     issueWalletChallenge,
     verifyWalletSession,
     createTreasuryDraft,
-    linkAccountAddress,
+    linkAccountAddressAsync,
   } = useTreasury();
 
   const isLocal = state.mode === "LOCAL";
@@ -333,13 +333,13 @@ export function OnboardingView() {
     setBindNotice(null);
     try {
       const targetAddr = bindAddr.trim();
-      const res = await Promise.resolve(linkAccountAddress(targetAddr, bindNet));
+      const res = await linkAccountAddressAsync(targetAddr, bindNet);
       setFeedback(res);
       if (res.allowed) {
         setBindNotice(
           bindNet === "eip155:11155111"
-            ? `Sepolia EOA SIWE link prepared for ${truncateAddress(targetAddr)}.`
-            : `Stellar SEP-10 link prepared for ${truncateAddress(targetAddr)}.`,
+            ? `Sepolia EOA SIWE linked for ${truncateAddress(targetAddr)}.`
+            : `Stellar SEP-10 linked for ${truncateAddress(targetAddr)}.`,
         );
       } else if (res.reason) {
         setBindNotice(res.reason);

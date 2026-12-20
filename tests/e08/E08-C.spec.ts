@@ -1150,4 +1150,110 @@ describe("E08-C (ORB-REQ-031 / INV-031 / T-031) - Wallet, Session, Confirm & Liv
       else process.env.ORBITRA_API_URL = prevUrl;
     }
   });
+
+  it("uses treasury-scoped account link challenge endpoint for SEP-10 and SIWE", async () => {
+    const calls: Array<{ url: string; method: string; csrf: string | null; body: unknown }> = [];
+    const client = new session.OrbitraSessionClient({
+      baseUrl: "http://127.0.0.1:3000",
+      origin: "http://127.0.0.1:3000",
+      csrf: "csrf-link-test",
+      fetchFn: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const headers = new Headers(init?.headers);
+        const rawBody = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+        if (url.endsWith("/auth/verify")) {
+          return new Response(
+            JSON.stringify({
+              user: {
+                id: "00000000-0000-4000-8000-000000000010",
+                orgId: "00000000-0000-4000-8000-000000000011",
+                wallet: VALID_STELLAR_G,
+                role: "ADMIN",
+                enabled: true,
+              },
+              expiresAt: new Date(Date.now() + 300_000).toISOString(),
+            }),
+            {
+              status: 200,
+              headers: {
+                "content-type": "application/json",
+                "x-orbitra-csrf": "csrf-link-test",
+              },
+            },
+          );
+        }
+        calls.push({
+          url,
+          method: init?.method ?? "GET",
+          csrf: headers.get("x-orbitra-csrf"),
+          body: rawBody,
+        });
+        if (url.endsWith("/accounts/challenge")) {
+          return new Response(
+            JSON.stringify({
+              id: "11111111-1111-4111-8111-111111111111",
+              payload: Buffer.from("link-challenge").toString("base64"),
+              expiresAt: new Date(Date.now() + 120_000).toISOString(),
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (url.endsWith("/accounts")) {
+          return new Response(
+            JSON.stringify({
+              id: "22222222-2222-4222-8222-222222222222",
+              orgId: "00000000-0000-4000-8000-000000000011",
+              treasuryId: "00000000-0000-4000-8000-000000000012",
+              network: "eip155:11155111",
+              address: VALID_EVM_ADDR.toLowerCase(),
+              verifiedAt: new Date().toISOString(),
+              enabled: true,
+            }),
+            { status: 201, headers: { "content-type": "application/json" } },
+          );
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      },
+    });
+
+    await client.verifySep10Session({
+      challengeId: "00000000-0000-4000-8000-000000000099",
+      signature: "AAAA",
+      csrfToken: "csrf-link-test",
+    });
+
+    const sepCh = await client.requestLinkAccountChallenge(
+      "00000000-0000-4000-8000-000000000012",
+      {
+        orgId: "00000000-0000-4000-8000-000000000011",
+        wallet: VALID_STELLAR_G,
+        kind: "SEP10",
+      },
+    );
+    assert.equal(sepCh.id, "11111111-1111-4111-8111-111111111111");
+
+    const binding = await client.bindSepoliaAccountWithSiwe({
+      treasuryId: "00000000-0000-4000-8000-000000000012",
+      orgId: "00000000-0000-4000-8000-000000000011",
+      address: VALID_EVM_ADDR,
+      chainId: "0xaa36a7",
+      signSiweChallenge: async () => `0x${"ab".repeat(65)}`,
+    });
+    assert.equal(binding.enabled, true);
+    assert.equal(calls.length, 3);
+    assert.equal(
+      calls[0]?.url.endsWith("/api/v1/treasuries/00000000-0000-4000-8000-000000000012/accounts/challenge"),
+      true,
+    );
+    assert.equal(calls[0]?.csrf, "csrf-link-test");
+    assert.equal(
+      calls[1]?.url.endsWith("/api/v1/treasuries/00000000-0000-4000-8000-000000000012/accounts/challenge"),
+      true,
+    );
+    assert.equal(calls[1]?.csrf, "csrf-link-test");
+    assert.equal(
+      calls[2]?.url.endsWith("/api/v1/treasuries/00000000-0000-4000-8000-000000000012/accounts"),
+      true,
+    );
+  });
 });

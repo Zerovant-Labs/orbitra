@@ -2404,8 +2404,9 @@ impl PgStore {
         let challenge_rows = sqlx::query(
             "SELECT id::text, org_id::text, wallet, kind, \
              to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, used, \
-             COALESCE(payload_b64, ''), COALESCE(expected_domain, ''), COALESCE(expected_uri, ''), COALESCE(nonce, '') \
-             FROM orb_challenge WHERE org_id = $1::uuid",
+             COALESCE(payload_b64, ''), COALESCE(expected_domain, ''), COALESCE(expected_uri, ''), COALESCE(nonce, ''), \
+             COALESCE(treasury_id::text, '') \
+             FROM orb_challenge WHERE org_id = $1::uuid AND purpose = 'LINK_ACCOUNT'",
         )
         .bind(org_id)
         .fetch_all(&mut **tx)
@@ -2413,14 +2414,27 @@ impl PgStore {
         .map_err(|e| format!("hydrate orb_challenge: {e}"))?;
         for r in challenge_rows {
             let id: String = r.get("id");
+            let ch_org_id: String = r.get("org_id");
             let kind: ProofKind = enum_from_db_str(r.get::<&str, _>("kind"))?;
             let exp_s: String = r.get("expires_at");
             let expires_at = parse_rfc3339_utc_seconds(&exp_s).unwrap_or(0);
+            let nonce: String = r.get(9);
+            let tr_id: String = r.get(10);
+            let request_id = if kind == ProofKind::Siwe && !nonce.is_empty() {
+                let scope = if tr_id.is_empty() {
+                    ch_org_id.as_str()
+                } else {
+                    tr_id.as_str()
+                };
+                format!("LINK_ACCOUNT:{ch_org_id}:{scope}")
+            } else {
+                String::new()
+            };
             loaded.link_challenges.insert(
                 id.clone(),
                 IssuedLinkChallenge {
                     id,
-                    org_id: r.get("org_id"),
+                    org_id: ch_org_id,
                     wallet: r.get("wallet"),
                     kind,
                     payload_b64: r.get(6),
@@ -2428,8 +2442,8 @@ impl PgStore {
                     used: r.get("used"),
                     expected_domain: r.get(7),
                     expected_uri: r.get(8),
-                    nonce: r.get(9),
-                    request_id: String::new(),
+                    nonce,
+                    request_id,
                     server_pubkey: None,
                 },
             );
@@ -2761,7 +2775,16 @@ impl PgStore {
                 s.invitations.insert(inv_id, inv);
             }
             for (ch_id, ch) in org_buf.link_challenges {
-                s.link_challenges.insert(ch_id, ch);
+                let mut merged = ch;
+                if let Some(existing) = s.link_challenges.get(&ch_id) {
+                    if merged.server_pubkey.is_none() {
+                        merged.server_pubkey = existing.server_pubkey;
+                    }
+                    if merged.request_id.is_empty() {
+                        merged.request_id = existing.request_id.clone();
+                    }
+                }
+                s.link_challenges.insert(ch_id, merged);
             }
             for (pid, prep) in org_buf.preparations {
                 let keep_existing = s.preparations.get(&pid).is_some_and(|ex| {
