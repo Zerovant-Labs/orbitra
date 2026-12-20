@@ -25,6 +25,7 @@ import {
   WalletError,
   connectEvmWallet,
   connectStellarWallet,
+  decodeBase64Utf8,
   isLikelySorobanTxXdr,
   parsePreparedEnvelope,
   subscribeWalletEvents,
@@ -2375,14 +2376,15 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               address: address.trim(),
               chainId: "0xaa36a7",
               signSiweChallenge: async (payload) => {
+                const messageUtf8 = decodeBase64Utf8(payload) ?? payload;
                 const scope = walletController?.getSnapshot().activeScope;
                 if (walletController && scope?.ecosystem === "evm" && scope.networkMatched) {
-                  const res = await walletController.signEvmPersonalMessage(payload);
+                  const res = await walletController.signEvmPersonalMessage(messageUtf8);
                   return res.signature;
                 }
                 const sig = await eth.request({
                   method: "personal_sign",
-                  params: [payload, address.trim()],
+                  params: [messageUtf8, address.trim()],
                 });
                 return String(sig ?? "");
               },
@@ -3791,11 +3793,11 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         try {
           let signature = "";
           if (kind === "SIWE") {
+            const rawPayload = challengePayload ?? challengeId;
+            const messageUtf8 = decodeBase64Utf8(rawPayload) ?? rawPayload;
             const ctrlScope = walletController?.getSnapshot().activeScope;
             if (walletController && ctrlScope?.ecosystem === "evm" && ctrlScope.networkMatched) {
-              const res = await walletController.signEvmPersonalMessage(
-                challengePayload ?? challengeId
-              );
+              const res = await walletController.signEvmPersonalMessage(messageUtf8);
               signature = res.signature;
             } else {
               const eth = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
@@ -3810,7 +3812,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               }
               const signed = await eth.request({
                 method: "personal_sign",
-                params: [challengePayload ?? challengeId, walletAddress.trim()],
+                params: [messageUtf8, walletAddress.trim()],
               });
               signature = String(signed ?? "");
             }
