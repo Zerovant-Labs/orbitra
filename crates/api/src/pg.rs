@@ -305,6 +305,16 @@ impl PgStore {
     }
 
     pub async fn bootstrap_org(&self, org: &Organization) -> Result<(), String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("bootstrap_org begin {}: {e}", org.id))?;
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(&org.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("bootstrap_org set_config {}: {e}", org.id))?;
         sqlx::query(
             "INSERT INTO orb_organization (id, name, created_at) \
              VALUES ($1::uuid, $2, $3::timestamptz) \
@@ -313,14 +323,27 @@ impl PgStore {
         .bind(&org.id)
         .bind(&org.name)
         .bind(&org.created_at)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(|e| format!("bootstrap_org {}: {e}", org.id))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("bootstrap_org commit {}: {e}", org.id))?;
         Ok(())
     }
 
     pub async fn bootstrap_user(&self, user: &User) -> Result<(), String> {
         let role = enum_to_db_str(&user.role)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("bootstrap_user begin {}: {e}", user.id))?;
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(&user.org_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("bootstrap_user set_config {}: {e}", user.id))?;
         sqlx::query(
             "INSERT INTO orb_user (id, org_id, wallet, role, enabled) \
              VALUES ($1::uuid, $2::uuid, $3, $4, $5) \
@@ -331,9 +354,12 @@ impl PgStore {
         .bind(&user.wallet)
         .bind(&role)
         .bind(user.enabled)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(|e| format!("bootstrap_user {}: {e}", user.id))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("bootstrap_user commit {}: {e}", user.id))?;
         Ok(())
     }
 

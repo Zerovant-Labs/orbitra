@@ -2269,13 +2269,23 @@ async fn persist_after_mutation(
     let path = request.uri().path().to_owned();
     let is_broadcast_route =
         path.starts_with("/api/v1/preparations/") && path.ends_with("/broadcast");
+    // Direct-PG R3 auth routes commit org/user/challenge/session atomically inside their handlers.
+    // Never follow them with a snapshot sync that could turn a committed 201+Set-Cookie into 503.
+    let is_direct_pg_auth_route = matches!(
+        path.as_str(),
+        "/api/v1/auth/register/challenge"
+            | "/api/v1/auth/register/verify"
+            | "/api/v1/auth/invitations/challenge"
+            | "/api/v1/auth/invitations/accept"
+            | "/api/v1/auth/select-organization"
+    );
     let is_mutation = !matches!(
         *request.method(),
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
     );
     // Broadcast commits claim and outcome via direct PostgreSQL transactions (AUD-002),
     // independent of HTTP status class (202/422/502). Never snapshot-sync or roll it back.
-    if is_broadcast_route {
+    if is_broadcast_route || is_direct_pg_auth_route {
         return next.run(request).await;
     }
     let has_pg = state
@@ -2307,9 +2317,10 @@ async fn persist_after_mutation(
                         }
                     }
                     let trace_id = state.auth.next_trace_id();
+                    let safe_stage = err.split(':').next().unwrap_or("sync_error");
+                    eprintln!("orbitra-api persist_after_mutation failed path={path} trace_id={trace_id} stage={safe_stage}");
                     let mut resp = ApiError::dependency_unavailable(trace_id).into_response();
                     apply_private_headers(resp.headers_mut());
-                    let _ = err;
                     return resp;
                 }
             }
