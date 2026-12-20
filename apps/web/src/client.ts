@@ -3186,6 +3186,27 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     async (preferredKind?: "SEP10" | "SIWE"): Promise<ActionGuardResult> => {
       const kind: "SEP10" | "SIWE" =
         preferredKind ?? (state.activeNetwork === "eip155:11155111" ? "SIWE" : "SEP10");
+      const targetEcosystem = kind === "SEP10" ? "stellar" : "evm";
+      const ctrlScope = walletController?.getSnapshot().activeScope;
+      if (ctrlScope && ctrlScope.ecosystem === targetEcosystem && ctrlScope.networkMatched) {
+        setState((prev) => ({
+          ...prev,
+          walletConnected: true,
+          sessionAuthenticated: prev.role !== "PUBLIC",
+          activeNetwork: ctrlScope.networkId,
+          activeAddress: ctrlScope.address,
+          activePreparation: null,
+          discardedPreparationReason: null,
+          lastError: null,
+          toast: `Connected ${ctrlScope.address} via browser wallet.`,
+        }));
+        return {
+          allowed: true,
+          reason: "",
+          nextStep: "",
+          address: ctrlScope.address,
+        };
+      }
       try {
         const connected =
           kind === "SEP10" ? await connectStellarWallet() : await connectEvmWallet();
@@ -3248,7 +3269,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         };
       }
     },
-    [state.activeNetwork, state.mode]
+    [state.activeNetwork, state.mode, walletController]
   );
 
   const issueWalletChallenge = useCallback(
@@ -3403,6 +3424,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             challengeId,
             signature,
           });
+          saveLastOrgId(identity.user.orgId);
           setState((prev) => ({
             ...prev,
             walletConnected: true,
