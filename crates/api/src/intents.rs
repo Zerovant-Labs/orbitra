@@ -1093,6 +1093,10 @@ pub async fn approve_intent(
                 expires_at_secs,
                 tx_hash: None,
                 closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: None,
                 action: GovernanceAction::ApproveIntent {
                     intent_id: intent_id.to_owned(),
                     approver_user_id: ctx.session.user.id.clone(),
@@ -1526,6 +1530,10 @@ pub async fn prepare_intent(
                 expires_at_secs,
                 tx_hash: None,
                 closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: None,
                 action: GovernanceAction::IntentPhase {
                     intent_id: intent_id.to_owned(),
                     phase: body.phase,
@@ -2023,6 +2031,10 @@ pub async fn retry_intent(
                 expires_at_secs,
                 tx_hash: None,
                 closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: None,
                 action: GovernanceAction::IntentRetry {
                     intent_id: intent_id.to_owned(),
                     attempt,
@@ -2184,6 +2196,10 @@ pub async fn reclaim_intent(
                 expires_at_secs,
                 tx_hash: None,
                 closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: None,
                 action: GovernanceAction::IntentReclaim {
                     intent_id: intent_id.to_owned(),
                     digest: body.digest,

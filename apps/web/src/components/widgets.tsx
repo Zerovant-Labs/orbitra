@@ -12,18 +12,21 @@ export function CopyCodeButton({
   text: string;
   label?: string;
 }) {
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
   async function handleCopy() {
     try {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
+      if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+        setCopyState("failed");
+        window.setTimeout(() => setCopyState("idle"), 2500);
+        return;
       }
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(text);
+      setCopyState("copied");
+      window.setTimeout(() => setCopyState("idle"), 2000);
     } catch {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      setCopyState("failed");
+      window.setTimeout(() => setCopyState("idle"), 2500);
     }
   }
 
@@ -35,10 +38,10 @@ export function CopyCodeButton({
         onClick={handleCopy}
         aria-label={`${label} snippet`}
       >
-        {copied ? "Copied" : label}
+        {copyState === "copied" ? "Copied" : copyState === "failed" ? "Copy failed" : label}
       </button>
       <span className="orb-muted" aria-live="polite">
-        {copied ? "Copied." : ""}
+        {copyState === "copied" ? "Copied." : copyState === "failed" ? "Clipboard unavailable." : ""}
       </span>
     </span>
   );
@@ -52,12 +55,12 @@ export function CodeBlockPanel({
   language: string;
 }) {
   return (
-    <div className="orb-code-block">
-      <div className="orb-code-header">
+    <div className="orb-code-block" style={{ minWidth: 0, maxWidth: "100%" }}>
+      <div className="orb-code-header" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
         <span className="orb-mono">{language}</span>
         <CopyCodeButton text={code} label="Copy" />
       </div>
-      <pre className="orb-code-pre">
+      <pre className="orb-code-pre" style={{ maxWidth: "100%", overflowX: "auto", overscrollBehaviorX: "contain" }}>
         <code>{code}</code>
       </pre>
     </div>

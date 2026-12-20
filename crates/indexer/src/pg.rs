@@ -8,6 +8,7 @@ const MIGRATION_0002_SQL: &str = include_str!("../../../migrations/0002_projecti
 const MIGRATION_0003_SQL: &str = include_str!("../../../migrations/0003_r3_auth.sql");
 const MIGRATION_0004_SQL: &str = include_str!("../../../migrations/0004_r3_preparations.sql");
 const MIGRATION_0005_SQL: &str = include_str!("../../../migrations/0005_r3_observations.sql");
+const MIGRATION_0006_SQL: &str = include_str!("../../../migrations/0006_r3_durable_actions.sql");
 
 #[derive(Clone, Debug)]
 pub struct PgIndexerStore {
@@ -138,6 +139,21 @@ impl PgIndexerStore {
                         .await
                         .map_err(|e| format!("apply {name} failed: {e}"))?;
                 }
+            }
+            let has_action_payload: bool = sqlx::query_scalar(
+                "SELECT EXISTS ( \
+                   SELECT 1 FROM information_schema.columns \
+                   WHERE table_schema = 'public' AND table_name = 'orb_preparation' AND column_name = 'action_payload' \
+                 )",
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| format!("schema check orb_preparation.action_payload failed: {e}"))?;
+            if !has_action_payload {
+                sqlx::raw_sql(MIGRATION_0006_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0006_r3_durable_actions.sql failed: {e}"))?;
             }
             Ok(())
         }

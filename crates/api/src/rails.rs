@@ -61,6 +61,8 @@ pub struct ApiRailConfig {
     pub funding_source_eoa: String,
     pub live_probe_routes: bool,
     pub live_verified_routes: BTreeSet<String>,
+    pub r3_policy_wasm_hash: Option<[u8; 32]>,
+    pub r3_default_rails: Vec<String>,
 }
 
 impl Default for ApiRailConfig {
@@ -109,6 +111,24 @@ impl Default for ApiRailConfig {
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned)
             .collect();
+        let r3_policy_wasm_hash = std::env::var("ORBITRA_R3_POLICY_WASM_HASH")
+            .ok()
+            .and_then(|v| {
+                let s = v.trim();
+                let raw = s.strip_prefix("0x").unwrap_or(s);
+                if raw.len() != 64 {
+                    return None;
+                }
+                let prefixed = format!("0x{}", raw.to_ascii_lowercase());
+                axelar_parse_hex32(&prefixed).ok()
+            });
+        let r3_default_rails = std::env::var("ORBITRA_R3_DEFAULT_RAILS")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .collect();
 
         Self {
             mode: "LOCAL".to_owned(),
@@ -146,6 +166,8 @@ impl Default for ApiRailConfig {
             funding_source_eoa,
             live_probe_routes,
             live_verified_routes,
+            r3_policy_wasm_hash,
+            r3_default_rails,
         }
     }
 }
@@ -975,6 +997,240 @@ pub async fn try_prepare_soroban_invoke_xdr(
         Some(&tx_data_raw),
     );
     Some(base64_encode(&final_tx))
+}
+
+pub fn derive_create_contract_id(
+    network_id: [u8; 32],
+    deployer_pk: [u8; 32],
+    salt: [u8; 32],
+) -> Option<String> {
+    use stellar_xdr::curr::{
+        AccountId, ContractIdPreimage, ContractIdPreimageFromAddress, Hash, HashIdPreimage,
+        HashIdPreimageContractId, Limits, PublicKey, ScAddress, Uint256, WriteXdr,
+    };
+    let preimage = HashIdPreimage::ContractId(HashIdPreimageContractId {
+        network_id: Hash(network_id),
+        contract_id_preimage: ContractIdPreimage::Address(ContractIdPreimageFromAddress {
+            address: ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(
+                deployer_pk,
+            )))),
+            salt: Uint256(salt),
+        }),
+    });
+    let bytes = preimage.to_xdr(Limits::len(16 * 1024)).ok()?;
+    let id = crate::auth::sha256(&bytes);
+    Some(stellar_strkey::Contract(id).to_string())
+}
+
+fn strkey_to_sc_address(raw: &str) -> Option<stellar_xdr::curr::ScAddress> {
+    use stellar_xdr::curr::{AccountId, ContractId, Hash, PublicKey, ScAddress, Uint256};
+    if let Ok(pk) = decode_stellar_strkey(raw, Some(StellarAddressKind::Account)) {
+        return Some(ScAddress::Account(AccountId(
+            PublicKey::PublicKeyTypeEd25519(Uint256(pk)),
+        )));
+    }
+    if let Ok(cid) = decode_stellar_strkey(raw, Some(StellarAddressKind::Contract)) {
+        return Some(ScAddress::Contract(ContractId(Hash(cid))));
+    }
+    None
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn try_prepare_create_treasury_xdr(
+    soroban_rpc_url: &str,
+    signer: &str,
+    wasm_hash: [u8; 32],
+    salt: [u8; 32],
+    admins: &[String],
+    operators: &[String],
+    epoch: [u8; 32],
+    rails: &[String],
+) -> Option<(String, String)> {
+    use stellar_xdr::curr::{
+        AccountId, ContractExecutable, ContractIdPreimage, ContractIdPreimageFromAddress,
+        CreateContractArgsV2, Hash, HostFunction, InvokeHostFunctionOp, LedgerEntryData,
+        LedgerKey, LedgerKeyAccount, Limits, Memo, Operation, OperationBody, Preconditions,
+        PublicKey, ReadXdr, ScAddress, ScBytes, ScVal, ScVec, SequenceNumber,
+        SorobanAuthorizationEntry, SorobanTransactionData, Transaction, TransactionEnvelope,
+        TransactionExt, TransactionV1Envelope, Uint256, VecM, WriteXdr,
+    };
+
+    let url = soroban_rpc_url.trim();
+    if !url.starts_with("https://") && !url.starts_with("http://127.0.0.1") {
+        return None;
+    }
+    if admins.is_empty()
+        || admins.len() > 8
+        || operators.is_empty()
+        || operators.len() > 8
+        || rails.is_empty()
+        || rails.len() > 8
+        || admins[0] != signer
+    {
+        return None;
+    }
+
+    let signer_pk = decode_stellar_strkey(signer, Some(StellarAddressKind::Account)).ok()?;
+    let network_id = stellar_testnet_network_hash();
+    let expected_contract_id = derive_create_contract_id(network_id, signer_pk, salt)?;
+
+    let mut admin_vals = Vec::with_capacity(admins.len());
+    for a in admins {
+        admin_vals.push(ScVal::Address(strkey_to_sc_address(a)?));
+    }
+    let mut op_vals = Vec::with_capacity(operators.len());
+    for o in operators {
+        op_vals.push(ScVal::Address(strkey_to_sc_address(o)?));
+    }
+    let mut rail_vals = Vec::with_capacity(rails.len());
+    for r in rails {
+        let cid = decode_stellar_strkey(r, Some(StellarAddressKind::Contract)).ok()?;
+        rail_vals.push(ScVal::Address(ScAddress::Contract(
+            stellar_xdr::curr::ContractId(Hash(cid)),
+        )));
+    }
+    let ctor_args: VecM<ScVal> = vec![
+        ScVal::Vec(Some(ScVec(admin_vals.try_into().ok()?))),
+        ScVal::Vec(Some(ScVec(op_vals.try_into().ok()?))),
+        ScVal::Bytes(ScBytes(epoch.to_vec().try_into().ok()?)),
+        ScVal::Vec(Some(ScVec(rail_vals.try_into().ok()?))),
+    ]
+    .try_into()
+    .ok()?;
+
+    let limits = Limits::len(128 * 1024);
+    let account_key = LedgerKey::Account(LedgerKeyAccount {
+        account_id: AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(signer_pk))),
+    });
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .ok()?;
+    let ledger_req = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "getLedgerEntries",
+        "params": { "keys": [account_key.to_xdr_base64(limits.clone()).ok()?] }
+    });
+    let ledger_resp: serde_json::Value = client
+        .post(url)
+        .json(&ledger_req)
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let entry_b64 = ledger_resp
+        .get("result")?
+        .get("entries")?
+        .as_array()?
+        .first()?
+        .get("xdr")?
+        .as_str()?;
+    let entry_data = LedgerEntryData::from_xdr_base64(entry_b64, limits.clone()).ok()?;
+    let seq_num = match entry_data {
+        LedgerEntryData::Account(acc) => acc.seq_num.0,
+        _ => return None,
+    };
+    let next_seq = seq_num.checked_add(1)?;
+
+    let preimage = ContractIdPreimage::Address(ContractIdPreimageFromAddress {
+        address: ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(
+            signer_pk,
+        )))),
+        salt: Uint256(salt),
+    });
+    let host_fn = HostFunction::CreateContractV2(CreateContractArgsV2 {
+        contract_id_preimage: preimage,
+        executable: ContractExecutable::Wasm(Hash(wasm_hash)),
+        constructor_args: ctor_args,
+    });
+    let sim_env = TransactionEnvelope::Tx(TransactionV1Envelope {
+        tx: Transaction {
+            source_account: stellar_xdr::curr::MuxedAccount::Ed25519(Uint256(signer_pk)),
+            fee: 100,
+            seq_num: SequenceNumber(next_seq),
+            cond: Preconditions::None,
+            memo: Memo::None,
+            operations: vec![Operation {
+                source_account: None,
+                body: OperationBody::InvokeHostFunction(InvokeHostFunctionOp {
+                    host_function: host_fn.clone(),
+                    auth: VecM::default(),
+                }),
+            }]
+            .try_into()
+            .ok()?,
+            ext: TransactionExt::V0,
+        },
+        signatures: VecM::default(),
+    });
+    let sim_req = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "simulateTransaction",
+        "params": { "transaction": sim_env.to_xdr_base64(limits.clone()).ok()? }
+    });
+    let sim_resp: serde_json::Value = client
+        .post(url)
+        .json(&sim_req)
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let res = sim_resp.get("result")?;
+    if res.get("error").is_some_and(|v| !v.is_null()) {
+        return None;
+    }
+    let tx_data =
+        SorobanTransactionData::from_xdr_base64(res.get("transactionData")?.as_str()?, limits.clone())
+            .ok()?;
+    let min_fee = match res.get("minResourceFee")? {
+        serde_json::Value::String(s) => s.parse::<u64>().ok()?,
+        serde_json::Value::Number(n) => n.as_u64()?,
+        _ => return None,
+    };
+    let mut auth_entries: Vec<SorobanAuthorizationEntry> = Vec::new();
+    if let Some(auth_arr) = res
+        .get("results")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first())
+        .and_then(|r| r.get("auth"))
+        .and_then(|v| v.as_array())
+    {
+        for item in auth_arr {
+            let s = item.as_str()?;
+            let entry = SorobanAuthorizationEntry::from_xdr_base64(s, limits.clone()).ok()?;
+            auth_entries.push(entry);
+        }
+    }
+    let final_env = TransactionEnvelope::Tx(TransactionV1Envelope {
+        tx: Transaction {
+            source_account: stellar_xdr::curr::MuxedAccount::Ed25519(Uint256(signer_pk)),
+            fee: 100u32.saturating_add(u32::try_from(min_fee).unwrap_or(u32::MAX)),
+            seq_num: SequenceNumber(next_seq),
+            cond: Preconditions::None,
+            memo: Memo::None,
+            operations: vec![Operation {
+                source_account: None,
+                body: OperationBody::InvokeHostFunction(InvokeHostFunctionOp {
+                    host_function: host_fn,
+                    auth: auth_entries.try_into().ok()?,
+                }),
+            }]
+            .try_into()
+            .ok()?,
+            ext: TransactionExt::V1(tx_data),
+        },
+        signatures: VecM::default(),
+    });
+    Some((
+        final_env.to_xdr_base64(limits).ok()?,
+        expected_contract_id,
+    ))
 }
 
 pub async fn try_prepare_soroban_xdr(
@@ -1810,5 +2066,168 @@ mod tests {
             assert_eq!(&raw[0..4], &2u32.to_be_bytes());
             assert!(raw.windows(fn_name.len()).any(|w| w == fn_name.as_bytes()));
         }
+    }
+
+    #[test]
+    fn dep_01_to_05_create_treasury_xdr_canonical_and_fail_closed() {
+        use stellar_xdr::curr::{
+            AccountEntry, AccountEntryExt, AccountId, HostFunction, LedgerEntryData, Limits,
+            OperationBody, PublicKey, ReadXdr, SequenceNumber, SorobanResources,
+            SorobanTransactionData, SorobanTransactionDataExt, String32, Thresholds,
+            TransactionEnvelope, Uint256, WriteXdr,
+        };
+        let admin = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+        let op = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+        let rail = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
+        let admin_pk = decode_stellar_strkey(admin, Some(StellarAddressKind::Account)).unwrap();
+        let net = stellar_testnet_network_hash();
+        let salt_a = [0x11u8; 32];
+        let salt_b = [0x12u8; 32];
+        let cid_a1 = derive_create_contract_id(net, admin_pk, salt_a).expect("cid a1");
+        let cid_a2 = derive_create_contract_id(net, admin_pk, salt_a).expect("cid a2");
+        let cid_b = derive_create_contract_id(net, admin_pk, salt_b).expect("cid b");
+        assert!(cid_a1.starts_with('C') && cid_a1.len() == 56);
+        assert_eq!(cid_a1, cid_a2);
+        assert_ne!(cid_a1, cid_b);
+
+        let limits = Limits::len(128 * 1024);
+        let entry_b64 = LedgerEntryData::Account(AccountEntry {
+            account_id: AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(admin_pk))),
+            balance: 1_000_000_000,
+            seq_num: SequenceNumber(41),
+            num_sub_entries: 0,
+            inflation_dest: None,
+            flags: 0,
+            home_domain: String32::default(),
+            thresholds: Thresholds([1, 0, 0, 0]),
+            signers: Default::default(),
+            ext: AccountEntryExt::V0,
+        })
+        .to_xdr_base64(limits.clone())
+        .unwrap();
+        let tx_data_b64 = SorobanTransactionData {
+            ext: SorobanTransactionDataExt::V0,
+            resources: SorobanResources {
+                footprint: Default::default(),
+                instructions: 100_000,
+                disk_read_bytes: 512,
+                write_bytes: 512,
+            },
+            resource_fee: 42_000,
+        }
+        .to_xdr_base64(limits.clone())
+        .unwrap();
+
+        // Happy path (DEP-01/DEP-02): builds valid CreateContractV2 with 4 constructor args.
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock rpc");
+        let port = listener.local_addr().unwrap().port();
+        let entry_b64_ok = entry_b64.clone();
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buf = vec![0u8; 16384];
+                let n = stream.read(&mut buf).expect("read");
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let body = if req.contains("getLedgerEntries") {
+                    format!(
+                        r#"{{"jsonrpc":"2.0","id":1,"result":{{"entries":[{{"xdr":"{entry_b64_ok}"}}]}}}}"#
+                    )
+                } else {
+                    format!(
+                        r#"{{"jsonrpc":"2.0","id":2,"result":{{"minResourceFee":"42000","transactionData":"{tx_data_b64}","results":[{{"auth":[]}}]}}}}"#
+                    )
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream.write_all(resp.as_bytes()).expect("write");
+            }
+        });
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("rt");
+        let (xdr_b64, got_cid) = rt
+            .block_on(try_prepare_create_treasury_xdr(
+                &format!("http://127.0.0.1:{port}"),
+                admin,
+                [0xaa; 32],
+                salt_a,
+                &[admin.to_owned()],
+                &[op.to_owned()],
+                [0xbb; 32],
+                &[rail.to_owned()],
+            ))
+            .expect("create treasury xdr");
+        assert_eq!(got_cid, cid_a1);
+        let parsed = TransactionEnvelope::from_xdr_base64(&xdr_b64, limits).expect("decode env");
+        match parsed {
+            TransactionEnvelope::Tx(v1) => {
+                assert_eq!(v1.tx.seq_num.0, 42);
+                assert_eq!(v1.tx.fee, 42_100);
+                match &v1.tx.operations.as_slice()[0].body {
+                    OperationBody::InvokeHostFunction(inv) => match &inv.host_function {
+                        HostFunction::CreateContractV2(args) => {
+                            assert_eq!(args.constructor_args.len(), 4);
+                        }
+                        _ => panic!("expected CreateContractV2"),
+                    },
+                    _ => panic!("expected InvokeHostFunction"),
+                }
+            }
+            _ => panic!("expected Tx V1"),
+        }
+
+        // Simulation error (DEP-04) fails closed returning None.
+        let err_listener = TcpListener::bind("127.0.0.1:0").expect("bind err rpc");
+        let err_port = err_listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = err_listener.accept().expect("accept");
+                let mut buf = vec![0u8; 16384];
+                let n = stream.read(&mut buf).expect("read");
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let body = if req.contains("getLedgerEntries") {
+                    format!(
+                        r#"{{"jsonrpc":"2.0","id":1,"result":{{"entries":[{{"xdr":"{entry_b64}"}}]}}}}"#
+                    )
+                } else {
+                    r#"{"jsonrpc":"2.0","id":2,"result":{"error":"Missing wasm entry"}}"#.to_owned()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream.write_all(resp.as_bytes()).expect("write");
+            }
+        });
+        let sim_err = rt.block_on(try_prepare_create_treasury_xdr(
+            &format!("http://127.0.0.1:{err_port}"),
+            admin,
+            [0xaa; 32],
+            salt_a,
+            &[admin.to_owned()],
+            &[op.to_owned()],
+            [0xbb; 32],
+            &[rail.to_owned()],
+        ));
+        assert!(sim_err.is_none());
+
+        // Signer mismatch (DEP-05) fails closed before any RPC call.
+        assert!(rt
+            .block_on(try_prepare_create_treasury_xdr(
+                &format!("http://127.0.0.1:{err_port}"),
+                op,
+                [0xaa; 32],
+                salt_a,
+                &[admin.to_owned()],
+                &[op.to_owned()],
+                [0xbb; 32],
+                &[rail.to_owned()],
+            ))
+            .is_none());
     }
 }

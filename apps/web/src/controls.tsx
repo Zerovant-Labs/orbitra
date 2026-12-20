@@ -29,6 +29,7 @@ import {
 import { WalletConfirmationDialog } from "./confirm";
 import { WalletPickerPanel } from "./components/wallet-panel";
 import { R3OnboardingAccessPanel, R3OrgSettingsPanel } from "./components/r3-org-panels";
+import { R3FundingWizard } from "./components/r3-funding-wizard";
 import type { Eip1193Provider } from "./wallet";
 import { EvidenceTimeline, StatusChip, WorkspaceFeedbackBanner, statusToneForIntent } from "./timeline";
 
@@ -50,24 +51,46 @@ const APP_NAV_ITEMS: readonly { label: string; href: string }[] = [
 const ORBAX_STELLAR_ASSET =
   "stellar:testnet/credit/ORBAX:CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4";
 
-function resolveAssetMeta(assetId: string): { symbol: string; decimals: number } {
-  const upper = assetId.toUpperCase();
-  if (upper.includes("USDC")) {
-    return {
-      symbol: "USDC",
-      decimals: assetId.startsWith("eip155:") ? 6 : 7,
-    };
+export interface AssetMeta {
+  readonly assetId: string;
+  readonly symbol: string;
+  readonly decimals: number;
+}
+
+const CANONICAL_ASSET_REGISTRY: ReadonlyMap<string, AssetMeta> = new Map<string, AssetMeta>([
+  [
+    FIXTURE_IDS.usdcStellarAsset,
+    { assetId: FIXTURE_IDS.usdcStellarAsset, symbol: "USDC", decimals: 7 },
+  ],
+  [
+    FIXTURE_IDS.usdcSepoliaAsset,
+    { assetId: FIXTURE_IDS.usdcSepoliaAsset, symbol: "USDC", decimals: 6 },
+  ],
+  [
+    FIXTURE_IDS.orblzAsset,
+    { assetId: FIXTURE_IDS.orblzAsset, symbol: "ORBLZ", decimals: 7 },
+  ],
+  [
+    "eip155:11155111/erc20/0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342",
+    { assetId: "eip155:11155111/erc20/0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342", symbol: "ORBLZ", decimals: 6 },
+  ],
+  [
+    ORBAX_STELLAR_ASSET,
+    { assetId: ORBAX_STELLAR_ASSET, symbol: "ORBAX", decimals: 6 },
+  ],
+  [
+    "eip155:11155111/erc20/0xd1b6312217c8ce503be60a067a3b70a663941d8a",
+    { assetId: "eip155:11155111/erc20/0xd1b6312217c8ce503be60a067a3b70a663941d8a", symbol: "ORBAX", decimals: 6 },
+  ],
+]);
+
+// Strict exact-key lookup only (AUD-007). Zero substring guesses and zero ASSET/0 fallback.
+function resolveAssetMeta(assetId: string): AssetMeta | null {
+  const entry = CANONICAL_ASSET_REGISTRY.get(assetId) ?? null;
+  if (!entry || !entry.symbol.trim() || !Number.isInteger(entry.decimals) || entry.decimals < 0) {
+    return null;
   }
-  if (upper.includes("ORBLZ")) {
-    return {
-      symbol: "ORBLZ",
-      decimals: assetId.startsWith("eip155:") || upper.endsWith(":OFT") ? 6 : 7,
-    };
-  }
-  if (upper.includes("ORBAX") || upper.includes("CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4") || upper.includes("0XD1B63122")) {
-    return { symbol: "ORBAX", decimals: 6 };
-  }
-  return { symbol: "ASSET", decimals: 0 };
+  return entry;
 }
 
 function routeHasSevenToSixPrecisionLoss(route: RouteId): boolean {
@@ -139,7 +162,10 @@ export function AssetBalanceChart({ balances }: { balances: readonly Balance[] }
   return (
     <div className="orb-stack-24">
       {balances.map((item) => {
-        const { symbol, decimals } = resolveAssetMeta(item.observation.asset);
+        const meta = resolveAssetMeta(item.observation.asset);
+        const symbol = meta?.symbol ?? "UNKNOWN";
+        const fmt = (raw: string) =>
+          meta ? `${formatAtomicAmount(raw, meta.decimals)} ${meta.symbol}` : `${raw} (unknown precision)`;
         const avail = BigInt(item.available);
         const held = BigInt(item.held);
         const inFlight = BigInt(item.inFlight);
@@ -157,7 +183,7 @@ export function AssetBalanceChart({ balances }: { balances: readonly Balance[] }
               <div className="orb-stack-8">
                 <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
                   <span>Available</span>
-                  <span className="orb-num">{formatAtomicAmount(item.available, decimals)} {symbol}</span>
+                  <span className="orb-num">{fmt(item.available)}</span>
                 </div>
                 <div className="orb-ledger-track">
                   <div
@@ -169,7 +195,7 @@ export function AssetBalanceChart({ balances }: { balances: readonly Balance[] }
               <div className="orb-stack-8">
                 <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
                   <span>Held</span>
-                  <span className="orb-num">{formatAtomicAmount(item.held, decimals)} {symbol}</span>
+                  <span className="orb-num">{fmt(item.held)}</span>
                 </div>
                 <div className="orb-ledger-track">
                   <div
@@ -184,7 +210,7 @@ export function AssetBalanceChart({ balances }: { balances: readonly Balance[] }
               <div className="orb-stack-8">
                 <div className="orb-row-wrap" style={{ justifyContent: "space-between" }}>
                   <span>In flight</span>
-                  <span className="orb-num">{formatAtomicAmount(item.inFlight, decimals)} {symbol}</span>
+                  <span className="orb-num">{fmt(item.inFlight)}</span>
                 </div>
                 <div className="orb-ledger-track">
                   <div
@@ -715,15 +741,27 @@ export function AppOverviewView() {
                 </thead>
                 <tbody>
                   {treasuryBalances.map((b) => {
-                    const { symbol, decimals } = resolveAssetMeta(b.observation.asset);
-                    const destDecimals = symbol === "ASSET" ? 0 : 6;
+                    const meta = resolveAssetMeta(b.observation.asset);
+                    const destDecimals = meta ? (meta.symbol === "ORBAX" ? 6 : 6) : null;
                     return (
                       <tr key={b.observation.id}>
                         <td><span className="orb-code-id">{b.observation.asset}</span></td>
-                        <td><RawAmountCell amount={b.available} decimals={decimals} symbol={symbol} /></td>
-                        <td className="orb-num">{formatAtomicAmount(b.held, decimals)} {symbol}</td>
-                        <td className="orb-num">{formatAtomicAmount(b.inFlight, decimals)} {symbol}</td>
-                        <td className="orb-num">{formatAtomicAmount(b.received, destDecimals)} {symbol}</td>
+                        <td>
+                          {meta ? (
+                            <RawAmountCell amount={b.available} decimals={meta.decimals} symbol={meta.symbol} />
+                          ) : (
+                            <span className="orb-num orb-mono">{b.available} (unknown precision)</span>
+                          )}
+                        </td>
+                        <td className="orb-num">
+                          {meta ? `${formatAtomicAmount(b.held, meta.decimals)} ${meta.symbol}` : `${b.held} (unknown precision)`}
+                        </td>
+                        <td className="orb-num">
+                          {meta ? `${formatAtomicAmount(b.inFlight, meta.decimals)} ${meta.symbol}` : `${b.inFlight} (unknown precision)`}
+                        </td>
+                        <td className="orb-num">
+                          {meta && destDecimals !== null ? `${formatAtomicAmount(b.received, destDecimals)} ${meta.symbol}` : `${b.received} (unknown precision)`}
+                        </td>
                       </tr>
                     );
                   })}
@@ -1071,6 +1109,8 @@ export function TreasuriesView() {
           </div>
         )}
       </section>
+
+      <R3FundingWizard />
     </WorkspaceFrame>
   );
 }
@@ -1924,13 +1964,18 @@ export function TransferForm() {
         <h2 id="nt-amt-h">Amount</h2>
         <div className="orb-field">
           <label htmlFor="nt-gross" className="orb-label">
-            Gross atomic units ({selectedAssetMeta.decimals > 0 ? `${selectedAssetMeta.decimals} decimals` : "raw"})
+            Gross atomic units ({selectedAssetMeta ? `${selectedAssetMeta.decimals} decimals` : "unknown precision"})
           </label>
           <input id="nt-gross" className="orb-input" value={gross} onChange={(e) => setGross(e.target.value)} />
         </div>
         {dustWarning ? (
           <p className="orb-alert orb-alert-error" role="alert">
             Reject seventh-digit dust on 7-to-6 routes (amount must be divisible by 10).
+          </p>
+        ) : null}
+        {!selectedAssetMeta ? (
+          <p className="orb-alert orb-alert-error" role="alert">
+            Unknown canonical asset metadata; quoting is disabled until asset precision is registered.
           </p>
         ) : null}
       </section>
@@ -1953,8 +1998,10 @@ export function TransferForm() {
           <button
             type="button"
             className="orb-btn orb-btn-secondary"
-            disabled={!quoteGuard.allowed}
+            disabled={!quoteGuard.allowed || !selectedAssetMeta}
+            aria-disabled={!quoteGuard.allowed || !selectedAssetMeta}
             onClick={() => {
+              if (!selectedAssetMeta) return;
               const res = requestQuote(route, accountId, asset, gross, beneficiary, action);
               setFeedback(res.guard);
               if (res.quote) setQuote(res.quote);
@@ -1978,9 +2025,10 @@ export function TransferForm() {
           <button
             type="button"
             className="orb-btn orb-btn-primary"
-            disabled={!createGuard.allowed || !quote || !activePolicy}
+            disabled={!createGuard.allowed || !quote || !activePolicy || !selectedAssetMeta}
+            aria-disabled={!createGuard.allowed || !quote || !activePolicy || !selectedAssetMeta}
             onClick={() => {
-              if (!quote || !activePolicy) return;
+              if (!quote || !activePolicy || !selectedAssetMeta) return;
               const res = createTransferIntent(quote.id, activePolicy.id);
               setFeedback(res.guard);
               if (res.intentId) setCreatedIntentId(res.intentId);

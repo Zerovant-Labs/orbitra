@@ -521,9 +521,438 @@ pub async fn run_sync_cycle(
                 }
             }
         }
+
+        // AUD-004: Independently observe typed non-intent preparations (never gated on prep.closed).
+        let prep_jobs = lease_due_preparation_jobs(pool, org_id).await?;
+        report.jobs_leased += prep_jobs.len();
+        for pjob in prep_jobs {
+            match observe_soroban_preparation_tx(http, &cfg.soroban_rpc_url, &pjob.tx_hash).await {
+                PrepTxObservation::Success => {
+                    let settled = apply_preparation_finality_tx(pool, org_id, &pjob).await?;
+                    if settled {
+                        report.jobs_settled += 1;
+                    }
+                }
+                PrepTxObservation::FailedOnchain => {
+                    mark_preparation_failed_tx(pool, org_id, &pjob, "ONCHAIN_FAILED").await?;
+                    report.jobs_settled += 1;
+                }
+                PrepTxObservation::NotFoundOrUnknown => {
+                    // Never release orb_broadcast_lease by timer alone; keep HELD and retry observation.
+                    let dlq = requeue_preparation_job_keep_lease(
+                        pool,
+                        org_id,
+                        &pjob.job_id,
+                        &pjob.prep_id,
+                        pjob.attempts,
+                    )
+                    .await?;
+                    if dlq {
+                        report.dead_lettered += 1;
+                    } else {
+                        report.jobs_requeued += 1;
+                    }
+                }
+            }
+        }
     }
 
     Ok(report)
+}
+
+#[derive(Clone, Debug)]
+struct LeasedPreparationJob {
+    job_id: String,
+    prep_id: String,
+    tx_hash: String,
+    action_kind: String,
+    action_payload: Option<serde_json::Value>,
+    projection_state: String,
+    attempts: i32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PrepTxObservation {
+    Success,
+    FailedOnchain,
+    NotFoundOrUnknown,
+}
+
+async fn lease_due_preparation_jobs(
+    pool: &PgPool,
+    org_id: &str,
+) -> Result<Vec<LeasedPreparationJob>, String> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| format!("begin prep lease tx: {e}"))?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("prep lease set_config: {e}"))?;
+    let rows = sqlx::query(
+        "SELECT j.id::text AS job_id, j.subject_id::text AS prep_id, j.attempts AS attempts, \
+                p.tx_hash AS tx_hash, p.action_kind AS action_kind, p.action_payload AS action_payload, \
+                p.projection_state AS projection_state \
+         FROM orb_outbox_job j \
+         JOIN orb_preparation p ON p.org_id = j.org_id AND p.id = j.subject_id \
+         WHERE j.org_id = $1::uuid \
+           AND j.topic = 'orbitra.preparation.observe.v1' \
+           AND j.outcome = 'PENDING' \
+           AND j.due_at <= now() \
+           AND j.lease_until <= now() \
+           AND p.tx_hash IS NOT NULL \
+         ORDER BY j.due_at ASC, j.row_no ASC \
+         LIMIT 16 \
+         FOR UPDATE OF j SKIP LOCKED",
+    )
+    .bind(org_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|e| format!("prep lease query: {e}"))?;
+
+    let mut out = Vec::new();
+    for r in rows {
+        let job_id: String = r.get("job_id");
+        let prep_id: String = r.get("prep_id");
+        let tx_hash: String = r.get("tx_hash");
+        let action_kind: String = r.get("action_kind");
+        let action_payload: Option<serde_json::Value> = r.get("action_payload");
+        let projection_state: String = r.get("projection_state");
+        let attempts: i32 = r.get("attempts");
+        sqlx::query(
+            "UPDATE orb_outbox_job \
+             SET lease_until = now() + interval '30 seconds', attempts = attempts + 1 \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(&job_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("bump prep job lease: {e}"))?;
+        out.push(LeasedPreparationJob {
+            job_id,
+            prep_id,
+            tx_hash,
+            action_kind,
+            action_payload,
+            projection_state,
+            attempts: attempts + 1,
+        });
+    }
+    tx.commit()
+        .await
+        .map_err(|e| format!("commit prep lease tx: {e}"))?;
+    Ok(out)
+}
+
+async fn observe_soroban_preparation_tx(
+    http: &reqwest::Client,
+    rpc_url: &str,
+    tx_hash_hex: &str,
+) -> PrepTxObservation {
+    let url = rpc_url.trim();
+    if !url.starts_with("https://") && !url.starts_with("http://127.0.0.1") {
+        return PrepTxObservation::NotFoundOrUnknown;
+    }
+    let clean_hash = tx_hash_hex.trim_start_matches("0x");
+    let body = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "getTransaction",
+        "params": { "hash": clean_hash }
+    });
+    let Ok(resp) = http.post(url).json(&body).send().await else {
+        return PrepTxObservation::NotFoundOrUnknown;
+    };
+    if !resp.status().is_success() {
+        return PrepTxObservation::NotFoundOrUnknown;
+    }
+    let Ok(val) = resp.json::<serde_json::Value>().await else {
+        return PrepTxObservation::NotFoundOrUnknown;
+    };
+    match val
+        .get("result")
+        .and_then(|r| r.get("status"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_ascii_uppercase())
+        .as_deref()
+    {
+        Some("SUCCESS") => PrepTxObservation::Success,
+        Some("FAILED") => PrepTxObservation::FailedOnchain,
+        _ => PrepTxObservation::NotFoundOrUnknown,
+    }
+}
+
+async fn apply_preparation_finality_tx(
+    pool: &PgPool,
+    org_id: &str,
+    job: &LeasedPreparationJob,
+) -> Result<bool, String> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| format!("begin prep finality tx: {e}"))?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("prep finality set_config: {e}"))?;
+
+    if job.action_kind == "LEGACY_QUARANTINED" || job.projection_state == "QUARANTINED" {
+        sqlx::query(
+            "UPDATE orb_outbox_job SET outcome = 'FAILED', lease_until = now() \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(&job.job_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("quarantine prep job: {e}"))?;
+        tx.commit().await.map_err(|e| format!("commit quarantine: {e}"))?;
+        return Ok(false);
+    }
+
+    if job.projection_state != "APPLIED" {
+        let obs_id = derive_obs_uuid(&job.prep_id, &job.tx_hash);
+        let mut attached_treasury: Option<String> = None;
+        if let Some(payload) = &job.action_payload {
+            match job.action_kind.as_str() {
+                "CREATE_TREASURY" => {
+                    if let (Some(tid), Some(name), Some(contract), Some(epoch)) = (
+                        payload.get("treasury_id").and_then(|v| v.as_str()),
+                        payload.get("name").and_then(|v| v.as_str()),
+                        payload.get("contract").and_then(|v| v.as_str()),
+                        payload
+                            .get("epoch")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| s.len() == 66 && s.starts_with("0x")),
+                    ) {
+                        sqlx::query(
+                            "INSERT INTO orb_treasury (id, org_id, name, contract, epoch, paused, created_at) \
+                             VALUES ($1::uuid, $2::uuid, $3, $4, $5, false, now()) \
+                             ON CONFLICT (id) DO NOTHING",
+                        )
+                        .bind(tid)
+                        .bind(org_id)
+                        .bind(name)
+                        .bind(contract)
+                        .bind(epoch)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|e| format!("register finalized treasury: {e}"))?;
+                        attached_treasury = Some(tid.to_owned());
+                    } else {
+                        return Err("CREATE_TREASURY payload missing treasury_id, name, contract, or epoch".to_owned());
+                    }
+                }
+                "PAUSE_TREASURY" => {
+                    if let Some(tid) = payload.get("treasury_id").and_then(|v| v.as_str()) {
+                        sqlx::query(
+                            "UPDATE orb_treasury SET paused = true WHERE org_id = $1::uuid AND id = $2::uuid",
+                        )
+                        .bind(org_id)
+                        .bind(tid)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|e| format!("pause treasury: {e}"))?;
+                    }
+                }
+                "RESUME_TREASURY" => {
+                    if let Some(tid) = payload.get("treasury_id").and_then(|v| v.as_str()) {
+                        sqlx::query(
+                            "UPDATE orb_treasury SET paused = false WHERE org_id = $1::uuid AND id = $2::uuid",
+                        )
+                        .bind(org_id)
+                        .bind(tid)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|e| format!("resume treasury: {e}"))?;
+                    }
+                }
+                // APPROVE_FUNDING strictly records approval only: NEVER pauses treasury or credits balance (AUD-003).
+                "APPROVE_FUNDING" => {}
+                _ => {}
+            }
+        }
+        sqlx::query(
+            "UPDATE orb_preparation \
+             SET status = 'FINALIZED', closed = true, projection_state = 'APPLIED', \
+                 verified_observation_id = $3::uuid, treasury_id = COALESCE($4::uuid, treasury_id), updated_at = now() \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(&job.prep_id)
+        .bind(&obs_id)
+        .bind(attached_treasury.as_deref())
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("finalize orb_preparation: {e}"))?;
+    }
+
+    sqlx::query(
+        "UPDATE orb_broadcast_lease \
+         SET state = 'FINALIZED', rpc_status = 'SUCCESS', updated_at = now() \
+         WHERE org_id = $1::uuid AND preparation_id = $2::uuid",
+    )
+    .bind(org_id)
+    .bind(&job.prep_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| format!("finalize orb_broadcast_lease: {e}"))?;
+
+    sqlx::query(
+        "UPDATE orb_outbox_job SET outcome = 'CONFIRMED', lease_until = now() \
+         WHERE org_id = $1::uuid AND id = $2::uuid",
+    )
+    .bind(org_id)
+    .bind(&job.job_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| format!("complete prep job: {e}"))?;
+
+    tx.commit()
+        .await
+        .map_err(|e| format!("commit prep finality tx: {e}"))?;
+    Ok(true)
+}
+
+async fn mark_preparation_failed_tx(
+    pool: &PgPool,
+    org_id: &str,
+    job: &LeasedPreparationJob,
+    err_code: &str,
+) -> Result<(), String> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| format!("begin prep fail tx: {e}"))?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("prep fail set_config: {e}"))?;
+    sqlx::query(
+        "UPDATE orb_preparation \
+         SET status = 'FAILED_SOURCE', closed = true, projection_state = 'FAILED', last_error_code = $3, updated_at = now() \
+         WHERE org_id = $1::uuid AND id = $2::uuid",
+    )
+    .bind(org_id)
+    .bind(&job.prep_id)
+    .bind(err_code)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| format!("fail orb_preparation: {e}"))?;
+    sqlx::query(
+        "UPDATE orb_broadcast_lease \
+         SET state = 'FAILED_SOURCE', rpc_status = 'FAILED', rpc_error_code = $3, updated_at = now() \
+         WHERE org_id = $1::uuid AND preparation_id = $2::uuid",
+    )
+    .bind(org_id)
+    .bind(&job.prep_id)
+    .bind(err_code)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| format!("fail orb_broadcast_lease: {e}"))?;
+    sqlx::query(
+        "UPDATE orb_outbox_job SET outcome = 'FAILED', lease_until = now() \
+         WHERE org_id = $1::uuid AND id = $2::uuid",
+    )
+    .bind(org_id)
+    .bind(&job.job_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| format!("fail prep outbox job: {e}"))?;
+    tx.commit()
+        .await
+        .map_err(|e| format!("commit prep fail tx: {e}"))?;
+    Ok(())
+}
+
+async fn requeue_preparation_job_keep_lease(
+    pool: &PgPool,
+    org_id: &str,
+    job_id: &str,
+    prep_id: &str,
+    attempts: i32,
+) -> Result<bool, String> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| format!("begin prep requeue tx: {e}"))?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("prep requeue set_config: {e}"))?;
+    // Transition LEASED -> SUBMISSION_UNKNOWN; NEVER delete or release the send lease (AUD-002).
+    sqlx::query(
+        "UPDATE orb_broadcast_lease \
+         SET state = CASE WHEN state = 'LEASED' THEN 'SUBMISSION_UNKNOWN' ELSE state END, updated_at = now() \
+         WHERE org_id = $1::uuid AND preparation_id = $2::uuid",
+    )
+    .bind(org_id)
+    .bind(prep_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| format!("hold prep lease unknown: {e}"))?;
+    let dead_letter = attempts >= 8;
+    if dead_letter {
+        sqlx::query(
+            "UPDATE orb_outbox_job SET outcome = 'UNKNOWN', lease_until = now() \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(job_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("mark prep job unknown: {e}"))?;
+        let _ = insert_dead_letter(
+            &mut tx,
+            org_id,
+            job_id,
+            "orbitra.preparation.observe.v1",
+            attempts,
+            "PREP_OBSERVE_EXHAUSTED",
+            "Preparation observation unresolved after max attempts; lease remains held",
+        )
+        .await;
+    } else {
+        let backoff_secs = (15i64 * (1i64 << attempts.min(5))).min(300) as f64;
+        sqlx::query(
+            "UPDATE orb_outbox_job \
+             SET due_at = now() + make_interval(secs => $3), lease_until = now() \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(job_id)
+        .bind(backoff_secs)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("requeue prep job: {e}"))?;
+    }
+    tx.commit()
+        .await
+        .map_err(|e| format!("commit prep requeue tx: {e}"))?;
+    Ok(dead_letter)
+}
+
+fn derive_obs_uuid(prep_id: &str, tx_hash: &str) -> String {
+    let mut b = [0u8; 16];
+    let p_bytes = prep_id.as_bytes();
+    let t_bytes = tx_hash.as_bytes();
+    for (i, slot) in b.iter_mut().enumerate() {
+        *slot = p_bytes.get(i).copied().unwrap_or(0)
+            ^ t_bytes.get(i * 2).copied().unwrap_or(0)
+            ^ (i as u8).wrapping_mul(37);
+    }
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]
+    )
 }
 
 fn redact_error_detail(raw: &str) -> String {
@@ -797,6 +1226,7 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<(Vec<LeasedJob>, 
              LIMIT 1
          ) ct ON true
          WHERE j.org_id = $1::uuid
+           AND j.topic <> 'orbitra.preparation.observe.v1'
            AND j.outcome = 'PENDING'
            AND j.due_at <= now()
            AND j.lease_until <= now()
@@ -1799,5 +2229,158 @@ mod tests {
         assert!(rec_row.get::<Option<String>, _>(2).is_none());
         assert_eq!(rec_row.get::<Option<String>, _>(3).as_deref(), Some("101"));
         tx3.commit().await.unwrap();
+
+        // AUD-003/AUD-004: ApproveFunding finality records APPLIED without pausing treasury
+        // or crediting balance; LEGACY_QUARANTINED fails closed without mutation.
+        let tr_id = "00000000-0000-4000-8000-0000000000a1";
+        let prep_fund_id = "00000000-0000-4000-8000-0000000000a2";
+        let job_fund_id = "00000000-0000-4000-8000-0000000000a3";
+        let prep_quar_id = "00000000-0000-4000-8000-0000000000a4";
+        let job_quar_id = "00000000-0000-4000-8000-0000000000a5";
+        let mut tx4 = pg.pool().begin().await.expect("begin prep seed tx");
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx4)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_treasury (id, org_id, name, contract, epoch, paused, created_at) \
+             VALUES ($1::uuid, $2::uuid, 'FundT', 'CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ', $3, false, now()) \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(tr_id)
+        .bind(org_id)
+        .bind(format!("0x{}", "55".repeat(32)))
+        .execute(&mut *tx4)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_preparation \
+             (id, org_id, subject_id, treasury_id, phase, signer, network, nonce, digest, unsigned_bytes, expires_at, tx_hash, closed, status, action_kind, action_payload, projection_state) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $3::uuid, 'APPROVE', 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5', 'stellar:testnet', $4, $5, $6, now() + interval '1 hour', $7, true, 'SUBMITTED', 'APPROVE_FUNDING', $8::jsonb, 'UNAPPLIED') \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(prep_fund_id)
+        .bind(org_id)
+        .bind(tr_id)
+        .bind(format!("0x{}", "61".repeat(32)))
+        .bind(&[0x61u8; 32][..])
+        .bind(b"XDR".as_slice())
+        .bind(format!("0x{}", "71".repeat(32)))
+        .bind(serde_json::json!({ "kind": "APPROVE_FUNDING", "treasury_id": tr_id }).to_string())
+        .execute(&mut *tx4)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_until, attempts, outcome) \
+             VALUES ($1::uuid, $2::uuid, 'orbitra.preparation.observe.v1', $3, $4::uuid, now(), now(), 0, 'PENDING') \
+             ON CONFLICT (org_id, dedup) DO NOTHING",
+        )
+        .bind(job_fund_id)
+        .bind(org_id)
+        .bind(format!("0x{}", "81".repeat(32)))
+        .bind(prep_fund_id)
+        .execute(&mut *tx4)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_preparation \
+             (id, org_id, subject_id, treasury_id, phase, signer, network, nonce, digest, unsigned_bytes, expires_at, tx_hash, closed, status, action_kind, projection_state) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $3::uuid, 'APPROVE', 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5', 'stellar:testnet', $4, $5, $6, now() + interval '1 hour', $7, true, 'SUBMITTED', 'LEGACY_QUARANTINED', 'QUARANTINED') \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(prep_quar_id)
+        .bind(org_id)
+        .bind(tr_id)
+        .bind(format!("0x{}", "62".repeat(32)))
+        .bind(&[0x62u8; 32][..])
+        .bind(b"OLD".as_slice())
+        .bind(format!("0x{}", "72".repeat(32)))
+        .execute(&mut *tx4)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_until, attempts, outcome) \
+             VALUES ($1::uuid, $2::uuid, 'orbitra.preparation.observe.v1', $3, $4::uuid, now(), now(), 0, 'PENDING') \
+             ON CONFLICT (org_id, dedup) DO NOTHING",
+        )
+        .bind(job_quar_id)
+        .bind(org_id)
+        .bind(format!("0x{}", "82".repeat(32)))
+        .bind(prep_quar_id)
+        .execute(&mut *tx4)
+        .await
+        .unwrap();
+        tx4.commit().await.unwrap();
+
+        let fund_job = LeasedPreparationJob {
+            job_id: job_fund_id.to_owned(),
+            prep_id: prep_fund_id.to_owned(),
+            tx_hash: format!("0x{}", "71".repeat(32)),
+            action_kind: "APPROVE_FUNDING".to_owned(),
+            action_payload: Some(serde_json::json!({ "kind": "APPROVE_FUNDING", "treasury_id": tr_id })),
+            projection_state: "UNAPPLIED".to_owned(),
+            attempts: 1,
+        };
+        assert!(apply_preparation_finality_tx(pg.pool(), org_id, &fund_job)
+            .await
+            .expect("apply approve funding"));
+
+        let quar_job = LeasedPreparationJob {
+            job_id: job_quar_id.to_owned(),
+            prep_id: prep_quar_id.to_owned(),
+            tx_hash: format!("0x{}", "72".repeat(32)),
+            action_kind: "LEGACY_QUARANTINED".to_owned(),
+            action_payload: None,
+            projection_state: "QUARANTINED".to_owned(),
+            attempts: 1,
+        };
+        assert!(!apply_preparation_finality_tx(pg.pool(), org_id, &quar_job)
+            .await
+            .expect("skip quarantined"));
+
+        let mut tx5 = pg.pool().begin().await.expect("begin assert tx");
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx5)
+            .await
+            .unwrap();
+        let paused: bool = sqlx::query_scalar(
+            "SELECT paused FROM orb_treasury WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(tr_id)
+        .fetch_one(&mut *tx5)
+        .await
+        .unwrap();
+        let proj: String = sqlx::query_scalar(
+            "SELECT projection_state FROM orb_preparation WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(prep_fund_id)
+        .fetch_one(&mut *tx5)
+        .await
+        .unwrap();
+        let quar_outcome: String = sqlx::query_scalar(
+            "SELECT outcome FROM orb_outbox_job WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(job_quar_id)
+        .fetch_one(&mut *tx5)
+        .await
+        .unwrap();
+        let ledger_cnt: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM orb_ledger_entry WHERE org_id = $1::uuid AND treasury_id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(tr_id)
+        .fetch_one(&mut *tx5)
+        .await
+        .unwrap();
+        assert!(!paused);
+        assert_eq!(proj, "APPLIED");
+        assert_eq!(quar_outcome, "FAILED");
+        assert_eq!(ledger_cnt, 0);
+        tx5.commit().await.unwrap();
     }
 }

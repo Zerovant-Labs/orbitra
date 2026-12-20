@@ -152,12 +152,15 @@ pub struct IntentAggregate {
     pub last_action_attempt: u32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum GovernanceAction {
     CreateTreasury {
         treasury_id: String,
         name: String,
         contract: String,
+        #[serde(default)]
+        epoch: String,
         admins: Vec<String>,
         operators: Vec<String>,
     },
@@ -186,6 +189,16 @@ pub enum GovernanceAction {
     ResumeTreasury {
         treasury_id: String,
     },
+    ApproveFunding {
+        treasury_id: String,
+        contract: String,
+        asset: String,
+        amount: String,
+        network: NetworkId,
+        funding_digest: String,
+        signer: String,
+        until: u64,
+    },
     ApproveIntent {
         intent_id: String,
         approver_user_id: String,
@@ -208,6 +221,33 @@ pub enum GovernanceAction {
         intent_id: String,
         digest: String,
     },
+    LegacyQuarantined {
+        reason: String,
+    },
+}
+
+impl GovernanceAction {
+    pub fn action_kind(&self) -> &'static str {
+        match self {
+            Self::CreateTreasury { .. } => "CREATE_TREASURY",
+            Self::ActivatePolicy { .. } => "ACTIVATE_POLICY",
+            Self::RevokePolicy { .. } => "REVOKE_POLICY",
+            Self::CreateDelegation { .. } => "CREATE_DELEGATION",
+            Self::RevokeDelegation { .. } => "REVOKE_DELEGATION",
+            Self::PauseTreasury { .. } => "PAUSE_TREASURY",
+            Self::ResumeTreasury { .. } => "RESUME_TREASURY",
+            Self::ApproveFunding { .. } => "APPROVE_FUNDING",
+            Self::ApproveIntent { .. } => "APPROVE_INTENT",
+            Self::IntentPhase { .. } => "INTENT_PHASE",
+            Self::IntentRetry { .. } => "INTENT_RETRY",
+            Self::IntentReclaim { .. } => "INTENT_RECLAIM",
+            Self::LegacyQuarantined { .. } => "LEGACY_QUARANTINED",
+        }
+    }
+
+    pub fn is_create_treasury(&self) -> bool {
+        matches!(self, Self::CreateTreasury { .. })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -226,6 +266,10 @@ pub struct PreparationRecord {
     pub expires_at_secs: u64,
     pub tx_hash: Option<String>,
     pub closed: bool,
+    pub projection_state: String,
+    pub verified_observation_id: Option<String>,
+    pub quarantine_reason: Option<String>,
+    pub reserved_subject_id: Option<String>,
     pub action: GovernanceAction,
 }
 
@@ -514,11 +558,17 @@ impl BackendState {
             .get(prep_id)
             .cloned()
             .ok_or_else(|| "unknown preparation".to_owned())?;
-        if prep.closed {
+        if prep.projection_state == "APPLIED" {
             return Ok(());
+        }
+        if prep.projection_state == "QUARANTINED"
+            || matches!(prep.action, GovernanceAction::LegacyQuarantined { .. })
+        {
+            return Err("quarantined legacy preparation cannot auto-project".to_owned());
         }
         if let Some(p) = s.preparations.get_mut(prep_id) {
             p.closed = true;
+            p.projection_state = "APPLIED".to_owned();
         }
         let nonce_key = (
             network_str(&prep.network).to_owned(),
@@ -533,16 +583,22 @@ impl BackendState {
                 treasury_id,
                 name,
                 contract,
+                epoch,
                 admins,
                 operators,
             } => {
                 let row_no = s.alloc_row_no();
+                let resolved_epoch = if is_valid_hash(&epoch) {
+                    epoch
+                } else {
+                    self.config.epoch.clone()
+                };
                 let t = Treasury {
                     id: treasury_id.clone(),
                     org_id: prep.org_id.clone(),
                     name,
                     contract,
-                    epoch: self.config.epoch.clone(),
+                    epoch: resolved_epoch,
                     paused: false,
                     created_at: now_str.clone(),
                 };
@@ -753,6 +809,30 @@ impl BackendState {
                     prep_id,
                     &now_str,
                 );
+            }
+            GovernanceAction::ApproveFunding {
+                treasury_id,
+                funding_digest,
+                ..
+            } => {
+                // Funding approval records authorization only: NEVER pauses treasury and NEVER credits balance.
+                let _ = append_audit(
+                    &mut s,
+                    &prep.org_id,
+                    &treasury_id,
+                    &prep.signer,
+                    "funding.approved",
+                    &if prep.tx_hash.is_some() {
+                        ev_id.clone()
+                    } else {
+                        funding_digest
+                    },
+                    prep_id,
+                    &now_str,
+                );
+            }
+            GovernanceAction::LegacyQuarantined { .. } => {
+                return Err("quarantined legacy preparation cannot auto-project".to_owned());
             }
             GovernanceAction::ApproveIntent {
                 intent_id,
@@ -1874,11 +1954,6 @@ pub async fn create_treasury(
         }
     }
 
-    if auth.mode == orbitra_rail_common::Mode::Testnet {
-        // Never fabricate contract StrKeys or synthetic XDR:* payloads in TESTNET.
-        // Real per-treasury Soroban deployment requires W2-B pinned WASM deployment XDR.
-        return Err(ApiError::dependency_unavailable(trace_id));
-    }
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
@@ -1890,15 +1965,63 @@ pub async fn create_treasury(
         b"ORBITRA/CREATE_TREASURY/1",
         &[&ctx.session.user.org_id, &treasury_id, &body.name, &nonce],
     );
-    let contract = derive_contract_strkey(&ctx.session.user.org_id, &treasury_id);
     let signer = body.admins[0].clone();
-    let unsigned_b64 = base64_encode(
-        format!(
-            "XDR:CREATE_TREASURY:{}:{treasury_id}:{contract}:{digest}",
-            ctx.session.user.org_id
-        )
-        .as_bytes(),
+    let epoch_raw = sha256(
+        format!("ORBITRA/TREASURY_EPOCH/1:{}:{treasury_id}:{nonce}", ctx.session.user.org_id)
+            .as_bytes(),
     );
+    let epoch_hex = hex_prefixed(&epoch_raw);
+
+    let (contract, unsigned_b64) = if auth.mode == orbitra_rail_common::Mode::Testnet {
+        // AUD-001: Real Soroban CreateContractV2 unsigned deploy XDR when pinned WASM hash and
+        // default rails are configured; fail closed (503) otherwise. Never fabricate StrKeys or XDR:*.
+        let wasm_hash = backend
+            .config
+            .rails
+            .r3_policy_wasm_hash
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+        let rails = &backend.config.rails.r3_default_rails;
+        if rails.is_empty() || rails.len() > 8 {
+            return Err(ApiError::dependency_unavailable(trace_id));
+        }
+        let mut rail_set = BTreeSet::new();
+        for r in rails {
+            if !is_valid_stellar_strkey(r, 'C')
+                || !rail_set.insert(r.as_str())
+                || admin_set.contains(r.as_str())
+                || op_set.contains(r.as_str())
+            {
+                return Err(ApiError::dependency_unavailable(trace_id));
+            }
+        }
+        let salt = sha256(
+            format!("ORBITRA/CREATE_TREASURY_SALT/1:{}:{treasury_id}:{nonce}", ctx.session.user.org_id)
+                .as_bytes(),
+        );
+        let (xdr_b64, expected_contract) = crate::rails::try_prepare_create_treasury_xdr(
+            &backend.config.rails.soroban_rpc_url,
+            &signer,
+            wasm_hash,
+            salt,
+            &body.admins,
+            &body.operators,
+            epoch_raw,
+            rails,
+        )
+        .await
+        .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+        (expected_contract, xdr_b64)
+    } else {
+        let contract = derive_contract_strkey(&ctx.session.user.org_id, &treasury_id);
+        let unsigned_b64 = base64_encode(
+            format!(
+                "XDR:CREATE_TREASURY:{}:{treasury_id}:{contract}:{digest}",
+                ctx.session.user.org_id
+            )
+            .as_bytes(),
+        );
+        (contract, unsigned_b64)
+    };
     let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
     let expires_at = format_utc_rfc3339(expires_at_secs);
     let prepared = Prepared {
@@ -1933,10 +2056,15 @@ pub async fn create_treasury(
                 expires_at_secs,
                 tx_hash: None,
                 closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: Some(treasury_id.clone()),
                 action: GovernanceAction::CreateTreasury {
                     treasury_id: treasury_id.clone(),
                     name: body.name,
                     contract,
+                    epoch: epoch_hex,
                     admins: body.admins,
                     operators: body.operators,
                 },
@@ -2851,6 +2979,10 @@ pub async fn activate_policy(
                 expires_at_secs,
                 tx_hash: None,
                 closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: None,
                 action: GovernanceAction::ActivatePolicy {
                     treasury_id: treasury_id.to_owned(),
                     policy_id: policy_id.to_owned(),
@@ -3013,6 +3145,10 @@ pub async fn revoke_policy(
                 expires_at_secs,
                 tx_hash: None,
                 closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: None,
                 action: GovernanceAction::RevokePolicy {
                     treasury_id: treasury_id.to_owned(),
                     policy_id: policy_id.to_owned(),
@@ -3279,6 +3415,10 @@ pub async fn create_delegation(
                 expires_at_secs,
                 tx_hash: None,
                 closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: None,
                 action: GovernanceAction::CreateDelegation {
                     treasury_id: treasury_id.to_owned(),
                     delegation,
@@ -3447,6 +3587,10 @@ pub async fn revoke_delegation(
                 expires_at_secs,
                 tx_hash: None,
                 closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: None,
                 action: GovernanceAction::RevokeDelegation {
                     treasury_id: treasury_id.to_owned(),
                     delegation_id: delegation_id.to_owned(),
@@ -3765,6 +3909,10 @@ async fn treasury_pause_resume(
                 expires_at_secs,
                 tx_hash: None,
                 closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: None,
                 action: if is_pause {
                     GovernanceAction::PauseTreasury {
                         treasury_id: treasury_id.to_owned(),

@@ -23,6 +23,37 @@ const MIGRATION_0002_SQL: &str = include_str!("../../../migrations/0002_projecti
 const MIGRATION_0003_SQL: &str = include_str!("../../../migrations/0003_r3_auth.sql");
 const MIGRATION_0004_SQL: &str = include_str!("../../../migrations/0004_r3_preparations.sql");
 const MIGRATION_0005_SQL: &str = include_str!("../../../migrations/0005_r3_observations.sql");
+const MIGRATION_0006_SQL: &str = include_str!("../../../migrations/0006_r3_durable_actions.sql");
+
+#[derive(Clone, Debug)]
+pub struct BroadcastClaimRow {
+    pub preparation_id: String,
+    pub org_id: String,
+    pub treasury_id: Option<String>,
+    pub phase: Phase,
+    pub network: NetworkId,
+    pub signer: String,
+    pub unsigned_b64: String,
+    pub expires_at_secs: u64,
+    pub closed: bool,
+    pub status: String,
+    pub tx_hash: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub enum BroadcastClaimOutcome {
+    Claimed {
+        treasury_id: Option<String>,
+    },
+    IdemReplay {
+        http_status: u16,
+        body_json: String,
+    },
+    IdemConflict,
+    NotFound,
+    Conflict,
+    Forbidden,
+}
 
 #[derive(Clone, Debug)]
 pub struct PgStore {
@@ -233,6 +264,19 @@ impl PgStore {
                         .await
                         .map_err(|e| format!("apply {name} failed: {e}"))?;
                 }
+            }
+            let has_action_payload: Option<i32> = sqlx::query_scalar(
+                "SELECT 1 FROM information_schema.columns \
+                 WHERE table_schema = 'public' AND table_name = 'orb_preparation' AND column_name = 'action_payload'",
+            )
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(|e| format!("schema check 0006 failed: {e}"))?;
+            if has_action_payload.is_none() {
+                sqlx::raw_sql(MIGRATION_0006_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0006_r3_durable_actions.sql failed: {e}"))?;
             }
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
@@ -1142,14 +1186,50 @@ impl PgStore {
                 .map(|b| b.to_vec())
                 .unwrap_or_else(|| prep.digest.as_bytes().to_vec());
             let unsigned_bytes = prep.unsigned_b64.as_bytes().to_vec();
+            let action_kind = prep.action.action_kind();
+            let is_quarantined = matches!(prep.action, GovernanceAction::LegacyQuarantined { .. });
+            let action_payload = if is_quarantined {
+                None
+            } else {
+                Some(
+                    serde_json::to_value(&prep.action)
+                        .map_err(|e| format!("encode action payload {}: {e}", prep.id))?,
+                )
+            };
+            let action_digest = parse_hex32(&prep.digest).map(|_| prep.digest.clone());
+            // Pending CreateTreasury must keep treasury_id NULL until finality registers orb_treasury.
+            let treasury_id_opt = if (prep.action.is_create_treasury()
+                && prep.projection_state != "APPLIED")
+                || prep.treasury_id.is_empty()
+                || is_quarantined
+            {
+                None
+            } else {
+                Some(prep.treasury_id.as_str())
+            };
             sqlx::query(
-                "INSERT INTO orb_preparation (id, org_id, subject_id, phase, signer, network, nonce, digest, unsigned_bytes, expires_at, tx_hash, closed) \
-                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10::timestamptz, $11, $12) \
-                 ON CONFLICT (id) DO UPDATE SET tx_hash = EXCLUDED.tx_hash, closed = EXCLUDED.closed",
+                "INSERT INTO orb_preparation ( \
+                   id, org_id, subject_id, treasury_id, phase, signer, network, nonce, digest, unsigned_bytes, \
+                   expires_at, tx_hash, closed, action_version, action_kind, action_payload, action_digest, \
+                   projection_state, verified_observation_id, quarantine_reason, reserved_subject_id \
+                 ) \
+                 VALUES ( \
+                   $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9, $10, \
+                   $11::timestamptz, $12, $13, 1, $14, $15, $16, \
+                   $17, $18::uuid, $19, $20::uuid \
+                 ) \
+                 ON CONFLICT (id) DO UPDATE SET \
+                   tx_hash = CASE WHEN orb_preparation.status = 'PREPARED' THEN EXCLUDED.tx_hash ELSE orb_preparation.tx_hash END, \
+                   closed = CASE WHEN orb_preparation.status = 'PREPARED' THEN EXCLUDED.closed ELSE orb_preparation.closed END, \
+                   treasury_id = COALESCE(EXCLUDED.treasury_id, orb_preparation.treasury_id), \
+                   projection_state = CASE WHEN orb_preparation.projection_state = 'APPLIED' THEN 'APPLIED' ELSE EXCLUDED.projection_state END, \
+                   verified_observation_id = COALESCE(EXCLUDED.verified_observation_id, orb_preparation.verified_observation_id), \
+                   quarantine_reason = COALESCE(EXCLUDED.quarantine_reason, orb_preparation.quarantine_reason)",
             )
             .bind(&prep.id)
             .bind(&prep.org_id)
             .bind(&prep.subject_id)
+            .bind(treasury_id_opt)
             .bind(&phase)
             .bind(&prep.signer)
             .bind(&network)
@@ -1159,6 +1239,13 @@ impl PgStore {
             .bind(&prep.expires_at)
             .bind(&prep.tx_hash)
             .bind(prep.closed)
+            .bind(action_kind)
+            .bind(&action_payload)
+            .bind(&action_digest)
+            .bind(&prep.projection_state)
+            .bind(&prep.verified_observation_id)
+            .bind(&prep.quarantine_reason)
+            .bind(&prep.reserved_subject_id)
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("upsert orb_preparation {}: {e}", prep.id))?;
@@ -1265,7 +1352,7 @@ impl PgStore {
             sqlx::query(
                 "INSERT INTO orb_broadcast_lease (id, org_id, preparation_id, signer_user_id, network, tx_hash, signed_xdr_sha256, state, leased_at, lease_expires_at, rpc_status, rpc_error_code, updated_at) \
                  VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9::timestamptz, $10::timestamptz, $11, $12, $13::timestamptz) \
-                 ON CONFLICT (org_id, preparation_id) DO UPDATE SET tx_hash = EXCLUDED.tx_hash, state = EXCLUDED.state, rpc_status = EXCLUDED.rpc_status, rpc_error_code = EXCLUDED.rpc_error_code, updated_at = EXCLUDED.updated_at",
+                 ON CONFLICT (org_id, preparation_id) DO NOTHING",
             )
             .bind(&lease.id)
             .bind(&lease.org_id)
@@ -1949,8 +2036,9 @@ impl PgStore {
             }
 
             let prep_rows = sqlx::query(
-                "SELECT id::text, org_id::text, subject_id::text, phase, signer, network, nonce, digest, unsigned_bytes, \
-                 to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, tx_hash, closed \
+                "SELECT id::text, org_id::text, subject_id::text, treasury_id::text, phase, signer, network, nonce, digest, unsigned_bytes, \
+                 to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, tx_hash, closed, \
+                 action_kind, action_payload, projection_state, verified_observation_id::text, quarantine_reason, reserved_subject_id::text \
                  FROM orb_preparation",
             )
             .fetch_all(&mut *tx)
@@ -1959,6 +2047,7 @@ impl PgStore {
             for r in prep_rows {
                 let id: String = r.get("id");
                 let subject_id: String = r.get("subject_id");
+                let db_treasury_id: Option<String> = r.get("treasury_id");
                 let phase: Phase = enum_from_db_str(r.get::<&str, _>("phase"))?;
                 let signer: String = r.get("signer");
                 let network: NetworkId = enum_from_db_str(r.get::<&str, _>("network"))?;
@@ -1971,60 +2060,40 @@ impl PgStore {
                 let expires_at_secs = parse_rfc3339_utc_seconds(&expires_at).unwrap_or(0);
                 let tx_hash: Option<String> = r.get("tx_hash");
                 let closed: bool = r.get("closed");
+                let action_kind: String = r.get("action_kind");
+                let action_payload: Option<serde_json::Value> = r.get("action_payload");
+                let mut projection_state: String = r.get("projection_state");
+                let verified_observation_id: Option<String> = r.get("verified_observation_id");
+                let mut quarantine_reason: Option<String> = r.get("quarantine_reason");
+                let reserved_subject_id: Option<String> = r.get("reserved_subject_id");
 
-                let (treasury_id, action) = if let Some(agg) = loaded.intents.get(&subject_id) {
-                    let tid = agg.intent.treasury_id.clone();
-                    let act = match phase {
-                        Phase::Retry => GovernanceAction::IntentRetry {
-                            intent_id: subject_id.clone(),
-                            attempt: agg.last_action_attempt.saturating_add(1),
-                            digest: digest.clone(),
-                        },
-                        Phase::Reclaim => GovernanceAction::IntentReclaim {
-                            intent_id: subject_id.clone(),
-                            digest: digest.clone(),
-                        },
-                        _ => GovernanceAction::IntentPhase {
-                            intent_id: subject_id.clone(),
-                            phase: phase.clone(),
-                            digest: digest.clone(),
-                        },
-                    };
-                    (tid, act)
-                } else if let Some(pol) = loaded.policies.get(&subject_id) {
-                    let tid = pol.policy.treasury_id.clone();
-                    let act = match phase {
-                        Phase::Revoke => GovernanceAction::RevokePolicy {
-                            treasury_id: tid.clone(),
-                            policy_id: subject_id.clone(),
-                            digest: digest.clone(),
-                        },
-                        _ => GovernanceAction::ActivatePolicy {
-                            treasury_id: tid.clone(),
-                            policy_id: subject_id.clone(),
-                            digest: digest.clone(),
-                        },
-                    };
-                    (tid, act)
-                } else if let Some(tr) = loaded.treasuries.get(&subject_id) {
-                    let tid = tr.treasury.id.clone();
-                    let act = match phase {
-                        Phase::Resume => GovernanceAction::ResumeTreasury {
-                            treasury_id: tid.clone(),
-                        },
-                        _ => GovernanceAction::PauseTreasury {
-                            treasury_id: tid.clone(),
-                        },
-                    };
-                    (tid, act)
+                // Strictly hydrate persisted typed action_payload. NEVER infer PauseTreasury (AUD-004).
+                let action = if action_kind == "LEGACY_QUARANTINED" {
+                    projection_state = "QUARANTINED".to_owned();
+                    quarantine_reason.get_or_insert_with(|| "legacy_quarantined".to_owned());
+                    GovernanceAction::LegacyQuarantined {
+                        reason: quarantine_reason.clone().unwrap_or_default(),
+                    }
+                } else if let Some(val) = action_payload {
+                    match serde_json::from_value::<GovernanceAction>(val) {
+                        Ok(act) if act.action_kind() == action_kind => act,
+                        _ => {
+                            projection_state = "QUARANTINED".to_owned();
+                            let reason = format!("invalid_or_mismatched_action_payload:{action_kind}");
+                            quarantine_reason = Some(reason.clone());
+                            GovernanceAction::LegacyQuarantined { reason }
+                        }
+                    }
                 } else {
-                    (
-                        subject_id.clone(),
-                        GovernanceAction::PauseTreasury {
-                            treasury_id: subject_id.clone(),
-                        },
-                    )
+                    projection_state = "QUARANTINED".to_owned();
+                    let reason = format!("missing_action_payload:{action_kind}");
+                    quarantine_reason = Some(reason.clone());
+                    GovernanceAction::LegacyQuarantined { reason }
                 };
+
+                let treasury_id = db_treasury_id
+                    .or_else(|| reserved_subject_id.clone())
+                    .unwrap_or_else(|| subject_id.clone());
 
                 if !closed {
                     loaded.active_nonces.insert((
@@ -2051,6 +2120,10 @@ impl PgStore {
                         expires_at_secs,
                         tx_hash,
                         closed,
+                        projection_state,
+                        verified_observation_id,
+                        quarantine_reason,
+                        reserved_subject_id,
                         action,
                     },
                 );
@@ -2316,6 +2389,396 @@ impl PgStore {
             .map_err(|e| format!("commit rls tx: {e}"))?;
         Ok(leaked_treasuries == 0 && leaked_intents == 0)
     }
+
+    pub async fn get_preparation_pg(
+        &self,
+        org_id: &str,
+        prep_id: &str,
+        now_secs: u64,
+    ) -> Result<Option<crate::prep_r3::PreparationDetail>, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("begin get_prep tx: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let row = sqlx::query(
+            "SELECT p.id::text, p.org_id::text, COALESCE(p.treasury_id, p.reserved_subject_id, p.subject_id)::text AS treasury_id, \
+                    p.subject_id::text, p.phase, p.network, p.signer, p.unsigned_bytes, p.digest, p.status AS prep_status, \
+                    to_char(p.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, \
+                    p.tx_hash, p.closed, l.state AS lease_state \
+             FROM orb_preparation p \
+             LEFT JOIN orb_broadcast_lease l ON l.org_id = p.org_id AND l.preparation_id = p.id \
+             WHERE p.org_id = $1::uuid AND p.id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(prep_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| format!("query get_prep: {e}"))?;
+        tx.commit().await.map_err(|e| format!("commit get_prep: {e}"))?;
+        let Some(r) = row else {
+            return Ok(None);
+        };
+        let phase: Phase = enum_from_db_str(r.get::<&str, _>("phase"))?;
+        let network: NetworkId = enum_from_db_str(r.get::<&str, _>("network"))?;
+        let unsigned_raw: Vec<u8> = r.get("unsigned_bytes");
+        let digest_raw: Vec<u8> = r.get("digest");
+        let expires_at: String = r.get("expires_at");
+        let expires_at_secs = parse_rfc3339_utc_seconds(&expires_at).unwrap_or(0);
+        let closed: bool = r.get("closed");
+        let tx_hash: Option<String> = r.get("tx_hash");
+        let lease_state: Option<String> = r.get("lease_state");
+        let prep_status: String = r.get("prep_status");
+        let status = lease_state.unwrap_or_else(|| {
+            if prep_status != "PREPARED" {
+                prep_status
+            } else if closed && tx_hash.is_some() {
+                "SUBMITTED".to_owned()
+            } else if now_secs > expires_at_secs {
+                "EXPIRED".to_owned()
+            } else {
+                "PREPARED".to_owned()
+            }
+        });
+        Ok(Some(crate::prep_r3::PreparationDetail {
+            id: r.get("id"),
+            org_id: r.get("org_id"),
+            treasury_id: r.get("treasury_id"),
+            subject_id: r.get("subject_id"),
+            phase,
+            network,
+            signer: r.get("signer"),
+            unsigned: String::from_utf8_lossy(&unsigned_raw).into_owned(),
+            digest: bytes_to_hex32_or_utf8(&digest_raw),
+            status,
+            expires_at,
+            tx_hash,
+            closed,
+        }))
+    }
+
+    pub async fn fetch_preparation_for_broadcast_pg(
+        &self,
+        org_id: &str,
+        prep_id: &str,
+    ) -> Result<Option<BroadcastClaimRow>, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("begin fetch_prep tx: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let row = sqlx::query(
+            "SELECT id::text, org_id::text, treasury_id::text, phase, network, signer, unsigned_bytes, \
+                    to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, \
+                    closed, status, tx_hash \
+             FROM orb_preparation WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(prep_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| format!("fetch_prep: {e}"))?;
+        tx.commit().await.map_err(|e| format!("commit fetch_prep: {e}"))?;
+        let Some(r) = row else {
+            return Ok(None);
+        };
+        let expires_at: String = r.get("expires_at");
+        let unsigned_raw: Vec<u8> = r.get("unsigned_bytes");
+        Ok(Some(BroadcastClaimRow {
+            preparation_id: r.get("id"),
+            org_id: r.get("org_id"),
+            treasury_id: r.get("treasury_id"),
+            phase: enum_from_db_str(r.get::<&str, _>("phase"))?,
+            network: enum_from_db_str(r.get::<&str, _>("network"))?,
+            signer: r.get("signer"),
+            unsigned_b64: String::from_utf8_lossy(&unsigned_raw).into_owned(),
+            expires_at_secs: parse_rfc3339_utc_seconds(&expires_at).unwrap_or(0),
+            closed: r.get("closed"),
+            status: r.get("status"),
+            tx_hash: r.get("tx_hash"),
+        }))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn claim_broadcast_lease_tx(
+        &self,
+        org_id: &str,
+        prep_id: &str,
+        signer_user_id: &str,
+        signer_wallet: &str,
+        network: &str,
+        tx_hash_hex: &str,
+        signed_xdr_sha256: &str,
+        lease_id: &str,
+        lease_secs: i64,
+        job_id: &str,
+        idem_id: &str,
+        idem_key: &str,
+        body_hash_hex: &str,
+        now_secs: u64,
+    ) -> Result<BroadcastClaimOutcome, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("begin claim lease tx: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+
+        // Lock ordering: orb_preparation -> orb_idempotency -> orb_broadcast_lease (AUD-002).
+        let prep_row = sqlx::query(
+            "SELECT treasury_id::text, signer, network, closed, status, \
+                    EXTRACT(EPOCH FROM expires_at)::bigint AS expires_epoch \
+             FROM orb_preparation \
+             WHERE org_id = $1::uuid AND id = $2::uuid \
+             FOR UPDATE",
+        )
+        .bind(org_id)
+        .bind(prep_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| format!("lock orb_preparation: {e}"))?;
+        let Some(pr) = prep_row else {
+            let _ = tx.rollback().await;
+            return Ok(BroadcastClaimOutcome::NotFound);
+        };
+
+        // Check idempotency BEFORE rejecting prep.closed or existing lease so same-key retries replay cleanly.
+        let idem_row = sqlx::query(
+            "SELECT body_hash, http_status, response_body_json \
+             FROM orb_idempotency \
+             WHERE org_id = $1::uuid AND user_id = $2::uuid AND operation = 'broadcastPreparation' AND key = $3::uuid \
+             FOR UPDATE",
+        )
+        .bind(org_id)
+        .bind(signer_user_id)
+        .bind(idem_key)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| format!("lookup orb_idempotency: {e}"))?;
+        if let Some(ir) = idem_row {
+            let existing_hash: String = ir.get("body_hash");
+            if existing_hash != body_hash_hex {
+                let _ = tx.rollback().await;
+                return Ok(BroadcastClaimOutcome::IdemConflict);
+            }
+            let st: Option<i32> = ir.get("http_status");
+            let body: Option<serde_json::Value> = ir.get("response_body_json");
+            if let (Some(code), Some(val)) = (st, body) {
+                let _ = tx.rollback().await;
+                return Ok(BroadcastClaimOutcome::IdemReplay {
+                    http_status: code as u16,
+                    body_json: val.to_string(),
+                });
+            }
+            // Prior identical request is still in-flight or crashed before Step 3 outcome write.
+            let _ = tx.rollback().await;
+            return Ok(BroadcastClaimOutcome::Conflict);
+        }
+
+        let treasury_id: Option<String> = pr.get("treasury_id");
+        let expected_signer: String = pr.get("signer");
+        let prep_network: String = pr.get("network");
+        let closed: bool = pr.get("closed");
+        let status: String = pr.get("status");
+        let expires_epoch: i64 = pr.get("expires_epoch");
+
+        if expected_signer != signer_wallet {
+            let _ = tx.rollback().await;
+            return Ok(BroadcastClaimOutcome::Forbidden);
+        }
+        if prep_network != network
+            || closed
+            || status != "PREPARED"
+            || (now_secs as i64) > expires_epoch
+        {
+            let _ = tx.rollback().await;
+            return Ok(BroadcastClaimOutcome::Conflict);
+        }
+
+        let inserted = sqlx::query(
+            "INSERT INTO orb_broadcast_lease \
+             (id, org_id, preparation_id, signer_user_id, network, tx_hash, signed_xdr_sha256, state, leased_at, lease_expires_at, updated_at) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, 'LEASED', now(), now() + make_interval(secs => $8), now()) \
+             ON CONFLICT (org_id, preparation_id) DO NOTHING",
+        )
+        .bind(lease_id)
+        .bind(org_id)
+        .bind(prep_id)
+        .bind(signer_user_id)
+        .bind(network)
+        .bind(tx_hash_hex)
+        .bind(signed_xdr_sha256)
+        .bind(lease_secs as f64)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("insert orb_broadcast_lease: {e}"))?;
+        if inserted.rows_affected() == 0 {
+            let _ = tx.rollback().await;
+            return Ok(BroadcastClaimOutcome::Conflict);
+        }
+
+        let job_dedup = hex_prefixed(&sha256(format!("prep-observe:{org_id}:{prep_id}").as_bytes()));
+        sqlx::query(
+            "INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_until, attempts, outcome) \
+             VALUES ($1::uuid, $2::uuid, 'orbitra.preparation.observe.v1', $3, $4::uuid, now() + make_interval(secs => $5), now() + make_interval(secs => $5), 0, 'PENDING') \
+             ON CONFLICT (org_id, dedup) DO NOTHING",
+        )
+        .bind(job_id)
+        .bind(org_id)
+        .bind(&job_dedup)
+        .bind(prep_id)
+        .bind(lease_secs as f64)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("insert prep outbox job: {e}"))?;
+
+        sqlx::query(
+            "INSERT INTO orb_idempotency (id, org_id, user_id, operation, key, body_hash, result_id, expires_at, method, path) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, 'broadcastPreparation', $4::uuid, $5, $6::uuid, now() + interval '7 days', 'POST', $7)",
+        )
+        .bind(idem_id)
+        .bind(org_id)
+        .bind(signer_user_id)
+        .bind(idem_key)
+        .bind(body_hash_hex)
+        .bind(prep_id)
+        .bind(format!("/api/v1/preparations/{prep_id}/broadcast"))
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("insert broadcast idempotency: {e}"))?;
+
+        sqlx::query(
+            "UPDATE orb_preparation \
+             SET status = 'LEASED', tx_hash = $3, updated_at = now() \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(prep_id)
+        .bind(tx_hash_hex)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("mark orb_preparation leased: {e}"))?;
+
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit claim lease tx: {e}"))?;
+        Ok(BroadcastClaimOutcome::Claimed { treasury_id })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn record_broadcast_outcome_tx(
+        &self,
+        org_id: &str,
+        prep_id: &str,
+        signer_user_id: &str,
+        idem_key: &str,
+        tx_hash_hex: &str,
+        out_state: &str,
+        rpc_status: Option<&str>,
+        rpc_error_code: Option<&str>,
+        close_prep: bool,
+        http_status: i32,
+        resp_body_json: &str,
+    ) -> Result<(), String> {
+        let resp_val: serde_json::Value =
+            serde_json::from_str(resp_body_json).map_err(|e| format!("parse resp json: {e}"))?;
+        let mut last_err = String::new();
+        for attempt in 0..3u32 {
+            let res: Result<(), String> = async {
+                let mut tx = self
+                    .pool
+                    .begin()
+                    .await
+                    .map_err(|e| format!("begin outcome tx: {e}"))?;
+                normalize_tx(&mut tx, org_id).await?;
+
+                sqlx::query(
+                    "UPDATE orb_broadcast_lease \
+                     SET state = $3, tx_hash = $4, rpc_status = $5, rpc_error_code = $6, updated_at = now() \
+                     WHERE org_id = $1::uuid AND preparation_id = $2::uuid",
+                )
+                .bind(org_id)
+                .bind(prep_id)
+                .bind(out_state)
+                .bind(tx_hash_hex)
+                .bind(rpc_status)
+                .bind(rpc_error_code)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("update orb_broadcast_lease: {e}"))?;
+
+                sqlx::query(
+                    "UPDATE orb_preparation \
+                     SET status = $3, tx_hash = $4, closed = (closed OR $5), \
+                         submitted_at = CASE WHEN $3 = 'SUBMITTED' THEN now() ELSE submitted_at END, \
+                         last_error_code = $6, updated_at = now() \
+                     WHERE org_id = $1::uuid AND id = $2::uuid",
+                )
+                .bind(org_id)
+                .bind(prep_id)
+                .bind(out_state)
+                .bind(tx_hash_hex)
+                .bind(close_prep)
+                .bind(rpc_error_code)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("update orb_preparation outcome: {e}"))?;
+
+                // Make observation job due promptly after accepted/unknown outcomes.
+                // Never delete the lease here; FAILED_SOURCE closes the outbox job only after proven admission reject.
+                let job_outcome = if out_state == "FAILED_SOURCE" {
+                    "FAILED"
+                } else {
+                    "PENDING"
+                };
+                sqlx::query(
+                    "UPDATE orb_outbox_job \
+                     SET outcome = $3, due_at = now(), lease_until = now() \
+                     WHERE org_id = $1::uuid AND subject_id = $2::uuid AND topic = 'orbitra.preparation.observe.v1'",
+                )
+                .bind(org_id)
+                .bind(prep_id)
+                .bind(job_outcome)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("update prep outbox job: {e}"))?;
+
+                sqlx::query(
+                    "UPDATE orb_idempotency \
+                     SET http_status = $4, response_body_json = $5 \
+                     WHERE org_id = $1::uuid AND user_id = $2::uuid AND operation = 'broadcastPreparation' AND key = $3::uuid",
+                )
+                .bind(org_id)
+                .bind(signer_user_id)
+                .bind(idem_key)
+                .bind(http_status)
+                .bind(&resp_val)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("finalize broadcast idempotency: {e}"))?;
+
+                tx.commit()
+                    .await
+                    .map_err(|e| format!("commit outcome tx: {e}"))?;
+                Ok(())
+            }
+            .await;
+            match res {
+                Ok(()) => return Ok(()),
+                Err(err) => {
+                    last_err = err;
+                    if attempt < 2 && (last_err.contains("40001") || last_err.contains("40P01")) {
+                        tokio::time::sleep(std::time::Duration::from_millis(25 * (attempt as u64 + 1))).await;
+                        continue;
+                    }
+                    return Err(last_err);
+                }
+            }
+        }
+        Err(last_err)
+    }
 }
 
 struct OrgSnapshot {
@@ -2578,6 +3041,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0003_SQL,
         MIGRATION_0004_SQL,
         MIGRATION_0005_SQL,
+        MIGRATION_0006_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
@@ -2956,6 +3420,10 @@ mod tests {
                             .to_owned(),
                     ),
                     closed: true,
+                    projection_state: "APPLIED".to_owned(),
+                    verified_observation_id: None,
+                    quarantine_reason: None,
+                    reserved_subject_id: None,
                     action: GovernanceAction::IntentPhase {
                         intent_id: int_a.to_owned(),
                         phase: Phase::Dispatch,

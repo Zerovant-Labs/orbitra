@@ -52,7 +52,7 @@ export default function DevelopersPage() {
           </div>
         </header>
 
-        <div className="orb-rail-nav">
+        <div className="orb-rail-nav" style={{ minWidth: 0 }}>
           <nav className="orb-panel" aria-label="Developer sections">
             <h2>Developer sections</h2>
             <ul className="orb-docs-nav-list">
@@ -65,7 +65,7 @@ export default function DevelopersPage() {
           </nav>
         </div>
 
-        <div className="orb-rail-primary">
+        <div className="orb-rail-primary" style={{ minWidth: 0 }}>
           <section id="dev-quickstart" className="orb-panel" aria-labelledby="dev-quickstart-h">
             <h2 id="dev-quickstart-h">Quickstart</h2>
             <p>
@@ -85,7 +85,7 @@ export default function DevelopersPage() {
           <section id="dev-events" className="orb-panel" aria-labelledby="dev-events-h">
             <h2 id="dev-events-h">Events</h2>
             <p>
-              State transitions validate against <code className="orb-mono">transition.schema.json</code> and expose causal history via <code className="orb-mono">/api/v1/intents/&#123;intentId&#125;/timeline</code>. Outbound webhooks remain disabled in H (Tier P only).
+              State transitions validate against <code className="orb-mono" style={{ overflowWrap: "anywhere" }}>transition.schema.json</code> and expose causal history via <code className="orb-mono" style={{ overflowWrap: "anywhere" }}>/api/v1/intents/&#123;intentId&#125;/timeline</code>. Outbound webhooks remain disabled in H (Tier P only).
             </p>
             <Link href="/docs/developers/events-webhooks" className="orb-footer-link">
               View events and webhook boundaries
@@ -112,7 +112,7 @@ export default function DevelopersPage() {
             <p>
               Monorepo workspace target: <code className="orb-mono">Zerovant-Labs/orbitra</code> (<code className="orb-mono">apps/web</code>, <code className="orb-mono">packages/sdk</code>, <code className="orb-mono">packages/generated-types</code>, <code className="orb-mono">crates/*</code>, <code className="orb-mono">contracts/*</code>).
             </p>
-            <p className="orb-muted">
+            <p className="orb-muted" style={{ overflowWrap: "anywhere" }}>
               {isTestnet
                 ? "Connected to live TESTNET manifest routes (/api/v1/capabilities and /api/v1/routes)."
                 : "Public repository link unavailable until publication verification."}
@@ -120,13 +120,13 @@ export default function DevelopersPage() {
           </section>
         </div>
 
-        <aside className="orb-rail-context" aria-label="SDK status">
+        <aside className="orb-rail-context" aria-label="SDK status" style={{ minWidth: 0 }}>
           <section className="orb-panel">
             <h3>Schema pinning</h3>
             <p className="orb-muted">
               {isTestnet
-                ? <>Generated from <code className="orb-mono">spec/openapi.yaml</code> (<code className="orb-mono">{API_VERSION}</code>). Live CCTP V2, LayerZero OFT V2, and Axelar ITS contracts verified on Stellar Testnet and Sepolia.</>
-                : <>Generated from <code className="orb-mono">spec/openapi.yaml</code> (<code className="orb-mono">{API_VERSION}</code>). No unverified remote proof links are published.</>}
+                ? <>Generated from <code className="orb-mono" style={{ overflowWrap: "anywhere" }}>spec/openapi.yaml</code> (<code className="orb-mono">{API_VERSION}</code>). Live CCTP V2, LayerZero OFT V2, and Axelar ITS contracts verified on Stellar Testnet and Sepolia.</>
+                : <>Generated from <code className="orb-mono" style={{ overflowWrap: "anywhere" }}>spec/openapi.yaml</code> (<code className="orb-mono">{API_VERSION}</code>). No unverified remote proof links are published.</>}
             </p>
             <span className={isTestnet ? "orb-chip orb-chip-success" : "orb-chip orb-chip-warning"}>
               {isTestnet ? "Live API · TESTNET" : "Local development · LOCAL"}

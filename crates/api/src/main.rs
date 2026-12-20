@@ -2266,10 +2266,18 @@ async fn persist_after_mutation(
     request: Request,
     next: axum::middleware::Next,
 ) -> Response {
+    let path = request.uri().path().to_owned();
+    let is_broadcast_route =
+        path.starts_with("/api/v1/preparations/") && path.ends_with("/broadcast");
     let is_mutation = !matches!(
         *request.method(),
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
     );
+    // Broadcast commits claim and outcome via direct PostgreSQL transactions (AUD-002),
+    // independent of HTTP status class (202/422/502). Never snapshot-sync or roll it back.
+    if is_broadcast_route {
+        return next.run(request).await;
+    }
     let has_pg = state
         .backend
         .as_ref()
