@@ -316,8 +316,11 @@ export function R3FundingWizard() {
                 <code className="orb-mono">TreasuryPolicy::approve_funding</code> below. Approval does not move tokens or credit balance.
               </li>
               <li>
-                <strong>Step 2 - Deposit tokens:</strong> send Stellar Testnet tokens to the treasury contract above or use{" "}
-                <Link href="/app/transfers/new">New transfer</Link> for Sepolia-&gt;Stellar CCTP inbound funding. Available balance updates only after independent observation.
+                <strong>Step 2 - Deposit tokens or bridge inbound:</strong> send Stellar Testnet tokens to the treasury contract above or use{" "}
+                <Link href="/app/transfers/new">New transfer</Link> for Sepolia-&gt;Stellar CCTP inbound funding. Inbound{" "}
+                <code className="orb-mono">cctp-sepolia-stellar-usdc-v1</code> checks live Sepolia USDC allowance first and prepares an ERC-20{" "}
+                <code className="orb-mono">approve(SEPOLIA_MESSENGER, gross)</code> transaction (6 decimals) before{" "}
+                <code className="orb-mono">depositForBurnWithHook</code> whenever allowance is below gross. Available balance updates only after independent observation.
               </li>
             </ol>
           </div>

@@ -382,6 +382,17 @@ pub struct BackendState {
     pub pg: Option<crate::pg::PgStore>,
 }
 
+static LAST_ORG_REFRESH: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
+> = std::sync::OnceLock::new();
+
+pub fn invalidate_org_refresh_cache(org_id: &str) {
+    let map = LAST_ORG_REFRESH
+        .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+    guard.remove(org_id);
+}
+
 impl BackendState {
     pub fn empty() -> Self {
         Self {
@@ -391,17 +402,17 @@ impl BackendState {
         }
     }
 
+    pub fn invalidate_org_refresh(&self, org_id: &str) {
+        invalidate_org_refresh_cache(org_id);
+    }
+
     pub async fn maybe_refresh_org(&self, auth: &AuthState, org_id: &str) {
         let Some(pg) = &self.pg else {
             return;
         };
-        static LAST_REFRESH: std::sync::OnceLock<
-            std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
-        > = std::sync::OnceLock::new();
         let should_run = {
-            let map = LAST_REFRESH.get_or_init(|| {
-                std::sync::Mutex::new(std::collections::HashMap::new())
-            });
+            let map = LAST_ORG_REFRESH
+                .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
             let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
             let now = std::time::Instant::now();
             match guard.get(org_id) {
@@ -1732,6 +1743,19 @@ pub fn auth_read(
     Ok(session)
 }
 
+pub async fn auth_read_fresh(
+    state: &AuthState,
+    backend: &BackendState,
+    headers: &HeaderMap,
+    perm: Permission,
+    restrict_agent: bool,
+    trace_id: &str,
+) -> Result<VerifiedSession, ApiError> {
+    let session = auth_read(state, headers, perm, restrict_agent, trace_id)?;
+    backend.maybe_refresh_org(state, &session.user.org_id).await;
+    Ok(session)
+}
+
 pub async fn auth_mutation(
     state: &AuthState,
     backend: &BackendState,
@@ -1749,6 +1773,7 @@ pub async fn auth_mutation(
     if require_csrf_and_idem {
         verify_csrf(&session, &headers, trace_id)?;
     }
+    backend.maybe_refresh_org(state, &session.user.org_id).await;
     if !role_permits(&session.user.role, perm) {
         return Err(ApiError::forbidden(trace_id));
     }
@@ -1930,7 +1955,7 @@ pub async fn list_treasuries(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, false, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     backend.maybe_refresh_org(auth, &session.user.org_id).await;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -2161,7 +2186,7 @@ pub async fn get_treasury(
     headers: &HeaderMap,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, false, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     backend.maybe_refresh_org(auth, &session.user.org_id).await;
     let row = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     Ok(json_private_response(StatusCode::OK, &row.treasury))
@@ -2175,7 +2200,7 @@ pub async fn list_accounts(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, true, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::Member, true, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -2508,7 +2533,7 @@ pub async fn list_balances(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, false, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -2626,7 +2651,7 @@ pub async fn list_policies(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, true, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::Member, true, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -2772,7 +2797,7 @@ pub async fn get_policy(
     headers: &HeaderMap,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, true, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::Member, true, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     if !is_valid_uuid_v4(policy_id) {
         return Err(ApiError::invalid_request(trace_id));
@@ -3251,7 +3276,7 @@ pub async fn list_delegations(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, false, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -3692,7 +3717,7 @@ pub async fn list_ledger(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, true, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::Member, true, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -3748,7 +3773,7 @@ pub async fn list_audit(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::HumanAuditExport, true, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::HumanAuditExport, true, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(

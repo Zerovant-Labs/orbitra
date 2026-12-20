@@ -14,6 +14,7 @@ import {
   hasSeventhDigitDust,
   isPositiveCanonicalAmount,
   readLastOrgId,
+  resolveAssetDisplay,
   sanitizeReturnPath,
   useTreasury,
   type Action,
@@ -652,6 +653,10 @@ export function WorkspaceConfirmationHost() {
       ? (window as unknown as { ethereum?: Eip1193Provider }).ethereum ?? null
       : null;
 
+  const intentDisplayMeta = intentBundle
+    ? resolveAssetDisplay(intentBundle.asset, intentBundle.route)
+    : null;
+
   return (
     <WalletConfirmationDialog
       prepared={prepared}
@@ -660,8 +665,12 @@ export function WorkspaceConfirmationHost() {
         signer: prepared.signer,
         digest: prepared.digest,
       }}
-      assetLabel={intentBundle?.asset}
-      amountDisplay={intentBundle ? `${intentBundle.sourceGross} atomic units` : undefined}
+      assetLabel={intentBundle ? `${intentDisplayMeta?.symbol ?? "USDC"} (${intentBundle.asset})` : undefined}
+      amountDisplay={
+        intentBundle && intentDisplayMeta
+          ? `${formatAtomicAmount(intentBundle.sourceGross, intentDisplayMeta.decimals)} ${intentDisplayMeta.symbol} (${intentBundle.sourceGross})`
+          : undefined
+      }
       beneficiaryDisplay={intentBundle?.beneficiary}
       eip1193Provider={evmProvider}
       existingUnknownTxHash={state.unknownTxHashes[prepared.id] ?? null}

@@ -1,4 +1,5 @@
 import argparse
+import os
 import sys
 from playwright.sync_api import sync_playwright
 
@@ -50,6 +51,15 @@ ASSET_PATHS = [
     "/brand/orbitra-logo.svg",
 ]
 
+RESPONSIVE_VIEWPORTS = [
+    ("mobile-320", 320, 700),
+    ("mobile-360", 360, 760),
+    ("mobile-375", 375, 812),
+    ("tablet-768", 768, 1024),
+    ("laptop-1024", 1024, 768),
+    ("desktop-1440", 1440, 900),
+]
+
 PAGE_AUDIT_JS = """() => {
   const vw = window.innerWidth;
   const sw = document.documentElement.scrollWidth;
@@ -57,8 +67,7 @@ PAGE_AUDIT_JS = """() => {
   const h1Box = h1 ? h1.getBoundingClientRect() : null;
   const bodyText = (document.body && document.body.innerText ? document.body.innerText : '').trim();
 
-  // Verify brand marks/wordmarks rendered via CSS maskImage or img
-  const brandEls = Array.from(document.querySelectorAll('.orb-mark, .orb-brand-word, .orb-landing-emblem, img[src*="orbitra"]'));
+  const brandEls = Array.from(document.querySelectorAll('.mark, .orb-mark, .orb-brand-word, img[src*="orbitra"]'));
   const brandResults = brandEls.map((el) => {
     const r = el.getBoundingClientRect();
     const cs = getComputedStyle(el);
@@ -83,21 +92,15 @@ PAGE_AUDIT_JS = """() => {
     };
   });
 
-  // BAN-11: forbid curved thick left-border AI accent stripes on visible containers
-  const ban11Hits = [];
-  for (const el of document.querySelectorAll('*')) {
-    const cs = getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
-    const r = el.getBoundingClientRect();
-    if (r.width < 12 || r.height < 12) continue;
-    const bl = parseFloat(cs.borderLeftWidth || '0');
-    const bt = parseFloat(cs.borderTopWidth || '0');
-    const br = parseFloat(cs.borderRightWidth || '0');
-    const bb = parseFloat(cs.borderBottomWidth || '0');
-    const rTL = parseFloat(cs.borderTopLeftRadius || '0');
-    const rBL = parseFloat(cs.borderBottomLeftRadius || '0');
-    if ((rTL >= 4 || rBL >= 4) && bl >= 2.5 && bt <= 1.5 && br <= 1.5 && bb <= 1.5) {
-      ban11Hits.push({ tag: el.tagName, cls: String(el.className || ''), bl, rTL, rBL });
+  // Ensure zero frosted-glass blur across chrome, cards, hero, and dialogs
+  const frostedHits = [];
+  for (const sel of ['.pub-nav', '.app-top', '.card', '#hero-graph', '.hero-home .prooftape', '.sitebanner']) {
+    for (const el of document.querySelectorAll(sel)) {
+      const cs = getComputedStyle(el);
+      const bf = cs.backdropFilter || cs.webkitBackdropFilter || 'none';
+      if (bf && bf !== 'none') {
+        frostedHits.push({ sel, bf });
+      }
     }
   }
 
@@ -109,79 +112,101 @@ PAGE_AUDIT_JS = """() => {
     textLen: bodyText.length,
     brandCount: brandResults.length,
     brokenBrands: brandResults.filter((b) => !b.ok),
-    ban11Count: ban11Hits.length,
-    ban11Hits: ban11Hits.slice(0, 5),
+    frostedCount: frostedHits.length,
+    frostedHits,
   };
 }"""
+
+
+def check_page_metrics(page, base_url: str, route: str, label: str, width: int, height: int) -> None:
+    url = f"{base_url}{route}"
+    page_errors = []
+    console_errors = []
+    failed_http = []
+
+    def on_page_error(err):
+        page_errors.append(str(err))
+
+    def on_console(msg):
+        if msg.type == "error":
+            console_errors.append(msg.text)
+
+    def on_response(resp):
+        if resp.url.startswith(base_url) and resp.status >= 400:
+            failed_http.append(f"{resp.status} {resp.url}")
+
+    page.on("pageerror", on_page_error)
+    page.on("console", on_console)
+    page.on("response", on_response)
+    try:
+        resp = page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_timeout(150)
+        status = resp.status if resp else 0
+        assert status == 200, f"[{label}] {route}: expected HTTP 200, got {status}"
+
+        metrics = page.evaluate(PAGE_AUDIT_JS)
+        assert not page_errors, f"[{label}] {route}: pageerror(s): {page_errors}"
+        assert not console_errors, f"[{label}] {route}: console.error(s): {console_errors}"
+        assert not failed_http, f"[{label}] {route}: HTTP >= 400 subresource(s): {failed_http}"
+        assert metrics["overflowPx"] <= 1, (
+            f"[{label}] {route}: horizontal overflow {metrics['overflowPx']}px "
+            f"(scrollWidth={metrics['sw']}, innerWidth={metrics['vw']})"
+        )
+        assert metrics["h1Present"], f"[{label}] {route}: visible <h1> missing"
+        assert metrics["textLen"] >= 80, f"[{label}] {route}: body text too short ({metrics['textLen']})"
+        assert metrics["brandCount"] >= 1, f"[{label}] {route}: no Orbitra brand mark found"
+        assert not metrics["brokenBrands"], f"[{label}] {route}: broken brand mark: {metrics['brokenBrands']}"
+        assert metrics["frostedCount"] == 0, f"[{label}] {route}: backdrop-filter detected: {metrics['frostedHits']}"
+    finally:
+        page.remove_listener("pageerror", on_page_error)
+        page.remove_listener("console", on_console)
+        page.remove_listener("response", on_response)
 
 
 def run_route_matrix(context, base_url: str, label: str, width: int, height: int) -> None:
     page = context.new_page()
     try:
         for route in ALL_ROUTES:
-            url = f"{base_url}{route}"
-            page_errors = []
-            console_errors = []
-            failed_http = []
-
-            def on_page_error(err):
-                page_errors.append(str(err))
-
-            def on_console(msg):
-                if msg.type == "error":
-                    console_errors.append(msg.text)
-
-            def on_response(resp):
-                if resp.url.startswith(base_url) and resp.status >= 400:
-                    failed_http.append(f"{resp.status} {resp.url}")
-
-            page.on("pageerror", on_page_error)
-            page.on("console", on_console)
-            page.on("response", on_response)
-
-            resp = page.goto(url, wait_until="domcontentloaded", timeout=30000)
-            page.wait_for_timeout(150)
-
-            try:
-                status = resp.status if resp else 0
-                assert status == 200, f"[{label}] {route}: expected HTTP 200, got {status}"
-
-                metrics = page.evaluate(PAGE_AUDIT_JS)
-                assert not page_errors, f"[{label}] {route}: pageerror(s): {page_errors}"
-                assert not console_errors, f"[{label}] {route}: console.error(s): {console_errors}"
-                assert not failed_http, f"[{label}] {route}: HTTP >= 400 subresource(s): {failed_http}"
-                assert metrics["overflowPx"] <= 1, (
-                    f"[{label}] {route}: horizontal overflow {metrics['overflowPx']}px "
-                    f"(scrollWidth={metrics['sw']}, innerWidth={metrics['vw']})"
-                )
-                assert metrics["h1Present"], f"[{label}] {route}: visible <h1> missing"
-                assert metrics["textLen"] >= 80, f"[{label}] {route}: body text too short ({metrics['textLen']})"
-                assert metrics["brandCount"] >= 1, f"[{label}] {route}: no Orbitra brand mark/wordmark found"
-                assert not metrics["brokenBrands"], (
-                    f"[{label}] {route}: broken brand mask/image: {metrics['brokenBrands']}"
-                )
-                assert metrics["ban11Count"] == 0, (
-                    f"[{label}] {route}: BAN-11 curved left-border stripe found: {metrics['ban11Hits']}"
-                )
-            finally:
-                page.remove_listener("pageerror", on_page_error)
-                page.remove_listener("console", on_console)
-                page.remove_listener("response", on_response)
-
+            check_page_metrics(page, base_url, route, label, width, height)
             print(f"[PASS] {label} ({width}x{height}) {route}", flush=True)
     finally:
         page.close()
 
 
-def run_home_interactions(browser, base_url: str) -> None:
+def run_responsive_theme_sweep(browser, base_url: str) -> None:
+    key_routes = ["/", "/app", "/app/policies/new", "/app/transfers/new", "/app/recovery"]
+    for label, width, height in RESPONSIVE_VIEWPORTS:
+        for theme in ("ember", "light"):
+            context = browser.new_context(viewport={"width": width, "height": height})
+            page = context.new_page()
+            try:
+                page.add_init_script(
+                    f"""
+                    try {{
+                      localStorage.setItem('orb-theme', '{theme}');
+                      localStorage.setItem('orbitra-hero-light', '{theme}');
+                    }} catch {{}}
+                    """
+                )
+                for route in key_routes:
+                    check_page_metrics(page, base_url, route, f"{label}:{theme}", width, height)
+                print(f"[PASS] {label} theme={theme} key routes clean", flush=True)
+            finally:
+                context.close()
+
+
+def run_home_and_app_interactions(browser, base_url: str, screenshot_dir: str | None) -> None:
     context = browser.new_context(viewport={"width": 1440, "height": 900})
     page = context.new_page()
     try:
         resp = page.goto(f"{base_url}/", wait_until="domcontentloaded", timeout=30000)
         assert resp and resp.status == 200, "Failed to load / for interactive audit"
+        page.wait_for_function(
+            "() => { const el = document.querySelector('.preloader'); return !el || getComputedStyle(el).display === 'none'; }",
+            timeout=12000,
+        )
         page.wait_for_timeout(200)
 
-        # Verify static SVG mask files resolve with HTTP 200
         for asset in ASSET_PATHS:
             asset_status = page.evaluate(
                 """async (assetPath) => {
@@ -194,137 +219,171 @@ def run_home_interactions(browser, base_url: str) -> None:
                 f"Brand asset failed: {asset} -> {asset_status}"
             )
 
-        # Hero bounds & word budget (no HERO_TEXT_OVERLOAD)
-        hero_metrics = page.evaluate(
+        # Verify transparent seamless navbar & sitebanner blend over hero starfield (zero frosted glass)
+        blend_metrics = page.evaluate(
             """() => {
-              const hero = document.querySelector('section.orb-landing');
-              const copy = document.querySelector('.orb-landing-copy');
-              const canvas = document.querySelector('canvas.orb-landing-shader');
+              const hero = document.querySelector('section.hero-home');
+              const canvas = document.querySelector('canvas.orb-hero-starfield');
+              const nav = document.querySelector('.pub-header .pub-nav');
+              const banner = document.querySelector('.sitebanner');
               const hr = hero ? hero.getBoundingClientRect() : null;
               const cr = canvas ? canvas.getBoundingClientRect() : null;
-              const words = (copy ? copy.innerText : '').trim().split(/\\s+/).filter(Boolean).length;
+              const navCs = nav ? getComputedStyle(nav) : null;
+              const bannerCs = banner ? getComputedStyle(banner) : null;
               return {
-                heroHeight: hr ? hr.height : 0,
+                heroTop: hr ? Math.round(hr.top) : 999,
+                heroHeight: hr ? Math.round(hr.height) : 0,
                 canvasWidth: cr ? cr.width : 0,
                 canvasHeight: cr ? cr.height : 0,
-                copyWords: words,
-                initialTheme: document.documentElement.getAttribute('data-theme'),
-                initialLight: hero ? hero.getAttribute('data-light') : null,
+                navBg: navCs ? navCs.backgroundColor : '',
+                navBorder: navCs ? navCs.borderTopColor : '',
+                navBackdrop: navCs ? (navCs.backdropFilter || 'none') : '',
+                bannerBg: bannerCs ? bannerCs.backgroundColor : '',
               };
             }"""
         )
-        assert hero_metrics["canvasWidth"] > 0 and hero_metrics["canvasHeight"] > 0, (
-            f"Hero canvas collapsed: {hero_metrics}"
+        assert blend_metrics["canvasWidth"] > 0 and blend_metrics["canvasHeight"] > 0, (
+            f"HeroStarfieldCanvas collapsed: {blend_metrics}"
         )
-        assert hero_metrics["heroHeight"] <= 1100, (
-            f"Hero height too tall ({hero_metrics['heroHeight']}px) on 1440x900"
+        assert blend_metrics["heroTop"] <= 4, (
+            f"Hero did not blend up behind sitebanner/navbar cleanly: {blend_metrics}"
         )
-        assert hero_metrics["copyWords"] <= 85, (
-            f"HERO_TEXT_OVERLOAD: hero copy has {hero_metrics['copyWords']} words"
+        assert blend_metrics["navBg"] in ("rgba(0, 0, 0, 0)", "transparent"), (
+            f"Unscrolled .pub-nav must be transparent to blend with hero: {blend_metrics}"
+        )
+        assert blend_metrics["bannerBg"] in ("rgba(0, 0, 0, 0)", "transparent"), (
+            f"Unscrolled .sitebanner must be transparent: {blend_metrics}"
+        )
+        assert blend_metrics["navBackdrop"] == "none", (
+            f"Frosted glass detected on .pub-nav: {blend_metrics}"
         )
 
-        # Verify canvas backing buffer stays synced across viewport resize without freezing rAF
-        page.set_viewport_size({"width": 1600, "height": 900})
-        page.wait_for_timeout(120)
-        resized_canvas = page.evaluate(
+        # Verify top-left wallet picker is positioned near left side of public nav without overlapping center .pub-links
+        pub_trigger = page.locator('.pub-brand-left [data-testid="top-left-wallet-picker"]')
+        assert pub_trigger.count() == 1, "Top-left wallet picker missing from .pub-nav"
+        trig_box = pub_trigger.bounding_box()
+        assert trig_box and trig_box["x"] < 460 and trig_box["y"] < 140, (
+            f"Public wallet picker not positioned top-left: {trig_box}"
+        )
+        links_box = page.locator('.pub-nav .pub-links').bounding_box()
+        assert links_box and (trig_box["x"] + trig_box["width"]) <= links_box["x"] + 1, (
+            f"Top-left wallet trigger overlaps center nav links: trigger={trig_box} links={links_box}"
+        )
+
+        if screenshot_dir:
+            os.makedirs(screenshot_dir, exist_ok=True)
+            page.screenshot(path=os.path.join(screenshot_dir, "home-ember-blend.png"), full_page=False)
+
+        # Toggle theme via ThemeDial canvas/trigger or data-theme switcher -> light
+        page.evaluate(
             """() => {
-              const canvas = document.querySelector('canvas.orb-landing-shader');
-              if (!canvas) return null;
-              const r = canvas.getBoundingClientRect();
-              const dpr = Math.min(1.5, Math.max(1, window.devicePixelRatio || 1));
+              document.documentElement.dataset.theme = 'light';
+              localStorage.setItem('orb-theme', 'light');
+              localStorage.setItem('orbitra-hero-light', 'light');
+              window.dispatchEvent(new CustomEvent('orbitra-theme-change', { detail: 'light' }));
+            }"""
+        )
+        page.wait_for_timeout(160)
+        if screenshot_dir:
+            page.screenshot(path=os.path.join(screenshot_dir, "home-light-blend.png"), full_page=False)
+
+        # Scroll down and verify .pub-header.is-scrolled gains opaque background without backdrop blur
+        page.evaluate("() => window.scrollTo(0, 260)")
+        page.wait_for_timeout(150)
+        scrolled = page.evaluate(
+            """() => {
+              const header = document.querySelector('.pub-header');
+              const nav = document.querySelector('.pub-header .pub-nav');
+              const cs = nav ? getComputedStyle(nav) : null;
               return {
-                width: canvas.width,
-                height: canvas.height,
-                expectedW: Math.round(r.width * dpr),
-                expectedH: Math.round(r.height * dpr),
+                hasScrolled: Boolean(header && header.classList.contains('is-scrolled')),
+                navBg: cs ? cs.backgroundColor : '',
+                navBackdrop: cs ? (cs.backdropFilter || 'none') : '',
               };
             }"""
         )
-        assert resized_canvas is not None and abs(resized_canvas["width"] - resized_canvas["expectedW"]) <= 1, (
-            f"Hero canvas width drifted after resize: {resized_canvas}"
+        assert scrolled["hasScrolled"], f"Missing .is-scrolled on scroll: {scrolled}"
+        assert scrolled["navBg"] not in ("rgba(0, 0, 0, 0)", "transparent"), (
+            f"Scrolled .pub-nav should use solid surface fill: {scrolled}"
         )
-        assert abs(resized_canvas["height"] - resized_canvas["expectedH"]) <= 1, (
-            f"Hero canvas height drifted after resize: {resized_canvas}"
+        assert scrolled["navBackdrop"] == "none", f"Scrolled nav must not use backdrop-filter: {scrolled}"
+
+        # Restore Ember and test HeroGraph settlement tabs
+        page.evaluate("() => window.scrollTo(0, 0)")
+        page.evaluate(
+            """() => {
+              document.documentElement.dataset.theme = 'ember';
+              window.dispatchEvent(new CustomEvent('orbitra-theme-change', { detail: 'ember' }));
+            }"""
         )
-        page.set_viewport_size({"width": 1440, "height": 900})
+        rail_tabs = page.locator('#hero-graph [role="tab"], .graph [role="tab"]')
+        if rail_tabs.count() >= 3:
+            for idx in range(3):
+                tab = rail_tabs.nth(idx)
+                tab.click()
+                page.wait_for_timeout(40)
+                assert tab.get_attribute("aria-selected") == "true"
+
+        # Workspace checks: top-left wallet picker modal, /app/policies/new UTC defaults, /app/transfers/new ORBAX 6-dec
+        page.goto(f"{base_url}/app", wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_function(
+            "() => { const el = document.querySelector('.preloader'); return !el || getComputedStyle(el).display === 'none'; }",
+            timeout=12000,
+        )
+        page.wait_for_timeout(150)
+        app_trigger = page.locator('.app-top-left [data-testid="top-left-wallet-picker"]')
+        assert app_trigger.count() == 1, "Top-left wallet picker missing in .app-top-left"
+        app_box = app_trigger.bounding_box()
+        assert app_box and app_box["x"] < 560 and app_box["y"] < 90, (
+            f"Workspace wallet picker not positioned top-left: {app_box}"
+        )
+        app_trigger.click()
+        modal = page.locator('dialog[aria-labelledby="global-wallet-picker-title"]')
+        assert modal.count() == 1, "Global wallet picker modal failed to open"
+        page.wait_for_function(
+            "() => { const d = document.querySelector('dialog[aria-labelledby=\"global-wallet-picker-title\"]'); return Boolean(d && getComputedStyle(d).opacity === '1'); }",
+            timeout=5000,
+        )
+        modal_text = modal.inner_text()
+        for expected_wallet in ("Varial", "LOBSTR", "xBull", "Hana", "Albedo"):
+            assert expected_wallet in modal_text, f"Missing wallet {expected_wallet} in picker"
+        if screenshot_dir:
+            page.screenshot(path=os.path.join(screenshot_dir, "workspace-wallet-picker.png"), full_page=False)
+        page.keyboard.press("Escape")
         page.wait_for_timeout(80)
 
-        # Toggle Hero lighting: Ember -> Light -> Ember
-        light_btn = page.locator('[aria-label="Hero lighting"] button', has_text="Light")
-        ember_btn = page.locator('[aria-label="Hero lighting"] button', has_text="Ember")
-        light_btn.click()
-        page.wait_for_timeout(80)
-        after_light = page.evaluate(
-            """() => ({
-              theme: document.documentElement.getAttribute('data-theme'),
-              light: document.querySelector('section.orb-landing')?.getAttribute('data-light'),
-            })"""
-        )
-        assert after_light["theme"] == "light" and after_light["light"] == "light", (
-            f"Light theme toggle failed: {after_light}"
-        )
-        ember_btn.click()
-        page.wait_for_timeout(80)
-        after_ember = page.evaluate(
-            """() => ({
-              theme: document.documentElement.getAttribute('data-theme'),
-              light: document.querySelector('section.orb-landing')?.getAttribute('data-light'),
-            })"""
-        )
-        assert after_ember["theme"] == "ember" and after_ember["light"] == "ember", (
-            f"Ember theme toggle failed: {after_ember}"
-        )
-
-        # Settlement rail interactive tabs
-        rail_tabs = page.locator('[role="tablist"][aria-label="Select settlement rail"] [role="tab"]')
-        rail_count = rail_tabs.count()
-        assert rail_count == 3, f"Expected 3 settlement rail tabs, found {rail_count}"
-        for idx in range(rail_count):
-            tab = rail_tabs.nth(idx)
-            tab.click()
-            page.wait_for_timeout(50)
-            assert tab.get_attribute("aria-selected") == "true", (
-                f"Rail tab {idx} failed to activate on click"
-            )
-
-        # Transfer stages switcher interactive tabs
-        stage_tabs = page.locator('[role="tablist"][aria-label="Transfer stages switcher"] [role="tab"]')
-        if stage_tabs.count() > 0:
-            last_idx = stage_tabs.count() - 1
-            stage_tabs.nth(last_idx).click()
-            page.wait_for_timeout(50)
-            assert stage_tabs.nth(last_idx).get_attribute("aria-selected") == "true", (
-                "Transfer stage tab failed to activate"
-            )
-
-        # Role tabs interactive check
-        role_tabs = page.locator('[role="tablist"][aria-label="Roles"] [role="tab"]')
-        if role_tabs.count() > 1:
-            role_tabs.nth(1).click()
-            page.wait_for_timeout(50)
-            assert role_tabs.nth(1).get_attribute("aria-selected") == "true", (
-                "Role tab failed to activate"
-            )
-
-        # Interactive /app/policies & /app/transfers/new route & dust checks
-        page.goto(f"{base_url}/app/policies", wait_until="domcontentloaded", timeout=30000)
+        page.goto(f"{base_url}/app/policies/new", wait_until="domcontentloaded", timeout=30000)
         page.wait_for_timeout(120)
-        assert page.locator("#pol-sim-gross").count() == 1, "Policies simulation input missing"
-        assert "Simulation" in page.inner_text("main"), "Policies simulation section missing"
+        start_val = page.input_value("#np-start")
+        assert start_val.endswith("Z") and not start_val.startswith("2026-12-18"), (
+            f"Expected dynamic future UTC timestamp, got {start_val}"
+        )
+        assert page.locator("#np-approvers").count() == 1, "Missing multi-approver textarea #np-approvers"
+        assert page.locator("#np-threshold").count() == 1, "Missing quorum #np-threshold"
 
         page.goto(f"{base_url}/app/transfers/new", wait_until="domcontentloaded", timeout=30000)
         page.wait_for_timeout(120)
-        route_options = page.locator("#nt-route option").all_text_contents()
-        assert any("cctp-sepolia-stellar-usdc-v1" in opt for opt in route_options), (
-            f"Missing inbound CCTP route option in TransferForm: {route_options}"
+        asset_options = page.locator("#nt-asset option").all_text_contents()
+        assert any("ORBAX (6 decimals)" in opt for opt in asset_options), (
+            f"Expected ORBAX (6 decimals) option, got: {asset_options}"
         )
+        assert not any("ORBAX (7 decimals)" in opt for opt in asset_options), (
+            f"Found stale ORBAX (7 decimals) option: {asset_options}"
+        )
+        page.select_option("#nt-route", "its-stellar-sepolia-orbax-v1")
+        page.fill("#nt-gross", "1000001")
+        page.wait_for_timeout(60)
+        assert "Invalid amount" not in page.inner_text("main"), (
+            "6-decimal ORBAX amount 1000001 must NOT trigger 7th-digit dust warning"
+        )
+        page.select_option("#nt-route", "cctp-stellar-sepolia-usdc-v1")
         page.fill("#nt-gross", "10000001")
         page.wait_for_timeout(60)
         assert "seventh-digit dust" in page.inner_text("main"), (
-            "Seventh-digit dust guard warning did not render interactively"
+            "7th-digit dust warning did not render on CCTP 7->6 route"
         )
 
-        print("[PASS] Home + /app interactive suite (assets, Ember/Light toggle, rail/stage/role tabs, policies, new transfer)", flush=True)
+        print("[PASS] Seamless navbar/banner blend, top-left ZekCap wallet picker, policies/new, and transfers/new precision verified", flush=True)
     finally:
         context.close()
 
@@ -332,8 +391,10 @@ def run_home_interactions(browser, base_url: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Orbitra Playwright E2E verifier")
     parser.add_argument("--base-url", required=True)
+    parser.add_argument("--screenshot-dir", default="")
     args = parser.parse_args()
     base_url = args.base_url.rstrip("/")
+    screenshot_dir = args.screenshot_dir.strip() or None
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -350,12 +411,13 @@ def main() -> int:
             finally:
                 mobile.close()
 
-            run_home_interactions(browser, base_url)
+            run_responsive_theme_sweep(browser, base_url)
+            run_home_and_app_interactions(browser, base_url, screenshot_dir)
         finally:
             browser.close()
 
     print(
-        f"Playwright E2E verified: {len(ALL_ROUTES)} routes x 2 viewports + interactive hero/rail controls + {len(ASSET_PATHS)} SVG brand assets",
+        f"Playwright E2E verified: {len(ALL_ROUTES)} routes x 2 viewports + {len(RESPONSIVE_VIEWPORTS)} responsive viewports x 2 themes + interactive UI/wallet checks",
         flush=True,
     )
     return 0

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { EMPTY_STATE_COPY, SCREEN_STATES, formatAtomicAmount, useTreasury, type Balance } from "../../client";
+import { EMPTY_STATE_COPY, SCREEN_STATES, formatAtomicAmount, resolveAssetDisplay, useTreasury, type Balance } from "../../client";
 import { AppFrame, FeedbackBanner } from "../app-shell";
 import { Asset, Card, CardHead, Icon, Kv, Pill, Stat, StatusBadge, Table, ButtonLink } from "../primitives";
 import { ChainStrip } from "../chain-strip";
@@ -9,15 +9,12 @@ import { RawAmountCell } from "../../controls";
 
 const VH: React.CSSProperties = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" };
 
-function symbolOf(asset: string) {
-  return asset.includes("USDC") ? "USDC" : asset.includes("ORBAX") ? "ORBAX" : "ORBLZ";
-}
-
 function BalanceBars({ balances }: { balances: readonly Balance[] }) {
   return (
     <div className="bar-lines">
       {balances.map((b) => {
-        const symbol = symbolOf(b.observation.asset);
+        const meta = resolveAssetDisplay(b.observation.asset);
+        const symbol = meta.symbol;
         const avail = BigInt(b.available);
         const held = BigInt(b.held);
         const flight = BigInt(b.inFlight);
@@ -31,7 +28,7 @@ function BalanceBars({ balances }: { balances: readonly Balance[] }) {
               </span>
               <span>
                 <b className="num" style={{ color: "var(--text)" }}>
-                  {formatAtomicAmount(b.available, 7)} {symbol}
+                  {formatAtomicAmount(b.available, meta.decimals)} {symbol}
                 </b>{" "}
                 available
               </span>
@@ -47,10 +44,10 @@ function BalanceBars({ balances }: { balances: readonly Balance[] }) {
             </div>
             <div className="between small" style={{ marginTop: 7 }}>
               <span>
-                Held <span className="num">{formatAtomicAmount(b.held, 7)} {symbol}</span>
+                Held <span className="num">{formatAtomicAmount(b.held, meta.decimals)} {symbol}</span>
               </span>
               <span>
-                In flight <span className="num">{formatAtomicAmount(b.inFlight, 7)} {symbol}</span>
+                In flight <span className="num">{formatAtomicAmount(b.inFlight, meta.decimals)} {symbol}</span>
               </span>
             </div>
             <div className="small num" style={{ marginTop: 4 }}>Observed {b.observation.observedAt}</div>
@@ -148,13 +145,14 @@ export function AppOverviewView() {
                   label="Treasury balances table"
                   heads={["Asset", "Available", "Held", "In flight", "Received"]}
                   rows={balances.map((b) => {
-                    const symbol = symbolOf(b.observation.asset);
+                    const meta = resolveAssetDisplay(b.observation.asset);
+                    const symbol = meta.symbol;
                     return [
                       <span key="a" title={b.observation.asset}><Asset symbol={symbol} /></span>,
-                      <RawAmountCell key="v" amount={b.available} decimals={7} symbol={symbol} />,
-                      <span key="h" className="num">{formatAtomicAmount(b.held, 7)} {symbol}</span>,
-                      <span key="f" className="num">{formatAtomicAmount(b.inFlight, 7)} {symbol}</span>,
-                      <span key="r" className="num">{formatAtomicAmount(b.received, 6)} {symbol}</span>,
+                      <RawAmountCell key="v" amount={b.available} decimals={meta.decimals} symbol={symbol} />,
+                      <span key="h" className="num">{formatAtomicAmount(b.held, meta.decimals)} {symbol}</span>,
+                      <span key="f" className="num">{formatAtomicAmount(b.inFlight, meta.decimals)} {symbol}</span>,
+                      <span key="r" className="num">{formatAtomicAmount(b.received, meta.destDecimals)} {symbol}</span>,
                     ];
                   })}
                 />

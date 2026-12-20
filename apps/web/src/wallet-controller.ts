@@ -43,10 +43,79 @@ async function withTimeout<T>(
 }
 
 export type WalletEcosystem = "stellar" | "evm";
-export type StellarWalletId = "varial" | "xbull" | "hana" | "albedo";
+export type StellarWalletId =
+  | "varial"
+  | "lobstr"
+  | "xbull"
+  | "hana"
+  | "albedo"
+  | "wallet_connect";
 export type EvmAllowlistedRdns = "io.metamask" | "io.rabby" | "com.coinbase.wallet";
 export type EvmWalletId = EvmAllowlistedRdns | "legacy-injected";
 export type WalletCandidateId = StellarWalletId | EvmWalletId;
+
+export function walletConnectProjectId(): string | null {
+  const id = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID?.trim();
+  return id && /^[0-9a-f]{32}$/i.test(id) ? id : null;
+}
+
+const STELLAR_WC_WALLET_IDS = [
+  "997a355c8f682468706a76cff1b004a7115f505fb962dac54b6e9b442dd1c380",
+  "76a3d548a08cf402f5c7d021f24fd2881d767084b387a5325df88bc3d4b6f21b",
+  "9c78aee7d8a771255942334d06d2cbab89e2178ee49fee4ea3b6c78032fcac76",
+];
+
+export interface WalletChoiceUiMeta {
+  readonly name: string;
+  readonly tagline: string;
+  readonly installUrl: string;
+  readonly iconUrl: string;
+  readonly phoneApps?: readonly { readonly name: string; readonly icon: string }[];
+}
+
+export const STELLAR_WALLET_CHOICE_META: Readonly<Record<StellarWalletId, WalletChoiceUiMeta>> = {
+  varial: {
+    name: "Varial",
+    tagline: "Browser extension (formerly Freighter)",
+    installUrl: "https://varial.app/",
+    iconUrl: "https://stellar.creit.tech/wallet-icons/varial.png",
+  },
+  lobstr: {
+    name: "LOBSTR",
+    tagline: "Browser extension signer",
+    installUrl: "https://lobstr.co/",
+    iconUrl: "https://stellar.creit.tech/wallet-icons/lobstr.png",
+  },
+  xbull: {
+    name: "xBull",
+    tagline: "Extension & web wallet on Stellar Testnet",
+    installUrl: "https://xbull.app/",
+    iconUrl: "https://stellar.creit.tech/wallet-icons/xbull.png",
+  },
+  hana: {
+    name: "Hana Wallet",
+    tagline: "Browser extension on Stellar Testnet",
+    installUrl: "https://hanawallet.io/",
+    iconUrl: "https://stellar.creit.tech/wallet-icons/hana.png",
+  },
+  albedo: {
+    name: "Albedo",
+    tagline: "Web wallet in a popup (no extension required)",
+    installUrl: "https://albedo.link/",
+    iconUrl: "https://stellar.creit.tech/wallet-icons/albedo.png",
+  },
+  wallet_connect: {
+    name: "Phone wallet (QR)",
+    tagline: "Varial, LOBSTR or Scopuly mobile app via WalletConnect / Reown",
+    installUrl: "https://walletconnect.network/",
+    iconUrl: "https://stellar.creit.tech/wallet-icons/walletconnect.png",
+    phoneApps: [
+      { name: "Varial", icon: "https://stellar.creit.tech/wallet-icons/varial.png" },
+      { name: "LOBSTR", icon: "https://stellar.creit.tech/wallet-icons/lobstr.png" },
+      { name: "Scopuly", icon: "https://scopuly.com/img/logo/icon.png" },
+    ],
+  },
+};
 
 export type WalletControllerStatus =
   | "IDLE"
@@ -78,7 +147,7 @@ export interface SanitizedWalletCandidate {
   readonly iconDataUri: string | null;
   readonly rdns?: EvmAllowlistedRdns;
   readonly installed: boolean;
-  readonly transport: "extension" | "web-popup";
+  readonly transport: "extension" | "web-popup" | "walletconnect";
 }
 
 export interface EIP6963ProviderInfo {
@@ -160,12 +229,39 @@ export interface WindowLike {
   readonly ethereum?: Eip1193Provider;
 }
 
-const ALLOWLISTED_STELLAR: Readonly<Record<StellarWalletId, { label: string; transport: "extension" | "web-popup" }>> = {
+const BASE_ALLOWLISTED_STELLAR: Readonly<
+  Record<Exclude<StellarWalletId, "wallet_connect">, { label: string; transport: "extension" | "web-popup" }>
+> = {
   varial: { label: "Varial", transport: "extension" },
+  lobstr: { label: "LOBSTR", transport: "extension" },
   xbull: { label: "xBull", transport: "extension" },
   hana: { label: "Hana", transport: "extension" },
   albedo: { label: "Albedo", transport: "web-popup" },
 };
+
+function allowlistedStellarMap(): Readonly<
+  Partial<Record<StellarWalletId, { label: string; transport: "extension" | "web-popup" | "walletconnect" }>>
+> {
+  if (walletConnectProjectId() !== null) {
+    return {
+      ...BASE_ALLOWLISTED_STELLAR,
+      wallet_connect: { label: "Phone wallet (QR)", transport: "walletconnect" },
+    };
+  }
+  return BASE_ALLOWLISTED_STELLAR;
+}
+
+export function defaultStellarCandidates(): SanitizedWalletCandidate[] {
+  const allowlist = allowlistedStellarMap();
+  return (Object.keys(allowlist) as StellarWalletId[]).map((id) => ({
+    id,
+    ecosystem: "stellar",
+    label: allowlist[id]!.label,
+    iconDataUri: null,
+    installed: id === "albedo" || id === "wallet_connect",
+    transport: allowlist[id]!.transport,
+  }));
+}
 
 const ALLOWLISTED_EVM_RDNS: Readonly<Record<EvmAllowlistedRdns, string>> = {
   "io.metamask": "MetaMask",
@@ -184,9 +280,13 @@ function isAllowlistedRdns(rdns: string): rdns is EvmAllowlistedRdns {
 function mapStellarId(rawId: string): StellarWalletId | null {
   const lower = rawId.trim().toLowerCase();
   if (lower === "varial" || lower === "freighter") return "varial";
+  if (lower === "lobstr") return "lobstr";
   if (lower === "xbull") return "xbull";
   if (lower === "hana") return "hana";
   if (lower === "albedo") return "albedo";
+  if (lower === "wallet_connect" || lower === "wallet-connect" || lower === "walletconnect") {
+    return walletConnectProjectId() !== null ? "wallet_connect" : null;
+  }
   return null;
 }
 
@@ -281,19 +381,34 @@ function parseSwkKitState(): {
 
 const swkSingleton = parseSwkKitState();
 
+let swkWcMod: {
+  getSessions?: () => Promise<Array<{ topic?: string; namespaces?: Record<string, { accounts?: string[] }> }>>;
+  disconnect?: () => Promise<void>;
+  modal?: { close?: () => void };
+} | null = null;
+let swkWcProjectId: string | null = null;
+
 export function createBrowserStellarKitAdapter(): StellarKitAdapter {
   async function ensureKit(): Promise<void> {
     if (typeof window === "undefined") {
       throw makeError("SSR_UNAVAILABLE", "Stellar wallet kit requires a browser window.");
     }
+    const desiredWcProjectId = walletConnectProjectId();
+    if (swkSingleton.initPromise && swkWcProjectId !== desiredWcProjectId) {
+      swkSingleton.initPromise = null;
+      swkSingleton.initialized = false;
+      swkWcMod = null;
+    }
     if (!swkSingleton.initPromise) {
+      swkWcProjectId = desiredWcProjectId;
       swkSingleton.initPromise = (async () => {
-        // Deep-import ONLY the 4 allowlisted modules per SE-R3-01 (no defaultModules, no wallet-connect/QR).
+        // Deep-import ONLY the allowlisted modules; mobile WalletConnect loads strictly when NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID is configured.
         // Freighter was rebranded to Varial (productId="varial"); use VarialModule directly.
         const [
           { StellarWalletsKit },
           typesMod,
           { VarialModule },
+          { LobstrModule },
           { xBullModule },
           { HanaModule },
           { AlbedoModule },
@@ -301,19 +416,44 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
           import("@creit.tech/stellar-wallets-kit/sdk"),
           import("@creit.tech/stellar-wallets-kit/types"),
           import("@creit.tech/stellar-wallets-kit/modules/varial"),
+          import("@creit.tech/stellar-wallets-kit/modules/lobstr"),
           import("@creit.tech/stellar-wallets-kit/modules/xbull"),
           import("@creit.tech/stellar-wallets-kit/modules/hana"),
           import("@creit.tech/stellar-wallets-kit/modules/albedo"),
         ]);
+        const modules = [
+          new VarialModule(),
+          new LobstrModule(),
+          new xBullModule(),
+          new HanaModule(),
+          new AlbedoModule(),
+        ];
+        if (desiredWcProjectId) {
+          try {
+            const wc = await import("@creit.tech/stellar-wallets-kit/modules/wallet-connect");
+            const origin = window.location.origin;
+            const wcInstance = new wc.WalletConnectModule({
+              projectId: desiredWcProjectId,
+              metadata: {
+                name: "Orbitra",
+                description: "Policy-controlled cross-chain treasury infrastructure",
+                url: origin,
+                icons: [`${origin}/brand/orbitra-mark.svg`],
+              },
+              allowedChains: [wc.WalletConnectTargetChain.TESTNET],
+              signClientOptions: { customStoragePrefix: "orbitra-wc" },
+              appKitOptions: { includeWalletIds: STELLAR_WC_WALLET_IDS } as never,
+            });
+            swkWcMod = wcInstance as unknown as typeof swkWcMod;
+            modules.push(wcInstance as never);
+          } catch {
+            swkWcMod = null;
+          }
+        }
         if (!swkSingleton.initialized) {
           StellarWalletsKit.init({
             network: typesMod.Networks.TESTNET,
-            modules: [
-              new VarialModule(),
-              new xBullModule(),
-              new HanaModule(),
-              new AlbedoModule(),
-            ],
+            modules,
           });
           swkSingleton.initialized = true;
         }
@@ -345,7 +485,24 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
       }
       kit.setWallet(candidateId);
       const addr = await kit.fetchAddress();
-      const net = await kit.getNetwork();
+      if (candidateId === "wallet_connect" && swkWcMod?.getSessions) {
+        const sessions = await swkWcMod.getSessions().catch(() => []);
+        const expectedAccount = `stellar:testnet:${addr.address}`;
+        const hasTestnet = sessions.some((s) =>
+          (s.namespaces?.stellar?.accounts ?? []).includes(expectedAccount)
+        );
+        if (!hasTestnet) {
+          await swkWcMod.disconnect?.().catch(() => undefined);
+          throw makeError(
+            "NETWORK_MISMATCH",
+            "Mobile wallet must connect on Stellar Testnet."
+          );
+        }
+        return { address: addr.address, networkPassphrase: STELLAR_TESTNET_PASSPHRASE };
+      }
+      const net = await kit.getNetwork().catch(() => ({
+        networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+      }));
       return { address: addr.address, networkPassphrase: net.networkPassphrase };
     },
     async getLiveState() {
@@ -355,7 +512,9 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
         throw makeError("PROVIDER_UNAVAILABLE", "Stellar wallet kit is unavailable.");
       }
       const addr = await kit.getAddress();
-      const net = await kit.getNetwork();
+      const net = await kit.getNetwork().catch(() => ({
+        networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+      }));
       return { address: addr.address, networkPassphrase: net.networkPassphrase };
     },
     async signTransaction(unsignedXdr, opts) {
@@ -393,6 +552,10 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
       };
     },
     async disconnect() {
+      swkWcMod?.modal?.close?.();
+      if (swkWcMod?.disconnect) {
+        await swkWcMod.disconnect().catch(() => undefined);
+      }
       if (swkSingleton.kit) {
         await swkSingleton.kit.disconnect();
       }
@@ -411,7 +574,7 @@ export class OrbitraWalletController {
   #lastError: WalletControllerError | null = null;
   #evidence = new Map<string, SubmissionUnknownRecord>();
   #evmProviders = new Map<string, { candidate: SanitizedWalletCandidate; provider: Eip1193Provider }>();
-  #stellarCandidates: SanitizedWalletCandidate[] = [];
+  #stellarCandidates: SanitizedWalletCandidate[] = defaultStellarCandidates();
   #listeners = new Set<(snap: WalletControllerSnapshot) => void>();
   #announceListener: ((ev: Event) => void) | null = null;
   #detachActiveEvm: (() => void) | null = null;
@@ -543,11 +706,13 @@ export class OrbitraWalletController {
     try {
       await this.#stellar.initOnce();
       const supported = await this.#stellar.listSupported();
+      const allowlist = allowlistedStellarMap();
       const byId = new Map<StellarWalletId, SanitizedWalletCandidate>();
       for (const item of supported) {
         const mapped = mapStellarId(item.id);
         if (!mapped) continue;
-        const meta = ALLOWLISTED_STELLAR[mapped];
+        const meta = allowlist[mapped];
+        if (!meta) continue;
         byId.set(mapped, {
           id: mapped,
           ecosystem: "stellar",
@@ -557,15 +722,16 @@ export class OrbitraWalletController {
           transport: meta.transport,
         });
       }
-      this.#stellarCandidates = (Object.keys(ALLOWLISTED_STELLAR) as StellarWalletId[]).map(
+      const order = Object.keys(allowlist) as StellarWalletId[];
+      this.#stellarCandidates = order.map(
         (id) =>
           byId.get(id) ?? {
             id,
             ecosystem: "stellar",
-            label: ALLOWLISTED_STELLAR[id].label,
+            label: allowlist[id]!.label,
             iconDataUri: null,
-            installed: false,
-            transport: ALLOWLISTED_STELLAR[id].transport,
+            installed: id === "albedo" || id === "wallet_connect",
+            transport: allowlist[id]!.transport,
           }
       );
       if (!this.#detachStellar) {
@@ -581,14 +747,7 @@ export class OrbitraWalletController {
         });
       }
     } catch {
-      this.#stellarCandidates = (Object.keys(ALLOWLISTED_STELLAR) as StellarWalletId[]).map((id) => ({
-        id,
-        ecosystem: "stellar",
-        label: ALLOWLISTED_STELLAR[id].label,
-        iconDataUri: null,
-        installed: false,
-        transport: ALLOWLISTED_STELLAR[id].transport,
-      }));
+      this.#stellarCandidates = defaultStellarCandidates();
     }
     this.#emit();
     return this.#buildCandidates();
@@ -610,6 +769,7 @@ export class OrbitraWalletController {
     if (this.#status !== "CONNECTING") {
       return;
     }
+    swkWcMod?.modal?.close?.();
     this.#invalidateScope("IDLE", {
       code: "USER_REJECTED",
       message: "Connection cancelled.",
@@ -993,6 +1153,84 @@ export class OrbitraWalletController {
       this.#status = "READY";
       this.#emit();
       return { signature: sig };
+    } catch (err) {
+      if ((err as WalletControllerError).code === "SCOPE_CHANGED_MID_FLIGHT") {
+        throw err;
+      }
+      const code = isUserRejected(err) ? "USER_REJECTED" : "SIGNING_FAILED";
+      this.#status = "READY";
+      this.#lastError = { code, message: "Signing did not complete." };
+      this.#emit();
+      throw makeError(code, "Signing did not complete.");
+    }
+  }
+
+  async sendEvmTransaction(tx: {
+    to: string;
+    data?: string;
+    valueHex?: string;
+    chainIdHex?: string;
+  }): Promise<{ txHash: string }> {
+    const scope = this.#activeScope;
+    if (!scope || scope.ecosystem !== "evm") {
+      throw makeError("PROVIDER_UNAVAILABLE", "Connect an EVM wallet before signing.");
+    }
+    const provider = this.#resolveEvmProvider(scope.candidateId as EvmWalletId);
+    if (!provider) {
+      this.#invalidateScope("IDLE", { code: "PROVIDER_UNAVAILABLE", message: "EVM wallet unavailable." });
+      throw makeError("PROVIDER_UNAVAILABLE", "EVM wallet unavailable.");
+    }
+    const startEpoch = this.#scopeEpoch;
+    this.#status = "SIGNING";
+    this.#emit();
+
+    let chainRaw: unknown;
+    let accsRaw: unknown;
+    try {
+      chainRaw = await provider.request({ method: "eth_chainId" });
+      if (normalizeEvmChainIdHex(chainRaw) !== SEPOLIA_CHAIN_ID_HEX) {
+        this.#status = "WRONG_NETWORK";
+        this.#lastError = { code: "NETWORK_MISMATCH", message: "Switch wallet to Ethereum Sepolia." };
+        this.#emit();
+        throw makeError("NETWORK_MISMATCH", "Switch wallet to Ethereum Sepolia.");
+      }
+      accsRaw = await provider.request({ method: "eth_accounts" });
+    } catch (err) {
+      if ((err as WalletControllerError).code === "NETWORK_MISMATCH") {
+        throw err;
+      }
+      this.#status = "READY";
+      this.#lastError = { code: "SIGNING_FAILED", message: "Signing did not complete." };
+      this.#emit();
+      throw makeError("SIGNING_FAILED", "Signing did not complete.");
+    }
+    const liveAddr = Array.isArray(accsRaw) && typeof accsRaw[0] === "string" ? accsRaw[0].toLowerCase() : "";
+    if (liveAddr !== scope.address || this.#scopeEpoch !== startEpoch) {
+      this.#invalidateScope("IDLE", { code: "SCOPE_CHANGED_MID_FLIGHT", message: "Wallet account changed." });
+      throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet account changed.");
+    }
+    try {
+      const params: Record<string, string> = {
+        from: scope.address,
+        to: tx.to,
+      };
+      if (tx.data) params.data = tx.data;
+      if (tx.valueHex) params.value = tx.valueHex;
+      if (tx.chainIdHex) params.chainId = tx.chainIdHex;
+      const hashRaw = await provider.request({
+        method: "eth_sendTransaction",
+        params: [params],
+      });
+      if (this.#scopeEpoch !== startEpoch) {
+        throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet scope changed during signing.");
+      }
+      const txHash = typeof hashRaw === "string" ? hashRaw.trim() : "";
+      if (!/^0x[0-9a-f]{64}$/i.test(txHash)) {
+        throw new Error("Empty transaction hash");
+      }
+      this.#status = "READY";
+      this.#emit();
+      return { txHash: txHash.toLowerCase() };
     } catch (err) {
       if ((err as WalletControllerError).code === "SCOPE_CHANGED_MID_FLIGHT") {
         throw err;

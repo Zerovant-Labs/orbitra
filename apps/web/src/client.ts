@@ -457,6 +457,10 @@ export function evaluateActionGuard(
   return { allowed: true, reason: "Permitted.", nextStep: "Proceed." };
 }
 
+export function routeRequiresSeventhDigitDustGuard(route: RouteId): boolean {
+  return route === "cctp-stellar-sepolia-usdc-v1" || route === "oft-stellar-sepolia-orblz-v1";
+}
+
 export function isCanonicalAmount(value: string): boolean {
   return /^(0|[1-9][0-9]{0,37})$/.test(value.trim());
 }
@@ -465,7 +469,10 @@ export function isPositiveCanonicalAmount(value: string): boolean {
   return /^[1-9][0-9]{0,37}$/.test(value.trim());
 }
 
-export function hasSeventhDigitDust(value: string): boolean {
+export function hasSeventhDigitDust(value: string, route?: RouteId): boolean {
+  if (route !== undefined && !routeRequiresSeventhDigitDustGuard(route)) {
+    return false;
+  }
   if (!isCanonicalAmount(value)) {
     return true;
   }
@@ -579,9 +586,248 @@ export const FIXTURE_IDS = {
   usdcStellarAsset: "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
   usdcSepoliaAsset: "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238",
   orblzAsset: "runtime:ORBLZ:SAC",
+  orbaxAsset: "runtime:ORBAX:ITS",
   nativeXlm: "stellar:testnet/native/XLM",
   zeroHash: "0x0000000000000000000000000000000000000000000000000000000000000001",
 } as const;
+
+export const ORBAX_STELLAR_ASSET =
+  "stellar:testnet/credit/ORBAX:CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4";
+
+export interface RoutePrecisionMeta {
+  route: RouteId;
+  symbol: "USDC" | "ORBLZ" | "ORBAX";
+  sourceDecimals: 6 | 7;
+  destDecimals: 6 | 7;
+  conversionLabel: "7->6" | "6->7" | "6->6";
+  normalizes7To6: boolean;
+  sourceNetwork: "stellar:testnet" | "eip155:11155111";
+  destNetwork: "stellar:testnet" | "eip155:11155111";
+  requiresSepoliaErc20Approve: boolean;
+  supportsVaultRecovery: boolean;
+  recoveryUnsupportedReason: string | null;
+}
+
+export const ROUTE_METADATA: Record<RouteId, RoutePrecisionMeta> = {
+  "cctp-stellar-sepolia-usdc-v1": {
+    route: "cctp-stellar-sepolia-usdc-v1",
+    symbol: "USDC",
+    sourceDecimals: 7,
+    destDecimals: 6,
+    conversionLabel: "7->6",
+    normalizes7To6: true,
+    sourceNetwork: "stellar:testnet",
+    destNetwork: "eip155:11155111",
+    requiresSepoliaErc20Approve: false,
+    supportsVaultRecovery: true,
+    recoveryUnsupportedReason: null,
+  },
+  "cctp-sepolia-stellar-usdc-v1": {
+    route: "cctp-sepolia-stellar-usdc-v1",
+    symbol: "USDC",
+    sourceDecimals: 6,
+    destDecimals: 7,
+    conversionLabel: "6->7",
+    normalizes7To6: false,
+    sourceNetwork: "eip155:11155111",
+    destNetwork: "stellar:testnet",
+    requiresSepoliaErc20Approve: true,
+    supportsVaultRecovery: false,
+    recoveryUnsupportedReason:
+      "Inbound CCTP (Sepolia -> Stellar) mints directly on Stellar without OrbitraVault escrow. Retry and Reclaim are supported only on cctp-stellar-sepolia-usdc-v1.",
+  },
+  "oft-stellar-sepolia-orblz-v1": {
+    route: "oft-stellar-sepolia-orblz-v1",
+    symbol: "ORBLZ",
+    sourceDecimals: 7,
+    destDecimals: 6,
+    conversionLabel: "7->6",
+    normalizes7To6: true,
+    sourceNetwork: "stellar:testnet",
+    destNetwork: "eip155:11155111",
+    requiresSepoliaErc20Approve: false,
+    supportsVaultRecovery: false,
+    recoveryUnsupportedReason:
+      "LayerZero OFT (ORBLZ) settles directly on Sepolia without OrbitraVault escrow. Retry and Reclaim are supported only on cctp-stellar-sepolia-usdc-v1.",
+  },
+  "its-stellar-sepolia-orbax-v1": {
+    route: "its-stellar-sepolia-orbax-v1",
+    symbol: "ORBAX",
+    sourceDecimals: 6,
+    destDecimals: 6,
+    conversionLabel: "6->6",
+    normalizes7To6: false,
+    sourceNetwork: "stellar:testnet",
+    destNetwork: "eip155:11155111",
+    requiresSepoliaErc20Approve: false,
+    supportsVaultRecovery: false,
+    recoveryUnsupportedReason:
+      "Axelar ITS (ORBAX, 6->6 decimals) settles directly on Sepolia without OrbitraVault escrow. Retry and Reclaim are supported only on cctp-stellar-sepolia-usdc-v1.",
+  },
+};
+
+export function getRouteMeta(route?: RouteId | string | null): RoutePrecisionMeta {
+  if (route && route in ROUTE_METADATA) {
+    return ROUTE_METADATA[route as RouteId];
+  }
+  return ROUTE_METADATA["cctp-stellar-sepolia-usdc-v1"];
+}
+
+export function supportsVaultRecovery(route?: RouteId | string | null): boolean {
+  return Boolean(
+    route && route in ROUTE_METADATA && ROUTE_METADATA[route as RouteId].supportsVaultRecovery
+  );
+}
+
+export function getRouteRecoveryUnsupportedReason(route?: RouteId | string | null): string {
+  if (route && route in ROUTE_METADATA) {
+    return ROUTE_METADATA[route as RouteId].recoveryUnsupportedReason ?? "";
+  }
+  return "OrbitraVault Retry and Reclaim are supported only on cctp-stellar-sepolia-usdc-v1.";
+}
+
+export function resolveAssetDisplay(
+  asset?: string | null,
+  route?: RouteId | string | null
+): { symbol: string; decimals: number; destDecimals: number } {
+  const normalizedAsset = (asset ?? "").trim();
+  const upperAsset = normalizedAsset.toUpperCase();
+  if (normalizedAsset === ORBAX_STELLAR_ASSET || normalizedAsset === FIXTURE_IDS.orbaxAsset || upperAsset.includes("ORBAX")) {
+    return { symbol: "ORBAX", decimals: 6, destDecimals: 6 };
+  }
+  if (normalizedAsset === FIXTURE_IDS.orblzAsset || upperAsset.includes("ORBLZ")) {
+    const isEvm = normalizedAsset.startsWith("eip155:");
+    return { symbol: "ORBLZ", decimals: isEvm ? 6 : 7, destDecimals: 6 };
+  }
+  if (normalizedAsset === FIXTURE_IDS.usdcSepoliaAsset) {
+    return { symbol: "USDC", decimals: 6, destDecimals: 7 };
+  }
+  if (normalizedAsset === FIXTURE_IDS.usdcStellarAsset) {
+    return { symbol: "USDC", decimals: 7, destDecimals: 6 };
+  }
+  if (route && route in ROUTE_METADATA) {
+    const meta = ROUTE_METADATA[route as RouteId];
+    return {
+      symbol: meta.symbol,
+      decimals: meta.sourceDecimals,
+      destDecimals: meta.destDecimals,
+    };
+  }
+  if (normalizedAsset.startsWith("eip155:")) {
+    return { symbol: "USDC", decimals: 6, destDecimals: 7 };
+  }
+  return { symbol: "USDC", decimals: 7, destDecimals: 6 };
+}
+
+export const ORBITRA_VAULT_RECLAIM_TIMELOCK_SECONDS = 86_400;
+export const ORBITRA_VAULT_RECLAIM_TIMELOCK_MS = ORBITRA_VAULT_RECLAIM_TIMELOCK_SECONDS * 1000;
+
+export interface VaultTimelockStatus {
+  hasDepositTimestamp: boolean;
+  depositTimestampMs: number | null;
+  unlockTimestampMs: number | null;
+  remainingMs: number | null;
+  isReclaimEligible: boolean;
+  depositUtc: string | null;
+  depositLocal: string | null;
+  unlockUtc: string | null;
+  unlockLocal: string | null;
+  countdownLabel: string;
+}
+
+export function parseTimestampMs(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw) || raw <= 0) return null;
+    return raw < 1e12 ? Math.trunc(raw * 1000) : Math.trunc(raw);
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (/^\d+$/.test(trimmed)) {
+      const n = Number(trimmed);
+      if (!Number.isFinite(n) || n <= 0) return null;
+      return n < 1e12 ? Math.trunc(n * 1000) : Math.trunc(n);
+    }
+    const parsed = Date.parse(trimmed);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }
+  return null;
+}
+
+export function formatUtcTimestamp(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} UTC`;
+}
+
+export function formatLocalTimestamp(ms: number): string {
+  const d = new Date(ms);
+  const timeZone =
+    typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone || "Local" : "Local";
+  const formatted = new Intl.DateTimeFormat(undefined, {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+    timeZoneName: "short",
+  }).format(d);
+  return `${formatted} (${timeZone})`;
+}
+
+export function formatCountdown(remainingMs: number): string {
+  if (remainingMs <= 0) return "00h 00m 00s (Eligible now)";
+  const totalSeconds = Math.ceil(remainingMs / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s (${totalSeconds.toLocaleString("en-US")}s remaining)`;
+}
+
+export function computeVaultReclaimTimelock(
+  depositTimestampMs: number | null,
+  nowMs: number,
+  explicitUnlockMs?: number | null
+): VaultTimelockStatus {
+  if (depositTimestampMs === null) {
+    return {
+      hasDepositTimestamp: false,
+      depositTimestampMs: null,
+      unlockTimestampMs: null,
+      remainingMs: null,
+      isReclaimEligible: false,
+      depositUtc: null,
+      depositLocal: null,
+      unlockUtc: null,
+      unlockLocal: null,
+      countdownLabel: "Locked - awaiting confirmed destination deposit timestamp (86,400s / 24h timelock)",
+    };
+  }
+  const minUnlockMs = depositTimestampMs + ORBITRA_VAULT_RECLAIM_TIMELOCK_MS;
+  const unlockTimestampMs =
+    explicitUnlockMs !== undefined && explicitUnlockMs !== null
+      ? Math.max(explicitUnlockMs, minUnlockMs)
+      : minUnlockMs;
+  const remainingMs = Math.max(0, unlockTimestampMs - nowMs);
+  const isReclaimEligible = nowMs >= unlockTimestampMs;
+  return {
+    hasDepositTimestamp: true,
+    depositTimestampMs,
+    unlockTimestampMs,
+    remainingMs,
+    isReclaimEligible,
+    depositUtc: formatUtcTimestamp(depositTimestampMs),
+    depositLocal: formatLocalTimestamp(depositTimestampMs),
+    unlockUtc: formatUtcTimestamp(unlockTimestampMs),
+    unlockLocal: formatLocalTimestamp(unlockTimestampMs),
+    countdownLabel: isReclaimEligible
+      ? "Eligible now (86,400s / 24h timelock elapsed)"
+      : formatCountdown(remainingMs),
+  };
+}
 
 export const LAST_ORG_STORAGE_KEY = "orbitra.r3.lastOrgId.v1";
 
@@ -1363,6 +1609,7 @@ export interface TreasuryContextValue {
   linkAccountAddress: (address: string, network: NetworkId) => ActionGuardResult;
   unlinkAccountAddress: (accountId: string, reason: string) => ActionGuardResult;
   createPolicyDraft: (rules: Rules) => ActionGuardResult;
+  createPolicyDraftAsync: (rules: Rules) => Promise<ActionGuardResult>;
   simulatePolicyRules: (policyId: string, gross: string) => { guard: ActionGuardResult; decision?: Decision };
   preparePolicyPhase: (policyId: string, phase: "ACTIVATE" | "REVOKE") => ActionGuardResult;
   grantDelegation: (userId: string, route: RouteId, asset: string, cap: string, expiresAt: string) => ActionGuardResult;
@@ -1405,6 +1652,9 @@ export interface TreasuryContextValue {
   getSessionClient: () => OrbitraSessionClient | null;
   refreshWorkspace: (treasuryId?: string) => Promise<void>;
   walletController: OrbitraWalletController | null;
+  walletPickerOpen: boolean;
+  openWalletPicker: () => void;
+  closeWalletPicker: () => void;
   signOutSession: () => void;
   resetFixtures: () => void;
 }
@@ -1425,13 +1675,48 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<WorkspaceState>(() => createInitialWorkspaceState());
   const [hydrated, setHydrated] = useState(false);
   const [walletController, setWalletController] = useState<OrbitraWalletController | null>(null);
+  const [walletPickerOpen, setWalletPickerOpen] = useState(false);
+  const openWalletPicker = useCallback(() => setWalletPickerOpen(true), []);
+  const closeWalletPicker = useCallback(() => setWalletPickerOpen(false), []);
   const sessionClientRef = useRef<OrbitraSessionClient | null>(null);
 
   useEffect(() => {
     const ctrl = new OrbitraWalletController();
     setWalletController(ctrl);
+    let hadScope = false;
+    const unsub = ctrl.subscribe((snap) => {
+      if (snap.activeScope) {
+        hadScope = true;
+        const scope = snap.activeScope;
+        setState((prev) => {
+          if (
+            prev.walletConnected === scope.networkMatched &&
+            prev.activeNetwork === scope.networkId &&
+            prev.activeAddress === scope.address
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            walletConnected: scope.networkMatched,
+            activeNetwork: scope.networkId,
+            activeAddress: scope.address,
+            toast: snap.lastError?.message ?? prev.toast,
+          };
+        });
+      } else if (hadScope) {
+        hadScope = false;
+        setState((prev) => ({
+          ...prev,
+          walletConnected: false,
+          activePreparation: null,
+          toast: snap.lastError?.message ?? prev.toast,
+        }));
+      }
+    });
     void ctrl.init();
     return () => {
+      unsub();
       ctrl.dispose();
     };
   }, []);
@@ -2262,6 +2547,50 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     ]
   );
 
+  const createPolicyDraftAsync = useCallback(
+    async (rules: Rules): Promise<ActionGuardResult> => {
+      const g = guard("createPolicy", { expectedNetwork: "stellar:testnet" });
+      if (!g.allowed) {
+        return g;
+      }
+      const validation = validateRulesOrder(rules);
+      if (!validation.valid) {
+        return {
+          allowed: false,
+          errorCode: "INVALID_REQUEST",
+          reason: validation.errors.join(" "),
+          nextStep: "Edit the highlighted policy rules in native atomic units.",
+        };
+      }
+      const client = getSessionClient();
+      if (state.backendReachable && state.sessionAuthenticated && client) {
+        try {
+          const created = await client.createPolicy(state.activeTreasuryId, { rules });
+          setState((prev) => ({
+            ...prev,
+            policies: [created, ...prev.policies.filter((p) => p.id !== created.id)],
+            toast: TOAST_COPY.recorded,
+          }));
+          return {
+            allowed: true,
+            reason: `Persisted draft policy v${created.version}.`,
+            nextStep: "Activate the draft from Spending policies.",
+          };
+        } catch (err) {
+          const msg = err instanceof SessionError ? err.message : "Failed to create policy draft.";
+          return {
+            allowed: false,
+            errorCode: "INVALID_REQUEST",
+            reason: msg,
+            nextStep: "Review policy limits, approvers, and UTC window, then retry.",
+          };
+        }
+      }
+      return createPolicyDraft(rules);
+    },
+    [createPolicyDraft, getSessionClient, guard, state.activeTreasuryId, state.backendReachable, state.sessionAuthenticated]
+  );
+
   const simulatePolicyRules = useCallback(
     (policyId: string, gross: string): { guard: ActionGuardResult; decision?: Decision } => {
       const g = guard("simulate", { isWrite: false });
@@ -2279,7 +2608,11 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           },
         };
       }
-      if (!isPositiveCanonicalAmount(gross) || hasSeventhDigitDust(gross)) {
+      const primaryRoute = policy.rules.routes[0];
+      if (
+        !isPositiveCanonicalAmount(gross) ||
+        (primaryRoute ? hasSeventhDigitDust(gross, primaryRoute) : hasSeventhDigitDust(gross))
+      ) {
         return {
           guard: g,
           decision: {
@@ -2616,13 +2949,15 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       if (!g.allowed) {
         return { guard: g };
       }
-      if (!isPositiveCanonicalAmount(gross) || hasSeventhDigitDust(gross) || !isValidAddress(beneficiary)) {
+      if (!isPositiveCanonicalAmount(gross) || hasSeventhDigitDust(gross, route) || !isValidAddress(beneficiary)) {
         return {
           guard: {
             allowed: false,
             errorCode: "INVALID_AMOUNT",
             reason: "Amount or precision is invalid.",
-            nextStep: "Check atomic units (reject 7th-digit dust) and beneficiary address.",
+            nextStep: routeRequiresSeventhDigitDustGuard(route)
+              ? "Check atomic units (reject 7th-digit dust on 7->6 routes) and beneficiary address."
+              : "Check positive canonical integer atomic units and beneficiary address.",
           },
         };
       }
@@ -2654,9 +2989,15 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         })();
         return { guard: g };
       }
-      const msgUnits = BigInt(gross) / 10n;
-      const feeEst = 50000n;
-      const feeCap = 60000n;
+      const routeMeta = getRouteMeta(route);
+      const msgUnits =
+        routeMeta.normalizes7To6
+          ? BigInt(gross) / 10n
+          : routeMeta.conversionLabel === "6->7"
+            ? BigInt(gross) * 10n
+            : BigInt(gross);
+      const feeEst = routeMeta.symbol === "ORBAX" ? 0n : 50000n;
+      const feeCap = routeMeta.symbol === "ORBAX" ? 0n : 60000n;
       const minOut = msgUnits > feeCap ? msgUnits - feeCap : 1n;
       const quote: Quote = {
         id: `00000000-0000-4000-8000-${String(state.quotes.length + 200).padStart(12, "0")}`,
@@ -2668,7 +3009,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         gross,
         beneficiary,
         action,
-        destinationAsset: FIXTURE_IDS.usdcSepoliaAsset,
+        destinationAsset: destAssetForRoute(route),
         fee: feeEst.toString(),
         feeCap: feeCap.toString(),
         nativeAsset: FIXTURE_IDS.nativeXlm,
@@ -3606,8 +3947,11 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         return { outcome: "CONFIRMED", txHash: prepared.digest };
       }
 
+      const ctrlEvmScope = walletController?.getSnapshot().activeScope;
+      const hasCtrlEvm =
+        Boolean(walletController && ctrlEvmScope?.ecosystem === "evm" && ctrlEvmScope.networkMatched);
       const eth = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
-      if (eth && prepared.unsigned !== "Zml4dHVyZQ==") {
+      if ((hasCtrlEvm || eth) && prepared.unsigned !== "Zml4dHVyZQ==") {
         const envelope = parsePreparedEnvelope(prepared.unsigned);
         const to = envelope.to ?? envelope.contractTarget;
         if (!to) {
@@ -3616,6 +3960,15 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             "EVM preparation envelope is missing a target contract address.",
             "Discard this preparation and request a fresh one."
           );
+        }
+        if (hasCtrlEvm && walletController) {
+          const ctrlTx = await walletController.sendEvmTransaction({
+            to,
+            data: envelope.data,
+            valueHex: envelope.value,
+            chainIdHex: envelope.chainId,
+          });
+          return { outcome: "CONFIRMED", txHash: ctrlTx.txHash };
         }
         const txParams: Record<string, string> = {
           from: prepared.signer,
@@ -3630,7 +3983,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         if (envelope.chainId) {
           txParams.chainId = envelope.chainId;
         }
-        const txHashRaw = await eth.request({
+        const txHashRaw = await eth!.request({
           method: "eth_sendTransaction",
           params: [txParams],
         });
@@ -3794,6 +4147,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       linkAccountAddress,
       unlinkAccountAddress,
       createPolicyDraft,
+      createPolicyDraftAsync,
       simulatePolicyRules,
       preparePolicyPhase,
       grantDelegation,
@@ -3817,6 +4171,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       getSessionClient,
       refreshWorkspace,
       walletController,
+      walletPickerOpen,
+      openWalletPicker,
+      closeWalletPicker,
       signOutSession,
       resetFixtures,
     }),
@@ -3838,6 +4195,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       linkAccountAddress,
       unlinkAccountAddress,
       createPolicyDraft,
+      createPolicyDraftAsync,
       simulatePolicyRules,
       preparePolicyPhase,
       grantDelegation,
@@ -3861,6 +4219,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       getSessionClient,
       refreshWorkspace,
       walletController,
+      walletPickerOpen,
+      openWalletPicker,
+      closeWalletPicker,
       signOutSession,
       resetFixtures,
     ]

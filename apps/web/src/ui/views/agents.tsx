@@ -6,11 +6,29 @@ import {
   EMPTY_STATE_COPY,
   FIXTURE_IDS,
   SCREEN_STATES,
+  formatAtomicAmount,
+  getRouteMeta,
+  resolveAssetDisplay,
   useTreasury,
   type ActionGuardResult,
+  type RouteId,
 } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { AlertBox, Button, Card, CardHead, Field, Kv, Mono, Num, Pill, StatusBadge, Table } from "../primitives";
+
+function defaultAssetForRoute(route: RouteId): string {
+  switch (route) {
+    case "cctp-sepolia-stellar-usdc-v1":
+      return FIXTURE_IDS.usdcSepoliaAsset;
+    case "oft-stellar-sepolia-orblz-v1":
+      return FIXTURE_IDS.orblzAsset;
+    case "its-stellar-sepolia-orbax-v1":
+      return FIXTURE_IDS.orbaxAsset;
+    case "cctp-stellar-sepolia-usdc-v1":
+    default:
+      return FIXTURE_IDS.usdcStellarAsset;
+  }
+}
 
 export function AgentsView() {
   const { state, guard, grantDelegation, revokeDelegation, generateAgentProposal } = useTreasury();
@@ -23,9 +41,8 @@ export function AgentsView() {
   const [beneficiary, setBeneficiary] = useState(
     state.mode === "LOCAL" ? FIXTURE_IDS.sepoliaBeneficiary : "",
   );
-  const [asset, setAsset] = useState(
-    state.mode === "LOCAL" ? FIXTURE_IDS.usdcStellarAsset : "",
-  );
+  const [grantRoute, setGrantRoute] = useState<RouteId>("cctp-stellar-sepolia-usdc-v1");
+  const [asset, setAsset] = useState<string>(FIXTURE_IDS.usdcStellarAsset);
   const [cap, setCap] = useState("10000000");
   const [target, setTarget] = useState("10000000");
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
@@ -37,6 +54,24 @@ export function AgentsView() {
   const delegateGuard = guard("delegate", { expectedNetwork: "stellar:testnet" });
   const revokeGuard = guard("revokeDelegation", { expectedNetwork: "stellar:testnet" });
   const proposeGuard = guard("propose", { hasActiveGrant: Boolean(activeGrant) });
+
+  const grantRouteMeta = getRouteMeta(grantRoute);
+  const grantAssetMeta = resolveAssetDisplay(asset, grantRoute);
+  const activeGrantAssetMeta = activeGrant
+    ? resolveAssetDisplay(activeGrant.asset, activeGrant.route)
+    : null;
+
+  function handleGrantRouteChange(nextRoute: RouteId) {
+    setGrantRoute(nextRoute);
+    setAsset(defaultAssetForRoute(nextRoute));
+    if (state.mode === "LOCAL") {
+      setBeneficiary(
+        nextRoute === "cctp-sepolia-stellar-usdc-v1"
+          ? FIXTURE_IDS.stellarAdmin
+          : FIXTURE_IDS.sepoliaBeneficiary
+      );
+    }
+  }
 
   return (
     <AppFrame
@@ -58,24 +93,29 @@ export function AgentsView() {
               <Table
                 label="Agent proposal grants"
                 heads={["Route", "Per-proposal cap", "Status", ""]}
-                rows={scopedDelegations.map((d) => [
-                  <Mono key="r">{d.route}</Mono>,
-                  <Num key="c">{d.cap}</Num>,
-                  <StatusBadge key="s" status={d.revoked ? "REVOKED" : "ACTIVE"} />,
-                  d.revoked ? (
-                    "\u2014"
-                  ) : (
-                    <Button
-                      key="rv"
-                      size="s"
-                      variant="danger"
-                      disabled={!revokeGuard.allowed}
-                      onClick={() => setFeedback(revokeDelegation(d.id))}
-                    >
-                      Revoke
-                    </Button>
-                  ),
-                ])}
+                rows={scopedDelegations.map((d) => {
+                  const meta = resolveAssetDisplay(d.asset, d.route);
+                  return [
+                    <Mono key="r">{d.route}</Mono>,
+                    <span key="c" className="num">
+                      {formatAtomicAmount(d.cap, meta.decimals)} {meta.symbol} ({meta.decimals} dp · {d.cap})
+                    </span>,
+                    <StatusBadge key="s" status={d.revoked ? "REVOKED" : "ACTIVE"} />,
+                    d.revoked ? (
+                      "\u2014"
+                    ) : (
+                      <Button
+                        key="rv"
+                        size="s"
+                        variant="danger"
+                        disabled={!revokeGuard.allowed}
+                        onClick={() => setFeedback(revokeDelegation(d.id))}
+                      >
+                        Revoke
+                      </Button>
+                    ),
+                  ];
+                })}
               />
             )}
           </Card>
@@ -121,10 +161,10 @@ export function AgentsView() {
             <CardHead title={<span id="ag-cost-h">Cost</span>} />
             <Kv label="Authority">Proposal only</Kv>
             <p className="small" style={{ margin: "8px 0 12px" }}>
-              Proposals carry an explicit fee ceiling and require human review before creating an intent.
+              Proposals carry an explicit fee ceiling and require human review before creating an intent. Agents never hold approval, dispatch, retry, or beneficiary reclaim keys.
             </p>
             <AlertBox title="No treasury signing key">
-              An agent can propose within a bounded grant. The admin approves; the operator dispatches.
+              An agent can propose within a bounded grant. The admin approves; the operator dispatches; only the immutable Sepolia beneficiary may claim OrbitraVault funds.
             </AlertBox>
           </Card>
         </div>
@@ -138,9 +178,12 @@ export function AgentsView() {
                 <input id="ag-account-id" value={accountId} onChange={(e) => setAccountId(e.target.value)} />
               </Field>
               <Field label="Beneficiary address" htmlFor="ag-beneficiary">
-                <input id="ag-beneficiary" placeholder="0x..." value={beneficiary} onChange={(e) => setBeneficiary(e.target.value)} />
+                <input id="ag-beneficiary" placeholder="0x... or G..." value={beneficiary} onChange={(e) => setBeneficiary(e.target.value)} />
               </Field>
-              <Field label="Target destination balance (atomic units)" htmlFor="ag-target">
+              <Field
+                label={`Target destination balance (${activeGrantAssetMeta ? `${activeGrantAssetMeta.decimals} decimals · ${activeGrantAssetMeta.symbol}` : "atomic units"})`}
+                htmlFor="ag-target"
+              >
                 <input id="ag-target" inputMode="numeric" value={target} onChange={(e) => setTarget(e.target.value)} />
               </Field>
               <Button
@@ -173,26 +216,47 @@ export function AgentsView() {
               <Field label="Agent user UUID" htmlFor="ag-user-id">
                 <input id="ag-user-id" value={agentUserId} onChange={(e) => setAgentUserId(e.target.value)} />
               </Field>
-              <Field label="Asset identifier" htmlFor="ag-asset">
+              <Field label="Permitted route" htmlFor="ag-route">
+                <select
+                  id="ag-route"
+                  value={grantRoute}
+                  onChange={(e) => handleGrantRouteChange(e.target.value as RouteId)}
+                >
+                  <option value="cctp-stellar-sepolia-usdc-v1">cctp-stellar-sepolia-usdc-v1 (7-&gt;6 · USDC)</option>
+                  <option value="cctp-sepolia-stellar-usdc-v1">cctp-sepolia-stellar-usdc-v1 (6-&gt;7 · USDC)</option>
+                  <option value="oft-stellar-sepolia-orblz-v1">oft-stellar-sepolia-orblz-v1 (7-&gt;6 · ORBLZ)</option>
+                  <option value="its-stellar-sepolia-orbax-v1">its-stellar-sepolia-orbax-v1 (6-&gt;6 · ORBAX)</option>
+                </select>
+              </Field>
+              <Field
+                label={`Asset identifier (${grantAssetMeta.decimals} decimals · ${grantAssetMeta.symbol})`}
+                htmlFor="ag-asset"
+              >
                 <input id="ag-asset" value={asset} onChange={(e) => setAsset(e.target.value)} />
               </Field>
-              <Field label="Per-proposal cap" htmlFor="ag-cap">
+              <Field
+                label={`Per-proposal cap (${grantRouteMeta.sourceDecimals} decimals · ${grantRouteMeta.symbol})`}
+                htmlFor="ag-cap"
+              >
                 <input id="ag-cap" inputMode="numeric" value={cap} onChange={(e) => setCap(e.target.value)} />
               </Field>
               <Button
                 variant="primary"
                 disabled={!delegateGuard.allowed || !agentUserId.trim() || !asset.trim()}
-                onClick={() =>
+                onClick={() => {
+                  const expiresAtUtc = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+                    .toISOString()
+                    .replace(/\.\d{3}Z$/, "Z");
                   setFeedback(
                     grantDelegation(
                       agentUserId.trim(),
-                      "cctp-stellar-sepolia-usdc-v1",
+                      grantRoute,
                       asset.trim(),
                       cap,
-                      "2026-12-28T12:00:00Z"
+                      expiresAtUtc
                     )
-                  )
-                }
+                  );
+                }}
               >
                 Grant proposal access
               </Button>

@@ -152,8 +152,9 @@ describe("W5-B OrbitraWalletController (SWK allowlist + EIP-6963 + SE-R3-01)", (
     const list1 = await c.init();
     assert.ok(list1.some((w) => w.id === "legacy-injected" && w.label === "Injected EVM Wallet"));
     assert.equal(list1.some((w) => w.label.toLowerCase().includes("walletconnect")), false);
-    assert.equal(list1.filter((w) => w.ecosystem === "stellar").length, 4);
+    assert.equal(list1.filter((w) => w.ecosystem === "stellar").length, 5);
     assert.ok(list1.some((w) => w.id === "varial" && w.label === "Varial"));
+    assert.ok(list1.some((w) => w.id === "lobstr" && w.label === "LOBSTR"));
 
     // Non-allowlisted RDNS is ignored
     win.dispatchEvent(new CustomEvent("eip6963:announceProvider", {
@@ -497,5 +498,61 @@ describe("W5-B OrbitraWalletController (SWK allowlist + EIP-6963 + SE-R3-01)", (
     assert.equal(c.getSnapshot().status, "IDLE");
     assert.equal(c.getSnapshot().lastError?.code, "PROVIDER_UNAVAILABLE");
     c.dispose();
+  });
+
+  it("gates mobile WalletConnect on 32-hex NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID and routes sendEvmTransaction through EIP-6963", async () => {
+    const prevEnv = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID;
+    try {
+      process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID = "not-a-valid-project-id";
+      assert.equal(ctrl.walletConnectProjectId(), null);
+
+      process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID = "0123456789abcdef0123456789abcdef";
+      assert.equal(ctrl.walletConnectProjectId(), "0123456789abcdef0123456789abcdef");
+
+      let evmSends = 0;
+      const evm = makeFakeEvmProvider({
+        address: VALID_EVM,
+        chainIdHex: "0xaa36a7",
+        onSend: () => {
+          evmSends += 1;
+        },
+      });
+      const win = makeFakeWindow();
+      const stellar = makeFakeStellar({
+        address: VALID_G,
+        networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE,
+      });
+      const c = new ctrl.OrbitraWalletController({ window: win, stellar });
+      const candidates = await c.init();
+      const wc = candidates.find((w) => w.id === "wallet_connect");
+      assert.ok(wc);
+      assert.equal(wc.transport, "walletconnect");
+      assert.equal(candidates.filter((w) => w.ecosystem === "stellar").length, 6);
+
+      const wcScope = await c.connect("stellar", "wallet_connect");
+      assert.equal(wcScope.candidateId, "wallet_connect");
+
+      win.dispatchEvent(
+        new CustomEvent("eip6963:announceProvider", {
+          detail: { info: { uuid: "1", name: "Rabby", icon: "", rdns: "io.rabby" }, provider: evm },
+        })
+      );
+      await c.connect("evm", "io.rabby");
+      const sent = await c.sendEvmTransaction({
+        to: VALID_EVM,
+        data: "0x095ea7b3",
+        valueHex: "0x0",
+        chainIdHex: "0xaa36a7",
+      });
+      assert.equal(sent.txHash, "0x" + "aa".repeat(32));
+      assert.equal(evmSends, 1);
+      c.dispose();
+    } finally {
+      if (prevEnv === undefined) {
+        delete process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID;
+      } else {
+        process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID = prevEnv;
+      }
+    }
   });
 });

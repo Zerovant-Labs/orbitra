@@ -7,6 +7,7 @@ import { CommandMenu, openCommandMenu, type CommandSection } from "./command-men
 import { Icon, Pill } from "./home/icon";
 import {  EthMark, StellarMark } from "./home/orbit-art";
 import { ThemeDial } from "./theme-dial";
+import { PublicWalletCorner } from "./public-wallet-corner";
 
 export interface PublicShellProps {
   children: ReactNode;
@@ -47,10 +48,18 @@ export function PublicShell({ children, mode, navItems, footerGroups, docLinks }
   const pathname = usePathname() || "/";
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [query, setQuery] = useState("");
+  const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
     if (dialogRef.current?.open) dialogRef.current.close();
   }, [pathname]);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   const routes = [
     ...new Map(
@@ -106,9 +115,12 @@ export function PublicShell({ children, mode, navItems, footerGroups, docLinks }
           </Link>
         </aside>
       ) : null}
-      <header className="pub-header">
+      <header className={`pub-header ${scrolled ? "is-scrolled" : ""}`.trim()}>
         <div className="wrap pub-nav">
-          <Logo />
+          <div className="pub-brand-left">
+            <Logo />
+            <PublicWalletCorner />
+          </div>
           <nav className="pub-links" aria-label="Primary">
             {links.map((l) => (
               <Link key={l.href} href={l.href} aria-current={isActive(l.href) ? "page" : undefined}>

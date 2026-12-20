@@ -4,7 +4,8 @@ use crate::auth::{
     sha256, ApiError, AuthState, Permission,
 };
 use crate::treasury::{
-    action_code, append_audit, auth_mutation, auth_read, check_treasury_exists, derive_scoped_hash,
+    action_code, append_audit, auth_mutation, auth_read_fresh, check_treasury_exists,
+    derive_scoped_hash,
     derive_scoped_uuid, encode_snapshot_cursor, evaluate_policy_predicates, json_private_response,
     lookup_idem, network_str, page_response, parse_canonical_amount, parse_evm_bytes, parse_hex32,
     parse_rfc3339_utc_seconds, parse_snapshot_query, parse_uuid_bytes, post_ledger,
@@ -419,7 +420,7 @@ pub async fn list_intents(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, false, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -757,7 +758,7 @@ pub async fn get_intent(
     headers: &HeaderMap,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, false, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     let s = backend.store.read().expect("backend read lock");
     let agg = check_intent_access(&s, &session.user.org_id, intent_id, trace_id)?;
     Ok(json_private_response(StatusCode::OK, &agg.intent))
@@ -771,7 +772,7 @@ pub async fn get_timeline(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, false, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
         raw_query,
@@ -932,14 +933,20 @@ pub async fn approve_intent(
         if body.digest != agg.intent.digest {
             return Err(state_conflict(trace_id));
         }
-        if !body.approve {
-            return Err(ApiError::dependency_unavailable(trace_id));
-        }
-        if agg.intent.status != Status::AwaitingApproval || already {
-            return Err(state_conflict(trace_id));
-        }
-        let deadline_secs = parse_rfc3339_utc_seconds(&agg.intent.deadline).unwrap_or(0);
-        if now >= deadline_secs {
+        if body.approve {
+            if agg.intent.status != Status::AwaitingApproval || already {
+                return Err(state_conflict(trace_id));
+            }
+            let deadline_secs = parse_rfc3339_utc_seconds(&agg.intent.deadline).unwrap_or(0);
+            if now >= deadline_secs {
+                return Err(state_conflict(trace_id));
+            }
+        } else if !agg.chain_txs.is_empty()
+            || !matches!(
+                agg.intent.status,
+                Status::Draft | Status::AwaitingApproval | Status::Authorized
+            )
+        {
             return Err(state_conflict(trace_id));
         }
         let t_row = s
@@ -959,6 +966,7 @@ pub async fn approve_intent(
         {
             return Err(ApiError::forbidden(trace_id));
         }
+        let deadline_secs = parse_rfc3339_utc_seconds(&agg.intent.deadline).unwrap_or(0);
         Some((
             t_row.treasury.contract.clone(),
             ctx.session.user.wallet.clone(),
@@ -971,17 +979,31 @@ pub async fn approve_intent(
     let testnet_unsigned_xdr = if let Some((contract, signer, bound, until_secs)) = testnet_approve_snap {
         let admin_sc = crate::rails::encode_sc_address(&signer)
             .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
-        let intent_sc = crate::rails::encode_bound_intent_scval(&bound)
-            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
-        let until_sc = crate::rails::encode_sc_u64(until_secs);
-        let xdr = crate::rails::try_prepare_soroban_invoke_xdr(
-            &backend.config.rails.soroban_rpc_url,
-            &signer,
-            &contract,
-            "approve",
-            &[admin_sc, intent_sc, until_sc],
-        )
-        .await
+        let xdr = if body.approve {
+            let intent_sc = crate::rails::encode_bound_intent_scval(&bound)
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            let until_sc = crate::rails::encode_sc_u64(until_secs);
+            crate::rails::try_prepare_soroban_invoke_xdr(
+                &backend.config.rails.soroban_rpc_url,
+                &signer,
+                &contract,
+                "approve",
+                &[admin_sc, intent_sc, until_sc],
+            )
+            .await
+        } else {
+            let digest32 =
+                parse_hex32(&body.digest).ok_or_else(|| ApiError::invalid_request(trace_id))?;
+            let digest_sc = crate::rails::encode_sc_bytes(&digest32);
+            crate::rails::try_prepare_soroban_invoke_xdr(
+                &backend.config.rails.soroban_rpc_url,
+                &signer,
+                &contract,
+                "void",
+                &[admin_sc, digest_sc],
+            )
+            .await
+        }
         .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
         Some(xdr)
     } else {
@@ -1067,9 +1089,14 @@ pub async fn approve_intent(
         };
         let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
         let expires_at = format_utc_rfc3339(expires_at_secs);
+        let prep_phase = if body.approve {
+            Phase::Approve
+        } else {
+            Phase::Void
+        };
         let prepared = Prepared {
             id: prep_id.clone(),
-            phase: Phase::Approve,
+            phase: prep_phase.clone(),
             network: NetworkId::StellarTestnet,
             signer: signer.clone(),
             unsigned: unsigned_b64.clone(),
@@ -1083,7 +1110,7 @@ pub async fn approve_intent(
                 org_id: ctx.session.user.org_id.clone(),
                 subject_id: intent_id.to_owned(),
                 treasury_id: treasury_id.clone(),
-                phase: Phase::Approve,
+                phase: prep_phase,
                 signer,
                 network: NetworkId::StellarTestnet,
                 nonce,
@@ -1499,12 +1526,13 @@ pub async fn prepare_intent(
             (unsigned_b64, prepared)
         };
         let unsigned_hash = hex_prefixed(&sha256(unsigned_b64.as_bytes()));
+        let persisted_phase = prepared.phase.clone();
         if let Some(agg) = s.intents.get_mut(intent_id) {
             agg.attempts.push(ExecutionAttempt {
                 id: prep_id.clone(),
                 org_id: ctx.session.user.org_id.clone(),
                 intent_id: intent_id.to_owned(),
-                phase: body.phase.clone(),
+                phase: persisted_phase.clone(),
                 sequence: attempt_seq,
                 signer: signer.clone(),
                 network: prep_network.clone(),
@@ -1520,7 +1548,7 @@ pub async fn prepare_intent(
                 org_id: ctx.session.user.org_id.clone(),
                 subject_id: intent_id.to_owned(),
                 treasury_id: treasury_id.clone(),
-                phase: body.phase.clone(),
+                phase: persisted_phase.clone(),
                 signer,
                 network: prep_network,
                 nonce,
@@ -1536,7 +1564,7 @@ pub async fn prepare_intent(
                 reserved_subject_id: None,
                 action: GovernanceAction::IntentPhase {
                     intent_id: intent_id.to_owned(),
-                    phase: body.phase,
+                    phase: persisted_phase,
                     digest: body.digest,
                 },
             },
@@ -1837,7 +1865,7 @@ pub async fn get_receipt(
     headers: &HeaderMap,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, false, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     let s = backend.store.read().expect("backend read lock");
     let agg = check_intent_access(&s, &session.user.org_id, intent_id, trace_id)?;
     match &agg.receipt {
@@ -1859,7 +1887,7 @@ pub async fn get_recovery(
     headers: &HeaderMap,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, false, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     let now = auth.now_secs();
     let s = backend.store.read().expect("backend read lock");
     let agg = check_intent_access(&s, &session.user.org_id, intent_id, trace_id)?;
@@ -1963,6 +1991,15 @@ pub async fn retry_intent(
             .get(&quote_id)
             .map(|q| q.quote.route.clone())
             .ok_or_else(|| ApiError::not_found(trace_id))?;
+        if route != RouteId::CctpStellarSepoliaUsdcV1 {
+            return Err(unsupported_route(trace_id));
+        }
+        if auth.mode == orbitra_rail_common::Mode::Testnet
+            && (backend.config.rails.vault_evm == [0u8; 20]
+                || backend.config.rails.vault_evm == crate::rails::DEFAULT_LOCAL_VAULT_EVM)
+        {
+            return Err(ApiError::dependency_unavailable(trace_id));
+        }
         let (_, dst_net) = route_networks(&route);
         let signer = claim_beneficiary;
         let nonce = hex_prefixed(&sha256(format!("retry:{intent_id}:{prep_id}").as_bytes()));
@@ -2131,6 +2168,15 @@ pub async fn reclaim_intent(
             .get(&quote_id)
             .map(|q| q.quote.route.clone())
             .ok_or_else(|| ApiError::not_found(trace_id))?;
+        if route != RouteId::CctpStellarSepoliaUsdcV1 {
+            return Err(unsupported_route(trace_id));
+        }
+        if auth.mode == orbitra_rail_common::Mode::Testnet
+            && (backend.config.rails.vault_evm == [0u8; 20]
+                || backend.config.rails.vault_evm == crate::rails::DEFAULT_LOCAL_VAULT_EVM)
+        {
+            return Err(ApiError::dependency_unavailable(trace_id));
+        }
         let (_, dst_net) = route_networks(&route);
         let signer = claim_beneficiary;
         let nonce = hex_prefixed(&sha256(format!("reclaim:{intent_id}:{prep_id}").as_bytes()));
@@ -2233,7 +2279,7 @@ pub async fn get_reports(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::HumanAuditExport, true, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::HumanAuditExport, true, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -2321,7 +2367,7 @@ pub async fn list_proposals(
     raw_query: Option<&str>,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Member, false, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     let _ = check_treasury_exists(backend, &session.user.org_id, treasury_id, trace_id)?;
     let now = auth.now_secs();
     let q = parse_snapshot_query(
@@ -2795,5 +2841,305 @@ impl BackendState {
             )?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auth::{handle_challenge, handle_verify, CSRF_HEADER};
+    use crate::router_with_backend;
+    use axum::http::header;
+    use orbitra_rail_common::{Mode, PolicyState, PolicyVersion, RecoveryClaim, Rules, Treasury, User};
+    use tokio::net::TcpListener;
+
+    async fn spawn_api(app: axum::Router) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn recovery_routes_and_vault_guards_enforce_cctp_outbound_only() {
+        let org_id = "00000000-0000-4000-8000-000000000211";
+        let tr_id = "00000000-0000-4000-8000-000000000212";
+        let pol_id = "00000000-0000-4000-8000-000000000213";
+        let q_oft_id = "00000000-0000-4000-8000-000000000214";
+        let q_cctp_id = "00000000-0000-4000-8000-000000000215";
+        let int_oft_id = "00000000-0000-4000-8000-000000000216";
+        let int_cctp_id = "00000000-0000-4000-8000-000000000217";
+        let user_id = "00000000-0000-4000-8000-000000000218";
+        let acc_id = "00000000-0000-4000-8000-000000000219";
+        let digest = "0x0606060606060606060606060606060606060606060606060606060606060606";
+        let now = 1_797_700_000u64;
+        let contract = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
+        let admin_sk_bytes = [0x91u8; 32];
+        let sk = ed25519_dalek::SigningKey::from_bytes(&admin_sk_bytes);
+        let admin_pk = sk.verifying_key().to_bytes();
+        let admin_g = stellar_strkey::ed25519::PublicKey(admin_pk).to_string();
+
+        let mut auth = AuthState::empty("https://orbitra.79-137-204-191.nip.io");
+        auth.mode = Mode::Testnet;
+        auth.set_auth_signing_secret_for_test([0x92u8; 32]);
+        auth.set_fixed_now_secs(now);
+        auth.seed_org(org_id, "Recovery Guard Org");
+        auth.seed_user(User {
+            id: user_id.to_owned(),
+            org_id: org_id.to_owned(),
+            wallet: admin_g.clone(),
+            role: Role::Admin,
+            enabled: true,
+        });
+        auth.seed_intent(org_id, tr_id, int_oft_id);
+        auth.seed_intent(org_id, tr_id, int_cctp_id);
+
+        let mut backend = BackendState::empty();
+        backend.config.rails.mode = "TESTNET".to_owned();
+        backend.config.rails.vault_evm = crate::rails::DEFAULT_LOCAL_VAULT_EVM;
+        backend.seed_org(org_id, "Recovery Guard Org", &format_utc_rfc3339(now));
+        backend.seed_treasury(
+            Treasury {
+                id: tr_id.to_owned(),
+                org_id: org_id.to_owned(),
+                name: "T".to_owned(),
+                contract: contract.to_owned(),
+                epoch: "0x1111111111111111111111111111111111111111111111111111111111111111".to_owned(),
+                paused: false,
+                created_at: format_utc_rfc3339(now),
+            },
+            vec![admin_g.clone()],
+            vec![admin_g.clone()],
+        );
+        backend.seed_policy(PolicyVersion {
+            id: pol_id.to_owned(),
+            org_id: org_id.to_owned(),
+            treasury_id: tr_id.to_owned(),
+            version: 1,
+            rules: Rules {
+                start: format_utc_rfc3339(now - 60),
+                end: format_utc_rfc3339(now + 7200),
+                asset: STELLAR_USDC_ASSET_ID.to_owned(),
+                routes: vec![RouteId::OftStellarSepoliaOrblzV1, RouteId::CctpStellarSepoliaUsdcV1],
+                beneficiaries: vec!["0x1111111111111111111111111111111111111111".to_owned()],
+                actions: vec![Action::ReferenceDeposit],
+                per_intent: "10000000".to_owned(),
+                daily: "10000000".to_owned(),
+                exposure: "10000000".to_owned(),
+                fee_cap: "100000".to_owned(),
+                native_cap: "1000000".to_owned(),
+                minimum: "100".to_owned(),
+                threshold: 1,
+                approvers: vec![admin_g.clone()],
+            },
+            digest: "0x4444444444444444444444444444444444444444444444444444444444444444".to_owned(),
+            state: PolicyState::Active,
+        });
+        {
+            let mut s = backend.store.write().unwrap();
+            for (q_id, route, asset, dst_asset) in [
+                (q_oft_id, RouteId::OftStellarSepoliaOrblzV1, ORBLZ_SOURCE_ASSET_ID, ORBLZ_DEST_ASSET_ID),
+                (q_cctp_id, RouteId::CctpStellarSepoliaUsdcV1, STELLAR_USDC_ASSET_ID, SEPOLIA_USDC_ASSET_ID),
+            ] {
+                let q_row = s.alloc_row_no();
+                s.quotes.insert(
+                    q_id.to_owned(),
+                    QuoteRow {
+                        row_no: q_row,
+                        quote: Quote {
+                            id: q_id.to_owned(),
+                            org_id: org_id.to_owned(),
+                            treasury_id: tr_id.to_owned(),
+                            account_id: acc_id.to_owned(),
+                            route,
+                            asset: asset.to_owned(),
+                            gross: "1000000".to_owned(),
+                            beneficiary: "0x1111111111111111111111111111111111111111".to_owned(),
+                            action: Action::ReferenceDeposit,
+                            destination_asset: dst_asset.to_owned(),
+                            fee: "0".to_owned(),
+                            fee_cap: "10000".to_owned(),
+                            native_asset: STELLAR_NATIVE_ASSET_ID.to_owned(),
+                            native_cap: "100000".to_owned(),
+                            minimum: "99000".to_owned(),
+                            expires_at: format_utc_rfc3339(now + 3600),
+                            snapshot: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(),
+                        },
+                        quote_hash: "0x7777777777777777777777777777777777777777777777777777777777777777".to_owned(),
+                        account_network: NetworkId::StellarTestnet,
+                    },
+                );
+            }
+            for (int_id, q_id, route_code_val) in [
+                (int_oft_id, q_oft_id, 2u32),
+                (int_cctp_id, q_cctp_id, 1u32),
+            ] {
+                let i_row = s.alloc_row_no();
+                s.intents.insert(
+                    int_id.to_owned(),
+                    IntentAggregate {
+                        row_no: i_row,
+                        intent: Intent {
+                            id: int_id.to_owned(),
+                            org_id: org_id.to_owned(),
+                            treasury_id: tr_id.to_owned(),
+                            quote_id: q_id.to_owned(),
+                            policy_id: pol_id.to_owned(),
+                            proposer_id: user_id.to_owned(),
+                            nonce: "0x8888888888888888888888888888888888888888888888888888888888888888".to_owned(),
+                            digest: digest.to_owned(),
+                            deadline: format_utc_rfc3339(now + 3600),
+                            status: Status::ActionFailed,
+                            revision: 1,
+                        },
+                        bound: BoundIntent {
+                            epoch: [0x11; 32],
+                            org: [0x22; 16],
+                            treasury: contract.to_owned(),
+                            network_hash: [0x33; 32],
+                            version: 1,
+                            policy_hash: [0x44; 32],
+                            proposer: admin_g.clone(),
+                            grant_id: [0; 32],
+                            route: route_code_val,
+                            chain_id: SEPOLIA_CHAIN_ID,
+                            source_asset: STELLAR_USDC_ASSET_ID.to_owned(),
+                            destination_asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
+                            gross: 1_000_000,
+                            beneficiary: [0x11; 20],
+                            action: 1,
+                            handler: [0x22; 20],
+                            minimum: 99_000,
+                            fee_cap: 10_000,
+                            native_cap: 100_000,
+                            quote_hash: [0x77; 32],
+                            nonce: [0x88; 32],
+                            deadline: now + 3600,
+                        },
+                        assisted_funding: false,
+                        transitions: Vec::new(),
+                        approvals: BTreeMap::new(),
+                        reservation: None,
+                        attempts: Vec::new(),
+                        chain_txs: Vec::new(),
+                        provider_message: None,
+                        receipt: None,
+                        dest_actions: Vec::new(),
+                        recovery_claims: vec![RecoveryClaim {
+                            id: "00000000-0000-4000-8000-000000000220".to_owned(),
+                            org_id: org_id.to_owned(),
+                            receipt_id: "00000000-0000-4000-8000-000000000221".to_owned(),
+                            beneficiary: "0x1111111111111111111111111111111111111111".to_owned(),
+                            asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
+                            funded: "99000".to_owned(),
+                            remaining: "99000".to_owned(),
+                            state: ClaimState::Recoverable,
+                        }],
+                        funded_at_secs: Some(now.saturating_sub(RECLAIM_TIMELOCK_SECS + 10)),
+                        action_failed: true,
+                        last_action_attempt: 0,
+                    },
+                );
+            }
+        }
+
+        let app = router_with_backend(auth.clone(), Some(backend.clone()));
+        let base = spawn_api(app).await;
+        let client = reqwest::Client::new();
+        let mut h = axum::http::HeaderMap::new();
+        h.insert("origin", "https://orbitra.79-137-204-191.nip.io".parse().unwrap());
+        h.insert("content-type", "application/json".parse().unwrap());
+        let ch_resp = handle_challenge(
+            &auth,
+            &h,
+            format!(r#"{{"orgId":"{org_id}","wallet":"{admin_g}","kind":"SEP10"}}"#).as_bytes(),
+            "rec-ch",
+        )
+        .await
+        .unwrap();
+        let ch_bytes = axum::body::to_bytes(ch_resp.into_body(), 65536).await.unwrap();
+        let ch: orbitra_rail_common::Challenge = serde_json::from_slice(&ch_bytes).unwrap();
+        let limits = stellar_xdr::curr::Limits::len(65_536);
+        let mut env = <stellar_xdr::curr::TransactionEnvelope as stellar_xdr::curr::ReadXdr>::from_xdr_base64(&ch.payload, limits.clone()).unwrap();
+        if let stellar_xdr::curr::TransactionEnvelope::Tx(ref mut v1) = env {
+            let net_id = stellar_xdr::curr::Hash(sha256(crate::identity_r3::STELLAR_TESTNET_PASSPHRASE.as_bytes()));
+            let payload = stellar_xdr::curr::TransactionSignaturePayload {
+                network_id: net_id,
+                tagged_transaction: stellar_xdr::curr::TransactionSignaturePayloadTaggedTransaction::Tx(v1.tx.clone()),
+            };
+            let raw = stellar_xdr::curr::WriteXdr::to_xdr(&payload, stellar_xdr::curr::Limits::none()).unwrap();
+            let hash = sha256(&raw);
+            let sig: ed25519_dalek::Signature = ed25519_dalek::Signer::sign(&sk, &hash);
+            let mut hint = [0u8; 4];
+            hint.copy_from_slice(&admin_pk[28..32]);
+            let mut sigs = v1.signatures.to_vec();
+            sigs.push(stellar_xdr::curr::DecoratedSignature {
+                hint: stellar_xdr::curr::SignatureHint(hint),
+                signature: stellar_xdr::curr::Signature(sig.to_bytes().to_vec().try_into().unwrap()),
+            });
+            v1.signatures = sigs.try_into().unwrap();
+        }
+        let signed = stellar_xdr::curr::WriteXdr::to_xdr_base64(&env, limits).unwrap();
+        let vf_resp = handle_verify(
+            &auth,
+            &h,
+            format!(r#"{{"challengeId":"{}","signature":"{signed}"}}"#, ch.id).as_bytes(),
+            "rec-vf",
+        )
+        .await
+        .unwrap();
+        let cookie = vf_resp.headers().get(header::SET_COOKIE).unwrap().to_str().unwrap().split(';').next().unwrap().to_owned();
+        let csrf = vf_resp.headers().get(CSRF_HEADER).unwrap().to_str().unwrap().to_owned();
+
+        // 1. Non-CCTP-outbound routes fail closed with 422 unsupported_route on both retry & reclaim.
+        for path in ["retry", "reclaim"] {
+            let r = client
+                .post(format!("{base}/api/v1/intents/{int_oft_id}/{path}"))
+                .header("Origin", "https://orbitra.79-137-204-191.nip.io")
+                .header("Cookie", &cookie)
+                .header(CSRF_HEADER, &csrf)
+                .header("idempotency-key", format!("55555555-5555-4555-8555-55555555550{path}", path = if path == "retry" { "1" } else { "2" }))
+                .header("Content-Type", "application/json")
+                .body(format!(r#"{{"digest":"{digest}"}}"#))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), reqwest::StatusCode::UNPROCESSABLE_ENTITY);
+            let txt = r.text().await.unwrap();
+            assert!(txt.contains("UNSUPPORTED_ROUTE"), "unexpected error: {txt}");
+        }
+
+        // 2. Testnet DEFAULT_LOCAL_VAULT_EVM fails closed with 503 dependency_unavailable.
+        for path in ["retry", "reclaim"] {
+            let r = client
+                .post(format!("{base}/api/v1/intents/{int_cctp_id}/{path}"))
+                .header("Origin", "https://orbitra.79-137-204-191.nip.io")
+                .header("Cookie", &cookie)
+                .header(CSRF_HEADER, &csrf)
+                .header("idempotency-key", format!("55555555-5555-4555-8555-55555555551{path}", path = if path == "retry" { "1" } else { "2" }))
+                .header("Content-Type", "application/json")
+                .body(format!(r#"{{"digest":"{digest}"}}"#))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+        }
+
+        // 3. approve_intent with approve=false on Completed status conflicts (409) cleanly before RPC.
+        backend.store.write().unwrap().intents.get_mut(int_cctp_id).unwrap().intent.status = Status::Completed;
+        let void_conflict = client
+            .post(format!("{base}/api/v1/intents/{int_cctp_id}/approvals"))
+            .header("Origin", "https://orbitra.79-137-204-191.nip.io")
+            .header("Cookie", &cookie)
+            .header(CSRF_HEADER, &csrf)
+            .header("idempotency-key", "55555555-5555-4555-8555-555555555521")
+            .header("Content-Type", "application/json")
+            .body(format!(r#"{{"digest":"{digest}","approve":false}}"#))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(void_conflict.status(), reqwest::StatusCode::CONFLICT);
     }
 }

@@ -1365,14 +1365,18 @@ pub async fn prepare_dispatch_payload(
             }
         }
         RouteId::CctpSepoliaStellarUsdcV1 => {
-            let source_eoa = if cfg.rails.funding_source_eoa.is_empty() {
+            let source_eoa = if parse_evm_bytes(signer).is_some() {
                 signer.to_owned()
-            } else {
+            } else if !cfg.rails.funding_source_eoa.is_empty() {
                 cfg.rails.funding_source_eoa.clone()
+            } else {
+                signer.to_owned()
             };
             let required_allowance = u128::try_from(normalized_bound.gross).unwrap_or(0);
             let current_allowance = if strict_live {
                 // Real on-chain read; fail closed if the RPC is unavailable.
+                // If live < required_allowance, pass live into prepare_funding so it emits
+                // an actionable ERC-20 approve(SEPOLIA_MESSENGER, gross) payload first.
                 let live = fetch_sepolia_usdc_allowance(
                     &cfg.rails.sepolia_rpc_url,
                     &source_eoa,
@@ -1380,10 +1384,6 @@ pub async fn prepare_dispatch_payload(
                 )
                 .await
                 .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
-                if live < required_allowance {
-                    // Depositing without allowance would revert on Sepolia and burn gas.
-                    return Err(crate::treasury::state_conflict(trace_id));
-                }
                 u64::try_from(live).unwrap_or(u64::MAX)
             } else {
                 u64::try_from(normalized_bound.gross).unwrap_or(0)
@@ -1423,8 +1423,41 @@ pub async fn prepare_dispatch_payload(
                     funding_quote.minimum = rounded.max(10).to_string();
                 }
             }
+            let _ = required_allowance;
             match prepare_funding(&funding_quote, &params) {
                 Ok(mut bundle) => {
+                    if let Some(mut allow_prep) = bundle.allowance_prepared.take() {
+                        allow_prep.id = prep_id.to_owned();
+                        allow_prep.phase = Phase::Approve;
+                        allow_prep.digest = agg.intent.digest.clone();
+                        let unsigned_b64 = if let Some(decoded) =
+                            decode_binary_evm_call(&allow_prep.unsigned)
+                        {
+                            let gross_s = agg.bound.gross.to_string();
+                            let min_s = agg.bound.minimum.to_string();
+                            let fee_cap_s = agg.bound.fee_cap.to_string();
+                            let nonce_s = hex_prefixed(&agg.bound.nonce);
+                            encode_evm_json_envelope(
+                                "eip155:11155111",
+                                &allow_prep.signer,
+                                &decoded.to,
+                                "approve",
+                                &format!("0x{:x}", decoded.chain_id),
+                                &decoded.calldata,
+                                &agg.intent.digest,
+                                Some(&quote.beneficiary),
+                                Some(&gross_s),
+                                Some(&min_s),
+                                Some(&fee_cap_s),
+                                Some(&nonce_s),
+                                Some(&agg.intent.deadline),
+                            )
+                        } else {
+                            allow_prep.unsigned.clone()
+                        };
+                        allow_prep.unsigned = unsigned_b64.clone();
+                        return Ok(Some((allow_prep, unsigned_b64)));
+                    }
                     bundle.deposit_prepared.digest = agg.intent.digest.clone();
                     let unsigned_b64 = if let Some(decoded) =
                         decode_binary_evm_call(&bundle.deposit_prepared.unsigned)
@@ -2358,5 +2391,174 @@ mod tests {
                 &[rail.to_owned()],
             ))
             .is_none());
+    }
+
+    #[test]
+    fn inbound_cctp_strict_live_preserves_signer_and_returns_approve_when_allowance_insufficient() {
+        let mut cfg = BackendConfig::default();
+        cfg.rails.mode = "TESTNET".to_owned();
+        cfg.rails
+            .routes_enabled
+            .insert("cctp-sepolia-stellar-usdc-v1".to_owned());
+        cfg.rails.funding_source_eoa = "0x9999999999999999999999999999999999999999".to_owned();
+
+        let explicit_signer = "0x1111111111111111111111111111111111111111";
+        let beneficiary_g = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+        let treasury_c = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
+        let quote = Quote {
+            id: "01900000-0000-7000-8000-000000000199".to_owned(),
+            org_id: "01900000-0000-7000-8000-000000000110".to_owned(),
+            treasury_id: "01900000-0000-7000-8000-000000000120".to_owned(),
+            account_id: "01900000-0000-7000-8000-000000000130".to_owned(),
+            route: RouteId::CctpSepoliaStellarUsdcV1,
+            asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
+            gross: "1000000".to_owned(),
+            beneficiary: treasury_c.to_owned(),
+            action: Action::Transfer,
+            destination_asset: STELLAR_USDC_ASSET_ID.to_owned(),
+            fee: "0".to_owned(),
+            fee_cap: "10000".to_owned(),
+            native_asset: "eip155:11155111/native/ETH".to_owned(),
+            native_cap: "100000000000000".to_owned(),
+            minimum: "9900000".to_owned(),
+            expires_at: "2026-12-18T12:00:00Z".to_owned(),
+            snapshot: DEFAULT_EPOCH_HEX.to_owned(),
+        };
+        let bound = BoundIntent {
+            epoch: [1u8; 32],
+            org: [2u8; 16],
+            treasury: treasury_c.to_owned(),
+            network_hash: stellar_testnet_network_hash(),
+            version: 1,
+            policy_hash: [3u8; 32],
+            proposer: explicit_signer.to_owned(),
+            grant_id: [0u8; 32],
+            route: 2,
+            chain_id: 11_155_111,
+            source_asset: quote.asset.clone(),
+            destination_asset: quote.destination_asset.clone(),
+            gross: 1_000_000,
+            beneficiary: [0u8; 20],
+            action: 0,
+            handler: [0u8; 20],
+            minimum: 9_900_000,
+            fee_cap: 10_000,
+            native_cap: 100_000_000_000_000,
+            quote_hash: [4u8; 32],
+            nonce: [5u8; 32],
+            deadline: 1_797_600_000,
+        };
+        let intent = Intent {
+            id: "01900000-0000-7000-8000-000000000189".to_owned(),
+            org_id: quote.org_id.clone(),
+            treasury_id: quote.treasury_id.clone(),
+            quote_id: quote.id.clone(),
+            policy_id: "01900000-0000-7000-8000-000000000140".to_owned(),
+            proposer_id: "01900000-0000-7000-8000-000000000101".to_owned(),
+            nonce: "0x0505050505050505050505050505050505050505050505050505050505050505".to_owned(),
+            digest: "0x0606060606060606060606060606060606060606060606060606060606060606".to_owned(),
+            deadline: "2026-12-18T12:00:00Z".to_owned(),
+            status: Status::Authorized,
+            revision: 1,
+        };
+        let agg = IntentAggregate {
+            row_no: 1,
+            intent,
+            bound,
+            assisted_funding: false,
+            transitions: Vec::new(),
+            approvals: std::collections::BTreeMap::new(),
+            reservation: None,
+            attempts: Vec::new(),
+            chain_txs: Vec::new(),
+            provider_message: None,
+            receipt: None,
+            dest_actions: Vec::new(),
+            recovery_claims: Vec::new(),
+            funded_at_secs: None,
+            action_failed: false,
+            last_action_attempt: 0,
+        };
+        let t_row = TreasuryRow {
+            row_no: 1,
+            treasury: orbitra_rail_common::Treasury {
+                id: quote.treasury_id.clone(),
+                org_id: quote.org_id.clone(),
+                name: "Test".to_owned(),
+                contract: treasury_c.to_owned(),
+                epoch: DEFAULT_EPOCH_HEX.to_owned(),
+                paused: false,
+                created_at: "2026-12-17T00:00:00Z".to_owned(),
+            },
+            admins: vec![beneficiary_g.to_owned()],
+            operators: vec![beneficiary_g.to_owned()],
+            spend_suppressed: false,
+            lifetime_dispatched_by_asset: std::collections::BTreeMap::new(),
+            daily_used_by_asset_day: std::collections::BTreeMap::new(),
+        };
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("rt");
+
+        cfg.rails.sepolia_rpc_url = spawn_http_mock(&format!(
+            r#"{{"jsonrpc":"2.0","id":1,"result":"0x{:064x}"}}"#,
+            0u64
+        ));
+        let (approve_prep, _) = rt
+            .block_on(prepare_dispatch_payload(
+                &cfg,
+                &agg,
+                &quote,
+                [4u8; 32],
+                &t_row,
+                explicit_signer,
+                "01900000-0000-7000-8000-000000000198",
+                1_797_500_000,
+                "2026-12-18T00:10:00Z",
+                "tr-cctp-approve",
+            ))
+            .expect("approve phase")
+            .expect("returns approve payload");
+        assert_eq!(approve_prep.phase, Phase::Approve);
+        assert_eq!(approve_prep.signer, explicit_signer);
+        let raw_approve = base64_decode(&approve_prep.unsigned).expect("valid b64");
+        let parsed_approve: serde_json::Value = serde_json::from_slice(&raw_approve).expect("json");
+        assert_eq!(parsed_approve["signer"], explicit_signer);
+        assert_eq!(parsed_approve["method"], "approve");
+        assert!(parsed_approve["to"]
+            .as_str()
+            .is_some_and(|v| v.eq_ignore_ascii_case("0x1c7d4b196cb0c7b01d743fbc6116a902379c7238")));
+        assert!(parsed_approve["data"]
+            .as_str()
+            .is_some_and(|d| d.starts_with("0x095ea7b3")));
+
+        cfg.rails.sepolia_rpc_url = spawn_http_mock(&format!(
+            r#"{{"jsonrpc":"2.0","id":1,"result":"0x{:064x}"}}"#,
+            1_000_000u64
+        ));
+        let (dispatch_prep, _) = rt
+            .block_on(prepare_dispatch_payload(
+                &cfg,
+                &agg,
+                &quote,
+                [4u8; 32],
+                &t_row,
+                explicit_signer,
+                "01900000-0000-7000-8000-000000000197",
+                1_797_500_000,
+                "2026-12-18T00:10:00Z",
+                "tr-cctp-dispatch",
+            ))
+            .expect("dispatch phase")
+            .expect("returns deposit payload");
+        assert_eq!(dispatch_prep.phase, Phase::Dispatch);
+        assert_eq!(dispatch_prep.signer, explicit_signer);
+        let raw_dispatch = base64_decode(&dispatch_prep.unsigned).expect("valid b64");
+        let parsed_dispatch: serde_json::Value =
+            serde_json::from_slice(&raw_dispatch).expect("json");
+        assert_eq!(parsed_dispatch["signer"], explicit_signer);
+        assert_eq!(parsed_dispatch["method"], "depositForBurnWithHook");
+        assert_eq!(parsed_dispatch["to"], SEPOLIA_MESSENGER);
     }
 }

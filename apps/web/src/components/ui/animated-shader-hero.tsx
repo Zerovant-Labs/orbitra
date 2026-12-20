@@ -64,10 +64,10 @@ const THEMES: Record<HeroLight, LightTheme> = {
     isLight: false,
   },
   light: {
-    base: "#f6f4ef",
-    glowInner: "rgba(255, 202, 150, 0.42)",
-    glowMid: "rgba(247, 214, 182, 0.22)",
-    glowOuter: "rgba(246, 244, 239, 0)",
+    base: "#f2ede4",
+    glowInner: "rgba(255, 202, 150, 0.36)",
+    glowMid: "rgba(247, 214, 182, 0.18)",
+    glowOuter: "rgba(242, 237, 228, 0)",
     smoke: ["#fffaf2", "#fce7d2", "#f4d5c0", "#e6ecf7"],
     smokeAlpha: 0.26,
     embers: [
@@ -447,7 +447,13 @@ function useSmokeAndEmbers(light: HeroLight) {
           const t = e.age / Math.max(0.001, e.life);
           const envelope = Math.min(1, t * 6) * Math.min(1, (1 - t) * 3.2);
           const twinkle = 0.72 + 0.28 * Math.sin(simTime * 6 + e.phase);
-          const textSafe = e.x < W * 0.34 ? (theme.isLight ? 0.5 : 0.62) : 1.0;
+          // Smoothly calm stars behind left hero copy and right open-orbit graph without boxed frosted glass.
+          let textSafe = 1.0;
+          if (e.x < W * 0.48 && e.y < H * 0.78) {
+            textSafe = Math.min(textSafe, theme.isLight ? 0.38 : 0.42);
+          } else if (W >= 900 && e.x >= W * 0.48 && e.x <= W * 0.96 && e.y >= H * 0.04 && e.y <= H * 0.78) {
+            textSafe = Math.min(textSafe, theme.isLight ? 0.24 : 0.22);
+          }
           const alpha = Math.max(0, envelope * twinkle * textSafe);
           if (alpha <= 0.02 || !Number.isFinite(e.x) || !Number.isFinite(e.y)) continue;
 

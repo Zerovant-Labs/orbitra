@@ -13,8 +13,9 @@ use crate::auth::{
     Permission, BOOTSTRAP_ORG_ID, CSRF_HEADER, SESSION_COOKIE_NAME, SESSION_IDLE_TTL_SECS,
 };
 use crate::treasury::{
-    auth_mutation, auth_read, json_private_response, lookup_idem, parse_rfc3339_utc_seconds,
-    save_idem, serialize_json_str, state_conflict, BackendState, InvitationRecord,
+    auth_mutation, auth_read_fresh, json_private_response, lookup_idem,
+    parse_rfc3339_utc_seconds, save_idem, serialize_json_str, state_conflict, BackendState,
+    InvitationRecord,
 };
 
 const MAX_INVITE_TTL_SECS: u64 = 86_400;
@@ -120,7 +121,7 @@ pub async fn list_members(
     headers: &axum::http::HeaderMap,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Admin, false, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::Admin, false, trace_id).await?;
     if !is_valid_uuid_v4(org_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
@@ -153,7 +154,7 @@ pub async fn list_invitations(
     headers: &axum::http::HeaderMap,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let session = auth_read(auth, headers, Permission::Admin, false, trace_id)?;
+    let session = auth_read_fresh(auth, backend, headers, Permission::Admin, false, trace_id).await?;
     if !is_valid_uuid_v4(org_id) {
         return Err(ApiError::invalid_request(trace_id));
     }

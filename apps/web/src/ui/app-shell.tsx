@@ -34,6 +34,8 @@ import {
   type ScreenStateKey,
 } from "../client";
 import { AppShellProvider as RealAppShellProvider, WorkspaceConfirmationHost } from "../controls";
+import { GlobalWalletPickerDialog } from "../components/wallet-panel";
+import { WalletTopTrigger } from "./wallet-top-trigger";
 import {
   AlertBox,
   Brand,
@@ -167,6 +169,10 @@ export function AppFrame({
     refreshObservations,
     clearToast,
     resetFixtures,
+    walletController,
+    walletPickerOpen,
+    openWalletPicker,
+    closeWalletPicker,
   } = useTreasury();
   const dataPending = false;
 
@@ -272,7 +278,7 @@ export function AppFrame({
 
       <div className="app-main">
         <header className="app-top">
-          <div className="flex">
+          <div className="flex app-top-left">
             <button
               type="button"
               className="btn icon ghost mobile-only"
@@ -283,6 +289,12 @@ export function AppFrame({
             >
               <Icon name="menu" size={18} />
             </button>
+            <WalletTopTrigger
+              connected={state.walletConnected}
+              address={state.activeAddress}
+              networkId={state.activeNetwork}
+              onClick={openWalletPicker}
+            />
             <div className="breadcrumb">
               <Link href="/app">Workspace</Link>
               <span>/</span>
@@ -536,6 +548,12 @@ export function AppFrame({
           </ButtonLink>
         </div>
       </Dialog>
+
+      <GlobalWalletPickerDialog
+        open={walletPickerOpen}
+        onClose={closeWalletPicker}
+        controller={walletController}
+      />
 
       <WorkspaceConfirmationHost />
     </div>

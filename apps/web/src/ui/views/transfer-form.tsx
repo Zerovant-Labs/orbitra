@@ -5,8 +5,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   FIXTURE_IDS,
+  formatAtomicAmount,
+  getRouteMeta,
   hasSeventhDigitDust,
   isPositiveCanonicalAmount,
+  routeRequiresSeventhDigitDustGuard,
   useTreasury,
   type Action,
   type ActionGuardResult,
@@ -24,7 +27,7 @@ export function TransferForm() {
     state.mode === "LOCAL" ? FIXTURE_IDS.primaryAccountId : "",
   );
   const [asset, setAsset] = useState<string>(
-    state.mode === "LOCAL" ? FIXTURE_IDS.usdcStellarAsset : "",
+    state.mode === "LOCAL" ? FIXTURE_IDS.usdcStellarAsset : FIXTURE_IDS.usdcStellarAsset,
   );
   const [route, setRoute] = useState<RouteId>("cctp-stellar-sepolia-usdc-v1");
   const [gross, setGross] = useState("10000000");
@@ -60,6 +63,7 @@ export function TransferForm() {
   const activePolicy =
     state.policies.find((p) => p.treasuryId === state.activeTreasuryId && p.state === "ACTIVE") ??
     state.policies[0];
+  const routeMeta = getRouteMeta(route);
   const quoteGuard = guard("quote", { hasActiveGrant: state.delegations.some((d) => !d.revoked) });
   const createGuard = guard("createIntent", {
     requiresFreshQuote: true,
@@ -67,10 +71,33 @@ export function TransferForm() {
   });
   const evalGuard = guard("evaluate");
 
-  const dustWarning = isPositiveCanonicalAmount(gross) && hasSeventhDigitDust(gross);
+  const dustGuardActive = routeRequiresSeventhDigitDustGuard(route);
+  const dustWarning =
+    dustGuardActive && isPositiveCanonicalAmount(gross) && hasSeventhDigitDust(gross, route);
+  const formattedGross = isPositiveCanonicalAmount(gross)
+    ? `${formatAtomicAmount(gross, routeMeta.sourceDecimals)} ${routeMeta.symbol}`
+    : "-";
+
   const steps = ["Route & amount", "Quote", "Policy check", "Approval", "Dispatch"];
   const stepClass = (i: number) =>
     i === 0 ? (quote ? "done" : "active") : i === 1 ? (quote ? (createdIntentId ? "done" : "active") : "") : i === 2 ? (createdIntentId ? (decision ? "done" : "active") : "") : i === 3 && decision ? "active" : "";
+
+  function handleRouteSelect(nextRoute: RouteId) {
+    setRoute(nextRoute);
+    if (nextRoute === "cctp-stellar-sepolia-usdc-v1") {
+      setAsset(FIXTURE_IDS.usdcStellarAsset);
+      if (state.mode === "LOCAL") setBeneficiary(FIXTURE_IDS.sepoliaBeneficiary);
+    } else if (nextRoute === "cctp-sepolia-stellar-usdc-v1") {
+      setAsset(FIXTURE_IDS.usdcSepoliaAsset);
+      if (state.mode === "LOCAL") setBeneficiary(FIXTURE_IDS.stellarAdmin);
+    } else if (nextRoute === "oft-stellar-sepolia-orblz-v1") {
+      setAsset(FIXTURE_IDS.orblzAsset);
+      if (state.mode === "LOCAL") setBeneficiary(FIXTURE_IDS.sepoliaBeneficiary);
+    } else if (nextRoute === "its-stellar-sepolia-orbax-v1") {
+      setAsset(FIXTURE_IDS.orbaxAsset);
+      if (state.mode === "LOCAL") setBeneficiary(FIXTURE_IDS.sepoliaBeneficiary);
+    }
+  }
 
   return (
     <AppFrame
@@ -116,21 +143,28 @@ export function TransferForm() {
                   <option value={FIXTURE_IDS.usdcStellarAsset}>Stellar Testnet USDC (7 decimals)</option>
                   <option value={FIXTURE_IDS.usdcSepoliaAsset}>Sepolia USDC (6 decimals)</option>
                   <option value={FIXTURE_IDS.orblzAsset}>ORBLZ (7 decimals)</option>
-                  <option value="stellar:testnet/credit/ORBAX:CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4">
-                    ORBAX (7 decimals)
-                  </option>
+                  <option value={FIXTURE_IDS.orbaxAsset}>ORBAX (6 decimals)</option>
                 </select>
               </Field>
               <h4 style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>Direction</h4>
               <Field label="Directed route" htmlFor="nt-route">
-                <select id="nt-route" value={route} onChange={(e) => setRoute(e.target.value as RouteId)}>
-                  <option value="cctp-stellar-sepolia-usdc-v1">cctp-stellar-sepolia-usdc-v1 (Stellar -&gt; Sepolia)</option>
-                  <option value="cctp-sepolia-stellar-usdc-v1">cctp-sepolia-stellar-usdc-v1 (Sepolia -&gt; Stellar)</option>
-                  <option value="oft-stellar-sepolia-orblz-v1">oft-stellar-sepolia-orblz-v1 (Stellar -&gt; Sepolia)</option>
-                  <option value="its-stellar-sepolia-orbax-v1">its-stellar-sepolia-orbax-v1 (Stellar -&gt; Sepolia)</option>
+                <select id="nt-route" value={route} onChange={(e) => handleRouteSelect(e.target.value as RouteId)}>
+                  <option value="cctp-stellar-sepolia-usdc-v1">cctp-stellar-sepolia-usdc-v1 (Stellar -&gt; Sepolia · 7-&gt;6)</option>
+                  <option value="cctp-sepolia-stellar-usdc-v1">cctp-sepolia-stellar-usdc-v1 (Sepolia -&gt; Stellar · 6-&gt;7)</option>
+                  <option value="oft-stellar-sepolia-orblz-v1">oft-stellar-sepolia-orblz-v1 (Stellar -&gt; Sepolia · 7-&gt;6)</option>
+                  <option value="its-stellar-sepolia-orbax-v1">its-stellar-sepolia-orbax-v1 (Stellar -&gt; Sepolia · 6-&gt;6)</option>
                 </select>
               </Field>
-              <Field label="Destination beneficiary" htmlFor="nt-ben" help="Must match policy allowlist." full>
+              <Field
+                label="Destination beneficiary"
+                htmlFor="nt-ben"
+                help={
+                  routeMeta.destNetwork === "stellar:testnet"
+                    ? "Enter a Stellar G/C address matching policy allowlist."
+                    : "Enter a Sepolia 0x EOA/contract address matching policy allowlist."
+                }
+                full
+              >
                 <input id="nt-ben" value={beneficiary} onChange={(e) => setBeneficiary(e.target.value)} />
               </Field>
             </div>
@@ -139,7 +173,11 @@ export function TransferForm() {
           <Card labelledBy="nt-amt-h">
             <CardHead title="Amount and destination action" id="nt-amt-h" />
             <div className="form-grid">
-              <Field label="Gross atomic units (7 decimals)" htmlFor="nt-gross">
+              <Field
+                label={`Gross atomic units (${routeMeta.sourceDecimals} decimals · ${routeMeta.symbol})`}
+                htmlFor="nt-gross"
+                help={`Preview: ${formattedGross} (${routeMeta.conversionLabel} precision)`}
+              >
                 <input id="nt-gross" inputMode="numeric" value={gross} onChange={(e) => setGross(e.target.value)} />
               </Field>
               <h4 style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>Action</h4>
@@ -151,8 +189,19 @@ export function TransferForm() {
               </Field>
             </div>
             <div className="data-note" style={{ marginTop: 14 }}>
-              Amounts must be exactly representable. Stellar to Sepolia on CCTP and OFT rejects seventh-digit dust.
+              {dustGuardActive
+                ? `Normalization (${routeMeta.conversionLabel}) on ${route} rejects seventh-digit dust (amount must be divisible by 10).`
+                : `${route} uses native ${routeMeta.sourceDecimals}-decimal precision (${routeMeta.conversionLabel}) with no seventh-digit truncation.`}
             </div>
+            {routeMeta.requiresSepoliaErc20Approve ? (
+              <div style={{ marginTop: 12 }}>
+                <AlertBox
+                  title="Inbound Sepolia ERC-20 allowance pre-step"
+                  desc="Dispatching cctp-sepolia-stellar-usdc-v1 checks live Sepolia USDC allowance for SEPOLIA_MESSENGER first. If allowance is below the transfer gross, the backend prepares Phase::Approve (approve) before depositForBurnWithHook."
+                  tone="warn"
+                />
+              </div>
+            ) : null}
             {dustWarning ? (
               <div style={{ marginTop: 12 }}>
                 <AlertBox
@@ -172,7 +221,7 @@ export function TransferForm() {
               <button
                 type="button"
                 className="btn primary"
-                disabled={!quoteGuard.allowed}
+                disabled={!quoteGuard.allowed || dustWarning}
                 onClick={() => {
                   const res = requestQuote(route, accountId, asset, gross, beneficiary, action);
                   setFeedback(res.guard);
@@ -225,9 +274,10 @@ export function TransferForm() {
             {quote ? (
               <Card>
                 <CardHead title="Quote preview" action={<Pill label="Quote" tone="brand" />} />
+                <Kv label="Route"><code>{quote.route}</code></Kv>
                 <Kv label="Fee estimate"><span className="num">{quote.fee}</span></Kv>
                 <Kv label="Fee ceiling"><span className="num">{quote.feeCap}</span></Kv>
-                <Kv label="Minimum receipt"><span className="num">{quote.minimum}</span></Kv>
+                <Kv label="Minimum receipt"><span className="num">{formatAtomicAmount(quote.minimum, routeMeta.destDecimals)} ({quote.minimum})</span></Kv>
                 <Kv label="Expiry">
                   <span className="num">Quote expires at: {quote.expiresAt} (120s window)</span>
                 </Kv>
@@ -247,7 +297,9 @@ export function TransferForm() {
             <CardHead title="Approval" id="nt-approval-h" />
             <Kv label="Active policy">{activePolicy ? <Pill label={activePolicy.state} tone="success" /> : "None"}</Kv>
             <Kv label="Replay protection">Single-use nonce</Kv>
-            <Kv label="Destination action">Verified separately</Kv>
+            <Kv label="Destination action">
+              {routeMeta.supportsVaultRecovery ? "OrbitraVault verified deposit" : "Direct destination settlement"}
+            </Kv>
             <AlertBox
               title="Human approval"
               desc="Authorized human administrators review and sign the bound digest before any reservation or dispatch."

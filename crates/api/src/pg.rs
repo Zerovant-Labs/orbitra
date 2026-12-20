@@ -24,6 +24,179 @@ const MIGRATION_0003_SQL: &str = include_str!("../../../migrations/0003_r3_auth.
 const MIGRATION_0004_SQL: &str = include_str!("../../../migrations/0004_r3_preparations.sql");
 const MIGRATION_0005_SQL: &str = include_str!("../../../migrations/0005_r3_observations.sql");
 const MIGRATION_0006_SQL: &str = include_str!("../../../migrations/0006_r3_durable_actions.sql");
+const MIGRATION_0007_SQL: &str = include_str!("../../../migrations/0007_r3_treasury_roles.sql");
+
+/// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
+pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
+    let bytes = candidate.as_bytes();
+    if bytes.len() != 56 || bytes[0] != b'G' {
+        return false;
+    }
+    bytes[1..]
+        .iter()
+        .all(|b| matches!(b, b'A'..=b'Z' | b'2'..=b'7'))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FinalizedTreasuryPrepRoles {
+    pub prep_id: String,
+    pub admins: Vec<String>,
+    pub operators: Vec<String>,
+}
+
+fn parse_validated_g_list(
+    payload: &serde_json::Value,
+    field: &str,
+    prep_id: &str,
+    treasury_id: &str,
+) -> Vec<String> {
+    let mut set = BTreeSet::new();
+    let Some(items) = payload.get(field).and_then(serde_json::Value::as_array) else {
+        return Vec::new();
+    };
+    for item in items {
+        match item.as_str() {
+            Some(addr) if is_valid_stellar_g_address(addr) => {
+                set.insert(addr.to_owned());
+            }
+            Some(invalid) => {
+                eprintln!(
+                    "orbitra-api: rejected non-Stellar G-address in finalized CREATE_TREASURY prep_id={prep_id} treasury_id={treasury_id} field={field} len={}",
+                    invalid.len()
+                );
+            }
+            None => {}
+        }
+    }
+    set.into_iter().collect()
+}
+
+pub fn extract_finalized_create_treasury_roles<I>(
+    applied_create_preps: I,
+) -> std::collections::HashMap<String, FinalizedTreasuryPrepRoles>
+where
+    I: IntoIterator<Item = (String, serde_json::Value)>,
+{
+    let mut out = std::collections::HashMap::new();
+    for (prep_id, payload) in applied_create_preps {
+        let candidate = if let Some(inner) = payload
+            .as_object()
+            .filter(|m| m.len() == 1)
+            .and_then(|m| m.get("CreateTreasury").or_else(|| m.get("CREATE_TREASURY")))
+        {
+            inner
+        } else {
+            &payload
+        };
+        if let Some(kind) = candidate.get("kind").and_then(serde_json::Value::as_str) {
+            if kind != "CREATE_TREASURY" {
+                continue;
+            }
+        }
+        let Some(treasury_id) = candidate
+            .get("treasury_id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let admins = parse_validated_g_list(candidate, "admins", &prep_id, treasury_id);
+        let operators = parse_validated_g_list(candidate, "operators", &prep_id, treasury_id);
+        out.insert(
+            treasury_id.to_owned(),
+            FinalizedTreasuryPrepRoles {
+                prep_id,
+                admins,
+                operators,
+            },
+        );
+    }
+    out
+}
+
+pub fn resolve_treasury_roles<'a, I>(
+    org_id: &str,
+    treasury_id: &str,
+    finalized_prep_roles: &std::collections::HashMap<String, FinalizedTreasuryPrepRoles>,
+    users: I,
+) -> (Vec<String>, Vec<String>)
+where
+    I: IntoIterator<Item = &'a User>,
+{
+    if let Some(prep_roles) = finalized_prep_roles.get(treasury_id) {
+        return (prep_roles.admins.clone(), prep_roles.operators.clone());
+    }
+    let mut admins = BTreeSet::new();
+    let mut operators = BTreeSet::new();
+    for u in users {
+        if u.org_id != org_id || !u.enabled {
+            continue;
+        }
+        match u.role {
+            Role::Admin if is_valid_stellar_g_address(&u.wallet) => {
+                admins.insert(u.wallet.clone());
+            }
+            Role::Operator if is_valid_stellar_g_address(&u.wallet) => {
+                operators.insert(u.wallet.clone());
+            }
+            _ => {}
+        }
+    }
+    (admins.into_iter().collect(), operators.into_iter().collect())
+}
+
+async fn fetch_finalized_create_treasury_roles_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    org_id: &str,
+) -> Result<std::collections::HashMap<String, FinalizedTreasuryPrepRoles>, String> {
+    let rows: Vec<(String, serde_json::Value)> = sqlx::query_as(
+        "SELECT id::text, action_payload \
+         FROM orb_preparation \
+         WHERE org_id = $1::uuid \
+           AND action_kind = 'CREATE_TREASURY' \
+           AND projection_state = 'APPLIED' \
+           AND action_payload IS NOT NULL \
+         ORDER BY updated_at ASC, id ASC",
+    )
+    .bind(org_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|e| format!("fetch finalized CREATE_TREASURY preps: {e}"))?;
+    Ok(extract_finalized_create_treasury_roles(rows))
+}
+
+static ORG_REFRESH_FLIGHT: std::sync::OnceLock<std::sync::Mutex<BTreeSet<String>>> =
+    std::sync::OnceLock::new();
+
+struct OrgRefreshGuard {
+    org_id: String,
+}
+
+impl Drop for OrgRefreshGuard {
+    fn drop(&mut self) {
+        if let Some(m) = ORG_REFRESH_FLIGHT.get() {
+            let mut g = m.lock().unwrap_or_else(|e| e.into_inner());
+            g.remove(&self.org_id);
+        }
+    }
+}
+
+async fn acquire_org_refresh_guard(org_id: &str) -> OrgRefreshGuard {
+    loop {
+        let acquired = {
+            let m = ORG_REFRESH_FLIGHT.get_or_init(|| std::sync::Mutex::new(BTreeSet::new()));
+            let mut g = m.lock().unwrap_or_else(|e| e.into_inner());
+            g.insert(org_id.to_owned())
+        };
+        if acquired {
+            return OrgRefreshGuard {
+                org_id: org_id.to_owned(),
+            };
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct BroadcastClaimRow {
@@ -277,6 +450,18 @@ impl PgStore {
                     .execute(&mut *conn)
                     .await
                     .map_err(|e| format!("apply 0006_r3_durable_actions.sql failed: {e}"))?;
+            }
+            let has_r3_role_idx: Option<String> = sqlx::query_scalar(
+                "SELECT to_regclass('public.idx_orb_preparation_org_applied_kind')::text",
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| format!("schema check 0007 failed: {e}"))?;
+            if has_r3_role_idx.is_none() {
+                sqlx::raw_sql(MIGRATION_0007_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0007_r3_treasury_roles.sql failed: {e}"))?;
             }
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
@@ -772,6 +957,13 @@ impl PgStore {
     }
 
     async fn sync_org_snapshot(&self, org_id: &str, snap: &OrgSnapshot) -> Result<(), String> {
+        let known_applied_prep_ids: Vec<String> = snap
+            .preparations
+            .iter()
+            .filter(|p| p.projection_state.eq_ignore_ascii_case("APPLIED"))
+            .map(|p| p.id.clone())
+            .collect();
+
         let mut tx = self
             .pool
             .begin()
@@ -784,7 +976,27 @@ impl PgStore {
             sqlx::query(
                 "INSERT INTO orb_treasury (id, org_id, name, contract, epoch, paused, created_at) \
                  VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7::timestamptz) \
-                 ON CONFLICT (id) DO UPDATE SET paused = EXCLUDED.paused",
+                 ON CONFLICT (id) DO UPDATE SET \
+                   paused = CASE \
+                     WHEN EXISTS ( \
+                       SELECT 1 FROM orb_preparation p \
+                       WHERE p.org_id = orb_treasury.org_id \
+                         AND p.action_kind IN ('PAUSE_TREASURY', 'RESUME_TREASURY') \
+                         AND p.projection_state = 'APPLIED' \
+                         AND (p.action_payload->>'treasury_id') = orb_treasury.id::text \
+                         AND NOT (p.id = ANY($8::text[]::uuid[])) \
+                     ) THEN orb_treasury.paused \
+                     ELSE EXCLUDED.paused \
+                   END \
+                 WHERE orb_treasury.org_id = EXCLUDED.org_id \
+                   AND NOT EXISTS ( \
+                     SELECT 1 FROM orb_preparation p \
+                     WHERE p.org_id = orb_treasury.org_id \
+                       AND p.action_kind IN ('CREATE_TREASURY', 'PAUSE_TREASURY', 'RESUME_TREASURY') \
+                       AND p.projection_state = 'APPLIED' \
+                       AND (p.action_payload->>'treasury_id') = orb_treasury.id::text \
+                       AND NOT (p.id = ANY($8::text[]::uuid[])) \
+                   )",
             )
             .bind(&t.id)
             .bind(&t.org_id)
@@ -793,6 +1005,7 @@ impl PgStore {
             .bind(ensure_hex32_str(&t.epoch, b"EPOCH"))
             .bind(t.paused)
             .bind(&t.created_at)
+            .bind(&known_applied_prep_ids)
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("upsert orb_treasury {}: {e}", t.id))?;
@@ -847,7 +1060,18 @@ impl PgStore {
             sqlx::query(
                 "INSERT INTO orb_policy_version (id, org_id, treasury_id, version, rules, digest, state) \
                  VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb, $6, $7) \
-                 ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state",
+                 ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state \
+                 WHERE orb_policy_version.org_id = EXCLUDED.org_id \
+                   AND (CASE EXCLUDED.state WHEN 'DRAFT' THEN 10 WHEN 'ACTIVE' THEN 20 WHEN 'PAUSED' THEN 20 ELSE 30 END) \
+                    >= (CASE orb_policy_version.state WHEN 'DRAFT' THEN 10 WHEN 'ACTIVE' THEN 20 WHEN 'PAUSED' THEN 20 ELSE 30 END) \
+                   AND NOT EXISTS ( \
+                     SELECT 1 FROM orb_preparation p \
+                     WHERE p.org_id = orb_policy_version.org_id \
+                       AND p.action_kind IN ('ACTIVATE_POLICY', 'REVOKE_POLICY', 'PAUSE_TREASURY', 'RESUME_TREASURY') \
+                       AND p.projection_state = 'APPLIED' \
+                       AND (p.action_payload->>'treasury_id') = orb_policy_version.treasury_id::text \
+                       AND NOT (p.id = ANY($8::text[]::uuid[])) \
+                   )",
             )
             .bind(&p.id)
             .bind(&p.org_id)
@@ -856,6 +1080,7 @@ impl PgStore {
             .bind(&rules_json)
             .bind(ensure_hex32_str(&p.digest, b"POLICY_DIGEST"))
             .bind(&state)
+            .bind(&known_applied_prep_ids)
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("upsert orb_policy_version {}: {e}", p.id))?;
@@ -867,7 +1092,16 @@ impl PgStore {
             sqlx::query(
                 "INSERT INTO orb_delegation (id, org_id, treasury_id, user_id, route, asset, cap, expires_at, revoked) \
                  VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7::numeric(38,0), $8::timestamptz, $9) \
-                 ON CONFLICT (id) DO UPDATE SET revoked = EXCLUDED.revoked",
+                 ON CONFLICT (id) DO UPDATE SET revoked = (orb_delegation.revoked OR EXCLUDED.revoked) \
+                 WHERE orb_delegation.org_id = EXCLUDED.org_id \
+                   AND NOT EXISTS ( \
+                     SELECT 1 FROM orb_preparation p \
+                     WHERE p.org_id = orb_delegation.org_id \
+                       AND p.action_kind = 'REVOKE_DELEGATION' \
+                       AND p.projection_state = 'APPLIED' \
+                       AND (p.action_payload->>'delegation_id') = orb_delegation.id::text \
+                       AND NOT (p.id = ANY($10::text[]::uuid[])) \
+                   )",
             )
             .bind(&d.id)
             .bind(&d.org_id)
@@ -878,6 +1112,7 @@ impl PgStore {
             .bind(&d.cap)
             .bind(&d.expires_at)
             .bind(d.revoked)
+            .bind(&known_applied_prep_ids)
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("upsert orb_delegation {}: {e}", d.id))?;
@@ -920,7 +1155,18 @@ impl PgStore {
             sqlx::query(
                 "INSERT INTO orb_intent (id, org_id, treasury_id, quote_id, policy_id, proposer_id, nonce, digest, deadline, status, revision) \
                  VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7, $8, $9::timestamptz, $10, $11) \
-                 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, revision = EXCLUDED.revision",
+                 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, revision = EXCLUDED.revision \
+                 WHERE orb_intent.org_id = EXCLUDED.org_id \
+                   AND (EXCLUDED.revision > orb_intent.revision \
+                        OR (EXCLUDED.revision = orb_intent.revision \
+                            AND orb_intent.status NOT IN ('COMPLETED', 'RECLAIMED', 'CANCELLED', 'EXPIRED'))) \
+                   AND NOT EXISTS ( \
+                     SELECT 1 FROM orb_preparation p \
+                     WHERE p.org_id = orb_intent.org_id \
+                       AND p.projection_state = 'APPLIED' \
+                       AND (p.action_payload->>'intent_id') = orb_intent.id::text \
+                       AND NOT (p.id = ANY($12::text[]::uuid[])) \
+                   )",
             )
             .bind(&i.id)
             .bind(&i.org_id)
@@ -933,6 +1179,7 @@ impl PgStore {
             .bind(&i.deadline)
             .bind(&status)
             .bind(i32::try_from(i.revision).unwrap_or(0))
+            .bind(&known_applied_prep_ids)
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("upsert orb_intent {}: {e}", i.id))?;
@@ -942,7 +1189,16 @@ impl PgStore {
                 sqlx::query(
                     "INSERT INTO orb_approval (id, org_id, intent_id, user_id, digest, expiry, state) \
                      VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6::timestamptz, $7) \
-                     ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state",
+                     ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state \
+                     WHERE orb_approval.org_id = EXCLUDED.org_id \
+                       AND orb_approval.state NOT IN ('CONSUMED', 'VOID') \
+                       AND NOT EXISTS ( \
+                         SELECT 1 FROM orb_preparation p \
+                         WHERE p.org_id = orb_approval.org_id \
+                           AND p.projection_state = 'APPLIED' \
+                           AND p.action_kind IN ('APPROVE_INTENT', 'ACTIVATE_POLICY', 'REVOKE_POLICY', 'INTENT_PHASE') \
+                           AND NOT (p.id = ANY($8::text[]::uuid[])) \
+                       )",
                 )
                 .bind(&ap.id)
                 .bind(&ap.org_id)
@@ -951,6 +1207,7 @@ impl PgStore {
                 .bind(ensure_hex32_str(&ap.digest, b"APPROVAL_DIGEST"))
                 .bind(&ap.expiry)
                 .bind(&state)
+                .bind(&known_applied_prep_ids)
                 .execute(&mut *tx)
                 .await
                 .map_err(|e| format!("upsert orb_approval {}: {e}", ap.id))?;
@@ -961,7 +1218,8 @@ impl PgStore {
                 sqlx::query(
                     "INSERT INTO orb_reservation (id, org_id, intent_id, gross, asset, expires_at, state) \
                      VALUES ($1::uuid, $2::uuid, $3::uuid, $4::numeric(38,0), $5, $6::timestamptz, $7) \
-                     ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state",
+                     ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state \
+                     WHERE orb_reservation.org_id = EXCLUDED.org_id AND orb_reservation.state = 'HELD'",
                 )
                 .bind(&res.id)
                 .bind(&res.org_id)
@@ -1245,12 +1503,14 @@ impl PgStore {
                    $17, $18::uuid, $19, $20::uuid \
                  ) \
                  ON CONFLICT (id) DO UPDATE SET \
-                   tx_hash = CASE WHEN orb_preparation.status = 'PREPARED' THEN EXCLUDED.tx_hash ELSE orb_preparation.tx_hash END, \
-                   closed = CASE WHEN orb_preparation.status = 'PREPARED' THEN EXCLUDED.closed ELSE orb_preparation.closed END, \
+                   tx_hash = COALESCE(orb_preparation.tx_hash, CASE WHEN orb_preparation.status = 'PREPARED' THEN EXCLUDED.tx_hash ELSE NULL END), \
+                   closed = CASE WHEN orb_preparation.projection_state IN ('APPLIED', 'QUARANTINED') THEN orb_preparation.closed WHEN orb_preparation.status = 'PREPARED' THEN EXCLUDED.closed ELSE orb_preparation.closed END, \
                    treasury_id = COALESCE(EXCLUDED.treasury_id, orb_preparation.treasury_id), \
-                   projection_state = CASE WHEN orb_preparation.projection_state = 'APPLIED' THEN 'APPLIED' ELSE EXCLUDED.projection_state END, \
-                   verified_observation_id = COALESCE(EXCLUDED.verified_observation_id, orb_preparation.verified_observation_id), \
-                   quarantine_reason = COALESCE(EXCLUDED.quarantine_reason, orb_preparation.quarantine_reason)",
+                   projection_state = CASE WHEN orb_preparation.projection_state IN ('APPLIED', 'QUARANTINED') THEN orb_preparation.projection_state ELSE EXCLUDED.projection_state END, \
+                   verified_observation_id = COALESCE(orb_preparation.verified_observation_id, EXCLUDED.verified_observation_id), \
+                   quarantine_reason = COALESCE(orb_preparation.quarantine_reason, EXCLUDED.quarantine_reason) \
+                 WHERE orb_preparation.org_id = EXCLUDED.org_id \
+                   AND orb_preparation.projection_state NOT IN ('APPLIED', 'QUARANTINED')",
             )
             .bind(&prep.id)
             .bind(&prep.org_id)
@@ -1398,10 +1658,978 @@ impl PgStore {
             .map_err(|e| format!("upsert orb_broadcast_lease {}: {e}", lease.preparation_id))?;
         }
 
+        let pg_has_unseen_applied: bool = sqlx::query_scalar(
+            "SELECT EXISTS ( \
+               SELECT 1 FROM orb_preparation \
+               WHERE org_id = $1::uuid \
+                 AND projection_state = 'APPLIED' \
+                 AND NOT (id = ANY($2::text[]::uuid[])) \
+             )",
+        )
+        .bind(org_id)
+        .bind(&known_applied_prep_ids)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| format!("check unseen applied preps: {e}"))?;
+
         tx.commit()
             .await
             .map_err(|e| format!("commit sync tx: {e}"))?;
+        if pg_has_unseen_applied {
+            crate::treasury::invalidate_org_refresh_cache(org_id);
+        }
         Ok(())
+    }
+
+    async fn load_org_projection_tx(
+        tx: &mut Transaction<'_, Postgres>,
+        org_id: &str,
+        cfg: &BackendConfig,
+        loaded: &mut BackendStore,
+    ) -> Result<usize, String> {
+        let mut count = 0usize;
+        let finalized_prep_roles = fetch_finalized_create_treasury_roles_tx(tx, org_id).await?;
+
+        let treasuries = sqlx::query(
+            "SELECT id::text, org_id::text, name, contract, epoch, paused, \
+             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, row_no \
+             FROM orb_treasury WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_treasury: {e}"))?;
+        for r in treasuries {
+            let row_no_u = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
+            loaded.next_row_no = loaded.next_row_no.max(row_no_u);
+            let id: String = r.get("id");
+            let (admins, operators) =
+                resolve_treasury_roles(org_id, &id, &finalized_prep_roles, loaded.users.values());
+            loaded.treasuries.insert(
+                id.clone(),
+                TreasuryRow {
+                    row_no: row_no_u,
+                    treasury: Treasury {
+                        id,
+                        org_id: r.get("org_id"),
+                        name: r.get("name"),
+                        contract: r.get("contract"),
+                        epoch: r.get("epoch"),
+                        paused: r.get("paused"),
+                        created_at: r.get("created_at"),
+                    },
+                    admins,
+                    operators,
+                    spend_suppressed: false,
+                    lifetime_dispatched_by_asset: BTreeMap::new(),
+                    daily_used_by_asset_day: BTreeMap::new(),
+                },
+            );
+            count += 1;
+        }
+
+        let accounts = sqlx::query(
+            "SELECT id::text, org_id::text, treasury_id::text, network, address, \
+             to_char(verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS verified_at, enabled, row_no \
+             FROM orb_account_binding WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_account_binding: {e}"))?;
+        for r in accounts {
+            let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
+            loaded.next_row_no = loaded.next_row_no.max(row_no);
+            let id: String = r.get("id");
+            let network: NetworkId = enum_from_db_str(r.get::<&str, _>("network"))?;
+            loaded.accounts.insert(
+                id.clone(),
+                AccountRow {
+                    row_no,
+                    binding: AccountBinding {
+                        id,
+                        org_id: r.get("org_id"),
+                        treasury_id: r.get("treasury_id"),
+                        network,
+                        address: r.get("address"),
+                        verified_at: r.get("verified_at"),
+                        enabled: r.get("enabled"),
+                    },
+                },
+            );
+            count += 1;
+        }
+
+        let balances = sqlx::query(
+            "SELECT id::text, org_id::text, treasury_id::text, account_id::text, asset, height::text, block_hash, observed::text, \
+             to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS observed_at, row_no \
+             FROM orb_balance_observation WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_balance_observation: {e}"))?;
+        for r in balances {
+            let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
+            loaded.next_row_no = loaded.next_row_no.max(row_no);
+            let obs = BalanceObservation {
+                id: r.get("id"),
+                org_id: r.get("org_id"),
+                treasury_id: r.get("treasury_id"),
+                account_id: r.get("account_id"),
+                asset: r.get("asset"),
+                height: r.get("height"),
+                block_hash: r.get("block_hash"),
+                observed: r.get("observed"),
+                observed_at: r.get("observed_at"),
+            };
+            loaded.balances.insert(
+                (
+                    obs.org_id.clone(),
+                    obs.account_id.clone(),
+                    obs.asset.clone(),
+                ),
+                BalanceObsRow { row_no, obs },
+            );
+            count += 1;
+        }
+
+        let policies = sqlx::query(
+            "SELECT id::text, org_id::text, treasury_id::text, version, rules::text AS rules_json, digest, state, row_no \
+             FROM orb_policy_version WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_policy_version: {e}"))?;
+        for r in policies {
+            let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
+            loaded.next_row_no = loaded.next_row_no.max(row_no);
+            let id: String = r.get("id");
+            let rules: Rules = serde_json::from_str(r.get::<&str, _>("rules_json"))
+                .map_err(|e| format!("decode rules json: {e}"))?;
+            let state: PolicyState = enum_from_db_str(r.get::<&str, _>("state"))?;
+            loaded.policies.insert(
+                id.clone(),
+                PolicyRow {
+                    row_no,
+                    policy: PolicyVersion {
+                        id,
+                        org_id: r.get("org_id"),
+                        treasury_id: r.get("treasury_id"),
+                        version: u32::try_from(r.get::<i32, _>("version")).unwrap_or(1),
+                        rules,
+                        digest: r.get("digest"),
+                        state,
+                    },
+                    revision: 1,
+                },
+            );
+            count += 1;
+        }
+
+        let delegations = sqlx::query(
+            "SELECT id::text, org_id::text, treasury_id::text, user_id::text, route, asset, cap::text, \
+             to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, revoked, row_no \
+             FROM orb_delegation WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_delegation: {e}"))?;
+        for r in delegations {
+            let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
+            loaded.next_row_no = loaded.next_row_no.max(row_no);
+            let id: String = r.get("id");
+            let route: RouteId = enum_from_db_str(r.get::<&str, _>("route"))?;
+            let d = Delegation {
+                id: id.clone(),
+                org_id: r.get("org_id"),
+                treasury_id: r.get("treasury_id"),
+                user_id: r.get("user_id"),
+                route,
+                asset: r.get("asset"),
+                cap: r.get("cap"),
+                expires_at: r.get("expires_at"),
+                revoked: r.get("revoked"),
+            };
+            loaded.delegations.insert(
+                id.clone(),
+                DelegationRow {
+                    row_no,
+                    delegation: d,
+                    grant_id: derive_scoped_hash(b"GRANT", &[&id]),
+                },
+            );
+            count += 1;
+        }
+
+        let quotes = sqlx::query(
+            "SELECT id::text, org_id::text, treasury_id::text, account_id::text, route, asset, gross::text, beneficiary, action, destination_asset, fee::text, fee_cap::text, native_asset, native_cap::text, minimum::text, \
+             to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, snapshot, row_no \
+             FROM orb_quote WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_quote: {e}"))?;
+        for r in quotes {
+            let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
+            loaded.next_row_no = loaded.next_row_no.max(row_no);
+            let id: String = r.get("id");
+            let route: RouteId = enum_from_db_str(r.get::<&str, _>("route"))?;
+            let action: Action = enum_from_db_str(r.get::<&str, _>("action"))?;
+            let account_id: String = r.get("account_id");
+            let account_network = loaded
+                .accounts
+                .get(&account_id)
+                .map(|a| a.binding.network.clone())
+                .unwrap_or(NetworkId::StellarTestnet);
+            let q = Quote {
+                id: id.clone(),
+                org_id: r.get("org_id"),
+                treasury_id: r.get("treasury_id"),
+                account_id,
+                route,
+                asset: r.get("asset"),
+                gross: r.get("gross"),
+                beneficiary: r.get("beneficiary"),
+                action,
+                destination_asset: r.get("destination_asset"),
+                fee: r.get("fee"),
+                fee_cap: r.get("fee_cap"),
+                native_asset: r.get("native_asset"),
+                native_cap: r.get("native_cap"),
+                minimum: r.get("minimum"),
+                expires_at: r.get("expires_at"),
+                snapshot: r.get("snapshot"),
+            };
+            loaded.quotes.insert(
+                id.clone(),
+                QuoteRow {
+                    row_no,
+                    quote_hash: derive_scoped_hash(b"QUOTE", &[&id, &q.snapshot]),
+                    quote: q,
+                    account_network,
+                },
+            );
+            count += 1;
+        }
+
+        let intents = sqlx::query(
+            "SELECT id::text, org_id::text, treasury_id::text, quote_id::text, policy_id::text, proposer_id::text, nonce, digest, \
+             to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS deadline, status, revision, row_no \
+             FROM orb_intent WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_intent: {e}"))?;
+        for r in intents {
+            let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
+            loaded.next_row_no = loaded.next_row_no.max(row_no);
+            let id: String = r.get("id");
+            let status: Status = enum_from_db_str(r.get::<&str, _>("status"))?;
+            let intent = Intent {
+                id: id.clone(),
+                org_id: r.get("org_id"),
+                treasury_id: r.get("treasury_id"),
+                quote_id: r.get("quote_id"),
+                policy_id: r.get("policy_id"),
+                proposer_id: r.get("proposer_id"),
+                nonce: r.get("nonce"),
+                digest: r.get("digest"),
+                deadline: r.get("deadline"),
+                status,
+                revision: u32::try_from(r.get::<i32, _>("revision")).unwrap_or(0),
+            };
+            let bound = reconstruct_bound_intent(&intent, loaded, cfg);
+            loaded.intents.insert(
+                id,
+                IntentAggregate {
+                    row_no,
+                    intent,
+                    bound,
+                    assisted_funding: false,
+                    transitions: Vec::new(),
+                    approvals: BTreeMap::new(),
+                    reservation: None,
+                    attempts: Vec::new(),
+                    chain_txs: Vec::new(),
+                    provider_message: None,
+                    receipt: None,
+                    dest_actions: Vec::new(),
+                    recovery_claims: Vec::new(),
+                    funded_at_secs: None,
+                    action_failed: false,
+                    last_action_attempt: 0,
+                },
+            );
+            count += 1;
+        }
+
+        let approvals = sqlx::query(
+            "SELECT id::text, org_id::text, intent_id::text, user_id::text, digest, \
+             to_char(expiry AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expiry, state \
+             FROM orb_approval WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_approval: {e}"))?;
+        for r in approvals {
+            let intent_id: String = r.get("intent_id");
+            let user_id: String = r.get("user_id");
+            let state: ApprovalState = enum_from_db_str(r.get::<&str, _>("state"))?;
+            if let Some(agg) = loaded.intents.get_mut(&intent_id) {
+                agg.approvals.insert(
+                    user_id.clone(),
+                    Approval {
+                        id: r.get("id"),
+                        org_id: r.get("org_id"),
+                        intent_id,
+                        user_id,
+                        digest: r.get("digest"),
+                        expiry: r.get("expiry"),
+                        state,
+                    },
+                );
+            }
+        }
+
+        let reservations = sqlx::query(
+            "SELECT id::text, org_id::text, intent_id::text, gross::text, asset, \
+             to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, state \
+             FROM orb_reservation WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_reservation: {e}"))?;
+        for r in reservations {
+            let intent_id: String = r.get("intent_id");
+            let state: ReservationState = enum_from_db_str(r.get::<&str, _>("state"))?;
+            if let Some(agg) = loaded.intents.get_mut(&intent_id) {
+                agg.reservation = Some(Reservation {
+                    id: r.get("id"),
+                    org_id: r.get("org_id"),
+                    intent_id,
+                    gross: r.get("gross"),
+                    asset: r.get("asset"),
+                    expires_at: r.get("expires_at"),
+                    state,
+                });
+            }
+        }
+
+        let transitions = sqlx::query(
+            "SELECT id::text, org_id::text, subject_id::text, machine, prior, next, actor, type, revision, evidence_id, attempt, \
+             to_char(effective_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS effective_at, \
+             to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS observed_at \
+             FROM orb_transition WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_transition: {e}"))?;
+        for r in transitions {
+            let subject_id: String = r.get("subject_id");
+            let machine: Machine = enum_from_db_str(r.get::<&str, _>("machine"))?;
+            if let Some(agg) = loaded.intents.get_mut(&subject_id) {
+                agg.transitions.push(Transition {
+                    id: r.get("id"),
+                    org_id: r.get("org_id"),
+                    subject_id,
+                    machine,
+                    prior: r.get("prior"),
+                    next: r.get("next"),
+                    actor: r.get("actor"),
+                    r#type: r.get("type"),
+                    revision: u32::try_from(r.get::<i32, _>("revision")).unwrap_or(0),
+                    evidence_id: r.get("evidence_id"),
+                    attempt: u32::try_from(r.get::<i32, _>("attempt")).unwrap_or(0),
+                    effective_at: r.get("effective_at"),
+                    observed_at: r.get("observed_at"),
+                });
+            }
+        }
+
+        let attempts = sqlx::query(
+            "SELECT id::text, org_id::text, intent_id::text, phase, sequence, signer, network, unsigned_hash, \
+             to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, state \
+             FROM orb_execution_attempt WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_execution_attempt: {e}"))?;
+        for r in attempts {
+            let intent_id: String = r.get("intent_id");
+            let phase: Phase = enum_from_db_str(r.get::<&str, _>("phase"))?;
+            let network: NetworkId = enum_from_db_str(r.get::<&str, _>("network"))?;
+            let state: AttemptState = enum_from_db_str(r.get::<&str, _>("state"))?;
+            if let Some(agg) = loaded.intents.get_mut(&intent_id) {
+                agg.attempts.push(ExecutionAttempt {
+                    id: r.get("id"),
+                    org_id: r.get("org_id"),
+                    intent_id,
+                    phase,
+                    sequence: u32::try_from(r.get::<i32, _>("sequence")).unwrap_or(0),
+                    signer: r.get("signer"),
+                    network,
+                    unsigned_hash: r.get("unsigned_hash"),
+                    expires_at: r.get("expires_at"),
+                    state,
+                });
+            }
+        }
+
+        let mut chain_txs_by_id: BTreeMap<String, ChainTransaction> = BTreeMap::new();
+        let chain_tx_rows = sqlx::query(
+            "SELECT id::text, org_id::text, network, tx_hash, height::text, block_hash, result, fee_asset, fee::text, \
+             to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS observed_at \
+             FROM orb_chain_transaction WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_chain_transaction: {e}"))?;
+        for r in chain_tx_rows {
+            let id: String = r.get("id");
+            let network: NetworkId = enum_from_db_str(r.get::<&str, _>("network"))?;
+            let result: Outcome = enum_from_db_str(r.get::<&str, _>("result"))?;
+            chain_txs_by_id.insert(
+                id.clone(),
+                ChainTransaction {
+                    id,
+                    org_id: r.get("org_id"),
+                    network,
+                    tx_hash: r.get("tx_hash"),
+                    height: r.get("height"),
+                    block_hash: r.get("block_hash"),
+                    result,
+                    fee_asset: r.get("fee_asset"),
+                    fee: r.get("fee"),
+                    observed_at: r.get("observed_at"),
+                },
+            );
+        }
+
+        let mut receipt_to_intent: BTreeMap<String, String> = BTreeMap::new();
+        let mut intent_tx_ids: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+
+        let msg_rows = sqlx::query(
+            "SELECT id::text, org_id::text, intent_id::text, route, source_tx_id::text, message_key, payload_hash, outcome \
+             FROM orb_provider_message WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_provider_message: {e}"))?;
+        for r in msg_rows {
+            let intent_id: String = r.get("intent_id");
+            let source_tx_id: String = r.get("source_tx_id");
+            let route: RouteId = enum_from_db_str(r.get::<&str, _>("route"))?;
+            let outcome: Outcome = enum_from_db_str(r.get::<&str, _>("outcome"))?;
+            intent_tx_ids
+                .entry(intent_id.clone())
+                .or_default()
+                .insert(source_tx_id.clone());
+            if let Some(agg) = loaded.intents.get_mut(&intent_id) {
+                agg.provider_message = Some(ProviderMessage {
+                    id: r.get("id"),
+                    org_id: r.get("org_id"),
+                    intent_id,
+                    route,
+                    source_tx_id,
+                    message_key: r.get("message_key"),
+                    payload_hash: r.get("payload_hash"),
+                    outcome,
+                });
+            }
+        }
+
+        let receipt_rows = sqlx::query(
+            "SELECT id::text, org_id::text, intent_id::text, message_id::text, tx_id::text, asset, actual::text, fee::text, beneficiary, \
+             to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS observed_at \
+             FROM orb_receipt WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_receipt: {e}"))?;
+        for r in receipt_rows {
+            let id: String = r.get("id");
+            let intent_id: String = r.get("intent_id");
+            let tx_id: String = r.get("tx_id");
+            receipt_to_intent.insert(id.clone(), intent_id.clone());
+            intent_tx_ids
+                .entry(intent_id.clone())
+                .or_default()
+                .insert(tx_id.clone());
+            let observed_at: String = r.get("observed_at");
+            let funded_ts = parse_rfc3339_utc_seconds(&observed_at).ok();
+            if let Some(agg) = loaded.intents.get_mut(&intent_id) {
+                agg.funded_at_secs = funded_ts;
+                agg.receipt = Some(Receipt {
+                    id,
+                    org_id: r.get("org_id"),
+                    intent_id,
+                    message_id: r.get("message_id"),
+                    tx_id,
+                    asset: r.get("asset"),
+                    actual: r.get("actual"),
+                    fee: r.get("fee"),
+                    beneficiary: r.get("beneficiary"),
+                    observed_at,
+                });
+            }
+        }
+
+        let action_rows = sqlx::query(
+            "SELECT id::text, org_id::text, receipt_id::text, sequence, action, result, tx_id::text \
+             FROM orb_destination_action WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_destination_action: {e}"))?;
+        for r in action_rows {
+            let receipt_id: String = r.get("receipt_id");
+            let tx_id: String = r.get("tx_id");
+            let action: Action = enum_from_db_str(r.get::<&str, _>("action"))?;
+            let result: Outcome = enum_from_db_str(r.get::<&str, _>("result"))?;
+            if let Some(intent_id) = receipt_to_intent.get(&receipt_id).cloned() {
+                intent_tx_ids
+                    .entry(intent_id.clone())
+                    .or_default()
+                    .insert(tx_id.clone());
+                if let Some(agg) = loaded.intents.get_mut(&intent_id) {
+                    if result == Outcome::Failed {
+                        agg.action_failed = true;
+                    }
+                    agg.dest_actions.push(DestinationAction {
+                        id: r.get("id"),
+                        org_id: r.get("org_id"),
+                        receipt_id,
+                        sequence: u32::try_from(r.get::<i32, _>("sequence")).unwrap_or(0),
+                        action,
+                        result,
+                        tx_id,
+                    });
+                }
+            }
+        }
+
+        let claim_rows = sqlx::query(
+            "SELECT id::text, org_id::text, receipt_id::text, beneficiary, asset, funded::text, remaining::text, state \
+             FROM orb_recovery_claim WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_recovery_claim: {e}"))?;
+        for r in claim_rows {
+            let receipt_id: String = r.get("receipt_id");
+            let state: ClaimState = enum_from_db_str(r.get::<&str, _>("state"))?;
+            if let Some(intent_id) = receipt_to_intent.get(&receipt_id) {
+                if let Some(agg) = loaded.intents.get_mut(intent_id) {
+                    agg.recovery_claims.push(RecoveryClaim {
+                        id: r.get("id"),
+                        org_id: r.get("org_id"),
+                        receipt_id,
+                        beneficiary: r.get("beneficiary"),
+                        asset: r.get("asset"),
+                        funded: r.get("funded"),
+                        remaining: r.get("remaining"),
+                        state,
+                    });
+                }
+            }
+        }
+
+        for (intent_id, tx_ids) in intent_tx_ids {
+            if let Some(agg) = loaded.intents.get_mut(&intent_id) {
+                for tx_id in tx_ids {
+                    if let Some(ct) = chain_txs_by_id.get(&tx_id) {
+                        agg.chain_txs.push(ct.clone());
+                    }
+                }
+            }
+        }
+
+        let proposal_rows = sqlx::query(
+            "SELECT id::text, org_id::text, treasury_id::text, delegation_id::text, quote_id::text, reason, snapshot, target::text, \
+             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, row_no \
+             FROM orb_agent_proposal WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_agent_proposal: {e}"))?;
+        for r in proposal_rows {
+            let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
+            loaded.next_row_no = loaded.next_row_no.max(row_no);
+            let quote_id: String = r.get("quote_id");
+            let (route, asset, gross) = loaded
+                .quotes
+                .get(&quote_id)
+                .map(|q| (q.quote.route.clone(), q.quote.asset.clone(), q.quote.gross.clone()))
+                .unwrap_or((
+                    RouteId::CctpStellarSepoliaUsdcV1,
+                    "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".to_owned(),
+                    "0".to_owned(),
+                ));
+            loaded.proposals.push(ProposalRow {
+                row_no,
+                proposal: AgentProposal {
+                    id: r.get("id"),
+                    org_id: r.get("org_id"),
+                    treasury_id: r.get("treasury_id"),
+                    delegation_id: r.get("delegation_id"),
+                    quote_id,
+                    reason: r.get("reason"),
+                    snapshot: r.get("snapshot"),
+                    target: r.get("target"),
+                    created_at: r.get("created_at"),
+                },
+                route,
+                asset,
+                gross,
+            });
+            count += 1;
+        }
+
+        let prep_rows = sqlx::query(
+            "SELECT id::text, org_id::text, subject_id::text, treasury_id::text, phase, signer, network, nonce, digest, unsigned_bytes, \
+             to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, tx_hash, closed, \
+             action_kind, action_payload, projection_state, verified_observation_id::text, quarantine_reason, reserved_subject_id::text \
+             FROM orb_preparation WHERE org_id = $1::uuid ORDER BY updated_at ASC, id ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_preparation: {e}"))?;
+        for r in prep_rows {
+            let id: String = r.get("id");
+            let subject_id: String = r.get("subject_id");
+            let db_treasury_id: Option<String> = r.get("treasury_id");
+            let phase: Phase = enum_from_db_str(r.get::<&str, _>("phase"))?;
+            let signer: String = r.get("signer");
+            let network: NetworkId = enum_from_db_str(r.get::<&str, _>("network"))?;
+            let nonce: String = r.get("nonce");
+            let digest_bytes: Vec<u8> = r.get("digest");
+            let digest = bytes_to_hex32_or_utf8(&digest_bytes);
+            let unsigned_raw: Vec<u8> = r.get("unsigned_bytes");
+            let unsigned_b64 = String::from_utf8_lossy(&unsigned_raw).into_owned();
+            let expires_at: String = r.get("expires_at");
+            let expires_at_secs = parse_rfc3339_utc_seconds(&expires_at).unwrap_or(0);
+            let tx_hash: Option<String> = r.get("tx_hash");
+            let closed: bool = r.get("closed");
+            let action_kind: String = r.get("action_kind");
+            let action_payload: Option<serde_json::Value> = r.get("action_payload");
+            let mut projection_state: String = r.get("projection_state");
+            let verified_observation_id: Option<String> = r.get("verified_observation_id");
+            let mut quarantine_reason: Option<String> = r.get("quarantine_reason");
+            let reserved_subject_id: Option<String> = r.get("reserved_subject_id");
+
+            let action = if action_kind == "LEGACY_QUARANTINED" {
+                projection_state = "QUARANTINED".to_owned();
+                quarantine_reason.get_or_insert_with(|| "legacy_quarantined".to_owned());
+                GovernanceAction::LegacyQuarantined {
+                    reason: quarantine_reason.clone().unwrap_or_default(),
+                }
+            } else if let Some(val) = action_payload {
+                match serde_json::from_value::<GovernanceAction>(val) {
+                    Ok(act) if act.action_kind() == action_kind => act,
+                    _ => {
+                        projection_state = "QUARANTINED".to_owned();
+                        let reason = format!("invalid_or_mismatched_action_payload:{action_kind}");
+                        quarantine_reason = Some(reason.clone());
+                        GovernanceAction::LegacyQuarantined { reason }
+                    }
+                }
+            } else {
+                projection_state = "QUARANTINED".to_owned();
+                let reason = format!("missing_action_payload:{action_kind}");
+                quarantine_reason = Some(reason.clone());
+                GovernanceAction::LegacyQuarantined { reason }
+            };
+
+            let treasury_id = db_treasury_id
+                .or_else(|| reserved_subject_id.clone())
+                .unwrap_or_else(|| subject_id.clone());
+
+            if !closed {
+                loaded.active_nonces.insert((
+                    network_str(&network).to_owned(),
+                    signer.clone(),
+                    nonce.clone(),
+                ));
+            }
+
+            loaded.preparations.insert(
+                id.clone(),
+                PreparationRecord {
+                    id,
+                    org_id: r.get("org_id"),
+                    subject_id,
+                    treasury_id,
+                    phase,
+                    signer,
+                    network,
+                    nonce,
+                    digest,
+                    unsigned_b64,
+                    expires_at,
+                    expires_at_secs,
+                    tx_hash,
+                    closed,
+                    projection_state,
+                    verified_observation_id,
+                    quarantine_reason,
+                    reserved_subject_id,
+                    action,
+                },
+            );
+            count += 1;
+        }
+
+        let challenge_rows = sqlx::query(
+            "SELECT id::text, org_id::text, wallet, kind, \
+             to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, used, \
+             COALESCE(payload_b64, ''), COALESCE(expected_domain, ''), COALESCE(expected_uri, ''), COALESCE(nonce, '') \
+             FROM orb_challenge WHERE org_id = $1::uuid",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_challenge: {e}"))?;
+        for r in challenge_rows {
+            let id: String = r.get("id");
+            let kind: ProofKind = enum_from_db_str(r.get::<&str, _>("kind"))?;
+            let exp_s: String = r.get("expires_at");
+            let expires_at = parse_rfc3339_utc_seconds(&exp_s).unwrap_or(0);
+            loaded.link_challenges.insert(
+                id.clone(),
+                IssuedLinkChallenge {
+                    id,
+                    org_id: r.get("org_id"),
+                    wallet: r.get("wallet"),
+                    kind,
+                    payload_b64: r.get(6),
+                    expires_at,
+                    used: r.get("used"),
+                    expected_domain: r.get(7),
+                    expected_uri: r.get(8),
+                    nonce: r.get(9),
+                    request_id: String::new(),
+                    server_pubkey: None,
+                },
+            );
+        }
+
+        let inv_rows = sqlx::query(
+            "SELECT id::text, org_id::text, wallet, role, token_hash, created_by_user_id::text, \
+             to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, \
+             to_char(used_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS used_at, \
+             to_char(revoked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS revoked_at, \
+             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
+             FROM orb_invitation WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_invitation: {e}"))?;
+        for r in inv_rows {
+            let id: String = r.get("id");
+            let role: Role = enum_from_db_str(r.get::<&str, _>("role"))?;
+            let expires_at: String = r.get("expires_at");
+            let expires_at_secs = parse_rfc3339_utc_seconds(&expires_at).unwrap_or(0);
+            loaded.invitations.insert(
+                id.clone(),
+                crate::treasury::InvitationRecord {
+                    id,
+                    org_id: r.get("org_id"),
+                    wallet: r.get("wallet"),
+                    role,
+                    token_hash: r.get("token_hash"),
+                    created_by_user_id: r.get("created_by_user_id"),
+                    expires_at,
+                    expires_at_secs,
+                    used_at: r.get("used_at"),
+                    revoked_at: r.get("revoked_at"),
+                    created_at: r.get("created_at"),
+                },
+            );
+            count += 1;
+        }
+
+        let lease_rows = sqlx::query(
+            "SELECT id::text, org_id::text, preparation_id::text, signer_user_id::text, network, tx_hash, signed_xdr_sha256, state, \
+             to_char(leased_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS leased_at, \
+             to_char(lease_expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS lease_expires_at, \
+             rpc_status, rpc_error_code, \
+             to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS updated_at \
+             FROM orb_broadcast_lease WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_broadcast_lease: {e}"))?;
+        for r in lease_rows {
+            let prep_id: String = r.get("preparation_id");
+            let network: NetworkId = enum_from_db_str(r.get::<&str, _>("network"))?;
+            loaded.broadcast_leases.insert(
+                prep_id.clone(),
+                crate::treasury::BroadcastLeaseRecord {
+                    id: r.get("id"),
+                    org_id: r.get("org_id"),
+                    preparation_id: prep_id,
+                    signer_user_id: r.get("signer_user_id"),
+                    network,
+                    tx_hash: r.get("tx_hash"),
+                    signed_xdr_sha256: r.get("signed_xdr_sha256"),
+                    state: r.get("state"),
+                    leased_at: r.get("leased_at"),
+                    lease_expires_at: r.get("lease_expires_at"),
+                    rpc_status: r.get("rpc_status"),
+                    rpc_error_code: r.get("rpc_error_code"),
+                    updated_at: r.get("updated_at"),
+                },
+            );
+            count += 1;
+        }
+
+        let ledger_rows = sqlx::query(
+            "SELECT id::text, org_id::text, treasury_id::text, asset, debit, credit, amount::text, evidence_id, posting_key, \
+             to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS occurred_at, row_no \
+             FROM orb_ledger_entry WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_ledger_entry: {e}"))?;
+        for r in ledger_rows {
+            let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
+            loaded.next_row_no = loaded.next_row_no.max(row_no);
+            let debit: Bucket = enum_from_db_str(r.get::<&str, _>("debit"))?;
+            let credit: Bucket = enum_from_db_str(r.get::<&str, _>("credit"))?;
+            let org: String = r.get("org_id");
+            let pkey: String = r.get("posting_key");
+            loaded
+                .ledger_posting_keys
+                .insert((org.clone(), pkey.clone()));
+            loaded.ledger.push(LedgerRow {
+                row_no,
+                entry: LedgerEntry {
+                    id: r.get("id"),
+                    org_id: org,
+                    treasury_id: r.get("treasury_id"),
+                    asset: r.get("asset"),
+                    debit,
+                    credit,
+                    amount: r.get("amount"),
+                    evidence_id: r.get("evidence_id"),
+                    posting_key: pkey,
+                    occurred_at: r.get("occurred_at"),
+                },
+            });
+            count += 1;
+        }
+
+        let audit_rows = sqlx::query(
+            "SELECT id::text, org_id::text, treasury_id::text, actor, kind, evidence_id, previous, digest, trace_id::text, \
+             to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS occurred_at, row_no \
+             FROM orb_audit_event WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        )
+        .bind(org_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|e| format!("hydrate orb_audit_event: {e}"))?;
+        for r in audit_rows {
+            let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
+            loaded.next_row_no = loaded.next_row_no.max(row_no);
+            let org: String = r.get("org_id");
+            let tid: String = r.get("treasury_id");
+            let digest: String = r.get("digest");
+            loaded
+                .audit_heads
+                .insert((org.clone(), tid.clone()), digest.clone());
+            loaded.audit.push(AuditRow {
+                row_no,
+                event: AuditEvent {
+                    id: r.get("id"),
+                    org_id: org,
+                    treasury_id: tid,
+                    actor: r.get("actor"),
+                    kind: r.get("kind"),
+                    evidence_id: r.get("evidence_id"),
+                    previous: r.get("previous"),
+                    digest,
+                    trace_id: r.get("trace_id"),
+                    occurred_at: r.get("occurred_at"),
+                },
+            });
+            count += 1;
+        }
+
+        Self::recompute_org_usage(loaded, org_id);
+        Ok(count)
+    }
+
+    fn recompute_org_usage(loaded: &mut BackendStore, org_id: &str) {
+        let usage_updates: Vec<(String, String, u64, u128)> = loaded
+            .intents
+            .values()
+            .filter(|agg| agg.intent.org_id == org_id)
+            .filter_map(|agg| {
+                let dispatched_tr = agg
+                    .transitions
+                    .iter()
+                    .find(|t| t.machine == Machine::Proposal && t.next == "DISPATCHED")?;
+                let q_row = loaded.quotes.get(&agg.intent.quote_id)?;
+                let gross = parse_canonical_amount(&q_row.quote.gross).ok()?;
+                let obs_secs = parse_rfc3339_utc_seconds(&dispatched_tr.observed_at).unwrap_or(0);
+                Some((
+                    agg.intent.treasury_id.clone(),
+                    q_row.quote.asset.clone(),
+                    obs_secs / SECONDS_PER_DAY,
+                    gross,
+                ))
+            })
+            .collect();
+        for tr in loaded.treasuries.values_mut().filter(|t| t.treasury.org_id == org_id) {
+            tr.lifetime_dispatched_by_asset.clear();
+            tr.daily_used_by_asset_day.clear();
+        }
+        for (tid, asset, day, gross) in usage_updates {
+            if let Some(tr) = loaded.treasuries.get_mut(&tid) {
+                let cur = tr
+                    .lifetime_dispatched_by_asset
+                    .get(&asset)
+                    .copied()
+                    .unwrap_or(0);
+                tr.lifetime_dispatched_by_asset
+                    .insert(asset.clone(), cur.saturating_add(gross));
+                let dcur = tr
+                    .daily_used_by_asset_day
+                    .get(&(asset.clone(), day))
+                    .copied()
+                    .unwrap_or(0);
+                tr.daily_used_by_asset_day
+                    .insert((asset, day), dcur.saturating_add(gross));
+            }
+        }
+        for agg in loaded.intents.values_mut().filter(|a| a.intent.org_id == org_id) {
+            agg.last_action_attempt = agg
+                .attempts
+                .iter()
+                .filter(|a| matches!(a.phase, Phase::Retry | Phase::Deposit))
+                .map(|a| a.sequence)
+                .max()
+                .unwrap_or(0);
+        }
     }
 
     pub async fn refresh_org_projection(
@@ -1410,186 +2638,155 @@ impl PgStore {
         backend: &BackendState,
         org_id: &str,
     ) -> Result<usize, String> {
+        let _guard = acquire_org_refresh_guard(org_id).await;
         let mut tx = self
             .pool
             .begin()
             .await
             .map_err(|e| format!("begin refresh tx: {e}"))?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("set repeatable read refresh tx: {e}"))?;
         normalize_tx(&mut tx, org_id).await?;
 
-        let treasuries = sqlx::query(
-            "SELECT id::text, org_id::text, name, contract, epoch, paused, \
-             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, row_no \
-             FROM orb_treasury WHERE org_id = $1::uuid ORDER BY row_no ASC",
+        let user_rows = sqlx::query(
+            "SELECT id::text, org_id::text, wallet, role, enabled \
+             FROM orb_user WHERE org_id = $1::uuid ORDER BY row_no ASC",
         )
         .bind(org_id)
         .fetch_all(&mut *tx)
         .await
-        .map_err(|e| format!("refresh orb_treasury: {e}"))?;
+        .map_err(|e| format!("refresh orb_user: {e}"))?;
 
-        let accounts = sqlx::query(
-            "SELECT id::text, org_id::text, treasury_id::text, network, address, \
-             to_char(verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS verified_at, enabled, row_no \
-             FROM orb_account_binding WHERE org_id = $1::uuid ORDER BY row_no ASC",
-        )
-        .bind(org_id)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(|e| format!("refresh orb_account_binding: {e}"))?;
+        let mut org_buf = BackendStore::default();
+        for row in user_rows {
+            let id: String = row.get("id");
+            let role: Role = enum_from_db_str(row.get::<&str, _>("role"))?;
+            org_buf.users.insert(
+                id.clone(),
+                User {
+                    id,
+                    org_id: row.get("org_id"),
+                    wallet: row.get("wallet"),
+                    role,
+                    enabled: row.get("enabled"),
+                },
+            );
+        }
 
-        let balances = sqlx::query(
-            "SELECT id::text, org_id::text, treasury_id::text, account_id::text, asset, height::text, block_hash, observed::text, \
-             to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS observed_at, row_no \
-             FROM orb_balance_observation WHERE org_id = $1::uuid ORDER BY row_no ASC",
-        )
-        .bind(org_id)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(|e| format!("refresh orb_balance_observation: {e}"))?;
-
-        let policies = sqlx::query(
-            "SELECT id::text, org_id::text, treasury_id::text, version, rules::text AS rules_json, digest, state, row_no \
-             FROM orb_policy_version WHERE org_id = $1::uuid ORDER BY row_no ASC",
-        )
-        .bind(org_id)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(|e| format!("refresh orb_policy_version: {e}"))?;
-
+        let merged =
+            Self::load_org_projection_tx(&mut tx, org_id, &backend.config, &mut org_buf).await?;
         tx.commit()
             .await
             .map_err(|e| format!("commit refresh tx: {e}"))?;
 
-        let mut merged = 0usize;
-        let mut seed_tr = Vec::new();
-        let mut seed_acc = Vec::new();
-        let mut seed_pol = Vec::new();
+        let seed_users: Vec<User> = org_buf.users.values().cloned().collect();
+        let seed_tr: Vec<String> = org_buf.treasuries.keys().cloned().collect();
+        let seed_acc: Vec<(String, String)> = org_buf
+            .accounts
+            .iter()
+            .map(|(aid, r)| (r.binding.treasury_id.clone(), aid.clone()))
+            .collect();
+        let seed_pol: Vec<(String, String)> = org_buf
+            .policies
+            .iter()
+            .map(|(pid, r)| (r.policy.treasury_id.clone(), pid.clone()))
+            .collect();
+        let seed_del: Vec<(String, String, String, bool)> = org_buf
+            .delegations
+            .iter()
+            .map(|(did, r)| {
+                (
+                    r.delegation.treasury_id.clone(),
+                    did.clone(),
+                    r.delegation.user_id.clone(),
+                    !r.delegation.revoked,
+                )
+            })
+            .collect();
+        let seed_int: Vec<(String, String)> = org_buf
+            .intents
+            .iter()
+            .map(|(iid, agg)| (agg.intent.treasury_id.clone(), iid.clone()))
+            .collect();
+        let seed_prep: Vec<(String, String)> = org_buf
+            .preparations
+            .iter()
+            .map(|(pid, p)| (p.treasury_id.clone(), pid.clone()))
+            .collect();
+
         {
             let mut s = backend.store.write().expect("backend write lock");
-            let admins: Vec<String> = s
-                .users
-                .values()
-                .filter(|u| u.org_id == org_id && u.role == Role::Admin && u.enabled)
-                .map(|u| u.id.clone())
-                .collect();
-            let operators: Vec<String> = s
-                .users
-                .values()
-                .filter(|u| u.org_id == org_id && u.role == Role::Operator && u.enabled)
-                .map(|u| u.id.clone())
-                .collect();
-
-            for r in treasuries {
-                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
-                s.next_row_no = s.next_row_no.max(row_no);
-                let id: String = r.get("id");
-                let t = Treasury {
-                    id: id.clone(),
-                    org_id: r.get("org_id"),
-                    name: r.get("name"),
-                    contract: r.get("contract"),
-                    epoch: r.get("epoch"),
-                    paused: r.get("paused"),
-                    created_at: r.get("created_at"),
-                };
-                if let Some(existing) = s.treasuries.get_mut(&id) {
-                    existing.treasury = t;
-                } else {
-                    s.treasuries.insert(
-                        id.clone(),
-                        TreasuryRow {
-                            row_no,
-                            treasury: t,
-                            admins: admins.clone(),
-                            operators: operators.clone(),
-                            spend_suppressed: false,
-                            lifetime_dispatched_by_asset: BTreeMap::new(),
-                            daily_used_by_asset_day: BTreeMap::new(),
-                        },
-                    );
+            s.next_row_no = s.next_row_no.max(org_buf.next_row_no);
+            for (uid, u) in org_buf.users {
+                s.users.insert(uid, u);
+            }
+            for (tid, tr) in org_buf.treasuries {
+                s.treasuries.insert(tid, tr);
+            }
+            for (aid, acc) in org_buf.accounts {
+                s.accounts.insert(aid, acc);
+            }
+            for (k, bal) in org_buf.balances {
+                s.balances.insert(k, bal);
+            }
+            for (pid, pol) in org_buf.policies {
+                s.policies.insert(pid, pol);
+            }
+            for (did, del) in org_buf.delegations {
+                s.delegations.insert(did, del);
+            }
+            for (qid, q) in org_buf.quotes {
+                s.quotes.insert(qid, q);
+            }
+            for (iid, agg) in org_buf.intents {
+                s.intents.insert(iid, agg);
+            }
+            for (inv_id, inv) in org_buf.invitations {
+                s.invitations.insert(inv_id, inv);
+            }
+            for (ch_id, ch) in org_buf.link_challenges {
+                s.link_challenges.insert(ch_id, ch);
+            }
+            for (pid, prep) in org_buf.preparations {
+                let keep_existing = s.preparations.get(&pid).is_some_and(|ex| {
+                    (ex.projection_state == "APPLIED" || ex.projection_state == "QUARANTINED")
+                        && prep.projection_state != "APPLIED"
+                });
+                if !keep_existing {
+                    if prep.closed {
+                        s.active_nonces.remove(&(
+                            network_str(&prep.network).to_owned(),
+                            prep.signer.clone(),
+                            prep.nonce.clone(),
+                        ));
+                    }
+                    s.preparations.insert(pid, prep);
                 }
-                seed_tr.push(id);
-                merged += 1;
             }
+            for (pid, lease) in org_buf.broadcast_leases {
+                s.broadcast_leases.insert(pid, lease);
+            }
+            s.proposals.retain(|p| p.proposal.org_id != org_id);
+            s.proposals.extend(org_buf.proposals);
+            s.proposals.sort_by_key(|p| p.row_no);
 
-            for r in accounts {
-                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
-                s.next_row_no = s.next_row_no.max(row_no);
-                let id: String = r.get("id");
-                let treasury_id: String = r.get("treasury_id");
-                let network: NetworkId = enum_from_db_str(r.get::<&str, _>("network"))?;
-                s.accounts.insert(
-                    id.clone(),
-                    AccountRow {
-                        row_no,
-                        binding: AccountBinding {
-                            id: id.clone(),
-                            org_id: r.get("org_id"),
-                            treasury_id: treasury_id.clone(),
-                            network,
-                            address: r.get("address"),
-                            verified_at: r.get("verified_at"),
-                            enabled: r.get("enabled"),
-                        },
-                    },
-                );
-                seed_acc.push((treasury_id, id));
-                merged += 1;
-            }
+            s.ledger_posting_keys.retain(|(oid, _)| oid != org_id);
+            s.ledger_posting_keys.extend(org_buf.ledger_posting_keys);
+            s.ledger.retain(|l| l.entry.org_id != org_id);
+            s.ledger.extend(org_buf.ledger);
+            s.ledger.sort_by_key(|l| l.row_no);
 
-            for r in balances {
-                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
-                s.next_row_no = s.next_row_no.max(row_no);
-                let obs = BalanceObservation {
-                    id: r.get("id"),
-                    org_id: r.get("org_id"),
-                    treasury_id: r.get("treasury_id"),
-                    account_id: r.get("account_id"),
-                    asset: r.get("asset"),
-                    height: r.get("height"),
-                    block_hash: r.get("block_hash"),
-                    observed: r.get("observed"),
-                    observed_at: r.get("observed_at"),
-                };
-                s.balances.insert(
-                    (
-                        obs.org_id.clone(),
-                        obs.account_id.clone(),
-                        obs.asset.clone(),
-                    ),
-                    BalanceObsRow { row_no, obs },
-                );
-                merged += 1;
-            }
+            s.audit_heads.retain(|(oid, _), _| oid != org_id);
+            s.audit_heads.extend(org_buf.audit_heads);
+            s.audit.retain(|a| a.event.org_id != org_id);
+            s.audit.extend(org_buf.audit);
+            s.audit.sort_by_key(|a| a.row_no);
+        }
 
-            for r in policies {
-                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
-                s.next_row_no = s.next_row_no.max(row_no);
-                let id: String = r.get("id");
-                let treasury_id: String = r.get("treasury_id");
-                let rules: Rules = serde_json::from_str(r.get::<&str, _>("rules_json"))
-                    .map_err(|e| format!("decode rules json: {e}"))?;
-                let state: PolicyState = enum_from_db_str(r.get::<&str, _>("state"))?;
-                let revision = s.policies.get(&id).map(|p| p.revision).unwrap_or(1);
-                s.policies.insert(
-                    id.clone(),
-                    PolicyRow {
-                        row_no,
-                        policy: PolicyVersion {
-                            id: id.clone(),
-                            org_id: r.get("org_id"),
-                            treasury_id: treasury_id.clone(),
-                            version: u32::try_from(r.get::<i32, _>("version")).unwrap_or(1),
-                            rules,
-                            digest: r.get("digest"),
-                            state,
-                        },
-                        revision,
-                    },
-                );
-                seed_pol.push((treasury_id, id));
-                merged += 1;
-            }
+        for u in seed_users {
+            auth.seed_user(u);
         }
         for tid in seed_tr {
             auth.seed_treasury(org_id, &tid);
@@ -1599,6 +2796,15 @@ impl PgStore {
         }
         for (tid, pid) in seed_pol {
             auth.seed_policy(org_id, &tid, &pid);
+        }
+        for (tid, did, uid, active) in seed_del {
+            auth.seed_delegation(org_id, &tid, &did, &uid, active);
+        }
+        for (tid, iid) in seed_int {
+            auth.seed_intent(org_id, &tid, &iid);
+        }
+        for (tid, pid) in seed_prep {
+            auth.seed_preparation(org_id, &tid, &pid);
         }
         Ok(merged)
     }
@@ -1662,919 +2868,17 @@ impl PgStore {
                 .await
                 .map_err(|e| format!("begin hydrate tx: {e}"))?;
             normalize_tx(&mut tx, &org_id).await?;
-
-            let admins: Vec<String> = loaded
-                .users
-                .values()
-                .filter(|u| u.org_id == org_id && u.role == Role::Admin && u.enabled)
-                .map(|u| u.id.clone())
-                .collect();
-            let operators: Vec<String> = loaded
-                .users
-                .values()
-                .filter(|u| u.org_id == org_id && u.role == Role::Operator && u.enabled)
-                .map(|u| u.id.clone())
-                .collect();
-
-            let treasuries = sqlx::query(
-                "SELECT id::text, org_id::text, name, contract, epoch, paused, \
-                 to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, row_no \
-                 FROM orb_treasury ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_treasury: {e}"))?;
-            for r in treasuries {
-                let row_no: i64 = r.get("row_no");
-                let row_no_u = u64::try_from(row_no).unwrap_or(1);
-                loaded.next_row_no = loaded.next_row_no.max(row_no_u);
-                let id: String = r.get("id");
-                loaded.treasuries.insert(
-                    id.clone(),
-                    TreasuryRow {
-                        row_no: row_no_u,
-                        treasury: Treasury {
-                            id,
-                            org_id: r.get("org_id"),
-                            name: r.get("name"),
-                            contract: r.get("contract"),
-                            epoch: r.get("epoch"),
-                            paused: r.get("paused"),
-                            created_at: r.get("created_at"),
-                        },
-                        admins: admins.clone(),
-                        operators: operators.clone(),
-                        spend_suppressed: false,
-                        lifetime_dispatched_by_asset: BTreeMap::new(),
-                        daily_used_by_asset_day: BTreeMap::new(),
-                    },
-                );
-            }
-
-            let accounts = sqlx::query(
-                "SELECT id::text, org_id::text, treasury_id::text, network, address, \
-                 to_char(verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS verified_at, enabled, row_no \
-                 FROM orb_account_binding ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_account_binding: {e}"))?;
-            for r in accounts {
-                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
-                loaded.next_row_no = loaded.next_row_no.max(row_no);
-                let id: String = r.get("id");
-                let network: NetworkId = enum_from_db_str(r.get::<&str, _>("network"))?;
-                loaded.accounts.insert(
-                    id.clone(),
-                    AccountRow {
-                        row_no,
-                        binding: AccountBinding {
-                            id,
-                            org_id: r.get("org_id"),
-                            treasury_id: r.get("treasury_id"),
-                            network,
-                            address: r.get("address"),
-                            verified_at: r.get("verified_at"),
-                            enabled: r.get("enabled"),
-                        },
-                    },
-                );
-            }
-
-            let balances = sqlx::query(
-                "SELECT id::text, org_id::text, treasury_id::text, account_id::text, asset, height::text, block_hash, observed::text, \
-                 to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS observed_at, row_no \
-                 FROM orb_balance_observation ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_balance_observation: {e}"))?;
-            for r in balances {
-                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
-                loaded.next_row_no = loaded.next_row_no.max(row_no);
-                let obs = BalanceObservation {
-                    id: r.get("id"),
-                    org_id: r.get("org_id"),
-                    treasury_id: r.get("treasury_id"),
-                    account_id: r.get("account_id"),
-                    asset: r.get("asset"),
-                    height: r.get("height"),
-                    block_hash: r.get("block_hash"),
-                    observed: r.get("observed"),
-                    observed_at: r.get("observed_at"),
-                };
-                loaded.balances.insert(
-                    (
-                        obs.org_id.clone(),
-                        obs.account_id.clone(),
-                        obs.asset.clone(),
-                    ),
-                    BalanceObsRow { row_no, obs },
-                );
-            }
-
-            let policies = sqlx::query(
-                "SELECT id::text, org_id::text, treasury_id::text, version, rules::text AS rules_json, digest, state, row_no \
-                 FROM orb_policy_version ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_policy_version: {e}"))?;
-            for r in policies {
-                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
-                loaded.next_row_no = loaded.next_row_no.max(row_no);
-                let id: String = r.get("id");
-                let rules: Rules = serde_json::from_str(r.get::<&str, _>("rules_json"))
-                    .map_err(|e| format!("decode rules json: {e}"))?;
-                let state: PolicyState = enum_from_db_str(r.get::<&str, _>("state"))?;
-                loaded.policies.insert(
-                    id.clone(),
-                    PolicyRow {
-                        row_no,
-                        policy: PolicyVersion {
-                            id,
-                            org_id: r.get("org_id"),
-                            treasury_id: r.get("treasury_id"),
-                            version: u32::try_from(r.get::<i32, _>("version")).unwrap_or(1),
-                            rules,
-                            digest: r.get("digest"),
-                            state,
-                        },
-                        revision: 1,
-                    },
-                );
-            }
-
-            let delegations = sqlx::query(
-                "SELECT id::text, org_id::text, treasury_id::text, user_id::text, route, asset, cap::text, \
-                 to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, revoked, row_no \
-                 FROM orb_delegation ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_delegation: {e}"))?;
-            for r in delegations {
-                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
-                loaded.next_row_no = loaded.next_row_no.max(row_no);
-                let id: String = r.get("id");
-                let route: RouteId = enum_from_db_str(r.get::<&str, _>("route"))?;
-                let d = Delegation {
-                    id: id.clone(),
-                    org_id: r.get("org_id"),
-                    treasury_id: r.get("treasury_id"),
-                    user_id: r.get("user_id"),
-                    route,
-                    asset: r.get("asset"),
-                    cap: r.get("cap"),
-                    expires_at: r.get("expires_at"),
-                    revoked: r.get("revoked"),
-                };
-                loaded.delegations.insert(
-                    id.clone(),
-                    DelegationRow {
-                        row_no,
-                        delegation: d,
-                        grant_id: derive_scoped_hash(b"GRANT", &[&id]),
-                    },
-                );
-            }
-
-            let quotes = sqlx::query(
-                "SELECT id::text, org_id::text, treasury_id::text, account_id::text, route, asset, gross::text, beneficiary, action, destination_asset, fee::text, fee_cap::text, native_asset, native_cap::text, minimum::text, \
-                 to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, snapshot, row_no \
-                 FROM orb_quote ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_quote: {e}"))?;
-            for r in quotes {
-                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
-                loaded.next_row_no = loaded.next_row_no.max(row_no);
-                let id: String = r.get("id");
-                let route: RouteId = enum_from_db_str(r.get::<&str, _>("route"))?;
-                let action: Action = enum_from_db_str(r.get::<&str, _>("action"))?;
-                let account_id: String = r.get("account_id");
-                let account_network = loaded
-                    .accounts
-                    .get(&account_id)
-                    .map(|a| a.binding.network.clone())
-                    .unwrap_or(NetworkId::StellarTestnet);
-                let q = Quote {
-                    id: id.clone(),
-                    org_id: r.get("org_id"),
-                    treasury_id: r.get("treasury_id"),
-                    account_id,
-                    route,
-                    asset: r.get("asset"),
-                    gross: r.get("gross"),
-                    beneficiary: r.get("beneficiary"),
-                    action,
-                    destination_asset: r.get("destination_asset"),
-                    fee: r.get("fee"),
-                    fee_cap: r.get("fee_cap"),
-                    native_asset: r.get("native_asset"),
-                    native_cap: r.get("native_cap"),
-                    minimum: r.get("minimum"),
-                    expires_at: r.get("expires_at"),
-                    snapshot: r.get("snapshot"),
-                };
-                loaded.quotes.insert(
-                    id.clone(),
-                    QuoteRow {
-                        row_no,
-                        quote_hash: derive_scoped_hash(b"QUOTE", &[&id, &q.snapshot]),
-                        quote: q,
-                        account_network,
-                    },
-                );
-            }
-
-            let intents = sqlx::query(
-                "SELECT id::text, org_id::text, treasury_id::text, quote_id::text, policy_id::text, proposer_id::text, nonce, digest, \
-                 to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS deadline, status, revision, row_no \
-                 FROM orb_intent ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_intent: {e}"))?;
-            for r in intents {
-                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
-                loaded.next_row_no = loaded.next_row_no.max(row_no);
-                let id: String = r.get("id");
-                let status: Status = enum_from_db_str(r.get::<&str, _>("status"))?;
-                let intent = Intent {
-                    id: id.clone(),
-                    org_id: r.get("org_id"),
-                    treasury_id: r.get("treasury_id"),
-                    quote_id: r.get("quote_id"),
-                    policy_id: r.get("policy_id"),
-                    proposer_id: r.get("proposer_id"),
-                    nonce: r.get("nonce"),
-                    digest: r.get("digest"),
-                    deadline: r.get("deadline"),
-                    status,
-                    revision: u32::try_from(r.get::<i32, _>("revision")).unwrap_or(0),
-                };
-                let bound = reconstruct_bound_intent(&intent, &loaded, &backend.config);
-                loaded.intents.insert(
-                    id,
-                    IntentAggregate {
-                        row_no,
-                        intent,
-                        bound,
-                        assisted_funding: false,
-                        transitions: Vec::new(),
-                        approvals: BTreeMap::new(),
-                        reservation: None,
-                        attempts: Vec::new(),
-                        chain_txs: Vec::new(),
-                        provider_message: None,
-                        receipt: None,
-                        dest_actions: Vec::new(),
-                        recovery_claims: Vec::new(),
-                        funded_at_secs: None,
-                        action_failed: false,
-                        last_action_attempt: 0,
-                    },
-                );
-            }
-
-            let approvals = sqlx::query(
-                "SELECT id::text, org_id::text, intent_id::text, user_id::text, digest, \
-                 to_char(expiry AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expiry, state \
-                 FROM orb_approval ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_approval: {e}"))?;
-            for r in approvals {
-                let intent_id: String = r.get("intent_id");
-                let user_id: String = r.get("user_id");
-                let state: ApprovalState = enum_from_db_str(r.get::<&str, _>("state"))?;
-                if let Some(agg) = loaded.intents.get_mut(&intent_id) {
-                    agg.approvals.insert(
-                        user_id.clone(),
-                        Approval {
-                            id: r.get("id"),
-                            org_id: r.get("org_id"),
-                            intent_id,
-                            user_id,
-                            digest: r.get("digest"),
-                            expiry: r.get("expiry"),
-                            state,
-                        },
-                    );
-                }
-            }
-
-            let reservations = sqlx::query(
-                "SELECT id::text, org_id::text, intent_id::text, gross::text, asset, \
-                 to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, state \
-                 FROM orb_reservation ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_reservation: {e}"))?;
-            for r in reservations {
-                let intent_id: String = r.get("intent_id");
-                let state: ReservationState = enum_from_db_str(r.get::<&str, _>("state"))?;
-                if let Some(agg) = loaded.intents.get_mut(&intent_id) {
-                    agg.reservation = Some(Reservation {
-                        id: r.get("id"),
-                        org_id: r.get("org_id"),
-                        intent_id,
-                        gross: r.get("gross"),
-                        asset: r.get("asset"),
-                        expires_at: r.get("expires_at"),
-                        state,
-                    });
-                }
-            }
-
-            let transitions = sqlx::query(
-                "SELECT id::text, org_id::text, subject_id::text, machine, prior, next, actor, type, revision, evidence_id, attempt, \
-                 to_char(effective_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS effective_at, \
-                 to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS observed_at \
-                 FROM orb_transition ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_transition: {e}"))?;
-            for r in transitions {
-                let subject_id: String = r.get("subject_id");
-                let machine: Machine = enum_from_db_str(r.get::<&str, _>("machine"))?;
-                if let Some(agg) = loaded.intents.get_mut(&subject_id) {
-                    agg.transitions.push(Transition {
-                        id: r.get("id"),
-                        org_id: r.get("org_id"),
-                        subject_id,
-                        machine,
-                        prior: r.get("prior"),
-                        next: r.get("next"),
-                        actor: r.get("actor"),
-                        r#type: r.get("type"),
-                        revision: u32::try_from(r.get::<i32, _>("revision")).unwrap_or(0),
-                        evidence_id: r.get("evidence_id"),
-                        attempt: u32::try_from(r.get::<i32, _>("attempt")).unwrap_or(0),
-                        effective_at: r.get("effective_at"),
-                        observed_at: r.get("observed_at"),
-                    });
-                }
-            }
-
-            let attempts = sqlx::query(
-                "SELECT id::text, org_id::text, intent_id::text, phase, sequence, signer, network, unsigned_hash, \
-                 to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, state \
-                 FROM orb_execution_attempt ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_execution_attempt: {e}"))?;
-            for r in attempts {
-                let intent_id: String = r.get("intent_id");
-                let phase: Phase = enum_from_db_str(r.get::<&str, _>("phase"))?;
-                let network: NetworkId = enum_from_db_str(r.get::<&str, _>("network"))?;
-                let state: AttemptState = enum_from_db_str(r.get::<&str, _>("state"))?;
-                if let Some(agg) = loaded.intents.get_mut(&intent_id) {
-                    agg.attempts.push(ExecutionAttempt {
-                        id: r.get("id"),
-                        org_id: r.get("org_id"),
-                        intent_id,
-                        phase,
-                        sequence: u32::try_from(r.get::<i32, _>("sequence")).unwrap_or(0),
-                        signer: r.get("signer"),
-                        network,
-                        unsigned_hash: r.get("unsigned_hash"),
-                        expires_at: r.get("expires_at"),
-                        state,
-                    });
-                }
-            }
-
-            let mut chain_txs_by_id: BTreeMap<String, ChainTransaction> = BTreeMap::new();
-            let chain_tx_rows = sqlx::query(
-                "SELECT id::text, org_id::text, network, tx_hash, height::text, block_hash, result, fee_asset, fee::text, \
-                 to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS observed_at \
-                 FROM orb_chain_transaction ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_chain_transaction: {e}"))?;
-            for r in chain_tx_rows {
-                let id: String = r.get("id");
-                let network: NetworkId = enum_from_db_str(r.get::<&str, _>("network"))?;
-                let result: Outcome = enum_from_db_str(r.get::<&str, _>("result"))?;
-                chain_txs_by_id.insert(
-                    id.clone(),
-                    ChainTransaction {
-                        id,
-                        org_id: r.get("org_id"),
-                        network,
-                        tx_hash: r.get("tx_hash"),
-                        height: r.get("height"),
-                        block_hash: r.get("block_hash"),
-                        result,
-                        fee_asset: r.get("fee_asset"),
-                        fee: r.get("fee"),
-                        observed_at: r.get("observed_at"),
-                    },
-                );
-            }
-
-            let mut receipt_to_intent: BTreeMap<String, String> = BTreeMap::new();
-            let mut intent_tx_ids: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-
-            let msg_rows = sqlx::query(
-                "SELECT id::text, org_id::text, intent_id::text, route, source_tx_id::text, message_key, payload_hash, outcome \
-                 FROM orb_provider_message ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_provider_message: {e}"))?;
-            for r in msg_rows {
-                let intent_id: String = r.get("intent_id");
-                let source_tx_id: String = r.get("source_tx_id");
-                let route: RouteId = enum_from_db_str(r.get::<&str, _>("route"))?;
-                let outcome: Outcome = enum_from_db_str(r.get::<&str, _>("outcome"))?;
-                intent_tx_ids
-                    .entry(intent_id.clone())
-                    .or_default()
-                    .insert(source_tx_id.clone());
-                if let Some(agg) = loaded.intents.get_mut(&intent_id) {
-                    agg.provider_message = Some(ProviderMessage {
-                        id: r.get("id"),
-                        org_id: r.get("org_id"),
-                        intent_id,
-                        route,
-                        source_tx_id,
-                        message_key: r.get("message_key"),
-                        payload_hash: r.get("payload_hash"),
-                        outcome,
-                    });
-                }
-            }
-
-            let receipt_rows = sqlx::query(
-                "SELECT id::text, org_id::text, intent_id::text, message_id::text, tx_id::text, asset, actual::text, fee::text, beneficiary, \
-                 to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS observed_at \
-                 FROM orb_receipt ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_receipt: {e}"))?;
-            for r in receipt_rows {
-                let id: String = r.get("id");
-                let intent_id: String = r.get("intent_id");
-                let tx_id: String = r.get("tx_id");
-                receipt_to_intent.insert(id.clone(), intent_id.clone());
-                intent_tx_ids
-                    .entry(intent_id.clone())
-                    .or_default()
-                    .insert(tx_id.clone());
-                let observed_at: String = r.get("observed_at");
-                let funded_ts = parse_rfc3339_utc_seconds(&observed_at).ok();
-                if let Some(agg) = loaded.intents.get_mut(&intent_id) {
-                    agg.funded_at_secs = funded_ts;
-                    agg.receipt = Some(Receipt {
-                        id,
-                        org_id: r.get("org_id"),
-                        intent_id,
-                        message_id: r.get("message_id"),
-                        tx_id,
-                        asset: r.get("asset"),
-                        actual: r.get("actual"),
-                        fee: r.get("fee"),
-                        beneficiary: r.get("beneficiary"),
-                        observed_at,
-                    });
-                }
-            }
-
-            let action_rows = sqlx::query(
-                "SELECT id::text, org_id::text, receipt_id::text, sequence, action, result, tx_id::text \
-                 FROM orb_destination_action ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_destination_action: {e}"))?;
-            for r in action_rows {
-                let receipt_id: String = r.get("receipt_id");
-                let tx_id: String = r.get("tx_id");
-                let action: Action = enum_from_db_str(r.get::<&str, _>("action"))?;
-                let result: Outcome = enum_from_db_str(r.get::<&str, _>("result"))?;
-                if let Some(intent_id) = receipt_to_intent.get(&receipt_id).cloned() {
-                    intent_tx_ids
-                        .entry(intent_id.clone())
-                        .or_default()
-                        .insert(tx_id.clone());
-                    if let Some(agg) = loaded.intents.get_mut(&intent_id) {
-                        if result == Outcome::Failed {
-                            agg.action_failed = true;
-                        }
-                        agg.dest_actions.push(DestinationAction {
-                            id: r.get("id"),
-                            org_id: r.get("org_id"),
-                            receipt_id,
-                            sequence: u32::try_from(r.get::<i32, _>("sequence")).unwrap_or(0),
-                            action,
-                            result,
-                            tx_id,
-                        });
-                    }
-                }
-            }
-
-            let claim_rows = sqlx::query(
-                "SELECT id::text, org_id::text, receipt_id::text, beneficiary, asset, funded::text, remaining::text, state \
-                 FROM orb_recovery_claim ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_recovery_claim: {e}"))?;
-            for r in claim_rows {
-                let receipt_id: String = r.get("receipt_id");
-                let state: ClaimState = enum_from_db_str(r.get::<&str, _>("state"))?;
-                if let Some(intent_id) = receipt_to_intent.get(&receipt_id) {
-                    if let Some(agg) = loaded.intents.get_mut(intent_id) {
-                        agg.recovery_claims.push(RecoveryClaim {
-                            id: r.get("id"),
-                            org_id: r.get("org_id"),
-                            receipt_id,
-                            beneficiary: r.get("beneficiary"),
-                            asset: r.get("asset"),
-                            funded: r.get("funded"),
-                            remaining: r.get("remaining"),
-                            state,
-                        });
-                    }
-                }
-            }
-
-            for (intent_id, tx_ids) in intent_tx_ids {
-                if let Some(agg) = loaded.intents.get_mut(&intent_id) {
-                    for tx_id in tx_ids {
-                        if let Some(ct) = chain_txs_by_id.get(&tx_id) {
-                            agg.chain_txs.push(ct.clone());
-                        }
-                    }
-                }
-            }
-
-            let proposal_rows = sqlx::query(
-                "SELECT id::text, org_id::text, treasury_id::text, delegation_id::text, quote_id::text, reason, snapshot, target::text, \
-                 to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, row_no \
-                 FROM orb_agent_proposal ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_agent_proposal: {e}"))?;
-            for r in proposal_rows {
-                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
-                loaded.next_row_no = loaded.next_row_no.max(row_no);
-                let quote_id: String = r.get("quote_id");
-                let (route, asset, gross) = loaded
-                    .quotes
-                    .get(&quote_id)
-                    .map(|q| (q.quote.route.clone(), q.quote.asset.clone(), q.quote.gross.clone()))
-                    .unwrap_or((
-                        RouteId::CctpStellarSepoliaUsdcV1,
-                        "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".to_owned(),
-                        "0".to_owned(),
-                    ));
-                loaded.proposals.push(ProposalRow {
-                    row_no,
-                    proposal: AgentProposal {
-                        id: r.get("id"),
-                        org_id: r.get("org_id"),
-                        treasury_id: r.get("treasury_id"),
-                        delegation_id: r.get("delegation_id"),
-                        quote_id,
-                        reason: r.get("reason"),
-                        snapshot: r.get("snapshot"),
-                        target: r.get("target"),
-                        created_at: r.get("created_at"),
-                    },
-                    route,
-                    asset,
-                    gross,
-                });
-            }
-
-            let prep_rows = sqlx::query(
-                "SELECT id::text, org_id::text, subject_id::text, treasury_id::text, phase, signer, network, nonce, digest, unsigned_bytes, \
-                 to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, tx_hash, closed, \
-                 action_kind, action_payload, projection_state, verified_observation_id::text, quarantine_reason, reserved_subject_id::text \
-                 FROM orb_preparation",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_preparation: {e}"))?;
-            for r in prep_rows {
-                let id: String = r.get("id");
-                let subject_id: String = r.get("subject_id");
-                let db_treasury_id: Option<String> = r.get("treasury_id");
-                let phase: Phase = enum_from_db_str(r.get::<&str, _>("phase"))?;
-                let signer: String = r.get("signer");
-                let network: NetworkId = enum_from_db_str(r.get::<&str, _>("network"))?;
-                let nonce: String = r.get("nonce");
-                let digest_bytes: Vec<u8> = r.get("digest");
-                let digest = bytes_to_hex32_or_utf8(&digest_bytes);
-                let unsigned_raw: Vec<u8> = r.get("unsigned_bytes");
-                let unsigned_b64 = String::from_utf8_lossy(&unsigned_raw).into_owned();
-                let expires_at: String = r.get("expires_at");
-                let expires_at_secs = parse_rfc3339_utc_seconds(&expires_at).unwrap_or(0);
-                let tx_hash: Option<String> = r.get("tx_hash");
-                let closed: bool = r.get("closed");
-                let action_kind: String = r.get("action_kind");
-                let action_payload: Option<serde_json::Value> = r.get("action_payload");
-                let mut projection_state: String = r.get("projection_state");
-                let verified_observation_id: Option<String> = r.get("verified_observation_id");
-                let mut quarantine_reason: Option<String> = r.get("quarantine_reason");
-                let reserved_subject_id: Option<String> = r.get("reserved_subject_id");
-
-                // Strictly hydrate persisted typed action_payload. NEVER infer PauseTreasury (AUD-004).
-                let action = if action_kind == "LEGACY_QUARANTINED" {
-                    projection_state = "QUARANTINED".to_owned();
-                    quarantine_reason.get_or_insert_with(|| "legacy_quarantined".to_owned());
-                    GovernanceAction::LegacyQuarantined {
-                        reason: quarantine_reason.clone().unwrap_or_default(),
-                    }
-                } else if let Some(val) = action_payload {
-                    match serde_json::from_value::<GovernanceAction>(val) {
-                        Ok(act) if act.action_kind() == action_kind => act,
-                        _ => {
-                            projection_state = "QUARANTINED".to_owned();
-                            let reason = format!("invalid_or_mismatched_action_payload:{action_kind}");
-                            quarantine_reason = Some(reason.clone());
-                            GovernanceAction::LegacyQuarantined { reason }
-                        }
-                    }
-                } else {
-                    projection_state = "QUARANTINED".to_owned();
-                    let reason = format!("missing_action_payload:{action_kind}");
-                    quarantine_reason = Some(reason.clone());
-                    GovernanceAction::LegacyQuarantined { reason }
-                };
-
-                let treasury_id = db_treasury_id
-                    .or_else(|| reserved_subject_id.clone())
-                    .unwrap_or_else(|| subject_id.clone());
-
-                if !closed {
-                    loaded.active_nonces.insert((
-                        network_str(&network).to_owned(),
-                        signer.clone(),
-                        nonce.clone(),
-                    ));
-                }
-
-                loaded.preparations.insert(
-                    id.clone(),
-                    PreparationRecord {
-                        id,
-                        org_id: r.get("org_id"),
-                        subject_id,
-                        treasury_id,
-                        phase,
-                        signer,
-                        network,
-                        nonce,
-                        digest,
-                        unsigned_b64,
-                        expires_at,
-                        expires_at_secs,
-                        tx_hash,
-                        closed,
-                        projection_state,
-                        verified_observation_id,
-                        quarantine_reason,
-                        reserved_subject_id,
-                        action,
-                    },
-                );
-            }
-
-            let challenge_rows = sqlx::query(
-                "SELECT id::text, org_id::text, wallet, kind, \
-                 to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, used, \
-                 COALESCE(payload_b64, ''), COALESCE(expected_domain, ''), COALESCE(expected_uri, ''), COALESCE(nonce, '') \
-                 FROM orb_challenge",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_challenge: {e}"))?;
-            for r in challenge_rows {
-                let id: String = r.get("id");
-                let kind: ProofKind = enum_from_db_str(r.get::<&str, _>("kind"))?;
-                let exp_s: String = r.get("expires_at");
-                let expires_at = parse_rfc3339_utc_seconds(&exp_s).unwrap_or(0);
-                loaded.link_challenges.insert(
-                    id.clone(),
-                    IssuedLinkChallenge {
-                        id,
-                        org_id: r.get("org_id"),
-                        wallet: r.get("wallet"),
-                        kind,
-                        payload_b64: r.get(6),
-                        expires_at,
-                        used: r.get("used"),
-                        expected_domain: r.get(7),
-                        expected_uri: r.get(8),
-                        nonce: r.get(9),
-                        request_id: String::new(),
-                        server_pubkey: None,
-                    },
-                );
-            }
-
-            let inv_rows = sqlx::query(
-                "SELECT id::text, org_id::text, wallet, role, token_hash, created_by_user_id::text, \
-                 to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, \
-                 to_char(used_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS used_at, \
-                 to_char(revoked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS revoked_at, \
-                 to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
-                 FROM orb_invitation",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_invitation: {e}"))?;
-            for r in inv_rows {
-                let id: String = r.get("id");
-                let role: Role = enum_from_db_str(r.get::<&str, _>("role"))?;
-                let expires_at: String = r.get("expires_at");
-                let expires_at_secs = parse_rfc3339_utc_seconds(&expires_at).unwrap_or(0);
-                loaded.invitations.insert(
-                    id.clone(),
-                    crate::treasury::InvitationRecord {
-                        id,
-                        org_id: r.get("org_id"),
-                        wallet: r.get("wallet"),
-                        role,
-                        token_hash: r.get("token_hash"),
-                        created_by_user_id: r.get("created_by_user_id"),
-                        expires_at,
-                        expires_at_secs,
-                        used_at: r.get("used_at"),
-                        revoked_at: r.get("revoked_at"),
-                        created_at: r.get("created_at"),
-                    },
-                );
-            }
-
-            let lease_rows = sqlx::query(
-                "SELECT id::text, org_id::text, preparation_id::text, signer_user_id::text, network, tx_hash, signed_xdr_sha256, state, \
-                 to_char(leased_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS leased_at, \
-                 to_char(lease_expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS lease_expires_at, \
-                 rpc_status, rpc_error_code, \
-                 to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS updated_at \
-                 FROM orb_broadcast_lease",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_broadcast_lease: {e}"))?;
-            for r in lease_rows {
-                let prep_id: String = r.get("preparation_id");
-                let network: NetworkId = enum_from_db_str(r.get::<&str, _>("network"))?;
-                loaded.broadcast_leases.insert(
-                    prep_id.clone(),
-                    crate::treasury::BroadcastLeaseRecord {
-                        id: r.get("id"),
-                        org_id: r.get("org_id"),
-                        preparation_id: prep_id,
-                        signer_user_id: r.get("signer_user_id"),
-                        network,
-                        tx_hash: r.get("tx_hash"),
-                        signed_xdr_sha256: r.get("signed_xdr_sha256"),
-                        state: r.get("state"),
-                        leased_at: r.get("leased_at"),
-                        lease_expires_at: r.get("lease_expires_at"),
-                        rpc_status: r.get("rpc_status"),
-                        rpc_error_code: r.get("rpc_error_code"),
-                        updated_at: r.get("updated_at"),
-                    },
-                );
-            }
-
-            let ledger_rows = sqlx::query(
-                "SELECT id::text, org_id::text, treasury_id::text, asset, debit, credit, amount::text, evidence_id, posting_key, \
-                 to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS occurred_at, row_no \
-                 FROM orb_ledger_entry ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_ledger_entry: {e}"))?;
-            for r in ledger_rows {
-                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
-                loaded.next_row_no = loaded.next_row_no.max(row_no);
-                let debit: Bucket = enum_from_db_str(r.get::<&str, _>("debit"))?;
-                let credit: Bucket = enum_from_db_str(r.get::<&str, _>("credit"))?;
-                let org: String = r.get("org_id");
-                let pkey: String = r.get("posting_key");
-                loaded
-                    .ledger_posting_keys
-                    .insert((org.clone(), pkey.clone()));
-                loaded.ledger.push(LedgerRow {
-                    row_no,
-                    entry: LedgerEntry {
-                        id: r.get("id"),
-                        org_id: org,
-                        treasury_id: r.get("treasury_id"),
-                        asset: r.get("asset"),
-                        debit,
-                        credit,
-                        amount: r.get("amount"),
-                        evidence_id: r.get("evidence_id"),
-                        posting_key: pkey,
-                        occurred_at: r.get("occurred_at"),
-                    },
-                });
-            }
-
-            let audit_rows = sqlx::query(
-                "SELECT id::text, org_id::text, treasury_id::text, actor, kind, evidence_id, previous, digest, trace_id::text, \
-                 to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS occurred_at, row_no \
-                 FROM orb_audit_event ORDER BY row_no ASC",
-            )
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|e| format!("hydrate orb_audit_event: {e}"))?;
-            for r in audit_rows {
-                let row_no = u64::try_from(r.get::<i64, _>("row_no")).unwrap_or(1);
-                loaded.next_row_no = loaded.next_row_no.max(row_no);
-                let org: String = r.get("org_id");
-                let tid: String = r.get("treasury_id");
-                let digest: String = r.get("digest");
-                loaded
-                    .audit_heads
-                    .insert((org.clone(), tid.clone()), digest.clone());
-                loaded.audit.push(AuditRow {
-                    row_no,
-                    event: AuditEvent {
-                        id: r.get("id"),
-                        org_id: org,
-                        treasury_id: tid,
-                        actor: r.get("actor"),
-                        kind: r.get("kind"),
-                        evidence_id: r.get("evidence_id"),
-                        previous: r.get("previous"),
-                        digest,
-                        trace_id: r.get("trace_id"),
-                        occurred_at: r.get("occurred_at"),
-                    },
-                });
-            }
-
+            let _ = Self::load_org_projection_tx(&mut tx, &org_id, &backend.config, &mut loaded)
+                .await?;
             tx.commit()
                 .await
                 .map_err(|e| format!("commit hydrate tx: {e}"))?;
         }
 
         // Reconstruct treasury dispatched usage and attempt sequences for cap enforcement parity
-        let usage_updates: Vec<(String, String, u64, u128)> = loaded
-            .intents
-            .values()
-            .filter_map(|agg| {
-                let dispatched_tr = agg
-                    .transitions
-                    .iter()
-                    .find(|t| t.machine == Machine::Proposal && t.next == "DISPATCHED")?;
-                let q_row = loaded.quotes.get(&agg.intent.quote_id)?;
-                let gross = parse_canonical_amount(&q_row.quote.gross).ok()?;
-                let obs_secs = parse_rfc3339_utc_seconds(&dispatched_tr.observed_at).unwrap_or(0);
-                Some((
-                    agg.intent.treasury_id.clone(),
-                    q_row.quote.asset.clone(),
-                    obs_secs / SECONDS_PER_DAY,
-                    gross,
-                ))
-            })
-            .collect();
-        for (tid, asset, day, gross) in usage_updates {
-            if let Some(tr) = loaded.treasuries.get_mut(&tid) {
-                let cur = tr
-                    .lifetime_dispatched_by_asset
-                    .get(&asset)
-                    .copied()
-                    .unwrap_or(0);
-                tr.lifetime_dispatched_by_asset
-                    .insert(asset.clone(), cur.saturating_add(gross));
-                let dcur = tr
-                    .daily_used_by_asset_day
-                    .get(&(asset.clone(), day))
-                    .copied()
-                    .unwrap_or(0);
-                tr.daily_used_by_asset_day
-                    .insert((asset, day), dcur.saturating_add(gross));
-            }
-        }
-        for agg in loaded.intents.values_mut() {
-            agg.last_action_attempt = agg
-                .attempts
-                .iter()
-                .filter(|a| matches!(a.phase, Phase::Retry | Phase::Deposit))
-                .map(|a| a.sequence)
-                .max()
-                .unwrap_or(0);
+        let org_keys: Vec<String> = loaded.orgs.keys().cloned().collect();
+        for org_id in org_keys {
+            Self::recompute_org_usage(&mut loaded, &org_id);
         }
 
         let count = loaded.orgs.len();
@@ -3267,6 +3571,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0004_SQL,
         MIGRATION_0005_SQL,
         MIGRATION_0006_SQL,
+        MIGRATION_0007_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
@@ -3781,5 +4086,226 @@ mod tests {
         assert!(merged >= 1);
         assert!(backend.store.read().unwrap().treasuries.contains_key(tr_id));
         assert!(backend.store.read().unwrap().orgs.contains_key(other_org));
+    }
+
+    #[test]
+    fn f3_canonical_role_resolution_uses_finalized_prep_and_g_address_fallback_never_uuid() {
+        let admin_g = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+        let op_g = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ";
+        let bad_uuid = "00000000-0000-4000-8000-000000000111";
+
+        assert!(is_valid_stellar_g_address(admin_g));
+        assert!(!is_valid_stellar_g_address(bad_uuid));
+        assert!(!is_valid_stellar_g_address("CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ"));
+        assert!(!is_valid_stellar_g_address("0x1111111111111111111111111111111111111111"));
+
+        let org_id = "00000000-0000-4000-8000-000000000001";
+        let tr_prep = "00000000-0000-4000-8000-000000000010";
+        let tr_fallback = "00000000-0000-4000-8000-000000000011";
+
+        let users = [
+            User {
+                id: bad_uuid.to_owned(),
+                org_id: org_id.to_owned(),
+                wallet: admin_g.to_owned(),
+                role: Role::Admin,
+                enabled: true,
+            },
+            User {
+                id: "00000000-0000-4000-8000-000000000112".to_owned(),
+                org_id: org_id.to_owned(),
+                wallet: op_g.to_owned(),
+                role: Role::Operator,
+                enabled: true,
+            },
+            User {
+                id: "00000000-0000-4000-8000-000000000113".to_owned(),
+                org_id: org_id.to_owned(),
+                wallet: "0x1111111111111111111111111111111111111111".to_owned(),
+                role: Role::Operator,
+                enabled: true,
+            },
+        ];
+
+        let mut finalized = extract_finalized_create_treasury_roles(vec![(
+            "prep-1".to_owned(),
+            serde_json::json!({
+                "kind": "CREATE_TREASURY",
+                "treasury_id": tr_prep,
+                "admins": [admin_g, bad_uuid],
+                "operators": []
+            }),
+        )]);
+        let _ = &mut finalized;
+
+        // Authoritative finalized prep sets explicit admins & empty operators without leaking fallback operators.
+        let (a1, o1) = resolve_treasury_roles(org_id, tr_prep, &finalized, users.iter());
+        assert_eq!(a1, vec![admin_g.to_owned()]);
+        assert!(o1.is_empty());
+
+        // Fallback without prep uses canonical G-address u.wallet (never u.id UUID or 0x address).
+        let (a2, o2) = resolve_treasury_roles(org_id, tr_fallback, &finalized, users.iter());
+        assert_eq!(a2, vec![admin_g.to_owned()]);
+        assert_eq!(o2, vec![op_g.to_owned()]);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_f3_roles_monotonic_snapshot_and_expanded_refresh() {
+        let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
+            .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
+        let pg = PgStore::connect(&db_url).await.expect("connect pg");
+        pg.ensure_schema().await.expect("ensure schema");
+
+        let org_id = "00000000-0000-4000-8000-00000000f310";
+        let user_id = "00000000-0000-4000-8000-00000000f311";
+        let tr_id = "00000000-0000-4000-8000-00000000f312";
+        let pol_id = "00000000-0000-4000-8000-00000000f313";
+        let prep_ct_id = "00000000-0000-4000-8000-00000000f314";
+        let prep_pol_id = "00000000-0000-4000-8000-00000000f315";
+        let admin_g = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+        let contract_c = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
+        let epoch_f3 = format!("0x{}", "f3".repeat(32));
+
+        let mut backend = BackendState::empty();
+        backend.pg = Some(pg.clone());
+        backend.seed_org(org_id, "F3 Live Org", "2026-12-20T00:00:00Z");
+        backend.seed_user(User {
+            id: user_id.to_owned(),
+            org_id: org_id.to_owned(),
+            wallet: admin_g.to_owned(),
+            role: Role::Admin,
+            enabled: true,
+        });
+        backend.seed_treasury(
+            Treasury {
+                id: tr_id.to_owned(),
+                org_id: org_id.to_owned(),
+                name: "F3 T".to_owned(),
+                contract: contract_c.to_owned(),
+                epoch: epoch_f3.clone(),
+                paused: false,
+                created_at: "2026-12-20T00:00:00Z".to_owned(),
+            },
+            vec![admin_g.to_owned()],
+            vec![],
+        );
+        backend.seed_policy(PolicyVersion {
+            id: pol_id.to_owned(),
+            org_id: org_id.to_owned(),
+            treasury_id: tr_id.to_owned(),
+            version: 1,
+            rules: Rules {
+                start: "2026-12-01T00:00:00Z".to_owned(),
+                end: "2030-01-01T00:00:00Z".to_owned(),
+                asset: "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".to_owned(),
+                routes: vec![RouteId::CctpStellarSepoliaUsdcV1],
+                beneficiaries: vec!["0x1111111111111111111111111111111111111111".to_owned()],
+                actions: vec![Action::ReferenceDeposit],
+                per_intent: "10000000".to_owned(),
+                daily: "10000000".to_owned(),
+                exposure: "10000000".to_owned(),
+                fee_cap: "100000".to_owned(),
+                native_cap: "1000000".to_owned(),
+                minimum: "100".to_owned(),
+                threshold: 1,
+                approvers: vec![admin_g.to_owned()],
+            },
+            digest: format!("0x{}", "31".repeat(32)),
+            state: PolicyState::Draft,
+        });
+        pg.sync_from_backend(&backend).await.expect("initial sync");
+
+        // Indexer finalizes CREATE_TREASURY + ACTIVATE_POLICY in PG while API memory is still Draft.
+        let mut idx_tx = pg.pool().begin().await.unwrap();
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *idx_tx)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_preparation (id, org_id, subject_id, treasury_id, phase, signer, network, nonce, digest, unsigned_bytes, expires_at, tx_hash, closed, status, action_kind, action_payload, projection_state) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $3::uuid, 'CREATE', $4, 'stellar:testnet', $5, $6, 'XDR'::bytea, now() + interval '1h', $7, true, 'FINALIZED', 'CREATE_TREASURY', $8::jsonb, 'APPLIED') \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(prep_ct_id)
+        .bind(org_id)
+        .bind(tr_id)
+        .bind(admin_g)
+        .bind(format!("0x{}", "41".repeat(32)))
+        .bind(&[0x41u8; 32][..])
+        .bind(format!("0x{}", "42".repeat(32)))
+        .bind(serde_json::json!({
+            "kind": "CREATE_TREASURY",
+            "treasury_id": tr_id,
+            "name": "F3 T",
+            "contract": contract_c,
+            "epoch": epoch_f3,
+            "admins": [admin_g],
+            "operators": []
+        }))
+        .execute(&mut *idx_tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_preparation (id, org_id, subject_id, treasury_id, phase, signer, network, nonce, digest, unsigned_bytes, expires_at, tx_hash, closed, status, action_kind, action_payload, projection_state) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'ACTIVATE', $5, 'stellar:testnet', $6, $7, 'XDR'::bytea, now() + interval '1h', $8, true, 'FINALIZED', 'ACTIVATE_POLICY', $9::jsonb, 'APPLIED') \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(prep_pol_id)
+        .bind(org_id)
+        .bind(pol_id)
+        .bind(tr_id)
+        .bind(admin_g)
+        .bind(format!("0x{}", "43".repeat(32)))
+        .bind(&[0x43u8; 32][..])
+        .bind(format!("0x{}", "44".repeat(32)))
+        .bind(serde_json::json!({
+            "kind": "ACTIVATE_POLICY",
+            "treasury_id": tr_id,
+            "policy_id": pol_id,
+            "digest": format!("0x{}", "31".repeat(32))
+        }))
+        .execute(&mut *idx_tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE orb_policy_version SET state = 'ACTIVE' WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(pol_id)
+        .execute(&mut *idx_tx)
+        .await
+        .unwrap();
+        idx_tx.commit().await.unwrap();
+
+        // Syncing stale Draft memory MUST NOT overwrite PG's indexer-applied ACTIVE policy.
+        pg.sync_from_backend(&backend).await.expect("monotonic sync");
+        let db_pol_state: String = sqlx::query_scalar(
+            "SELECT state FROM orb_policy_version WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org_id)
+        .bind(pol_id)
+        .fetch_one(pg.pool())
+        .await
+        .unwrap();
+        assert_eq!(db_pol_state, "ACTIVE");
+
+        // refresh_org_projection updates memory to ACTIVE and populates canonical G-address roles.
+        let auth = crate::auth::AuthState::empty("http://localhost:3000");
+        pg.refresh_org_projection(&auth, &backend, org_id)
+            .await
+            .expect("refresh projection");
+        {
+            let guard = backend.store.read().unwrap();
+            assert_eq!(guard.policies[pol_id].policy.state, PolicyState::Active);
+            assert_eq!(guard.treasuries[tr_id].admins, vec![admin_g.to_owned()]);
+        }
+
+        // Restart hydrate_store also preserves canonical G-addresses (never UUIDs).
+        let mut restarted = BackendState::empty();
+        restarted.connect_pg(&db_url).await.expect("hydrate");
+        let r_guard = restarted.store.read().unwrap();
+        assert_eq!(r_guard.treasuries[tr_id].admins, vec![admin_g.to_owned()]);
     }
 }
