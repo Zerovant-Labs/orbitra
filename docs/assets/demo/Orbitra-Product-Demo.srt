@@ -1,0 +1,55 @@
+1
+00:00:00,504 --> 00:00:09,866
+Inside Orbitra, a team connects a Stellar or Ethereum wallet, joins its organization, and sets spending rules before any funds move.
+
+2
+00:00:09,916 --> 00:00:15,036
+Let's open Orbitra's testnet examples to follow a payment end to end.
+
+3
+00:00:25,144 --> 00:00:28,762
+Here, the team set a limit of three USDC per payment.
+
+4
+00:00:28,812 --> 00:00:30,492
+This request is for four.
+
+5
+00:00:30,542 --> 00:00:38,701
+Orbitra blocks it before any hold or debit occurs, so the operator can see the exact rule and correct the transfer.
+
+6
+00:00:42,954 --> 00:00:49,979
+Next, a valid transfer of one test USDC leaves Stellar after approval and policy checks.
+
+7
+00:00:50,029 --> 00:00:54,963
+After the 0.005 USDC fee, 0.995 USDC reaches Ethereum Sepolia.
+
+8
+00:00:55,013 --> 00:01:07,192
+Orbitra verifies both moments separately: first arrival on Sepolia, then acceptance by the destination contract, before marking the payment complete.
+
+9
+00:01:15,397 --> 00:01:21,269
+Now look at a payment that reaches Ethereum, but fails at the application step.
+
+10
+00:01:21,319 --> 00:01:28,691
+Two test USDC leave the treasury and 1.99 arrive, but the receiving contract caps deposits at 1.50.
+
+11
+00:01:28,741 --> 00:01:33,639
+The deposit fails, while the bridge transfer itself remains final.
+
+12
+00:01:33,689 --> 00:01:40,935
+Orbitra keeps the eligible 1.99 USDC claim isolated in OrbitraVault for the named beneficiary.
+
+13
+00:01:47,989 --> 00:01:54,651
+Switching to the beneficiary reclaim scenario shows the eligible payout completed on Sepolia.
+
+14
+00:01:54,701 --> 00:02:01,035
+All 1.99 USDC has been claimed by the beneficiary, leaving a remaining claim of zero.

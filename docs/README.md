@@ -4,6 +4,19 @@ Orbitra is policy-controlled, recoverable cross-chain treasury settlement on Ste
 
 ![Orbitra](assets/hero/orbitra-hero.svg)
 
+## Product demo preview
+
+Walkthrough (`02:12`, 1080p MP4 with English narration and `.srt` captions) covering `/app/onboarding`, workspace policy navigation, and the four `/demo` settlement scenarios (`Policy denial`, `Completed deposit`, `Action failed / claim preserved`, and `Beneficiary reclaim`). Click the preview to open the video file.
+
+<p align="center">
+<a href="assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
+  <img src="assets/demo/orbitra-demo-preview.gif" alt="Orbitra product demo animated preview" width="100%">
+</a>
+</p>
+
+- **Video file:** [Orbitra-Product-Demo.mp4](assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
+- **Subtitles:** [Orbitra-Product-Demo.srt](assets/demo/Orbitra-Product-Demo.srt)
+
 ## Reading order for judges
 
 1. [Interactive demo](https://orbitra.zerovant-labs.tech/demo) and [demo guide](DEMO.md) - inspect recorded testnet transactions without a funded wallet; fixture replay is labelled separately.

@@ -12,6 +12,7 @@ One treasury. Multiple chains. Verify every outcome.
 [**Launch testnet app**](https://orbitra.zerovant-labs.tech/app) &nbsp;|&nbsp;
 [**Documentation**](docs/README.md) &nbsp;|&nbsp;
 [**Demo guide**](docs/DEMO.md) &nbsp;|&nbsp;
+[**Demo video**](docs/assets/demo/Orbitra-Product-Demo.mp4) &nbsp;|&nbsp;
 [**On-chain evidence**](#on-chain-verification-evidence)
 
 <sub>Testnet prototype &nbsp;|&nbsp; Unaudited &nbsp;|&nbsp; Stellar Testnet + Ethereum Sepolia &nbsp;|&nbsp; Test assets only &nbsp;|&nbsp; [License](LICENSE)</sub>
@@ -202,6 +203,19 @@ Recovery applies **only** to funds that reached `OrbitraVault` on the outbound C
 ---
 
 ## Product
+
+### Demo video preview
+
+Narrated walkthrough (`02:12`, 1080p 30 fps) captured against `https://orbitra.zerovant-labs.tech`: workspace wallet picker (`/app/onboarding`), Policies and Overview navigation, search menu, and all four `/demo` settlement replay scenarios (`Policy denial`, `Completed deposit`, `Action failed / claim preserved` over the `1.50` cap, and `Beneficiary reclaim` down to `0.000000`). Click the preview to open the full MP4 in GitHub.
+
+<p align="center">
+<a href="docs/assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
+  <img src="docs/assets/demo/orbitra-demo-preview.gif" alt="Orbitra product demo animated preview: wallet onboarding, policy workspace, and interactive settlement replay." width="100%">
+</a>
+</p>
+
+- **Full narrated MP4 (`02:12`, 1080p):** [docs/assets/demo/Orbitra-Product-Demo.mp4](docs/assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
+- **English subtitles (`.srt`):** [docs/assets/demo/Orbitra-Product-Demo.srt](docs/assets/demo/Orbitra-Product-Demo.srt)
 
 ### Web app
 

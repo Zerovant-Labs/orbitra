@@ -10,7 +10,7 @@ Draft submission content for DoraHacks `stellar-hacks-full-orbit` (`2026-12-14 0
 - **Short Summary:** Policy-controlled, recoverable cross-chain treasury settlement between Stellar Testnet and Ethereum Sepolia.
 - **Live Testnet App:** `https://orbitra.zerovant-labs.tech` (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`)
 - **Active Branch / R2.1 Manifest:** `main` (R3 integration wave merged over `R2.1`); live deployment bound to [config/testnet.manifest.json](../../config/testnet.manifest.json) (`revision = R2.1`, `specDigest = e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`)
-- **Demo Video URL:** `PENDING` (record using [demo-script.md](demo-script.md))
+- **Demo Video URL:** [Orbitra-Product-Demo.mp4](https://github.com/Zerovant-Labs/orbitra/blob/main/docs/assets/demo/Orbitra-Product-Demo.mp4) ([raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4), [English SRT](https://github.com/Zerovant-Labs/orbitra/blob/main/docs/assets/demo/Orbitra-Product-Demo.srt))
 - **Fresh R3 Browser Wallet Proofs (`L-R3-01`..`L-R3-13`):** `PENDING` (`L-R3-01`, `L-R3-02`, and `L-R3-08` partial artifacts recorded on `2026-12-20`)
 
 ## Problem
