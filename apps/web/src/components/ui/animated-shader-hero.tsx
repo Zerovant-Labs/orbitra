@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { OrbitraMark } from "../brand";
 
-export type HeroLight = "ember" | "dark";
+export type HeroLight = "ember" | "light";
 
 export interface ShaderHeroVerdict {
   label: string;
@@ -59,16 +59,16 @@ const THEMES: Record<HeroLight, LightTheme> = {
       { core: "#ff5a2a", glow: "rgba(230, 50, 20, 0.8)" },
     ],
   },
-  dark: {
-    base: "#09090b",
-    glowInner: "rgba(200, 204, 220, 0.10)",
-    glowOuter: "rgba(120, 124, 140, 0.05)",
-    smoke: ["#7d808a", "#a9acb7", "#5f626d", "#c9ccd6"],
-    smokeAlpha: 0.9,
+  light: {
+    base: "#f6f4ef",
+    glowInner: "rgba(224, 120, 47, 0.16)",
+    glowOuter: "rgba(196, 83, 27, 0.06)",
+    smoke: ["#e6ddd2", "#dcd1c4", "#f0d6c2", "#cfd7e6"],
+    smokeAlpha: 0.42,
     embers: [
-      { core: "#ffffff", glow: "rgba(225, 228, 240, 0.75)" },
-      { core: "#f2dcae", glow: "rgba(240, 200, 130, 0.7)" },
-      { core: "#ffd9a0", glow: "rgba(255, 180, 100, 0.7)" },
+      { core: "#c4531b", glow: "rgba(196, 83, 27, 0.42)" },
+      { core: "#e0782f", glow: "rgba(224, 120, 47, 0.36)" },
+      { core: "#946400", glow: "rgba(148, 100, 0, 0.28)" },
     ],
   },
 };
@@ -335,7 +335,7 @@ function useSmokeAndEmbers(light: HeroLight) {
         // Embers fly up and to the right at exactly 45 degrees (+x, -y), fading in and out over their life.
         ctx.save();
         try {
-          ctx.globalCompositeOperation = "lighter";
+          ctx.globalCompositeOperation = light === "light" ? "source-over" : "lighter";
           ctx.lineCap = "round";
           for (const e of embers) {
             if (!reducedMotion) {
@@ -358,10 +358,10 @@ function useSmokeAndEmbers(light: HeroLight) {
             const tx = e.x - COS45 * e.tail;
             const ty = e.y + SIN45 * e.tail;
             const trail = ctx.createLinearGradient(tx, ty, e.x, e.y);
-            trail.addColorStop(0, "rgba(255, 90, 30, 0)");
+            trail.addColorStop(0, light === "light" ? "rgba(196, 83, 27, 0)" : "rgba(255, 90, 30, 0)");
             trail.addColorStop(0.7, tone.glow);
             trail.addColorStop(1, tone.core);
-            ctx.globalAlpha = alpha * 0.85;
+            ctx.globalAlpha = alpha * (light === "light" ? 0.55 : 0.85);
             ctx.strokeStyle = trail;
             ctx.lineWidth = Math.max(1.2, e.size * 0.7);
             ctx.beginPath();
@@ -425,12 +425,30 @@ export function AnimatedShaderHero({
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
-      const next: HeroLight = saved === "dark" ? "dark" : "ember";
+      const next: HeroLight = saved === "light" ? "light" : "ember";
       setLight(next);
       document.documentElement.setAttribute("data-theme", next);
     } catch {
       document.documentElement.setAttribute("data-theme", "ember");
     }
+
+    const onThemeChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      const next: HeroLight = detail === "light" ? "light" : "ember";
+      setLight(next);
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== STORAGE_KEY) return;
+      const next: HeroLight = event.newValue === "light" ? "light" : "ember";
+      setLight(next);
+      document.documentElement.setAttribute("data-theme", next);
+    };
+    window.addEventListener("orbitra-theme-change", onThemeChange);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("orbitra-theme-change", onThemeChange);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   const chooseLight = useCallback((next: HeroLight) => {
@@ -441,6 +459,7 @@ export function AnimatedShaderHero({
     } catch {
       /* storage unavailable */
     }
+    window.dispatchEvent(new CustomEvent("orbitra-theme-change", { detail: next }));
   }, []);
 
   useEffect(() => {
@@ -471,8 +490,8 @@ export function AnimatedShaderHero({
           >
             Ember
           </button>
-          <button type="button" aria-pressed={light === "dark"} onClick={() => chooseLight("dark")}>
-            Dark
+          <button type="button" aria-pressed={light === "light"} onClick={() => chooseLight("light")}>
+            Light
           </button>
         </div>
       </div>

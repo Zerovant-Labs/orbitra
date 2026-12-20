@@ -249,19 +249,19 @@ def run_home_interactions(browser, base_url: str) -> None:
         page.set_viewport_size({"width": 1440, "height": 900})
         page.wait_for_timeout(80)
 
-        # Toggle Hero lighting: Ember -> Dark -> Ember
-        dark_btn = page.locator('[aria-label="Hero lighting"] button', has_text="Dark")
+        # Toggle Hero lighting: Ember -> Light -> Ember
+        light_btn = page.locator('[aria-label="Hero lighting"] button', has_text="Light")
         ember_btn = page.locator('[aria-label="Hero lighting"] button', has_text="Ember")
-        dark_btn.click()
+        light_btn.click()
         page.wait_for_timeout(80)
-        after_dark = page.evaluate(
+        after_light = page.evaluate(
             """() => ({
               theme: document.documentElement.getAttribute('data-theme'),
               light: document.querySelector('section.orb-landing')?.getAttribute('data-light'),
             })"""
         )
-        assert after_dark["theme"] == "dark" and after_dark["light"] == "dark", (
-            f"Dark theme toggle failed: {after_dark}"
+        assert after_light["theme"] == "light" and after_light["light"] == "light", (
+            f"Light theme toggle failed: {after_light}"
         )
         ember_btn.click()
         page.wait_for_timeout(80)
@@ -324,7 +324,7 @@ def run_home_interactions(browser, base_url: str) -> None:
             "Seventh-digit dust guard warning did not render interactively"
         )
 
-        print("[PASS] Home + /app interactive suite (assets, Ember/Dark toggle, rail/stage/role tabs, policies, new transfer)", flush=True)
+        print("[PASS] Home + /app interactive suite (assets, Ember/Light toggle, rail/stage/role tabs, policies, new transfer)", flush=True)
     finally:
         context.close()
 

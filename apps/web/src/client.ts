@@ -640,7 +640,7 @@ export interface WorkspaceState {
   activeNetwork: NetworkId;
   activeAddress: string;
   simulatedState: "normal" | ScreenStateKey;
-  theme: "ember" | "dark";
+  theme: "ember" | "light";
   activeTreasuryId: string;
   treasuries: Treasury[];
   accounts: AccountBinding[];
@@ -1353,7 +1353,7 @@ export interface TreasuryContextValue {
   setWalletConnected: (connected: boolean) => void;
   setActiveNetwork: (network: NetworkId) => void;
   setSimulatedState: (sim: "normal" | ScreenStateKey) => void;
-  setTheme: (theme: "ember" | "dark") => void;
+  setTheme: (theme: "ember" | "light") => void;
   switchTreasury: (treasuryId: string) => void;
   refreshObservations: () => void;
   clearToast: () => void;
@@ -1472,7 +1472,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           parsed.mode === "LOCAL" &&
           Array.isArray(parsed.treasuries)
         ) {
-          const normalizedTheme = parsed.theme === "dark" ? "dark" : "ember";
+          const normalizedTheme = parsed.theme === "light" ? "light" : "ember";
           setState((prev) => ({
             ...prev,
             ...parsed,
@@ -1732,17 +1732,33 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
   }, [state, hydrated]);
 
   useEffect(() => {
-    if (typeof document === "undefined") {
+    if (typeof window === "undefined") {
       return;
     }
-    const next = state.theme === "dark" ? "dark" : "ember";
-    document.documentElement.setAttribute("data-theme", next);
     try {
-      window.localStorage.setItem("orbitra-hero-light", next);
+      const saved = window.localStorage.getItem("orbitra-hero-light");
+      const next = saved === "light" ? "light" : "ember";
+      setState((prev) => (prev.theme === next ? prev : { ...prev, theme: next }));
+      document.documentElement.setAttribute("data-theme", next);
     } catch {
       /* Ignore storage unavailable */
     }
-  }, [state.theme]);
+    const onThemeChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      const next = detail === "light" ? "light" : "ember";
+      setState((prev) => (prev.theme === next ? prev : { ...prev, theme: next }));
+    };
+    window.addEventListener("orbitra-theme-change", onThemeChange);
+    return () => window.removeEventListener("orbitra-theme-change", onThemeChange);
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === "undefined" || !hydrated) {
+      return;
+    }
+    const next = state.theme === "light" ? "light" : "ember";
+    document.documentElement.setAttribute("data-theme", next);
+  }, [state.theme, hydrated]);
 
   const activeTreasury = useMemo(
     () => state.treasuries.find((t) => t.id === state.activeTreasuryId) ?? null,
@@ -1868,8 +1884,20 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  const setTheme = useCallback((theme: "ember" | "dark") => {
-    setState((prev) => ({ ...prev, theme, toast: TOAST_COPY.saved }));
+  const setTheme = useCallback((theme: "ember" | "light") => {
+    const next = theme === "light" ? "light" : "ember";
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-theme", next);
+    }
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem("orbitra-hero-light", next);
+      } catch {
+        /* Ignore storage unavailable */
+      }
+      window.dispatchEvent(new CustomEvent("orbitra-theme-change", { detail: next }));
+    }
+    setState((prev) => ({ ...prev, theme: next, toast: TOAST_COPY.saved }));
   }, []);
 
   const clearToast = useCallback(() => {

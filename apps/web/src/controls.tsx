@@ -2747,10 +2747,10 @@ export function SettingsView() {
             id="set-theme-select"
             className="orb-select"
             value={state.theme}
-            onChange={(e) => setTheme(e.target.value as "ember" | "dark")}
+            onChange={(e) => setTheme(e.target.value as "ember" | "light")}
           >
             <option value="ember">Ember</option>
-            <option value="dark">Dark</option>
+            <option value="light">Light</option>
           </select>
         </div>
         <div>
@@ -2758,7 +2758,7 @@ export function SettingsView() {
             type="button"
             className="orb-btn orb-btn-secondary"
             onClick={() =>
-              setTheme(state.theme === "dark" ? "ember" : "dark")
+              setTheme(state.theme === "light" ? "ember" : "light")
             }
           >
             Change theme

@@ -17,6 +17,7 @@ const HEADER_LINKS: readonly { label: string; href: string; isPrimaryAction?: bo
 export function SiteHeaderNav({ brandSlot }: { brandSlot?: ReactNode }) {
   const pathname = usePathname() || "/";
   const [menuOpen, setMenuOpen] = useState(false);
+  const [theme, setTheme] = useState<"ember" | "light">("ember");
   const toggleRef = useRef<HTMLButtonElement | null>(null);
   const drawerId = useId();
   const prevPathnameRef = useRef(pathname);
@@ -24,12 +25,42 @@ export function SiteHeaderNav({ brandSlot }: { brandSlot?: ReactNode }) {
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem("orbitra-hero-light");
-      const theme = saved === "dark" ? "dark" : "ember";
-      document.documentElement.setAttribute("data-theme", theme);
+      const next = saved === "light" ? "light" : "ember";
+      setTheme(next);
+      document.documentElement.setAttribute("data-theme", next);
     } catch {
       document.documentElement.setAttribute("data-theme", "ember");
     }
+
+    const onThemeChange = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      setTheme(detail === "light" ? "light" : "ember");
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== "orbitra-hero-light") return;
+      const next = event.newValue === "light" ? "light" : "ember";
+      setTheme(next);
+      document.documentElement.setAttribute("data-theme", next);
+    };
+    window.addEventListener("orbitra-theme-change", onThemeChange);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("orbitra-theme-change", onThemeChange);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
+
+  function toggleTheme() {
+    const next = theme === "light" ? "ember" : "light";
+    setTheme(next);
+    document.documentElement.setAttribute("data-theme", next);
+    try {
+      window.localStorage.setItem("orbitra-hero-light", next);
+    } catch {
+      /* storage unavailable */
+    }
+    window.dispatchEvent(new CustomEvent("orbitra-theme-change", { detail: next }));
+  }
 
   useEffect(() => {
     if (prevPathnameRef.current !== pathname) {
@@ -97,6 +128,25 @@ export function SiteHeaderNav({ brandSlot }: { brandSlot?: ReactNode }) {
         </nav>
 
         <div className="orb-header-actions">
+          <button
+            type="button"
+            className="orb-theme-toggle"
+            aria-label={theme === "light" ? "Switch to Ember theme" : "Switch to Light theme"}
+            aria-pressed={theme === "light"}
+            onClick={toggleTheme}
+          >
+            {theme === "light" ? (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
+            ) : (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+              </svg>
+            )}
+            <span>{theme === "light" ? "Ember" : "Light"}</span>
+          </button>
           <button
             ref={toggleRef}
             type="button"

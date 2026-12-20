@@ -252,27 +252,31 @@ async function stopChildProcess(proc: ChildProcess | null): Promise<void> {
 }
 
 describe("E08-A design tokens, safety, and shell", () => {
-  test("design-system.md light/dark tokens, grid, tabular-nums, and reduced-motion rules exist in theme.css", () => {
+  test("design-system.md ember/light tokens, grid, tabular-nums, and reduced-motion rules exist in theme.css", () => {
     const css = fs.readFileSync(path.join(WEB_DIR, "app/theme.css"), "utf8");
     const requiredTokens = [
+      // Ember (default warm dark)
       "#0d0708",
-      "#09090b",
       "#161012",
-      "#121215",
       "#F5F0EB",
-      "#F4F4F5",
       "#C2B8B3",
-      "#A1A1AA",
       "#7A6E70",
-      "#52525B",
       "#FF8A4C",
-      "#E4E4E7",
       "#EAE4DD",
-      "#FAFAFA",
       "#FFD183",
       "#FFADB8",
       "#C9BFBA",
-      "#D4D4D8",
+      // Light (warm cream redesign)
+      "#f6f4ef",
+      "#ffffff",
+      "#f1eee8",
+      "#131518",
+      "#555a61",
+      "#767b82",
+      "#b54a16",
+      "#13734d",
+      "#8a5300",
+      "#b3313b",
       "tabular-nums",
       "ui-monospace",
       "system-ui",
