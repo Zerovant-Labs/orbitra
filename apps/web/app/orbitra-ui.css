@@ -313,7 +313,7 @@ td .small{display:block;white-space:normal}
 .footer a:not(.brand):hover{color:var(--text);transform:translateX(3px)}
 .footer .bottomline a{display:inline;margin:0}
 .footer p{font-size:13px;margin-top:16px;max-width:270px}
-.footer-wordmark{--gr:0px;--gx:50%;--gy:50%;--lit:#ffd3ad;--lit2:#ff8a5c;--lit3:#e58bd6;position:relative;z-index:0;font-family:Display,Body,sans-serif;font-weight:600;font-size:clamp(90px,21vw,300px);letter-spacing:-.07em;line-height:.8;text-align:center;margin:10px 0 -8px;background:radial-gradient(var(--gr) circle at var(--gx) var(--gy),var(--lit),var(--lit2) 35%,var(--lit3) 55%,transparent 72%),linear-gradient(180deg,color-mix(in srgb,var(--text) 14%,transparent),transparent 85%);-webkit-background-clip:text;background-clip:text;color:transparent;user-select:none;white-space:nowrap}
+.footer-wordmark{--gr:150px;--gx:50%;--gy:58%;--lit:#ffd3ad;--lit2:#ff8a5c;--lit3:#e58bd6;position:relative;z-index:0;font-family:Display,Body,sans-serif;font-weight:600;font-size:clamp(90px,21vw,300px);letter-spacing:-.07em;line-height:.8;text-align:center;margin:10px 0 -8px;background:radial-gradient(var(--gr) circle at var(--gx) var(--gy),var(--lit),var(--lit2) 35%,var(--lit3) 55%,transparent 72%),linear-gradient(180deg,color-mix(in srgb,var(--text) 14%,transparent),transparent 85%);-webkit-background-clip:text;background-clip:text;color:transparent;user-select:none;white-space:nowrap}
 .footer-wordmark .c{display:inline-block;background:inherit;-webkit-background-clip:text;background-clip:text}
 .bottomline{position:relative;z-index:1;border-top:1px solid var(--line);padding-top:18px;font-size:12px;color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:14px}
 .bottomline .flex a{color:var(--muted)}
@@ -778,19 +778,18 @@ html[data-theme=light] .orb-hero-starfield{opacity:.96}
 #hero-graph,.hero-home .prooftape,.graph .tabs{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 .graph .tabs{background:var(--bg-elev);border-color:var(--line2)}
 html[data-theme=light] .graph .tabs{background:var(--surface)}
-body::before,body::after,.aurora,.cursor-glow,.zone-glow,.footer-glow,.hero-sub::before,.spot-text::after,.status-track::after{display:none!important}
+body::before,body::after,.aurora,.cursor-glow,.zone-glow,.hero-sub::before,.spot-text::after,.status-track::after{display:none!important}
 .pub-header .pub-nav,.pub-header.is-scrolled .pub-nav,.app-top,.doc-results,.toast,dialog::backdrop,.backdrop.open{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 .pub-header .pub-nav{background:transparent!important}
 .pub-header.is-scrolled .pub-nav{background:var(--bg-elev)!important}
 html[data-theme=light] .pub-header.is-scrolled .pub-nav{background:var(--surface)!important}
 .app-sidebar,.footer,.card,.graph{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-.footer-wordmark{background:linear-gradient(180deg,color-mix(in srgb,var(--text) 20%,transparent),color-mix(in srgb,var(--text) 5%,transparent) 85%)!important;-webkit-background-clip:text!important;background-clip:text!important}
-html[data-theme=ember] :is(.app-sidebar,.footer){background:var(--bg-elev)}
-/* Gradient surfaces become solid */
-.prooftape,.graph,.doc-pagination a,dialog,.app-sidebar,.footer,.code-panel,.flow-detail .flow-big{background:var(--surface)}
+html[data-theme=ember] .app-sidebar{background:var(--bg-elev)}
+/* Gradient surfaces become solid; footer keeps its subtle bottom fade and interactive wordmark glow */
+.prooftape,.graph,.doc-pagination a,dialog,.app-sidebar,.code-panel,.flow-detail .flow-big{background:var(--surface)}
 .graph:after,.cta-band::before{display:none}
 .cta-band{background:var(--surface)}
-.app-sidebar,.footer{background:var(--bg-elev)}
+.app-sidebar{background:var(--bg-elev)}
 .iconbox,html:root .iconbox{background:var(--tint);border-color:var(--line);border-radius:8px}
 .nav-hover,.tab-ind{background:var(--surface2);border:1px solid var(--line)}
 .path-node.selected,.flowstep.active,.navitem.active{background:var(--tint)}
@@ -859,7 +858,7 @@ html[data-theme=light] body{
     var(--bg);
   background-attachment:fixed;
 }
-html[data-theme=light] :is(.app-sidebar,.footer){background:var(--bg-elev)}
+html[data-theme=light] .app-sidebar{background:var(--bg-elev)}
 html[data-theme=light] .hero-grid{opacity:.45}
 
 /* ---------- Light theme cards: clean flat hairline surfaces without frosted blur ---------- */
@@ -918,7 +917,7 @@ html[data-theme=ember] body{
     var(--bg);
   background-attachment:fixed;
 }
-html[data-theme=ember] :is(.app-sidebar,.footer){background:var(--bg-elev)}
+html[data-theme=ember] .app-sidebar{background:var(--bg-elev)}
 html[data-theme=ember] .hero-grid{opacity:.45}
 html[data-theme=ember] .card,html[data-theme=ember] .prooftape,html[data-theme=ember] .graph{
   background:none;border:0;border-top:1px dashed var(--line3);

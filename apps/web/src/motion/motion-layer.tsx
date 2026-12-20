@@ -530,8 +530,8 @@ export function MotionLayer() {
           const fx = G.quickTo(glow, "x", { duration: 0.68, ease: "power3" }), fy = G.quickTo(glow, "y", { duration: 0.68, ease: "power3" });
           const gp = { x: 0, y: 0 };
           const gxT = G.quickTo(gp, "x", { duration: 0.5, ease: "power3", onUpdate: () => wm.style.setProperty("--gx", gp.x + "px") }), gyT = G.quickTo(gp, "y", { duration: 0.5, ease: "power3", onUpdate: () => wm.style.setProperty("--gy", gp.y + "px") });
-          const gr = { r: 0 }; const setR = (v: number) => G.to(gr, { r: v, duration: 0.7, ease: "power3.out", overwrite: true, onUpdate: () => wm.style.setProperty("--gr", gr.r + "px") });
-          on(foot, "pointerenter", () => setR(300)); on(foot, "pointerleave", () => setR(0));
+          const gr = { r: 150 }; const setR = (v: number) => G.to(gr, { r: v, duration: 0.7, ease: "power3.out", overwrite: true, onUpdate: () => wm.style.setProperty("--gr", gr.r + "px") });
+          on(foot, "pointerenter", () => setR(320)); on(foot, "pointerleave", () => setR(150));
           on(foot, "pointermove", (ev: PointerEvent) => { const r = foot.getBoundingClientRect(); fx(ev.clientX - r.left); fy(ev.clientY - r.top); const w = wm.getBoundingClientRect(); gxT(ev.clientX - w.left); gyT(ev.clientY - w.top); });
         }
       }
