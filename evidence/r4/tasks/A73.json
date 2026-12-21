@@ -1,0 +1,15 @@
+{
+  "mode": "LOCAL", "packet": "A73", "lane": "E07", "generation": 1, "baseSha": "936aa1b", "branch": "work/A73/g1",
+  "changed": ["crates/agent/src/lib.rs", "crates/sdk/src/lib.rs", "packages/sdk/src/index.ts", "tests/e07/E07-B.rs", "evidence/r4/cases/RISK-12.json", "evidence/r4/cases/RISK-18.json"],
+  "summary": "Agent: Hold/Verdict (schema 1) with config_digest over every policy/delegation rule input, evaluate_verdict computing all holds without short circuit (rule key, observed, threshold, observed_at, evidence age, next step; unparsable input yields None, never an invented value; planner-only refusals surface as planner.* holds), ArchivedVerdict::replay and ::reevaluate (changed config gives a distinct verdict with the original preserved in supersedes). Verdict::to_json is the wire form. Rust SDK json::decode_verdict and TS parseVerdict decode it, reject unknown schema and outcome/holds contradictions. Existing readers and Planner::evaluate_plan are unchanged.",
+  "initialGap": "Before this packet no hold carried rule key, observation, threshold or age: PlannerError carried only a message; verdict inputs were unversioned and config changes could not be replayed.",
+  "commands": [
+    {"cmd": "cargo test -p orbitra-sdk --test e07_suite", "result": "PASS 12/12 (3 new: risk_12 x2, risk_18)"},
+    {"cmd": "bash scripts/verify-worker.sh E07", "result": "PASS exit 0: cargo fmt, clippy, cargo test, pnpm sdk+generated-types typecheck, sdk node tests 6/6 (node v25.2.1 vs wanted 22.22.0: engine warning only)"}
+  ],
+  "reasonCodes": ["policy.per_intent", "policy.daily", "policy.exposure", "delegation.cap", "balance.available", "policy.fee_cap", "policy.native_cap", "balance.native", "policy.minimum", "evidence.source_age", "evidence.destination_age", "quote.expiry", "treasury.paused", "delegation.revoked", "evidence.source_stale", "evidence.destination_stale", "planner.<ErrorCode>"],
+  "migration": "Additive. Old readers and Planner::evaluate_plan/compare_verdicts unchanged. New verdict consumers must check schema==1. Rollback: stop calling evaluate_verdict; no stored data format depends on it yet.",
+  "unavailable": ["integrated proof with API/ledger (E06) persisting archived verdicts", "peer E01 review on a distinct session", "TS parseVerdict has no runtime test: packages/sdk/test is outside this packet's diff (typecheck only)", "no mutation testing run"],
+  "limitations": ["quote.expiry hold reports threshold as last valid second (expires_at-1)", "hold set covers planner numeric/time rules; identity, route and asset binding refusals appear only as the generic planner.* hold", "config_digest uses Debug formatting for actions/state, stable only while those enums keep their names"],
+  "humanSteps": []
+}
