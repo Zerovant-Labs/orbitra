@@ -1,0 +1,12 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "15aa42a",
+  "branch": "work/A71/g1",
+  "case": "AGT-14",
+  "result": "PASS (local sim)",
+  "test": "agt_14_actor_trace_spans_proposal_intervention_intent_destination_finance",
+  "expected": "trace_actor follows agent via trace id through proposal, admin intervention, intent, destination, finance; gaps listed in missing; other treasury empty; tampered chain refused",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; integrated proof (live grant, signed proposal, API audit) not run."
+}
