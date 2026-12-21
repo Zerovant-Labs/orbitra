@@ -121,6 +121,25 @@ pub fn parse_attestation_fixture_json(input: &str) -> Result<AttestationReceipt,
     })
 }
 
+/// Bind an attestation to the exact message bytes: hash and nonce must both match.
+pub fn bind_attestation_to_message(
+    att: &AttestationReceipt,
+    raw: &[u8],
+) -> Result<crate::message::CctpV2Message, crate::message::CctpError> {
+    use crate::message::{decode_v2, CctpError};
+    if att.status != "complete" {
+        return Err(CctpError::InvalidProof("attestation not complete"));
+    }
+    if sha256(raw) != att.message_hash {
+        return Err(CctpError::InvalidProof("attestation message hash mismatch"));
+    }
+    let msg = decode_v2(raw)?;
+    if msg.nonce != att.nonce {
+        return Err(CctpError::InvalidProof("attestation nonce mismatch"));
+    }
+    Ok(msg)
+}
+
 pub fn extract_attestation_metadata(att: &AttestationReceipt) -> Metadata {
     Metadata::CircleV2 {
         nonce: att.nonce,
