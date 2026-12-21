@@ -97,10 +97,17 @@ def intent_v1_body(i: dict) -> bytes:
     )
 
 
+def typed_beneficiary(raw: bytes) -> bytes:
+    """D-070: typed beneficiary = u8 kind + raw payload. 0x01 EVM 20 bytes, 0x02 Stellar 32 bytes; else reject."""
+    want = {1: 20, 2: 32}
+    assert raw and raw[0] in want and len(raw) == 1 + want[raw[0]], "invalid typed beneficiary"
+    return raw
+
+
 def legs_digest(legs: list) -> str:
     out = b"ORBITRA/LEGS/1\0" + _u(len(legs), 1)
     for leg in legs:
-        beneficiary = bytes.fromhex(leg["beneficiary"][2:])
+        beneficiary = typed_beneficiary(bytes.fromhex(leg["beneficiary"][2:]))
         out += (
             _u(leg["position"], 1)
             + _b32(leg["payeeVersionDigest"])
@@ -180,6 +187,12 @@ def check_intent_v2_golden(path: Path, error_codes: set) -> int:
             assert case["digest"] != by_id[case["mutatesFrom"]]["digest"], case["id"]
         if "v1Digest" in case:
             assert digest_v1(i) == case["v1Digest"] and case["v1Digest"] != case["digest"], case["id"]
+    for bad in rec["invalidTypedBeneficiaries"]:  # D-070 negatives must be rejected by the serializer
+        try:
+            typed_beneficiary(bytes.fromhex(bad["hex"][2:]))
+        except AssertionError:
+            continue
+        raise AssertionError("accepted invalid typed beneficiary " + bad["id"])
     required = {
         "human-grant-zero", "delegated-grant", "insufficient-gross", "altered-leg-order",
         "network-swap", "expired", "wrong-decimal-scale", "legacy-v1-success",
