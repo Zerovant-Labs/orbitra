@@ -11,5 +11,12 @@
   "limit": "legId is SHA-256 scoped hash over event id, intent id, position 0, not keccak256 of plan digest; wire ReceiptLeg has no separate event index; API and UI consumers not wired",
   "tests": [
     "e02_c_tests::evd_02_single_leg_receipt_projects_one_complete_leg"
+  ],
+  "reviewFixes": [
+    {
+      "utc": "2026-12-21T10:44:35Z",
+      "finding": "independent review: leg id used invented ORBITRA/PLAN/1 stand-in digest",
+      "fix": "Review fix: project_receipt_legs now takes the F00 v2 ordered-legs digest as Option<&[u8;32]>; None is a typed InvalidInput error, no stand-in digest. Test evd_02_leg_id_matches_independent_keccak_vectors uses golden case 0 plan digest 0x9e392c46...4afa and leg ids computed by an independent pure-python Keccak (leg0 0xfffffe70...2f3c, leg1 0xaacdb337...dd2b). Remaining: callers (E06 indexer/API) must supply the digest from the v2 intent."
+    }
   ]
 }

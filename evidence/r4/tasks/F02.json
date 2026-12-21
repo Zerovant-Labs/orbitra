@@ -96,5 +96,12 @@
       "contract-level generic revert (Solidity/Soroban) not newly proven; reducer-level covered",
       "peer E08 review, Docker, Stellar CLI unavailable"
     ]
-  }
+  },
+  "reviewFixes": [
+    {
+      "utc": "2026-12-21T10:44:35Z",
+      "finding": "independent review of 41b4351",
+      "fix": "See SET-07.json and EVD-02.json reviewFixes. verify-worker.sh E02 exit 0 (19 settlement tests, 6 forge); cargo check --workspace --all-targets exit 0."
+    }
+  ]
 }

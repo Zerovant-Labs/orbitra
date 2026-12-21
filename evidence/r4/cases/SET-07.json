@@ -24,5 +24,12 @@
     ],
     "mutationChecked": true,
     "remaining": "guard only for assets with an Opening posting"
-  }
+  },
+  "reviewFixes": [
+    {
+      "utc": "2026-12-21T10:44:35Z",
+      "finding": "independent review: guard narrow, six buckets unguarded",
+      "fix": "Review fix: post() now also rejects negative held, transit, fees, claim, deposit and beneficiary (Overdraw, atomic); Bridge may go negative. Test set_07_post_rejects_negative_non_bridge_buckets_but_bridge_may_go_negative; mutation (guard disabled) fails it. Still shortcut: Free guarded only on assets with an Opening posting."
+    }
+  ]
 }
