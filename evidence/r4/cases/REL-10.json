@@ -1,0 +1,10 @@
+{
+  "case": "REL-10",
+  "task": "A13",
+  "level": "local-simulated",
+  "test": "rel_10_archived_hold_restores_before_spending_without_duplicate_or_loss",
+  "expected": "archived HELD hold fails closed (State) until restored; after restore no duplicate reserve/grant (Replay), hold intact, one dispatch only",
+  "actual": "pass",
+  "command": "bash scripts/verify-worker.sh E01",
+  "open": "live testnet archival and indexer restart unverified"
+}
