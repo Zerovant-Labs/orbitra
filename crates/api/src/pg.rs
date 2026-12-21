@@ -25,6 +25,7 @@ const MIGRATION_0004_SQL: &str = include_str!("../../../migrations/0004_r3_prepa
 const MIGRATION_0005_SQL: &str = include_str!("../../../migrations/0005_r3_observations.sql");
 const MIGRATION_0006_SQL: &str = include_str!("../../../migrations/0006_r3_durable_actions.sql");
 const MIGRATION_0007_SQL: &str = include_str!("../../../migrations/0007_r3_treasury_roles.sql");
+const MIGRATION_0008_SQL: &str = include_str!("../../../migrations/0008_r4_evidence.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -460,6 +461,19 @@ impl PgStore {
                     .execute(&mut *conn)
                     .await
                     .map_err(|e| format!("apply 0007_r3_treasury_roles.sql failed: {e}"))?;
+            }
+            let has_inbox_evidence: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns \
+                 WHERE table_schema = 'public' AND table_name = 'orb_inbox' AND column_name = 'evidence_digest')",
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| format!("schema check 0008 failed: {e}"))?;
+            if !has_inbox_evidence {
+                sqlx::raw_sql(MIGRATION_0008_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0008_r4_evidence.sql failed: {e}"))?;
             }
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
@@ -3618,6 +3632,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0005_SQL,
         MIGRATION_0006_SQL,
         MIGRATION_0007_SQL,
+        MIGRATION_0008_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {

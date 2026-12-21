@@ -1,0 +1,18 @@
+{
+  "case": "REL-11",
+  "task": "A61",
+  "title": "Handle finality delays, reorgs and indexer rewinds",
+  "mode": "LOCAL",
+  "status": "PARTIAL_LOCAL",
+  "tests": [
+    "ingest::rewind_tests::rel11_*",
+    "pg::tests::live_pg_a61_rel11_rewind_removes_evm_observation_across_two_clients"
+  ],
+  "result": "PARTIAL: EVM delay+remove, rewind to ancestor, append-only inverse, audit preserved, two clients, Stellar gap rescan range proven locally. Daemon wiring (calling rewind/gap from the live poller) is NOT done: crates/indexer/src/daemon.rs is outside the exclusive diff.",
+  "open": [
+    "daemon wiring of rewind (outside diff)",
+    "real process kill (SIGKILL) of an API/worker binary: simulated by dropped transaction and fresh in-memory store",
+    "live EVM/Stellar RPC reorg: no network use",
+    "separate reproduction and C2 CI on final candidate: not run here"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "case": "REL-12",
+  "task": "A61",
+  "title": "Durable idempotency, transaction identity, replay-safe events and restart",
+  "mode": "LOCAL",
+  "status": "PARTIAL_LOCAL",
+  "tests": [
+    "pg::tests::live_pg_a61_rel12_kill_before_and_after_persist_gives_one_effect"
+  ],
+  "result": "PARTIAL: kill before commit (rollback, 0 rows) and after commit (fresh store, two clients replay concurrently) give 1 inbox row per event, 1 outbox job, 1 posting, 5 transitions; older replay never moves checkpoint back. API submission identity (orb_broadcast_lease unique per preparation, idempotency key, tx_hash) was read, not changed and no new live test added there.",
+  "open": [
+    "daemon wiring of rewind (outside diff)",
+    "real process kill (SIGKILL) of an API/worker binary: simulated by dropped transaction and fresh in-memory store",
+    "live EVM/Stellar RPC reorg: no network use",
+    "separate reproduction and C2 CI on final candidate: not run here"
+  ]
+}
