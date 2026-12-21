@@ -287,6 +287,11 @@ pub struct InboxEntry {
     pub height: u64,
     pub position: u32,
     pub observed_at: Time,
+    /// Evidence digest, block hash and subject of the observation: a rewind needs them to find every effect.
+    pub evidence_id: Hash,
+    pub block_hash: Hash,
+    pub subject_id: Id,
+    pub treasury_id: Id,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -489,6 +494,10 @@ pub fn ingest(
                 height: ev.height,
                 position: ev.position,
                 observed_at: ev.observed_at.clone(),
+                evidence_id: ev.evidence_id.clone(),
+                block_hash: ev.block_hash.clone(),
+                subject_id: ev.subject_id.clone(),
+                treasury_id: ev.treasury_id.clone(),
             },
         );
 
@@ -530,6 +539,233 @@ pub fn ingest(
 
     *store = staged;
     Ok(out)
+}
+
+/// Inputs of one rewind to a common ancestor (reorg or provider regression). Evidence-bound: the
+/// `evidence_id` digest names the observation that proved the ancestor.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RewindRequest {
+    pub org_id: Id,
+    pub network: NetworkId,
+    pub stream: Text,
+    pub ancestor_height: u64,
+    pub ancestor_hash: Hash,
+    pub cursor: Text,
+    pub evidence_id: Hash,
+    pub evidence_location: Text,
+    pub observed_at: Time,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RewindOutcome {
+    pub replayed: bool,
+    pub removed_events: usize,
+    pub reversal_postings: usize,
+    pub incidents_opened: usize,
+}
+
+pub fn rewind_id(req: &RewindRequest) -> Id {
+    derive_scoped_uuid(
+        b"ORBITRA/REWIND/1",
+        &[
+            &req.org_id,
+            network_name(&req.network),
+            &req.stream,
+            &req.ancestor_height.to_string(),
+            &req.ancestor_hash,
+            &req.evidence_id,
+        ],
+    )
+}
+
+/// Append-only inverse of one posting, bound to the rewind evidence. Same derivation for memory and PG.
+pub fn reversal_entry(
+    orig: &LedgerEntry,
+    subject_id: &str,
+    rewind_evidence: &str,
+    at: &str,
+) -> LedgerEntry {
+    let leg = format!("rewind:{}", orig.posting_key);
+    // One reversal per original posting, ever: a second rewind over the same observation is a no-op.
+    let posting_key = derive_posting_key(&orig.org_id, subject_id, &leg, &orig.evidence_id);
+    LedgerEntry {
+        id: derive_scoped_uuid(b"ORBITRA/ENTRY/1", &[&orig.org_id, &posting_key]),
+        org_id: orig.org_id.clone(),
+        treasury_id: orig.treasury_id.clone(),
+        asset: orig.asset.clone(),
+        debit: orig.credit.clone(),
+        credit: orig.debit.clone(),
+        amount: orig.amount.clone(),
+        evidence_id: rewind_evidence.to_owned(),
+        posting_key,
+        occurred_at: at.to_owned(),
+    }
+}
+
+/// Rewind to the common ancestor: remove observations above it, append inverse postings (never edit
+/// or delete), open one incident per affected treasury, flag touched intents for reconciliation and
+/// move the checkpoint back. Replaying the same rewind changes nothing.
+pub fn rewind(
+    store: &mut IndexerStore,
+    req: &RewindRequest,
+) -> Result<RewindOutcome, IndexerError> {
+    if !is_valid_uuid(&req.org_id)
+        || !is_valid_hash(&req.ancestor_hash)
+        || !is_valid_hash(&req.evidence_id)
+        || !is_valid_rfc3339_utc(&req.observed_at)
+        || req.stream.is_empty()
+        || req.stream.len() > 256
+        || req.cursor.is_empty()
+        || req.cursor.len() > 256
+        || req.evidence_location.is_empty()
+        || req.evidence_location.len() > 256
+    {
+        return Err(IndexerError::InvalidInput("rewind request"));
+    }
+    let rid = rewind_id(req);
+    let net = network_name(&req.network).to_owned();
+    let cp_key = (req.org_id.clone(), net.clone(), req.stream.clone());
+    let cp = store
+        .checkpoints
+        .get(&cp_key)
+        .cloned()
+        .ok_or(IndexerError::InvalidInput("rewind without checkpoint"))?;
+    let prior_height: u64 = cp
+        .height
+        .parse()
+        .map_err(|_| IndexerError::InvalidInput("checkpoint height"))?;
+    if req.ancestor_height == prior_height && req.ancestor_hash == cp.block_hash {
+        return Ok(RewindOutcome {
+            replayed: true,
+            ..RewindOutcome::default()
+        });
+    }
+    if req.ancestor_height >= prior_height {
+        return Err(IndexerError::InvalidInput(
+            "rewind ancestor not behind checkpoint",
+        ));
+    }
+
+    let mut staged = store.clone();
+    let ev_key = (req.org_id.clone(), req.evidence_id.clone());
+    match staged.evidence.get(&ev_key) {
+        Some(e) if e.network != req.network || e.location != req.evidence_location => {
+            return Err(IndexerError::Conflict("evidence digest mismatch"));
+        }
+        Some(_) => {}
+        None => {
+            staged.evidence.insert(
+                ev_key,
+                Evidence {
+                    id: derive_scoped_uuid(b"ORBITRA/EVIDENCE/1", &[&req.org_id, &req.evidence_id]),
+                    org_id: req.org_id.clone(),
+                    network: req.network.clone(),
+                    digest: req.evidence_id.clone(),
+                    location: req.evidence_location.clone(),
+                    captured_at: req.observed_at.clone(),
+                },
+            );
+        }
+    }
+
+    let mut removed: Vec<InboxEntry> = staged
+        .inbox
+        .values()
+        .filter(|e| {
+            e.org_id == req.org_id && e.network == req.network && e.height > req.ancestor_height
+        })
+        .cloned()
+        .collect();
+    removed.sort_by(|a, b| {
+        (a.height, a.position, &a.event_key).cmp(&(b.height, b.position, &b.event_key))
+    });
+
+    let mut out = RewindOutcome {
+        removed_events: removed.len(),
+        ..RewindOutcome::default()
+    };
+    let mut treasuries: BTreeSet<Id> = BTreeSet::new();
+    for entry in &removed {
+        treasuries.insert(entry.treasury_id.clone());
+        let originals: Vec<LedgerEntry> = staged
+            .ledger
+            .iter()
+            .filter(|l| l.org_id == entry.org_id && l.evidence_id == entry.evidence_id)
+            .cloned()
+            .collect();
+        for orig in originals {
+            let rev = reversal_entry(&orig, &entry.subject_id, &req.evidence_id, &req.observed_at);
+            let key = (rev.org_id.clone(), rev.posting_key.clone());
+            if staged.ledger_keys.contains_key(&key) {
+                continue;
+            }
+            treasuries.insert(orig.treasury_id.clone());
+            staged.ledger_keys.insert(key, rev.clone());
+            staged.ledger.push(rev);
+            out.reversal_postings += 1;
+        }
+        if let Some(p) = staged.intents.get_mut(&entry.subject_id) {
+            p.reconciliation_required = true;
+            p.spend_suppressed = true;
+        }
+    }
+    for treasury_id in &treasuries {
+        let inc_id =
+            derive_scoped_uuid(b"ORBITRA/INCIDENT/1", &[&rid, treasury_id, "REORG_REWIND"]);
+        if !staged.incidents.iter().any(|i| i.id == inc_id) {
+            staged.incidents.push(Incident {
+                id: inc_id,
+                org_id: req.org_id.clone(),
+                treasury_id: treasury_id.clone(),
+                code: "REORG_REWIND".to_owned(),
+                evidence_id: req.evidence_id.clone(),
+                opened_at: req.observed_at.clone(),
+                closed: false,
+            });
+            out.incidents_opened += 1;
+        }
+        append_audit_event(
+            &mut staged,
+            AuditSpec {
+                org_id: &req.org_id,
+                treasury_id,
+                actor: "INDEXER",
+                kind: "ledger.rewind",
+                evidence_id: &req.evidence_id,
+                trace_id: &rid,
+                occurred_at: &req.observed_at,
+            },
+        )?;
+    }
+    staged.checkpoints.insert(
+        cp_key,
+        IndexerCheckpoint {
+            id: cp.id,
+            org_id: req.org_id.clone(),
+            network: req.network.clone(),
+            stream: req.stream.clone(),
+            height: req.ancestor_height.to_string(),
+            block_hash: req.ancestor_hash.clone(),
+            cursor: req.cursor.clone(),
+            updated_at: req.observed_at.clone(),
+        },
+    );
+    *store = staged;
+    Ok(out)
+}
+
+/// A Stellar-style ledger stream must be contiguous. Returns the inclusive ledger range to rescan when
+/// the next observed ledger skips past `checkpoint + 1`; `None` when contiguous or no checkpoint yet.
+pub fn detect_cursor_gap(
+    store: &IndexerStore,
+    org_id: &str,
+    network: &NetworkId,
+    stream: &str,
+    next_height: u64,
+) -> Option<(u64, u64)> {
+    let cp = store.checkpoint(org_id, network, stream)?;
+    let have: u64 = cp.height.parse().ok()?;
+    (next_height > have.saturating_add(1)).then(|| (have + 1, next_height - 1))
 }
 
 fn validate_observe_event(ev: &ObserveEvent) -> Result<(), IndexerError> {
@@ -2415,6 +2651,33 @@ pub fn ingest_pg(
     let mut staged = store.clone();
     let outcome = ingest(&mut staged, batch, now_rfc3339)?;
 
+    let sql = render_ingest_sql(
+        batch,
+        &staged,
+        [
+            prev_tr_len,
+            prev_le_len,
+            prev_au_len,
+            prev_ob_len,
+            prev_inc_len,
+        ],
+        now_rfc3339,
+    );
+    pg.exec_tenant_tx(&org_id, &sql)?;
+    *store = staged;
+    Ok(outcome)
+}
+
+/// Same SQL for the container path and the sqlx path. Every statement is idempotent (ON CONFLICT
+/// DO NOTHING; the checkpoint only moves forward), so replaying a persisted batch is a no-op.
+pub(crate) fn render_ingest_sql(
+    batch: &[ObserveEvent],
+    staged: &IndexerStore,
+    prev: [usize; 5],
+    now_rfc3339: &str,
+) -> String {
+    let org_id = &batch[0].org_id;
+    let [prev_tr_len, prev_le_len, prev_au_len, prev_ob_len, prev_inc_len] = prev;
     let mut sql = String::new();
     for ev in batch {
         let net_str = network_name(&ev.network);
@@ -2439,16 +2702,17 @@ pub fn ingest_pg(
             ev.subject_id
         ));
         sql.push_str(&format!(
-            "INSERT INTO orb_inbox (id, org_id, network, event_key, payload_hash, height, position, observed_at) VALUES \
-             ('{inbox_id}', '{org_id}', '{net_str}', '{}', '{}', {}, {}, '{}') \
+            "INSERT INTO orb_inbox (id, org_id, network, event_key, payload_hash, height, position, observed_at, evidence_digest, block_hash, subject_id, treasury_id) VALUES \
+             ('{inbox_id}', '{org_id}', '{net_str}', '{}', '{}', {}, {}, '{}', '{}', '{}', '{}', '{}') \
              ON CONFLICT (org_id, network, event_key) DO NOTHING;\n",
-            ev.event_key, ev.payload_hash, ev.height, ev.position, ev.observed_at
+            ev.event_key, ev.payload_hash, ev.height, ev.position, ev.observed_at, ev.evidence_id, ev.block_hash, ev.subject_id, ev.treasury_id
         ));
         sql.push_str(&format!(
             "INSERT INTO orb_indexer_checkpoint (id, org_id, network, stream, height, block_hash, cursor, updated_at) VALUES \
              ('{cp_id}', '{org_id}', '{net_str}', '{stream_esc}', {}, '{}', '{cursor_esc}', '{now_rfc3339}') \
              ON CONFLICT (org_id, network, stream) DO UPDATE SET \
-             height = EXCLUDED.height, block_hash = EXCLUDED.block_hash, cursor = EXCLUDED.cursor, updated_at = EXCLUDED.updated_at;\n",
+             height = EXCLUDED.height, block_hash = EXCLUDED.block_hash, cursor = EXCLUDED.cursor, updated_at = EXCLUDED.updated_at \
+             WHERE orb_indexer_checkpoint.height <= EXCLUDED.height;\n",
             ev.height, ev.block_hash
         ));
     }
@@ -2530,7 +2794,7 @@ pub fn ingest_pg(
     for inc in &staged.incidents[prev_inc_len..] {
         sql.push_str(&format!(
             "INSERT INTO orb_incident (id, org_id, treasury_id, code, evidence_id, opened_at, closed) VALUES \
-             ('{}', '{}', '{}', '{}', '{}', '{}', {});\n",
+             ('{}', '{}', '{}', '{}', '{}', '{}', {}) ON CONFLICT DO NOTHING;\n",
             inc.id,
             inc.org_id,
             inc.treasury_id,
@@ -2541,9 +2805,7 @@ pub fn ingest_pg(
         ));
     }
 
-    pg.exec_tenant_tx(&org_id, &sql)?;
-    *store = staged;
-    Ok(outcome)
+    sql
 }
 
 // ---- Deterministic cryptography & canonical helpers ----
@@ -2977,4 +3239,191 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
         out[i * 4..i * 4 + 4].copy_from_slice(&w.to_be_bytes());
     }
     out
+}
+
+#[cfg(test)]
+pub(crate) mod rewind_tests {
+    use super::*;
+    use orbitra_rail_common::RouteId;
+
+    pub(crate) const ORG: &str = "00000000-0000-4000-8000-0000000061a1";
+    pub(crate) const TREASURY: &str = "00000000-0000-4000-8000-0000000061a2";
+    pub(crate) const INTENT: &str = "00000000-0000-4000-8000-0000000061a3";
+    pub(crate) const STREAM: &str = "evm:logs";
+
+    pub(crate) fn spec() -> IntentSpec {
+        IntentSpec {
+            org_id: ORG.to_owned(),
+            treasury_id: TREASURY.to_owned(),
+            intent_id: INTENT.to_owned(),
+            route: RouteId::CctpSepoliaStellarUsdcV1,
+            action_kind: Action::Transfer,
+            source_asset: "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238".to_owned(),
+            destination_asset: "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".to_owned(),
+            source_decimals: 6,
+            destination_decimals: 7,
+            gross: 5_000_000,
+            minimum: 4_900_000,
+            fee_cap: 100_000,
+            beneficiary: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".to_owned(),
+            assisted_funding: false,
+        }
+    }
+
+    /// EVM opening-balance observation at `height` on block `tag`.
+    pub(crate) fn evm_event(height: u64, tag: &str, amount: u128) -> ObserveEvent {
+        let h = height.to_string();
+        ObserveEvent {
+            org_id: ORG.to_owned(),
+            treasury_id: TREASURY.to_owned(),
+            subject_id: INTENT.to_owned(),
+            network: NetworkId::Eip15511155111,
+            stream: STREAM.to_owned(),
+            event_key: derive_scoped_hash(b"T/KEY", &[&h, tag]),
+            payload_hash: derive_scoped_hash(b"T/PAY", &[&h, tag]),
+            evidence_id: derive_scoped_hash(b"T/EVID", &[&h, tag]),
+            evidence_location: format!("eip155:11155111/tx/{h}/{tag}"),
+            height,
+            block_hash: derive_scoped_hash(b"T/BLOCK", &[&h, tag]),
+            position: 0,
+            cursor: format!("{h}-0"),
+            attempt: 0,
+            effective_at: "2026-12-22T10:00:00Z".to_owned(),
+            observed_at: "2026-12-22T10:00:01Z".to_owned(),
+            outbox_topic: None,
+            fact: ObserveFact::OpeningBalance { amount },
+        }
+    }
+
+    pub(crate) fn request(anc: &ObserveEvent, tag: &str) -> RewindRequest {
+        RewindRequest {
+            org_id: ORG.to_owned(),
+            network: NetworkId::Eip15511155111,
+            stream: STREAM.to_owned(),
+            ancestor_height: anc.height,
+            ancestor_hash: anc.block_hash.clone(),
+            cursor: format!("{}-0", anc.height),
+            evidence_id: derive_scoped_hash(b"T/REWIND", &[tag]),
+            evidence_location: format!("eip155:11155111/reorg/{tag}"),
+            observed_at: "2026-12-22T10:05:00Z".to_owned(),
+        }
+    }
+
+    const NOW: &str = "2026-12-22T10:00:02Z";
+
+    #[test]
+    fn rel11_rewind_appends_inverse_postings_and_keeps_history() {
+        let mut store = IndexerStore::default();
+        store.register_intent(spec()).unwrap();
+        let (a, b) = (
+            evm_event(100, "a", 3_000_000),
+            evm_event(101, "b", 2_000_000),
+        );
+        ingest(&mut store, &[a.clone(), b.clone()], NOW).unwrap();
+        assert_eq!(
+            store
+                .checkpoint(ORG, &NetworkId::Eip15511155111, STREAM)
+                .unwrap()
+                .height,
+            "101"
+        );
+        let before: Vec<LedgerEntry> = store.ledger.clone();
+        let audit_before = store.audit.len();
+
+        let req = request(&a, "r1");
+        let out = rewind(&mut store, &req).unwrap();
+        assert_eq!(
+            (
+                out.replayed,
+                out.removed_events,
+                out.reversal_postings,
+                out.incidents_opened
+            ),
+            (false, 1, 1, 1)
+        );
+        // append-only: every prior posting is byte-identical, one inverse appended, still balanced
+        assert_eq!(&store.ledger[..before.len()], &before[..]);
+        let inv = &store.ledger[before.len()];
+        let orig = before
+            .iter()
+            .find(|l| l.evidence_id == b.evidence_id)
+            .unwrap();
+        assert_eq!(
+            (&inv.debit, &inv.credit, &inv.amount),
+            (&orig.credit, &orig.debit, &orig.amount)
+        );
+        assert_eq!(inv.evidence_id, req.evidence_id);
+        assert!(store.verify_ledger_balanced(ORG, TREASURY));
+        // inbox rows stay, audit chain extended and linked, checkpoint at ancestor, intent flagged
+        assert!(store.inbox.values().any(|e| e.event_key == b.event_key));
+        assert_eq!(store.audit.len(), audit_before + 1);
+        assert_eq!(
+            store.audit.last().unwrap().previous,
+            store.audit[audit_before - 1].digest
+        );
+        let cp = store
+            .checkpoint(ORG, &NetworkId::Eip15511155111, STREAM)
+            .unwrap();
+        assert_eq!(
+            (cp.height.as_str(), cp.block_hash.as_str()),
+            ("100", a.block_hash.as_str())
+        );
+        assert!(
+            store.intents[INTENT].reconciliation_required && store.intents[INTENT].spend_suppressed
+        );
+        assert_eq!(store.incidents.last().unwrap().code, "REORG_REWIND");
+
+        // replay and a second rewind with other evidence over the same ancestor change nothing
+        let (ledger_n, audit_n) = (store.ledger.len(), store.audit.len());
+        assert!(rewind(&mut store, &req).unwrap().replayed);
+        assert!(rewind(&mut store, &request(&a, "r2")).unwrap().replayed);
+        assert_eq!((store.ledger.len(), store.audit.len()), (ledger_n, audit_n));
+    }
+
+    #[test]
+    fn rel11_rewind_refuses_bad_ancestor_and_never_double_reverses() {
+        let mut store = IndexerStore::default();
+        store.register_intent(spec()).unwrap();
+        let (a, b, c) = (
+            evm_event(100, "a", 1_000_000),
+            evm_event(101, "b", 1_000_000),
+            evm_event(102, "c", 1_000_000),
+        );
+        ingest(&mut store, &[a.clone(), b.clone(), c], NOW).unwrap();
+        assert!(rewind(&mut store, &request(&evm_event(200, "x", 1), "bad")).is_err());
+        assert!(rewind(
+            &mut store,
+            &RewindRequest {
+                stream: "none".into(),
+                ..request(&a, "ns")
+            }
+        )
+        .is_err());
+        rewind(&mut store, &request(&b, "r1")).unwrap(); // removes 102
+        let n = store.ledger.len();
+        let out = rewind(&mut store, &request(&a, "r2")).unwrap(); // removes 101 and 102 (102 already reversed)
+        assert_eq!((out.removed_events, out.reversal_postings), (2, 1));
+        assert_eq!(store.ledger.len(), n + 1);
+        assert!(store.verify_ledger_balanced(ORG, TREASURY));
+    }
+
+    #[test]
+    fn rel11_stellar_gap_returns_rescan_range() {
+        let mut store = IndexerStore::default();
+        store.register_intent(spec()).unwrap();
+        let mut ev = evm_event(50, "s", 1_000_000);
+        ev.network = NetworkId::StellarTestnet;
+        ev.stream = "soroban:events".to_owned();
+        ingest(&mut store, &[ev], NOW).unwrap();
+        let n = &NetworkId::StellarTestnet;
+        assert_eq!(
+            detect_cursor_gap(&store, ORG, n, "soroban:events", 51),
+            None
+        );
+        assert_eq!(
+            detect_cursor_gap(&store, ORG, n, "soroban:events", 55),
+            Some((51, 54))
+        );
+        assert_eq!(detect_cursor_gap(&store, ORG, n, "unknown", 55), None);
+    }
 }
