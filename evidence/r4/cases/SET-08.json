@@ -1,0 +1,12 @@
+{
+  "assertion": "preflight shows fee 10000 and destination delta 990000 at 59s; expiry at 60s is QUOTE_EXPIRED (409) and dispatch prepare rejects before payload; simulation unavailable returns CHECKS_UNAVAILABLE (503) with no envelope",
+  "tests": [
+    "tests/e06/E06-C.rs a62::set08_preflight_shows_fee_and_delta_at_59s_requires_refresh_at_expiry_and_no_envelope_when_rpc_unavailable",
+    "tests/e06/E06-C.rs a62::stale_quote_at_dispatch_is_not_demanded_at_reserve"
+  ],
+  "wired": "intents.rs prepare_intent Dispatch snapshot + final write block",
+  "task": "A62",
+  "case": "SET-08",
+  "result": "pass (local unit only)",
+  "integratedProof": "not run: no live or testnet transaction authorized"
+}

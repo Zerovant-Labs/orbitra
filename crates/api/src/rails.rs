@@ -2040,6 +2040,19 @@ mod tests {
         assert_eq!(parsed["contractTarget"], SEPOLIA_MESSENGER);
         assert!(parsed["data"].as_str().is_some_and(|d| d.starts_with("0x")));
         assert_eq!(parsed["recipient"], treasury_c);
+        // A62 RISK-11: the payload this function really produced decodes to the approved intent.
+        crate::prep_r3::verify_signing_payload(
+            &prepared.unsigned,
+            &crate::prep_r3::PayloadExpectation {
+                bound: &agg.bound,
+                quote: &quote,
+                intent: &agg.intent,
+                signer: "0x1111111111111111111111111111111111111111",
+                treasury_contract: treasury_c,
+                soroban_method: "dispatch",
+            },
+        )
+        .expect("real inbound envelope matches approved intent");
     }
 
     #[test]

@@ -1,0 +1,13 @@
+{
+  "assertion": "EVM envelope (approve, depositForBurnWithHook) and Soroban XDR decoded and matched to approved bound intent; recipient, token, chain, fee, amount, action/method, signer, contract, extra operation each fail before prompt; real inbound payload from prepare_dispatch_payload verifies",
+  "tests": [
+    "tests/e06/E06-C.rs a62::risk11_evm_payload_matches_approved_commitment_and_every_change_fails_before_prompt",
+    "tests/e06/E06-C.rs a62::risk11_soroban_payload_matches_commitment_and_recipient_token_chain_fee_action_signer_changes_fail",
+    "crates/api/src/rails.rs inbound_cctp_dispatch_unwraps_binary_evm_call_to_eip1193_json"
+  ],
+  "wired": "prepare_intent Dispatch (live routes only) and testnet Reserve",
+  "task": "A62",
+  "case": "RISK-11",
+  "result": "pass (local unit only)",
+  "integratedProof": "not run: no live or testnet transaction authorized"
+}

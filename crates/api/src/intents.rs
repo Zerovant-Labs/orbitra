@@ -3,6 +3,10 @@ use crate::auth::{
     is_valid_asset_id, is_valid_hash, is_valid_stellar_strkey, is_valid_uuid_v4, parse_json_body,
     sha256, ApiError, AuthState, Permission,
 };
+use crate::prep_r3::{
+    check_fee_components, quote_preflight, require_authorization_fresh, verify_signing_payload,
+    PayloadExpectation,
+};
 use crate::treasury::{
     action_code, append_audit, auth_mutation, auth_read_fresh, check_treasury_exists,
     derive_scoped_hash, derive_scoped_uuid, encode_snapshot_cursor, evaluate_policy_predicates,
@@ -1224,10 +1228,25 @@ pub async fn prepare_intent(
                         }
                     }),
             };
+            // A62: fail closed before any RPC or wallet request.
+            require_authorization_fresh(&s, &agg, now, true).map_err(|f| f.into_api(trace_id))?;
+            quote_preflight(&q_row.quote, now, QUOTE_TTL_SECS, true)
+                .map_err(|f| f.into_api(trace_id))?;
+            let (gross, fee, cap) = (
+                parse_canonical_amount(&q_row.quote.gross),
+                parse_canonical_amount(&q_row.quote.fee),
+                parse_canonical_amount(&q_row.quote.fee_cap),
+            );
+            match (gross, fee, cap) {
+                (Ok(g), Ok(f), Ok(c)) => check_fee_components(g, f, 0, c)
+                    .map(|_| ())
+                    .map_err(|f| f.into_api(trace_id))?,
+                _ => return Err(ApiError::policy_denied(trace_id)),
+            }
             let quote_hash = parse_hex32(&q_row.quote_hash).unwrap_or([0u8; 32]);
             (agg, q_row.quote, quote_hash, t_row, signer)
         };
-        crate::rails::prepare_dispatch_payload(
+        let built = crate::rails::prepare_dispatch_payload(
             &backend.config,
             &snap.0,
             &snap.1,
@@ -1239,7 +1258,26 @@ pub async fn prepare_intent(
             &expires_at,
             trace_id,
         )
-        .await?
+        .await?;
+        // Live payloads are decoded and matched to the approved intent before a wallet sees them.
+        // Non-live fixture payloads are opaque placeholders and never reach a signer.
+        if let Some((_, raw)) = &built {
+            if crate::rails::is_route_live_enabled(&backend.config, &snap.1.route) {
+                verify_signing_payload(
+                    raw,
+                    &PayloadExpectation {
+                        bound: &snap.0.bound,
+                        quote: &snap.1,
+                        intent: &snap.0.intent,
+                        signer: &snap.4,
+                        treasury_contract: &snap.3.treasury.contract,
+                        soroban_method: "dispatch",
+                    },
+                )
+                .map_err(|f| f.into_api(trace_id))?;
+            }
+        }
+        built
     } else {
         None
     };
@@ -1284,7 +1322,20 @@ pub async fn prepare_intent(
                             .or_else(|| t_row.admins.first())
                             .cloned()
                             .unwrap_or_else(|| ctx.session.user.wallet.clone());
-                        (t_row.treasury.contract.clone(), signer, agg.bound.clone())
+                        require_authorization_fresh(&s, agg, now, false)
+                            .map_err(|f| f.into_api(trace_id))?;
+                        let quote = s
+                            .quotes
+                            .get(&agg.intent.quote_id)
+                            .map(|q| q.quote.clone())
+                            .ok_or_else(|| ApiError::not_found(trace_id))?;
+                        (
+                            t_row.treasury.contract.clone(),
+                            signer,
+                            agg.bound.clone(),
+                            agg.intent.clone(),
+                            quote,
+                        )
                     };
                     let op_sc = crate::rails::encode_sc_address(&snap.1)
                         .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
@@ -1299,6 +1350,18 @@ pub async fn prepare_intent(
                     )
                     .await
                     .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+                    verify_signing_payload(
+                        &xdr,
+                        &PayloadExpectation {
+                            bound: &snap.2,
+                            quote: &snap.4,
+                            intent: &snap.3,
+                            signer: &snap.1,
+                            treasury_contract: &snap.0,
+                            soroban_method: "reserve",
+                        },
+                    )
+                    .map_err(|f| f.into_api(trace_id))?;
                     Some(xdr)
                 }
                 Phase::Void => {
@@ -1403,6 +1466,15 @@ pub async fn prepare_intent(
             .get(&policy_id)
             .cloned()
             .ok_or_else(|| ApiError::not_found(trace_id))?;
+
+        if matches!(body.phase, Phase::Reserve | Phase::Dispatch) {
+            let agg = s
+                .intents
+                .get(intent_id)
+                .ok_or_else(|| ApiError::not_found(trace_id))?;
+            require_authorization_fresh(&s, agg, now, body.phase == Phase::Dispatch)
+                .map_err(|f| f.into_api(trace_id))?;
+        }
 
         let (src_net, dst_net) = route_networks(&quote.route);
         let deadline_secs = parse_rfc3339_utc_seconds(&deadline).unwrap_or(0);
