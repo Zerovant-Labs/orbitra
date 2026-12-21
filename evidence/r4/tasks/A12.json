@@ -35,6 +35,10 @@
     {
       "cmd": "bash scripts/verify-worker.sh E01",
       "result": "exit 0, 19 domain, 19 treasury-policy"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E01",
+      "result": "exit 0 after legacy-hold fix"
     }
   ],
   "open": [
@@ -62,5 +66,9 @@
     "Stellar CLI",
     "wasm build not run"
   ],
-  "exceptions": "none; no file outside the exclusive diff touched"
+  "exceptions": "none; no file outside the exclusive diff touched",
+  "reviewFindings": [
+    "Independent review: legacy hold (no committed amount) mis-released. Actual defect: committed total is i128, so checked_sub never failed and the total went NEGATIVE (extra allowance), not a State abort. Fixed: grant_release clamps at 0 (storage.rs); test a12_legacy_hold_without_committed_amount_still_voids_and_expires; mutation (remove .max(0)) fails it.",
+    "Boundary note: when deadline == grant.until, at now == until dispatch is Expired and exec_expire needs now > deadline, so only admin void works for that one second; clears next second."
+  ]
 }
