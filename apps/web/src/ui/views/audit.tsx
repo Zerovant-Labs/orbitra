@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { SCREEN_STATES, TOAST_COPY, buildReportSnapshot, useTreasury } from "../../client";
+import { useEffect, useState } from "react";
+import { SCREEN_STATES, SNAPSHOT_MAX_AGE_MS, TOAST_COPY, auditChainBreak, parseTimestampMs, snapshotDigest, useTreasury, verifyPublicShare, type PublicVerifyOutcome } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { Button, Card, Empty, Icon, Pill, Table, Toolbar, ToolbarSpacer } from "../primitives";
 
@@ -38,6 +38,9 @@ export function AuditView() {
       (!actor || e.actor === actor) &&
       (!q || [e.kind, e.actor, e.traceId, e.digest].some((v) => String(v).toLowerCase().includes(q)))
   );
+  const chainBreak = auditChainBreak(events);
+  const asOfMs = parseTimestampMs(state.lastObservedAt);
+  const stale = asOfMs === null || Date.now() - asOfMs > SNAPSHOT_MAX_AGE_MS;
   const none = state.simulatedState === "empty" || events.length === 0;
 
   return (
@@ -69,16 +72,24 @@ export function AuditView() {
             <Button
               size="s"
               disabled={!auditGuard.allowed}
-              onClick={() =>
-                downloadJsonSnapshot("orbitra-audit-report.json", buildReportSnapshot(state), () =>
-                  setToast(TOAST_COPY.downloaded)
-                )
-              }
+              onClick={async () => {
+                // Export only the events the filter shows for this treasury; the digest lets a reader detect later edits.
+                const snap = { asOf: state.lastObservedAt, stale, verifiedOffline: false, events: filtered };
+                const digest = await snapshotDigest(snap);
+                downloadJsonSnapshot("orbitra-audit-report.json", { ...snap, digest }, () => setToast(TOAST_COPY.downloaded));
+              }}
             >
               <Icon name="download" size={15} /> Download audit
             </Button>
           </Toolbar>
         </Card>
+
+        {chainBreak >= 0 ? (
+          <p className="small" role="alert">Audit chain break at event {chainBreak + 1}: its previous digest does not match the prior event. Treat later events as unverified.</p>
+        ) : null}
+        {stale ? (
+          <p className="small" role="status">This snapshot is stale or has no observation time. Exports are marked stale and are not verified offline.</p>
+        ) : null}
 
         <Card className="flush table-card">
           <div className="card-heading">
@@ -120,5 +131,57 @@ export function AuditView() {
         </div>
       </div>
     </AppFrame>
+  );
+}
+
+const VERIFY_COPY: Record<PublicVerifyOutcome["kind"] | "LOADING" | "NO_TOKEN", string> = {
+  LOADING: "Checking this receipt with the Orbitra service.",
+  NO_TOKEN: "This link has no access token. Ask the sender for the full link.",
+  SHOWN: "The service returned this shared receipt view.",
+  DENIED: "This link is revoked, expired or unknown. Nothing is shown and future reads are refused.",
+  OFFLINE: "The Orbitra service could not be reached. This page cannot confirm anything offline. Retry when online.",
+  ERROR: "The service returned an error. Nothing was verified. Retry later.",
+};
+
+/** Public receipt verification. The token stays in the URL fragment, so it is not sent to page servers or logged in referrers. */
+export function PublicVerifyView({ receiptId }: { receiptId: string }) {
+  const [outcome, setOutcome] = useState<PublicVerifyOutcome | "LOADING" | "NO_TOKEN">("LOADING");
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("token");
+    if (!token) return setOutcome("NO_TOKEN");
+    let live = true;
+    verifyPublicShare(fetch, receiptId, token).then((o) => live && setOutcome(o));
+    return () => {
+      live = false;
+    };
+  }, [receiptId]);
+  const kind = typeof outcome === "string" ? outcome : outcome.kind;
+  const shown = typeof outcome === "object" && outcome.kind === "SHOWN" ? outcome.projection : null;
+  return (
+    <main className="stack" style={{ maxWidth: 640, margin: "48px auto", padding: "0 20px" }}>
+      <h1>Receipt verification</h1>
+      <p role="status">{VERIFY_COPY[kind]}</p>
+      {shown ? (
+        <dl className="small">
+          <dt>Status</dt>
+          <dd>{shown.status}</dd>
+          <dt>Scope</dt>
+          <dd>{shown.scope}</dd>
+          {shown.amount !== undefined ? (
+            <>
+              <dt>Amount</dt>
+              <dd className="num">{shown.amount}{shown.scale !== undefined ? ` (scale ${shown.scale})` : ""}</dd>
+            </>
+          ) : null}
+          {shown.verifiedAt ? (
+            <>
+              <dt>Checked at</dt>
+              <dd className="num">{shown.verifiedAt}</dd>
+            </>
+          ) : null}
+        </dl>
+      ) : null}
+      <p className="small">Transactions on public chains are visible to anyone who knows where to look. This view hides names, invoice details and links, but it cannot hide on-chain activity.</p>
+    </main>
   );
 }
