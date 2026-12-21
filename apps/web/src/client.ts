@@ -4849,3 +4849,269 @@ export function checkClaimDebit(claim: RecoveryClaim, orgId: string, amount: str
   }
   return RULE_OK;
 }
+
+/* ---- A85 · ledger, scoped audit and public verification from immutable snapshots ---- */
+
+export type VerifiedReceipt = components["schemas"]["VerifiedReceipt"];
+export type ReceiptLeg = components["schemas"]["ReceiptLeg"];
+export type ShareProjection = components["schemas"]["Projection"];
+
+/** A report older than this reads as stale; the export says so instead of passing as current. */
+export const SNAPSHOT_MAX_AGE_MS = 15 * 60 * 1000;
+
+const ZERO_HASH_RE = /^0x0{64}$/;
+
+/** EVD-02: one or more legs, each with beneficiary, event reference and finality. Returns every gap. */
+export function receiptCompleteness(r: Pick<VerifiedReceipt, "legs">): string[] {
+  if (!Array.isArray(r.legs) || r.legs.length === 0) return ["Receipt has no leg records."];
+  const gaps: string[] = [];
+  r.legs.forEach((leg, i) => {
+    const n = i + 1;
+    if (!leg.beneficiary) gaps.push(`Leg ${n}: beneficiary missing.`);
+    if (!leg.factId || ZERO_HASH_RE.test(leg.factId)) gaps.push(`Leg ${n}: event reference missing.`);
+    if (!leg.finality) gaps.push(`Leg ${n}: finality missing.`);
+    if (!isPositiveCanonicalAmount(String(leg.net))) gaps.push(`Leg ${n}: net amount invalid.`);
+  });
+  return gaps;
+}
+
+export type BundleVerdict = "COMPLETE" | "INCOMPLETE" | "CONFLICT" | "STALE";
+
+export interface BundleVerification {
+  verdict: BundleVerdict;
+  /** Completion is claimed only for COMPLETE with every leg FINAL. */
+  completed: boolean;
+  reasons: string[];
+}
+
+/**
+ * EVD-01: missing evidence, a conflicting ledger and a stale manifest are separate results.
+ * Precedence is CONFLICT > INCOMPLETE > STALE so a contradiction is never reported as mere age.
+ */
+export function verifyBundle(args: {
+  receipt: VerifiedReceipt;
+  ledger: readonly LedgerEntry[];
+  manifestDigest: string;
+  nowMs: number;
+  asOf: string;
+}): BundleVerification {
+  const { receipt, ledger, manifestDigest, nowMs, asOf } = args;
+  const reasons: string[] = [];
+  let verdict: BundleVerdict = "COMPLETE";
+  const rank: Record<BundleVerdict, number> = { COMPLETE: 0, STALE: 1, INCOMPLETE: 2, CONFLICT: 3 };
+  const raise = (v: BundleVerdict, why: string) => {
+    reasons.push(why);
+    if (rank[v] > rank[verdict]) verdict = v;
+  };
+
+  if (receipt.reconciliation === "CONFLICT") raise("CONFLICT", "Receipt reconciliation reports a conflict.");
+  if (receipt.reconciliation === "UNKNOWN") raise("INCOMPLETE", "Receipt reconciliation is unknown.");
+  for (const gap of receiptCompleteness(receipt)) raise("INCOMPLETE", gap);
+
+  const netSum = (receipt.legs ?? []).reduce((s, l) => (isCanonicalAmount(String(l.net)) ? s + BigInt(l.net) : s), 0n);
+  const ledgerFacts = new Set(ledger.map((e) => e.evidenceId));
+  for (const leg of receipt.legs ?? []) {
+    if (leg.factId && !ZERO_HASH_RE.test(leg.factId) && !ledgerFacts.has(leg.factId)) {
+      raise("INCOMPLETE", `Ledger has no posting for event ${leg.factId}.`);
+    }
+  }
+  if (ledger.length > 0 && ledgerFacts.size > 0) {
+    const credited = ledger
+      .filter((e) => (receipt.legs ?? []).some((l) => l.factId === e.evidenceId && l.asset === e.asset) && e.debit === "deposit")
+      .reduce((s, e) => s + BigInt(e.amount), 0n);
+    if (credited > 0n && credited !== netSum) {
+      raise("CONFLICT", `Ledger deposits ${credited} differ from receipt legs ${netSum}.`);
+    }
+  }
+
+  if (receipt.manifestDigest !== manifestDigest) raise("STALE", "Receipt manifest digest does not match the current manifest.");
+  const asOfMs = parseTimestampMs(asOf);
+  if (asOfMs === null || nowMs - asOfMs > SNAPSHOT_MAX_AGE_MS) raise("STALE", "Snapshot is older than the freshness limit.");
+
+  const allFinal = (receipt.legs ?? []).length > 0 && (receipt.legs ?? []).every((l) => l.finality === "FINAL");
+  return { verdict, completed: verdict === "COMPLETE" && allFinal, reasons };
+}
+
+export interface ExposureBreakdown {
+  observed: bigint;
+  reserved: bigint;
+  inFlight: bigint;
+  unresolved: bigint;
+  settled: bigint;
+  recovered: bigint;
+  uncommitted: bigint;
+}
+
+/** RISK-01: in-flight is already debited from observed, so it is shown but never deducted again. */
+export function exposureBreakdown(i: {
+  observed: bigint;
+  reserved: bigint;
+  inFlight: bigint;
+  unresolved: bigint;
+  settled: bigint;
+  recovered: bigint;
+}): ExposureBreakdown {
+  if (i.reserved > i.observed) throw new RangeError("Reserved exceeds observed balance.");
+  return { ...i, uncommitted: i.observed - i.reserved };
+}
+
+/** Net balance per asset and bucket from postings: credit adds, debit subtracts. Duplicate posting keys count once. */
+export function bucketBalances(entries: readonly LedgerEntry[]): Map<string, Map<string, bigint>> {
+  const out = new Map<string, Map<string, bigint>>();
+  const seen = new Set<string>();
+  for (const e of entries) {
+    if (seen.has(e.postingKey) || !isCanonicalAmount(e.amount)) continue;
+    seen.add(e.postingKey);
+    const m = out.get(e.asset) ?? new Map<string, bigint>();
+    const amt = BigInt(e.amount);
+    m.set(e.credit, (m.get(e.credit) ?? 0n) + amt);
+    m.set(e.debit, (m.get(e.debit) ?? 0n) - amt);
+    out.set(e.asset, m);
+  }
+  return out;
+}
+
+/** Ledger buckets to the RISK-01 view. Mapping is a UI convention: free=uncommitted, held=reserved, transit+bridge=in flight, claim=unresolved, deposit=settled, beneficiary=recovered. */
+export function exposureFromLedger(entries: readonly LedgerEntry[], asset: string): ExposureBreakdown {
+  const b = bucketBalances(entries).get(asset) ?? new Map<string, bigint>();
+  const pos = (k: string) => {
+    const v = b.get(k) ?? 0n;
+    return v > 0n ? v : 0n;
+  };
+  const free = pos("free") + pos("opening");
+  const held = pos("held");
+  return exposureBreakdown({
+    observed: free + held,
+    reserved: held,
+    inFlight: pos("transit") + pos("bridge"),
+    unresolved: pos("claim"),
+    settled: pos("deposit"),
+    recovered: pos("beneficiary"),
+  });
+}
+
+export interface JournalExport {
+  asOf: string;
+  stale: boolean;
+  /** An exported file proves nothing by itself; verification needs the API or the detached bundle. */
+  verifiedOffline: false;
+  assets: { asset: string; debits: string; credits: string; balanced: boolean; fees: string; postings: number }[];
+  duplicatePostingKeys: string[];
+  entries: LedgerEntry[];
+}
+
+/** B2B-15: per-asset debit and credit totals, with duplicate postings flagged rather than summed. */
+export function buildJournalExport(entries: readonly LedgerEntry[], asOf: string, nowMs: number): JournalExport {
+  const seen = new Set<string>();
+  const dupes: string[] = [];
+  const kept: LedgerEntry[] = [];
+  for (const e of entries) {
+    if (seen.has(e.postingKey)) {
+      dupes.push(e.postingKey);
+      continue;
+    }
+    seen.add(e.postingKey);
+    kept.push(e);
+  }
+  const by = new Map<string, { d: bigint; c: bigint; fees: bigint; n: number }>();
+  for (const e of kept) {
+    const row = by.get(e.asset) ?? { d: 0n, c: 0n, fees: 0n, n: 0 };
+    const amt = isCanonicalAmount(e.amount) ? BigInt(e.amount) : 0n;
+    row.d += amt;
+    row.c += amt;
+    if (e.debit === "fees") row.fees += amt;
+    row.n += 1;
+    by.set(e.asset, row);
+  }
+  const asOfMs = parseTimestampMs(asOf);
+  return {
+    asOf,
+    stale: asOfMs === null || nowMs - asOfMs > SNAPSHOT_MAX_AGE_MS,
+    verifiedOffline: false,
+    assets: [...by.entries()].map(([asset, r]) => ({
+      asset,
+      debits: r.d.toString(),
+      credits: r.c.toString(),
+      balanced: r.d === r.c && kept.filter((e) => e.asset === asset && !isCanonicalAmount(e.amount)).length === 0,
+      fees: r.fees.toString(),
+      postings: r.n,
+    })),
+    duplicatePostingKeys: dupes,
+    entries: kept,
+  };
+}
+
+/** Hex SHA-256 over a stable JSON rendering (sorted keys), so a snapshot can be compared later. */
+export async function snapshotDigest(payload: unknown): Promise<string> {
+  const canon = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(canon)
+      : v && typeof v === "object"
+        ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, canon(x)]))
+        : typeof v === "bigint"
+          ? v.toString()
+          : v;
+  const bytes = new TextEncoder().encode(JSON.stringify(canon(payload)));
+  const hash = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
+  return "0x" + Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Audit hash chain: each event's `previous` must equal the prior event's digest. Returns the first break index or -1. */
+export function auditChainBreak(events: readonly AuditEvent[]): number {
+  for (let i = 1; i < events.length; i++) {
+    if (events[i].previous !== events[i - 1].digest) return i;
+  }
+  return -1;
+}
+
+/** EVD-13: public view of a shared projection keeps only status, scope and, when consented, asset and amount. */
+export function redactSharedProjection(p: ShareProjection): Pick<ShareProjection, "status" | "scope" | "asset" | "amount" | "scale" | "verifiedAt"> {
+  const out: Pick<ShareProjection, "status" | "scope" | "asset" | "amount" | "scale" | "verifiedAt"> = { status: p.status, scope: p.scope };
+  if (p.amount !== undefined) {
+    out.amount = p.amount;
+    if (p.asset !== undefined) out.asset = p.asset;
+    if (p.scale !== undefined) out.scale = p.scale;
+  }
+  if (p.verifiedAt !== undefined) out.verifiedAt = p.verifiedAt;
+  return out;
+}
+
+export type PublicVerifyOutcome =
+  | { kind: "SHOWN"; projection: ReturnType<typeof redactSharedProjection> }
+  | { kind: "DENIED"; status: number }
+  | { kind: "OFFLINE" }
+  | { kind: "ERROR"; status: number };
+
+/** Unauthenticated read. A revoked, expired or unknown share reads as DENIED; a network failure never reads as verified. */
+export async function verifyPublicShare(
+  fetchFn: typeof fetch,
+  receiptId: string,
+  token: string,
+): Promise<PublicVerifyOutcome> {
+  let res: Response;
+  try {
+    res = await fetchFn(`/api/v1/public/receipts/${encodeURIComponent(receiptId)}/verify`, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+      credentials: "omit",
+      cache: "no-store",
+    });
+  } catch {
+    return { kind: "OFFLINE" };
+  }
+  if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 410) return { kind: "DENIED", status: res.status };
+  if (!res.ok) return { kind: "ERROR", status: res.status };
+  try {
+    return { kind: "SHOWN", projection: redactSharedProjection((await res.json()) as ShareProjection) };
+  } catch {
+    return { kind: "ERROR", status: res.status };
+  }
+}
+
+export const shareService = {
+  create: async (c: OrbitraSessionClient, tid: string, intentId: string, body: components["schemas"]["CreateShareInput"], key = newKey()) =>
+    (await c.requestJson<components["schemas"]["Share"]>("POST", `${treasuryBase(tid)}/intents/${encodeURIComponent(intentId)}/shares`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  revoke: async (c: OrbitraSessionClient, tid: string, receiptId: string, key = newKey()) =>
+    (await c.requestJson<components["schemas"]["RevisionAck"]>("DELETE", `${treasuryBase(tid)}/shares/${encodeURIComponent(receiptId)}`, { requiresCsrf: true, idempotencyKey: key })).data,
+};
