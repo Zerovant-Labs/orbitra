@@ -1,0 +1,3936 @@
+SET-01:
+  stage: B
+  source: S2
+  outcome: Govern inbound USDC after attribution. Quarantine unattributed funds.
+  status: partial
+  user: beneficiary
+  owner: E03
+  rationale: Conserve each actual receipt through split failures
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/lib.rs:348-383
+    - contracts/stellar/treasury-policy/src/storage.rs:44
+    - crates/api/src/intents.rs:70-80
+    tests:
+    - tests/e01/E01-B.rs:1291
+    ui:
+    - /app/transfers/new
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Inbound CCTP Sepolia->Stellar route plus single-admin approve_funding digest marker; ROUTE_CCTP_IN constant only.
+  gap: No inbound attribution engine, no quarantine state/ledger bucket for unattributed USDC, no governance of credited funds
+    after arrival; existing "quarantine" is only for legacy governance preparations (crates/api/src/treasury.rs:224).
+  dependencies:
+  - TRIAL
+  tasks:
+  - T-SET01
+  - B05-service
+  - B05-SDK
+  - B05-screen
+  - GATE-B05
+  gate: B05
+  test: V-SET-01
+SET-02:
+  stage: B
+  source: S2
+  outcome: Commit ordered actions. Any leg/fee edit voids approval.
+  status: partial
+  user: beneficiary
+  owner: E02
+  rationale: Conserve each actual receipt through split failures
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/storage.rs:115-138
+    - contracts/stellar/treasury-policy/src/lib.rs:325-332
+    - crates/api/src/intents.rs:937-939
+    tests:
+    - tests/e01/E01-B.rs:1531
+    - tests/e01/E01-A.rs:348
+    ui:
+    - /app/approvals
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Single-action intent digest binds gross, fee_cap, native_cap, minimum, action, handler, quote_hash; any field
+    change yields a new digest so approvals do not carry over.
+  gap: No ordered multi-action/multi-leg plan object; one action per intent. API prepare mutates bound.minimum after approval
+    (crates/api/src/rails.rs:1337-1341), breaking the "edit voids approval" guarantee at the API layer.
+  dependencies:
+  - GATE-B05
+  - GATE-B01
+  tasks:
+  - T-SET02
+  - B06-service
+  - B06-SDK
+  - B06-screen
+  - GATE-B06
+  gate: B06
+  test: V-SET-02
+SET-03:
+  stage: B
+  source: S2
+  outcome: Preview 1–5 validated recipients and total. Reject excess.
+  status: missing
+  user: beneficiary
+  owner: E02
+  rationale: Conserve each actual receipt through split failures
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Single beneficiary per intent (BoundIntent.beneficiary BytesN<20>).
+  gap: No 1-5 recipient split model, preview, total validation or excess rejection in contract, domain, API or UI.
+  dependencies:
+  - GATE-B05
+  - GATE-B01
+  - T-SET02
+  tasks:
+  - T-SET03
+  - B06-service
+  - B06-SDK
+  - B06-screen
+  - GATE-B06
+  gate: B06
+  test: V-SET-03
+SET-04:
+  stage: B
+  source: S2
+  outcome: Define fixed, basis-point and mixed allocation order and insufficient net.
+  status: missing
+  user: beneficiary
+  owner: E02
+  rationale: Conserve each actual receipt through split failures
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Nothing; no fixed/basis-point allocation types anywhere (grep bps/basis point empty).
+  gap: Allocation order semantics, insufficient-net handling, spec and tests all absent.
+  dependencies:
+  - GATE-B05
+  - GATE-B01
+  - T-SET03
+  tasks:
+  - T-SET04
+  - B06-service
+  - B06-SDK
+  - B06-screen
+  - GATE-B06
+  gate: B06
+  test: V-SET-04
+SET-05:
+  stage: B
+  source: S2
+  outcome: Derive stable leg IDs from plan and position. Reordering changes plan.
+  status: missing
+  user: beneficiary
+  owner: E02
+  rationale: Conserve each actual receipt through split failures
+  evidence:
+    code:
+    - crates/settlement/src/ledger.rs:648
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Ledger posting key takes a free-form "leg" string (posting leg, not a payment-plan leg).
+  gap: No plan legs; no deterministic leg-ID derivation from plan hash + position; reorder semantics undefined.
+  dependencies:
+  - GATE-B05
+  - GATE-B01
+  - T-SET04
+  tasks:
+  - T-SET05
+  - B06-service
+  - B06-SDK
+  - B06-screen
+  - GATE-B06
+  gate: B06
+  test: V-SET-05
+SET-06:
+  stage: B
+  source: S2
+  outcome: Recover eligible legs independently. Never reexecute closed legs.
+  status: partial
+  user: beneficiary
+  owner: E02
+  rationale: Conserve each actual receipt through split failures
+  evidence:
+    code:
+    - contracts/external/settlement/OrbitraVault.sol:271-350
+    - crates/settlement/src/recovery.rs:17-60
+    tests:
+    - tests/e02/E02-B.t.sol:318
+    - tests/e02/E02-B.t.sol:366
+    - tests/e02/E02-C.rs:53
+    ui:
+    - /app/recovery
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Per-digest claim with monotonic attempt counter; SPENT/RECLAIMED are terminal so closed claims cannot re-execute;
+    retry/reclaim mutual exclusion tested.
+  gap: Recovery is per-intent only; no per-leg independent recovery because legs do not exist.
+  dependencies:
+  - GATE-B05
+  - GATE-B01
+  - T-SET05
+  tasks:
+  - T-SET06
+  - B06-service
+  - B06-SDK
+  - B06-screen
+  - GATE-B06
+  gate: B06
+  test: V-SET-06
+SET-07:
+  stage: A
+  source: O
+  outcome: Isolate liabilities by org, treasury, asset, intent and applicable leg. Prove no cross-funding.
+  status: partial
+  user: beneficiary
+  owner: E02
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - crates/settlement/src/ledger.rs:193-198
+    - contracts/external/settlement/OrbitraVault.sol:63-72
+    - contracts/stellar/treasury-policy/src/lib.rs:459-482
+    - crates/api/src/intents.rs:178-191
+    tests:
+    - tests/e02/E02-A.rs:445
+    ui:
+    - /app/ledger
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Ledger totals keyed (org, treasury, asset); vault claims keyed by digest with immutable sourceTreasury; contract
+    holds per asset; API object access org-scoped.
+  gap: No explicit negative test proving no cross-treasury/cross-org funding; leg dimension n/a; API intent access is org-scoped
+    only, not treasury-role scoped; no fresh proof at 6f52297.
+  dependencies: &id010
+  - F00
+  tasks:
+  - F02
+  - A65
+  - A66
+  - I02
+  - I03
+  - F08
+  - A83
+  - I01
+  gate: G6
+  test: V-SET-07
+SET-08:
+  stage: A
+  source: S2
+  outcome: Pre-sign action simulation shows quote age, destination effects and unavailable checks.
+  status: partial
+  user: beneficiary
+  owner: E06
+  rationale: Conserve each actual receipt through split failures
+  evidence:
+    code:
+    - crates/api/src/intents.rs:1159
+    - crates/api/src/intents.rs:992-1003
+    - apps/web/src/ui/views/transfer-form.tsx:282
+    tests: []
+    ui:
+    - /app/transfers/new
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Soroban simulate-and-prepare of unsigned XDR; quote expiresAt shown with 120s window.
+  gap: No quote-age display, no destination-effects preview, no explicit list of checks that could not be simulated; non-strict
+    mode swallows prepare failures (crates/api/src/rails.rs:1363).
+  dependencies: &id003
+  - F06
+  - F01
+  - A31
+  - A12
+  tasks:
+  - A62
+  - I02
+  - I03
+  gate: G6
+  test: V-SET-08
+SET-09:
+  stage: A
+  source: S2
+  outcome: Separate provider/relayer fees. Checked integer math enforces signed gross and fee caps.
+  status: partial
+  user: beneficiary
+  owner: E03
+  rationale: Conserve each actual receipt through split failures
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/storage.rs:1520-1580
+    - contracts/stellar/treasury-policy/src/lib.rs:462-474
+    - contracts/stellar/treasury-policy/src/dispatch.rs:263-295
+    - crates/domain/src/money.rs:135-216
+    tests:
+    - tests/e01/E01-A.rs:50
+    - tests/e01/E01-A.rs:221
+    ui:
+    - /app/transfers/new
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Separate fee_cap (token/provider) and native_cap (gas) bound into intent and capped by policy; checked i128/u128/U256
+    math; fee_cap < gross enforced.
+  gap: No distinct relayer-fee field (relayer cost folded into native_cap); quote fee is a hardcoded gross/1000 heuristic
+    unless live fees present (crates/api/src/intents.rs:66,78,105); no fresh proof.
+  dependencies:
+  - F03
+  tasks:
+  - A31
+  - A12
+  - A62
+  - I02
+  - I03
+  gate: G6
+  test: V-SET-09
+SET-10:
+  stage: B
+  source: S2
+  outcome: Add bounded sponsorship. Explain payer, reserves, failures and self-pay fallback.
+  status: missing
+  user: beneficiary
+  owner: E02
+  rationale: Conserve each actual receipt through split failures
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Nothing (grep sponsor empty).
+  gap: No sponsorship model, payer explanation, reserve accounting, failure handling or self-pay fallback.
+  dependencies:
+  - GATE-B05
+  - GATE-B01
+  - T-SET06
+  tasks:
+  - T-SET10
+  - B06-service
+  - B06-SDK
+  - B06-screen
+  - GATE-B06
+  gate: B06
+  test: V-SET-10
+SET-11:
+  stage: B
+  source: S2
+  outcome: Register adapter identities, versions and operations. Removal blocks new use.
+  status: partial
+  user: beneficiary
+  owner: E02
+  rationale: Conserve each actual receipt through split failures
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/dispatch.rs:157-183
+    - contracts/stellar/treasury-policy/src/dispatch.rs:320-337
+    tests:
+    - tests/e01/E01-C.rs:831
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Admin-set rail address list; dispatch resolves rail by positional index; replacing list stops use of a removed
+    rail.
+  gap: No identity/version/operation registry; positional mapping is fragile (len 4 skips index 1); single-admin immediate
+    swap with no delay or event diff.
+  dependencies:
+  - GATE-B05
+  - GATE-B01
+  - T-SET10
+  tasks:
+  - T-SET11
+  - B06-service
+  - B06-SDK
+  - B06-screen
+  - GATE-B06
+  gate: B06
+  test: V-SET-11
+SET-12:
+  stage: C
+  source: S2
+  outcome: Integrate one reviewed external deposit protocol. Prove beneficiary credit by balance delta.
+  status: partial
+  user: beneficiary
+  owner: E02
+  rationale: Conserve each actual receipt through split failures
+  evidence:
+    code:
+    - contracts/external/settlement/ReferenceDeposit.sol
+    - contracts/external/settlement/OrbitraVault.sol:287-305
+    tests:
+    - tests/e02/E02-B.t.sol:250
+    ui:
+    - /app/transfers
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Balance-delta and credit-record verification against Orbitra's own ReferenceDeposit contract.
+  gap: No reviewed external deposit protocol integrated; reference contract only.
+  dependencies:
+  - GATE-B06
+  tasks:
+  - T-SET12
+  - C01-service
+  - C01-SDK
+  - C01-screen
+  - GATE-C01
+  gate: C01
+  test: V-SET-12
+SET-13:
+  stage: B
+  source: S2
+  outcome: Enforce minimum received or shares. Reject short pulls, wrong beneficiary and residual allowances.
+  status: partial
+  user: beneficiary
+  owner: E02
+  rationale: Conserve each actual receipt through split failures
+  evidence:
+    code:
+    - contracts/external/settlement/OrbitraVault.sol:244-247
+    - contracts/external/settlement/OrbitraVault.sol:262-268
+    - contracts/external/settlement/OrbitraVault.sol:291-302
+    - contracts/stellar/treasury-policy/src/storage.rs:829-841
+    tests:
+    - tests/e02/E02-B.t.sol:409
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Vault enforces delta==expectedNet>=minimum, zero residual allowance, exact beneficiary/net credit; OFT/ITS rails
+    check exact treasury balance delta.
+  gap: Shares n/a; Stellar CCTP path ignores allowance-reset failure (`let _ =` storage.rs:830-831) and has no post-burn balance
+    check; evidence stale.
+  dependencies:
+  - GATE-B05
+  - GATE-B01
+  - T-SET11
+  tasks:
+  - T-SET13
+  - B06-service
+  - B06-SDK
+  - B06-screen
+  - GATE-B06
+  gate: B06
+  test: V-SET-13
+SET-14:
+  stage: B
+  source: O
+  outcome: Amend only before irreversible execution. Invalidate old plan and reapprove.
+  status: partial
+  user: beneficiary
+  owner: E02
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - crates/api/src/intents.rs:1741
+    - contracts/stellar/treasury-policy/src/lib.rs:489-537
+    tests:
+    - tests/e02/E02-A.rs:1813
+    ui:
+    - /app/transfers/[intentId]
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Pre-dispatch cancel/void; new intent gets a new digest and needs fresh approval.
+  gap: No amend operation linking old->new plan with explicit invalidation record; irreversible-boundary check not modeled
+    as amend.
+  dependencies:
+  - GATE-B05
+  - GATE-B01
+  - T-SET13
+  tasks:
+  - T-SET14
+  - B06-service
+  - B06-SDK
+  - B06-screen
+  - GATE-B06
+  gate: B06
+  test: V-SET-14
+SET-15:
+  stage: A
+  source: S2
+  outcome: Reject unrepresentable 7→6 decimal dust. Show deterministic split remainders.
+  status: partial
+  user: beneficiary
+  owner: E01
+  rationale: Conserve each actual receipt through split failures
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/storage.rs:1543-1567
+    - crates/settlement/src/ledger.rs:573-605
+    - crates/api/src/intents.rs:55-57
+    tests:
+    - tests/e01/E01-A.rs:102
+    ui:
+    - /app/transfers/new
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: 7->6 dust rejected (gross%10, fee_cap%10) in contract, ledger scaler and API.
+  gap: No split remainder display (splits missing); API minimum computed in source units then heuristically /10 at prepare
+    (rails.rs:1337-1341) instead of using scale_amount_exact.
+  dependencies: &id002
+  - F00
+  tasks:
+  - F01
+  - I02
+  - I03
+  gate: G6
+  test: V-SET-15
+SET-16:
+  stage: A
+  source: O
+  outcome: Expose directional capabilities, actions, recovery, evidence age and health. API rejects unsupported calls.
+  status: partial
+  user: beneficiary
+  owner: E03
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - crates/api/src/main.rs:398-420
+    - crates/rail-common/src/wire.rs:918-931
+    - spec/route-matrix.yaml:41
+    - crates/api/src/intents.rs:225-235
+    tests: []
+    ui:
+    - /integrations
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: /api/v1/routes with directional source/destination, actions, evidence level, available, checkedAt; API returns
+    unsupported_route for mismatched account/asset/action.
+  gap: RouteCapability wire type has no recovery capability, evidence age or provider health fields (recovery only in route-matrix.yaml);
+    no test cited for rejection matrix.
+  dependencies:
+  - F00
+  tasks:
+  - F03
+  - F04
+  - F05
+  - A83
+  - I02
+  - I03
+  gate: G6
+  test: V-SET-16
+SET-17:
+  stage: C
+  source: O
+  outcome: New USDC corridor needs official support, verified deployment, failure drills and fresh receipts.
+  status: partial
+  user: beneficiary
+  owner: E03
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - spec/route-matrix.yaml:1-60
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Route matrix has evidence/enabled/blocker/sources fields per directed route.
+  gap: No corridor-admission gate tooling, failure-drill runbook automation or fresh-receipt requirement enforced.
+  dependencies:
+  - GATE-B06
+  - T-SET12
+  tasks:
+  - T-SET17
+  - C01-service
+  - C01-SDK
+  - C01-screen
+  - GATE-C01
+  gate: C01
+  test: V-SET-17
+SET-18:
+  stage: R
+  source: O
+  outcome: Research OFT and ITS recovery separately. Hide controls until each proven.
+  status: research
+  user: beneficiary
+  owner: E04
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - spec/route-matrix.yaml:110
+    - spec/route-matrix.yaml:182
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: OFT and ITS rows mark recovery false; recovery UI only for CCTP reference deposit.
+  gap: Separate OFT/ITS recovery research and go/no-go not done.
+  dependencies:
+  - TRIAL
+  tasks:
+  - T-SET18
+  - T-ITS18
+  - GATE-R01
+  gate: R01
+  test: V-SET-18
+GOV-01:
+  stage: B
+  source: O
+  outcome: Independent critical admin quorum distinct from payment approval.
+  status: missing
+  user: treasury_admin
+  owner: E01
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/lib.rs:193-227
+    - contracts/stellar/treasury-policy/src/storage.rs:1436
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Admin set; payment approvers must be a subset of admins.
+  gap: Every critical admin op (activate, set_rails, upgrade, rollback, pause, delegate) needs one admin signature; no admin
+    quorum and not distinct from payment approvers.
+  dependencies:
+  - TRIAL
+  tasks:
+  - T-GOV01
+  - B01-service
+  - B01-SDK
+  - B01-screen
+  - GATE-B01
+  gate: B01
+  test: V-GOV-01
+GOV-02:
+  stage: B
+  source: O
+  outcome: Delay loosening. Show pending diff, activation time, cancellation and veto rights.
+  status: missing
+  user: treasury_admin
+  owner: E01
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/lib.rs:207-222
+    tests: []
+    ui:
+    - /app/policies
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Versioned immutable policies.
+  gap: Activation is immediate for loosening and tightening; no pending diff, timelock, cancel or veto.
+  dependencies:
+  - TRIAL
+  - T-GOV01
+  tasks:
+  - T-GOV02
+  - B01-service
+  - B01-SDK
+  - B01-screen
+  - GATE-B01
+  gate: B01
+  test: V-GOV-02
+GOV-03:
+  stage: B
+  source: S3
+  outcome: Tighten promptly after approval. Revalidate pending work, preserve funded claims.
+  status: partial
+  user: treasury_admin
+  owner: E01
+  rationale: Contain incident response authority
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/lib.rs:207-222
+    - contracts/stellar/treasury-policy/src/dispatch.rs:202-205
+    - contracts/external/settlement/OrbitraVault.sol:326-350
+    tests:
+    - tests/e01/E01-C.rs:565
+    ui:
+    - /app/policies
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: New version takes effect at once; dispatch requires intent.version==current so pending holds are blocked; funded
+    vault claims independent of policy.
+  gap: No approval quorum for tightening; held budget not released on supersede (waits for expire/void); no revalidation job;
+    TR-005 "void unspent approvals" not done on-chain.
+  dependencies:
+  - TRIAL
+  - T-GOV02
+  tasks:
+  - T-GOV03
+  - B01-service
+  - B01-SDK
+  - B01-screen
+  - GATE-B01
+  gate: B01
+  test: V-GOV-03
+GOV-04:
+  stage: A
+  source: S3
+  outcome: Narrow guardian. Test forbidden payment, redirection and unpause.
+  status: missing
+  user: treasury_admin
+  owner: E01
+  rationale: Contain incident response authority
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: No guardian role (grep guardian empty).
+  gap: Narrow guardian (pause-only, cannot pay/redirect/unpause) and its negative tests absent; any admin can unpause.
+  dependencies: &id001
+  - F01
+  tasks:
+  - A11
+  - I02
+  - I03
+  gate: G6
+  test: V-GOV-04
+GOV-05:
+  stage: A
+  source: S3
+  outcome: Pause new risk on one route, keep another usable.
+  status: partial
+  user: treasury_admin
+  owner: E01
+  rationale: Contain incident response authority
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/dispatch.rs:10-29
+    - contracts/stellar/treasury-policy/src/storage.rs:1350-1360
+    tests:
+    - tests/e01/E01-C.rs:565
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Global pause; route allowlist per policy version.
+  gap: No per-route pause; removing a route requires a new policy version that invalidates all pending intents on every route.
+  dependencies: *id001
+  tasks:
+  - A11
+  - I02
+  - I03
+  gate: G6
+  test: V-GOV-05
+GOV-06:
+  stage: B
+  source: S3
+  outcome: Pause asset across routes. Prove others unaffected.
+  status: partial
+  user: treasury_admin
+  owner: E01
+  rationale: Contain incident response authority
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/dispatch.rs:10-29
+    - contracts/stellar/treasury-policy/src/storage.rs:1464-1470
+    tests:
+    - tests/e01/E01-C.rs:565
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Policy is single-asset, so global pause pauses that asset on all routes.
+  gap: No per-asset pause primitive; no multi-asset treasury so "others unaffected" cannot be proven.
+  dependencies:
+  - TRIAL
+  - T-GOV03
+  tasks:
+  - T-GOV06
+  - B01-service
+  - B01-SDK
+  - B01-screen
+  - GATE-B01
+  gate: B01
+  test: V-GOV-06
+GOV-07:
+  stage: B
+  source: S3
+  outcome: Disable faulty adapter, preserve safe withdrawal or authorized recovery.
+  status: partial
+  user: treasury_admin
+  owner: E01
+  rationale: Contain incident response authority
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/dispatch.rs:157-183
+    - contracts/external/settlement/OrbitraVault.sol:326-350
+    tests:
+    - tests/e01/E01-C.rs:831
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Rail list can be replaced; vault reclaim does not depend on Stellar rail.
+  gap: No disable-adapter state or reason; no test that in-flight/recovery remains available after rail removal.
+  dependencies:
+  - TRIAL
+  - T-GOV06
+  tasks:
+  - T-GOV07
+  - B01-service
+  - B01-SDK
+  - B01-screen
+  - GATE-B01
+  gate: B01
+  test: V-GOV-07
+GOV-08:
+  stage: B
+  source: O
+  outcome: Rotate signers preserving quorum and auditable effective versions. Revoke removed keys.
+  status: missing
+  user: treasury_admin
+  owner: E01
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/lib.rs:181-182
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Admins/operators set only in constructor.
+  gap: No signer rotation entrypoint, effective-version history or removed-key revocation.
+  dependencies:
+  - TRIAL
+  - T-GOV07
+  tasks:
+  - T-GOV08
+  - B01-service
+  - B01-SDK
+  - B01-screen
+  - GATE-B01
+  gate: B01
+  test: V-GOV-08
+GOV-09:
+  stage: A
+  source: O
+  outcome: Reject stale approvals on policy, authority, route, recipient or quote-bound change.
+  status: partial
+  user: treasury_admin
+  owner: E01
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/lib.rs:307-321
+    - contracts/stellar/treasury-policy/src/dispatch.rs:202-223
+    - crates/api/src/intents.rs:937-939
+    tests:
+    - tests/e01/E01-B.rs:1531
+    - tests/e01/E01-C.rs:565
+    ui:
+    - /app/approvals
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Approvals keyed by digest over version, policy_hash, route, beneficiary, quote_hash; version change or revoke
+    blocks reserve/dispatch; API rejects digest mismatch.
+  gap: Authority-change case untestable (no rotation); API normalizes bound.minimum after approval (rails.rs:1337-1341) so
+    approved and dispatched digests can diverge; no fresh proof.
+  dependencies: *id002
+  tasks:
+  - F01
+  - A62
+  - A64
+  - I02
+  - I03
+  - F06
+  gate: G6
+  test: V-GOV-09
+GOV-10:
+  stage: B
+  source: O
+  outcome: Define organization, treasury and role inheritance. Negative-test tenant/object boundaries.
+  status: partial
+  user: treasury_admin
+  owner: E06
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - migrations/0001_foundation.sql:8-52
+    - crates/api/src/intents.rs:178-191
+    - crates/api/src/pg.rs:118
+    tests: []
+    ui:
+    - /app/treasuries
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Org/user/treasury tables with FORCE RLS; roles ADMIN/OPERATOR/AUDITOR/DEVELOPER/AGENT/PUBLIC; treasury roles resolved
+    from finalized preparations.
+  gap: No written org->treasury->role inheritance; intent access checks org only; no negative cross-tenant/cross-treasury
+    object tests cited.
+  dependencies:
+  - GATE-B01
+  tasks:
+  - T-GOV10
+  - B02-service
+  - B02-SDK
+  - B02-screen
+  - GATE-B02
+  gate: B02
+  test: V-GOV-10
+GOV-11:
+  stage: B
+  source: O
+  outcome: Enforce department allocations under treasury ceiling. Show both remaining balances.
+  status: missing
+  user: treasury_admin
+  owner: E01
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Nothing (grep department empty).
+  gap: Department allocations under treasury ceiling and dual remaining-balance display absent.
+  dependencies:
+  - GATE-B01
+  - T-GOV10
+  tasks:
+  - T-GOV11
+  - B02-service
+  - B02-SDK
+  - B02-screen
+  - GATE-B02
+  gate: B02
+  test: V-GOV-11
+GOV-12:
+  stage: B
+  source: O
+  outcome: Rolling 24h spend includes reservations. Test exact edge.
+  status: partial
+  user: treasury_admin
+  owner: E01
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/lib.rs:431-437
+    - contracts/stellar/treasury-policy/src/lib.rs:459-468
+    - contracts/stellar/treasury-policy/src/dispatch.rs:273-283
+    tests:
+    - tests/e01/E01-B.rs:1426
+    - tests/e01/E01-C.rs:565
+    ui:
+    - /app/policies/new
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Daily cap counts used + held reservations; UTC-midnight deadline guard tested.
+  gap: UTC calendar day (now/86400), not rolling 24h; exact rolling edge test absent.
+  dependencies:
+  - GATE-B01
+  - T-GOV11
+  tasks:
+  - T-GOV12
+  - B02-service
+  - B02-SDK
+  - B02-screen
+  - GATE-B02
+  gate: B02
+  test: V-GOV-12
+GOV-13:
+  stage: C
+  source: O
+  outcome: Weekly/monthly limits specify timezone, reset and overlap.
+  status: missing
+  user: treasury_admin
+  owner: E01
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Only daily + lifetime exposure caps.
+  gap: Weekly/monthly limits, timezone, reset and overlap rules absent.
+  dependencies:
+  - GATE-B03
+  tasks:
+  - T-GOV13
+  - C02-service
+  - C02-SDK
+  - C02-screen
+  - GATE-C02
+  gate: C02
+  test: V-GOV-13
+GOV-14:
+  stage: B
+  source: S5
+  outcome: Aggregate beneficiary exposure across aliases and split payments.
+  status: missing
+  user: treasury_admin
+  owner: E01
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/storage.rs:1484-1490
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Beneficiary allowlist only.
+  gap: No per-beneficiary exposure aggregation, alias mapping or split-payment aggregation.
+  dependencies:
+  - GATE-B01
+  - T-GOV12
+  tasks:
+  - T-GOV14
+  - B02-service
+  - B02-SDK
+  - B02-screen
+  - GATE-B02
+  gate: B02
+  test: V-GOV-14
+GOV-15:
+  stage: B
+  source: O
+  outcome: Share delegate parent cap. Concurrent requests cannot exceed it.
+  status: partial
+  user: treasury_admin
+  owner: E01
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/storage.rs:1584-1617
+    - crates/api/src/intents.rs:574-597
+    tests:
+    - tests/e01/E01-B.rs:1601
+    ui:
+    - /app/agents
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Grant cap checked per intent (gross <= cap) on-chain and in API.
+  gap: Cap is not cumulative; concurrent or sequential agent intents can each use the full cap; no shared parent cap.
+  dependencies:
+  - GATE-B01
+  - T-GOV14
+  tasks:
+  - T-GOV15
+  - B02-service
+  - B02-SDK
+  - B02-screen
+  - GATE-B02
+  gate: B02
+  test: V-GOV-15
+GOV-16:
+  stage: B
+  source: O
+  outcome: Quorum by amount/risk. Test boundaries and cumulative split evasion.
+  status: partial
+  user: treasury_admin
+  owner: E01
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/lib.rs:441-454
+    - contracts/stellar/treasury-policy/src/storage.rs:1447
+    tests:
+    - tests/e01/E01-B.rs:1601
+    ui:
+    - /app/policies/new
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Flat M-of-N threshold per policy, proposer excluded.
+  gap: No amount/risk tiered quorum; no cumulative split-evasion detection.
+  dependencies:
+  - GATE-B01
+  - T-GOV15
+  tasks:
+  - T-GOV16
+  - B02-service
+  - B02-SDK
+  - B02-screen
+  - GATE-B02
+  gate: B02
+  test: V-GOV-16
+GOV-17:
+  stage: B
+  source: S5
+  outcome: Reserve, partially capture, release and expire holds. Reconcile uncaptured amount once.
+  status: partial
+  user: treasury_admin
+  owner: E01
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/lib.rs:476-486
+    - contracts/stellar/treasury-policy/src/lib.rs:489-564
+    - contracts/stellar/treasury-policy/src/dispatch.rs:297-303
+    tests:
+    - tests/e01/E01-B.rs:1426
+    - tests/e01/E01-C.rs:700
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Hold, release (void), expire and full capture on dispatch.
+  gap: No partial capture; no once-only reconciliation of uncaptured amount.
+  dependencies:
+  - GATE-B01
+  - T-GOV16
+  tasks:
+  - T-GOV17
+  - B02-service
+  - B02-SDK
+  - B02-screen
+  - GATE-B02
+  gate: B02
+  test: V-GOV-17
+GOV-18:
+  stage: B
+  source: O
+  outcome: Two independent approvals per exact expiring single-use exception. Preserve hard bans.
+  status: missing
+  user: treasury_admin
+  owner: E01
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Nothing.
+  gap: No exact, expiring, single-use exception object with two independent approvals; no hard-ban list.
+  dependencies:
+  - GATE-B01
+  - T-GOV17
+  tasks:
+  - T-GOV18
+  - B02-service
+  - B02-SDK
+  - B02-screen
+  - GATE-B02
+  gate: B02
+  test: V-GOV-18
+GOV-19:
+  stage: C
+  source: S4
+  outcome: Multi-asset issuer identity, units, valuation freshness and exposure conversion.
+  status: partial
+  user: treasury_admin
+  owner: E01
+  rationale: Prevent stale facts and divergent rule decisions
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/storage.rs:78-93
+    - crates/domain/src/money.rs:509
+    tests:
+    - tests/e01/E01-A.rs:102
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Canonical asset ID string with issuer/contract and decimals; one asset per policy.
+  gap: No multi-asset policy, valuation source, freshness or exposure conversion.
+  dependencies:
+  - GATE-B03
+  - T-GOV13
+  tasks:
+  - T-GOV19
+  - C02-service
+  - C02-SDK
+  - C02-screen
+  - GATE-C02
+  gate: C02
+  test: V-GOV-19
+GOV-20:
+  stage: B
+  source: S6
+  outcome: Bind upgrade to reviewed artifact, config and rehearsal. Service old liabilities.
+  status: partial
+  user: treasury_admin
+  owner: E01
+  rationale: Keep prior claims serviceable across upgrades
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/dispatch.rs:82-155
+    tests:
+    - tests/e01/E01-C.rs:770
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Pin wasm hash, upgrade with previous-hash rollback.
+  gap: Single-admin upgrade with no binding to reviewed artifact/config digest, no rehearsal evidence, no timelock; old-liability
+    servicing not tested.
+  dependencies:
+  - TRIAL
+  - T-GOV08
+  tasks:
+  - T-GOV20
+  - B01-service
+  - B01-SDK
+  - B01-screen
+  - GATE-B01
+  gate: B01
+  test: V-GOV-20
+RISK-01:
+  stage: A
+  source: O
+  outcome: Show reserved, in-flight, unresolved, settled and recovered separately. Count each exposure once.
+  status: partial
+  user: approver
+  owner: E02
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - crates/api/src/treasury.rs:2762-2819
+    - crates/rail-common/src/wire.rs:1018-1026
+    - apps/web/src/ui/views/overview.tsx:12-55
+    tests:
+    - tests/e06/E06-B.rs:338
+    ui:
+    - /app
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Balance exposes available/held/inFlight/received/stale per observation; overview bars show available/held/in-flight.
+  gap: No unresolved/settled/recovered buckets; held+inFlight summed per asset treasury-wide, not per account (double count
+    across accounts); UI omits received; in-flight status sets disagree with planner.
+  dependencies:
+  - F02
+  tasks:
+  - A21
+  - A66
+  - A85
+  - I02
+  - I03
+  gate: G6
+  test: V-RISK-01
+RISK-02:
+  stage: B
+  source: O
+  outcome: Cap outstanding per route. Unresolved dispatch retains consumption.
+  status: missing
+  user: approver
+  owner: E06
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/lib.rs:457-471
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Contract caps per-intent/daily/lifetime exposure per asset only.
+  gap: No per-route outstanding cap; no rule that SUBMISSION_UNKNOWN dispatch keeps consuming route capacity.
+  dependencies:
+  - GATE-B02
+  tasks:
+  - T-RISK02
+  - B03-service
+  - B03-SDK
+  - B03-screen
+  - GATE-B03
+  gate: B03
+  test: V-RISK-02
+RISK-03:
+  stage: B
+  source: O
+  outcome: Aggregate network exposure across providers without duplication.
+  status: missing
+  user: approver
+  owner: E06
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Nothing beyond per-asset exposure.
+  gap: No per-network aggregate exposure across providers.
+  dependencies:
+  - GATE-B02
+  - T-RISK02
+  tasks:
+  - T-RISK03
+  - B03-service
+  - B03-SDK
+  - B03-screen
+  - GATE-B03
+  gate: B03
+  test: V-RISK-03
+RISK-04:
+  stage: B
+  source: O
+  outcome: Provider ceiling across routes. Show exact limiting constraint.
+  status: missing
+  user: approver
+  owner: E06
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Nothing.
+  gap: No provider ceiling across routes; denial does not name limiting constraint.
+  dependencies:
+  - GATE-B02
+  - T-RISK03
+  tasks:
+  - T-RISK04
+  - B03-service
+  - B03-SDK
+  - B03-screen
+  - GATE-B03
+  gate: B03
+  test: V-RISK-04
+RISK-05:
+  stage: B
+  source: S5
+  outcome: Bound supplier/counterparty exposure across outstanding invoices.
+  status: missing
+  user: approver
+  owner: E06
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Nothing (no supplier/invoice model).
+  gap: Counterparty exposure model, limits, tests.
+  dependencies:
+  - GATE-B02
+  - T-RISK04
+  tasks:
+  - T-RISK05
+  - B03-service
+  - B03-SDK
+  - B03-screen
+  - GATE-B03
+  gate: B03
+  test: V-RISK-05
+RISK-06:
+  stage: C
+  source: S4
+  outcome: Define concentration denominator. Handle missing valuations and zero total.
+  status: missing
+  user: approver
+  owner: E01
+  rationale: Prevent stale facts and divergent rule decisions
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Explicit no-cross-asset valuation (crates/agent/src/lib.rs planner rejects cross-asset).
+  gap: Concentration denominator, missing-valuation and zero-total handling.
+  dependencies:
+  - GATE-B03
+  - T-GOV19
+  tasks:
+  - T-RISK06
+  - C02-service
+  - C02-SDK
+  - C02-screen
+  - GATE-C02
+  gate: C02
+  test: V-RISK-06
+RISK-07:
+  stage: B
+  source: S4
+  outcome: Set oracle age, source minimum and disagreement tolerance. Block dependent decisions if unknown.
+  status: missing
+  user: approver
+  owner: E06
+  rationale: Prevent stale facts and divergent rule decisions
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: 'No oracle use (grep oracle: none).'
+  gap: Oracle age/source-min/disagreement rules and fail-closed blocking.
+  dependencies:
+  - GATE-B02
+  - T-RISK05
+  tasks:
+  - T-RISK07
+  - B03-service
+  - B03-SDK
+  - B03-screen
+  - GATE-B03
+  gate: B03
+  test: V-RISK-07
+RISK-08:
+  stage: B
+  source: S4
+  outcome: Detect stablecoin deviation. Record response and test false-alarm recovery.
+  status: missing
+  user: approver
+  owner: E06
+  rationale: Prevent stale facts and divergent rule decisions
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Nothing.
+  gap: Stablecoin deviation detection, response record, false-alarm recovery test.
+  dependencies:
+  - GATE-B02
+  - T-RISK07
+  tasks:
+  - T-RISK08
+  - B03-service
+  - B03-SDK
+  - B03-screen
+  - GATE-B03
+  gate: B03
+  test: V-RISK-08
+RISK-09:
+  stage: A
+  source: O
+  outcome: Check authorization, trustline, freeze and clawback flags. Distinguish freeze capability from active freeze.
+  status: missing
+  user: approver
+  owner: E06
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: No trustline/auth_required/clawback/freeze checks anywhere in crates/, contracts/, apps/web/src, packages/sdk/src.
+  gap: Asset flag + trustline check before quote/prepare; distinguish freeze capability vs active freeze.
+  dependencies: *id003
+  tasks:
+  - A62
+  - I02
+  - I03
+  gate: G6
+  test: V-RISK-09
+RISK-10:
+  stage: A
+  source: S6
+  outcome: Verify chain, contract, executable version and critical dependencies. Escalate mismatch.
+  status: partial
+  user: approver
+  owner: L0
+  rationale: Keep prior claims serviceable across upgrades
+  evidence:
+    code:
+    - crates/api/src/treasury.rs:2063-2100
+    - crates/api/src/rails.rs:114-120
+    - contracts/stellar/treasury-policy/src/lib.rs:63-85
+    tests:
+    - tests/e01/E01-B.rs:1189
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Treasury deploy XDR uses env-pinned WASM hash; contract pin_wasm/upgrade/rollback; network passphrase hash in
+    BoundIntent.
+  gap: No runtime check that deployed contract executable/network/rail deps match manifest; no mismatch escalation.
+  dependencies: &id015
+  - F00
+  tasks:
+  - A01
+  - I02
+  - I03
+  gate: G6
+  test: V-RISK-10
+RISK-11:
+  stage: A
+  source: O
+  outcome: Decode exact signing payload. Match approved recipient, asset, amount, fee, action and network.
+  status: partial
+  user: approver
+  owner: E06
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - crates/api/src/prep_r3.rs:119-148
+    - apps/web/src/wallet.ts:528-550
+    - crates/api/src/intents.rs:640-646
+    tests:
+    - crates/api/src/prep_r3.rs:868
+    ui:
+    - /app/transfers/[intentId]
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Server rejects signed envelope unless tx body byte-equal to prepared tx and signer matches.
+  gap: Neither server nor wallet decodes invoke args to match approved recipient/asset/amount/fee/action/network; UI only
+    heuristic XDR sniff; non-EVM beneficiary silently sha256-truncated.
+  dependencies: *id003
+  tasks:
+  - A62
+  - I02
+  - I03
+  gate: G6
+  test: V-RISK-11
+RISK-12:
+  stage: A
+  source: S4
+  outcome: Every hold/block returns rule ID, observation, threshold, evidence age and permitted next step.
+  status: partial
+  user: approver
+  owner: E07
+  rationale: Prevent stale facts and divergent rule decisions
+  evidence:
+    code:
+    - crates/api/src/treasury.rs:4474-4580
+    - crates/rail-common/src/wire.rs:1050-1054
+    tests:
+    - tests/e06/E06-B.rs:338
+    ui:
+    - /app/transfers/new
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Decision returns reason codes (TREASURY_PAUSED, EXCEEDS_DAILY_LIMIT...) plus snapshot hash.
+  gap: No observation, threshold, evidence age or permitted next step per rule; planner errors are free text.
+  dependencies: &id005
+  - A71
+  - A12
+  tasks:
+  - A73
+  - I02
+  - I03
+  gate: G6
+  test: V-RISK-12
+RISK-13:
+  stage: B
+  source: S1
+  outcome: Check external signed verdict scope, issuer, expiry and replay. Never override policy.
+  status: missing
+  user: approver
+  owner: E06
+  rationale: Keep versioned evidence from satisfying two obligations
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Nothing.
+  gap: External signed verdict verification (scope/issuer/expiry/replay), never overriding policy.
+  dependencies:
+  - GATE-B02
+  - T-RISK08
+  tasks:
+  - T-RISK13
+  - B03-service
+  - B03-SDK
+  - B03-screen
+  - GATE-B03
+  gate: B03
+  test: V-RISK-13
+RISK-14:
+  stage: A
+  source: S8
+  outcome: Show route health from recent probes, finality lag and incidents. Stale means unknown.
+  status: partial
+  user: approver
+  owner: E06
+  rationale: Separate observed outcomes from forecasts
+  evidence:
+    code:
+    - crates/api/src/rails.rs:241-301
+    - crates/api/src/rails.rs:319-345
+    - crates/api/src/health.rs:77-130
+    - apps/web/app/status/page.tsx:18
+    - apps/web/src/ui/marketing/status-console.tsx:74-108
+    tests:
+    - tests/e06/E06-C.rs:457
+    - tests/e06/E06-A.rs:942
+    ui:
+    - /status
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: /readyz degrades on indexer lag/cursor gap; optional live capability probe; status console fetches healthz/readyz/routes.
+  gap: No per-route probe history, finality lag or incidents; failed probe falls back to config-enabled available=true with
+    checked_at=now; LiveVerified from env var; no-checkpoint lag=0 reports OK.
+  dependencies: &id004
+  - A61
+  - A66
+  tasks:
+  - A67
+  - I02
+  - I03
+  gate: G6
+  test: V-RISK-14
+RISK-15:
+  stage: B
+  source: S3
+  outcome: Define breaker trip/reset, hysteresis, cooldown and audited manual override.
+  status: missing
+  user: approver
+  owner: E06
+  rationale: Contain incident response authority
+  evidence:
+    code:
+    - crates/api/src/treasury.rs:4037-4055
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Manual admin pause/resume only.
+  gap: Breaker trip/reset, hysteresis, cooldown, audited override.
+  dependencies:
+  - GATE-B02
+  - T-RISK13
+  tasks:
+  - T-RISK15
+  - B03-service
+  - B03-SDK
+  - B03-screen
+  - GATE-B03
+  gate: B03
+  test: V-RISK-15
+RISK-16:
+  stage: A
+  source: S3
+  outcome: Assign aged/ambiguous cases to operator. Timestamp investigation record.
+  status: partial
+  user: approver
+  owner: E06
+  rationale: Contain incident response authority
+  evidence:
+    code:
+    - migrations/0001_foundation.sql:504-517
+    - crates/indexer/src/ingest.rs:2532
+    tests: []
+    ui:
+    - /app/recovery
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Indexer opens orb_incident rows; RECONCILIATION_REQUIRED counted in readiness.
+  gap: No assignee, ageing SLA, investigation timestamps or operator workflow/API/UI.
+  dependencies: *id004
+  tasks:
+  - A67
+  - I02
+  - I03
+  gate: G6
+  test: V-RISK-16
+RISK-17:
+  stage: C
+  source: S4
+  outcome: Stress delayed funds, fee spikes and simultaneous claims. Report liquid shortfalls.
+  status: missing
+  user: approver
+  owner: E01
+  rationale: Prevent stale facts and divergent rule decisions
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Nothing.
+  gap: Stress model for delayed funds/fee spikes/simultaneous claims; liquid shortfall report.
+  dependencies:
+  - GATE-B03
+  - T-RISK06
+  tasks:
+  - T-RISK17
+  - C02-service
+  - C02-SDK
+  - C02-screen
+  - GATE-C02
+  gate: C02
+  test: V-RISK-17
+RISK-18:
+  stage: A
+  source: S4
+  outcome: Version inputs and rules. Reproduce approval reasons after config changes.
+  status: partial
+  user: approver
+  owner: E07
+  rationale: Prevent stale facts and divergent rule decisions
+  evidence:
+    code:
+    - crates/api/src/treasury.rs:4565-4580
+    - contracts/stellar/treasury-policy/src/lib.rs:402-411
+    tests:
+    - tests/e01/E01-B.rs:1531
+    ui:
+    - /app/audit
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Immutable policy versions + policy_hash bound into intent; decision snapshot hash in audit.
+  gap: Decision inputs/reasons not persisted (only hash over treasury,policy,gross,beneficiary,allowed); cannot reproduce
+    approval reasons after config change.
+  dependencies: *id005
+  tasks:
+  - A73
+  - I02
+  - I03
+  gate: G6
+  test: V-RISK-18
+AGT-01:
+  stage: A
+  source: S5
+  outcome: Unique actor scoped to treasury/action types. Default proposal-only.
+  status: partial
+  user: delegate
+  owner: E07
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code:
+    - crates/api/src/auth.rs:931-932
+    - crates/agent/src/grants.rs:240-300
+    - contracts/stellar/treasury-policy/src/lib.rs:250-258
+    - contracts/stellar/treasury-policy/src/storage.rs:1584-1618
+    tests:
+    - tests/e07/E07-B.rs:233
+    - tests/e01/E01-B.rs:1601
+    ui:
+    - /app/agents
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Role::Agent actor; grant scoped to treasury/route/asset; agent cannot be admin/operator; agent cannot approve/prepare/submit.
+  gap: Grant has no action-type scope; agent can create intents directly (Proposer includes Agent), not proposal-only by default.
+  dependencies: &id006
+  - F07
+  tasks:
+  - A71
+  - I02
+  - I03
+  gate: G6
+  test: V-AGT-01
+AGT-02:
+  stage: B
+  source: S5
+  outcome: Show and enforce per-agent rolling spend and remaining allowance before submit.
+  status: partial
+  user: delegate
+  owner: E07
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/storage.rs:1614
+    - apps/web/src/ui/views/agents.tsx:95-101
+    tests:
+    - tests/e07/E07-A.rs:229
+    ui:
+    - /app/agents
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Per-intent grant cap enforced on-chain; UI shows "Per-proposal cap".
+  gap: No per-agent rolling spend counter or remaining allowance shown before submit.
+  dependencies:
+  - GATE-B02
+  tasks:
+  - T-AGT02
+  - B04-service
+  - B04-SDK
+  - B04-screen
+  - GATE-B04
+  gate: B04
+  test: V-AGT-02
+AGT-03:
+  stage: B
+  source: S5
+  outcome: Restrict merchants, assets, networks and actions. Reject unlisted recipient variant.
+  status: partial
+  user: delegate
+  owner: E07
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/storage.rs:1608-1610
+    - crates/api/src/treasury.rs:4501-4512
+    tests:
+    - tests/e01/E01-B.rs:1531
+    ui:
+    - /app/agents
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Grant restricts route+asset; policy-level beneficiary/action allowlists.
+  gap: No per-agent merchant/beneficiary/network/action allowlist; recipient-variant rejection relies on policy-wide list.
+  dependencies:
+  - GATE-B02
+  - T-AGT02
+  tasks:
+  - T-AGT03
+  - B04-service
+  - B04-SDK
+  - B04-screen
+  - GATE-B04
+  gate: B04
+  test: V-AGT-03
+AGT-04:
+  stage: A
+  source: S5
+  outcome: Expire/revoke capabilities. Recheck open proposals at execution.
+  status: partial
+  user: delegate
+  owner: E01
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/storage.rs:1601-1613
+    - contracts/stellar/treasury-policy/src/dispatch.rs:240
+    - crates/api/src/intents.rs:2482-2494
+    tests:
+    - tests/e01/E01-C.rs:565
+    - tests/e07/E07-B.rs:337
+    ui:
+    - /app/agents
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Grant revoke/expiry checked at reserve and again at dispatch; API rejects revoked/expired delegation.
+  gap: No fresh live proof at 6f52297; open off-chain proposals not re-marked on revoke.
+  dependencies: &id007
+  - A11
+  tasks:
+  - A12
+  - I02
+  - I03
+  gate: G6
+  test: V-AGT-04
+AGT-05:
+  stage: B
+  source: O
+  outcome: Bind one purchase to digest, cost ceiling and expiry. Reject reuse.
+  status: partial
+  user: delegate
+  owner: E07
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - crates/api/src/intents.rs:603-613
+    - contracts/stellar/treasury-policy/src/lib.rs:416-422
+    tests:
+    - tests/e01/E01-B.rs:1675
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Intent digest binds nonce, fee_cap, deadline; nonce/digest replay rejected on-chain.
+  gap: No purchase object (merchant, cost ceiling, single-use) for agent purchases.
+  dependencies:
+  - GATE-B02
+  - T-AGT03
+  tasks:
+  - T-AGT05
+  - B04-service
+  - B04-SDK
+  - B04-screen
+  - GATE-B04
+  gate: B04
+  test: V-AGT-05
+AGT-06:
+  stage: B
+  source: S1
+  outcome: Bind allow/hold/block to actor and intent. Reject forged/mismatched responses.
+  status: partial
+  user: delegate
+  owner: E07
+  rationale: Keep versioned evidence from satisfying two obligations
+  evidence:
+    code:
+    - crates/api/src/treasury.rs:4565-4575
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Decision snapshot hash.
+  gap: Hash omits actor and intent id; no signed decision; no forged/mismatched response rejection.
+  dependencies:
+  - GATE-B02
+  - T-AGT05
+  tasks:
+  - T-AGT06
+  - B04-service
+  - B04-SDK
+  - B04-screen
+  - GATE-B04
+  gate: B04
+  test: V-AGT-06
+AGT-07:
+  stage: A
+  source: O
+  outcome: Same policy, simulation and human review as manual proposals.
+  status: partial
+  user: delegate
+  owner: E07
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/lib.rs:440-454
+    - contracts/stellar/treasury-policy/src/storage.rs:1447
+    - crates/agent/src/lib.rs:668
+    tests:
+    - tests/e01/E01-B.rs:1601
+    - tests/e07/E07-B.rs:638
+    ui:
+    - /app/agents
+    - /app/approvals
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Agent intents go through same reserve path; threshold>=1 approvals excluding proposer.
+  gap: API propose_plan skips policy predicates/simulation (see findings); no browser proof.
+  dependencies: *id006
+  tasks:
+  - A71
+  - I01
+  - I02
+  - I03
+  gate: G6
+  test: V-AGT-07
+AGT-08:
+  stage: B
+  source: O
+  outcome: Shared department budget across human and automated spending.
+  status: partial
+  user: delegate
+  owner: E07
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/lib.rs:457-471
+    tests:
+    - tests/e01/E01-B.rs:1426
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Daily/exposure budget per asset shared by all proposers on-chain.
+  gap: No department budget entity.
+  dependencies:
+  - GATE-B02
+  - T-AGT06
+  tasks:
+  - T-AGT08
+  - B04-service
+  - B04-SDK
+  - B04-screen
+  - GATE-B04
+  gate: B04
+  test: V-AGT-08
+AGT-09:
+  stage: A
+  source: O
+  outcome: Race two requests for last allowance. Only one reservation succeeds.
+  status: partial
+  user: delegate
+  owner: E01
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/lib.rs:457-482
+    - crates/api/src/main.rs:2350-2354
+    tests:
+    - tests/e01/E01-B.rs:1426
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: 'On-chain held/daily check; test: two reservations against cap yield one hold (sequential sim).'
+  gap: No true concurrent API/live race test; API gate is process-local mutex (multi-replica unsafe).
+  dependencies: *id007
+  tasks:
+  - A12
+  - I02
+  - I03
+  gate: G6
+  test: V-AGT-09
+AGT-10:
+  stage: R
+  source: O
+  outcome: Isolated x402 sandbox with domain, price, replay and cumulative spend limits.
+  status: research
+  user: delegate
+  owner: E07
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: 'Nothing (grep x402: none).'
+  gap: Go/no-go research for isolated x402 sandbox.
+  dependencies:
+  - GATE-B04
+  tasks:
+  - T-AGT10
+  - GATE-R02
+  gate: R02
+  test: V-AGT-10
+AGT-11:
+  stage: C
+  source: O
+  outcome: Scoped MCP read/proposal tools. Prevent prompt-driven escalation and secret leakage.
+  status: missing
+  user: delegate
+  owner: E07
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Nothing (no MCP server).
+  gap: Scoped MCP read/proposal tools with escalation and secret-leak controls.
+  dependencies:
+  - GATE-B04
+  - GATE-B09
+  tasks:
+  - T-AGT11
+  - C03-service
+  - C03-SDK
+  - C03-screen
+  - GATE-C03
+  gate: C03
+  test: V-AGT-11
+AGT-12:
+  stage: B
+  source: S3
+  outcome: Preauthorized defense only. No arbitrary transfers, redirects or self-grants.
+  status: partial
+  user: delegate
+  owner: E07
+  rationale: Contain incident response authority
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/lib.rs:250-258
+    - crates/api/src/treasury.rs:4037-4055
+    tests:
+    - tests/e01/E01-C.rs:565
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Agents cannot self-grant (grant to admin/operator rejected; delegate admin-only); admin pause.
+  gap: No preauthorized defensive action set for agents.
+  dependencies:
+  - GATE-B02
+  - T-AGT08
+  tasks:
+  - T-AGT12
+  - B04-service
+  - B04-SDK
+  - B04-screen
+  - GATE-B04
+  gate: B04
+  test: V-AGT-12
+AGT-13:
+  stage: B
+  source: S5
+  outcome: Authenticate machine sequence, epoch and full order terms. Deduplicate delivery.
+  status: missing
+  user: delegate
+  owner: E07
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Intent nonce/epoch only.
+  gap: Machine sequence/epoch/order-terms authentication and delivery dedup.
+  dependencies:
+  - GATE-B02
+  - T-AGT12
+  tasks:
+  - T-AGT13
+  - B04-service
+  - B04-SDK
+  - B04-screen
+  - GATE-B04
+  gate: B04
+  test: V-AGT-13
+AGT-14:
+  stage: A
+  source: O
+  outcome: Show actor, request, decisions, human interventions and settlement evidence.
+  status: partial
+  user: delegate
+  owner: E07
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - crates/api/src/intents.rs:700-712
+    - crates/api/src/intents.rs:2585-2594
+    tests:
+    - tests/e07/E07-B.rs:553
+    ui:
+    - /app/audit
+    - /app/transfers/[intentId]
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Timeline actor AGENT/HUMAN; audit events agent.proposed/intent.created.
+  gap: No single agent activity view joining proposal, decision, human interventions and settlement evidence.
+  dependencies: *id006
+  tasks:
+  - A71
+  - I02
+  - I03
+  gate: G6
+  test: V-AGT-14
+B2B-01:
+  stage: A
+  source: S5
+  outcome: Verified supplier owner, status, permitted asset and network-specific destinations.
+  status: missing
+  user: maker
+  owner: E06
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Only policy beneficiary/handler fields in BoundIntent (crates/rail-common/src/lib.rs:30); no supplier entity.
+  gap: Supplier table, owner, status, per-asset/network destinations, API, UI.
+  dependencies: &id008
+  - A61
+  tasks:
+  - A63
+  - I02
+  - I03
+  gate: G6
+  test: V-B2B-01
+B2B-02:
+  stage: A
+  source: S5
+  outcome: Version payout details. Changes need independent verification and invalidate affected drafts/approvals.
+  status: missing
+  user: maker
+  owner: E06
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Policy versions are immutable (migrations/0001_foundation.sql:88 UNIQUE version); nothing for payout details.
+  gap: Versioned payout details, independent verification, draft/approval invalidation on change.
+  dependencies: *id008
+  tasks:
+  - A63
+  - I02
+  - I03
+  gate: G6
+  test: V-B2B-02
+B2B-03:
+  stage: A
+  source: S1
+  outcome: Verify destination control or approved alternative. Show method, reviewer and date.
+  status: missing
+  user: maker
+  owner: E06
+  rationale: Keep versioned evidence from satisfying two obligations
+  evidence:
+    code:
+    - crates/api/src/auth_r3.rs
+    - migrations/0003_r3_auth.sql
+    tests:
+    - tests/e06/E06-A.rs
+    ui:
+    - apps/web/src/ui/views/accounts.tsx
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: SEP-10/SIWE control proof for linking treasury's own accounts.
+  gap: No proof for third-party destinations; no method/reviewer/date record or alternative-verification path.
+  dependencies: *id008
+  tasks:
+  - A63
+  - I02
+  - I03
+  gate: G6
+  test: V-B2B-03
+B2B-04:
+  stage: A
+  source: S5
+  outcome: One payable binds supplier invoice, amount, currency, due date and private attachment digest.
+  status: missing
+  user: maker
+  owner: E06
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Intent binds amount/asset/beneficiary/deadline digest; no invoice/payable.
+  gap: Payable entity binding invoice no, currency, due date, private attachment digest.
+  dependencies: &id009
+  - A63
+  - A21
+  tasks:
+  - A64
+  - A82
+  - I02
+  - I03
+  - F08
+  gate: G6
+  test: V-B2B-04
+B2B-05:
+  stage: A
+  source: S1
+  outcome: Deduplicate UI, CSV and API obligations. Apply legitimate partial payments to remaining balance.
+  status: missing
+  user: maker
+  owner: E06
+  rationale: Keep versioned evidence from satisfying two obligations
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Intent nonce/digest uniqueness (migrations/0001_foundation.sql:169-171), API idempotency.
+  gap: Obligation dedupe across UI/CSV/API; partial-payment remaining-balance tracking.
+  dependencies: *id009
+  tasks:
+  - A64
+  - A82
+  - A66
+  - I02
+  - I03
+  - I01
+  gate: G6
+  test: V-B2B-05
+B2B-06:
+  stage: B
+  source: S5
+  outcome: Supplier accepts/rejects exact terms. Reaccept edits.
+  status: missing
+  user: maker
+  owner: E06
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Supplier accept/reject of exact terms; re-acceptance on edit.
+  dependencies:
+  - GATE-B07
+  - GATE-B04
+  tasks:
+  - T-B2B06
+  - B08-service
+  - B08-SDK
+  - B08-screen
+  - GATE-B08
+  gate: B08
+  test: V-B2B-06
+B2B-07:
+  stage: B
+  source: S5
+  outcome: Match signed purchase order, invoice and accepted delivery. Show mismatches before release.
+  status: missing
+  user: maker
+  owner: E06
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: PO/invoice/delivery three-way match and mismatch display.
+  dependencies:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B06
+  tasks:
+  - T-B2B07
+  - B08-service
+  - B08-SDK
+  - B08-screen
+  - GATE-B08
+  gate: B08
+  test: V-B2B-07
+B2B-08:
+  stage: B
+  source: S5
+  outcome: Define milestone amounts, revisions and remainder. Reject cumulative overpayment.
+  status: missing
+  user: maker
+  owner: E06
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Milestone schedule, revisions, remainder, cumulative overpayment rejection.
+  dependencies:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B07
+  tasks:
+  - T-B2B08
+  - B08-service
+  - B08-SDK
+  - B08-screen
+  - GATE-B08
+  gate: B08
+  test: V-B2B-08
+B2B-09:
+  stage: B
+  source: S1
+  outcome: Require configured evidence threshold for conditional milestones. Hold conflicts.
+  status: missing
+  user: maker
+  owner: E06
+  rationale: Keep versioned evidence from satisfying two obligations
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Evidence-threshold gating of milestones; conflict hold.
+  dependencies:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B08
+  tasks:
+  - T-B2B09
+  - B08-service
+  - B08-SDK
+  - B08-screen
+  - GATE-B08
+  gate: B08
+  test: V-B2B-09
+B2B-10:
+  stage: B
+  source: O
+  outcome: CSV dry run, row errors, deduplication, batch approval digest and per-row results.
+  status: missing
+  user: maker
+  owner: E06
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: CSV is export-only (crates/api/src/reports.rs:247).
+  gap: CSV import dry run, row errors, dedupe, batch approval digest, per-row results.
+  dependencies:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B09
+  tasks:
+  - T-B2B10
+  - B08-service
+  - B08-SDK
+  - B08-screen
+  - GATE-B08
+  gate: B08
+  test: V-B2B-10
+B2B-11:
+  stage: C
+  source: O
+  outcome: Recurring proposals recheck budget, recipient and approval each cycle. Allow skip/stop.
+  status: missing
+  user: maker
+  owner: E06
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none (agent is manual request-driven, no scheduler in crates/agent/src/lib.rs)
+  gap: Recurring proposals with per-cycle budget/recipient/approval recheck, skip/stop.
+  dependencies:
+  - GATE-B08
+  tasks:
+  - T-B2B11
+  - C04-service
+  - C04-SDK
+  - C04-screen
+  - GATE-C04
+  gate: C04
+  test: V-B2B-11
+B2B-12:
+  stage: C
+  source: S7
+  outcome: Role-isolated payroll rows, private payslips and reconciled employer summary.
+  status: missing
+  user: maker
+  owner: E06
+  rationale: Minimize disclosure while preserving verification
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Payroll rows, role isolation, private payslips, employer summary.
+  dependencies:
+  - GATE-B08
+  - GATE-R03
+  - T-B2B11
+  tasks:
+  - T-B2B12
+  - C04-service
+  - C04-SDK
+  - C04-screen
+  - GATE-C04
+  gate: C04
+  test: V-B2B-12
+B2B-13:
+  stage: B
+  source: S5
+  outcome: Handle disputes and pre-dispatch cancellation. Explain irreversible states and post-dispatch rights.
+  status: partial
+  user: maker
+  owner: E06
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code:
+    - crates/api/src/intents.rs
+    - spec/openapi.yaml
+    tests:
+    - tests/e06/E06-B.rs
+    ui:
+    - apps/web/src/ui/views/transfer-detail.tsx
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Pre-dispatch cancel with reservation release (spec/openapi.yaml:5839, crates/api/src/intents.rs:1816).
+  gap: No dispute model; no post-dispatch rights/irreversibility explanation tied to obligations.
+  dependencies:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B10
+  tasks:
+  - T-B2B13
+  - B08-service
+  - B08-SDK
+  - B08-screen
+  - GATE-B08
+  gate: B08
+  test: V-B2B-13
+B2B-14:
+  stage: B
+  source: S5
+  outcome: Separate acceptance, evidence, execution and recovery deadlines. Test exact boundaries.
+  status: partial
+  user: maker
+  owner: E06
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code:
+    - crates/domain/src/intent.rs
+    - crates/settlement/src/recovery.rs
+    tests:
+    - tests/e02/E02-C.rs
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Intent deadline and recovery timelock (crates/settlement/src/recovery.rs:12-26).
+  gap: No acceptance/evidence deadlines; no exact-boundary tests across all four.
+  dependencies:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B13
+  tasks:
+  - T-B2B14
+  - B08-service
+  - B08-SDK
+  - B08-screen
+  - GATE-B08
+  gate: B08
+  test: V-B2B-14
+B2B-15:
+  stage: A
+  source: O
+  outcome: Export balanced journals per obligation/leg with gross, fees, net, liabilities and transaction refs.
+  status: partial
+  user: maker
+  owner: E06
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - crates/api/src/reports.rs
+    - crates/api/src/treasury.rs
+    tests:
+    - tests/e06/E06-C.rs
+    ui:
+    - apps/web/src/ui/views/ledger.tsx
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Double-entry bucket postings exported as CSV/JSONL (crates/api/src/reports.rs:247-338).
+  gap: No per-obligation/leg grouping, gross/fee/net columns, liabilities, tx hashes (only evidence_id); paginated CSV drops
+    cursor.
+  dependencies:
+  - A64
+  - A65
+  tasks:
+  - A66
+  - A85
+  - I02
+  - I03
+  - I01
+  gate: G6
+  test: V-B2B-15
+B2B-16:
+  stage: C
+  source: S5
+  outcome: Authenticated ERP import, durable external IDs, idempotent status and reconciled events.
+  status: missing
+  user: maker
+  owner: E06
+  rationale: Bind exact business terms and limit delegated spending
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none (no webhook/ERP connector found)
+  gap: Authenticated ERP import, durable external IDs, idempotent status, reconciled events.
+  dependencies:
+  - GATE-B08
+  - T-B2B12
+  tasks:
+  - T-B2B16
+  - C04-service
+  - C04-SDK
+  - C04-screen
+  - GATE-C04
+  gate: C04
+  test: V-B2B-16
+EVD-01:
+  stage: A
+  source: S10
+  outcome: Verify independently of dashboard. Flag missing, stale or conflicting evidence.
+  status: partial
+  user: auditor
+  owner: E07
+  rationale: Distinguish domain evidence from infrastructure failures
+  evidence:
+    code:
+    - scripts/verify-evidence.mjs
+    - scripts/verify-evidence-r3.mjs
+    tests:
+    - tests/e08/verify-evidence-r3.test.mjs
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Offline verifier checks file sha256, hash shape, explorer URL, secrets.
+  gap: Never queries chain/RPC; trusts self-reported confirmed=true; no stale/conflict detection; evidence/r3/index.json absent
+    so verifier FAILS today.
+  dependencies: &id011
+  - F07
+  - F02
+  tasks:
+  - A72
+  - A01
+  - A85
+  - I02
+  - I03
+  gate: G6
+  test: V-EVD-01
+EVD-02:
+  stage: A
+  source: S2
+  outcome: Per-leg amount, beneficiary, state, event ID and finality even for one leg.
+  status: partial
+  user: auditor
+  owner: E02
+  rationale: Conserve each actual receipt through split failures
+  evidence:
+    code:
+    - crates/rail-common/src/wire.rs
+    tests:
+    - tests/e02/E02-B.rs
+    - tests/e03/E03-B.rs
+    ui:
+    - apps/web/src/ui/views/transfer-detail.tsx
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Receipt has actual, fee, beneficiary, txId, messageId (crates/rail-common/src/wire.rs:575-591).
+  gap: Receipt lacks leg state, event ID and finality evidence fields.
+  dependencies: *id010
+  tasks:
+  - F02
+  - A65
+  - A85
+  - I02
+  - I03
+  - I01
+  gate: G6
+  test: V-EVD-02
+EVD-03:
+  stage: A
+  source: S2
+  outcome: Recompute approved action commitment from canonical inputs. Reject mutated terms.
+  status: partial
+  user: auditor
+  owner: E07
+  rationale: Conserve each actual receipt through split failures
+  evidence:
+    code:
+    - crates/domain/src/intent.rs
+    - crates/api/src/intents.rs
+    - crates/api/src/prep_r3.rs
+    tests:
+    - tests/e01/
+    - crates/api/src/prep_r3.rs
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Canonical intent digest over action/handler/beneficiary/amounts (crates/rail-common/src/lib.rs:30-52); tamper
+    rejection tests (prep_r3.rs:868, 2204).
+  gap: No live proof bound to 6f52297 (L-R3 tamper proof PENDING).
+  dependencies: *id011
+  tasks:
+  - A72
+  - I02
+  - I03
+  gate: G6
+  test: V-EVD-03
+EVD-04:
+  stage: B
+  source: S1
+  outcome: Register sources, signing identities, field mappings, validity and revocation history.
+  status: missing
+  user: auditor
+  owner: E06
+  rationale: Keep versioned evidence from satisfying two obligations
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Evidence source registry, signing identities, field mappings, validity, revocation history.
+  dependencies:
+  - GATE-B01
+  tasks:
+  - T-EVD04
+  - B07-service
+  - B07-SDK
+  - B07-screen
+  - GATE-B07
+  gate: B07
+  test: V-EVD-04
+EVD-05:
+  stage: B
+  source: S1
+  outcome: Threshold of distinct eligible attestors. Identify correlated operators, reject duplicate weight.
+  status: missing
+  user: auditor
+  owner: E06
+  rationale: Keep versioned evidence from satisfying two obligations
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Attestor threshold, operator correlation, duplicate-weight rejection.
+  dependencies:
+  - GATE-B01
+  - T-EVD04
+  tasks:
+  - T-EVD05
+  - B07-service
+  - B07-SDK
+  - B07-screen
+  - GATE-B07
+  gate: B07
+  test: V-EVD-05
+EVD-06:
+  stage: B
+  source: S1
+  outcome: Consume stable external payment ID once across provider versions. Test concurrency.
+  status: partial
+  user: auditor
+  owner: E06
+  rationale: Keep versioned evidence from satisfying two obligations
+  evidence:
+    code:
+    - migrations/0001_foundation.sql
+    tests:
+    - tests/e06/E06-B.rs
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: orb_provider_message UNIQUE(route,message_key) (migrations/0001_foundation.sql:280).
+  gap: Uniqueness is route-scoped, not stable across provider versions; no external payment ID; no concurrency test.
+  dependencies:
+  - GATE-B01
+  - T-EVD05
+  tasks:
+  - T-EVD06
+  - B07-service
+  - B07-SDK
+  - B07-screen
+  - GATE-B07
+  gate: B07
+  test: V-EVD-06
+EVD-07:
+  stage: B
+  source: S1
+  outcome: Bind evidence rule version to obligation. Define revocation/dispute handling.
+  status: missing
+  user: auditor
+  owner: E06
+  rationale: Keep versioned evidence from satisfying two obligations
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Policy hash bound into intent only.
+  gap: Evidence rule version bound to obligation; revocation/dispute handling.
+  dependencies:
+  - GATE-B01
+  - T-EVD06
+  tasks:
+  - T-EVD07
+  - B07-service
+  - B07-SDK
+  - B07-screen
+  - GATE-B07
+  gate: B07
+  test: V-EVD-07
+EVD-08:
+  stage: B
+  source: S7
+  outcome: Disclose selected fields. Explain independently verifiable claims.
+  status: missing
+  user: auditor
+  owner: E06
+  rationale: Minimize disclosure while preserving verification
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Selective field disclosure and explanation of independently verifiable claims.
+  dependencies:
+  - GATE-B01
+  - T-EVD07
+  tasks:
+  - T-EVD08
+  - B07-service
+  - B07-SDK
+  - B07-screen
+  - GATE-B07
+  gate: B07
+  test: V-EVD-08
+EVD-09:
+  stage: R
+  source: S7
+  outcome: Model payroll amount/timing leakage, linkability and revocation limits. No anonymity promise.
+  status: research
+  user: auditor
+  owner: E06
+  rationale: Minimize disclosure while preserving verification
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Payroll leakage/linkability threat model doc.
+  dependencies:
+  - GATE-B07
+  tasks:
+  - T-EVD09
+  - GATE-R03
+  gate: R03
+  test: V-EVD-09
+EVD-10:
+  stage: R
+  source: S7
+  outcome: Prototype recipient-bound expiring eligibility proofs with single-use claims and explicit trust assumptions.
+  status: research
+  user: auditor
+  owner: E02
+  rationale: Minimize disclosure while preserving verification
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Recipient-bound expiring eligibility proof prototype.
+  dependencies:
+  - GATE-B07
+  tasks:
+  - T-EVD10
+  - GATE-R03
+  gate: R03
+  test: V-EVD-10
+EVD-11:
+  stage: R
+  source: S1
+  outcome: Compare zkTLS and signed provider evidence. Document limits proving real delivery.
+  status: research
+  user: auditor
+  owner: E06
+  rationale: Keep versioned evidence from satisfying two obligations
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: zkTLS vs signed provider evidence comparison doc.
+  dependencies:
+  - GATE-B07
+  tasks:
+  - T-EVD11
+  - GATE-R03
+  gate: R03
+  test: V-EVD-11
+EVD-12:
+  stage: B
+  source: S7
+  outcome: Scoped expiring auditor access with logs and revocation. Explain irreversible downloads.
+  status: partial
+  user: auditor
+  owner: E06
+  rationale: Minimize disclosure while preserving verification
+  evidence:
+    code:
+    - crates/api/src/auth.rs
+    - crates/api/src/auth_r3.rs
+    - migrations/0003_r3_auth.sql
+    tests:
+    - crates/api/src/auth_r3.rs
+    ui:
+    - apps/web/src/ui/views/audit.tsx
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: AUDITOR role; invitations expire/revocable (migrations/0003_r3_auth.sql:20-27); HumanAuditExport permission.
+  gap: Access grant itself not scoped/expiring; no download access log; no irreversible-download warning.
+  dependencies:
+  - GATE-B01
+  - T-EVD08
+  tasks:
+  - T-EVD12
+  - B07-service
+  - B07-SDK
+  - B07-screen
+  - GATE-B07
+  gate: B07
+  test: V-EVD-12
+EVD-13:
+  stage: A
+  source: S7
+  outcome: Consented redacted receipt strips private metadata, links and predictable IDs. Disclose public-chain visibility.
+  status: missing
+  user: auditor
+  owner: E06
+  rationale: Minimize disclosure while preserving verification
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Error-string redaction only (crates/api/src/reports.rs:151).
+  gap: Consented redacted receipt; IDs are deterministic sha256-derived (predictable); no public-chain visibility disclosure.
+  dependencies:
+  - A67
+  tasks:
+  - A68
+  - A85
+  - I02
+  - I03
+  gate: G6
+  test: V-EVD-13
+LIQ-01:
+  stage: C
+  source: S9
+  outcome: Authorize funding accounts under separate mandates. Recheck revocations.
+  status: missing
+  user: operator
+  owner: E02
+  rationale: Limit contributor loss to its mandate
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Multi-funder mandates with revocation recheck.
+  dependencies:
+  - GATE-B06
+  - GATE-C02
+  tasks:
+  - T-LIQ01
+  - C05-service
+  - C05-SDK
+  - C05-screen
+  - GATE-C05
+  gate: C05
+  test: V-LIQ-01
+LIQ-02:
+  stage: C
+  source: S9
+  outcome: Exact weighted contributions within balances, allowances and caps. Deterministic remainder.
+  status: missing
+  user: operator
+  owner: E02
+  rationale: Limit contributor loss to its mandate
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Weighted contribution split with deterministic remainder.
+  dependencies:
+  - GATE-B06
+  - GATE-C02
+  - T-LIQ01
+  tasks:
+  - T-LIQ02
+  - C05-service
+  - C05-SDK
+  - C05-screen
+  - GATE-C05
+  gate: C05
+  test: V-LIQ-02
+LIQ-03:
+  stage: C
+  source: S9
+  outcome: Redistribute shortfall only with explicit consent and remaining capacity. Otherwise hold.
+  status: missing
+  user: operator
+  owner: E02
+  rationale: Limit contributor loss to its mandate
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Consented shortfall redistribution or hold.
+  dependencies:
+  - GATE-B06
+  - GATE-C02
+  - T-LIQ02
+  tasks:
+  - T-LIQ03
+  - C05-service
+  - C05-SDK
+  - C05-screen
+  - GATE-C05
+  gate: C05
+  test: V-LIQ-03
+LIQ-04:
+  stage: C
+  source: S9
+  outcome: Return exact eligible unused funds to actual contributors. Distinguish destination reclaim.
+  status: missing
+  user: operator
+  owner: E02
+  rationale: Limit contributor loss to its mandate
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Destination reclaim to beneficiary only (crates/settlement/src/recovery.rs).
+  gap: Return of unused funds to actual contributors.
+  dependencies:
+  - GATE-B06
+  - GATE-C02
+  - T-LIQ03
+  tasks:
+  - T-LIQ04
+  - C05-service
+  - C05-SDK
+  - C05-screen
+  - GATE-C05
+  gate: C05
+  test: V-LIQ-04
+LIQ-05:
+  stage: C
+  source: S9
+  outcome: Require funding threshold and deadline. Demonstrate safe partial unwind.
+  status: missing
+  user: operator
+  owner: E02
+  rationale: Limit contributor loss to its mandate
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Funding threshold/deadline and partial unwind.
+  dependencies:
+  - GATE-B06
+  - GATE-C02
+  - T-LIQ04
+  tasks:
+  - T-LIQ05
+  - C05-service
+  - C05-SDK
+  - C05-screen
+  - GATE-C05
+  gate: C05
+  test: V-LIQ-05
+LIQ-06:
+  stage: C
+  source: O
+  outcome: Propose replenishment below reserve floor with policy, cooldown and duplicate suppression.
+  status: partial
+  user: operator
+  owner: E07
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - crates/agent/src/lib.rs
+    tests:
+    - tests/e07/
+    ui:
+    - apps/web/src/ui/views/agents.tsx
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Deterministic deficit-to-target proposal, policy-bounded, 30s snapshot dedupe (crates/agent/src/lib.rs:477-618).
+  gap: No reserve-floor trigger, no scheduler, no cooldown beyond 30s lease.
+  dependencies:
+  - GATE-B06
+  - GATE-C02
+  - T-LIQ05
+  tasks:
+  - T-LIQ06
+  - C05-service
+  - C05-SDK
+  - C05-screen
+  - GATE-C05
+  gate: C05
+  test: V-LIQ-06
+LIQ-07:
+  stage: R
+  source: O
+  outcome: Evaluate opt-in multilateral netting with signed obligations, default handling and reproducible gross-to-net ledger.
+  status: research
+  user: operator
+  owner: E02
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Multilateral netting evaluation.
+  dependencies:
+  - GATE-B08
+  tasks:
+  - T-LIQ07
+  - GATE-R04
+  gate: R04
+  test: V-LIQ-07
+LIQ-08:
+  stage: R
+  source: O
+  outcome: Evaluate bilateral FX with signed quotes, minimum output and expiry. Claim atomicity only within proven boundaries.
+  status: research
+  user: operator
+  owner: E02
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Bilateral FX evaluation with signed quotes.
+  dependencies:
+  - GATE-B08
+  tasks:
+  - T-LIQ08
+  - GATE-R04
+  gate: R04
+  test: V-LIQ-08
+LIQ-09:
+  stage: C
+  source: S8
+  outcome: Forecast from invoices, reservations and due dates. Compare errors to simple baseline.
+  status: missing
+  user: operator
+  owner: E07
+  rationale: Separate observed outcomes from forecasts
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Forecast from invoices/reservations/due dates vs baseline.
+  dependencies:
+  - GATE-B09
+  - GATE-B08
+  tasks:
+  - T-LIQ09
+  - C06-service
+  - C06-SDK
+  - C06-screen
+  - GATE-C06
+  gate: C06
+  test: V-LIQ-09
+LIQ-10:
+  stage: B
+  source: S8
+  outcome: Compare total cost/time only for equivalent asset, direction, action, finality and recovery.
+  status: missing
+  user: operator
+  owner: E07
+  rationale: Separate observed outcomes from forecasts
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Agent validates a single supplied quote (crates/agent/src/lib.rs:486-590).
+  gap: Cross-route equivalence-filtered cost/time comparison.
+  dependencies:
+  - TRIAL
+  tasks:
+  - T-LIQ10
+  - B09-service
+  - B09-SDK
+  - B09-screen
+  - GATE-B09
+  gate: B09
+  test: V-LIQ-10
+LIQ-11:
+  stage: B
+  source: S8
+  outcome: Provider success, delay, unresolved count and recovery with window, sample size and explicit denominators.
+  status: missing
+  user: operator
+  owner: E07
+  rationale: Separate observed outcomes from forecasts
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: none
+  gap: Provider success/delay/unresolved stats with window and denominators.
+  dependencies:
+  - TRIAL
+  - T-LIQ10
+  tasks:
+  - T-LIQ11
+  - B09-service
+  - B09-SDK
+  - B09-screen
+  - GATE-B09
+  gate: B09
+  test: V-LIQ-11
+LIQ-12:
+  stage: C
+  source: S8
+  outcome: Backtest against later outcomes. Abstain on weak evidence. Models never authorize spend.
+  status: missing
+  user: operator
+  owner: E07
+  rationale: Separate observed outcomes from forecasts
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Agent is deterministic and requires human approval (crates/agent/src/lib.rs:738).
+  gap: Backtesting and abstention logic.
+  dependencies:
+  - GATE-B09
+  - GATE-B08
+  - T-LIQ09
+  tasks:
+  - T-LIQ12
+  - C06-service
+  - C06-SDK
+  - C06-screen
+  - GATE-C06
+  gate: C06
+  test: V-LIQ-12
+REL-01:
+  stage: A
+  source: S10
+  outcome: Labeled Settlement Lab with named scenarios, role switching, reset and expected outcomes.
+  status: partial
+  user: operator
+  owner: E08
+  rationale: Distinguish domain evidence from infrastructure failures
+  evidence:
+    code:
+    - apps/web/src/controls.tsx:457
+    - apps/web/src/controls.tsx:493
+    - apps/web/src/ui/demo/replay.tsx:61
+    - apps/web/app/demo/page.tsx:125
+    tests:
+    - tests/e08/E08-B.spec.ts:1
+    ui:
+    - /demo
+    - /app (LOCAL workspace state selector)
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: LOCAL workspace has UI-state selector (normal/loading/empty/error/stale/partial/forbidden/disconnected) and "Reset
+    fixtures"; /demo replays synthetic fixture scenarios (success/recoverable/reclaimed), labeled synthetic.
+  gap: No labeled Settlement Lab with named business scenarios, role switching, expected-outcome assertions or wallet-free
+    reset tied to the domain engine; selector only drives presentation states.
+  dependencies: &id012
+  - F08
+  tasks:
+  - A81
+  - I02
+  - I03
+  gate: G6
+  test: V-REL-01
+REL-02:
+  stage: A
+  source: S10
+  outcome: Replay sanitized real record on pinned inputs. Distinguish historical, simulated and live outputs.
+  status: partial
+  user: operator
+  owner: E08
+  rationale: Distinguish domain evidence from infrastructure failures
+  evidence:
+    code:
+    - apps/web/src/docs.ts:305
+    - apps/web/src/docs.ts:464
+    - apps/web/app/demo/page.tsx:88
+    - evidence/lead/live/L01.json
+    tests:
+    - tests/e08/verify-evidence.test.mjs:1
+    ui:
+    - /demo
+    - /integrations
+    - /
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Historical live proofs (L01-L08) listed separately from synthetic fixtures; demo labels "Synthetic fixture ID".
+  gap: No replay of a sanitized real record through pinned inputs; LIVE_TESTNET_PROOFS is a hand-copied TS constant, not derived
+    from evidence/; no simulated-vs-historical-vs-live output tagging in a replay engine.
+  dependencies: *id012
+  tasks:
+  - A81
+  - I02
+  - I03
+  gate: G6
+  test: V-REL-02
+REL-03:
+  stage: A
+  source: S10
+  outcome: Inject provider lag/outage, failed action, stale quote and lost response. Assert precise domain result.
+  status: partial
+  user: operator
+  owner: E08
+  rationale: Distinguish domain evidence from infrastructure failures
+  evidence:
+    code:
+    - crates/api/src/prep_r3.rs:2044
+    - crates/indexer/src/ingest.rs:2033
+    - crates/api/src/intents.rs:1
+    tests:
+    - tests/e02/E02-A.rs:130
+    - tests/e03/E03-P.rs:1
+    - tests/e07/E07-B.rs:1
+    - crates/api/src/prep_r3.rs:1642
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Duplicate/reordered/missing provider events (t_006), crash-stage lease preservation, unknown-submission lease
+    across restart, some provider-unavailable/quote-expired paths.
+  gap: No unified failure-injection harness covering provider lag/outage, failed action, stale quote and lost response end-to-end
+    with precise domain-result assertions; live_pg tests need Postgres and are unproven at this SHA.
+  dependencies: *id012
+  tasks:
+  - A81
+  - I02
+  - I03
+  gate: G6
+  test: V-REL-03
+REL-04:
+  stage: A
+  source: S10
+  outcome: Each financial invariant needs positive/negative tests and visible receipt or ledger consequence.
+  status: partial
+  user: operator
+  owner: E02
+  rationale: Distinguish domain evidence from infrastructure failures
+  evidence:
+    code:
+    - planning/financial/invariants.yaml:1
+    tests:
+    - tests/e02/E02-A.rs:445
+    - tests/e01/E01-B.rs:1
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: 34 invariants (INV-001..) defined; conservation/double-entry replay tests exist under T-IDs.
+  gap: Tests do not reference INV IDs (no machine traceability); no per-invariant positive+negative pair audit; no visible
+    receipt/ledger consequence mapping.
+  dependencies: &id013
+  - A21
+  tasks:
+  - A22
+  - I02
+  - I03
+  gate: G6
+  test: V-REL-04
+REL-05:
+  stage: A
+  source: S10
+  outcome: Randomize event order, retries, rounding and concurrency. Save failing seeds and replay commands.
+  status: missing
+  user: operator
+  owner: E02
+  rationale: Distinguish domain evidence from infrastructure failures
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Deterministic fixed-order tests only.
+  gap: No proptest/fuzz/randomized event order, retry, rounding or concurrency testing; no failing-seed persistence or replay
+    command.
+  dependencies: *id013
+  tasks:
+  - A22
+  - I02
+  - I03
+  gate: G6
+  test: V-REL-05
+REL-06:
+  stage: B
+  source: S2
+  outcome: Machine-check bounded fee, split and conservation math. Document limits and uncovered assumptions.
+  status: missing
+  user: operator
+  owner: E02
+  rationale: Conserve each actual receipt through split failures
+  evidence:
+    code: []
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Unit tests of fee/rounding math only.
+  gap: No machine-checked (Kani/proof/SMT) bound on fee, split, conservation math; no documented uncovered assumptions.
+  dependencies:
+  - GATE-B05
+  - GATE-B01
+  - T-SET14
+  tasks:
+  - T-REL06
+  - B06-service
+  - B06-SDK
+  - B06-screen
+  - GATE-B06
+  gate: B06
+  test: V-REL-06
+REL-07:
+  stage: A
+  source: S4
+  outcome: Shared contract, Rust, SDK and UI preview vectors. Block unit, reason or threshold differences.
+  status: partial
+  user: operator
+  owner: E07
+  rationale: Prevent stale facts and divergent rule decisions
+  evidence:
+    code:
+    - spec/fixtures/http.json
+    - spec/fixtures/success.json
+    - crates/sdk/src/lib.rs:3317
+    tests:
+    - tests/e01/E01-A.rs:307
+    - tests/e07/E07-A.rs:163
+    - tests/e03/E03-A.rs:1
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Shared spec/fixtures/*.json consumed by Rust SDK fixture tests; NIST SHA-256 vectors in E01-A/E07-A.
+  gap: No single vector set exercised by contract, Rust domain, TS SDK and UI preview with CI blocking on unit/reason/threshold
+    differences.
+  dependencies:
+  - F00
+  tasks:
+  - F07
+  - I02
+  - I03
+  gate: G6
+  test: V-REL-07
+REL-08:
+  stage: B
+  source: S6
+  outcome: Rehearse historical upgrade. Compare authorization, events, balances, unresolved claims and storage.
+  status: partial
+  user: operator
+  owner: E01
+  rationale: Keep prior claims serviceable across upgrades
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/lib.rs:1
+    - evidence/lead/live/L01.json
+    tests:
+    - tests/e01/E01-C.rs:1
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: One live TreasuryPolicy WASM upgrade recorded (L01-UPGRADE).
+  gap: No upgrade rehearsal comparing authorization, events, balances, unresolved claims and storage pre/post.
+  dependencies:
+  - TRIAL
+  - T-GOV20
+  tasks:
+  - T-REL08
+  - B01-service
+  - B01-SDK
+  - B01-screen
+  - GATE-B01
+  gate: B01
+  test: V-REL-08
+REL-09:
+  stage: A
+  source: S6
+  outcome: Detect dependency, contract and deployment drift. Rehearse degradation and controlled restore.
+  status: partial
+  user: operator
+  owner: L0
+  rationale: Keep prior claims serviceable across upgrades
+  evidence:
+    code:
+    - scripts/provenance.sh:40
+    - scripts/release-check.sh:7
+    - config/testnet.schema.json
+    tests:
+    - scripts/test-classifier.sh:1
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: spec/SHA256SUMS + lockfile hashing; release-check validates testnet manifest schema and evidence.
+  gap: No detection of on-chain contract/WASM or deployed-service drift vs manifest; no degradation/controlled-restore rehearsal.
+  dependencies: &id016
+  - A01
+  - A61
+  tasks:
+  - A02
+  - I02
+  - I03
+  gate: G6
+  test: V-REL-09
+REL-10:
+  stage: A
+  source: O
+  outcome: Monitor Stellar storage TTL, archival and restoration. Test claim surviving archival and restart.
+  status: partial
+  user: operator
+  owner: E01
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - contracts/stellar/treasury-policy/src/storage.rs:942
+    - contracts/stellar/treasury-policy/src/storage.rs:951
+    tests:
+    - tests/e01/E01-B.rs:332
+    - tests/e01/E01-B.rs:350
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: extend_ttl on instance/persistent keys; E01-B simulates archival + restore in a test model.
+  gap: No TTL/archival monitoring, no real Soroban archival->restore test, no claim-survives-archival-and-restart test.
+  dependencies:
+  - A12
+  tasks:
+  - A13
+  - I02
+  - I03
+  gate: G6
+  test: V-REL-10
+REL-11:
+  stage: A
+  source: O
+  outcome: Handle finality delays, reorgs and indexer rewinds. Correct projections preserving audit trail.
+  status: partial
+  user: operator
+  owner: E06
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - crates/indexer/src/daemon.rs:4104
+    - crates/api/src/health.rs:22
+    tests:
+    - crates/api/src/health.rs:326
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Monotonic checkpoint upsert; Sepolia reorg slack; cursor regression flagged (CURSOR_REGRESSION) and readyz degrades
+    on gap.
+  gap: Reorg/rewind only detected, not corrected; no projection rollback/re-derivation preserving audit trail; no finality-delay
+    tests.
+  dependencies: &id014
+  - F06
+  tasks:
+  - A61
+  - I02
+  - I03
+  gate: G6
+  test: V-REL-11
+REL-12:
+  stage: A
+  source: O
+  outcome: Durable idempotency, transaction identity, replay-safe events and restart across API, worker and indexer.
+  status: implemented_unverified
+  user: operator
+  owner: E06
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - migrations/0001_foundation.sql:592
+    - migrations/0004_r3_preparations.sql:117
+    - crates/api/src/main.rs:664
+    - crates/api/src/auth.rs:1055
+    - crates/api/src/pg.rs:3099
+    - migrations/0001_foundation.sql:448
+    - migrations/0001_foundation.sql:613
+    - crates/indexer/src/outbox.rs:29
+    tests:
+    - tests/e06/E06-B.rs:338
+    - tests/e06/E06-D.rs:990
+    - crates/api/src/pg.rs:3657
+    - crates/api/src/prep_r3.rs:1642
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Postgres orb_idempotency with body-hash replay, Idempotency-Key extraction, broadcast lease, outbox lease, inbox
+    dedupe, restart hydration tests.
+  gap: live_pg tests not bound to a run at 6f52297; cross-process (API+worker+indexer) restart proof not recorded.
+  dependencies: *id014
+  tasks:
+  - A61
+  - F03
+  - A65
+  - I01
+  - I02
+  - I03
+  - F06
+  gate: G6
+  test: V-REL-12
+REL-13:
+  stage: A
+  source: S3
+  outcome: Continuous rate-limited probes, alert owner, stale markers and recorded incident resolution.
+  status: partial
+  user: operator
+  owner: E06
+  rationale: Contain incident response authority
+  evidence:
+    code:
+    - crates/indexer/src/daemon.rs:573
+    - crates/indexer/src/daemon.rs:4526
+    - crates/api/src/health.rs:195
+    - apps/web/src/ui/marketing/status-console.tsx:75
+    tests:
+    - crates/api/src/health.rs:306
+    ui:
+    - /status
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Indexer probes, orb_incident rows, readyz degradation, browser-side /healthz,/readyz probe on /status.
+  gap: No continuous rate-limited probe scheduler with alert owner/routing, stale markers persisted, or incident resolution
+    workflow/UI (/app/incidents absent).
+  dependencies: *id004
+  tasks:
+  - A67
+  - I02
+  - I03
+  gate: G6
+  test: V-REL-13
+REL-14:
+  stage: C
+  source: O
+  outcome: Signed webhooks require endpoint ownership, SSRF review, replay rejection and repository 30-day retry exercise.
+  status: missing
+  user: operator
+  owner: E06
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - migrations/0001_foundation.sql:469
+    - crates/api/src/main.rs:224
+    - crates/api/src/main.rs:2163
+    tests: []
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: orb_webhook_subscription table only; capability webhooks:false; endpoints 404 in H.
+  gap: No signing, endpoint ownership proof, SSRF guard, replay rejection or retry exercise.
+  dependencies:
+  - GATE-B08
+  - T-B2B16
+  tasks:
+  - T-REL14
+  - C04-service
+  - C04-SDK
+  - C04-screen
+  - GATE-C04
+  gate: C04
+  test: V-REL-14
+REL-15:
+  stage: B
+  source: O
+  outcome: Versioned SDK methods and runnable proposal-to-verified-receipt example with typed failures.
+  status: partial
+  user: operator
+  owner: E07
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - packages/sdk/src/index.ts:88
+    - packages/sdk/src/index.ts:110
+    - packages/sdk/package.json:3
+    - crates/sdk/src/lib.rs:2245
+    - examples/rust/src/main.rs:536
+    - examples/typescript/quickstart.ts:259
+    tests:
+    - packages/sdk/test/r3.test.ts:1
+    - crates/sdk/tests/e07_suite.rs:1
+    - tests/e07/E07-C.rs:48
+    - tests/e08/examples-parity.test.mjs:25
+    ui:
+    - /developers
+    - /docs
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: TS+Rust SDK v0.1.0 with typed OrbitraError classes; Rust/TS quickstart (create intent, track) with offline and
+    live HTTP modes.
+  gap: SDK private/unpublished; example stops at intent tracking, not agent proposal -> verified receipt; no live run bound
+    to revision.
+  dependencies:
+  - TRIAL
+  - T-LIQ11
+  tasks:
+  - T-REL15
+  - B09-service
+  - B09-SDK
+  - B09-screen
+  - GATE-B09
+  gate: B09
+  test: V-REL-15
+REL-16:
+  stage: A
+  source: S6
+  outcome: Bind build, deployment, schema, config and proof digests. Reject substituted artifact.
+  status: partial
+  user: operator
+  owner: L0
+  rationale: Keep prior claims serviceable across upgrades
+  evidence:
+    code:
+    - scripts/provenance.sh:44
+    - scripts/release-check.sh:19
+    - scripts/verify-evidence-r3.mjs:7
+    tests:
+    - tests/e08/verify-evidence-r3.test.mjs:1
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Spec digest check, manifest schema validation, evidence shape/secret checks.
+  gap: Build artifact, container, WASM, config and proof digests not bound together; no test rejecting a substituted artifact.
+  dependencies: *id015
+  tasks:
+  - A01
+  - I02
+  - I03
+  gate: G6
+  test: V-REL-16
+REL-17:
+  stage: A
+  source: O
+  outcome: Drill pause, escalation, backup restore, reconciliation and safe restart. Record recovery time and residual risk.
+  status: partial
+  user: operator
+  owner: L0
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - crates/api/src/treasury.rs:4037
+    - crates/api/src/treasury.rs:4057
+    - infra/backend/restore.sh:26
+    - scripts/restore-check.sh:6
+    - crates/api/src/health.rs:52
+    tests:
+    - crates/api/src/health.rs:382
+    ui:
+    - /app/settings (pause/resume)
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Pause/resume API+UI, backup/verify/restore/resume-checkpoint script, LOCAL restore-check.
+  gap: No recorded drill (pause, escalation, restore, reconcile, restart) with recovery time and residual risk.
+  dependencies: *id016
+  tasks:
+  - A02
+  - I02
+  - I03
+  gate: G6
+  test: V-REL-17
+REL-18:
+  stage: A
+  source: S10
+  outcome: Separate offline receipt checks from fresh network verification. Offline cannot establish current finality.
+  status: partial
+  user: operator
+  owner: E07
+  rationale: Distinguish domain evidence from infrastructure failures
+  evidence:
+    code:
+    - scripts/verify-evidence-r3.mjs:23
+    - scripts/testnet/stellar-verify.sh
+    - scripts/testnet/sepolia-verify.sh
+    tests:
+    - tests/e08/verify-evidence-r3.test.mjs:1
+    ui: []
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Offline evidence shape/hash verifier; separate network verify scripts.
+  gap: No receipt verifier product (/verify/[receiptId]) or CLI that labels offline result as unable to establish current
+    finality and runs fresh RPC checks separately.
+  dependencies: *id011
+  tasks:
+  - A72
+  - I02
+  - I03
+  gate: G6
+  test: V-REL-18
+REL-19:
+  stage: B
+  source: S10
+  outcome: Isolated developer sandbox credentials or local fixtures, deterministic resets, no live signing.
+  status: implemented_unverified
+  user: operator
+  owner: E07
+  rationale: Distinguish domain evidence from infrastructure failures
+  evidence:
+    code:
+    - apps/web/src/client.ts:2334
+    - apps/web/src/controls.tsx:637
+    - apps/web/src/client.ts:1769
+    - crates/sdk/src/lib.rs:3464
+    tests:
+    - tests/e08/examples-parity.test.mjs:25
+    - tests/e08/E08-B.spec.ts:1
+    ui:
+    - /app/* in LOCAL mode
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: LOCAL mode with deterministic fixtures, reset, fixture prepared tx ("Zml4dHVyZQ==") that cannot be signed; offline
+    example mode.
+  gap: No isolated developer sandbox credentials against a hosted API; fixture logic duplicated client-side in web rather
+    than server sandbox.
+  dependencies:
+  - TRIAL
+  - T-REL15
+  tasks:
+  - T-REL19
+  - B09-service
+  - B09-SDK
+  - B09-screen
+  - GATE-B09
+  gate: B09
+  test: V-REL-19
+REL-20:
+  stage: A
+  source: O
+  outcome: Revision-specific proof matrix for every enabled capability including expected failures and supported recovery.
+  status: partial
+  user: operator
+  owner: L0
+  rationale: Close a treasury control or reconciliation gap in the current product
+  evidence:
+    code:
+    - scripts/verify-evidence-r3.mjs:7
+    - scripts/verify-evidence-r3.mjs:127
+    - scripts/release-check.sh:37
+    - evidence/lead/live/L01.json
+    tests:
+    - tests/e08/verify-evidence-r3.test.mjs:1
+    - tests/e08/verify-evidence.test.mjs:1
+    ui:
+    - /demo
+    - /integrations
+    browser: unverified
+    deployment: unverified at base
+    proof: unknown
+  observed: Evidence verifier expects L-R3-01..13 and keeps historical L01-L08 separate.
+  gap: No proof matrix bound to 6f52297; expected-failure and recovery rows per enabled capability not enumerated/verified.
+  dependencies:
+  - I02
+  - F04
+  - F05
+  - A02
+  - A13
+  - A67
+  - A68
+  - A01
+  tasks:
+  - I03
+  - A84
+  - I02
+  - TRIAL
+  gate: G6
+  test: V-REL-20

@@ -1,0 +1,323 @@
+ORB-REQ-001:
+  tier: H
+  title: Exact money and intent
+  related: SET-15
+  retain:
+  - T-001
+ORB-REQ-002:
+  tier: H
+  title: Policy and limits
+  related: GOV-09
+  retain:
+  - T-002
+  - L01-T-002
+ORB-REQ-003:
+  tier: H
+  title: Bound approval
+  related: GOV-09
+  retain:
+  - T-003
+  - L05-T-003
+ORB-REQ-004:
+  tier: H
+  title: Pause and expiration
+  related: GOV-05
+  retain:
+  - T-004
+ORB-REQ-005:
+  tier: H
+  title: Authorized source
+  related: RISK-11
+  retain:
+  - T-005
+ORB-REQ-006:
+  tier: H
+  title: Evidence reducer
+  related: REL-11
+  retain:
+  - T-006
+ORB-REQ-007:
+  tier: H
+  title: Financial conservation
+  related: REL-04
+  retain:
+  - T-007
+ORB-REQ-008:
+  tier: H
+  title: Segregated vault
+  related: SET-07
+  retain:
+  - T-008
+  - L01-T-008
+ORB-REQ-009:
+  tier: H
+  title: Business settlement
+  related: EVD-02
+  retain:
+  - T-009
+  - L03-T-009
+ORB-REQ-010:
+  tier: H
+  title: Conditional recovery
+  related: SET-07
+  retain:
+  - T-010
+  - L04-T-010
+ORB-REQ-011:
+  tier: H
+  title: USDC conversion
+  related: SET-15
+  retain:
+  - T-011
+ORB-REQ-012:
+  tier: H
+  title: Forwarding
+  related: SET-01
+  retain:
+  - T-012
+ORB-REQ-013:
+  tier: H
+  title: CCTP settlement
+  related: SET-16
+  retain:
+  - T-013
+  - L02-T-013
+ORB-REQ-014:
+  tier: H
+  title: OFT capability
+  related: SET-16
+  retain:
+  - T-014
+ORB-REQ-015:
+  tier: H
+  title: OFT backing
+  related: SET-16
+  retain:
+  - T-015
+ORB-REQ-016:
+  tier: H
+  title: OFT transfer
+  related: SET-16
+  retain:
+  - T-016
+  - L06-T-016
+ORB-REQ-017:
+  tier: H
+  title: ITS capability
+  related: SET-16
+  retain:
+  - T-017
+ORB-REQ-018:
+  tier: H
+  title: ITS manager
+  related: SET-16
+  retain:
+  - T-018
+ORB-REQ-019:
+  tier: H
+  title: ITS transfer
+  related: SET-16
+  retain:
+  - T-019
+  - L07-T-019
+ORB-REQ-020:
+  tier: H
+  title: Session and role isolation
+  related: GOV-10
+  retain:
+  - T-020
+ORB-REQ-021:
+  tier: H
+  title: Database integrity
+  related: REL-12
+  retain:
+  - T-021
+ORB-REQ-022:
+  tier: H
+  title: Durable observations
+  related: REL-11
+  retain:
+  - T-022
+  - L08-T-022
+ORB-REQ-023:
+  tier: H
+  title: API contract
+  related: REL-07
+  retain:
+  - T-023
+  - API-01
+  - API-02
+  - API-03
+  - API-04
+  - API-05
+  - API-06
+  - API-07
+  - API-08
+  - API-09
+  - API-10
+  - API-11
+  - API-12
+  - API-13
+  - API-14
+  - API-15
+  - API-16
+  - API-17
+  - API-18
+  - API-19
+  - API-20
+  - API-21
+  - API-22
+  - API-23
+  - API-24
+  - API-25
+  - API-26
+  - API-27
+  - API-28
+  - API-29
+  - API-30
+  - API-31
+  - API-32
+  - API-33
+  - API-34
+  - API-35
+  - API-36
+  - API-37
+  - API-38
+  - API-39
+  - API-40
+  - API-41
+  - API-42
+  - API-43
+  - API-44
+  - API-45
+  - API-46
+  - API-47
+  - API-48
+  - API-49
+  - API-50
+  - API-51
+ORB-REQ-024:
+  tier: H
+  title: Reports and export
+  related: B2B-15
+  retain:
+  - T-024
+ORB-REQ-025:
+  tier: H
+  title: Operational recovery
+  related: REL-17
+  retain:
+  - T-025
+ORB-REQ-026:
+  tier: H
+  title: Bounded planner
+  related: AGT-07
+  retain:
+  - T-026
+ORB-REQ-027:
+  tier: H
+  title: Scoped delegation
+  related: AGT-04
+  retain:
+  - T-027
+ORB-REQ-028:
+  tier: H
+  title: SDK compatibility
+  related: REL-15
+  retain:
+  - T-028
+  - L08-T-028
+ORB-REQ-029:
+  tier: H
+  title: Public truth
+  related: REL-20
+  retain:
+  - T-029
+  - BROWSER-UI-01
+  - BROWSER-UI-02
+  - BROWSER-UI-03
+  - BROWSER-UI-04
+  - BROWSER-UI-05
+  - BROWSER-UI-06
+  - BROWSER-UI-07
+  - BROWSER-UI-08
+  - BROWSER-UI-09
+  - BROWSER-UI-10
+  - BROWSER-UI-11
+  - BROWSER-UI-12
+  - BROWSER-UI-13
+ORB-REQ-030:
+  tier: H
+  title: Workflow coverage
+  related: REL-01
+  retain:
+  - T-030
+  - BROWSER-UI-14
+  - BROWSER-UI-15
+  - BROWSER-UI-16
+  - BROWSER-UI-17
+  - BROWSER-UI-18
+  - BROWSER-UI-19
+  - BROWSER-UI-20
+  - BROWSER-UI-21
+  - BROWSER-UI-23
+  - BROWSER-UI-26
+  - BROWSER-UI-27
+  - BROWSER-UI-28
+ORB-REQ-031:
+  tier: H
+  title: Wallet confirmation
+  related: RISK-11
+  retain:
+  - T-031
+  - BROWSER-UI-22
+  - BROWSER-UI-24
+  - BROWSER-UI-25
+ORB-REQ-032:
+  tier: H
+  title: Accessible docs and demo
+  related: REL-02
+  retain:
+  - T-032
+ORB-REQ-033:
+  tier: H
+  title: Storage durability
+  related: REL-10
+  retain:
+  - T-033
+ORB-REQ-034:
+  tier: H
+  title: Release integrity
+  related: REL-16
+  retain:
+  - T-034
+ORB-REQ-101:
+  tier: P
+  title: Enterprise approvals and external smart accounts
+  related: GOV-01
+  retain: []
+ORB-REQ-102:
+  tier: P
+  title: Webhook delivery and tenant administration
+  related: REL-14
+  retain: []
+ORB-REQ-103:
+  tier: P
+  title: Mainnet, audited recovery and accounting connectors
+  related: B2B-16
+  retain: []
+ORB-REQ-104:
+  tier: X
+  title: Bridge consensus, issuance of financial assets and custody
+  related: excluded
+  retain: []
+ORB-REQ-105:
+  tier: X
+  title: Trading, lending, derivatives and generalized reversal
+  related: excluded
+  retain: []
+ORB-REQ-106:
+  tier: X
+  title: Unbounded agent control, MPP or x402 marketplaces
+  related: excluded
+  retain: []

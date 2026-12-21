@@ -1,0 +1,1203 @@
+V-SET-01:
+  owner: E03
+  level: local boundary then integrated proof
+  setup:
+  - J06
+  - J07
+  assertion: Match one finalized burn nonce, forwarder mint and typed hook to one unused approved receiver. Unsolicited or
+    two matches quarantine the balance. Replay credits zero.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-01.json
+V-SET-02:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J07
+  assertion: Swap leg 0 and 1 or raise sponsor by one atom. Require a new digest and zero inherited signatures.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-02.json
+V-SET-03:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J07
+  assertion: Preview 1 and 5 nonzero distinct recipients. Reject 0, 6, duplicate destinations and wrong networks before signing.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-03.json
+V-SET-04:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J07
+  assertion: On 101 atoms reserve 11 fixed, divide 90 by 6000/4000 to 54 and 36. Reject fixed above net or bps sum 9999.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-04.json
+V-SET-05:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J07
+  assertion: Hash positions 0 and 1 on the same plan. IDs differ, replay is stable and reordering invalidates both.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-05.json
+V-SET-06:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J07
+  assertion: Apply A/B and reject C. Retry C concurrently with reclaim. Only one transfer of 999 succeeds and A/B remain immutable.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-06.json
+V-SET-07:
+  owner: E02
+  level: local boundary then integrated proof
+  setup: &id010
+  - J04
+  assertion: Two tenants share an asset and have different claims. A cannot fund B or load B by ID. Reject debit above the
+    actual isolated balance.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-07.json
+V-SET-08:
+  owner: E06
+  level: local boundary then integrated proof
+  setup: &id003
+  - J02
+  - J03
+  - J06
+  assertion: Show fee and simulated destination delta at 59s. At expiry require refresh. RPC timeout returns unavailable and
+    no signable envelope.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-08.json
+V-SET-09:
+  owner: E03
+  level: local boundary then integrated proof
+  setup:
+  - J03
+  - J06
+  assertion: On 10000 gross compare provider 8 and sponsor 2 against cap 50. Excess by one atom fails. Gas never deducted
+    from principal.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-09.json
+V-SET-10:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J07
+  assertion: Reserve sponsor allowance once. Exhausted sponsor blocks submission. Switching to self-pay drops the old approval
+    and releases the unused reservation once.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-10.json
+V-SET-11:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J07
+  assertion: Bind address, code hash, version and operation. Unregister before dispatch and block new work. Preserve the old
+    beneficiary claim.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-11.json
+V-SET-12:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J06
+  assertion: Require one human-approved protocol deployment with independently queried beneficiary share increase. Missing
+    authenticated market or unchanged credit fails qualification.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-12.json
+V-SET-13:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J07
+  assertion: Minimum 100 shares, observe 99, wrong owner, partial pull or residual allowance in separate trials. Roll action
+    back and preserve original claim.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-13.json
+V-SET-14:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J07
+  assertion: Edit beneficiary before signing, discard hold after evidence and collect fresh quorum. Reject amendment once
+    dispatch could have occurred.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-14.json
+V-SET-15:
+  owner: E01
+  level: local boundary then integrated proof
+  setup: &id002
+  - J02
+  - J03
+  assertion: Convert 10000000 Stellar atoms to 1000000 Sepolia atoms. Reject 10000001. Allocate 11 atoms at 50/50 as 6 and
+    5.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-15.json
+V-SET-16:
+  owner: E03
+  level: local boundary then integrated proof
+  setup:
+  - J05
+  - J06
+  assertion: Reject inbound action, ORBAX reverse, ORBLZ USDC and message-only proof in UI, API and SDK. Stale health is unknown.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-16.json
+V-SET-17:
+  owner: E03
+  level: local boundary then integrated proof
+  setup:
+  - J06
+  assertion: Reconcile official deployment, asset, fees, fresh mint, delay and beneficiary recovery drill on one proposed
+    direction. Fail gate on missing result.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-17.json
+V-SET-18:
+  owner: E04
+  level: isolated research
+  setup:
+  - J06
+  assertion: Produce separate OFT and ITS custody diagrams and failure traces. No-go if no authenticated isolated claim with
+    an exact one-time payout.
+  oracle: claim, token delta and ordered provider events
+  evidence: evidence/r4/cases/SET-18.json
+V-GOV-01:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J09
+  assertion: Two of three named admins sign one config digest. One admin plus a payment-only approver fails. Same human twice
+    contributes once.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-01.json
+V-GOV-02:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J09
+  assertion: Queue loosened cap at T with 86400s delay. Deny T+86399, allow T+86400 after quorum unless vetoed. Mixed changes
+    count as loosening.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-02.json
+V-GOV-03:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J09
+  assertion: Tighten cap after independent quorum immediately. Hold exceeding new ceiling becomes unusable. Existing funded
+    claim retains beneficiary and balance.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-03.json
+V-GOV-04:
+  owner: E01
+  level: local boundary then integrated proof
+  setup: &id001
+  - J09
+  assertion: Guardian pauses only. Reject payment, recipient change, self-grant and unpause, including through delegated endpoints.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-04.json
+V-GOV-05:
+  owner: E01
+  level: local boundary then integrated proof
+  setup: *id001
+  assertion: Pause CCTP only. Valid ORBLZ dispatch on its own policy remains possible. CCTP observation and beneficiary reclaim
+    remain available.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-05.json
+V-GOV-06:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J09
+  assertion: Pause the identified USDC asset across every applicable treasury route and keep other issuers usable. Deny ticker-only
+    selection.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-06.json
+V-GOV-07:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J09
+  assertion: Disable an adapter between funding and execute. Suppress new deposits and retry against it. Reclaim remains reachable
+    under original vault rules.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-07.json
+V-GOV-08:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J09
+  assertion: Rotate one key in 2 of 3, reject a resulting 1-key set. Removed signer cannot complete old approvals or reactivate
+    an expired proposal.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-08.json
+V-GOV-09:
+  owner: E01
+  level: local boundary then integrated proof
+  setup: *id002
+  assertion: Change policy, signer set, quote bounds, recipient or rail code individually. Every stale authorization fails
+    at dispatch even after successful preview.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-09.json
+V-GOV-10:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J09
+  assertion: Member of org A guessing org B object receives 404. A treasury viewer cannot inherit signer powers from organization
+    membership.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-10.json
+V-GOV-11:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J09
+  assertion: Treasury 100, department 40, used 35. Reserve 5 once. Next atom fails department even with spare parent budget.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-11.json
+V-GOV-12:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J09
+  assertion: Count dispatches in (now−86400,now] and active holds once. Exclude exact left boundary. Race a hold at midnight
+    against a prior-day spend.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-12.json
+V-GOV-13:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  assertion: Use UTC Monday 00:00 and first-of-month 00:00 inclusive resets. Intersect daily, weekly and monthly limits across
+    leap day.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-13.json
+V-GOV-14:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J09
+  assertion: Aliases map to one verified supplier identity. Two 60 payments exceed 100 aggregate. Missing identity blocks
+    beneficiary-dependent approval.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-14.json
+V-GOV-15:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J09
+  assertion: Two delegates share parent 100. Reserve 60 then reject 41, including parallel proposals with individual caps
+    above 41.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-15.json
+V-GOV-16:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J09
+  assertion: Require heightened quorum at cumulative 100. Split 60+40 triggers the same threshold as 100. Recheck immediately
+    before dispatch.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-16.json
+V-GOV-17:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J09
+  assertion: Hold 100, capture 40, expire 60 once. Reject capture of 61 and duplicate release. Unknown dispatch prevents expiry
+    release.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-17.json
+V-GOV-18:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J09
+  assertion: Exception names one soft rule and exact digest. Two disjoint reviewers before expiry consume once. Never override
+    asset ban, wrong payee or insufficient funds.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-18.json
+V-GOV-19:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  assertion: Two issuers share a ticker. Keep independent balances, convert liabilities upward with approved fresh observations
+    only. Stale price blocks dependent spend.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-19.json
+V-GOV-20:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J09
+  assertion: Replay accepted state before code change. Compare immutable claims and authorization. Mismatched artifact or
+    altered permission blocks change.
+  oracle: policy record, authorizations and counters
+  evidence: evidence/r4/cases/GOV-20.json
+V-RISK-01:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J03
+  - J04
+  - J05
+  assertion: Fixture 100 observed, 20 held, 10 already debited in flight gives 80 uncommitted. Do not deduct in-flight again
+    or duplicate across accounts.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-01.json
+V-RISK-02:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J08
+  assertion: With 22000 outstanding and 30000 cap, deny 9000. Lost response retains usage until proven resolution.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-02.json
+V-RISK-03:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J08
+  assertion: Two providers share a network. Aggregate unique intent exposure once per network. Duplicate receipt does not
+    reduce it twice.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-03.json
+V-RISK-04:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J08
+  assertion: One provider across routes has 99 of 100 consumed. Deny 2 and return provider ID, used, requested and limit.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-04.json
+V-RISK-05:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J08
+  assertion: Two open invoices for one supplier share exposure. A disputed allocation cannot free room for a duplicate supplier
+    alias.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-05.json
+V-RISK-06:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  assertion: Divide finalized exposure by valued total for same snapshot only. Zero total or unknown valuation yields unknown
+    and no dependent approval.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-06.json
+V-RISK-07:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J08
+  assertion: Require two independent sources, age at most 60s and spread at most 50 bps of lower positive price. Fail stale,
+    correlated and divergent pairs.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-07.json
+V-RISK-08:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J08
+  assertion: At 100 bps deviation hold dependent proposals. Three consecutive 30s samples within 50 bps plus operator acknowledgement
+    allow reevaluation.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-08.json
+V-RISK-09:
+  owner: E06
+  level: local boundary then integrated proof
+  setup: *id003
+  assertion: Reject missing trustline, insufficient room, disabled authorization or actual freeze. Show clawback capability
+    separately from active restrictions.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-09.json
+V-RISK-10:
+  owner: L0
+  level: local boundary then integrated proof
+  setup: &id015
+  - J10
+  assertion: Change network, executable hash or critical dependency individually. Quarantine signing, preserve prior evidence
+    and independently safe withdrawals.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-10.json
+V-RISK-11:
+  owner: E06
+  level: local boundary then integrated proof
+  setup: *id003
+  assertion: Decode wallet payload against the frozen commitment. Change recipient, token, chain, fee, action or signer and
+    fail before prompt.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-11.json
+V-RISK-12:
+  owner: E07
+  level: local boundary then integrated proof
+  setup: &id005
+  - J02
+  - J09
+  assertion: Deny 25001 on 25000 limit. Require rule key, observed amount, threshold, timestamp and safe correction. Unknown
+    has no invented measurement.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-12.json
+V-RISK-13:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J08
+  assertion: Replay a signed allow on another actor or quote. Reject expired, revoked and untrusted issuers. A valid verdict
+    cannot override local denial.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-13.json
+V-RISK-14:
+  owner: E06
+  level: local boundary then integrated proof
+  setup: &id004
+  - J05
+  - J09
+  assertion: Stop probes for 91 seconds. Health becomes unknown. Resumed probe must show finality lag and incident overlay
+    before readiness.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-14.json
+V-RISK-15:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J08
+  assertion: Three consecutive failed probes trip breaker. Require 5 minutes quiet, three good probes and recorded admin reset.
+    Never suppress observation.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-15.json
+V-RISK-16:
+  owner: E06
+  level: local boundary then integrated proof
+  setup: *id004
+  assertion: Unknown submission creates one operator case with owner, first_seen and next review. Repeated notification updates
+    chronology only.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-16.json
+V-RISK-17:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  assertion: Delay all receipts and double gas while all open claims execute. Report per-asset liquid shortfall, excluding
+    unavailable balances.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-17.json
+V-RISK-18:
+  owner: E07
+  level: local boundary then integrated proof
+  setup: *id005
+  assertion: Re-evaluate archived inputs against original config digest. Changed rules require distinct verdict, preserve
+    original reason and time.
+  oracle: timestamped facts and decision trace
+  evidence: evidence/r4/cases/RISK-18.json
+V-AGT-01:
+  owner: E07
+  level: local boundary then integrated proof
+  setup: &id006
+  - J09
+  assertion: Two treasury-scoped actors cannot share proposal identity. New delegate can propose only. Direct sign, approve
+    and admin actions fail.
+  oracle: grant, signed proposal and policy audit
+  evidence: evidence/r4/cases/AGT-01.json
+V-AGT-02:
+  owner: E07
+  level: local boundary then integrated proof
+  setup:
+  - J09
+  assertion: Window cap 1000 with 990 committed leaves 10. Reject 11. Released unused holds restore room, unresolved dispatch
+    remains consumed.
+  oracle: grant, signed proposal and policy audit
+  evidence: evidence/r4/cases/AGT-02.json
+V-AGT-03:
+  owner: E07
+  level: local boundary then integrated proof
+  setup:
+  - J09
+  assertion: Vary merchant alias, contract, chain and action separately. Reject unverified aliases and grants for the wrong
+    asset.
+  oracle: grant, signed proposal and policy audit
+  evidence: evidence/r4/cases/AGT-03.json
+V-AGT-04:
+  owner: E01
+  level: local boundary then integrated proof
+  setup: &id007
+  - J02
+  - J09
+  assertion: Revoke or expire after proposal. Reserve and dispatch refuse it, including exact expiry with valid earlier simulation.
+  oracle: grant, signed proposal and policy audit
+  evidence: evidence/r4/cases/AGT-04.json
+V-AGT-05:
+  owner: E07
+  level: local boundary then integrated proof
+  setup:
+  - J09
+  assertion: Bind one order digest, maximum total debit and expiration. Consume once. Replay or a one-atom increase fails.
+  oracle: grant, signed proposal and policy audit
+  evidence: evidence/r4/cases/AGT-05.json
+V-AGT-06:
+  owner: E07
+  level: local boundary then integrated proof
+  setup:
+  - J09
+  assertion: Bind allow/hold/block to actor, rule revision and exact intent. Substituted actor, unsigned response or missing
+    decision fails closed.
+  oracle: grant, signed proposal and policy audit
+  evidence: evidence/r4/cases/AGT-06.json
+V-AGT-07:
+  owner: E07
+  level: local boundary then integrated proof
+  setup: *id006
+  assertion: Manual and delegated proposals use identical policy verdicts and simulation. Denied agent cannot call preparation
+    or self-approve.
+  oracle: grant, signed proposal and policy audit
+  evidence: evidence/r4/cases/AGT-07.json
+V-AGT-08:
+  owner: E07
+  level: local boundary then integrated proof
+  setup:
+  - J09
+  assertion: Human reserves last 20 of department limit. Agent for that department cannot consume the same amount concurrently.
+  oracle: grant, signed proposal and policy audit
+  evidence: evidence/r4/cases/AGT-08.json
+V-AGT-09:
+  owner: E01
+  level: local boundary then integrated proof
+  setup: *id007
+  assertion: Two independent transactions compete for the last unit. Exactly one commits. Retry of winner reuses hold, loser
+    receives budget denial.
+  oracle: grant, signed proposal and policy audit
+  evidence: evidence/r4/cases/AGT-09.json
+V-AGT-10:
+  owner: E07
+  level: isolated research
+  setup:
+  - J09
+  assertion: Local dummy merchant requests wrong domain, replay or one above allowance. No-go on any uncontrolled signing,
+    cumulative bypass or real network use.
+  oracle: grant, signed proposal and policy audit
+  evidence: evidence/r4/cases/AGT-10.json
+V-AGT-11:
+  owner: E07
+  level: local boundary then integrated proof
+  setup:
+  - J09
+  assertion: Read/propose tools deny prompt-requested secret reads and privileged mutations. Verify no signer, filesystem
+    or general URL capability.
+  oracle: grant, signed proposal and policy audit
+  evidence: evidence/r4/cases/AGT-11.json
+V-AGT-12:
+  owner: E07
+  level: local boundary then integrated proof
+  setup:
+  - J09
+  assertion: Permit only preauthorized route freeze for named trigger and TTL. Reject arbitrary payout, unpause or changing
+    own mandate.
+  oracle: grant, signed proposal and policy audit
+  evidence: evidence/r4/cases/AGT-12.json
+V-AGT-13:
+  owner: E07
+  level: local boundary then integrated proof
+  setup:
+  - J09
+  assertion: Accept next sequence in signed epoch only. Duplicate returns prior result. Gap, old epoch or changed destination
+    is rejected.
+  oracle: grant, signed proposal and policy audit
+  evidence: evidence/r4/cases/AGT-13.json
+V-AGT-14:
+  owner: E07
+  level: local boundary then integrated proof
+  setup: *id006
+  assertion: Trace actor through proposal, rule version, intervention, intent, destination event and finance decision. Auditor
+    cannot see credentials.
+  oracle: grant, signed proposal and policy audit
+  evidence: evidence/r4/cases/AGT-14.json
+V-B2B-01:
+  owner: E06
+  level: local boundary then integrated proof
+  setup: &id008
+  - J03
+  - J08
+  assertion: Register supplier and approved network-specific USDC destination. Inactive supplier or identical ticker on another
+    network cannot receive approval.
+  oracle: approved obligation revision, finance decision and journal
+  evidence: evidence/r4/cases/B2B-01.json
+V-B2B-02:
+  owner: E06
+  level: local boundary then integrated proof
+  setup: *id008
+  assertion: Rotate v1 to v2. Invalidate affected pending authorizations atomically and require independent verification before
+    revised submission.
+  oracle: approved obligation revision, finance decision and journal
+  evidence: evidence/r4/cases/B2B-02.json
+V-B2B-03:
+  owner: E06
+  level: local boundary then integrated proof
+  setup: *id008
+  assertion: Owner signs one-use scoped control challenge. Reject replay, wrong wallet and self-review. Record method, verifier
+    and observation date.
+  oracle: approved obligation revision, finance decision and journal
+  evidence: evidence/r4/cases/B2B-03.json
+V-B2B-04:
+  owner: E06
+  level: local boundary then integrated proof
+  setup: &id009
+  - J03
+  - J08
+  assertion: Create INV-1042 with canonical amount, asset, due date and private digest. Reject unattached file, altered digest
+    and cross-tenant download.
+  oracle: approved obligation revision, finance decision and journal
+  evidence: evidence/r4/cases/B2B-04.json
+V-B2B-05:
+  owner: E06
+  level: local boundary then integrated proof
+  setup: *id009
+  assertion: Race normalized INV-1042 via UI, import and API. One row. Hold next payment pending finance, then accept 60 of
+    100 and allow at most 40.
+  oracle: approved obligation revision, finance decision and journal
+  evidence: evidence/r4/cases/B2B-05.json
+V-B2B-06:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J03
+  - J08
+  assertion: Supplier signs exact order revision. Reject old acceptance after price, destination or delivery change. Explicit
+    rejection holds payment.
+  oracle: approved obligation revision, finance decision and journal
+  evidence: evidence/r4/cases/B2B-06.json
+V-B2B-07:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J03
+  - J08
+  assertion: Compare authenticated order, invoice and accepted delivery by supplier, lines, quantities and currency. Any mismatch
+    blocks release.
+  oracle: approved obligation revision, finance decision and journal
+  evidence: evidence/r4/cases/B2B-07.json
+V-B2B-08:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J03
+  - J08
+  assertion: Milestones 30+30+40 on 100. Refuse revision to 41 on last milestone. Preserve accepted installments on amendment.
+  oracle: approved obligation revision, finance decision and journal
+  evidence: evidence/r4/cases/B2B-08.json
+V-B2B-09:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J03
+  - J08
+  assertion: Require two eligible independent sources. Contradictory valid verdicts enter dispute even when count threshold
+    is met.
+  oracle: approved obligation revision, finance decision and journal
+  evidence: evidence/r4/cases/B2B-09.json
+V-B2B-10:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J03
+  - J08
+  assertion: Dry-run 3 CSV rows with invalid amount and duplicate. Return row numbers without writes. Change one valid row
+    and reject stale batch digest.
+  oracle: approved obligation revision, finance decision and journal
+  evidence: evidence/r4/cases/B2B-10.json
+V-B2B-11:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J03
+  - J10
+  assertion: Generate one proposal per period, skip next then stop. No automatic dispatch. Recheck supplier, funding and quorum
+    each period.
+  oracle: approved obligation revision, finance decision and journal
+  evidence: evidence/r4/cases/B2B-11.json
+V-B2B-12:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J03
+  - J10
+  assertion: Employee sees own payslip only. Administrator sees aggregate equal to sum of permitted rows. Reject another employee
+    ID and unauthorized export.
+  oracle: approved obligation revision, finance decision and journal
+  evidence: evidence/r4/cases/B2B-12.json
+V-B2B-13:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J03
+  - J08
+  assertion: Cancel before handoff releases proven unused capacity once. Dispute after dispatch holds finance acceptance and
+    preserves beneficiary rights.
+  oracle: approved obligation revision, finance decision and journal
+  evidence: evidence/r4/cases/B2B-13.json
+V-B2B-14:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J03
+  - J08
+  assertion: For acceptance, evidence, execution and recovery, test one second before and exactly at each boundary. Deadlines
+    never extinguish funded rights.
+  oracle: approved obligation revision, finance decision and journal
+  evidence: evidence/r4/cases/B2B-14.json
+V-B2B-15:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J03
+  - J10
+  assertion: Export all pages for INV-1042 and balance debits against credits by asset and leg. Match gross, actual fees,
+    net, liability, disposition and both transaction references.
+  oracle: approved obligation revision, finance decision and journal
+  evidence: evidence/r4/cases/B2B-15.json
+V-B2B-16:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J03
+  - J10
+  assertion: Replay same signed ERP ID and identical body to obtain existing obligation. Reject conflicting payload and reconcile
+    out-of-order events.
+  oracle: approved obligation revision, finance decision and journal
+  evidence: evidence/r4/cases/B2B-16.json
+V-EVD-01:
+  owner: E07
+  level: local boundary then integrated proof
+  setup: &id011
+  - J10
+  assertion: Verify detached bundle on clean host. Missing event, conflicting ledger or stale manifest yields separate result
+    and no completion.
+  oracle: verified bundle and access audit
+  evidence: evidence/r4/cases/EVD-01.json
+V-EVD-02:
+  owner: E02
+  level: local boundary then integrated proof
+  setup: *id010
+  assertion: Every receipt includes one or more leg records. Remove even a single-leg beneficiary, event index or finality
+    reference to fail completeness.
+  oracle: verified bundle and access audit
+  evidence: evidence/r4/cases/EVD-02.json
+V-EVD-03:
+  owner: E07
+  level: local boundary then integrated proof
+  setup: *id011
+  assertion: Rebuild commitment from canonical fields. Reorder legs or change fee, policy or obligation to reject verification.
+  oracle: verified bundle and access audit
+  evidence: evidence/r4/cases/EVD-03.json
+V-EVD-04:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J08
+  - J10
+  assertion: Revoke source key at time T. Reject new verdicts after T and flag earlier contested evidence for human review
+    without deleting it.
+  oracle: verified bundle and access audit
+  evidence: evidence/r4/cases/EVD-04.json
+V-EVD-05:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J08
+  - J10
+  assertion: Two keys controlled by one operator contribute one vote. Require two independent eligible operators over the
+    same evidence digest.
+  oracle: verified bundle and access audit
+  evidence: evidence/r4/cases/EVD-05.json
+V-EVD-06:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J08
+  - J10
+  assertion: Same stable payment via two provider versions concurrently creates one consumption row. Conflicting amount triggers
+    dispute.
+  oracle: verified bundle and access audit
+  evidence: evidence/r4/cases/EVD-06.json
+V-EVD-07:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J08
+  - J10
+  assertion: Pin rule revision at obligation creation. New rule does not rewrite acceptance. Later revocation opens review
+    before further credit.
+  oracle: verified bundle and access audit
+  evidence: evidence/r4/cases/EVD-07.json
+V-EVD-08:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J08
+  - J10
+  assertion: Select status only. Verify disclosed signature and provenance while hidden values remain unverified. No private
+    field in payload or logs.
+  oracle: verified bundle and access audit
+  evidence: evidence/r4/cases/EVD-08.json
+V-EVD-09:
+  owner: E06
+  level: isolated research
+  setup:
+  - J10
+  assertion: Measure linkage by timing, amount and graph against a declared synthetic baseline. No privacy release on persistent
+    linkage or missing review.
+  oracle: verified bundle and access audit
+  evidence: evidence/r4/cases/EVD-09.json
+V-EVD-10:
+  owner: E02
+  level: isolated research
+  setup:
+  - J10
+  assertion: Test synthetic recipient, expiry, approved eligibility root and unique nullifier. No-go on reuse, substitution,
+    censorship ambiguity or unavailable review.
+  oracle: verified bundle and access audit
+  evidence: evidence/r4/cases/EVD-10.json
+V-EVD-11:
+  owner: E06
+  level: isolated research
+  setup:
+  - J10
+  assertion: Compare provider-signed and zkTLS fixture provenance against disputed delivery. Neither alone proves physical
+    delivery. No-go if dispute policy absent.
+  oracle: verified bundle and access audit
+  evidence: evidence/r4/cases/EVD-11.json
+V-EVD-12:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J08
+  - J10
+  assertion: Limit auditor to named objects and expiry. Revoke before second read, log refusal, disclose that existing copies
+    remain.
+  oracle: verified bundle and access audit
+  evidence: evidence/r4/cases/EVD-12.json
+V-EVD-13:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J10
+  assertion: Search shared bytes and metadata for invoice numbers, attachment hash, deterministic IDs, wallet and explorer
+    links. Revoke access and deny future reads.
+  oracle: verified bundle and access audit
+  evidence: evidence/r4/cases/EVD-13.json
+V-LIQ-01:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J07
+  assertion: Mandates bind each exact source and asset. Revoked contributor cannot participate even after a successful preview.
+  oracle: mandate, snapshot and balance deltas
+  evidence: evidence/r4/cases/LIQ-01.json
+V-LIQ-02:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J07
+  assertion: For weights 1:2 and amount 10 allocate 3 and 7 using bounded remainders. If cap 6 on second, raise uncovered
+    1 before redistribution.
+  oracle: mandate, snapshot and balance deltas
+  evidence: evidence/r4/cases/LIQ-02.json
+V-LIQ-03:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J07
+  assertion: Refuse shortfall transfer to another contributor without explicit redistribution permission and sufficient leftover
+    capacity.
+  oracle: mandate, snapshot and balance deltas
+  evidence: evidence/r4/cases/LIQ-03.json
+V-LIQ-04:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J07
+  assertion: Return unused 3 to actual contributor in original asset with one refund event. Destination reclaim cannot satisfy
+    a source refund.
+  oracle: mandate, snapshot and balance deltas
+  evidence: evidence/r4/cases/LIQ-04.json
+V-LIQ-05:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J07
+  assertion: Threshold 100 by T. At T with 99, prevent dispatch and unwind eligible commitments once. Unknown submissions
+    stay held.
+  oracle: mandate, snapshot and balance deltas
+  evidence: evidence/r4/cases/LIQ-05.json
+V-LIQ-06:
+  owner: E07
+  level: local boundary then integrated proof
+  setup:
+  - J07
+  assertion: Cross floor once to create proposal. Repeated probes within 3600s produce none. Revalidate policy and pending
+    receipts.
+  oracle: mandate, snapshot and balance deltas
+  evidence: evidence/r4/cases/LIQ-06.json
+V-LIQ-07:
+  owner: E02
+  level: isolated research
+  setup:
+  - J03
+  assertion: Reproduce signed participant gross and net ledgers with zero per-asset residual. No-go if default loss allocation
+    or consent is ambiguous.
+  oracle: mandate, snapshot and balance deltas
+  evidence: evidence/r4/cases/LIQ-07.json
+V-LIQ-08:
+  owner: E02
+  level: isolated research
+  setup:
+  - J03
+  assertion: Compare both legs to signed minimums, deadlines and failure domains. No atomicity claim if either leg can commit
+    alone.
+  oracle: mandate, snapshot and balance deltas
+  evidence: evidence/r4/cases/LIQ-08.json
+V-LIQ-09:
+  owner: E07
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  assertion: Forecast per asset from due invoices and unsettled allocations. Compare mean absolute error to unchanged-balance
+    baseline on held-out dates.
+  oracle: mandate, snapshot and balance deltas
+  evidence: evidence/r4/cases/LIQ-09.json
+V-LIQ-10:
+  owner: E07
+  level: local boundary then integrated proof
+  setup:
+  - J06
+  - J10
+  assertion: Compare only identical asset identity, direction, operation, finality and recovery class. Current dissimilar
+    rails return no comparable option.
+  oracle: mandate, snapshot and balance deltas
+  evidence: evidence/r4/cases/LIQ-10.json
+V-LIQ-11:
+  owner: E07
+  level: local boundary then integrated proof
+  setup:
+  - J06
+  - J10
+  assertion: Over 30 days show submitted, delivered, action-complete, delayed, unresolved and recovered counts with explicit
+    denominator. Pending never success.
+  oracle: mandate, snapshot and balance deltas
+  evidence: evidence/r4/cases/LIQ-11.json
+V-LIQ-12:
+  owner: E07
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  assertion: Use later finalized outcomes for validation. Abstain under 30 comparable observations or without improvement
+    on baseline. No authorization input.
+  oracle: mandate, snapshot and balance deltas
+  evidence: evidence/r4/cases/LIQ-12.json
+V-REL-01:
+  owner: E08
+  level: local boundary then integrated proof
+  setup: &id012
+  - J04
+  - J05
+  - J07
+  assertion: Wallet-free Lab switches roles, exercises named cases and resets seed. Assert no calls to signing providers and
+    no testnet totals.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-01.json
+V-REL-02:
+  owner: E08
+  level: local boundary then integrated proof
+  setup: *id012
+  assertion: Replay sanitized historical input against pinned versions. Alter revision and refuse parity. Label simulated,
+    historical and live separately.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-02.json
+V-REL-03:
+  owner: E08
+  level: local boundary then integrated proof
+  setup: *id012
+  assertion: Inject outage, delayed finality, stale quote, capacity failure and lost response. Timeouts cannot satisfy an
+    expected contract rejection.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-03.json
+V-REL-04:
+  owner: E02
+  level: local boundary then integrated proof
+  setup: &id013
+  - J04
+  - J05
+  assertion: For every invariant run positive and one mutated negative. Link stable error and visible journal or receipt consequence
+    to each case.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-04.json
+V-REL-05:
+  owner: E02
+  level: local boundary then integrated proof
+  setup: *id013
+  assertion: Record PRNG seed and event sequence for shuffled duplicates, rounding and concurrent retries. Same seed reproduces
+    classification.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-05.json
+V-REL-06:
+  owner: E02
+  level: local boundary then integrated proof
+  setup:
+  - J07
+  assertion: Check 1–5 legs, bps bounds, fees and conservation over exhaustive small values plus maximum integers. Publish
+    range and exclusions.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-06.json
+V-REL-07:
+  owner: E07
+  level: local boundary then integrated proof
+  setup:
+  - J02
+  - J09
+  assertion: Compare Rust, contract, TypeScript and browser snapshots byte-for-byte on minimums, fee scale, thresholds and
+    denial reason.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-07.json
+V-REL-08:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J09
+  assertion: Replay previous deployed history on isolated fork, compare storage, auth decisions, balances and claim recovery.
+    Block unexplained change.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-08.json
+V-REL-09:
+  owner: L0
+  level: local boundary then integrated proof
+  setup: &id016
+  - J05
+  - J09
+  assertion: Substitute WASM or config digest. Disable affected preparation, then restore verified dependency and rerun checks
+    before reset.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-09.json
+V-REL-10:
+  owner: E01
+  level: local boundary then integrated proof
+  setup:
+  - J05
+  assertion: Archive persistent entries and restart indexer. Restore claim references and prove original evidence still prevents
+    double consumption.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-10.json
+V-REL-11:
+  owner: E06
+  level: local boundary then integrated proof
+  setup: &id014
+  - J05
+  assertion: Delay and remove an EVM observation. Rewind to common ancestor, append adjustment, preserve audit history. Stellar
+    gap triggers rescan.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-11.json
+V-REL-12:
+  owner: E06
+  level: local boundary then integrated proof
+  setup: *id014
+  assertion: Terminate process before and after transaction persistence. Recover one outbox effect, one event and one posting
+    with no blind resubmission.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-12.json
+V-REL-13:
+  owner: E06
+  level: local boundary then integrated proof
+  setup: *id004
+  assertion: Rate-limit probes, time out provider and alert on stale evidence. Record incident resolution and next healthy
+    observation.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-13.json
+V-REL-14:
+  owner: E06
+  level: local boundary then integrated proof
+  setup:
+  - J03
+  - J10
+  assertion: Verify endpoint ownership. Block local/private targets and redirects. Reject replayed signatures. Rehearse full
+    30-day retry policy with accelerated clock.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-14.json
+V-REL-15:
+  owner: E07
+  level: local boundary then integrated proof
+  setup:
+  - J06
+  - J10
+  assertion: Run versioned Rust and TS proposal-to-receipt examples on clean host. Typed stale, denied and incomplete results
+    match API.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-15.json
+V-REL-16:
+  owner: L0
+  level: local boundary then integrated proof
+  setup: *id015
+  assertion: Change build, schema, contract, manifest or proof digest individually. Stop release before any live action.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-16.json
+V-REL-17:
+  owner: L0
+  level: local boundary then integrated proof
+  setup: *id016
+  assertion: Time pause, backup recovery, replay and reconciliation on isolated DB. Unknown transaction remains blocked and
+    beneficiary claim serviceable.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-17.json
+V-REL-18:
+  owner: E07
+  level: local boundary then integrated proof
+  setup: *id011
+  assertion: Offline verifies bundle integrity only. Remove finality, block RPC or substitute chain and refuse current finality.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-18.json
+V-REL-19:
+  owner: E07
+  level: local boundary then integrated proof
+  setup:
+  - J06
+  - J10
+  assertion: Reset isolated developer fixtures. Verify production credentials, live RPC and wallet calls are unreachable.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-19.json
+V-REL-20:
+  owner: L0
+  level: local boundary then integrated proof
+  setup:
+  - J01
+  - J02
+  - J03
+  - J04
+  - J05
+  - J06
+  - J07
+  - J08
+  - J09
+  - J10
+  assertion: Every enabled claim has matching revision, assets, direction, authority, positive proof, exact negative and recovery
+    or explicit unsupported result.
+  oracle: reproducible run log, independent state readback and receipt
+  evidence: evidence/r4/cases/REL-20.json

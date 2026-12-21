@@ -1,0 +1,4617 @@
+2C1L:
+  coreHours: 143
+  activeHours: 690
+  criticalCore:
+  - H0
+  - F00
+  - F06
+  - F07
+  - F08
+  - A61
+  - A63
+  - A71
+  - A72
+  - A64
+  - A65
+  - A66
+  - A62
+  - A67
+  - A68
+  - A73
+  - A81
+  - A82
+  - A83
+  - A84
+  - A85
+  - I01
+  - I02
+  - I03
+  queue:
+    H0:
+      session: S0
+      start: 0
+      end: 4
+      latest: 0
+      slack: 0
+    F00:
+      session: S0
+      start: 4
+      end: 10
+      latest: 4
+      slack: 0
+    F01:
+      session: S1
+      start: 10
+      end: 16
+      latest: 11
+      slack: 1
+    F06:
+      session: S2
+      start: 10
+      end: 14
+      latest: 10
+      slack: 0
+    A01:
+      session: S0
+      start: 10
+      end: 16
+      latest: 125
+      slack: 115
+    F07:
+      session: S2
+      start: 14
+      end: 19
+      latest: 14
+      slack: 0
+    F02:
+      session: S1
+      start: 16
+      end: 22
+      latest: 17
+      slack: 1
+    F08:
+      session: S2
+      start: 19
+      end: 25
+      latest: 19
+      slack: 0
+    F03:
+      session: S1
+      start: 22
+      end: 28
+      latest: 23
+      slack: 1
+    A61:
+      session: S2
+      start: 25
+      end: 31
+      latest: 25
+      slack: 0
+    F04:
+      session: S1
+      start: 28
+      end: 32
+      latest: 29
+      slack: 1
+    A63:
+      session: S2
+      start: 31
+      end: 37
+      latest: 31
+      slack: 0
+    A02:
+      session: S0
+      start: 31
+      end: 37
+      latest: 131
+      slack: 100
+    F05:
+      session: S1
+      start: 32
+      end: 36
+      latest: 33
+      slack: 1
+    A11:
+      session: S1
+      start: 36
+      end: 42
+      latest: 37
+      slack: 1
+    A71:
+      session: S2
+      start: 37
+      end: 43
+      latest: 37
+      slack: 0
+    A21:
+      session: S1
+      start: 42
+      end: 48
+      latest: 43
+      slack: 1
+    A72:
+      session: S2
+      start: 43
+      end: 49
+      latest: 43
+      slack: 0
+    A22:
+      session: S1
+      start: 48
+      end: 54
+      latest: 49
+      slack: 1
+    A64:
+      session: S2
+      start: 49
+      end: 55
+      latest: 49
+      slack: 0
+    A31:
+      session: S1
+      start: 54
+      end: 60
+      latest: 55
+      slack: 1
+    A65:
+      session: S2
+      start: 55
+      end: 61
+      latest: 55
+      slack: 0
+    A12:
+      session: S1
+      start: 60
+      end: 66
+      latest: 61
+      slack: 1
+    A66:
+      session: S2
+      start: 61
+      end: 67
+      latest: 61
+      slack: 0
+    A13:
+      session: S1
+      start: 66
+      end: 72
+      latest: 131
+      slack: 65
+    A62:
+      session: S2
+      start: 67
+      end: 73
+      latest: 67
+      slack: 0
+    A67:
+      session: S2
+      start: 73
+      end: 79
+      latest: 73
+      slack: 0
+    A68:
+      session: S2
+      start: 79
+      end: 85
+      latest: 79
+      slack: 0
+    A73:
+      session: S2
+      start: 85
+      end: 91
+      latest: 85
+      slack: 0
+    A81:
+      session: S2
+      start: 91
+      end: 97
+      latest: 91
+      slack: 0
+    A82:
+      session: S2
+      start: 97
+      end: 103
+      latest: 97
+      slack: 0
+    A83:
+      session: S2
+      start: 103
+      end: 109
+      latest: 103
+      slack: 0
+    A84:
+      session: S2
+      start: 109
+      end: 115
+      latest: 109
+      slack: 0
+    A85:
+      session: S2
+      start: 115
+      end: 121
+      latest: 115
+      slack: 0
+    I01:
+      session: S2
+      start: 121
+      end: 129
+      latest: 121
+      slack: 0
+    I02:
+      session: S2
+      start: 129
+      end: 137
+      latest: 129
+      slack: 0
+    I03:
+      session: S0
+      start: 137
+      end: 143
+      latest: 137
+      slack: 0
+    TRIAL:
+      session: S0
+      start: 143
+      end: 147
+      latest: 143
+      slack: 0
+    T-GOV01:
+      session: S1
+      start: 147
+      end: 153
+      latest: 147
+      slack: 0
+    T-LIQ10:
+      session: S2
+      start: 147
+      end: 153
+      latest: 153
+      slack: 6
+    T-GOV02:
+      session: S1
+      start: 153
+      end: 159
+      latest: 153
+      slack: 0
+    T-LIQ11:
+      session: S2
+      start: 153
+      end: 159
+      latest: 159
+      slack: 6
+    T-GOV03:
+      session: S1
+      start: 159
+      end: 165
+      latest: 159
+      slack: 0
+    T-REL15:
+      session: S2
+      start: 159
+      end: 165
+      latest: 165
+      slack: 6
+    T-GOV06:
+      session: S1
+      start: 165
+      end: 171
+      latest: 165
+      slack: 0
+    T-REL19:
+      session: S2
+      start: 165
+      end: 171
+      latest: 171
+      slack: 6
+    T-GOV07:
+      session: S1
+      start: 171
+      end: 177
+      latest: 171
+      slack: 0
+    B09-service:
+      session: S2
+      start: 171
+      end: 177
+      latest: 177
+      slack: 6
+    T-GOV08:
+      session: S1
+      start: 177
+      end: 183
+      latest: 177
+      slack: 0
+    B09-SDK:
+      session: S2
+      start: 177
+      end: 183
+      latest: 183
+      slack: 6
+    T-GOV20:
+      session: S1
+      start: 183
+      end: 189
+      latest: 183
+      slack: 0
+    B09-screen:
+      session: S2
+      start: 183
+      end: 189
+      latest: 189
+      slack: 6
+    T-REL08:
+      session: S1
+      start: 189
+      end: 195
+      latest: 189
+      slack: 0
+    GATE-B09:
+      session: S0
+      start: 189
+      end: 192
+      latest: 213
+      slack: 24
+    T-SET01:
+      session: S1
+      start: 195
+      end: 201
+      latest: 207
+      slack: 12
+    B01-service:
+      session: S2
+      start: 195
+      end: 201
+      latest: 195
+      slack: 0
+    T-SET18:
+      session: S1
+      start: 201
+      end: 207
+      latest: 213
+      slack: 12
+    B01-SDK:
+      session: S2
+      start: 201
+      end: 207
+      latest: 201
+      slack: 0
+    T-ITS18:
+      session: S1
+      start: 207
+      end: 213
+      latest: 219
+      slack: 12
+    B01-screen:
+      session: S2
+      start: 207
+      end: 213
+      latest: 207
+      slack: 0
+    GATE-B01:
+      session: S0
+      start: 213
+      end: 216
+      latest: 216
+      slack: 3
+    B05-service:
+      session: S2
+      start: 213
+      end: 219
+      latest: 213
+      slack: 0
+    GATE-R01:
+      session: S0
+      start: 216
+      end: 219
+      latest: 285
+      slack: 69
+    T-GOV10:
+      session: S2
+      start: 219
+      end: 225
+      latest: 219
+      slack: 0
+    T-GOV11:
+      session: S1
+      start: 225
+      end: 231
+      latest: 225
+      slack: 0
+    T-EVD04:
+      session: S2
+      start: 225
+      end: 231
+      latest: 225
+      slack: 0
+    T-GOV12:
+      session: S1
+      start: 231
+      end: 237
+      latest: 231
+      slack: 0
+    T-EVD05:
+      session: S2
+      start: 231
+      end: 237
+      latest: 231
+      slack: 0
+    T-GOV14:
+      session: S1
+      start: 237
+      end: 243
+      latest: 237
+      slack: 0
+    T-EVD06:
+      session: S2
+      start: 237
+      end: 243
+      latest: 237
+      slack: 0
+    T-GOV15:
+      session: S1
+      start: 243
+      end: 249
+      latest: 243
+      slack: 0
+    T-EVD07:
+      session: S2
+      start: 243
+      end: 249
+      latest: 243
+      slack: 0
+    T-GOV16:
+      session: S1
+      start: 249
+      end: 255
+      latest: 249
+      slack: 0
+    T-EVD08:
+      session: S2
+      start: 249
+      end: 255
+      latest: 249
+      slack: 0
+    T-GOV17:
+      session: S1
+      start: 255
+      end: 261
+      latest: 255
+      slack: 0
+    T-EVD12:
+      session: S2
+      start: 255
+      end: 261
+      latest: 255
+      slack: 0
+    T-GOV18:
+      session: S1
+      start: 261
+      end: 267
+      latest: 261
+      slack: 0
+    B05-SDK:
+      session: S2
+      start: 261
+      end: 267
+      latest: 261
+      slack: 0
+    B02-service:
+      session: S2
+      start: 267
+      end: 273
+      latest: 267
+      slack: 0
+    B02-SDK:
+      session: S2
+      start: 273
+      end: 279
+      latest: 273
+      slack: 0
+    B02-screen:
+      session: S2
+      start: 279
+      end: 285
+      latest: 279
+      slack: 0
+    GATE-B02:
+      session: S0
+      start: 285
+      end: 288
+      latest: 288
+      slack: 3
+    B05-screen:
+      session: S2
+      start: 285
+      end: 291
+      latest: 285
+      slack: 0
+    T-RISK02:
+      session: S2
+      start: 291
+      end: 297
+      latest: 291
+      slack: 0
+    GATE-B05:
+      session: S0
+      start: 291
+      end: 294
+      latest: 354
+      slack: 63
+    T-SET02:
+      session: S1
+      start: 294
+      end: 300
+      latest: 357
+      slack: 63
+    T-RISK03:
+      session: S2
+      start: 297
+      end: 303
+      latest: 297
+      slack: 0
+    T-SET03:
+      session: S1
+      start: 300
+      end: 306
+      latest: 363
+      slack: 63
+    T-RISK04:
+      session: S2
+      start: 303
+      end: 309
+      latest: 303
+      slack: 0
+    T-SET04:
+      session: S1
+      start: 306
+      end: 312
+      latest: 369
+      slack: 63
+    T-RISK05:
+      session: S2
+      start: 309
+      end: 315
+      latest: 309
+      slack: 0
+    T-SET05:
+      session: S1
+      start: 312
+      end: 318
+      latest: 375
+      slack: 63
+    T-RISK07:
+      session: S2
+      start: 315
+      end: 321
+      latest: 315
+      slack: 0
+    T-SET06:
+      session: S1
+      start: 318
+      end: 324
+      latest: 381
+      slack: 63
+    T-RISK08:
+      session: S2
+      start: 321
+      end: 327
+      latest: 321
+      slack: 0
+    T-SET10:
+      session: S1
+      start: 324
+      end: 330
+      latest: 387
+      slack: 63
+    T-RISK13:
+      session: S2
+      start: 327
+      end: 333
+      latest: 327
+      slack: 0
+    T-SET11:
+      session: S1
+      start: 330
+      end: 336
+      latest: 393
+      slack: 63
+    T-RISK15:
+      session: S2
+      start: 333
+      end: 339
+      latest: 333
+      slack: 0
+    T-SET13:
+      session: S1
+      start: 336
+      end: 342
+      latest: 399
+      slack: 63
+    T-AGT02:
+      session: S2
+      start: 339
+      end: 345
+      latest: 339
+      slack: 0
+    T-SET14:
+      session: S1
+      start: 342
+      end: 348
+      latest: 405
+      slack: 63
+    T-AGT03:
+      session: S2
+      start: 345
+      end: 351
+      latest: 345
+      slack: 0
+    T-REL06:
+      session: S1
+      start: 348
+      end: 354
+      latest: 411
+      slack: 63
+    T-AGT05:
+      session: S2
+      start: 351
+      end: 357
+      latest: 351
+      slack: 0
+    T-AGT06:
+      session: S2
+      start: 357
+      end: 363
+      latest: 357
+      slack: 0
+    T-AGT08:
+      session: S2
+      start: 363
+      end: 369
+      latest: 363
+      slack: 0
+    T-AGT12:
+      session: S2
+      start: 369
+      end: 375
+      latest: 369
+      slack: 0
+    T-AGT13:
+      session: S2
+      start: 375
+      end: 381
+      latest: 375
+      slack: 0
+    B03-service:
+      session: S2
+      start: 381
+      end: 387
+      latest: 381
+      slack: 0
+    B03-SDK:
+      session: S2
+      start: 387
+      end: 393
+      latest: 387
+      slack: 0
+    B03-screen:
+      session: S2
+      start: 393
+      end: 399
+      latest: 393
+      slack: 0
+    GATE-B03:
+      session: S0
+      start: 399
+      end: 402
+      latest: 417
+      slack: 18
+    B04-service:
+      session: S2
+      start: 399
+      end: 405
+      latest: 399
+      slack: 0
+    T-GOV13:
+      session: S1
+      start: 402
+      end: 408
+      latest: 429
+      slack: 27
+    B04-SDK:
+      session: S2
+      start: 405
+      end: 411
+      latest: 405
+      slack: 0
+    T-GOV19:
+      session: S1
+      start: 408
+      end: 414
+      latest: 435
+      slack: 27
+    B04-screen:
+      session: S2
+      start: 411
+      end: 417
+      latest: 411
+      slack: 0
+    T-RISK06:
+      session: S1
+      start: 414
+      end: 420
+      latest: 441
+      slack: 27
+    GATE-B04:
+      session: S0
+      start: 417
+      end: 420
+      latest: 420
+      slack: 3
+    B06-service:
+      session: S2
+      start: 417
+      end: 423
+      latest: 417
+      slack: 0
+    T-RISK17:
+      session: S1
+      start: 420
+      end: 426
+      latest: 447
+      slack: 27
+    T-AGT11:
+      session: S2
+      start: 423
+      end: 429
+      latest: 423
+      slack: 0
+    T-AGT10:
+      session: S2
+      start: 429
+      end: 435
+      latest: 429
+      slack: 0
+    B06-SDK:
+      session: S2
+      start: 435
+      end: 441
+      latest: 435
+      slack: 0
+    GATE-R02:
+      session: S0
+      start: 435
+      end: 438
+      latest: 447
+      slack: 12
+    B06-screen:
+      session: S2
+      start: 441
+      end: 447
+      latest: 441
+      slack: 0
+    GATE-B06:
+      session: S0
+      start: 447
+      end: 450
+      latest: 450
+      slack: 3
+    B07-service:
+      session: S2
+      start: 447
+      end: 453
+      latest: 447
+      slack: 0
+    T-SET12:
+      session: S1
+      start: 450
+      end: 456
+      latest: 453
+      slack: 3
+    B07-SDK:
+      session: S2
+      start: 453
+      end: 459
+      latest: 453
+      slack: 0
+    T-SET17:
+      session: S1
+      start: 456
+      end: 462
+      latest: 459
+      slack: 3
+    B07-screen:
+      session: S2
+      start: 459
+      end: 465
+      latest: 459
+      slack: 0
+    GATE-B07:
+      session: S0
+      start: 465
+      end: 468
+      latest: 468
+      slack: 3
+    C01-service:
+      session: S2
+      start: 465
+      end: 471
+      latest: 465
+      slack: 0
+    T-EVD10:
+      session: S1
+      start: 468
+      end: 474
+      latest: 537
+      slack: 69
+    T-B2B06:
+      session: S2
+      start: 471
+      end: 477
+      latest: 471
+      slack: 0
+    T-B2B07:
+      session: S2
+      start: 477
+      end: 483
+      latest: 477
+      slack: 0
+    T-B2B08:
+      session: S2
+      start: 483
+      end: 489
+      latest: 483
+      slack: 0
+    T-B2B09:
+      session: S2
+      start: 489
+      end: 495
+      latest: 489
+      slack: 0
+    T-B2B10:
+      session: S2
+      start: 495
+      end: 501
+      latest: 495
+      slack: 0
+    T-B2B13:
+      session: S2
+      start: 501
+      end: 507
+      latest: 501
+      slack: 0
+    T-B2B14:
+      session: S2
+      start: 507
+      end: 513
+      latest: 507
+      slack: 0
+    T-EVD09:
+      session: S2
+      start: 513
+      end: 519
+      latest: 513
+      slack: 0
+    T-EVD11:
+      session: S2
+      start: 519
+      end: 525
+      latest: 519
+      slack: 0
+    B08-service:
+      session: S2
+      start: 525
+      end: 531
+      latest: 525
+      slack: 0
+    GATE-R03:
+      session: S0
+      start: 525
+      end: 528
+      latest: 543
+      slack: 18
+    B08-SDK:
+      session: S2
+      start: 531
+      end: 537
+      latest: 531
+      slack: 0
+    B08-screen:
+      session: S2
+      start: 537
+      end: 543
+      latest: 537
+      slack: 0
+    GATE-B08:
+      session: S0
+      start: 543
+      end: 546
+      latest: 546
+      slack: 3
+    C01-SDK:
+      session: S2
+      start: 543
+      end: 549
+      latest: 543
+      slack: 0
+    T-LIQ07:
+      session: S1
+      start: 546
+      end: 552
+      latest: 594
+      slack: 48
+    T-B2B11:
+      session: S2
+      start: 549
+      end: 555
+      latest: 549
+      slack: 0
+    T-LIQ08:
+      session: S1
+      start: 552
+      end: 558
+      latest: 600
+      slack: 48
+    T-B2B12:
+      session: S2
+      start: 555
+      end: 561
+      latest: 555
+      slack: 0
+    GATE-R04:
+      session: S0
+      start: 558
+      end: 561
+      latest: 606
+      slack: 48
+    T-B2B16:
+      session: S2
+      start: 561
+      end: 567
+      latest: 561
+      slack: 0
+    T-REL14:
+      session: S2
+      start: 567
+      end: 573
+      latest: 567
+      slack: 0
+    T-LIQ09:
+      session: S2
+      start: 573
+      end: 579
+      latest: 573
+      slack: 0
+    T-LIQ12:
+      session: S2
+      start: 579
+      end: 585
+      latest: 579
+      slack: 0
+    C01-screen:
+      session: S2
+      start: 585
+      end: 591
+      latest: 585
+      slack: 0
+    GATE-C01:
+      session: S0
+      start: 591
+      end: 594
+      latest: 609
+      slack: 18
+    C02-service:
+      session: S2
+      start: 591
+      end: 597
+      latest: 591
+      slack: 0
+    C02-SDK:
+      session: S2
+      start: 597
+      end: 603
+      latest: 597
+      slack: 0
+    C02-screen:
+      session: S2
+      start: 603
+      end: 609
+      latest: 603
+      slack: 0
+    GATE-C02:
+      session: S0
+      start: 609
+      end: 612
+      latest: 612
+      slack: 3
+    C03-service:
+      session: S2
+      start: 609
+      end: 615
+      latest: 609
+      slack: 0
+    T-LIQ01:
+      session: S1
+      start: 612
+      end: 618
+      latest: 615
+      slack: 3
+    C03-SDK:
+      session: S2
+      start: 615
+      end: 621
+      latest: 615
+      slack: 0
+    T-LIQ02:
+      session: S1
+      start: 618
+      end: 624
+      latest: 621
+      slack: 3
+    C03-screen:
+      session: S2
+      start: 621
+      end: 627
+      latest: 621
+      slack: 0
+    T-LIQ03:
+      session: S1
+      start: 624
+      end: 630
+      latest: 627
+      slack: 3
+    GATE-C03:
+      session: S0
+      start: 627
+      end: 630
+      latest: 678
+      slack: 51
+    C04-service:
+      session: S2
+      start: 627
+      end: 633
+      latest: 627
+      slack: 0
+    T-LIQ04:
+      session: S1
+      start: 630
+      end: 636
+      latest: 633
+      slack: 3
+    C04-SDK:
+      session: S2
+      start: 633
+      end: 639
+      latest: 633
+      slack: 0
+    T-LIQ05:
+      session: S1
+      start: 636
+      end: 642
+      latest: 639
+      slack: 3
+    C04-screen:
+      session: S2
+      start: 639
+      end: 645
+      latest: 639
+      slack: 0
+    T-LIQ06:
+      session: S2
+      start: 645
+      end: 651
+      latest: 645
+      slack: 0
+    GATE-C04:
+      session: S0
+      start: 645
+      end: 648
+      latest: 681
+      slack: 36
+    C05-service:
+      session: S2
+      start: 651
+      end: 657
+      latest: 651
+      slack: 0
+    C05-SDK:
+      session: S2
+      start: 657
+      end: 663
+      latest: 657
+      slack: 0
+    C05-screen:
+      session: S2
+      start: 663
+      end: 669
+      latest: 663
+      slack: 0
+    GATE-C05:
+      session: S0
+      start: 669
+      end: 672
+      latest: 684
+      slack: 15
+    C06-service:
+      session: S2
+      start: 669
+      end: 675
+      latest: 669
+      slack: 0
+    C06-SDK:
+      session: S2
+      start: 675
+      end: 681
+      latest: 675
+      slack: 0
+    C06-screen:
+      session: S2
+      start: 681
+      end: 687
+      latest: 681
+      slack: 0
+    GATE-C06:
+      session: S0
+      start: 687
+      end: 690
+      latest: 687
+      slack: 0
+3C1L:
+  coreHours: 143
+  activeHours: 684
+  criticalCore:
+  - H0
+  - F00
+  - F06
+  - F07
+  - F08
+  - A61
+  - A63
+  - A64
+  - A62
+  - A65
+  - A66
+  - A67
+  - A68
+  - A71
+  - A72
+  - A73
+  - A81
+  - A82
+  - A83
+  - A84
+  - A85
+  - I01
+  - I02
+  - I03
+  queue:
+    H0:
+      session: S0
+      start: 0
+      end: 4
+      latest: 0
+      slack: 0
+    F00:
+      session: S0
+      start: 4
+      end: 10
+      latest: 4
+      slack: 0
+    F01:
+      session: S1
+      start: 10
+      end: 16
+      latest: 13
+      slack: 3
+    F03:
+      session: S2
+      start: 10
+      end: 16
+      latest: 17
+      slack: 7
+    F06:
+      session: S3
+      start: 10
+      end: 14
+      latest: 10
+      slack: 0
+    A01:
+      session: S0
+      start: 10
+      end: 16
+      latest: 125
+      slack: 115
+    F07:
+      session: S3
+      start: 14
+      end: 19
+      latest: 14
+      slack: 0
+    F02:
+      session: S1
+      start: 16
+      end: 22
+      latest: 19
+      slack: 3
+    F04:
+      session: S2
+      start: 16
+      end: 20
+      latest: 23
+      slack: 7
+    F08:
+      session: S3
+      start: 19
+      end: 25
+      latest: 19
+      slack: 0
+    F05:
+      session: S2
+      start: 20
+      end: 24
+      latest: 27
+      slack: 7
+    A11:
+      session: S1
+      start: 22
+      end: 28
+      latest: 25
+      slack: 3
+    A31:
+      session: S2
+      start: 24
+      end: 30
+      latest: 31
+      slack: 7
+    A61:
+      session: S3
+      start: 25
+      end: 31
+      latest: 25
+      slack: 0
+    A21:
+      session: S1
+      start: 28
+      end: 34
+      latest: 31
+      slack: 3
+    A63:
+      session: S3
+      start: 31
+      end: 37
+      latest: 31
+      slack: 0
+    A02:
+      session: S0
+      start: 31
+      end: 37
+      latest: 131
+      slack: 100
+    A12:
+      session: S1
+      start: 34
+      end: 40
+      latest: 37
+      slack: 3
+    A64:
+      session: S3
+      start: 37
+      end: 43
+      latest: 37
+      slack: 0
+    A13:
+      session: S1
+      start: 40
+      end: 46
+      latest: 109
+      slack: 69
+    A62:
+      session: S3
+      start: 43
+      end: 49
+      latest: 43
+      slack: 0
+    A22:
+      session: S1
+      start: 46
+      end: 52
+      latest: 115
+      slack: 69
+    A65:
+      session: S3
+      start: 49
+      end: 55
+      latest: 49
+      slack: 0
+    A66:
+      session: S3
+      start: 55
+      end: 61
+      latest: 55
+      slack: 0
+    A67:
+      session: S3
+      start: 61
+      end: 67
+      latest: 61
+      slack: 0
+    A68:
+      session: S3
+      start: 67
+      end: 73
+      latest: 67
+      slack: 0
+    A71:
+      session: S3
+      start: 73
+      end: 79
+      latest: 73
+      slack: 0
+    A72:
+      session: S3
+      start: 79
+      end: 85
+      latest: 79
+      slack: 0
+    A73:
+      session: S3
+      start: 85
+      end: 91
+      latest: 85
+      slack: 0
+    A81:
+      session: S3
+      start: 91
+      end: 97
+      latest: 91
+      slack: 0
+    A82:
+      session: S3
+      start: 97
+      end: 103
+      latest: 97
+      slack: 0
+    A83:
+      session: S3
+      start: 103
+      end: 109
+      latest: 103
+      slack: 0
+    A84:
+      session: S3
+      start: 109
+      end: 115
+      latest: 109
+      slack: 0
+    A85:
+      session: S3
+      start: 115
+      end: 121
+      latest: 115
+      slack: 0
+    I01:
+      session: S3
+      start: 121
+      end: 129
+      latest: 121
+      slack: 0
+    I02:
+      session: S3
+      start: 129
+      end: 137
+      latest: 129
+      slack: 0
+    I03:
+      session: S0
+      start: 137
+      end: 143
+      latest: 137
+      slack: 0
+    TRIAL:
+      session: S0
+      start: 143
+      end: 147
+      latest: 143
+      slack: 0
+    T-GOV01:
+      session: S1
+      start: 147
+      end: 153
+      latest: 147
+      slack: 0
+    T-SET01:
+      session: S2
+      start: 147
+      end: 153
+      latest: 165
+      slack: 18
+    T-LIQ10:
+      session: S3
+      start: 147
+      end: 153
+      latest: 147
+      slack: 0
+    T-GOV02:
+      session: S1
+      start: 153
+      end: 159
+      latest: 153
+      slack: 0
+    T-LIQ11:
+      session: S3
+      start: 153
+      end: 159
+      latest: 153
+      slack: 0
+    T-SET18:
+      session: S2
+      start: 153
+      end: 159
+      latest: 198
+      slack: 45
+    T-GOV03:
+      session: S1
+      start: 159
+      end: 165
+      latest: 159
+      slack: 0
+    T-REL15:
+      session: S3
+      start: 159
+      end: 165
+      latest: 159
+      slack: 0
+    T-ITS18:
+      session: S2
+      start: 159
+      end: 165
+      latest: 204
+      slack: 45
+    T-GOV06:
+      session: S1
+      start: 165
+      end: 171
+      latest: 165
+      slack: 0
+    T-REL19:
+      session: S3
+      start: 165
+      end: 171
+      latest: 165
+      slack: 0
+    GATE-R01:
+      session: S0
+      start: 165
+      end: 168
+      latest: 210
+      slack: 45
+    T-GOV07:
+      session: S1
+      start: 171
+      end: 177
+      latest: 171
+      slack: 0
+    B05-service:
+      session: S3
+      start: 171
+      end: 177
+      latest: 171
+      slack: 0
+    T-GOV08:
+      session: S1
+      start: 177
+      end: 183
+      latest: 177
+      slack: 0
+    B05-SDK:
+      session: S3
+      start: 177
+      end: 183
+      latest: 177
+      slack: 0
+    T-GOV20:
+      session: S1
+      start: 183
+      end: 189
+      latest: 183
+      slack: 0
+    B05-screen:
+      session: S3
+      start: 183
+      end: 189
+      latest: 183
+      slack: 0
+    T-REL08:
+      session: S1
+      start: 189
+      end: 195
+      latest: 189
+      slack: 0
+    GATE-B05:
+      session: S0
+      start: 189
+      end: 192
+      latest: 213
+      slack: 24
+    B09-service:
+      session: S3
+      start: 189
+      end: 195
+      latest: 189
+      slack: 0
+    B01-service:
+      session: S3
+      start: 195
+      end: 201
+      latest: 195
+      slack: 0
+    B01-SDK:
+      session: S3
+      start: 201
+      end: 207
+      latest: 201
+      slack: 0
+    B01-screen:
+      session: S3
+      start: 207
+      end: 213
+      latest: 207
+      slack: 0
+    GATE-B01:
+      session: S0
+      start: 213
+      end: 216
+      latest: 216
+      slack: 3
+    B09-SDK:
+      session: S3
+      start: 213
+      end: 219
+      latest: 213
+      slack: 0
+    T-SET02:
+      session: S1
+      start: 216
+      end: 222
+      latest: 219
+      slack: 3
+    T-GOV10:
+      session: S3
+      start: 219
+      end: 225
+      latest: 219
+      slack: 0
+    T-SET03:
+      session: S1
+      start: 222
+      end: 228
+      latest: 225
+      slack: 3
+    T-EVD04:
+      session: S3
+      start: 225
+      end: 231
+      latest: 225
+      slack: 0
+    T-GOV11:
+      session: S1
+      start: 228
+      end: 234
+      latest: 231
+      slack: 3
+    T-EVD05:
+      session: S3
+      start: 231
+      end: 237
+      latest: 231
+      slack: 0
+    T-GOV12:
+      session: S1
+      start: 234
+      end: 240
+      latest: 237
+      slack: 3
+    T-EVD06:
+      session: S3
+      start: 237
+      end: 243
+      latest: 237
+      slack: 0
+    T-GOV14:
+      session: S1
+      start: 240
+      end: 246
+      latest: 243
+      slack: 3
+    T-EVD07:
+      session: S3
+      start: 243
+      end: 249
+      latest: 243
+      slack: 0
+    T-GOV15:
+      session: S1
+      start: 246
+      end: 252
+      latest: 249
+      slack: 3
+    T-EVD08:
+      session: S3
+      start: 249
+      end: 255
+      latest: 249
+      slack: 0
+    T-GOV16:
+      session: S1
+      start: 252
+      end: 258
+      latest: 255
+      slack: 3
+    T-EVD12:
+      session: S3
+      start: 255
+      end: 261
+      latest: 255
+      slack: 0
+    T-GOV17:
+      session: S1
+      start: 258
+      end: 264
+      latest: 261
+      slack: 3
+    B07-service:
+      session: S3
+      start: 261
+      end: 267
+      latest: 261
+      slack: 0
+    T-GOV18:
+      session: S1
+      start: 264
+      end: 270
+      latest: 267
+      slack: 3
+    B07-SDK:
+      session: S3
+      start: 267
+      end: 273
+      latest: 267
+      slack: 0
+    T-SET04:
+      session: S1
+      start: 270
+      end: 276
+      latest: 378
+      slack: 108
+    B02-service:
+      session: S3
+      start: 273
+      end: 279
+      latest: 273
+      slack: 0
+    T-SET05:
+      session: S1
+      start: 276
+      end: 282
+      latest: 384
+      slack: 108
+    B02-SDK:
+      session: S3
+      start: 279
+      end: 285
+      latest: 279
+      slack: 0
+    T-SET06:
+      session: S1
+      start: 282
+      end: 288
+      latest: 390
+      slack: 108
+    B02-screen:
+      session: S3
+      start: 285
+      end: 291
+      latest: 285
+      slack: 0
+    T-SET10:
+      session: S1
+      start: 288
+      end: 294
+      latest: 396
+      slack: 108
+    GATE-B02:
+      session: S0
+      start: 291
+      end: 294
+      latest: 294
+      slack: 3
+    B07-screen:
+      session: S3
+      start: 291
+      end: 297
+      latest: 291
+      slack: 0
+    T-SET11:
+      session: S1
+      start: 294
+      end: 300
+      latest: 402
+      slack: 108
+    T-RISK02:
+      session: S3
+      start: 297
+      end: 303
+      latest: 297
+      slack: 0
+    GATE-B07:
+      session: S0
+      start: 297
+      end: 300
+      latest: 384
+      slack: 87
+    T-SET13:
+      session: S1
+      start: 300
+      end: 306
+      latest: 408
+      slack: 108
+    T-RISK03:
+      session: S3
+      start: 303
+      end: 309
+      latest: 303
+      slack: 0
+    T-SET14:
+      session: S1
+      start: 306
+      end: 312
+      latest: 414
+      slack: 108
+    T-RISK04:
+      session: S3
+      start: 309
+      end: 315
+      latest: 309
+      slack: 0
+    T-REL06:
+      session: S1
+      start: 312
+      end: 318
+      latest: 420
+      slack: 108
+    T-RISK05:
+      session: S3
+      start: 315
+      end: 321
+      latest: 315
+      slack: 0
+    T-EVD10:
+      session: S1
+      start: 318
+      end: 324
+      latest: 426
+      slack: 108
+    T-RISK07:
+      session: S3
+      start: 321
+      end: 327
+      latest: 321
+      slack: 0
+    T-RISK08:
+      session: S3
+      start: 327
+      end: 333
+      latest: 327
+      slack: 0
+    T-RISK13:
+      session: S3
+      start: 333
+      end: 339
+      latest: 333
+      slack: 0
+    T-RISK15:
+      session: S3
+      start: 339
+      end: 345
+      latest: 339
+      slack: 0
+    T-AGT02:
+      session: S3
+      start: 345
+      end: 351
+      latest: 345
+      slack: 0
+    T-AGT03:
+      session: S3
+      start: 351
+      end: 357
+      latest: 351
+      slack: 0
+    T-AGT05:
+      session: S3
+      start: 357
+      end: 363
+      latest: 357
+      slack: 0
+    T-AGT06:
+      session: S3
+      start: 363
+      end: 369
+      latest: 363
+      slack: 0
+    T-AGT08:
+      session: S3
+      start: 369
+      end: 375
+      latest: 369
+      slack: 0
+    T-AGT12:
+      session: S3
+      start: 375
+      end: 381
+      latest: 375
+      slack: 0
+    T-AGT13:
+      session: S3
+      start: 381
+      end: 387
+      latest: 381
+      slack: 0
+    T-EVD09:
+      session: S3
+      start: 387
+      end: 393
+      latest: 387
+      slack: 0
+    T-EVD11:
+      session: S3
+      start: 393
+      end: 399
+      latest: 393
+      slack: 0
+    B03-service:
+      session: S3
+      start: 399
+      end: 405
+      latest: 399
+      slack: 0
+    GATE-R03:
+      session: S0
+      start: 399
+      end: 402
+      latest: 432
+      slack: 33
+    B03-SDK:
+      session: S3
+      start: 405
+      end: 411
+      latest: 405
+      slack: 0
+    B03-screen:
+      session: S3
+      start: 411
+      end: 417
+      latest: 411
+      slack: 0
+    GATE-B03:
+      session: S0
+      start: 417
+      end: 420
+      latest: 435
+      slack: 18
+    B04-service:
+      session: S3
+      start: 417
+      end: 423
+      latest: 417
+      slack: 0
+    T-GOV13:
+      session: S1
+      start: 420
+      end: 426
+      latest: 531
+      slack: 111
+    B04-SDK:
+      session: S3
+      start: 423
+      end: 429
+      latest: 423
+      slack: 0
+    T-GOV19:
+      session: S1
+      start: 426
+      end: 432
+      latest: 537
+      slack: 111
+    B04-screen:
+      session: S3
+      start: 429
+      end: 435
+      latest: 429
+      slack: 0
+    T-RISK06:
+      session: S1
+      start: 432
+      end: 438
+      latest: 543
+      slack: 111
+    GATE-B04:
+      session: S0
+      start: 435
+      end: 438
+      latest: 438
+      slack: 3
+    B06-service:
+      session: S3
+      start: 435
+      end: 441
+      latest: 435
+      slack: 0
+    T-RISK17:
+      session: S1
+      start: 438
+      end: 444
+      latest: 549
+      slack: 111
+    T-B2B06:
+      session: S3
+      start: 441
+      end: 447
+      latest: 441
+      slack: 0
+    T-B2B07:
+      session: S3
+      start: 447
+      end: 453
+      latest: 447
+      slack: 0
+    T-B2B08:
+      session: S3
+      start: 453
+      end: 459
+      latest: 453
+      slack: 0
+    T-B2B09:
+      session: S3
+      start: 459
+      end: 465
+      latest: 459
+      slack: 0
+    T-B2B10:
+      session: S3
+      start: 465
+      end: 471
+      latest: 465
+      slack: 0
+    T-B2B13:
+      session: S3
+      start: 471
+      end: 477
+      latest: 471
+      slack: 0
+    T-B2B14:
+      session: S3
+      start: 477
+      end: 483
+      latest: 477
+      slack: 0
+    T-AGT10:
+      session: S3
+      start: 483
+      end: 489
+      latest: 483
+      slack: 0
+    B06-SDK:
+      session: S3
+      start: 489
+      end: 495
+      latest: 489
+      slack: 0
+    GATE-R02:
+      session: S0
+      start: 489
+      end: 492
+      latest: 516
+      slack: 27
+    B06-screen:
+      session: S3
+      start: 495
+      end: 501
+      latest: 495
+      slack: 0
+    GATE-B06:
+      session: S0
+      start: 501
+      end: 504
+      latest: 519
+      slack: 18
+    B08-service:
+      session: S3
+      start: 501
+      end: 507
+      latest: 501
+      slack: 0
+    T-SET12:
+      session: S1
+      start: 504
+      end: 510
+      latest: 555
+      slack: 51
+    B08-SDK:
+      session: S3
+      start: 507
+      end: 513
+      latest: 507
+      slack: 0
+    T-SET17:
+      session: S2
+      start: 510
+      end: 516
+      latest: 561
+      slack: 51
+    B08-screen:
+      session: S3
+      start: 513
+      end: 519
+      latest: 513
+      slack: 0
+    GATE-B08:
+      session: S0
+      start: 519
+      end: 522
+      latest: 522
+      slack: 3
+    B09-screen:
+      session: S3
+      start: 519
+      end: 525
+      latest: 519
+      slack: 0
+    T-LIQ07:
+      session: S1
+      start: 522
+      end: 528
+      latest: 588
+      slack: 66
+    T-B2B11:
+      session: S3
+      start: 525
+      end: 531
+      latest: 525
+      slack: 0
+    GATE-B09:
+      session: S0
+      start: 525
+      end: 528
+      latest: 528
+      slack: 3
+    T-LIQ08:
+      session: S1
+      start: 528
+      end: 534
+      latest: 594
+      slack: 66
+    T-AGT11:
+      session: S3
+      start: 531
+      end: 537
+      latest: 531
+      slack: 0
+    GATE-R04:
+      session: S0
+      start: 534
+      end: 537
+      latest: 600
+      slack: 66
+    T-B2B12:
+      session: S3
+      start: 537
+      end: 543
+      latest: 537
+      slack: 0
+    T-B2B16:
+      session: S3
+      start: 543
+      end: 549
+      latest: 543
+      slack: 0
+    T-REL14:
+      session: S3
+      start: 549
+      end: 555
+      latest: 549
+      slack: 0
+    T-LIQ09:
+      session: S3
+      start: 555
+      end: 561
+      latest: 555
+      slack: 0
+    T-LIQ12:
+      session: S3
+      start: 561
+      end: 567
+      latest: 561
+      slack: 0
+    C01-service:
+      session: S3
+      start: 567
+      end: 573
+      latest: 567
+      slack: 0
+    C01-SDK:
+      session: S3
+      start: 573
+      end: 579
+      latest: 573
+      slack: 0
+    C01-screen:
+      session: S3
+      start: 579
+      end: 585
+      latest: 579
+      slack: 0
+    GATE-C01:
+      session: S0
+      start: 585
+      end: 588
+      latest: 603
+      slack: 18
+    C02-service:
+      session: S3
+      start: 585
+      end: 591
+      latest: 585
+      slack: 0
+    C02-SDK:
+      session: S3
+      start: 591
+      end: 597
+      latest: 591
+      slack: 0
+    C02-screen:
+      session: S3
+      start: 597
+      end: 603
+      latest: 597
+      slack: 0
+    GATE-C02:
+      session: S0
+      start: 603
+      end: 606
+      latest: 606
+      slack: 3
+    C03-service:
+      session: S3
+      start: 603
+      end: 609
+      latest: 603
+      slack: 0
+    T-LIQ01:
+      session: S1
+      start: 606
+      end: 612
+      latest: 609
+      slack: 3
+    C03-SDK:
+      session: S3
+      start: 609
+      end: 615
+      latest: 609
+      slack: 0
+    T-LIQ02:
+      session: S1
+      start: 612
+      end: 618
+      latest: 615
+      slack: 3
+    C03-screen:
+      session: S3
+      start: 615
+      end: 621
+      latest: 615
+      slack: 0
+    T-LIQ03:
+      session: S1
+      start: 618
+      end: 624
+      latest: 621
+      slack: 3
+    GATE-C03:
+      session: S0
+      start: 621
+      end: 624
+      latest: 672
+      slack: 51
+    C04-service:
+      session: S3
+      start: 621
+      end: 627
+      latest: 621
+      slack: 0
+    T-LIQ04:
+      session: S1
+      start: 624
+      end: 630
+      latest: 627
+      slack: 3
+    C04-SDK:
+      session: S3
+      start: 627
+      end: 633
+      latest: 627
+      slack: 0
+    T-LIQ05:
+      session: S1
+      start: 630
+      end: 636
+      latest: 633
+      slack: 3
+    C04-screen:
+      session: S3
+      start: 633
+      end: 639
+      latest: 633
+      slack: 0
+    T-LIQ06:
+      session: S3
+      start: 639
+      end: 645
+      latest: 639
+      slack: 0
+    GATE-C04:
+      session: S0
+      start: 639
+      end: 642
+      latest: 675
+      slack: 36
+    C05-service:
+      session: S3
+      start: 645
+      end: 651
+      latest: 645
+      slack: 0
+    C05-SDK:
+      session: S3
+      start: 651
+      end: 657
+      latest: 651
+      slack: 0
+    C05-screen:
+      session: S3
+      start: 657
+      end: 663
+      latest: 657
+      slack: 0
+    GATE-C05:
+      session: S0
+      start: 663
+      end: 666
+      latest: 678
+      slack: 15
+    C06-service:
+      session: S3
+      start: 663
+      end: 669
+      latest: 663
+      slack: 0
+    C06-SDK:
+      session: S3
+      start: 669
+      end: 675
+      latest: 669
+      slack: 0
+    C06-screen:
+      session: S3
+      start: 675
+      end: 681
+      latest: 675
+      slack: 0
+    GATE-C06:
+      session: S0
+      start: 681
+      end: 684
+      latest: 681
+      slack: 0
+2C2L:
+  coreHours: 112
+  activeHours: 587
+  criticalCore:
+  - H0
+  - F00
+  - F01
+  - F02
+  - F03
+  - F04
+  - F05
+  - A11
+  - A21
+  - A22
+  - A31
+  - A12
+  - A62
+  - A67
+  - A68
+  - A73
+  - I01
+  - I02
+  - I03
+  queue:
+    H0:
+      session: S0
+      start: 0
+      end: 4
+      latest: 0
+      slack: 0
+    F00:
+      session: S0
+      start: 4
+      end: 10
+      latest: 4
+      slack: 0
+    F01:
+      session: S1
+      start: 10
+      end: 16
+      latest: 10
+      slack: 0
+    F06:
+      session: S2
+      start: 10
+      end: 14
+      latest: 15
+      slack: 5
+    F08:
+      session: S3
+      start: 10
+      end: 16
+      latest: 62
+      slack: 52
+    A01:
+      session: S0
+      start: 10
+      end: 16
+      latest: 94
+      slack: 84
+    F07:
+      session: S2
+      start: 14
+      end: 19
+      latest: 19
+      slack: 5
+    F02:
+      session: S1
+      start: 16
+      end: 22
+      latest: 16
+      slack: 0
+    A81:
+      session: S3
+      start: 16
+      end: 22
+      latest: 68
+      slack: 52
+    A61:
+      session: S2
+      start: 19
+      end: 25
+      latest: 24
+      slack: 5
+    F03:
+      session: S1
+      start: 22
+      end: 28
+      latest: 22
+      slack: 0
+    A82:
+      session: S3
+      start: 22
+      end: 28
+      latest: 74
+      slack: 52
+    A63:
+      session: S2
+      start: 25
+      end: 31
+      latest: 30
+      slack: 5
+    A02:
+      session: S0
+      start: 25
+      end: 31
+      latest: 100
+      slack: 75
+    F04:
+      session: S1
+      start: 28
+      end: 32
+      latest: 28
+      slack: 0
+    A83:
+      session: S3
+      start: 28
+      end: 34
+      latest: 80
+      slack: 52
+    A71:
+      session: S2
+      start: 31
+      end: 37
+      latest: 36
+      slack: 5
+    F05:
+      session: S1
+      start: 32
+      end: 36
+      latest: 32
+      slack: 0
+    A84:
+      session: S3
+      start: 34
+      end: 40
+      latest: 86
+      slack: 52
+    A11:
+      session: S1
+      start: 36
+      end: 42
+      latest: 36
+      slack: 0
+    A72:
+      session: S2
+      start: 37
+      end: 43
+      latest: 42
+      slack: 5
+    A85:
+      session: S3
+      start: 40
+      end: 46
+      latest: 92
+      slack: 52
+    A21:
+      session: S1
+      start: 42
+      end: 48
+      latest: 42
+      slack: 0
+    A22:
+      session: S1
+      start: 48
+      end: 54
+      latest: 48
+      slack: 0
+    A64:
+      session: S2
+      start: 48
+      end: 54
+      latest: 48
+      slack: 0
+    A31:
+      session: S1
+      start: 54
+      end: 60
+      latest: 54
+      slack: 0
+    A65:
+      session: S2
+      start: 54
+      end: 60
+      latest: 54
+      slack: 0
+    A12:
+      session: S1
+      start: 60
+      end: 66
+      latest: 60
+      slack: 0
+    A66:
+      session: S2
+      start: 60
+      end: 66
+      latest: 60
+      slack: 0
+    A13:
+      session: S1
+      start: 66
+      end: 72
+      latest: 100
+      slack: 34
+    A62:
+      session: S2
+      start: 66
+      end: 72
+      latest: 66
+      slack: 0
+    A67:
+      session: S2
+      start: 72
+      end: 78
+      latest: 72
+      slack: 0
+    A68:
+      session: S2
+      start: 78
+      end: 84
+      latest: 78
+      slack: 0
+    A73:
+      session: S2
+      start: 84
+      end: 90
+      latest: 84
+      slack: 0
+    I01:
+      session: S2
+      start: 90
+      end: 98
+      latest: 90
+      slack: 0
+    I02:
+      session: S3
+      start: 98
+      end: 106
+      latest: 98
+      slack: 0
+    I03:
+      session: S0
+      start: 106
+      end: 112
+      latest: 106
+      slack: 0
+    TRIAL:
+      session: S0
+      start: 112
+      end: 116
+      latest: 112
+      slack: 0
+    T-GOV01:
+      session: S1
+      start: 116
+      end: 122
+      latest: 116
+      slack: 0
+    T-LIQ10:
+      session: S2
+      start: 116
+      end: 122
+      latest: 128
+      slack: 12
+    T-GOV02:
+      session: S1
+      start: 122
+      end: 128
+      latest: 122
+      slack: 0
+    T-LIQ11:
+      session: S2
+      start: 122
+      end: 128
+      latest: 134
+      slack: 12
+    T-GOV03:
+      session: S1
+      start: 128
+      end: 134
+      latest: 128
+      slack: 0
+    T-REL15:
+      session: S2
+      start: 128
+      end: 134
+      latest: 140
+      slack: 12
+    T-GOV06:
+      session: S1
+      start: 134
+      end: 140
+      latest: 134
+      slack: 0
+    T-REL19:
+      session: S2
+      start: 134
+      end: 140
+      latest: 146
+      slack: 12
+    T-GOV07:
+      session: S1
+      start: 140
+      end: 146
+      latest: 140
+      slack: 0
+    B09-service:
+      session: S2
+      start: 140
+      end: 146
+      latest: 152
+      slack: 12
+    T-GOV08:
+      session: S1
+      start: 146
+      end: 152
+      latest: 146
+      slack: 0
+    B09-SDK:
+      session: S2
+      start: 146
+      end: 152
+      latest: 158
+      slack: 12
+    T-GOV20:
+      session: S1
+      start: 152
+      end: 158
+      latest: 152
+      slack: 0
+    B09-screen:
+      session: S3
+      start: 152
+      end: 158
+      latest: 173
+      slack: 21
+    T-REL08:
+      session: S1
+      start: 158
+      end: 164
+      latest: 158
+      slack: 0
+    GATE-B09:
+      session: S0
+      start: 158
+      end: 161
+      latest: 182
+      slack: 24
+    T-SET01:
+      session: S1
+      start: 164
+      end: 170
+      latest: 170
+      slack: 6
+    B01-service:
+      session: S2
+      start: 164
+      end: 170
+      latest: 164
+      slack: 0
+    T-SET18:
+      session: S1
+      start: 170
+      end: 176
+      latest: 182
+      slack: 12
+    B01-SDK:
+      session: S2
+      start: 170
+      end: 176
+      latest: 170
+      slack: 0
+    T-ITS18:
+      session: S1
+      start: 176
+      end: 182
+      latest: 188
+      slack: 12
+    B01-screen:
+      session: S3
+      start: 176
+      end: 182
+      latest: 179
+      slack: 3
+    B05-service:
+      session: S2
+      start: 176
+      end: 182
+      latest: 176
+      slack: 0
+    GATE-B01:
+      session: S0
+      start: 182
+      end: 185
+      latest: 185
+      slack: 3
+    B05-SDK:
+      session: S2
+      start: 182
+      end: 188
+      latest: 182
+      slack: 0
+    GATE-R01:
+      session: S0
+      start: 185
+      end: 188
+      latest: 248
+      slack: 63
+    T-GOV10:
+      session: S2
+      start: 188
+      end: 194
+      latest: 188
+      slack: 0
+    B05-screen:
+      session: S3
+      start: 188
+      end: 194
+      latest: 242
+      slack: 54
+    T-GOV11:
+      session: S1
+      start: 194
+      end: 200
+      latest: 194
+      slack: 0
+    T-EVD04:
+      session: S2
+      start: 194
+      end: 200
+      latest: 194
+      slack: 0
+    GATE-B05:
+      session: S0
+      start: 194
+      end: 197
+      latest: 251
+      slack: 57
+    T-GOV12:
+      session: S1
+      start: 200
+      end: 206
+      latest: 200
+      slack: 0
+    T-EVD05:
+      session: S2
+      start: 200
+      end: 206
+      latest: 200
+      slack: 0
+    T-GOV14:
+      session: S1
+      start: 206
+      end: 212
+      latest: 206
+      slack: 0
+    T-EVD06:
+      session: S2
+      start: 206
+      end: 212
+      latest: 206
+      slack: 0
+    T-GOV15:
+      session: S1
+      start: 212
+      end: 218
+      latest: 212
+      slack: 0
+    T-EVD07:
+      session: S2
+      start: 212
+      end: 218
+      latest: 212
+      slack: 0
+    T-GOV16:
+      session: S1
+      start: 218
+      end: 224
+      latest: 218
+      slack: 0
+    T-EVD08:
+      session: S2
+      start: 218
+      end: 224
+      latest: 218
+      slack: 0
+    T-GOV17:
+      session: S1
+      start: 224
+      end: 230
+      latest: 224
+      slack: 0
+    T-EVD12:
+      session: S2
+      start: 224
+      end: 230
+      latest: 224
+      slack: 0
+    T-GOV18:
+      session: S1
+      start: 230
+      end: 236
+      latest: 230
+      slack: 0
+    B07-service:
+      session: S2
+      start: 230
+      end: 236
+      latest: 230
+      slack: 0
+    T-SET02:
+      session: S1
+      start: 236
+      end: 242
+      latest: 320
+      slack: 84
+    B02-service:
+      session: S2
+      start: 236
+      end: 242
+      latest: 236
+      slack: 0
+    T-SET03:
+      session: S1
+      start: 242
+      end: 248
+      latest: 326
+      slack: 84
+    B02-SDK:
+      session: S2
+      start: 242
+      end: 248
+      latest: 242
+      slack: 0
+    T-SET04:
+      session: S1
+      start: 248
+      end: 254
+      latest: 332
+      slack: 84
+    B02-screen:
+      session: S3
+      start: 248
+      end: 254
+      latest: 248
+      slack: 0
+    B07-SDK:
+      session: S2
+      start: 248
+      end: 254
+      latest: 251
+      slack: 3
+    T-SET05:
+      session: S1
+      start: 254
+      end: 260
+      latest: 338
+      slack: 84
+    GATE-B02:
+      session: S0
+      start: 254
+      end: 257
+      latest: 254
+      slack: 0
+    B07-screen:
+      session: S3
+      start: 254
+      end: 260
+      latest: 338
+      slack: 84
+    T-RISK02:
+      session: S2
+      start: 257
+      end: 263
+      latest: 257
+      slack: 0
+    T-SET06:
+      session: S1
+      start: 260
+      end: 266
+      latest: 344
+      slack: 84
+    GATE-B07:
+      session: S0
+      start: 260
+      end: 263
+      latest: 344
+      slack: 84
+    T-RISK03:
+      session: S2
+      start: 263
+      end: 269
+      latest: 263
+      slack: 0
+    T-SET10:
+      session: S1
+      start: 266
+      end: 272
+      latest: 350
+      slack: 84
+    T-RISK04:
+      session: S2
+      start: 269
+      end: 275
+      latest: 269
+      slack: 0
+    T-SET11:
+      session: S1
+      start: 272
+      end: 278
+      latest: 356
+      slack: 84
+    T-RISK05:
+      session: S2
+      start: 275
+      end: 281
+      latest: 275
+      slack: 0
+    T-SET13:
+      session: S1
+      start: 278
+      end: 284
+      latest: 362
+      slack: 84
+    T-RISK07:
+      session: S2
+      start: 281
+      end: 287
+      latest: 281
+      slack: 0
+    T-SET14:
+      session: S1
+      start: 284
+      end: 290
+      latest: 368
+      slack: 84
+    T-RISK08:
+      session: S2
+      start: 287
+      end: 293
+      latest: 287
+      slack: 0
+    T-REL06:
+      session: S1
+      start: 290
+      end: 296
+      latest: 374
+      slack: 84
+    T-RISK13:
+      session: S2
+      start: 293
+      end: 299
+      latest: 293
+      slack: 0
+    T-EVD10:
+      session: S1
+      start: 296
+      end: 302
+      latest: 380
+      slack: 84
+    T-RISK15:
+      session: S2
+      start: 299
+      end: 305
+      latest: 299
+      slack: 0
+    T-AGT02:
+      session: S2
+      start: 305
+      end: 311
+      latest: 305
+      slack: 0
+    T-AGT03:
+      session: S2
+      start: 311
+      end: 317
+      latest: 311
+      slack: 0
+    T-AGT05:
+      session: S2
+      start: 317
+      end: 323
+      latest: 317
+      slack: 0
+    T-AGT06:
+      session: S2
+      start: 323
+      end: 329
+      latest: 323
+      slack: 0
+    T-AGT08:
+      session: S2
+      start: 329
+      end: 335
+      latest: 329
+      slack: 0
+    T-AGT12:
+      session: S2
+      start: 335
+      end: 341
+      latest: 335
+      slack: 0
+    T-AGT13:
+      session: S2
+      start: 341
+      end: 347
+      latest: 341
+      slack: 0
+    T-EVD09:
+      session: S2
+      start: 347
+      end: 353
+      latest: 347
+      slack: 0
+    T-EVD11:
+      session: S2
+      start: 353
+      end: 359
+      latest: 353
+      slack: 0
+    B03-service:
+      session: S2
+      start: 359
+      end: 365
+      latest: 359
+      slack: 0
+    GATE-R03:
+      session: S0
+      start: 359
+      end: 362
+      latest: 386
+      slack: 27
+    B03-SDK:
+      session: S2
+      start: 365
+      end: 371
+      latest: 365
+      slack: 0
+    B03-screen:
+      session: S3
+      start: 371
+      end: 377
+      latest: 380
+      slack: 9
+    B04-service:
+      session: S2
+      start: 371
+      end: 377
+      latest: 371
+      slack: 0
+    GATE-B03:
+      session: S0
+      start: 377
+      end: 380
+      latest: 389
+      slack: 12
+    B04-SDK:
+      session: S2
+      start: 377
+      end: 383
+      latest: 377
+      slack: 0
+    T-GOV13:
+      session: S1
+      start: 380
+      end: 386
+      latest: 425
+      slack: 45
+    B04-screen:
+      session: S3
+      start: 383
+      end: 389
+      latest: 386
+      slack: 3
+    B06-service:
+      session: S2
+      start: 383
+      end: 389
+      latest: 383
+      slack: 0
+    T-GOV19:
+      session: S1
+      start: 386
+      end: 392
+      latest: 431
+      slack: 45
+    GATE-B04:
+      session: S0
+      start: 389
+      end: 392
+      latest: 392
+      slack: 3
+    B06-SDK:
+      session: S2
+      start: 389
+      end: 395
+      latest: 389
+      slack: 0
+    T-RISK06:
+      session: S1
+      start: 392
+      end: 398
+      latest: 437
+      slack: 45
+    T-B2B06:
+      session: S2
+      start: 395
+      end: 401
+      latest: 395
+      slack: 0
+    B06-screen:
+      session: S3
+      start: 395
+      end: 401
+      latest: 440
+      slack: 45
+    T-RISK17:
+      session: S1
+      start: 398
+      end: 404
+      latest: 443
+      slack: 45
+    T-B2B07:
+      session: S2
+      start: 401
+      end: 407
+      latest: 401
+      slack: 0
+    GATE-B06:
+      session: S0
+      start: 401
+      end: 404
+      latest: 446
+      slack: 45
+    T-SET12:
+      session: S1
+      start: 404
+      end: 410
+      latest: 449
+      slack: 45
+    T-B2B08:
+      session: S2
+      start: 407
+      end: 413
+      latest: 407
+      slack: 0
+    T-SET17:
+      session: S1
+      start: 410
+      end: 416
+      latest: 455
+      slack: 45
+    T-B2B09:
+      session: S2
+      start: 413
+      end: 419
+      latest: 413
+      slack: 0
+    T-B2B10:
+      session: S2
+      start: 419
+      end: 425
+      latest: 419
+      slack: 0
+    T-B2B13:
+      session: S2
+      start: 425
+      end: 431
+      latest: 425
+      slack: 0
+    T-B2B14:
+      session: S2
+      start: 431
+      end: 437
+      latest: 431
+      slack: 0
+    T-AGT11:
+      session: S2
+      start: 437
+      end: 443
+      latest: 437
+      slack: 0
+    T-AGT10:
+      session: S2
+      start: 443
+      end: 449
+      latest: 443
+      slack: 0
+    B08-service:
+      session: S2
+      start: 449
+      end: 455
+      latest: 449
+      slack: 0
+    GATE-R02:
+      session: S0
+      start: 449
+      end: 452
+      latest: 467
+      slack: 18
+    B08-SDK:
+      session: S2
+      start: 455
+      end: 461
+      latest: 455
+      slack: 0
+    B08-screen:
+      session: S3
+      start: 461
+      end: 467
+      latest: 464
+      slack: 3
+    C01-service:
+      session: S2
+      start: 461
+      end: 467
+      latest: 461
+      slack: 0
+    GATE-B08:
+      session: S0
+      start: 467
+      end: 470
+      latest: 470
+      slack: 3
+    C01-SDK:
+      session: S2
+      start: 467
+      end: 473
+      latest: 467
+      slack: 0
+    T-LIQ07:
+      session: S1
+      start: 470
+      end: 476
+      latest: 512
+      slack: 42
+    T-B2B11:
+      session: S2
+      start: 473
+      end: 479
+      latest: 473
+      slack: 0
+    C01-screen:
+      session: S3
+      start: 473
+      end: 479
+      latest: 515
+      slack: 42
+    T-LIQ08:
+      session: S1
+      start: 476
+      end: 482
+      latest: 518
+      slack: 42
+    T-B2B12:
+      session: S2
+      start: 479
+      end: 485
+      latest: 479
+      slack: 0
+    GATE-C01:
+      session: S0
+      start: 479
+      end: 482
+      latest: 521
+      slack: 42
+    GATE-R04:
+      session: S0
+      start: 482
+      end: 485
+      latest: 524
+      slack: 42
+    T-B2B16:
+      session: S2
+      start: 485
+      end: 491
+      latest: 485
+      slack: 0
+    T-REL14:
+      session: S2
+      start: 491
+      end: 497
+      latest: 491
+      slack: 0
+    T-LIQ09:
+      session: S2
+      start: 497
+      end: 503
+      latest: 497
+      slack: 0
+    T-LIQ12:
+      session: S2
+      start: 503
+      end: 509
+      latest: 503
+      slack: 0
+    C02-service:
+      session: S2
+      start: 509
+      end: 515
+      latest: 509
+      slack: 0
+    C02-SDK:
+      session: S2
+      start: 515
+      end: 521
+      latest: 515
+      slack: 0
+    C02-screen:
+      session: S3
+      start: 521
+      end: 527
+      latest: 521
+      slack: 0
+    C03-service:
+      session: S2
+      start: 521
+      end: 527
+      latest: 524
+      slack: 3
+    GATE-C02:
+      session: S0
+      start: 527
+      end: 530
+      latest: 527
+      slack: 0
+    C03-SDK:
+      session: S2
+      start: 527
+      end: 533
+      latest: 530
+      slack: 3
+    T-LIQ01:
+      session: S1
+      start: 530
+      end: 536
+      latest: 530
+      slack: 0
+    C03-screen:
+      session: S3
+      start: 533
+      end: 539
+      latest: 560
+      slack: 27
+    C04-service:
+      session: S2
+      start: 533
+      end: 539
+      latest: 536
+      slack: 3
+    T-LIQ02:
+      session: S1
+      start: 536
+      end: 542
+      latest: 536
+      slack: 0
+    GATE-C03:
+      session: S0
+      start: 539
+      end: 542
+      latest: 575
+      slack: 36
+    C04-SDK:
+      session: S2
+      start: 539
+      end: 545
+      latest: 542
+      slack: 3
+    T-LIQ03:
+      session: S1
+      start: 542
+      end: 548
+      latest: 542
+      slack: 0
+    C04-screen:
+      session: S3
+      start: 545
+      end: 551
+      latest: 566
+      slack: 21
+    C06-service:
+      session: S2
+      start: 545
+      end: 551
+      latest: 548
+      slack: 3
+    T-LIQ04:
+      session: S1
+      start: 548
+      end: 554
+      latest: 548
+      slack: 0
+    GATE-C04:
+      session: S0
+      start: 551
+      end: 554
+      latest: 578
+      slack: 27
+    C06-SDK:
+      session: S2
+      start: 551
+      end: 557
+      latest: 554
+      slack: 3
+    T-LIQ05:
+      session: S1
+      start: 554
+      end: 560
+      latest: 554
+      slack: 0
+    C06-screen:
+      session: S3
+      start: 557
+      end: 563
+      latest: 572
+      slack: 15
+    T-LIQ06:
+      session: S2
+      start: 560
+      end: 566
+      latest: 560
+      slack: 0
+    GATE-C06:
+      session: S0
+      start: 563
+      end: 566
+      latest: 581
+      slack: 18
+    C05-service:
+      session: S2
+      start: 566
+      end: 572
+      latest: 566
+      slack: 0
+    C05-SDK:
+      session: S2
+      start: 572
+      end: 578
+      latest: 572
+      slack: 0
+    C05-screen:
+      session: S3
+      start: 578
+      end: 584
+      latest: 578
+      slack: 0
+    GATE-C05:
+      session: S0
+      start: 584
+      end: 587
+      latest: 584
+      slack: 0
+3C2L:
+  coreHours: 107
+  activeHours: 579
+  criticalCore:
+  - H0
+  - F00
+  - F06
+  - F07
+  - A61
+  - A63
+  - A71
+  - A64
+  - A62
+  - A65
+  - A66
+  - A67
+  - A68
+  - A72
+  - A73
+  - I01
+  - I02
+  - I03
+  queue:
+    H0:
+      session: S0
+      start: 0
+      end: 4
+      latest: 0
+      slack: 0
+    F00:
+      session: S0
+      start: 4
+      end: 10
+      latest: 4
+      slack: 0
+    F01:
+      session: S1
+      start: 10
+      end: 16
+      latest: 13
+      slack: 3
+    F03:
+      session: S2
+      start: 10
+      end: 16
+      latest: 17
+      slack: 7
+    F06:
+      session: S3
+      start: 10
+      end: 14
+      latest: 10
+      slack: 0
+    F08:
+      session: S4
+      start: 10
+      end: 16
+      latest: 57
+      slack: 47
+    A01:
+      session: S0
+      start: 10
+      end: 16
+      latest: 89
+      slack: 79
+    F07:
+      session: S3
+      start: 14
+      end: 19
+      latest: 14
+      slack: 0
+    F02:
+      session: S1
+      start: 16
+      end: 22
+      latest: 19
+      slack: 3
+    F04:
+      session: S2
+      start: 16
+      end: 20
+      latest: 23
+      slack: 7
+    A81:
+      session: S4
+      start: 16
+      end: 22
+      latest: 63
+      slack: 47
+    A61:
+      session: S3
+      start: 19
+      end: 25
+      latest: 19
+      slack: 0
+    F05:
+      session: S2
+      start: 20
+      end: 24
+      latest: 27
+      slack: 7
+    A11:
+      session: S1
+      start: 22
+      end: 28
+      latest: 25
+      slack: 3
+    A82:
+      session: S4
+      start: 22
+      end: 28
+      latest: 69
+      slack: 47
+    A31:
+      session: S2
+      start: 24
+      end: 30
+      latest: 31
+      slack: 7
+    A63:
+      session: S3
+      start: 25
+      end: 31
+      latest: 25
+      slack: 0
+    A02:
+      session: S0
+      start: 25
+      end: 31
+      latest: 95
+      slack: 70
+    A21:
+      session: S1
+      start: 28
+      end: 34
+      latest: 31
+      slack: 3
+    A83:
+      session: S4
+      start: 28
+      end: 34
+      latest: 75
+      slack: 47
+    A71:
+      session: S3
+      start: 31
+      end: 37
+      latest: 31
+      slack: 0
+    A12:
+      session: S1
+      start: 34
+      end: 40
+      latest: 37
+      slack: 3
+    A84:
+      session: S4
+      start: 34
+      end: 40
+      latest: 81
+      slack: 47
+    A64:
+      session: S3
+      start: 37
+      end: 43
+      latest: 37
+      slack: 0
+    A13:
+      session: S1
+      start: 40
+      end: 46
+      latest: 73
+      slack: 33
+    A85:
+      session: S4
+      start: 40
+      end: 46
+      latest: 87
+      slack: 47
+    A62:
+      session: S3
+      start: 43
+      end: 49
+      latest: 43
+      slack: 0
+    A22:
+      session: S1
+      start: 46
+      end: 52
+      latest: 79
+      slack: 33
+    A65:
+      session: S3
+      start: 49
+      end: 55
+      latest: 49
+      slack: 0
+    A66:
+      session: S3
+      start: 55
+      end: 61
+      latest: 55
+      slack: 0
+    A67:
+      session: S3
+      start: 61
+      end: 67
+      latest: 61
+      slack: 0
+    A68:
+      session: S3
+      start: 67
+      end: 73
+      latest: 67
+      slack: 0
+    A72:
+      session: S3
+      start: 73
+      end: 79
+      latest: 73
+      slack: 0
+    A73:
+      session: S3
+      start: 79
+      end: 85
+      latest: 79
+      slack: 0
+    I01:
+      session: S3
+      start: 85
+      end: 93
+      latest: 85
+      slack: 0
+    I02:
+      session: S4
+      start: 93
+      end: 101
+      latest: 93
+      slack: 0
+    I03:
+      session: S0
+      start: 101
+      end: 107
+      latest: 101
+      slack: 0
+    TRIAL:
+      session: S0
+      start: 107
+      end: 111
+      latest: 107
+      slack: 0
+    T-GOV01:
+      session: S1
+      start: 111
+      end: 117
+      latest: 111
+      slack: 0
+    T-SET01:
+      session: S2
+      start: 111
+      end: 117
+      latest: 129
+      slack: 18
+    T-LIQ10:
+      session: S3
+      start: 111
+      end: 117
+      latest: 111
+      slack: 0
+    T-GOV02:
+      session: S1
+      start: 117
+      end: 123
+      latest: 117
+      slack: 0
+    T-LIQ11:
+      session: S3
+      start: 117
+      end: 123
+      latest: 117
+      slack: 0
+    T-SET18:
+      session: S2
+      start: 117
+      end: 123
+      latest: 156
+      slack: 39
+    T-GOV03:
+      session: S1
+      start: 123
+      end: 129
+      latest: 123
+      slack: 0
+    T-REL15:
+      session: S3
+      start: 123
+      end: 129
+      latest: 123
+      slack: 0
+    T-ITS18:
+      session: S2
+      start: 123
+      end: 129
+      latest: 162
+      slack: 39
+    T-GOV06:
+      session: S1
+      start: 129
+      end: 135
+      latest: 129
+      slack: 0
+    T-REL19:
+      session: S3
+      start: 129
+      end: 135
+      latest: 129
+      slack: 0
+    GATE-R01:
+      session: S0
+      start: 129
+      end: 132
+      latest: 168
+      slack: 39
+    T-GOV07:
+      session: S1
+      start: 135
+      end: 141
+      latest: 135
+      slack: 0
+    B05-service:
+      session: S3
+      start: 135
+      end: 141
+      latest: 135
+      slack: 0
+    T-GOV08:
+      session: S1
+      start: 141
+      end: 147
+      latest: 141
+      slack: 0
+    B05-SDK:
+      session: S3
+      start: 141
+      end: 147
+      latest: 141
+      slack: 0
+    T-GOV20:
+      session: S1
+      start: 147
+      end: 153
+      latest: 147
+      slack: 0
+    B05-screen:
+      session: S4
+      start: 147
+      end: 153
+      latest: 159
+      slack: 12
+    B09-service:
+      session: S3
+      start: 147
+      end: 153
+      latest: 147
+      slack: 0
+    T-REL08:
+      session: S1
+      start: 153
+      end: 159
+      latest: 153
+      slack: 0
+    GATE-B05:
+      session: S0
+      start: 153
+      end: 156
+      latest: 171
+      slack: 18
+    B09-SDK:
+      session: S3
+      start: 153
+      end: 159
+      latest: 153
+      slack: 0
+    B01-service:
+      session: S3
+      start: 159
+      end: 165
+      latest: 159
+      slack: 0
+    B09-screen:
+      session: S4
+      start: 159
+      end: 165
+      latest: 165
+      slack: 6
+    B01-SDK:
+      session: S3
+      start: 165
+      end: 171
+      latest: 165
+      slack: 0
+    GATE-B09:
+      session: S0
+      start: 165
+      end: 168
+      latest: 174
+      slack: 9
+    B01-screen:
+      session: S4
+      start: 171
+      end: 177
+      latest: 171
+      slack: 0
+    GATE-B01:
+      session: S0
+      start: 177
+      end: 180
+      latest: 177
+      slack: 0
+    T-GOV10:
+      session: S3
+      start: 180
+      end: 186
+      latest: 180
+      slack: 0
+    T-SET02:
+      session: S1
+      start: 180
+      end: 186
+      latest: 180
+      slack: 0
+    T-GOV11:
+      session: S1
+      start: 186
+      end: 192
+      latest: 186
+      slack: 0
+    T-EVD04:
+      session: S3
+      start: 186
+      end: 192
+      latest: 186
+      slack: 0
+    T-GOV12:
+      session: S1
+      start: 192
+      end: 198
+      latest: 192
+      slack: 0
+    T-EVD05:
+      session: S3
+      start: 192
+      end: 198
+      latest: 192
+      slack: 0
+    T-GOV14:
+      session: S1
+      start: 198
+      end: 204
+      latest: 198
+      slack: 0
+    T-EVD06:
+      session: S3
+      start: 198
+      end: 204
+      latest: 198
+      slack: 0
+    T-GOV15:
+      session: S1
+      start: 204
+      end: 210
+      latest: 204
+      slack: 0
+    T-EVD07:
+      session: S3
+      start: 204
+      end: 210
+      latest: 204
+      slack: 0
+    T-GOV16:
+      session: S1
+      start: 210
+      end: 216
+      latest: 210
+      slack: 0
+    T-EVD08:
+      session: S3
+      start: 210
+      end: 216
+      latest: 210
+      slack: 0
+    T-GOV17:
+      session: S1
+      start: 216
+      end: 222
+      latest: 216
+      slack: 0
+    T-EVD12:
+      session: S3
+      start: 216
+      end: 222
+      latest: 216
+      slack: 0
+    T-GOV18:
+      session: S1
+      start: 222
+      end: 228
+      latest: 222
+      slack: 0
+    B07-service:
+      session: S3
+      start: 222
+      end: 228
+      latest: 222
+      slack: 0
+    T-SET03:
+      session: S1
+      start: 228
+      end: 234
+      latest: 318
+      slack: 90
+    B02-service:
+      session: S3
+      start: 228
+      end: 234
+      latest: 228
+      slack: 0
+    T-SET04:
+      session: S1
+      start: 234
+      end: 240
+      latest: 324
+      slack: 90
+    B02-SDK:
+      session: S3
+      start: 234
+      end: 240
+      latest: 234
+      slack: 0
+    T-SET05:
+      session: S1
+      start: 240
+      end: 246
+      latest: 330
+      slack: 90
+    B02-screen:
+      session: S4
+      start: 240
+      end: 246
+      latest: 240
+      slack: 0
+    B07-SDK:
+      session: S3
+      start: 240
+      end: 246
+      latest: 243
+      slack: 3
+    T-SET06:
+      session: S1
+      start: 246
+      end: 252
+      latest: 336
+      slack: 90
+    GATE-B02:
+      session: S0
+      start: 246
+      end: 249
+      latest: 246
+      slack: 0
+    B07-screen:
+      session: S4
+      start: 246
+      end: 252
+      latest: 330
+      slack: 84
+    T-RISK02:
+      session: S3
+      start: 249
+      end: 255
+      latest: 249
+      slack: 0
+    T-SET10:
+      session: S1
+      start: 252
+      end: 258
+      latest: 342
+      slack: 90
+    GATE-B07:
+      session: S0
+      start: 252
+      end: 255
+      latest: 336
+      slack: 84
+    T-RISK03:
+      session: S3
+      start: 255
+      end: 261
+      latest: 255
+      slack: 0
+    T-SET11:
+      session: S1
+      start: 258
+      end: 264
+      latest: 348
+      slack: 90
+    T-RISK04:
+      session: S3
+      start: 261
+      end: 267
+      latest: 261
+      slack: 0
+    T-SET13:
+      session: S1
+      start: 264
+      end: 270
+      latest: 354
+      slack: 90
+    T-RISK05:
+      session: S3
+      start: 267
+      end: 273
+      latest: 267
+      slack: 0
+    T-SET14:
+      session: S1
+      start: 270
+      end: 276
+      latest: 360
+      slack: 90
+    T-RISK07:
+      session: S3
+      start: 273
+      end: 279
+      latest: 273
+      slack: 0
+    T-REL06:
+      session: S1
+      start: 276
+      end: 282
+      latest: 366
+      slack: 90
+    T-RISK08:
+      session: S3
+      start: 279
+      end: 285
+      latest: 279
+      slack: 0
+    T-EVD10:
+      session: S1
+      start: 282
+      end: 288
+      latest: 372
+      slack: 90
+    T-RISK13:
+      session: S3
+      start: 285
+      end: 291
+      latest: 285
+      slack: 0
+    T-RISK15:
+      session: S3
+      start: 291
+      end: 297
+      latest: 291
+      slack: 0
+    T-AGT02:
+      session: S3
+      start: 297
+      end: 303
+      latest: 297
+      slack: 0
+    T-AGT03:
+      session: S3
+      start: 303
+      end: 309
+      latest: 303
+      slack: 0
+    T-AGT05:
+      session: S3
+      start: 309
+      end: 315
+      latest: 309
+      slack: 0
+    T-AGT06:
+      session: S3
+      start: 315
+      end: 321
+      latest: 315
+      slack: 0
+    T-AGT08:
+      session: S3
+      start: 321
+      end: 327
+      latest: 321
+      slack: 0
+    T-AGT12:
+      session: S3
+      start: 327
+      end: 333
+      latest: 327
+      slack: 0
+    T-AGT13:
+      session: S3
+      start: 333
+      end: 339
+      latest: 333
+      slack: 0
+    T-EVD09:
+      session: S3
+      start: 339
+      end: 345
+      latest: 339
+      slack: 0
+    T-EVD11:
+      session: S3
+      start: 345
+      end: 351
+      latest: 345
+      slack: 0
+    B03-service:
+      session: S3
+      start: 351
+      end: 357
+      latest: 351
+      slack: 0
+    GATE-R03:
+      session: S0
+      start: 351
+      end: 354
+      latest: 378
+      slack: 27
+    B03-SDK:
+      session: S3
+      start: 357
+      end: 363
+      latest: 357
+      slack: 0
+    B03-screen:
+      session: S4
+      start: 363
+      end: 369
+      latest: 372
+      slack: 9
+    B04-service:
+      session: S3
+      start: 363
+      end: 369
+      latest: 363
+      slack: 0
+    GATE-B03:
+      session: S0
+      start: 369
+      end: 372
+      latest: 381
+      slack: 12
+    B04-SDK:
+      session: S3
+      start: 369
+      end: 375
+      latest: 369
+      slack: 0
+    T-GOV13:
+      session: S1
+      start: 372
+      end: 378
+      latest: 417
+      slack: 45
+    B04-screen:
+      session: S4
+      start: 375
+      end: 381
+      latest: 378
+      slack: 3
+    B06-service:
+      session: S3
+      start: 375
+      end: 381
+      latest: 375
+      slack: 0
+    T-GOV19:
+      session: S1
+      start: 378
+      end: 384
+      latest: 423
+      slack: 45
+    GATE-B04:
+      session: S0
+      start: 381
+      end: 384
+      latest: 384
+      slack: 3
+    B06-SDK:
+      session: S3
+      start: 381
+      end: 387
+      latest: 381
+      slack: 0
+    T-RISK06:
+      session: S1
+      start: 384
+      end: 390
+      latest: 429
+      slack: 45
+    T-B2B06:
+      session: S3
+      start: 387
+      end: 393
+      latest: 387
+      slack: 0
+    B06-screen:
+      session: S4
+      start: 387
+      end: 393
+      latest: 432
+      slack: 45
+    T-RISK17:
+      session: S1
+      start: 390
+      end: 396
+      latest: 435
+      slack: 45
+    T-B2B07:
+      session: S3
+      start: 393
+      end: 399
+      latest: 393
+      slack: 0
+    GATE-B06:
+      session: S0
+      start: 393
+      end: 396
+      latest: 438
+      slack: 45
+    T-SET12:
+      session: S1
+      start: 396
+      end: 402
+      latest: 441
+      slack: 45
+    T-B2B08:
+      session: S3
+      start: 399
+      end: 405
+      latest: 399
+      slack: 0
+    T-SET17:
+      session: S2
+      start: 402
+      end: 408
+      latest: 447
+      slack: 45
+    T-B2B09:
+      session: S3
+      start: 405
+      end: 411
+      latest: 405
+      slack: 0
+    T-B2B10:
+      session: S3
+      start: 411
+      end: 417
+      latest: 411
+      slack: 0
+    T-B2B13:
+      session: S3
+      start: 417
+      end: 423
+      latest: 417
+      slack: 0
+    T-B2B14:
+      session: S3
+      start: 423
+      end: 429
+      latest: 423
+      slack: 0
+    T-AGT11:
+      session: S3
+      start: 429
+      end: 435
+      latest: 429
+      slack: 0
+    T-AGT10:
+      session: S3
+      start: 435
+      end: 441
+      latest: 435
+      slack: 0
+    B08-service:
+      session: S3
+      start: 441
+      end: 447
+      latest: 441
+      slack: 0
+    GATE-R02:
+      session: S0
+      start: 441
+      end: 444
+      latest: 459
+      slack: 18
+    B08-SDK:
+      session: S3
+      start: 447
+      end: 453
+      latest: 447
+      slack: 0
+    B08-screen:
+      session: S4
+      start: 453
+      end: 459
+      latest: 456
+      slack: 3
+    C01-service:
+      session: S3
+      start: 453
+      end: 459
+      latest: 453
+      slack: 0
+    GATE-B08:
+      session: S0
+      start: 459
+      end: 462
+      latest: 462
+      slack: 3
+    C01-SDK:
+      session: S3
+      start: 459
+      end: 465
+      latest: 459
+      slack: 0
+    T-LIQ07:
+      session: S1
+      start: 462
+      end: 468
+      latest: 504
+      slack: 42
+    T-B2B11:
+      session: S3
+      start: 465
+      end: 471
+      latest: 465
+      slack: 0
+    C01-screen:
+      session: S4
+      start: 465
+      end: 471
+      latest: 507
+      slack: 42
+    T-LIQ08:
+      session: S1
+      start: 468
+      end: 474
+      latest: 510
+      slack: 42
+    T-B2B12:
+      session: S3
+      start: 471
+      end: 477
+      latest: 471
+      slack: 0
+    GATE-C01:
+      session: S0
+      start: 471
+      end: 474
+      latest: 513
+      slack: 42
+    GATE-R04:
+      session: S0
+      start: 474
+      end: 477
+      latest: 516
+      slack: 42
+    T-B2B16:
+      session: S3
+      start: 477
+      end: 483
+      latest: 477
+      slack: 0
+    T-REL14:
+      session: S3
+      start: 483
+      end: 489
+      latest: 483
+      slack: 0
+    T-LIQ09:
+      session: S3
+      start: 489
+      end: 495
+      latest: 489
+      slack: 0
+    T-LIQ12:
+      session: S3
+      start: 495
+      end: 501
+      latest: 495
+      slack: 0
+    C02-service:
+      session: S3
+      start: 501
+      end: 507
+      latest: 501
+      slack: 0
+    C02-SDK:
+      session: S3
+      start: 507
+      end: 513
+      latest: 507
+      slack: 0
+    C02-screen:
+      session: S4
+      start: 513
+      end: 519
+      latest: 513
+      slack: 0
+    C03-service:
+      session: S3
+      start: 513
+      end: 519
+      latest: 516
+      slack: 3
+    GATE-C02:
+      session: S0
+      start: 519
+      end: 522
+      latest: 519
+      slack: 0
+    C03-SDK:
+      session: S3
+      start: 519
+      end: 525
+      latest: 522
+      slack: 3
+    T-LIQ01:
+      session: S1
+      start: 522
+      end: 528
+      latest: 522
+      slack: 0
+    C03-screen:
+      session: S4
+      start: 525
+      end: 531
+      latest: 552
+      slack: 27
+    C04-service:
+      session: S3
+      start: 525
+      end: 531
+      latest: 528
+      slack: 3
+    T-LIQ02:
+      session: S1
+      start: 528
+      end: 534
+      latest: 528
+      slack: 0
+    GATE-C03:
+      session: S0
+      start: 531
+      end: 534
+      latest: 567
+      slack: 36
+    C04-SDK:
+      session: S3
+      start: 531
+      end: 537
+      latest: 534
+      slack: 3
+    T-LIQ03:
+      session: S1
+      start: 534
+      end: 540
+      latest: 534
+      slack: 0
+    C04-screen:
+      session: S4
+      start: 537
+      end: 543
+      latest: 558
+      slack: 21
+    C06-service:
+      session: S3
+      start: 537
+      end: 543
+      latest: 540
+      slack: 3
+    T-LIQ04:
+      session: S1
+      start: 540
+      end: 546
+      latest: 540
+      slack: 0
+    GATE-C04:
+      session: S0
+      start: 543
+      end: 546
+      latest: 570
+      slack: 27
+    C06-SDK:
+      session: S3
+      start: 543
+      end: 549
+      latest: 546
+      slack: 3
+    T-LIQ05:
+      session: S1
+      start: 546
+      end: 552
+      latest: 546
+      slack: 0
+    C06-screen:
+      session: S4
+      start: 549
+      end: 555
+      latest: 564
+      slack: 15
+    T-LIQ06:
+      session: S3
+      start: 552
+      end: 558
+      latest: 552
+      slack: 0
+    GATE-C06:
+      session: S0
+      start: 555
+      end: 558
+      latest: 573
+      slack: 18
+    C05-service:
+      session: S3
+      start: 558
+      end: 564
+      latest: 558
+      slack: 0
+    C05-SDK:
+      session: S3
+      start: 564
+      end: 570
+      latest: 564
+      slack: 0
+    C05-screen:
+      session: S4
+      start: 570
+      end: 576
+      latest: 570
+      slack: 0
+    GATE-C05:
+      session: S0
+      start: 576
+      end: 579
+      latest: 576
+      slack: 0
