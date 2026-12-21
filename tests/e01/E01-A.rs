@@ -104,7 +104,7 @@ fn t_001_reject_fractional_dust_and_precision_limits() {
     let atomic_dust = parse_decimal_to_atomic("1.0000001", 7).unwrap();
     assert_eq!(atomic_dust.as_u128(), 10_000_001);
     let dust_err = seven_to_six_outbound(atomic_dust).unwrap_err();
-    assert_eq!(dust_err.code(), ErrorCode::InvalidAmount);
+    assert_eq!(dust_err.code(), ErrorCode::AmountUnrepresentable);
 
     // 1.0000001 cannot be represented in 6-decimal asset without rounding
     let six_dec_err = parse_decimal_to_atomic("1.0000001", 6).unwrap_err();
@@ -117,13 +117,13 @@ fn t_001_reject_fractional_dust_and_precision_limits() {
         scale_route_gross(&RouteId::CctpStellarSepoliaUsdcV1, worked_dust)
             .unwrap_err()
             .code(),
-        ErrorCode::InvalidAmount
+        ErrorCode::AmountUnrepresentable
     );
     assert_eq!(
         scale_route_gross(&RouteId::OftStellarSepoliaOrblzV1, worked_dust)
             .unwrap_err()
             .code(),
-        ErrorCode::InvalidAmount
+        ErrorCode::AmountUnrepresentable
     );
 
     // Exact 7-to-6 and 6-to-7 conversions (1234560 Stellar -> 123456 message units)
@@ -251,7 +251,7 @@ fn t_001_fee_ceilings_and_worked_examples() {
         )
         .unwrap_err()
         .code(),
-        ErrorCode::InvalidAmount
+        ErrorCode::AmountUnrepresentable
     );
 
     // Fee ceiling worked example:
@@ -438,7 +438,7 @@ fn t_001_bound_intent_digest_cross_client_deterministic_vector() {
     dust_intent.gross = 10_000_001;
     assert_eq!(
         dust_intent.validate_and_digest().unwrap_err().code(),
-        ErrorCode::InvalidAmount
+        ErrorCode::AmountUnrepresentable
     );
 }
 
@@ -575,4 +575,139 @@ fn t_001_domain_separated_policy_approve_grant_fund_and_quote_digests() {
         format_evm_address(&parse_evm_address(TEST_BENEFICIARY).unwrap()),
         TEST_BENEFICIARY
     );
+}
+
+// ---- F01: SET-15 and GOV-09 -------------------------------------------------------------
+
+fn sample_intent_v2() -> crate::intent::IntentV2 {
+    use crate::intent::{AllocationKind, IntentLeg, IntentV2};
+    let mut stellar = vec![2u8];
+    stellar.extend_from_slice(&[0x77; 32]);
+    let mut evm = vec![1u8];
+    evm.extend_from_slice(&[0x12; 20]);
+    let leg = |position: u8, beneficiary: Vec<u8>, value: i128| IntentLeg {
+        position,
+        payee_version_digest: [0x50 + position; 32],
+        network: "eip155:11155111".to_string(),
+        beneficiary,
+        allocation_kind: AllocationKind::Fixed,
+        value,
+        minimum: value - 1,
+        action: 1,
+        adapter_version_hash: [0x60; 32],
+    };
+    IntentV2 {
+        base: sample_bound_intent(),
+        policy_authority_epoch: 3,
+        route_config_revision: 4,
+        source_scale: 7,
+        dest_scale: 6,
+        vault_identity: [0x71; 32],
+        adapter_code_hash: [0x72; 32],
+        rule_snapshot: [0x73; 32],
+        obligation_commitment: [0x74; 32],
+        payee_version_digest: [0x75; 32],
+        quote_valid_until: 1_797_595_000,
+        max_quote_age: 300,
+        provider_fee_ceiling: 60_000,
+        requested_sponsor_fee: 0,
+        sponsor_ceiling: 0,
+        sponsor_bps: 0,
+        total_fee_bps: 10,
+        fee_payer_commitment: [0x76; 32],
+        legs: vec![leg(0, evm, 600_000), leg(1, stellar, 400_000)],
+    }
+}
+
+#[test]
+fn t_set15_seven_to_six_dust_and_deterministic_split() {
+    use crate::money::split_largest_remainder;
+    let ok = seven_to_six_outbound(Amount::from_u128(10_000_000).unwrap()).unwrap();
+    assert_eq!(ok.as_u128(), 1_000_000);
+    let dust = seven_to_six_outbound(Amount::from_u128(10_000_001).unwrap()).unwrap_err();
+    assert_eq!(dust.code(), ErrorCode::AmountUnrepresentable);
+    assert_eq!(dust.code_str(), "AMOUNT_UNREPRESENTABLE");
+
+    let parts = split_largest_remainder(Amount::from_u128(11).unwrap(), &[5000, 5000]).unwrap();
+    let parts: Vec<u128> = parts.iter().map(|a| a.as_u128()).collect();
+    assert_eq!(parts, vec![6, 5]);
+    // Determinism and conservation across totals.
+    for total in [0u128, 1, 7, 11, 99, 10_000_001] {
+        let a = split_largest_remainder(Amount::from_u128(total).unwrap(), &[3333, 3333, 3334])
+            .unwrap();
+        let b = split_largest_remainder(Amount::from_u128(total).unwrap(), &[3333, 3333, 3334])
+            .unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a.iter().map(|x| x.as_u128()).sum::<u128>(), total);
+    }
+    // Overflow refusal at the amount boundary.
+    assert!(Amount::from_u128(MAX_ATOMIC_U128 + 1).is_err());
+    assert!(Amount::from_i128(MAX_ATOMIC_I128 + 1).is_err());
+}
+
+#[test]
+fn t_gov09_each_bound_field_change_voids_the_approval_digest() {
+    let base = sample_intent_v2();
+    let d2 = base.digest_v2().unwrap();
+    let d1 = BoundIntent::digest(&base.base).unwrap();
+    // Approvals are stored under the digest (storage.rs ApprovalKey), so a different digest
+    // means no stored approval matches at dispatch.
+    type Mutation = (&'static str, fn(&mut crate::intent::IntentV2));
+    let mutations: [Mutation; 14] = [
+        ("policy version", |m| m.base.version += 1),
+        ("policy hash", |m| m.base.policy_hash[0] ^= 1),
+        ("authority epoch", |m| m.policy_authority_epoch += 1),
+        ("signer set / rule snapshot", |m| m.rule_snapshot[0] ^= 1),
+        ("proposer", |m| m.base.proposer = TEST_ADMIN.to_string()),
+        ("quote hash", |m| m.base.quote_hash[0] ^= 1),
+        ("quote minimum", |m| m.base.minimum -= 1),
+        ("quote fee cap", |m| m.base.fee_cap -= 1),
+        ("quote validity", |m| m.quote_valid_until += 1),
+        ("recipient", |m| m.base.beneficiary[0] ^= 1),
+        ("leg recipient", |m| m.legs[0].beneficiary[1] ^= 1),
+        ("rail code", |m| m.base.route ^= 1),
+        ("adapter code hash", |m| m.adapter_code_hash[0] ^= 1),
+        ("route config revision", |m| m.route_config_revision += 1),
+    ];
+    for (name, mutate) in mutations {
+        let mut m = base.clone();
+        mutate(&mut m);
+        assert_ne!(
+            m.digest_v2().ok(),
+            Some(d2),
+            "v2 digest unchanged for {name}"
+        );
+        let v1_changed = BoundIntent::digest(&m.base).ok() != Some(d1);
+        let v2_only = matches!(
+            name,
+            "authority epoch"
+                | "signer set / rule snapshot"
+                | "quote validity"
+                | "leg recipient"
+                | "adapter code hash"
+                | "route config revision"
+        );
+        assert!(v1_changed || v2_only, "v1 digest unchanged for {name}");
+    }
+}
+
+#[test]
+fn t_gov09_altered_fee_payee_or_route_changes_digest_and_v1_stays_readable() {
+    let base = sample_intent_v2();
+    let d2 = base.digest_v2().unwrap();
+    for mutate in [
+        (|m: &mut crate::intent::IntentV2| m.provider_fee_ceiling += 1)
+            as fn(&mut crate::intent::IntentV2),
+        |m| m.payee_version_digest[0] ^= 1,
+        |m| m.legs[1].payee_version_digest[0] ^= 1,
+        |m| m.base.route ^= 1,
+    ] {
+        let mut m = base.clone();
+        mutate(&mut m);
+        assert_ne!(m.digest_v2().ok(), Some(d2));
+    }
+    // v1 intents keep their own domain-separated digest, independent of the v2 wrapper.
+    let v1 = BoundIntent::digest(&base.base).unwrap();
+    assert_ne!(v1, d2);
+    assert_eq!(v1, sample_bound_intent().validate_and_digest().unwrap());
 }
