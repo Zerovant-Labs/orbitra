@@ -4,6 +4,17 @@ use crate::{
 };
 use orbitra_rail_common::{ClaimState, Status};
 
+/// Single source of the claim timelock rule: unlocked at `funded_at + 86_400`, inclusive (86399 locked, 86400 open).
+pub fn timelock_unlocks_at(funded_at: u64) -> Result<u64, ReduceError> {
+    funded_at
+        .checked_add(RECOVERY_TIMEOUT_SECONDS)
+        .ok_or(ReduceError::InvalidInput("timelock timestamp overflow"))
+}
+
+pub fn timelock_elapsed(funded_at: u64, now_unix_secs: u64) -> bool {
+    matches!(timelock_unlocks_at(funded_at), Ok(at) if now_unix_secs >= at)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryEligibility {
     pub status: Status,
@@ -20,11 +31,7 @@ pub fn eligible(
 ) -> Result<RecoveryEligibility, ReduceError> {
     let status = project_status(state);
     let timelock_unlocks_at = match state.funded_at {
-        Some(funded_at) => Some(
-            funded_at
-                .checked_add(RECOVERY_TIMEOUT_SECONDS)
-                .ok_or(ReduceError::InvalidInput("timelock timestamp overflow"))?,
-        ),
+        Some(funded_at) => Some(timelock_unlocks_at(funded_at)?),
         None => None,
     };
     let seconds_remaining = match timelock_unlocks_at {
@@ -117,8 +124,9 @@ pub fn eligible(
         });
     }
 
-    let timelock_elapsed =
-        matches!(timelock_unlocks_at, Some(unlocks_at) if now_unix_secs >= unlocks_at);
+    let unlocked = state
+        .funded_at
+        .is_some_and(|funded_at| timelock_elapsed(funded_at, now_unix_secs));
 
     let action_recoverable = state.action == ActionState::ActionFailed
         || (state.action != ActionState::ActionPending
@@ -128,7 +136,7 @@ pub fn eligible(
             ));
 
     let retry_eligible = !state.spend_suppressed && action_recoverable;
-    let reclaim_eligible = timelock_elapsed || state.recovery == Some(ClaimState::Recoverable);
+    let reclaim_eligible = unlocked || state.recovery == Some(ClaimState::Recoverable);
 
     let reason = match (retry_eligible, reclaim_eligible) {
         (true, true) => "RETRY_OR_RECLAIM_ELIGIBLE",

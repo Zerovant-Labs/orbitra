@@ -337,3 +337,194 @@ fn t010_reconcile_healthy_and_mismatch_scenarios() {
         .iter()
         .any(|m| m.kind == MismatchKind::DualSettlement));
 }
+
+const SET07_ASSET: &str =
+    "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+
+fn set07_hash(n: u64) -> String {
+    format!("0x{n:064x}")
+}
+
+fn set07_posting(
+    org: &str,
+    treasury: &str,
+    debit: orbitra_rail_common::Bucket,
+    credit: orbitra_rail_common::Bucket,
+    amount: &str,
+    n: u64,
+) -> crate::ledger::PostingProposal {
+    let evidence = set07_hash(n);
+    crate::ledger::PostingProposal {
+        org_id: org.to_owned(),
+        treasury_id: treasury.to_owned(),
+        asset: SET07_ASSET.to_owned(),
+        debit,
+        credit,
+        amount: amount.to_owned(),
+        posting_key: crate::ledger::derive_posting_key(org, treasury, "set07", &evidence),
+        evidence_id: evidence,
+        occurred_at: "2026-12-21T00:00:00Z".to_owned(),
+        entry_id: None,
+    }
+}
+
+fn set07_funded_pair() -> (crate::ledger::LedgerState, [String; 4]) {
+    use orbitra_rail_common::Bucket;
+    let ids = [uuid_for(0xa), uuid_for(0xa1), uuid_for(0xb), uuid_for(0xb1)];
+    let mut ledger = crate::ledger::LedgerState::new();
+    crate::ledger::post(
+        &mut ledger,
+        &[
+            set07_posting(&ids[0], &ids[1], Bucket::Free, Bucket::Opening, "100", 1),
+            set07_posting(&ids[2], &ids[3], Bucket::Free, Bucket::Opening, "40", 2),
+        ],
+    )
+    .expect("fund both tenants");
+    (ledger, ids)
+}
+
+#[test]
+fn set_07_two_tenants_sharing_an_asset_have_isolated_balances() {
+    use orbitra_rail_common::Bucket;
+    let (ledger, [org_a, tre_a, org_b, tre_b]) = set07_funded_pair();
+    assert_eq!(
+        ledger
+            .totals(&org_a, &tre_a, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        100
+    );
+    assert_eq!(
+        ledger
+            .totals(&org_b, &tre_b, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        40
+    );
+    // Tenant A's key space never reads tenant B's balance, in either direction or crossed.
+    assert_eq!(
+        ledger
+            .totals(&org_a, &tre_b, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        0
+    );
+    assert_eq!(
+        ledger
+            .totals(&org_b, &tre_a, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        0
+    );
+    ledger.verify_conservation().expect("conserved per asset");
+}
+
+/// Current behaviour: `post` accepts a debit above the isolated balance; only `verify_conservation`
+/// notices the negative bucket. Kept passing so the gap stays visible and cannot silently worsen.
+#[test]
+fn set_07_overdebit_is_caught_by_conservation_check_today() {
+    use orbitra_rail_common::Bucket;
+    let (mut ledger, [org_a, tre_a, org_b, tre_b]) = set07_funded_pair();
+    let _ = crate::ledger::post(
+        &mut ledger,
+        &[set07_posting(
+            &org_b,
+            &tre_b,
+            Bucket::Held,
+            Bucket::Free,
+            "50",
+            3,
+        )],
+    );
+    assert!(
+        ledger.verify_conservation().is_err(),
+        "negative isolated bucket must be detected"
+    );
+    assert_eq!(
+        ledger
+            .totals(&org_a, &tre_a, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        100
+    );
+}
+
+#[test]
+#[ignore = "SET-07 open: needs post-time overdraw guard in crates/settlement/src/ledger.rs (outside F02 packet)"]
+fn set_07_post_rejects_debit_above_isolated_balance() {
+    use orbitra_rail_common::Bucket;
+    let (mut ledger, [org_a, tre_a, org_b, tre_b]) = set07_funded_pair();
+    let before = ledger.entries().len();
+    let over = crate::ledger::post(
+        &mut ledger,
+        &[set07_posting(
+            &org_b,
+            &tre_b,
+            Bucket::Held,
+            Bucket::Free,
+            "50",
+            3,
+        )],
+    );
+    assert!(
+        over.is_err(),
+        "A's 100 must not cover B's 50 over a 40 balance"
+    );
+    assert_eq!(ledger.entries().len(), before);
+    assert_eq!(
+        ledger
+            .totals(&org_a, &tre_a, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        100
+    );
+    assert_eq!(
+        ledger
+            .totals(&org_b, &tre_b, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        40
+    );
+}
+
+#[test]
+fn t_claim_timelock_boundary_86399_locked_86400_open() {
+    use crate::recovery::timelock_elapsed;
+    let t0 = 1_700_000_000;
+    assert!(!timelock_elapsed(t0, t0 + RECOVERY_TIMEOUT_SECONDS - 1));
+    assert!(timelock_elapsed(t0, t0 + RECOVERY_TIMEOUT_SECONDS));
+    assert!(!timelock_elapsed(u64::MAX, u64::MAX));
+    let state = make_funded_claim_state(7, t0, 990_000);
+    let locked = eligible(&state, t0 + 86_399).unwrap();
+    let open = eligible(&state, t0 + 86_400).unwrap();
+    assert_eq!(locked.timelock_unlocks_at, Some(t0 + 86_400));
+    assert!(open.reclaim_eligible);
+    assert!(locked.retry_eligible && open.retry_eligible);
+}
+
+#[test]
+fn evd_02_single_leg_receipt_projects_one_complete_leg() {
+    use crate::{project_receipt_legs, receipt_legs_complete};
+    use orbitra_rail_common::{ReceiptLegFinality, ReceiptLegState};
+    let mut state = make_funded_claim_state(8, 1_700_000_000, 990_000);
+    state.message_key = Some(set07_hash(0x77));
+    state.source_finalized_at = Some(1_700_000_000);
+    let legs = project_receipt_legs(&state).unwrap();
+    assert_eq!(legs.len(), 1);
+    assert_eq!(legs[0].net, "990000");
+    assert_eq!(legs[0].beneficiary, state.spec.beneficiary);
+    assert_eq!(legs[0].state, ReceiptLegState::Recoverable);
+    assert_eq!(legs[0].finality, ReceiptLegFinality::Final);
+    assert!(receipt_legs_complete(&legs));
+
+    // Removing the event id, the beneficiary or the finality reference fails completeness.
+    let mut no_event = state.clone();
+    no_event.message_key = None;
+    assert!(project_receipt_legs(&no_event).is_err());
+    let mut no_beneficiary = state.clone();
+    no_beneficiary.spec.beneficiary = String::new();
+    assert!(project_receipt_legs(&no_beneficiary).is_err());
+    let mut stripped = legs.clone();
+    stripped[0].beneficiary.clear();
+    assert!(!receipt_legs_complete(&stripped));
+    let mut unknown = legs.clone();
+    unknown[0].finality = ReceiptLegFinality::Unknown;
+    assert!(!receipt_legs_complete(&unknown));
+    assert!(!receipt_legs_complete(&[]));
+    // No receipt yet: no legs, not an error.
+    let fresh = IntentAggregateState::new(make_reference_deposit_spec(9)).unwrap();
+    assert!(project_receipt_legs(&fresh).unwrap().is_empty());
+}
