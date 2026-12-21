@@ -177,6 +177,7 @@ pub fn exec_set_rails<B: PolicyBackend>(
     backend.check_resource_bounds(32, est_bytes)?;
 
     backend.set_rails(&rails)?;
+    backend.bump_rails_rev()?;
     backend.extend_instance_ttl();
     backend.emit_rails_updated(rails.len());
     Ok(())
@@ -220,6 +221,13 @@ pub fn exec_dispatch<B: PolicyBackend>(
     let hold = backend.get_hold(&digest)?.ok_or(ContractError::State)?;
     if hold != intent {
         return Err(ContractError::Evidence);
+    }
+    // GOV-09: a rail swap after approval/hold voids dispatch. Legacy holds (no recorded revision) fail closed once any swap happened.
+    let cur_rev = backend.rails_rev()?;
+    match backend.get_hold_rails_rev(&digest)? {
+        Some(rev) if rev == cur_rev => {}
+        None if cur_rev == 0 => {}
+        _ => return Err(ContractError::Route),
     }
 
     let now = backend.ledger_timestamp();

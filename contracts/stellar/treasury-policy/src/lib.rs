@@ -477,6 +477,8 @@ pub fn exec_reserve<B: PolicyBackend>(
     let asset = intent.source_asset.clone();
     let nonce = intent.nonce.clone();
     backend.set_hold(&digest, &intent)?;
+    let rev = backend.rails_rev()?;
+    backend.set_hold_rails_rev(&digest, rev)?;
     backend.set_nonce(&nonce, &digest)?;
     backend.set_outcome(&digest, OUTCOME_HELD)?;
     backend.set_held(&asset, new_held)?;
