@@ -417,6 +417,7 @@ textarea{min-height:92px;resize:vertical}
 .navitem.active{background:linear-gradient(90deg,var(--tint2),var(--tint) 70%,transparent);color:var(--text);font-weight:600}
 .navitem.active svg{color:var(--primary)}
 .navitem.active::before{content:"";position:absolute;left:-14px;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:var(--grad);box-shadow:0 0 12px var(--primary)}
+.navitem.disabled{opacity:.45;cursor:not-allowed;pointer-events:auto}.navitem.disabled:hover{background:none;color:var(--muted)}
 .navitem .count{margin-left:auto;background:var(--surface3);border-radius:6px;min-width:20px;padding:0 5px;text-align:center;font-size:11px;color:var(--muted);font-weight:600}
 .navitem.active .count{background:var(--primary);color:var(--primary-ink)}
 .sidebar-bottom{margin-top:auto;padding-top:12px;border-top:1px solid var(--line)}
@@ -1387,3 +1388,6 @@ html:root .hero-home .hero-title .line.payoff{font-size:1em;white-space:normal;w
 .preloader:not(.is-done)~* :is(.trace,.marquee) *{animation-play-state:paused!important}
 /* narrowest phones: rail names sit above their stations, clear of the vault label */
 @container (max-width:340px){.station span{top:auto;bottom:calc(100% + 6px)}}
+/* F08 widths: 360/390 phones (<=480) and 1440 desktops (>=1300) */
+@media(max-width:480px){.app-content{padding:18px 12px}.app-content :is(pre,code,.mono){overflow-wrap:anywhere}.app-content .btn{min-height:44px}}
+@media(min-width:1300px){.app-content{padding:30px 40px}}

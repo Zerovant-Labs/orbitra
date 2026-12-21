@@ -4,7 +4,7 @@ import { useState } from "react";
 import { SCREEN_STATES, useTreasury, type ActionGuardResult } from "../../client";
 import { R3FundingWizard } from "../../components/r3-funding-wizard";
 import { AppFrame, GuardedNotice } from "../app-shell";
-import { Button, ButtonLink, Card, CardHead, Chain, Icon, Kv, Pill } from "../primitives";
+import { StatusNotice, Button, ButtonLink, Card, CardHead, Chain, Icon, Kv, Pill } from "../primitives";
 
 function readOptionalField(record: unknown, keys: string[]): string | null {
   if (!record || typeof record !== "object") return null;
@@ -66,6 +66,11 @@ export function TreasuriesView() {
     >
       <div className="stack">
         {feedback && !feedback.allowed ? <GuardedNotice guardResult={feedback} /> : null}
+        {state.role === "PUBLIC" ? (
+          <StatusNotice kind="denied" nextStep="Connect a wallet with a treasury role to change pause or funding.">
+            Read-only: the PUBLIC role cannot change treasuries.
+          </StatusNotice>
+        ) : null}
 
         <div className="grid g2">
           <Card aria-labelledby="tr-active-h">

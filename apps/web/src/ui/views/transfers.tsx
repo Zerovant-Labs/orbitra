@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { EMPTY_STATE_COPY, useTreasury } from "../../client";
 import { AppFrame } from "../app-shell";
+import { StatusNotice } from "../primitives";
 import { Badge, Card, Empty, Icon, Pill } from "./transfer-bits";
 
 const STATUSES = [
@@ -33,6 +34,9 @@ export function TransfersView() {
     return matchesStatus && matchesQuery;
   });
 
+  const unknownCount = scoped.filter((i) => i.intent.status === "SUBMISSION_UNKNOWN").length;
+  const recoverableCount = scoped.filter((i) => i.intent.status === "RECOVERABLE").length;
+
   const pageSize = 4;
   const pageItems = filtered.slice(pageIdx * pageSize, (pageIdx + 1) * pageSize);
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -47,6 +51,16 @@ export function TransfersView() {
         </Link>
       }
     >
+      {unknownCount > 0 ? (
+        <StatusNotice kind="interrupted" nextStep="Open the intent to read persisted evidence. Payment stays unresolved until the chain shows success or proved failure.">
+          {unknownCount} LOCAL fixture transfer{unknownCount === 1 ? "" : "s"} with unknown submission.
+        </StatusNotice>
+      ) : null}
+      {recoverableCount > 0 ? (
+        <StatusNotice kind="recovery" nextStep="Review eligible claims in Recovery. Not a bridge reversal.">
+          {recoverableCount} transfer{recoverableCount === 1 ? "" : "s"} funded at the destination with the action unexecuted.
+        </StatusNotice>
+      ) : null}
       <Card className="flush table-card">
         <div className="card-heading">
           <div>
@@ -129,6 +143,9 @@ export function TransfersView() {
                       </td>
                       <td>
                         <Badge status={item.intent.status} />
+                        {item.intent.status === "SUBMISSION_UNKNOWN" ? (
+                          <div className="small">Checking the original transaction</div>
+                        ) : null}
                       </td>
                       <td>
                         <Link

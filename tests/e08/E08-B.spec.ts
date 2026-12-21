@@ -480,6 +480,53 @@ describe("T-030 role permissions, wallet guards, and financial validation", () =
   });
 });
 
+describe("F08 permission-aware navigation, state notices, LOCAL labels, responsive CSS (source level)", () => {
+  const read = (rel: string) => fs.readFileSync(path.join(WEB_DIR, rel), "utf8");
+
+  test("app shell filters nav by role and keeps denied-access notice", () => {
+    const shell = read("src/ui/app-shell.tsx");
+    assert.match(shell, /APP_NAV_GROUPS/);
+    assert.match(shell, /state\.role/);
+    assert.match(shell, /canRoleSatisfyPermission|OPERATION_PERMISSION|ROUTE_PERMISSION|NAV_ROLES/, "nav must derive visibility from a role/permission map");
+    assert.match(shell, /GuardedNotice/);
+    assert.match(shell, /aria-current/);
+  });
+
+  test("role permission model: PUBLIC cannot satisfy mutation permissions that ADMIN can", () => {
+    const perms = Object.values(OPERATION_PERMISSION) as string[];
+    assert.ok(perms.length > 0);
+    const mutating = perms.find((p) => canRoleSatisfyPermission("ADMIN" as never, p as never) && !canRoleSatisfyPermission("PUBLIC" as never, p as never));
+    assert.ok(mutating, "expected at least one permission ADMIN holds and PUBLIC lacks");
+  });
+
+  test("StatusNotice is exported with stale, denied, interrupted and recovery kinds and canonical copy", () => {
+    const prim = read("src/ui/primitives.tsx");
+    assert.match(prim, /export function StatusNotice/);
+    for (const kind of ["stale", "denied", "interrupted", "recovery"]) {
+      assert.match(prim, new RegExp(`["']${kind}["']`), `StatusNotice kind ${kind}`);
+    }
+    assert.match(prim, /Checking the original transaction/);
+  });
+
+  test("F08 views import StatusNotice and keep fixtures labeled LOCAL", () => {
+    for (const v of ["overview", "accounts", "treasuries", "transfers", "policies", "agents", "settings"]) {
+      const code = read(`src/ui/views/${v}.tsx`);
+      assert.match(code, /StatusNotice/, `${v}.tsx must use StatusNotice`);
+    }
+    assert.match(read("src/ui/app-shell.tsx"), /Fixture workspace/);
+    assert.match(read("src/ui/views/transfers.tsx"), /LOCAL/);
+  });
+
+  test("CSS has responsive rules covering 360/390/768/1024/1440 px bands", () => {
+    const css = fs.readFileSync(path.join(WEB_DIR, "app/orbitra-ui.css"), "utf8");
+    const bps = [...css.matchAll(/@media\s*\(\s*(?:max|min)-width:\s*(\d+)px/g)].map((m) => Number(m[1]));
+    assert.ok(bps.some((b) => b <= 480), "needs a <=480px (360/390) rule");
+    assert.ok(bps.some((b) => b >= 700 && b <= 900), "needs a tablet (768) rule");
+    assert.ok(bps.some((b) => b >= 1000 && b <= 1200), "needs a 1024 rule");
+    assert.ok(bps.some((b) => b >= 1300), "needs a 1440 rule or min-width wide layout");
+  });
+});
+
 describe("BROWSER-UI-14..BROWSER-UI-28 rendered Next.js private routes verification", () => {
   let serverProc: ChildProcess | null = null;
   let baseUrl = "";

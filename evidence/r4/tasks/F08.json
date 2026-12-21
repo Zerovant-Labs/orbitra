@@ -1,0 +1,26 @@
+{
+  "task": "F08",
+  "generation": 1,
+  "mode": "LOCAL",
+  "baseSha": "c3ea8375bbfa43f132412e073badc8b0d2328e3b",
+  "lease": "control/orbitra-next 076972c (owner-approved LOCAL_ONLY; F00 not accepted)",
+  "commands": [
+    {"cmd": "bash scripts/doctor.sh E08", "result": "passed"},
+    {"cmd": "pnpm --filter @orbitra/web typecheck", "result": "passed"},
+    {"cmd": "bash scripts/verify-worker.sh E08", "result": "exit 0: typecheck, next build, 51 node tests pass / 0 fail"}
+  ],
+  "changed": ["apps/web/app/orbitra-ui.css", "apps/web/src/ui/app-shell.tsx", "apps/web/src/ui/primitives.tsx", "apps/web/src/ui/views/{accounts,agents,new-policy,onboarding,overview,policies,settings,transfers,treasuries}.tsx", "tests/e08/E08-B.spec.ts", "evidence/r4/tasks/F08.json"],
+  "notes": [
+    "Nav filtered by role via canRoleSatisfyPermission; denied-route card; StatusNotice (stale/denied/interrupted/recovery).",
+    "AGENT role mapping (MEMBER on Agents/Transfers, blocked on HUMAN pages) is an unspecified assumption for L0 review.",
+    "Server authorization unchanged; UI filter is a hint only.",
+    "Migration impact: none, additive UI; prior readers retained."
+  ],
+  "unavailable": [
+    "Browser checks at 360/390/768/1024/1440: PENDING, not run",
+    "Repo Playwright suite: PENDING (slot python lacks Playwright)",
+    "B2B-04 and SET-07 named vectors: not exercised (UI-only fixtures); open",
+    "/app/invoices, suppliers, incidents routes: absent, outside F08 write list"
+  ],
+  "next": "L0: accept F00, then review candidate; request separate reproduction and C2 checks. A81 needs own lease."
+}

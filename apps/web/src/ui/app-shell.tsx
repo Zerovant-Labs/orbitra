@@ -26,7 +26,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import {
   SCREEN_STATES,
+  canRoleSatisfyPermission,
   sanitizeReturnPath,
+  type PermissionGroup,
   useTreasury,
   type ActionGuardResult,
   type NetworkId,
@@ -56,43 +58,45 @@ export interface AppNavItem {
   label: string;
   href: string;
   icon: string;
+  /** UI-only visibility hint; server authorization stays authoritative. */
+  permission: PermissionGroup;
 }
 
 export const APP_NAV_GROUPS: readonly { label: string; items: readonly AppNavItem[] }[] = [
   {
     label: "Workspace",
     items: [
-      { label: "Overview", href: "/app", icon: "grid" },
-      { label: "Onboarding", href: "/app/onboarding", icon: "wallet" },
-      { label: "Treasuries", href: "/app/treasuries", icon: "layers" },
-      { label: "Accounts", href: "/app/accounts", icon: "wallet" },
+      { label: "Overview", href: "/app", permission: "PUBLIC", icon: "grid" },
+      { label: "Onboarding", href: "/app/onboarding", permission: "PUBLIC", icon: "wallet" },
+      { label: "Treasuries", href: "/app/treasuries", permission: "MEMBER", icon: "layers" },
+      { label: "Accounts", href: "/app/accounts", permission: "MEMBER", icon: "wallet" },
     ],
   },
   {
     label: "Controls",
     items: [
-      { label: "Policies", href: "/app/policies", icon: "shield" },
-      { label: "Agents", href: "/app/agents", icon: "users" },
+      { label: "Policies", href: "/app/policies", permission: "MEMBER", icon: "shield" },
+      { label: "Agents", href: "/app/agents", permission: "MEMBER", icon: "users" },
     ],
   },
   {
     label: "Operations",
     items: [
-      { label: "Transfers", href: "/app/transfers", icon: "transfer" },
-      { label: "Approvals", href: "/app/approvals", icon: "checkcircle" },
-      { label: "Recovery", href: "/app/recovery", icon: "recovery" },
+      { label: "Transfers", href: "/app/transfers", permission: "MEMBER", icon: "transfer" },
+      { label: "Approvals", href: "/app/approvals", permission: "HUMAN", icon: "checkcircle" },
+      { label: "Recovery", href: "/app/recovery", permission: "HUMAN", icon: "recovery" },
     ],
   },
   {
     label: "Records",
     items: [
-      { label: "Ledger", href: "/app/ledger", icon: "ledger" },
-      { label: "Audit", href: "/app/audit", icon: "audit" },
+      { label: "Ledger", href: "/app/ledger", permission: "HUMAN", icon: "ledger" },
+      { label: "Audit", href: "/app/audit", permission: "HUMAN", icon: "audit" },
     ],
   },
   {
     label: "Preferences",
-    items: [{ label: "Settings", href: "/app/settings", icon: "settings" }],
+    items: [{ label: "Settings", href: "/app/settings", permission: "MEMBER", icon: "settings" }],
   },
 ];
 
@@ -100,6 +104,16 @@ const EXTRA_CRUMBS: Record<string, string> = {
   "/app/policies/new": "New policy",
   "/app/transfers/new": "New transfer",
 };
+
+const NAV_ITEMS = APP_NAV_GROUPS.flatMap((g) => g.items);
+
+/** Longest-prefix route match; unknown /app routes default to allowed (page-level guards still apply). */
+export function routeAllowedForRole(pathname: string, role: Role): boolean {
+  const hit = NAV_ITEMS.filter((i) => pathname === i.href || pathname.startsWith(`${i.href}/`)).sort(
+    (a, b) => b.href.length - a.href.length,
+  )[0];
+  return !hit || canRoleSatisfyPermission(role, hit.permission);
+}
 
 function crumbFor(pathname: string): string {
   if (EXTRA_CRUMBS[pathname]) return EXTRA_CRUMBS[pathname];
@@ -247,6 +261,19 @@ export function AppFrame({
                     ? pathname === "/app"
                     : pathname === item.href || pathname.startsWith(`${item.href}/`);
                 const count = counts[item.href];
+                if (!canRoleSatisfyPermission(state.role, item.permission)) {
+                  return (
+                    <span
+                      key={item.href}
+                      className="navitem disabled"
+                      aria-disabled="true"
+                      title={`Not available to role ${state.role}`}
+                    >
+                      <Icon name={item.icon} />
+                      <span>{item.label}</span>
+                    </span>
+                  );
+                }
                 return (
                   <Link
                     key={item.href}
@@ -484,6 +511,24 @@ export function AppFrame({
                   href={`/app/onboarding?returnTo=${encodeURIComponent(sanitizeReturnPath(pathname))}`}
                 >
                   Open onboarding <Icon name="arrow" />
+                </ButtonLink>
+              </div>
+            </section>
+          ) : !routeAllowedForRole(pathname, state.role) ? (
+            <section className="card" aria-labelledby="route-denied-h">
+              <div className="empty">
+                <div className="iconbox">
+                  <Icon name="lock" size={23} />
+                </div>
+                <h3 id="route-denied-h">Not available to role {state.role}</h3>
+                <div style={{ maxWidth: 460, margin: "9px auto 18px", textAlign: "left" }}>
+                  <FeedbackBanner
+                    stateKey="forbidden"
+                    nextStep="Switch to an authorized role or ask a treasury admin. The server enforces access independently."
+                  />
+                </div>
+                <ButtonLink variant="primary" href="/app">
+                  Back to overview <Icon name="arrow" />
                 </ButtonLink>
               </div>
             </section>

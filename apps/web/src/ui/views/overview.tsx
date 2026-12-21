@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { EMPTY_STATE_COPY, SCREEN_STATES, formatAtomicAmount, resolveAssetDisplay, useTreasury, type Balance } from "../../client";
 import { AppFrame, FeedbackBanner } from "../app-shell";
-import { Asset, Card, CardHead, Icon, Kv, Pill, Stat, StatusBadge, Table, ButtonLink } from "../primitives";
+import { Asset, StatusNotice, Card, CardHead, Icon, Kv, Pill, Stat, StatusBadge, Table, ButtonLink } from "../primitives";
 import { ChainStrip } from "../chain-strip";
 import { RawAmountCell } from "../../controls";
 
@@ -87,6 +87,16 @@ export function AppOverviewView() {
         </>
       }
     >
+      {exceptions.some((i) => i.intent.status === "SUBMISSION_UNKNOWN") ? (
+        <StatusNotice kind="interrupted" nextStep="Open the intent to compare persisted evidence. Payment stays unresolved.">
+          A LOCAL fixture submission has unknown outcome.
+        </StatusNotice>
+      ) : null}
+      {recoverable.length > 0 ? (
+        <StatusNotice kind="recovery" nextStep="Review eligible claims in Recovery.">
+          {recoverable.length} funded transfer{recoverable.length === 1 ? "" : "s"} with the action unexecuted.
+        </StatusNotice>
+      ) : null}
       <div className="grid g4">
         <Stat label="Assets tracked" value={String(isEmpty ? 0 : balances.length)} foot="Observed balances" icon="layers" />
         <Stat

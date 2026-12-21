@@ -14,7 +14,7 @@ import {
   type RouteId,
 } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
-import { AlertBox, Button, Card, CardHead, Field, Kv, Mono, Num, Pill, StatusBadge, Table } from "../primitives";
+import { AlertBox, Button, StatusNotice, Card, CardHead, Field, Kv, Mono, Num, Pill, StatusBadge, Table } from "../primitives";
 
 function defaultAssetForRoute(route: RouteId): string {
   switch (route) {
@@ -32,6 +32,8 @@ function defaultAssetForRoute(route: RouteId): string {
 
 export function AgentsView() {
   const { state, guard, grantDelegation, revokeDelegation, generateAgentProposal } = useTreasury();
+  const unknownSubmission = state.intents.some((i) => i.intent.treasuryId === state.activeTreasuryId && i.intent.status === "SUBMISSION_UNKNOWN");
+  const recoverableCount = state.intents.filter((i) => i.intent.treasuryId === state.activeTreasuryId && i.intent.status === "RECOVERABLE").length;
   const [agentUserId, setAgentUserId] = useState(
     state.mode === "LOCAL" ? "00000000-0000-4000-8000-000000000005" : "",
   );
@@ -80,6 +82,10 @@ export function AgentsView() {
     >
       <div className="app-split">
         <div className="stack">
+{state.simulatedState === "stale" ? <StatusNotice kind="stale" nextStep="Refresh before signing." /> : null}
+{state.role === "PUBLIC" && state.walletConnected ? <StatusNotice kind="denied" nextStep="Ask an administrator for a role that can change this screen.">Your role is read-only here.</StatusNotice> : null}
+{unknownSubmission ? <StatusNotice kind="interrupted">A submission for this treasury is unresolved (LOCAL fixture).</StatusNotice> : null}
+{recoverableCount > 0 ? <StatusNotice kind="recovery">{recoverableCount} funded claim(s) remain recoverable by their beneficiary.</StatusNotice> : null}
           {feedback && !feedback.allowed ? <GuardedNotice guardResult={feedback} /> : null}
 
           <Card aria-labelledby="ag-targets-h">

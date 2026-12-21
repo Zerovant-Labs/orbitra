@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { FIXTURE_IDS, useTreasury, type Action, type RouteId } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
-import { AlertBox, Button, ButtonLink, Card, CardHead, Field, Kv, Mono, Num, Pill } from "../primitives";
+import { AlertBox, Button, StatusNotice, ButtonLink, Card, CardHead, Field, Kv, Mono, Num, Pill } from "../primitives";
 
 const STELLAR_G_ADDRESS_RE = /^G[A-Z2-7]{55}$/;
 const STELLAR_ACCOUNT_OR_CONTRACT_RE = /^[GC][A-Z2-7]{55}$/;
@@ -415,6 +415,8 @@ export function NewPolicyView() {
     >
       <div className="app-split">
         <form onSubmit={(e) => void handleSave(e)} className="stack" noValidate>
+          {state.simulatedState === "stale" ? <StatusNotice kind="stale" nextStep="Refresh before signing." /> : null}
+{state.role === "PUBLIC" && state.walletConnected ? <StatusNotice kind="denied" nextStep="Ask an administrator for a role that can change this screen.">Your role is read-only here.</StatusNotice> : null}
           <GuardedNotice guardResult={createGuard} />
           {submitError ? (
             <div ref={errorSummaryRef} tabIndex={-1}>
