@@ -1,0 +1,23 @@
+{
+  "task": "A61fix",
+  "branch": "work/A61fix/g1",
+  "scope": "crates/indexer/src/daemon.rs only (L0 exception)",
+  "changes": [
+    "daemon mock CCTP fixture now a valid V2 message built via orbitra_rail_cctp::message::encode_v2 (parser unchanged)",
+    "daemon sync cycle: reconcile_org_checkpoints rewinds regressions via PgIndexerStore::rewind_sqlx; Stellar gaps (> 720 ledgers) via ingest::detect_cursor_gap yield rescan_ranges in DaemonCycleReport and persist cursor_gap_detected + CURSOR_GAP:<from>-<to>"
+  ],
+  "caveats": [
+    "gap handling reports/flags the rescan range; the daemon has no ledger-range scanner, so no rescan executes",
+    "rewind ancestor is the regressed polled tip (height+hash), not a computed common ancestor",
+    "STELLAR_CONTIGUITY_LEDGERS=720 threshold is a daemon choice, as tip polling is not per-ledger"
+  ],
+  "results": {
+    "cargo test -p orbitra-indexer": "15 passed, 7 ignored (live_pg), 0 failed",
+    "clippy -D warnings": "pass",
+    "cargo fmt --all --check": "pass",
+    "scripts/verify-worker.sh E06": "PASS",
+    "scripts/test-db.sh": "pass on local Postgres 17.12; 7 indexer live_pg tests incl. new live_pg_daemon_rewinds_regression_and_flags_gap"
+  },
+  "live_or_network_actions": false,
+  "pushed": false
+}
