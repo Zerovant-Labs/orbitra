@@ -48,6 +48,8 @@ pub enum Permission {
     Signer,
     Beneficiary,
     Admin,
+    // Independent payee reviewer (R4 operator duty); a maker-only admin cannot self-verify.
+    Reviewer,
 }
 
 #[derive(Clone, Debug)]
@@ -175,6 +177,30 @@ impl ApiError {
             true,
             trace_id.into(),
             Some(retry_after.max(1)),
+        )
+    }
+
+    pub fn payee_stale(trace_id: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            ErrorCode::PayeeStale,
+            "The payee details changed.",
+            "Refresh the supplier and verify the current payee.",
+            false,
+            trace_id.into(),
+            None,
+        )
+    }
+
+    pub fn duty_conflict(trace_id: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            ErrorCode::DutyConflict,
+            "A different person must review this change.",
+            "Ask an independent operator.",
+            false,
+            trace_id.into(),
+            None,
         )
     }
 
@@ -933,6 +959,7 @@ pub fn role_permits(role: &Role, perm: Permission) -> bool {
         Permission::Signer => matches!(role, Role::Admin | Role::Operator),
         Permission::Beneficiary => matches!(role, Role::Admin | Role::Operator),
         Permission::Admin => matches!(role, Role::Admin),
+        Permission::Reviewer => matches!(role, Role::Operator),
     }
 }
 
@@ -1082,6 +1109,23 @@ pub async fn read_limited_body(req: Request, trace_id: &str) -> Result<Bytes, Ap
         }
     }
     to_bytes(req.into_body(), MAX_BODY_BYTES)
+        .await
+        .map_err(|_| ApiError::too_large(trace_id))
+}
+
+/// Like `read_limited_body` with a caller-chosen cap (attachment upload only).
+pub async fn read_body_up_to(req: Request, max: usize, trace_id: &str) -> Result<Bytes, ApiError> {
+    if let Some(cl) = req.headers().get(header::CONTENT_LENGTH) {
+        let cl_val = cl
+            .to_str()
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .ok_or_else(|| ApiError::invalid_request(trace_id))?;
+        if cl_val > max {
+            return Err(ApiError::too_large(trace_id));
+        }
+    }
+    to_bytes(req.into_body(), max)
         .await
         .map_err(|_| ApiError::too_large(trace_id))
 }

@@ -1,0 +1,12 @@
+{
+  "case": "B2B-01",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "1f626d0",
+  "branch": "work/A63/g1",
+  "result": "PASS (local, in-process router + temp PostgreSQL 17 for persistence)",
+  "test": "cargo test -p orbitra-api a63::b2b_01_network_specific_verified_destinations",
+  "expected": "supplier registered; USDC destination is bound to its own network (identical ticker on the other network -> 422 UNSUPPORTED_ROUTE; Stellar C-address -> 422 BENEFICIARY_FORMAT_INVALID); duplicate supplier name 409; foreign owner 400; auditor create 403; unverified payee and suspended supplier fail check_payee_approvable with PAYEE_STALE; verified payee shows method WALLET_SIGNATURE, reviewer and UTC date",
+  "actual": "matches (see test assertions in tests/e06/E06-A.rs mod a63)",
+  "limitations": "Local mode accepts the deterministic local proof as well as real crypto; the Stellar ed25519 and SIWE-free paths were exercised with real ed25519 signatures. EVM destination proof uses the existing SIWE verifier but has no dedicated EVM test in A63. No live or testnet call."
+}

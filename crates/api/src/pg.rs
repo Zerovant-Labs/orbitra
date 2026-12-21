@@ -26,6 +26,7 @@ const MIGRATION_0005_SQL: &str = include_str!("../../../migrations/0005_r3_obser
 const MIGRATION_0006_SQL: &str = include_str!("../../../migrations/0006_r3_durable_actions.sql");
 const MIGRATION_0007_SQL: &str = include_str!("../../../migrations/0007_r3_treasury_roles.sql");
 const MIGRATION_0008_SQL: &str = include_str!("../../../migrations/0008_r4_evidence.sql");
+const MIGRATION_0009_SQL: &str = include_str!("../../../migrations/0009_r4_suppliers.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -475,6 +476,17 @@ impl PgStore {
                     .await
                     .map_err(|e| format!("apply 0008_r4_evidence.sql failed: {e}"))?;
             }
+            let has_suppliers: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_supplier')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0009 failed: {e}"))?;
+            if has_suppliers.is_none() {
+                sqlx::raw_sql(MIGRATION_0009_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0009_r4_suppliers.sql failed: {e}"))?;
+            }
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
                 .execute(&mut *conn)
@@ -499,6 +511,251 @@ impl PgStore {
             .execute(&mut *conn)
             .await;
         res
+    }
+
+    /// Persist one supplier operation atomically (A63). Rows upsert only lifecycle columns on conflict.
+    pub async fn persist_supplier_delta(
+        &self,
+        org_id: &str,
+        d: &crate::suppliers::Delta,
+    ) -> Result<(), String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("supplier begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        for s in &d.suppliers {
+            let x = &s.supplier;
+            sqlx::query(
+                "INSERT INTO orb_supplier (id, org_id, treasury_id, name, owner_id, created_by, status, revision) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6::uuid, $7, $8) \
+                 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, revision = EXCLUDED.revision",
+            )
+            .bind(&x.id)
+            .bind(org_id)
+            .bind(&x.treasury_id)
+            .bind(&x.name)
+            .bind(&x.owner_id)
+            .bind(&s.created_by)
+            .bind(enum_to_db_str(&x.status)?)
+            .bind(x.revision as i32)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("supplier upsert: {e}"))?;
+        }
+        // Superseded rows first so the one-VERIFIED partial unique index never sees two at once.
+        let mut payees: Vec<&crate::suppliers::PayeeRec> = d.payees.iter().collect();
+        payees.sort_by_key(|p| p.payee.state != orbitra_rail_common::PayeeState::Superseded);
+        for p in payees {
+            let x = &p.payee;
+            sqlx::query(
+                "INSERT INTO orb_payee (id, org_id, treasury_id, supplier_id, version, network, asset, address, state, \
+                   created_by, proof_digest, reviewer, verification_method, verified_at) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9, $10::uuid, $11, $12::uuid, $13, $14::timestamptz) \
+                 ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, proof_digest = EXCLUDED.proof_digest, \
+                   reviewer = EXCLUDED.reviewer, verification_method = EXCLUDED.verification_method, verified_at = EXCLUDED.verified_at",
+            )
+            .bind(&x.id)
+            .bind(org_id)
+            .bind(&p.treasury_id)
+            .bind(&x.supplier_id)
+            .bind(x.version as i32)
+            .bind(enum_to_db_str(&x.network)?)
+            .bind(&x.asset)
+            .bind(&x.address)
+            .bind(enum_to_db_str(&x.state)?)
+            .bind(&p.created_by)
+            .bind(&p.proof_digest)
+            .bind(&p.reviewer)
+            .bind(&p.method)
+            .bind(&p.verified_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("payee upsert: {e}"))?;
+        }
+        for c in &d.challenges {
+            sqlx::query(
+                "INSERT INTO orb_payee_challenge (id, org_id, payee_id, revision, nonce, address, payload, issued_by, expires_at, consumed_at) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8::uuid, to_timestamp($9), \
+                   CASE WHEN $10::bigint IS NULL THEN NULL ELSE to_timestamp($10::bigint) END) \
+                 ON CONFLICT (id) DO UPDATE SET consumed_at = EXCLUDED.consumed_at",
+            )
+            .bind(&c.id)
+            .bind(org_id)
+            .bind(&c.payee_id)
+            .bind(c.revision as i32)
+            .bind(&c.nonce)
+            .bind(&c.address)
+            .bind(format!("{}\n{}", c.request_id, c.payload_b64))
+            .bind(&c.issued_by)
+            .bind(c.expires_at as f64)
+            .bind(c.consumed_at.map(|v| v as i64))
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("payee challenge upsert: {e}"))?;
+        }
+        for (f, bytes) in &d.files {
+            sqlx::query(
+                "INSERT INTO orb_file (id, org_id, treasury_id, storage_key, digest, owner_id, bytes, scan_state, content, created_at) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::uuid, $7, 'STATIC_CHECKED', $8, $9::timestamptz)",
+            )
+            .bind(&f.id)
+            .bind(org_id)
+            .bind(&f.treasury_id)
+            .bind(&f.storage_key)
+            .bind(&f.digest)
+            .bind(&f.owner_id)
+            .bind(f.bytes as i64)
+            .bind(bytes)
+            .bind(&f.created_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("file insert: {e}"))?;
+        }
+        tx.commit()
+            .await
+            .map_err(|e| format!("supplier commit: {e}"))
+    }
+
+    /// Load one organization's supplier state (file bodies stay in the database).
+    pub async fn load_supplier_state(
+        &self,
+        org_id: &str,
+    ) -> Result<crate::suppliers::Delta, String> {
+        use crate::suppliers::{ChallengeRec, Delta, FileRec, PayeeRec, SupplierRec};
+        use orbitra_rail_common::{Payee, Supplier};
+        use sqlx::Row;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("supplier load begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let mut d = Delta::default();
+        for r in sqlx::query(
+            "SELECT id::text, treasury_id::text, name, owner_id::text, created_by::text, status, revision FROM orb_supplier ORDER BY row_no",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| format!("supplier load: {e}"))?
+        {
+            d.suppliers.push(SupplierRec {
+                supplier: Supplier {
+                    id: r.get(0),
+                    treasury_id: r.get(1),
+                    name: r.get(2),
+                    owner_id: r.get(3),
+                    status: enum_from_db_str(&r.get::<String, _>(5))?,
+                    revision: r.get::<i32, _>(6) as u32,
+                },
+                org_id: org_id.to_owned(),
+                created_by: r.get(4),
+            });
+        }
+        for r in sqlx::query(
+            "SELECT id::text, treasury_id::text, supplier_id::text, version, network, asset, address, state, created_by::text, \
+             proof_digest, reviewer::text, verification_method, \
+             to_char(verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM orb_payee ORDER BY row_no",
+        )
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|e| format!("payee load: {e}"))?
+        {
+            d.payees.push(PayeeRec {
+                payee: Payee {
+                    id: r.get(0),
+                    supplier_id: r.get(2),
+                    version: r.get::<i32, _>(3) as u32,
+                    network: enum_from_db_str(&r.get::<String, _>(4))?,
+                    asset: r.get(5),
+                    address: r.get(6),
+                    state: enum_from_db_str(&r.get::<String, _>(7))?,
+                },
+                org_id: org_id.to_owned(),
+                treasury_id: r.get(1),
+                created_by: r.get(8),
+                proof_digest: r.get(9),
+                reviewer: r.get(10),
+                method: r.get(11),
+                verified_at: r.get(12),
+            });
+        }
+        for r in sqlx::query(
+            "SELECT id::text, payee_id::text, revision, nonce, address, payload, issued_by::text, \
+             extract(epoch FROM expires_at)::bigint, extract(epoch FROM consumed_at)::bigint FROM orb_payee_challenge",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| format!("payee challenge load: {e}"))?
+        {
+            let combined: String = r.get(5);
+            let (request_id, payload_b64) = combined.split_once('\n').unwrap_or(("", &combined));
+            d.challenges.push(ChallengeRec {
+                id: r.get(0),
+                org_id: org_id.to_owned(),
+                payee_id: r.get(1),
+                revision: r.get::<i32, _>(2) as u32,
+                nonce: r.get(3),
+                address: r.get(4),
+                payload_b64: payload_b64.to_owned(),
+                request_id: request_id.to_owned(),
+                issued_by: r.get(6),
+                expires_at: r.get::<i64, _>(7) as u64,
+                consumed_at: r.get::<Option<i64>, _>(8).map(|v| v as u64),
+            });
+        }
+        let mut files = Vec::new();
+        for r in sqlx::query(
+            "SELECT id::text, treasury_id::text, storage_key, digest, owner_id::text, bytes, \
+             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM orb_file ORDER BY created_at",
+        )
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|e| format!("file load: {e}"))?
+        {
+            files.push(FileRec {
+                id: r.get(0),
+                org_id: org_id.to_owned(),
+                treasury_id: r.get(1),
+                storage_key: r.get(2),
+                digest: r.get(3),
+                owner_id: r.get(4),
+                bytes: r.get::<i64, _>(5) as usize,
+                created_at: r.get(6),
+                content: None,
+            });
+        }
+        tx.commit()
+            .await
+            .map_err(|e| format!("supplier load commit: {e}"))?;
+        // File metadata only: bodies are read on demand, so they do not travel through Delta.
+        d.files = Vec::new();
+        for f in files {
+            d.files.push((f, Vec::new()));
+        }
+        Ok(d)
+    }
+
+    pub async fn load_file_content(
+        &self,
+        org_id: &str,
+        file_id: &str,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("file begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let out: Option<Vec<u8>> =
+            sqlx::query_scalar("SELECT content FROM orb_file WHERE id = $1::uuid")
+                .bind(file_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|e| format!("file load: {e}"))?;
+        tx.commit().await.map_err(|e| format!("file commit: {e}"))?;
+        Ok(out)
     }
 
     pub async fn bootstrap_org(&self, org: &Organization) -> Result<(), String> {
@@ -3633,6 +3890,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0006_SQL,
         MIGRATION_0007_SQL,
         MIGRATION_0008_SQL,
+        MIGRATION_0009_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
@@ -3651,8 +3909,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migration_bundles_contain_all_38_tables_and_enum_roundtrips() {
-        assert_eq!(distinct_table_count_in_migrations(), 38);
+    fn migration_bundles_contain_all_42_tables_and_enum_roundtrips() {
+        assert_eq!(distinct_table_count_in_migrations(), 42);
         let status_s = enum_to_db_str(&Status::AwaitingApproval).expect("status encode");
         assert_eq!(status_s, "AWAITING_APPROVAL");
         assert_eq!(
