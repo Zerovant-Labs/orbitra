@@ -1,0 +1,16 @@
+{"task":"A01","mode":"LOCAL","generation":1,"baseSha":"1f626d0","branch":"work/A01/g1",
+"authority":{"lease":"A01 g1 LOCAL_ONLY per D-070 prompt; lease file not independently read"},
+"initialGap":"no scripts/proof-matrix.mjs, evidence/proof-matrix.json or tests/lead/provenance.mjs; release-check.sh checked spec digest only (provenance.sh), no binding of build/code/schema/contract/manifest/proof",
+"changedPaths":["scripts/proof-matrix.mjs","evidence/proof-matrix.json","tests/lead/provenance.mjs","scripts/release-check.sh","scripts/verify-evidence-r3.mjs","evidence/r4/cases/REL-16.json","evidence/r4/cases/RISK-10.json","evidence/r4/tasks/A01.json","planning/continuation/execution/checkpoints/A01/g1.md"],
+"commands":[
+{"cmd":"node --test tests/lead/provenance.mjs","result":"12 pass, 0 fail"},
+{"cmd":"node scripts/proof-matrix.mjs generate && verify","result":"verified"},
+{"cmd":"append one byte to config/local.json then verify","result":"exit 1 manifest MANIFEST_DIGEST_MISMATCH RELEASE_STOP; restored"},
+{"cmd":"bash -n scripts/release-check.sh","result":"ok"},
+{"cmd":"venv python planning/continuation/validate.py","result":"R4 structural pass, G0 remains BLOCKED"},
+{"cmd":"node scripts/verify-evidence-r3.mjs","result":"fails 'Missing evidence/r3/index.json' both before and after change (pre-existing)"}],
+"reasonCodes":["BUILD_DIGEST_MISMATCH","CODE_DIGEST_MISMATCH","SCHEMA_DIGEST_MISMATCH","CONTRACT_DIGEST_MISMATCH","MANIFEST_DIGEST_MISMATCH","PROOF_DIGEST_MISMATCH","DEPENDENCY_DIGEST_MISMATCH","EXECUTABLE_DIGEST_MISMATCH","NETWORK_DIGEST_MISMATCH","MISSING_EVIDENCE","MISSING_RECORD","MATRIX_UNREADABLE","MATRIX_DIGEST_MISMATCH","UNKNOWN_COMPONENT"],
+"migrationImpact":"additive: new script, new matrix file, release-check.sh gains two steps before TESTNET gate, verify-evidence-r3 CLI additionally verifies the matrix only when evidence/proof-matrix.json exists and r3 bundle otherwise passes. Prior readers unchanged. Rollback: remove the two release-check lines; data and holds untouched.",
+"evd01":"verification is offline and independent of any dashboard; missing/changed files reported per component with changed paths; completion=false on any failure. Detached-bundle clean-host run, stale-manifest and conflicting-ledger separate results not implemented beyond per-component digest failures.",
+"unavailable":["independent finality fetch with released SDK (integration, network)","clean-host detached bundle verification","separate-session peer E01 reproduction","full release-check.sh run (needs TESTNET manifest and venv deps)","C2 CI on final candidate"],
+"openItems":["matrix must be regenerated at release candidate; code component includes scripts/ so any later script change needs regenerate","matrix is unsigned","R3 evidence index absent (pre-existing)"]}
