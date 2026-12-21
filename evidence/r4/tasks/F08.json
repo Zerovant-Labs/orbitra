@@ -24,6 +24,10 @@
     {
       "cmd": "LOCAL Chrome CDP at 1440px, /app/approvals: 12 Tab presses, then role switch via fixture select",
       "result": "Skip link first, every focus stop shows outline/box-shadow. PUBLIC: 10 nav items aria-disabled (only Overview/Onboarding live). AGENT: Approvals/Recovery/Ledger/Audit disabled, 'Not available to role AGENT'. AUDITOR: 'Your role cannot perform this action'. ADMIN: approvals content shown."
+    },
+    {
+      "cmd": "git merge origin/work/F00/g1 (bf5b769) then bash scripts/verify-worker.sh E08",
+      "result": "exit 1: 11/12 suites pass; 1 fail 'verifyEvidenceBundle passes cleanly on real repository lead evidence bundle': manifest.specDigest e031886a... != sha256(spec/SHA256SUMS) 17fd59cd... . Caused by F00 spec digest change; test and evidence bundle are outside F08 write list. Needs L0/F00 owner to update the lead evidence manifest digest. F08 own tests (E08-B) pass."
     }
   ],
   "changed": [
