@@ -28,6 +28,7 @@ const MIGRATION_0007_SQL: &str = include_str!("../../../migrations/0007_r3_treas
 const MIGRATION_0008_SQL: &str = include_str!("../../../migrations/0008_r4_evidence.sql");
 const MIGRATION_0009_SQL: &str = include_str!("../../../migrations/0009_r4_suppliers.sql");
 const MIGRATION_0010_SQL: &str = include_str!("../../../migrations/0010_r4_obligations.sql");
+const MIGRATION_0011_SQL: &str = include_str!("../../../migrations/0011_r4_acceptance.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -499,6 +500,17 @@ impl PgStore {
                     .await
                     .map_err(|e| format!("apply 0010_r4_obligations.sql failed: {e}"))?;
             }
+            let has_decisions: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_finance_decision')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0011 failed: {e}"))?;
+            if has_decisions.is_none() {
+                sqlx::raw_sql(MIGRATION_0011_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0011_r4_acceptance.sql failed: {e}"))?;
+            }
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
                 .execute(&mut *conn)
@@ -678,6 +690,26 @@ impl PgStore {
             .await
             .map_err(|e| format!("allocation upsert: {e}"))?;
         }
+        for x in &d.decisions {
+            sqlx::query(
+                "INSERT INTO orb_finance_decision (id, org_id, treasury_id, invoice_id, leg_id, fact_id, actor_id, decision, amount, reason, prior_revision) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7::uuid, $8, $9::numeric, $10, $11)",
+            )
+            .bind(&x.id)
+            .bind(org_id)
+            .bind(&x.treasury_id)
+            .bind(&x.invoice_id)
+            .bind(&x.leg_id)
+            .bind(&x.fact_id)
+            .bind(&x.actor_id)
+            .bind(x.decision)
+            .bind(x.amount.to_string())
+            .bind(&x.reason)
+            .bind(x.prior_revision as i32)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("finance decision insert: {e}"))?;
+        }
         tx.commit()
             .await
             .map_err(|e| format!("supplier commit: {e}"))
@@ -843,6 +875,37 @@ impl PgStore {
                 accepted: r.get::<Option<String>, _>(7).map(num).transpose()?,
                 state: crate::suppliers::AllocState::from_db(&r.get::<String, _>(8))?,
                 created_by: r.get(9),
+            });
+        }
+        for r in sqlx::query(
+            "SELECT id::text, treasury_id::text, invoice_id::text, leg_id, fact_id, actor_id::text, decision, amount::text, \
+             reason, prior_revision FROM orb_finance_decision ORDER BY row_no",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| format!("decision load: {e}"))?
+        {
+            d.decisions.push(crate::suppliers::DecisionRec {
+                id: r.get(0),
+                org_id: org_id.to_owned(),
+                treasury_id: r.get(1),
+                invoice_id: r.get(2),
+                leg_id: r.get(3),
+                fact_id: r.get(4),
+                actor_id: r.get(5),
+                decision: match r.get::<String, _>(6).as_str() {
+                    "ACCEPT" => "ACCEPT",
+                    "DISPUTE" => "DISPUTE",
+                    "RESOLVE" => "RESOLVE",
+                    "CLOSE" => "CLOSE",
+                    o => return Err(format!("decision kind '{o}'")),
+                },
+                amount: r
+                    .get::<String, _>(7)
+                    .parse::<u128>()
+                    .map_err(|e| format!("decision amount: {e}"))?,
+                reason: r.get(8),
+                prior_revision: r.get::<i32, _>(9) as u32,
             });
         }
         tx.commit()
@@ -1827,6 +1890,38 @@ impl PgStore {
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("insert orb_ledger_entry {}: {e}", le.id))?;
+            // Same posting key must carry the same body; a different body aborts the whole unit.
+            let body_hash = crate::treasury::derive_scoped_hash(
+                b"ORBITRA/POSTBODY/1",
+                &[&le.treasury_id, &le.asset, &debit, &credit, &le.amount],
+            );
+            let posting_key = ensure_hex32_str(&le.posting_key, b"POSTING_KEY");
+            sqlx::query(
+                "INSERT INTO orb_posting_guard (org_id, posting_key, body_hash, entry_id) \
+                 VALUES ($1::uuid, $2, $3, $4::uuid) ON CONFLICT (org_id, posting_key) DO NOTHING",
+            )
+            .bind(&le.org_id)
+            .bind(&posting_key)
+            .bind(&body_hash)
+            .bind(&le.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("insert orb_posting_guard {}: {e}", le.id))?;
+            let kept: String = sqlx::query_scalar(
+                "SELECT body_hash FROM orb_posting_guard WHERE org_id = $1::uuid AND posting_key = $2",
+            )
+            .bind(&le.org_id)
+            .bind(&posting_key)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| format!("read orb_posting_guard {}: {e}", le.id))?;
+            if kept != body_hash {
+                return Err(format!(
+                    "{} {}",
+                    crate::treasury::LEDGER_IDEMPOTENCY_CONFLICT,
+                    le.id
+                ));
+            }
         }
 
         let synced_treasury_ids: BTreeSet<&str> = snap
@@ -4011,6 +4106,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0008_SQL,
         MIGRATION_0009_SQL,
         MIGRATION_0010_SQL,
+        MIGRATION_0011_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
@@ -4029,8 +4125,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migration_bundles_contain_all_44_tables_and_enum_roundtrips() {
-        assert_eq!(distinct_table_count_in_migrations(), 44);
+    fn migration_bundles_contain_all_46_tables_and_enum_roundtrips() {
+        assert_eq!(distinct_table_count_in_migrations(), 46);
         let status_s = enum_to_db_str(&Status::AwaitingApproval).expect("status encode");
         assert_eq!(status_s, "AWAITING_APPROVAL");
         assert_eq!(
@@ -4216,6 +4312,52 @@ mod tests {
             .is_err());
         let none = pg.load_supplier_state(other).await.expect("other tenant");
         assert!(none.invoices.is_empty() && none.allocations.is_empty());
+        // A66: finance decisions are append only, one per invoice revision, and tenant isolated
+        let dec =
+            |n: u32, kind: &'static str, amount: u128, rev: u32| crate::suppliers::DecisionRec {
+                id: id(n),
+                org_id: org.into(),
+                treasury_id: id(12),
+                invoice_id: id(15),
+                leg_id: h('d'),
+                fact_id: h('e'),
+                actor_id: user.clone(),
+                decision: kind,
+                amount,
+                reason: "per receipt".into(),
+                prior_revision: rev,
+            };
+        pg.persist_supplier_delta(
+            org,
+            &Delta {
+                decisions: vec![dec(20, "ACCEPT", 60, 2)],
+                ..Delta::default()
+            },
+        )
+        .await
+        .expect("decision");
+        assert!(pg
+            .persist_supplier_delta(
+                org,
+                &Delta {
+                    decisions: vec![dec(21, "ACCEPT", 40, 2)],
+                    ..Delta::default()
+                },
+            )
+            .await
+            .is_err());
+        let d = pg.load_supplier_state(org).await.expect("load decisions");
+        assert_eq!(d.decisions.len(), 1);
+        assert_eq!(
+            (d.decisions[0].decision, d.decisions[0].amount),
+            ("ACCEPT", 60)
+        );
+        assert!(pg
+            .load_supplier_state(other)
+            .await
+            .unwrap()
+            .decisions
+            .is_empty());
     }
 
     #[tokio::test]

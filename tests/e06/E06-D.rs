@@ -1303,3 +1303,907 @@ async fn live_pg_e06_d_lifecycle_and_restart_hydration() {
     let _ = Delegation::clone;
     let _ = ErrorCode::StateConflict;
 }
+
+/// A66: balanced settlement journals, finance decisions, complete snapshot exports, isolated liabilities.
+mod a66 {
+    use crate::{
+        auth::{handle_challenge, handle_verify, sign_local_challenge, AuthState, CSRF_HEADER},
+        router_with_backend,
+        suppliers::reserve_allocation,
+        treasury::{
+            derive_scoped_hash, post_ledger, settlement_fact_id, AccountRow, BackendState,
+            IntentAggregate, QuoteRow, LEDGER_IDEMPOTENCY_CONFLICT,
+        },
+    };
+    use axum::http::header;
+    use ed25519_dalek::{Signer, SigningKey};
+    use orbitra_rail_common::{
+        AccountBinding, Action, BalanceObservation, BoundIntent, Bucket, ChainTransaction,
+        ClaimState, Intent, NetworkId, Outcome, Quote, Reservation, ReservationState, Role,
+        RouteId, Status, Treasury, User,
+    };
+    use serde_json::{json, Value};
+    use std::collections::BTreeMap;
+
+    const ORG: &str = "bbbbbbbb-bbbb-4bbb-8bbb-aaaaaaaaaaa1";
+    const ORG_X: &str = "bbbbbbbb-bbbb-4bbb-8bbb-aaaaaaaaaaa2";
+    const TRE: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1";
+    const U_ADMIN: &str = "bbbbbbbb-bbbb-4bbb-8bbb-cccccccccc01";
+    const U_OP: &str = "bbbbbbbb-bbbb-4bbb-8bbb-cccccccccc02";
+    const U_AUD: &str = "bbbbbbbb-bbbb-4bbb-8bbb-cccccccccc03";
+    const U_X: &str = "bbbbbbbb-bbbb-4bbb-8bbb-cccccccccc04";
+    const ACCT: &str = "bbbbbbbb-bbbb-4bbb-8bbb-dddddddddd01";
+    const ACCT2: &str = "bbbbbbbb-bbbb-4bbb-8bbb-dddddddddd02";
+    const STELLAR: &str = crate::treasury::STELLAR_USDC_ASSET_ID;
+    const SEPOLIA: &str = crate::treasury::SEPOLIA_USDC_ASSET_ID;
+    const NOW: u64 = 1_797_595_200;
+    const ORIGIN: &str = "http://localhost:3000";
+    const DUE: &str = "2027-01-15T00:00:00Z";
+    const BENEF: &str = "0x1111111111111111111111111111111111111111";
+
+    fn h(n: u8) -> String {
+        format!("0x{}", format!("{n:02x}").repeat(32))
+    }
+    fn iso(secs: u64) -> String {
+        crate::auth::format_utc_rfc3339(secs)
+    }
+    fn g_addr(seed: u8) -> (SigningKey, String) {
+        let sk = SigningKey::from_bytes(&[seed; 32]);
+        let a = stellar_strkey::ed25519::PublicKey(sk.verifying_key().to_bytes()).to_string();
+        (sk, a)
+    }
+
+    struct Sess {
+        cookie: String,
+        csrf: String,
+    }
+
+    async fn login(auth: &AuthState, org: &str, wallet: &str) -> Sess {
+        let mut hd = axum::http::HeaderMap::new();
+        hd.insert(header::ORIGIN, ORIGIN.parse().unwrap());
+        hd.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+        let body = format!(r#"{{"orgId":"{org}","wallet":"{wallet}","kind":"SEP10"}}"#);
+        let r = handle_challenge(auth, &hd, body.as_bytes(), "t")
+            .await
+            .unwrap();
+        let b = axum::body::to_bytes(r.into_body(), 16_384).await.unwrap();
+        let ch: orbitra_rail_common::Challenge = serde_json::from_slice(&b).unwrap();
+        let sig = sign_local_challenge(wallet, &ch.payload);
+        let vb = format!(r#"{{"challengeId":"{}","signature":"{sig}"}}"#, ch.id);
+        let v = handle_verify(auth, &hd, vb.as_bytes(), "t").await.unwrap();
+        Sess {
+            cookie: v.headers()[header::SET_COOKIE]
+                .to_str()
+                .unwrap()
+                .split(';')
+                .next()
+                .unwrap()
+                .to_owned(),
+            csrf: v.headers()[CSRF_HEADER].to_str().unwrap().to_owned(),
+        }
+    }
+
+    struct Env {
+        base: String,
+        auth: AuthState,
+        c: reqwest::Client,
+        backend: BackendState,
+        admin: Sess,
+        op: Sess,
+        aud: Sess,
+        other: Sess,
+        n: std::sync::atomic::AtomicU32,
+    }
+
+    impl Env {
+        async fn post(&self, s: &Sess, path: &str, body: Value) -> (u16, Value) {
+            let k = self.n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            let r = self
+                .c
+                .post(format!("{}{path}", self.base))
+                .header("Origin", ORIGIN)
+                .header("Cookie", &s.cookie)
+                .header(CSRF_HEADER, &s.csrf)
+                .header(
+                    "idempotency-key",
+                    format!("77777777-7777-4777-8777-{k:012}"),
+                )
+                .header("Content-Type", "application/json")
+                .body(body.to_string())
+                .send()
+                .await
+                .unwrap();
+            (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+        }
+        async fn get(&self, s: &Sess, path: &str) -> (u16, Value) {
+            let r = self
+                .c
+                .get(format!("{}{path}", self.base))
+                .header("Cookie", &s.cookie)
+                .send()
+                .await
+                .unwrap();
+            (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+        }
+        async fn upload(&self) -> Value {
+            let k = self.n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            let r = self
+                .c
+                .post(format!("{}/api/v1/treasuries/{TRE}/attachments", self.base))
+                .header("Origin", ORIGIN)
+                .header("Cookie", &self.admin.cookie)
+                .header(CSRF_HEADER, &self.admin.csrf)
+                .header(
+                    "idempotency-key",
+                    format!("88888888-8888-4888-8888-{k:012}"),
+                )
+                .header("Content-Type", "application/pdf")
+                .body(b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n".to_vec())
+                .send()
+                .await
+                .unwrap();
+            assert!(r.status().is_success());
+            r.json().await.unwrap()
+        }
+    }
+
+    async fn env() -> Env {
+        let (_, w_admin) = g_addr(21);
+        let (_, w_op) = g_addr(22);
+        let (_, w_aud) = g_addr(23);
+        let (_, w_x) = g_addr(24);
+        let auth = AuthState::empty(ORIGIN);
+        auth.set_fixed_now_secs(NOW);
+        auth.seed_org(ORG, "Org A");
+        auth.seed_org(ORG_X, "Org X");
+        for (id, org, w, role) in [
+            (U_ADMIN, ORG, &w_admin, Role::Admin),
+            (U_OP, ORG, &w_op, Role::Operator),
+            (U_AUD, ORG, &w_aud, Role::Auditor),
+            (U_X, ORG_X, &w_x, Role::Admin),
+        ] {
+            auth.seed_user(User {
+                id: id.into(),
+                org_id: org.into(),
+                wallet: w.clone(),
+                role,
+                enabled: true,
+            });
+        }
+        let backend = BackendState::empty();
+        backend.seed_org(ORG, "Org A", "2026-12-18T12:00:00Z");
+        backend.seed_org(ORG_X, "Org X", "2026-12-18T12:00:00Z");
+        backend.seed_treasury(
+            Treasury {
+                id: TRE.into(),
+                org_id: ORG.into(),
+                name: "T".into(),
+                contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4".into(),
+                epoch: h(0x11),
+                paused: false,
+                created_at: "2026-12-18T12:00:00Z".into(),
+            },
+            vec![],
+            vec![],
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = router_with_backend(auth.clone(), Some(backend.clone()));
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        Env {
+            base: format!("http://{addr}"),
+            auth: auth.clone(),
+            c: reqwest::Client::new(),
+            admin: login(&auth, ORG, &w_admin).await,
+            op: login(&auth, ORG, &w_op).await,
+            aud: login(&auth, ORG, &w_aud).await,
+            other: login(&auth, ORG_X, &w_x).await,
+            backend,
+            n: std::sync::atomic::AtomicU32::new(0),
+        }
+    }
+
+    fn quote(id: &str, account: &str) -> Quote {
+        Quote {
+            id: id.to_owned(),
+            org_id: ORG.to_owned(),
+            treasury_id: TRE.to_owned(),
+            account_id: account.to_owned(),
+            route: RouteId::CctpSepoliaStellarUsdcV1,
+            asset: SEPOLIA.to_owned(),
+            gross: "1000000".to_owned(),
+            beneficiary: BENEF.to_owned(),
+            action: Action::Transfer,
+            destination_asset: STELLAR.to_owned(),
+            fee: "10000".to_owned(),
+            fee_cap: "10000".to_owned(),
+            native_asset: "eip155:11155111/native/ETH".to_owned(),
+            native_cap: "100000".to_owned(),
+            minimum: "990000".to_owned(),
+            expires_at: iso(NOW + 60),
+            snapshot: "0xaa".to_owned(),
+        }
+    }
+
+    /// Insert one intent for the account and, when `obs` is set, observe its destination receipt.
+    fn put_intent(
+        b: &BackendState,
+        k: u8,
+        account: &str,
+        status: Status,
+        gross: i128,
+        hold: Option<u128>,
+    ) -> String {
+        let id = format!("bbbbbbbb-bbbb-4bbb-8bbb-eeeeeeeeee{k:02}");
+        let qid = format!("bbbbbbbb-bbbb-4bbb-8bbb-ffffffffff{k:02}");
+        let mut s = b.store.write().unwrap();
+        let qrow = s.alloc_row_no();
+        s.quotes.insert(
+            qid.clone(),
+            QuoteRow {
+                row_no: qrow,
+                quote: quote(&qid, account),
+                quote_hash: h(0x77),
+                account_network: NetworkId::Eip15511155111,
+            },
+        );
+        let bound = BoundIntent {
+            epoch: [0x11; 32],
+            org: [0x22; 16],
+            treasury: stellar_strkey::Contract([9u8; 32]).to_string(),
+            network_hash: [0x33; 32],
+            version: 1,
+            policy_hash: [0x44; 32],
+            proposer: g_addr(1).1,
+            grant_id: [0x55; 32],
+            route: 2,
+            chain_id: 11_155_111,
+            source_asset: SEPOLIA.to_owned(),
+            destination_asset: STELLAR.to_owned(),
+            gross,
+            beneficiary: [0x11; 20],
+            action: 0,
+            handler: [0; 20],
+            minimum: 990_000,
+            fee_cap: 10_000,
+            native_cap: 100_000,
+            quote_hash: [0x77; 32],
+            nonce: [0x88; 32],
+            deadline: NOW + 3600,
+        };
+        let row_no = s.alloc_row_no();
+        s.intents.insert(
+            id.clone(),
+            IntentAggregate {
+                row_no,
+                intent: Intent {
+                    id: id.clone(),
+                    org_id: ORG.to_owned(),
+                    treasury_id: TRE.to_owned(),
+                    quote_id: qid,
+                    policy_id: h(0x01),
+                    proposer_id: U_ADMIN.to_owned(),
+                    nonce: h(0x88),
+                    digest: h(0x06),
+                    deadline: iso(NOW + 3600),
+                    status,
+                    revision: 1,
+                },
+                bound,
+                assisted_funding: false,
+                transitions: Vec::new(),
+                approvals: BTreeMap::new(),
+                reservation: hold.map(|g| Reservation {
+                    id: format!("bbbbbbbb-bbbb-4bbb-8bbb-9999999999{k:02}"),
+                    org_id: ORG.to_owned(),
+                    intent_id: id.clone(),
+                    gross: g.to_string(),
+                    asset: SEPOLIA.to_owned(),
+                    expires_at: iso(NOW + 600),
+                    state: ReservationState::Held,
+                }),
+                attempts: Vec::new(),
+                chain_txs: vec![ChainTransaction {
+                    id: format!("bbbbbbbb-bbbb-4bbb-8bbb-8888888888{k:02}"),
+                    org_id: ORG.to_owned(),
+                    network: NetworkId::Eip15511155111,
+                    tx_hash: h(0xa0 + k),
+                    height: "1".to_owned(),
+                    block_hash: h(0xa0 + k),
+                    result: Outcome::Confirmed,
+                    fee_asset: SEPOLIA.to_owned(),
+                    fee: "0".to_owned(),
+                    observed_at: iso(NOW),
+                }],
+                provider_message: None,
+                receipt: None,
+                dest_actions: Vec::new(),
+                recovery_claims: Vec::new(),
+                funded_at_secs: None,
+                action_failed: false,
+                last_action_attempt: 0,
+            },
+        );
+        id
+    }
+
+    /// One settled leg: gross 1_000_000 (6 dp), source fee 10_000, 9_900_000 received (7 dp).
+    fn settled_leg(b: &BackendState, k: u8, ok: bool) -> (String, String, String, String) {
+        let id = put_intent(b, k, ACCT, Status::Pending, 1_000_000, None);
+        let (dst, msg) = (h(0xc0 + k), h(0xd0 + k));
+        b.observe_destination_outcome(ORG, &id, &dst, &msg, 9_900_000, 10_000, ok, NOW)
+            .unwrap();
+        (
+            id.clone(),
+            settlement_fact_id(ORG, &id, &msg),
+            h(0xa0 + k),
+            dst,
+        )
+    }
+
+    async fn supplier_and_payee(e: &Env) -> (String, String) {
+        let (st, v) = e
+            .post(
+                &e.admin,
+                &format!("/api/v1/treasuries/{TRE}/suppliers"),
+                json!({"name": "Acme Ltd", "ownerId": U_ADMIN}),
+            )
+            .await;
+        assert_eq!(st, 201, "{v}");
+        let sid = v["id"].as_str().unwrap().to_owned();
+        let (sk, addr) = g_addr(31);
+        let (st, p) = e
+            .post(
+                &e.admin,
+                &format!("/api/v1/treasuries/{TRE}/suppliers/{sid}/payees"),
+                json!({"revision": 1, "network": "stellar:testnet", "asset": STELLAR, "address": addr}),
+            )
+            .await;
+        assert_eq!(st, 201, "{p}");
+        let pid = p["id"].as_str().unwrap().to_owned();
+        let (st, c) = e
+            .post(
+                &e.op,
+                &format!("/api/v1/treasuries/{TRE}/payees/{pid}/challenge"),
+                json!({"revision": 2}),
+            )
+            .await;
+        assert_eq!(st, 200, "{c}");
+        let payload = c["payload"].as_str().unwrap();
+        let raw = String::from_utf8(crate::auth::base64_decode(payload).unwrap()).unwrap();
+        let nonce = format!(
+            "0x{}",
+            raw.lines().find_map(|l| l.strip_prefix("nonce:")).unwrap()
+        );
+        let sig = crate::auth::base64_encode(
+            &sk.sign(&crate::auth::base64_decode(payload).unwrap())
+                .to_bytes(),
+        );
+        let (st, v) = e
+            .post(
+                &e.op,
+                &format!("/api/v1/treasuries/{TRE}/payees/{pid}/verify"),
+                json!({"revision": 2, "nonce": nonce, "signature": sig}),
+            )
+            .await;
+        assert_eq!(st, 200, "{v}");
+        (sid, pid)
+    }
+
+    async fn invoice(e: &Env, sid: &str, number: &str, amount: &str) -> String {
+        let att = e.upload().await;
+        let (st, v) = e
+            .post(
+                &e.admin,
+                &format!("/api/v1/treasuries/{TRE}/invoices"),
+                json!({"supplierId": sid, "invoiceNumber": number, "asset": STELLAR, "scale": 7,
+                       "amount": amount, "dueAt": DUE, "attachmentId": att["id"], "attachmentDigest": att["digest"]}),
+            )
+            .await;
+        assert_eq!(st, 201, "{v}");
+        v["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn revision(e: &Env, id: &str) -> u64 {
+        let (_, l) = e
+            .get(&e.admin, &format!("/api/v1/treasuries/{TRE}/invoices"))
+            .await;
+        l["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == id)
+            .unwrap()["revision"]
+            .as_u64()
+            .unwrap()
+    }
+
+    async fn decide(
+        e: &Env,
+        s: &Sess,
+        inv: &str,
+        decision: &str,
+        fact: &str,
+        leg: &str,
+        amount: &str,
+    ) -> (u16, Value) {
+        let rev = revision(e, inv).await;
+        e.post(
+            s,
+            &format!("/api/v1/treasuries/{TRE}/invoices/{inv}/decisions"),
+            json!({"revision": rev, "decision": decision, "factId": fact, "legId": leg,
+                   "amount": amount, "reason": "per receipt"}),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn b2b_15_balanced_journals_export_all_pages_under_concurrent_writes() {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-1042", "40000000").await;
+        let (i1, f1, s1, d1) = settled_leg(&e.backend, 1, true);
+        let (_, f2, s2, d2) = settled_leg(&e.backend, 2, false);
+        let (_, f3, s3, d3) = settled_leg(&e.backend, 3, true);
+        let leg = |n: u8| h(0x60 + n);
+        // leg 1 accepted in full; the reserving actor is the admin, the operator decides.
+        reserve_allocation(
+            &e.auth,
+            &e.backend,
+            ORG,
+            &inv,
+            &pid,
+            &leg(1),
+            &f1,
+            9_900_000,
+            U_ADMIN,
+            "t",
+        )
+        .await
+        .unwrap();
+        let (st, v) = decide(&e, &e.op, &inv, "ACCEPT", &f1, &leg(1), "9900000").await;
+        assert_eq!((st, v["state"].as_str()), (200, Some("PARTIAL")), "{v}");
+        // leg 2 failed at the destination: funds sit in the claim, finance disputes and later resolves
+        reserve_allocation(
+            &e.auth,
+            &e.backend,
+            ORG,
+            &inv,
+            &pid,
+            &leg(2),
+            &f2,
+            9_900_000,
+            U_ADMIN,
+            "t",
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            decide(&e, &e.op, &inv, "DISPUTE", &f2, &leg(2), "0")
+                .await
+                .0,
+            200
+        );
+        assert_eq!(
+            decide(&e, &e.op, &inv, "RESOLVE", &f2, &leg(2), "0")
+                .await
+                .0,
+            200
+        );
+        // leg 3 partial net: 6_000_000 of the 9_900_000 received, accepted once
+        reserve_allocation(
+            &e.auth,
+            &e.backend,
+            ORG,
+            &inv,
+            &pid,
+            &leg(3),
+            &f3,
+            9_900_000,
+            U_ADMIN,
+            "t",
+        )
+        .await
+        .unwrap();
+        let (st, v) = decide(&e, &e.op, &inv, "ACCEPT", &f3, &leg(3), "6000000").await;
+        assert_eq!(
+            (st, v["state"].as_str(), v["outstanding"].as_str()),
+            (200, Some("PARTIAL"), Some("24100000")),
+            "{v}"
+        );
+        assert_eq!(
+            decide(&e, &e.op, &inv, "CLOSE", &f3, &leg(3), "0").await.0,
+            200
+        );
+
+        // three pages of two, with writes landing between the pages
+        let base =
+            format!("/api/v1/treasuries/{TRE}/reports?format=journal&invoiceId={inv}&limit=2");
+        let (st, p1) = e.get(&e.admin, &base).await;
+        assert_eq!(st, 200, "{p1}");
+        assert_eq!(p1["items"].as_array().unwrap().len(), 2);
+        let (_, f4, _, _) = settled_leg(&e.backend, 4, true);
+        let inv2 = invoice(&e, &sid, "INV-2000", "9900000").await;
+        reserve_allocation(
+            &e.auth,
+            &e.backend,
+            ORG,
+            &inv2,
+            &pid,
+            &leg(4),
+            &f4,
+            9_900_000,
+            U_ADMIN,
+            "t",
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            decide(&e, &e.op, &inv2, "ACCEPT", &f4, &leg(4), "9900000")
+                .await
+                .0,
+            200
+        );
+        let c1 = p1["next"].as_str().unwrap();
+        let (_, p2) = e.get(&e.admin, &format!("{base}&cursor={c1}")).await;
+        let c2 = p2["next"].as_str().unwrap();
+        assert_ne!(c2, "END");
+        let (_, p3) = e.get(&e.admin, &format!("{base}&cursor={c2}")).await;
+        assert_eq!(p3["next"], "END");
+        let all: Vec<&Value> = [&p1, &p2, &p3]
+            .iter()
+            .flat_map(|p| p["items"].as_array().unwrap().iter())
+            .collect();
+        assert_eq!(
+            all.len(),
+            5,
+            "exactly the five INV-1042 decisions, none duplicated or lost"
+        );
+        let ids: std::collections::BTreeSet<_> = all
+            .iter()
+            .map(|i| i["decisionId"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids.len(), 5);
+        assert!(all.iter().all(|i| i["invoiceNumber"] == "INV-1042"));
+        let kinds: Vec<_> = all
+            .iter()
+            .map(|i| i["decision"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["ACCEPT", "DISPUTE", "RESOLVE", "ACCEPT", "CLOSE"]);
+
+        // gross, fees, net, received, liability, disposition and both transaction references per leg
+        let (a1, d, a3) = (all[0], all[1], all[3]);
+        for (leg_item, src, dst, disp, liab) in [
+            (a1, &s1, &d1, "COMPLETED", "0"),
+            (d, &s2, &d2, "CLAIM_FUNDED", "9900000"),
+            (a3, &s3, &d3, "COMPLETED", "0"),
+        ] {
+            assert_eq!(leg_item["settled"], true);
+            assert_eq!(leg_item["balanced"], true, "{leg_item}");
+            assert_eq!(
+                [
+                    &leg_item["gross"],
+                    &leg_item["fee"],
+                    &leg_item["net"],
+                    &leg_item["received"],
+                    &leg_item["liability"]
+                ]
+                .map(|v| v.as_str().unwrap()),
+                ["1000000", "10000", "990000", "9900000", liab]
+            );
+            assert_eq!(leg_item["disposition"], disp);
+            assert_eq!(leg_item["sourceTx"], src.as_str());
+            assert_eq!(leg_item["destinationTx"], dst.as_str());
+            // debits balance credits per asset for the leg
+            for t in leg_item["totals"].as_array().unwrap() {
+                assert_eq!(t["debit"], t["credit"]);
+            }
+            let by_asset = |asset: &str| -> u128 {
+                leg_item["entries"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|x| x["asset"] == asset)
+                    .map(|x| x["amount"].as_str().unwrap().parse::<u128>().unwrap())
+                    .sum()
+            };
+            assert_eq!(
+                by_asset(SEPOLIA),
+                1_000_000,
+                "fee + settled = gross on the source asset"
+            );
+            assert_eq!(by_asset(STELLAR), 9_900_000);
+        }
+        assert_eq!(
+            (a3["amount"].as_str(), a3["actorId"].as_str()),
+            (Some("6000000"), Some(U_OP))
+        );
+        // a fresh export sees the later decision on the other obligation, the pinned one did not
+        let (_, fresh) = e
+            .get(
+                &e.admin,
+                &format!("/api/v1/treasuries/{TRE}/reports?format=journal&limit=50"),
+            )
+            .await;
+        assert_eq!(fresh["items"].as_array().unwrap().len(), 6);
+
+        // cursor bound to actor and treasury filter; another tenant cannot load the export by id
+        assert_eq!(e.get(&e.op, &format!("{base}&cursor={c1}")).await.0, 400);
+        assert_eq!(e.get(&e.other, &base).await.0, 404);
+        assert_eq!(e.get(&e.aud, &base).await.0, 200);
+        assert_eq!(
+            e.get(
+                &e.admin,
+                &format!("/api/v1/treasuries/{TRE}/reports?invoiceId={inv}")
+            )
+            .await
+            .0,
+            400
+        );
+
+        // changed posting: same key, different body is a conflict and leaves the ledger and receipt alone
+        let before = e.backend.store.read().unwrap().ledger.len();
+        let err = e
+            .backend
+            .observe_destination_outcome(ORG, &i1, &d1, &h(0xd1), 9_900_001, 10_000, true, NOW)
+            .unwrap_err();
+        assert_eq!(err, LEDGER_IDEMPOTENCY_CONFLICT);
+        assert_eq!(e.backend.store.read().unwrap().ledger.len(), before);
+        let mut s = e.backend.store.write().unwrap();
+        assert_eq!(
+            post_ledger(
+                &mut s,
+                ORG,
+                TRE,
+                SEPOLIA,
+                Bucket::Fees,
+                Bucket::Transit,
+                10_001,
+                &d1,
+                &format!("source_fee:{i1}"),
+                &iso(NOW)
+            )
+            .unwrap_err(),
+            LEDGER_IDEMPOTENCY_CONFLICT
+        );
+        assert!(post_ledger(
+            &mut s,
+            ORG,
+            TRE,
+            SEPOLIA,
+            Bucket::Fees,
+            Bucket::Transit,
+            10_000,
+            &d1,
+            &format!("source_fee:{i1}"),
+            &iso(NOW)
+        )
+        .is_ok());
+        drop(s);
+        // fee above gross cannot form a balanced journal
+        let bad = put_intent(&e.backend, 9, ACCT, Status::Pending, 1_000, None);
+        assert!(e
+            .backend
+            .observe_destination_outcome(ORG, &bad, &h(0xc9), &h(0xd9), 1, 2_000, true, NOW)
+            .is_err());
+        assert!(e.backend.store.read().unwrap().intents[&bad]
+            .receipt
+            .is_none());
+        let _ = derive_scoped_hash(b"x", &[]);
+    }
+
+    #[tokio::test]
+    async fn b2b_05_finance_decisions_reject_own_acceptance_over_receipt_and_double_use_of_a_fact()
+    {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-1042", "100").await;
+        let (_, f1, _, _) = settled_leg(&e.backend, 1, true);
+        let leg = h(0x61);
+        // own acceptance: the operator raised the payment, so the same operator cannot accept it
+        reserve_allocation(
+            &e.auth, &e.backend, ORG, &inv, &pid, &leg, &f1, 100, U_OP, "t",
+        )
+        .await
+        .unwrap();
+        let (st, v) = decide(&e, &e.op, &inv, "ACCEPT", &f1, &leg, "60").await;
+        assert_eq!(
+            (st, v["code"].as_str()),
+            (403, Some("DUTY_CONFLICT")),
+            "{v}"
+        );
+        assert_eq!(
+            decide(&e, &e.admin, &inv, "ACCEPT", &f1, &leg, "60")
+                .await
+                .0,
+            403
+        );
+        // a fact that names a receipt bounds the accepted amount to what arrived
+        let inv_big = invoice(&e, &sid, "INV-77", "99999999999").await;
+        let (_, f2, _, _) = settled_leg(&e.backend, 2, true);
+        reserve_allocation(
+            &e.auth,
+            &e.backend,
+            ORG,
+            &inv_big,
+            &pid,
+            &h(0x62),
+            &f2,
+            99_999_999_999,
+            U_ADMIN,
+            "t",
+        )
+        .await
+        .unwrap();
+        let (st, v) = decide(&e, &e.op, &inv_big, "ACCEPT", &f2, &h(0x62), "9900001").await;
+        assert_eq!(
+            (st, v["code"].as_str()),
+            (422, Some("INVALID_AMOUNT")),
+            "{v}"
+        );
+        assert_eq!(
+            decide(&e, &e.op, &inv_big, "ACCEPT", &f2, &h(0x62), "9900000")
+                .await
+                .0,
+            200
+        );
+        // the same receipt cannot fund a second obligation
+        let inv_c = invoice(&e, &sid, "INV-78", "5000000").await;
+        reserve_allocation(
+            &e.auth,
+            &e.backend,
+            ORG,
+            &inv_c,
+            &pid,
+            &h(0x63),
+            &f2,
+            1,
+            U_ADMIN,
+            "t",
+        )
+        .await
+        .unwrap();
+        let (st, v) = decide(&e, &e.op, &inv_c, "ACCEPT", &f2, &h(0x63), "1").await;
+        assert_eq!(
+            (st, v["code"].as_str()),
+            (422, Some("INVALID_AMOUNT")),
+            "{v}"
+        );
+    }
+
+    #[tokio::test]
+    async fn risk_01_each_exposure_counts_once_per_account() {
+        let e = env().await;
+        for (acct, n) in [(ACCT, 1u8), (ACCT2, 2)] {
+            e.backend.seed_account(AccountBinding {
+                id: acct.to_owned(),
+                org_id: ORG.to_owned(),
+                treasury_id: TRE.to_owned(),
+                network: NetworkId::Eip15511155111,
+                address: format!("0x{}", format!("{n:02x}").repeat(20)),
+                verified_at: iso(NOW),
+                enabled: true,
+            });
+            e.backend.seed_balance_observation(BalanceObservation {
+                id: format!("bbbbbbbb-bbbb-4bbb-8bbb-1111111111{n:02}"),
+                org_id: ORG.to_owned(),
+                treasury_id: TRE.to_owned(),
+                account_id: acct.to_owned(),
+                asset: SEPOLIA.to_owned(),
+                height: "10".to_owned(),
+                block_hash: h(0x20 + n),
+                observed: "100".to_owned(),
+                observed_at: iso(NOW),
+            });
+        }
+        // 100 observed on account 1; 20 held; 10 already debited and in flight (observed already net of it)
+        put_intent(&e.backend, 1, ACCT, Status::Reserved, 20, Some(20));
+        put_intent(&e.backend, 2, ACCT, Status::Pending, 10, None);
+        let (st, v) = e
+            .get(&e.admin, &format!("/api/v1/treasuries/{TRE}/balances"))
+            .await;
+        assert_eq!(st, 200, "{v}");
+        let row = |acct: &str| -> Value {
+            v["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|b| b["observation"]["accountId"] == acct)
+                .unwrap()
+                .clone()
+        };
+        let a = row(ACCT);
+        assert_eq!(
+            [&a["available"], &a["held"], &a["inFlight"]].map(|x| x.as_str().unwrap()),
+            ["80", "20", "10"]
+        );
+        // the second account is untouched: nothing is duplicated across accounts
+        let b = row(ACCT2);
+        assert_eq!(
+            [&b["available"], &b["held"], &b["inFlight"], &b["received"]]
+                .map(|x| x.as_str().unwrap()),
+            ["100", "0", "0", "0"]
+        );
+    }
+
+    #[tokio::test]
+    async fn set_07_each_leg_claim_is_isolated_and_other_tenants_cannot_load_it() {
+        use crate::treasury::{GovernanceAction, PreparationRecord};
+        use orbitra_rail_common::Phase;
+        let e = env().await;
+        let (ia, _, _, da) = settled_leg(&e.backend, 1, false);
+        let (_ib, _, _, _) = settled_leg(&e.backend, 2, false);
+        {
+            // another tenant's claim on the same asset does not fund this one
+            let mut s = e.backend.store.write().unwrap();
+            post_ledger(
+                &mut s,
+                ORG_X,
+                TRE,
+                STELLAR,
+                Bucket::Claim,
+                Bucket::Opening,
+                50_000_000,
+                &h(0xee),
+                "dest_claim_funded:x",
+                &iso(NOW),
+            )
+            .unwrap();
+            // leg A claims more than leg A funded; leg B's funds would cover it in an aggregate bucket
+            s.intents.get_mut(&ia).unwrap().recovery_claims[0].remaining = "19800000".to_owned();
+            s.preparations.insert(
+                "p1".to_owned(),
+                PreparationRecord {
+                    id: "p1".to_owned(),
+                    org_id: ORG.to_owned(),
+                    subject_id: ia.clone(),
+                    treasury_id: TRE.to_owned(),
+                    phase: Phase::Reclaim,
+                    signer: BENEF.to_owned(),
+                    network: NetworkId::Eip15511155111,
+                    nonce: "n".to_owned(),
+                    digest: h(0x06),
+                    unsigned_b64: String::new(),
+                    expires_at: iso(NOW + 60),
+                    expires_at_secs: NOW + 60,
+                    tx_hash: Some(h(0xf1)),
+                    closed: false,
+                    projection_state: "UNAPPLIED".to_owned(),
+                    verified_observation_id: None,
+                    quarantine_reason: None,
+                    reserved_subject_id: None,
+                    action: GovernanceAction::IntentReclaim {
+                        intent_id: ia.clone(),
+                        digest: h(0x06),
+                    },
+                },
+            );
+        }
+        let _ = (&da, ClaimState::Recoverable);
+        assert!(e
+            .backend
+            .observe_preparation_finalized(&e.auth, "p1", NOW)
+            .is_err());
+        let s = e.backend.store.read().unwrap();
+        assert_eq!(
+            s.preparations["p1"].quarantine_reason.as_deref(),
+            Some("RECLAIM_EXCEEDS_ISOLATED_CLAIM")
+        );
+        assert_eq!(
+            s.intents[&ia].recovery_claims[0].state,
+            ClaimState::Recoverable
+        );
+        assert_eq!(
+            crate::treasury::intent_claim_funded(&s, ORG, TRE, &ia, STELLAR),
+            9_900_000
+        );
+        assert_eq!(
+            crate::treasury::intent_claim_funded(&s, ORG_X, TRE, &ia, STELLAR),
+            0,
+            "another org loads nothing"
+        );
+        let _ = AccountRow::clone;
+    }
+}
