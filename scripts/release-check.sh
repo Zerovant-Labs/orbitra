@@ -10,6 +10,8 @@ bash scripts/check-schema.sh
 bash scripts/test-classifier.sh
 bash scripts/scan-secrets.sh
 bash scripts/audit-coverage.sh
+node scripts/proof-matrix.mjs verify
+node --test tests/lead/provenance.mjs
 
 if [[ "${ORBITRA_MODE:-LOCAL}" != "TESTNET" ]]; then
   echo "Release promotion blocked: set ORBITRA_MODE=TESTNET with a verified testnet manifest and live L01-L08 evidence." >&2
