@@ -645,8 +645,10 @@ fn set_07_post_rejects_negative_non_bridge_buckets_but_bridge_may_go_negative() 
         !exercised.is_empty(),
         "at least one guarded bucket must be reachable: {exercised:?}"
     );
+    // A22fix: Bridge->Free from an unfunded Bridge would mint Free; rejected, nothing committed.
     let (mut ledger, [org_a, tre_a, _, _]) = set07_funded_pair();
-    crate::ledger::post(
+    let before = ledger.entries().len();
+    let r = crate::ledger::post(
         &mut ledger,
         &[set07_posting(
             &org_a,
@@ -656,8 +658,15 @@ fn set_07_post_rejects_negative_non_bridge_buckets_but_bridge_may_go_negative() 
             "5",
             8,
         )],
-    )
-    .expect("bridge is the funding source and may go negative");
+    );
+    assert!(matches!(
+        r,
+        Err(LedgerError::Overdraw {
+            bucket: Bucket::Bridge,
+            ..
+        })
+    ));
+    assert_eq!(ledger.entries().len(), before);
     ledger.verify_conservation().expect("conserved");
 }
 
