@@ -1,0 +1,12 @@
+{
+  "case": "B2B-04",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "c2c2872",
+  "branch": "work/A64/g1",
+  "result": "PASS (local, in-process router)",
+  "test": "cargo test -p orbitra-api a64::b2b_04_payable_binds_invoice_amount_asset_due_date_and_private_digest",
+  "expected": "INV-1042 created 201 with OPEN, outstanding=amount, scale 7, canonical dueAt; unknown/malformed attachment 404; altered digest 400; wrong scale 400; amounts 0/007/-1/1.5/empty 422 INVALID_AMOUNT; bad date 400; foreign asset 422; auditor 403; other tenant 404 on create/list/download; suspended supplier 409",
+  "actual": "matches (see assertions in tests/e06/E06-B.rs mod a64)",
+  "limitations": "Local in-memory path; DB persistence proven separately by live_pg_a64_obligations_round_trip_and_database_guards. No live or testnet call."
+}
