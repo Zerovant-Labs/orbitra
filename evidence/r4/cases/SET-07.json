@@ -1,0 +1,17 @@
+{
+  "task": "F02",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "bf5b769",
+  "candidateSha": "96080b71d9adf8a31cfe2fca0e14b39dfc8dba9c",
+  "branch": "work/F02/g1",
+  "case": "SET-07",
+  "result": "PARTIAL",
+  "proven": "two tenants sharing an asset keep isolated (org,treasury,asset) balances; crossed keys read 0; verify_conservation catches an over-debit as a negative bucket",
+  "open": "post() itself accepts the over-debit; reproducer set_07_post_rejects_debit_above_isolated_balance fails with --include-ignored; fix is in ledger.rs outside the F02 packet",
+  "tests": [
+    "e02_c_tests::set_07_two_tenants_sharing_an_asset_have_isolated_balances",
+    "e02_c_tests::set_07_overdebit_is_caught_by_conservation_check_today",
+    "e02_c_tests::set_07_post_rejects_debit_above_isolated_balance (ignored, failing)"
+  ]
+}

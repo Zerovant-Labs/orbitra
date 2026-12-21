@@ -1,0 +1,15 @@
+{
+  "task": "F02",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "bf5b769",
+  "candidateSha": "96080b71d9adf8a31cfe2fca0e14b39dfc8dba9c",
+  "branch": "work/F02/g1",
+  "case": "EVD-02",
+  "result": "PASS for settlement projection",
+  "proven": "single-leg receipt projects exactly one ReceiptLeg with net, beneficiary, state, finality; missing event id or beneficiary errors; stripped beneficiary, Unknown finality and empty set fail receipt_legs_complete",
+  "limit": "legId is SHA-256 scoped hash over event id, intent id, position 0, not keccak256 of plan digest; wire ReceiptLeg has no separate event index; API and UI consumers not wired",
+  "tests": [
+    "e02_c_tests::evd_02_single_leg_receipt_projects_one_complete_leg"
+  ]
+}
