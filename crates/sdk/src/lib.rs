@@ -3371,6 +3371,545 @@ pub mod json {
     }
 }
 
+/// Receipt-bundle verification. `verify_receipt` is offline: it proves bundle
+/// integrity only and never establishes current finality. `recheck_receipt`
+/// asks independent endpoints for the receipt fresh; any failure is UNKNOWN.
+pub mod verify {
+    use super::*;
+    use crate::json::Value;
+
+    pub const BUNDLE_VERSION: i64 = 1;
+    pub const EVENTS_REQUIRED: [&str; 3] = ["SOURCE_TX", "DESTINATION_RECEIPT", "LEDGER_POST"];
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct CommitmentLeg {
+        pub position: u32,
+        pub beneficiary: String,
+        pub payee_version_id: String,
+        pub minimum: String,
+    }
+
+    /// Canonical terms of the approved action. Leg order is significant.
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Commitment {
+        pub obligation_id: String,
+        pub revision: u32,
+        pub quote_id: String,
+        pub deadline: String,
+        pub policy_digest: String,
+        pub fee_ceiling: String,
+        pub legs: Vec<CommitmentLeg>,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Bundle {
+        pub receipt: Receipt,
+        pub commitment: Commitment,
+        pub commitment_digest: String,
+        /// Finality recorded when the bundle was captured; never current.
+        pub finality: Option<ReceiptLegFinality>,
+        pub ledger_actual: String,
+        pub events: Vec<String>,
+        pub manifest_expires_at: String,
+        pub bundle_digest: String,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Finding {
+        pub code: &'static str,
+        pub detail: String,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub enum CurrentFinality {
+        /// Offline checks can never establish this; run `recheck_receipt`.
+        NotEstablished,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct OfflineReport {
+        pub findings: Vec<Finding>,
+        pub current_finality: CurrentFinality,
+    }
+
+    impl OfflineReport {
+        /// True means integrity checks passed; it does not mean completion.
+        pub fn integrity_ok(&self) -> bool {
+            self.findings.is_empty()
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum RecheckOutcome {
+        Confirmed,
+        Pending,
+        Conflict,
+        Unknown,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct EndpointResult {
+        pub endpoint: String,
+        pub outcome: RecheckOutcome,
+        pub code: &'static str,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct RecheckReport {
+        pub outcome: RecheckOutcome,
+        pub endpoints: Vec<EndpointResult>,
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        let mut s = String::from("0x");
+        for b in bytes {
+            s.push_str(&format!("{b:02x}"));
+        }
+        s
+    }
+
+    fn digest(domain: &str, fields: &[&str]) -> String {
+        let mut pre = domain.as_bytes().to_vec();
+        for f in fields {
+            pre.push(0);
+            pre.extend_from_slice(f.as_bytes());
+        }
+        hex(&sha256_bytes(&pre))
+    }
+
+    /// sha256 over `ORBITRA/ACTION_COMMITMENT/1` and the fields in fixed order.
+    pub fn commitment_digest(c: &Commitment) -> String {
+        let revision = c.revision.to_string();
+        let count = c.legs.len().to_string();
+        let positions: Vec<String> = c.legs.iter().map(|l| l.position.to_string()).collect();
+        let mut f: Vec<&str> = vec![
+            &c.obligation_id,
+            &revision,
+            &c.quote_id,
+            &c.deadline,
+            &c.policy_digest,
+            &c.fee_ceiling,
+            &count,
+        ];
+        for (l, p) in c.legs.iter().zip(&positions) {
+            f.extend([p.as_str(), &l.beneficiary, &l.payee_version_id, &l.minimum]);
+        }
+        digest("ORBITRA/ACTION_COMMITMENT/1", &f)
+    }
+
+    /// sha256 over `ORBITRA/RECEIPT_BUNDLE/1` and every other bundle field.
+    pub fn bundle_digest(b: &Bundle) -> String {
+        let r = &b.receipt;
+        let fin = b.finality.as_ref().map_or("", finality_str);
+        let events = b.events.join(",");
+        digest(
+            "ORBITRA/RECEIPT_BUNDLE/1",
+            &[
+                &r.id,
+                &r.org_id,
+                &r.intent_id,
+                &r.message_id,
+                &r.tx_id,
+                &r.asset,
+                &r.actual,
+                &r.fee,
+                &r.beneficiary,
+                &r.observed_at,
+                &b.commitment_digest,
+                fin,
+                &b.ledger_actual,
+                &events,
+                &b.manifest_expires_at,
+            ],
+        )
+    }
+
+    fn finality_str(f: &ReceiptLegFinality) -> &'static str {
+        match f {
+            ReceiptLegFinality::Unknown => "UNKNOWN",
+            ReceiptLegFinality::Provisional => "PROVISIONAL",
+            ReceiptLegFinality::Final => "FINAL",
+        }
+    }
+
+    fn bad(msg: &str) -> OrbitraError {
+        OrbitraError::invalid_request(format!("Bundle: {msg}"))
+    }
+
+    fn take(o: &mut BTreeMap<String, Value>, k: &str) -> Result<Value, OrbitraError> {
+        o.remove(k).ok_or_else(|| bad(&format!("missing {k}")))
+    }
+
+    fn s(v: Value, k: &str) -> Result<String, OrbitraError> {
+        match v {
+            Value::Str(x) if !x.contains('\0') => Ok(x),
+            _ => Err(bad(&format!("{k} must be a string"))),
+        }
+    }
+
+    fn n(v: Value, k: &str) -> Result<u32, OrbitraError> {
+        match v {
+            Value::Int(x) => u32::try_from(x).map_err(|_| bad(&format!("{k} out of range"))),
+            _ => Err(bad(&format!("{k} must be an integer"))),
+        }
+    }
+
+    fn obj(v: Value, k: &str) -> Result<BTreeMap<String, Value>, OrbitraError> {
+        match v {
+            Value::Object(m) => Ok(m),
+            _ => Err(bad(&format!("{k} must be an object"))),
+        }
+    }
+
+    fn done(o: BTreeMap<String, Value>, k: &str) -> Result<(), OrbitraError> {
+        match o.into_keys().next() {
+            Some(extra) => Err(bad(&format!("unknown field {k}.{extra}"))),
+            None => Ok(()),
+        }
+    }
+
+    /// Strict parse: unknown or missing fields and wrong versions are errors.
+    /// A missing `finality` is allowed and reported by `verify_receipt`.
+    pub fn parse_bundle(raw: &str) -> Result<Bundle, OrbitraError> {
+        let mut o = obj(json::parse(raw)?, "bundle")?;
+        if take(&mut o, "version")? != Value::Int(BUNDLE_VERSION) {
+            return Err(bad("unsupported version"));
+        }
+        let mut r = obj(take(&mut o, "receipt")?, "receipt")?;
+        let receipt = Receipt {
+            id: s(take(&mut r, "id")?, "id")?,
+            org_id: s(take(&mut r, "orgId")?, "orgId")?,
+            intent_id: s(take(&mut r, "intentId")?, "intentId")?,
+            message_id: s(take(&mut r, "messageId")?, "messageId")?,
+            tx_id: s(take(&mut r, "txId")?, "txId")?,
+            asset: s(take(&mut r, "asset")?, "asset")?,
+            actual: s(take(&mut r, "actual")?, "actual")?,
+            fee: s(take(&mut r, "fee")?, "fee")?,
+            beneficiary: s(take(&mut r, "beneficiary")?, "beneficiary")?,
+            observed_at: s(take(&mut r, "observedAt")?, "observedAt")?,
+        };
+        done(r, "receipt")?;
+        let mut c = obj(take(&mut o, "commitment")?, "commitment")?;
+        let obligation_id = s(take(&mut c, "obligationId")?, "obligationId")?;
+        let revision = n(take(&mut c, "revision")?, "revision")?;
+        let quote_id = s(take(&mut c, "quoteId")?, "quoteId")?;
+        let deadline = s(take(&mut c, "deadline")?, "deadline")?;
+        let policy_digest = s(take(&mut c, "policyDigest")?, "policyDigest")?;
+        let fee_ceiling = s(take(&mut c, "feeCeiling")?, "feeCeiling")?;
+        let mut legs = Vec::new();
+        let Value::Array(raw_legs) = take(&mut c, "legs")? else {
+            return Err(bad("legs must be an array"));
+        };
+        for lv in raw_legs {
+            let mut l = obj(lv, "leg")?;
+            let leg = CommitmentLeg {
+                position: n(take(&mut l, "position")?, "position")?,
+                beneficiary: s(take(&mut l, "beneficiary")?, "beneficiary")?,
+                payee_version_id: s(take(&mut l, "payeeVersionId")?, "payeeVersionId")?,
+                minimum: s(take(&mut l, "minimum")?, "minimum")?,
+            };
+            done(l, "leg")?;
+            legs.push(leg);
+        }
+        done(c, "commitment")?;
+        let commitment = Commitment {
+            obligation_id,
+            revision,
+            quote_id,
+            deadline,
+            policy_digest,
+            fee_ceiling,
+            legs,
+        };
+        let finality = match o.remove("finality") {
+            None | Some(Value::Null) => None,
+            Some(Value::Str(f)) => Some(match f.as_str() {
+                "UNKNOWN" => ReceiptLegFinality::Unknown,
+                "PROVISIONAL" => ReceiptLegFinality::Provisional,
+                "FINAL" => ReceiptLegFinality::Final,
+                _ => return Err(bad("unknown finality")),
+            }),
+            Some(_) => return Err(bad("finality must be a string")),
+        };
+        let mut events = Vec::new();
+        let Value::Array(ev) = take(&mut o, "events")? else {
+            return Err(bad("events must be an array"));
+        };
+        for e in ev {
+            events.push(s(e, "events")?);
+        }
+        let b = Bundle {
+            receipt,
+            commitment,
+            commitment_digest: s(take(&mut o, "commitmentDigest")?, "commitmentDigest")?,
+            finality,
+            ledger_actual: s(take(&mut o, "ledgerActual")?, "ledgerActual")?,
+            events,
+            manifest_expires_at: s(take(&mut o, "manifestExpiresAt")?, "manifestExpiresAt")?,
+            bundle_digest: s(take(&mut o, "bundleDigest")?, "bundleDigest")?,
+        };
+        done(o, "bundle")?;
+        Ok(b)
+    }
+
+    fn amount(v: &str) -> Option<u128> {
+        if v.is_empty() || !v.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        v.parse().ok()
+    }
+
+    fn find(out: &mut Vec<Finding>, code: &'static str, detail: impl Into<String>) {
+        out.push(Finding {
+            code,
+            detail: detail.into(),
+        });
+    }
+
+    /// Offline integrity check. `now` is an RFC 3339 UTC timestamp supplied by
+    /// the caller (same `...Z` format as the bundle). Never reads the network.
+    pub fn verify_receipt(b: &Bundle, now: &str) -> OfflineReport {
+        let mut f = Vec::new();
+        if commitment_digest(&b.commitment) != b.commitment_digest {
+            find(
+                &mut f,
+                "COMMITMENT_MISMATCH",
+                "commitment fields do not hash to commitmentDigest",
+            );
+        }
+        if bundle_digest(b) != b.bundle_digest {
+            find(
+                &mut f,
+                "BUNDLE_DIGEST_MISMATCH",
+                "bundle fields do not hash to bundleDigest",
+            );
+        }
+        for (i, l) in b.commitment.legs.iter().enumerate() {
+            if l.position as usize != i {
+                find(
+                    &mut f,
+                    "LEG_ORDER_INVALID",
+                    format!("leg {i} has position {}", l.position),
+                );
+            }
+        }
+        for want in EVENTS_REQUIRED {
+            if !b.events.iter().any(|e| e == want) {
+                find(&mut f, "EVENT_MISSING", want);
+            }
+        }
+        let actual = amount(&b.receipt.actual);
+        match (actual, amount(&b.ledger_actual)) {
+            (Some(a), Some(l)) if a == l => {}
+            (Some(_), Some(_)) => find(
+                &mut f,
+                "LEDGER_CONFLICT",
+                "ledgerActual differs from receipt.actual",
+            ),
+            _ => find(
+                &mut f,
+                "AMOUNT_INVALID",
+                "receipt.actual or ledgerActual is not a decimal integer",
+            ),
+        }
+        match b
+            .commitment
+            .legs
+            .iter()
+            .find(|l| l.beneficiary == b.receipt.beneficiary)
+        {
+            None => find(
+                &mut f,
+                "RECIPIENT_NOT_COMMITTED",
+                "receipt.beneficiary is not a committed leg",
+            ),
+            Some(l) => {
+                if let (Some(a), Some(m)) = (actual, amount(&l.minimum)) {
+                    if a < m {
+                        find(
+                            &mut f,
+                            "AMOUNT_BELOW_MINIMUM",
+                            "receipt.actual is below the committed minimum",
+                        );
+                    }
+                }
+            }
+        }
+        if b.manifest_expires_at.as_str() <= now {
+            find(
+                &mut f,
+                "MANIFEST_STALE",
+                "manifestExpiresAt is not after now",
+            );
+        }
+        match b.finality {
+            None => find(&mut f, "FINALITY_MISSING", "bundle records no finality"),
+            Some(ReceiptLegFinality::Final) => {}
+            Some(_) => find(
+                &mut f,
+                "FINALITY_NOT_FINAL",
+                "recorded finality is not FINAL",
+            ),
+        }
+        OfflineReport {
+            findings: f,
+            current_finality: CurrentFinality::NotEstablished,
+        }
+    }
+
+    fn same(a: &Receipt, b: &Receipt) -> bool {
+        // observed_at differs per observer and is not financial evidence.
+        a.id == b.id
+            && a.org_id == b.org_id
+            && a.intent_id == b.intent_id
+            && a.message_id == b.message_id
+            && a.tx_id == b.tx_id
+            && a.asset == b.asset
+            && a.actual == b.actual
+            && a.fee == b.fee
+            && a.beneficiary == b.beneficiary
+    }
+
+    /// Fresh network verification. Only an equal FINALIZED receipt from every
+    /// endpoint yields `Confirmed`; errors and timeouts are `Unknown`, never
+    /// failure. An empty endpoint list, or a bundle without recorded FINAL
+    /// finality, is `Unknown` unless an endpoint conflicts.
+    pub fn recheck_receipt<T: Transport>(
+        b: &Bundle,
+        endpoints: &[String],
+        transport: &T,
+    ) -> RecheckReport {
+        let mut results = Vec::new();
+        for ep in endpoints {
+            let (outcome, code) = match Client::new(ep.clone(), transport) {
+                Err(_) => (RecheckOutcome::Unknown, "ENDPOINT_INVALID"),
+                Ok(c) => match c.receipt(IntentRequest {
+                    intent_id: b.receipt.intent_id.clone(),
+                }) {
+                    Err(_) => (RecheckOutcome::Unknown, "RPC_UNAVAILABLE"),
+                    Ok(r) => match r.body {
+                        ReceiptOutcome::Pending(_) => (RecheckOutcome::Pending, "RECEIPT_PENDING"),
+                        ReceiptOutcome::Finalized(fresh) if same(&fresh, &b.receipt) => {
+                            (RecheckOutcome::Confirmed, "RECEIPT_CONFIRMED")
+                        }
+                        ReceiptOutcome::Finalized(_) => {
+                            (RecheckOutcome::Conflict, "RECEIPT_CONFLICT")
+                        }
+                    },
+                },
+            };
+            results.push(EndpointResult {
+                endpoint: ep.clone(),
+                outcome,
+                code,
+            });
+        }
+        let has = |o| results.iter().any(|r| r.outcome == o);
+        let outcome = if results.is_empty()
+            || (b.finality != Some(ReceiptLegFinality::Final) && !has(RecheckOutcome::Conflict))
+        {
+            RecheckOutcome::Unknown
+        } else if has(RecheckOutcome::Conflict) {
+            RecheckOutcome::Conflict
+        } else if results
+            .iter()
+            .all(|r| r.outcome == RecheckOutcome::Confirmed)
+        {
+            RecheckOutcome::Confirmed
+        } else if has(RecheckOutcome::Unknown) {
+            RecheckOutcome::Unknown
+        } else {
+            RecheckOutcome::Pending
+        };
+        RecheckReport {
+            outcome,
+            endpoints: results,
+        }
+    }
+
+    fn sha256_bytes(data: &[u8]) -> [u8; 32] {
+        const K: [u32; 64] = [
+            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+            0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+            0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+            0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+            0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+            0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+            0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+            0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+            0xc67178f2,
+        ];
+        let mut state: [u32; 8] = [
+            0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+            0x5be0cd19,
+        ];
+        let bit_len = (data.len() as u64).wrapping_mul(8);
+        let mut buf = data.to_vec();
+        buf.push(0x80);
+        while (buf.len() % 64) != 56 {
+            buf.push(0);
+        }
+        buf.extend_from_slice(&bit_len.to_be_bytes());
+
+        for chunk in buf.as_chunks::<64>().0 {
+            let mut w = [0u32; 64];
+            for i in 0..16 {
+                w[i] = u32::from_be_bytes([
+                    chunk[i * 4],
+                    chunk[i * 4 + 1],
+                    chunk[i * 4 + 2],
+                    chunk[i * 4 + 3],
+                ]);
+            }
+            for i in 16..64 {
+                let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+                let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+                w[i] = w[i - 16]
+                    .wrapping_add(s0)
+                    .wrapping_add(w[i - 7])
+                    .wrapping_add(s1);
+            }
+            let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
+            for (&wi, &ki) in w.iter().zip(K.iter()) {
+                let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+                let ch = (e & f) ^ ((!e) & g);
+                let temp1 = h
+                    .wrapping_add(s1)
+                    .wrapping_add(ch)
+                    .wrapping_add(ki)
+                    .wrapping_add(wi);
+                let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+                let maj = (a & b) ^ (a & c) ^ (b & c);
+                let temp2 = s0.wrapping_add(maj);
+
+                h = g;
+                g = f;
+                f = e;
+                e = d.wrapping_add(temp1);
+                d = c;
+                c = b;
+                b = a;
+                a = temp1.wrapping_add(temp2);
+            }
+            state[0] = state[0].wrapping_add(a);
+            state[1] = state[1].wrapping_add(b);
+            state[2] = state[2].wrapping_add(c);
+            state[3] = state[3].wrapping_add(d);
+            state[4] = state[4].wrapping_add(e);
+            state[5] = state[5].wrapping_add(f);
+            state[6] = state[6].wrapping_add(g);
+            state[7] = state[7].wrapping_add(h);
+        }
+
+        let mut out = [0u8; 32];
+        for (i, word) in state.iter().enumerate() {
+            out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
