@@ -155,6 +155,24 @@ impl AssetTotals {
         Some(acc)
     }
 
+    /// Free < 0 is an overdraw, except on a pure gas-payer asset (only Free/Fees active: native fees paid
+    /// externally, never treasury-funded).
+    pub fn free_overdrawn(&self) -> bool {
+        let gas_only = [
+            self.opening,
+            self.held,
+            self.transit,
+            self.bridge,
+            self.claim,
+            self.deposit,
+            self.beneficiary,
+            self.discrepancy,
+        ]
+        .iter()
+        .all(|v| *v == 0);
+        self.free < 0 && !gas_only
+    }
+
     pub fn is_balanced(&self) -> bool {
         self.debit_total == self.credit_total && self.net_sum() == Some(0)
     }
@@ -330,7 +348,7 @@ impl LedgerState {
                     });
                 }
             }
-            if totals.opening < 0 && totals.free < 0 {
+            if totals.free_overdrawn() {
                 return Err(LedgerError::ConservationViolation {
                     asset: asset.clone(),
                     reason: format!("free balance overdrawn ({})", totals.free),
@@ -455,6 +473,7 @@ fn post_internal(
     let mut staged_keys: BTreeMap<(Id, Hash), LedgerEntry> = BTreeMap::new();
     let mut staged_totals = state.totals.clone();
     let mut deduplicated = 0usize;
+    let mut bridge_returns: BTreeSet<(Id, Id, AssetId)> = BTreeSet::new();
 
     for proposal in proposals {
         validate_proposal_fields(proposal, allow_reversal_flow)?;
@@ -509,6 +528,12 @@ fn post_internal(
             proposal.treasury_id.clone(),
             proposal.asset.clone(),
         );
+        if !allow_reversal_flow
+            && proposal.debit == Bucket::Free
+            && proposal.credit == Bucket::Bridge
+        {
+            bridge_returns.insert(totals_key.clone());
+        }
         let asset_totals = staged_totals.entry(totals_key).or_default();
         asset_totals.apply(&proposal.debit, &proposal.credit, amount_val)?;
         if !asset_totals.is_balanced() {
@@ -523,13 +548,20 @@ fn post_internal(
     }
 
     // SET-07: same predicate as verify_conservation, judged on the whole batch so a reversal may be repaid
-    // by its replacement. Bridge is the destination funding source and may go negative. shortcut: Free is only
-    // guarded on assets with an Opening posting, upgrade with per-asset funding state.
-    for ((_, _, asset), totals) in &staged_totals {
-        if totals.opening < 0 && totals.free < 0 {
+    // by its replacement. Bridge may go negative as destination funding source, but a Bridge->Free return
+    // may never be paid from an unfunded Bridge. Free must never go negative, except on a pure gas-payer
+    // asset (only Free/Fees active: externally paid native fees, never treasury-funded).
+    for (key @ (_, _, asset), totals) in &staged_totals {
+        if totals.free_overdrawn() {
             return Err(LedgerError::Overdraw {
                 asset: asset.clone(),
                 bucket: Bucket::Free,
+            });
+        }
+        if totals.bridge < 0 && bridge_returns.contains(key) {
+            return Err(LedgerError::Overdraw {
+                asset: asset.clone(),
+                bucket: Bucket::Bridge,
             });
         }
         for (bucket, value) in [
@@ -614,6 +646,7 @@ pub const fn is_allowed_bucket_flow(debit: &Bucket, credit: &Bucket) -> bool {
     matches!(
         (credit, debit),
         (Bucket::Opening, Bucket::Free)
+            | (Bucket::Opening, Bucket::Bridge)
             | (Bucket::Opening, Bucket::Discrepancy)
             | (Bucket::Free, Bucket::Held)
             | (Bucket::Free, Bucket::Transit)

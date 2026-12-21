@@ -1724,6 +1724,20 @@ fn source_revert_and_transfer_only_assisted_route_and_available_balance() {
         beneficiary: treasury_c.to_owned(),
         observed_at: "2026-12-18T12:00:08Z".to_owned(),
     };
+    // Fund Free first: the ledger rejects an unfunded Free (A22fix).
+    reduce(
+        &mut st_in,
+        &[fact(
+            &id_in,
+            0,
+            0,
+            "2026-12-18T12:00:00Z",
+            FactKind::OpeningBalance {
+                amount: 100_000_000,
+            },
+        )],
+    )
+    .unwrap();
     let out_in = reduce(
         &mut st_in,
         &[
@@ -1905,6 +1919,20 @@ fn cancellation_expiry_dispute_conflict_and_sha256_determinism() {
         opened_at: "2026-12-18T12:00:08Z".to_owned(),
         closed: false,
     };
+    // Fund Free first: the ledger rejects an unfunded Free (A22fix).
+    reduce(
+        &mut st_disp,
+        &[fact(
+            &id_disp,
+            0,
+            0,
+            "2026-12-18T12:00:00Z",
+            FactKind::OpeningBalance {
+                amount: 100_000_000,
+            },
+        )],
+    )
+    .unwrap();
     let out_d = reduce(
         &mut st_disp,
         &[
@@ -2507,7 +2535,6 @@ fn rel_05_rounding_dust_and_bridge_pair_mutations() {
 // Run: cargo test -p orbitra-settlement rel_05_known -- --include-ignored --nocapture
 
 #[test]
-#[ignore = "known gap: Bridge may go negative, so Bridge->Free without prior Transit->Bridge raises Free"]
 fn rel_05_known_bridge_return_without_bridge_funding_raises_free() {
     let mut l = LedgerState::new();
     rel05_apply(&mut l, &(Bucket::Free, Bucket::Opening, "1000", 1));
@@ -2521,7 +2548,6 @@ fn rel_05_known_bridge_return_without_bridge_funding_raises_free() {
 }
 
 #[test]
-#[ignore = "known gap: Free overdraw guard arms only after an Opening posting; late/missing OpeningBalance completes with negative Free (seed 19 in the shuffled set)"]
 fn rel_05_known_late_or_missing_opening_balance_overdraws_free() {
     for seed in rel05_seeds() {
         rel05_reducer_run(seed, false);

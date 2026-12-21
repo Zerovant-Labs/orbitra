@@ -1796,6 +1796,19 @@ fn apply_rail_credit(
             } else {
                 orbitra_rail_common::Bucket::Beneficiary
             };
+            if state.spec.assisted_funding {
+                // The ledger rejects Bridge->Free from an unfunded Bridge; the confirmed receipt is the
+                // external-funding evidence, so book it as Opening capital entering this asset first.
+                postings.push(make_posting(
+                    state,
+                    &state.spec.destination_asset,
+                    orbitra_rail_common::Bucket::Bridge,
+                    orbitra_rail_common::Bucket::Opening,
+                    actual,
+                    "dest_bridge_funding",
+                    input,
+                ));
+            }
             postings.push(make_posting(
                 state,
                 &state.spec.destination_asset,

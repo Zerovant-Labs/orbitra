@@ -1,0 +1,18 @@
+{
+ "task": "A22fix",
+ "mode": "LOCAL",
+ "generation": 1,
+ "branch": "work/A22fix/g1",
+ "resolves": ["A22-F1", "A22-F2"],
+ "change": "ledger.rs: Free overdraw guard now unconditional (AssetTotals::free_overdrawn, used by post and verify_conservation) except pure gas-payer assets (only Free/Fees non-zero, externally paid native fees); Bridge->Free rejected (Overdraw{Bridge}) when Bridge ends negative. New allowed flow Opening->Bridge. lib.rs: assisted inbound receipt first posts dest_bridge_funding (Bridge<-Opening) as external-funding evidence. Tests: both known-gap reproducers un-ignored and passing; E02-C asserted the old Bridge->Free-from-unfunded behavior, now asserts rejection (that was the bug); two E02-A fixtures (inbound, dispute) lacked an OpeningBalance and now post one first.",
+ "commands": [
+  {"cmd": "cargo test -p orbitra-settlement", "result": "28 passed, 0 ignored"},
+  {"cmd": "cargo clippy -p orbitra-settlement --all-targets -- -D warnings", "result": "clean"},
+  {"cmd": "cargo fmt --all", "result": "applied"},
+  {"cmd": "bash scripts/verify-worker.sh E02", "result": "exit 0 incl. forge 6 tests"}
+ ],
+ "remainingGaps": [
+  "Gas-payer exemption is a shortcut: native-fee assets are not funded in the ledger, so Free<0 is tolerated when only Free/Fees are active.",
+  "Not re-run: other crates consuming ledger flows (api/indexer) and golden digests outside orbitra-settlement."
+ ]
+}
