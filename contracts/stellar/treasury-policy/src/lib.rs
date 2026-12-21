@@ -7,11 +7,12 @@ use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, Vec};
 
 use crate::storage::{
     compute_intent_digest, compute_policy_digest, ensure_disjoint, estimate_intent_bytes,
-    estimate_rules_bytes, is_zero_b32, route_is_paused, validate_intent_with_backend,
-    validate_proposer_and_grant_with_backend, validate_rules_with_admins, validate_unique_set,
-    BoundIntent, ContractError, Grant, PolicyBackend, Rules, SorobanBackend, StoredGrant,
-    MAX_ADMINS, MAX_ASSET_BYTES, MAX_ATOMIC_I128, MAX_OPERATORS, MAX_RAILS, OUTCOME_ABSENT,
-    OUTCOME_HELD, OUTCOME_VOID, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY,
+    estimate_rules_bytes, grant_release, grant_reserve_amount, is_zero_b32, route_is_paused,
+    set_grant_committed, validate_intent_with_backend, validate_proposer_and_grant_with_backend,
+    validate_rules_with_admins, validate_unique_set, BoundIntent, ContractError, Grant,
+    PolicyBackend, Rules, SorobanBackend, StoredGrant, MAX_ADMINS, MAX_ASSET_BYTES,
+    MAX_ATOMIC_I128, MAX_OPERATORS, MAX_RAILS, OUTCOME_ABSENT, OUTCOME_HELD, OUTCOME_VOID,
+    ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY,
 };
 
 #[contract]
@@ -497,9 +498,14 @@ pub fn exec_reserve<B: PolicyBackend>(
         return Err(ContractError::Budget);
     }
 
+    let grant_next = grant_reserve_amount(backend, &intent)?;
+
     let gross = intent.gross;
     let asset = intent.source_asset.clone();
     let nonce = intent.nonce.clone();
+    if let Some(next) = grant_next {
+        set_grant_committed(backend, &intent.grant_id, next)?;
+    }
     backend.set_hold(&digest, &intent)?;
     let rev = backend.rails_rev()?;
     backend.set_hold_rails_rev(&digest, rev)?;
@@ -530,6 +536,7 @@ pub fn exec_void<B: PolicyBackend>(
         let hold = backend.get_hold(&digest)?.ok_or(ContractError::State)?;
         let held = backend.get_held(&hold.source_asset)?;
         let new_held = held.checked_sub(hold.gross).ok_or(ContractError::State)?;
+        grant_release(backend, &hold)?;
         backend.remove_hold(&digest)?;
         backend.set_held(&hold.source_asset, new_held)?;
         backend.extend_nonce_ttl(&hold.nonce)?;
@@ -579,6 +586,7 @@ pub fn exec_expire<B: PolicyBackend>(
     }
     let held = backend.get_held(&hold.source_asset)?;
     let new_held = held.checked_sub(hold.gross).ok_or(ContractError::State)?;
+    grant_release(backend, &hold)?;
     backend.remove_hold(&digest)?;
     backend.set_held(&hold.source_asset, new_held)?;
     backend.extend_nonce_ttl(&hold.nonce)?;

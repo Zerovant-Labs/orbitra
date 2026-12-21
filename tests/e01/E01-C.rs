@@ -15,8 +15,10 @@ use super::storage::{
     ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER, OUTCOME_ABSENT, OUTCOME_DISPATCHED, OUTCOME_HELD,
     ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY, SEPOLIA_CHAIN_ID,
 };
+use super::storage::{grant_committed, set_grant_committed};
 use super::{
     exec_activate, exec_approve, exec_constructor, exec_delegate, exec_expire, exec_reserve,
+    exec_void,
 };
 
 const STELLAR_TESTNET_PASSPHRASE: &[u8] = b"Test SDF Network ; September 2015";
@@ -999,4 +1001,262 @@ fn t007_admin_set_rails_and_multi_rail_dispatch() {
     exec_reserve(&mut backend, op1.clone(), its_intent.clone()).unwrap();
     exec_dispatch(&mut backend, op1, its_intent).unwrap();
     assert_eq!(backend.rail_calls.last().unwrap().0, rail_its);
+}
+
+fn a12_grant(env: &Env, agent: &Address, cap: i128, until: u64) -> (Grant, BytesN<32>) {
+    let id = BytesN::from_array(env, &[0x66u8; 32]);
+    let g = Grant {
+        id: id.clone(),
+        agent: agent.clone(),
+        route: ROUTE_CCTP_OUT,
+        asset: asset_bytes(env),
+        cap,
+        until,
+    };
+    (g, id)
+}
+
+#[test]
+fn a12_agt09_grant_allowance_is_cumulative_one_winner_for_last_unit() {
+    let (env, mut backend, _rules, admin1, op1, agent1, _rail) = setup_harness();
+    let midnight = (BASE_TS / SECONDS_PER_DAY + 1) * SECONDS_PER_DAY;
+    let (grant, gid) = a12_grant(&env, &agent1, 5_000_000, BASE_TS + 2 * SECONDS_PER_DAY);
+    exec_delegate(&mut backend, admin1.clone(), grant).unwrap();
+
+    let mk = |b: &IsolatedBackend, gross: i128, n: u8| {
+        sample_intent(b, 1, agent1.clone(), gid.clone(), gross, n, midnight)
+    };
+    let a = mk(&backend, 3_000_000, 0x21);
+    let b = mk(&backend, 3_000_000, 0x22);
+    let c = mk(&backend, 2_000_000, 0x23);
+    let d = mk(&backend, 1_100_000, 0x24);
+    for i in [&a, &b, &c, &d] {
+        exec_approve(&mut backend, admin1.clone(), i.clone(), midnight).unwrap();
+    }
+    let da = compute_intent_digest(&env, &a).unwrap();
+
+    exec_reserve(&mut backend, op1.clone(), a.clone()).unwrap();
+    // Loser of the race is denied by budget; no state, nonce or hold is consumed.
+    assert_eq!(
+        exec_reserve(&mut backend, op1.clone(), b.clone()),
+        Err(ContractError::Budget)
+    );
+    // Winner retry reuses the hold: Replay, held amount unchanged.
+    assert_eq!(
+        exec_reserve(&mut backend, op1.clone(), a.clone()),
+        Err(ContractError::Replay)
+    );
+    assert_eq!(backend.get_held(&asset_bytes(&env)).unwrap(), 3_000_000);
+    // Exactly the cap fits; one atom more does not.
+    exec_reserve(&mut backend, op1.clone(), c.clone()).unwrap();
+    assert_eq!(
+        exec_reserve(&mut backend, op1.clone(), d.clone()),
+        Err(ContractError::Budget)
+    );
+
+    // Voiding the winner releases its allowance exactly once.
+    exec_void(&mut backend, admin1.clone(), da.clone()).unwrap();
+    assert_eq!(
+        exec_void(&mut backend, admin1.clone(), da),
+        Err(ContractError::State)
+    );
+    exec_reserve(&mut backend, op1.clone(), b).unwrap();
+    assert_eq!(
+        exec_reserve(&mut backend, op1.clone(), d),
+        Err(ContractError::Budget)
+    );
+
+    // Dispatch keeps the allowance spent; expiry of a dispatched intent is impossible.
+    exec_dispatch(&mut backend, op1.clone(), c.clone()).unwrap();
+    let dc = compute_intent_digest(&env, &c).unwrap();
+    assert_eq!(exec_expire(&mut backend, dc), Err(ContractError::State));
+}
+
+#[test]
+fn a12_agt09_expire_releases_grant_allowance_exactly_once() {
+    let (env, mut backend, _rules, admin1, op1, agent1, _rail) = setup_harness();
+    let midnight = (BASE_TS / SECONDS_PER_DAY + 1) * SECONDS_PER_DAY;
+    let (grant, gid) = a12_grant(&env, &agent1, 3_000_000, BASE_TS + 2 * SECONDS_PER_DAY);
+    exec_delegate(&mut backend, admin1.clone(), grant).unwrap();
+    let a = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        gid.clone(),
+        3_000_000,
+        0x31,
+        midnight,
+    );
+    let b = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        gid.clone(),
+        3_000_000,
+        0x32,
+        midnight,
+    );
+    exec_approve(&mut backend, admin1.clone(), a.clone(), midnight).unwrap();
+    exec_approve(&mut backend, admin1.clone(), b.clone(), midnight).unwrap();
+    exec_reserve(&mut backend, op1.clone(), a.clone()).unwrap();
+    assert_eq!(
+        exec_reserve(&mut backend, op1.clone(), b.clone()),
+        Err(ContractError::Budget)
+    );
+
+    backend.timestamp = midnight + 1;
+    let da = compute_intent_digest(&env, &a).unwrap();
+    exec_expire(&mut backend, da.clone()).unwrap();
+    assert_eq!(exec_expire(&mut backend, da), Err(ContractError::State));
+    // Allowance came back once: not negative, not double-credited.
+    assert_eq!(backend.get_held(&asset_bytes(&env)).unwrap(), 0);
+    let b2 = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        gid.clone(),
+        3_000_000,
+        0x33,
+        midnight + SECONDS_PER_DAY,
+    );
+    let b3 = sample_intent(
+        &backend,
+        1,
+        agent1,
+        gid,
+        1_100_000,
+        0x34,
+        midnight + SECONDS_PER_DAY,
+    );
+    exec_approve(
+        &mut backend,
+        admin1.clone(),
+        b2.clone(),
+        midnight + SECONDS_PER_DAY,
+    )
+    .unwrap();
+    exec_approve(&mut backend, admin1, b3.clone(), midnight + SECONDS_PER_DAY).unwrap();
+    exec_reserve(&mut backend, op1.clone(), b2).unwrap();
+    assert_eq!(
+        exec_reserve(&mut backend, op1, b3),
+        Err(ContractError::Budget)
+    );
+}
+
+#[test]
+fn a12_agt04_exact_expiry_and_revoke_refuse_reserve_and_dispatch() {
+    let (env, mut backend, _rules, admin1, op1, agent1, _rail) = setup_harness();
+    let until = BASE_TS + 600;
+    let (grant, gid) = a12_grant(&env, &agent1, 5_000_000, until);
+    exec_delegate(&mut backend, admin1.clone(), grant).unwrap();
+
+    // Simulated and approved while valid; held; then exact expiry arrives.
+    let a = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        gid.clone(),
+        1_100_000,
+        0x41,
+        until,
+    );
+    exec_approve(&mut backend, admin1.clone(), a.clone(), until).unwrap();
+    exec_reserve(&mut backend, op1.clone(), a.clone()).unwrap();
+    backend.timestamp = until;
+    assert_eq!(
+        exec_dispatch(&mut backend, op1.clone(), a),
+        Err(ContractError::Expired)
+    );
+
+    // Reserve at the exact expiry second is refused too.
+    backend.timestamp = BASE_TS;
+    let b = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        gid.clone(),
+        1_100_000,
+        0x42,
+        until,
+    );
+    exec_approve(&mut backend, admin1.clone(), b.clone(), until).unwrap();
+    backend.timestamp = until;
+    assert_eq!(
+        exec_reserve(&mut backend, op1.clone(), b),
+        Err(ContractError::Expired)
+    );
+
+    // Revoke after proposal: reserve refused.
+    backend.timestamp = BASE_TS;
+    let (g2, gid2) = {
+        let id = BytesN::from_array(&env, &[0x67u8; 32]);
+        (
+            Grant {
+                id: id.clone(),
+                agent: agent1.clone(),
+                route: ROUTE_CCTP_OUT,
+                asset: asset_bytes(&env),
+                cap: 5_000_000,
+                until: BASE_TS + SECONDS_PER_DAY,
+            },
+            id,
+        )
+    };
+    exec_delegate(&mut backend, admin1.clone(), g2).unwrap();
+    let c = sample_intent(
+        &backend,
+        1,
+        agent1,
+        gid2.clone(),
+        1_100_000,
+        0x43,
+        BASE_TS + 3600,
+    );
+    exec_approve(&mut backend, admin1.clone(), c.clone(), BASE_TS + 3600).unwrap();
+    exec_remove(&mut backend, admin1, gid2).unwrap();
+    assert_eq!(
+        exec_reserve(&mut backend, op1, c),
+        Err(ContractError::Approval)
+    );
+}
+
+#[test]
+fn a12_legacy_hold_without_committed_amount_still_voids_and_expires() {
+    let (env, mut backend, _rules, admin1, op1, agent1, _rail) = setup_harness();
+    let midnight = (BASE_TS / SECONDS_PER_DAY + 1) * SECONDS_PER_DAY;
+    let (grant, gid) = a12_grant(&env, &agent1, 5_000_000, BASE_TS + 2 * SECONDS_PER_DAY);
+    exec_delegate(&mut backend, admin1.clone(), grant).unwrap();
+    let a = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        gid.clone(),
+        2_000_000,
+        0x41,
+        midnight,
+    );
+    let b = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        gid.clone(),
+        2_000_000,
+        0x42,
+        midnight,
+    );
+    exec_approve(&mut backend, admin1.clone(), a.clone(), midnight).unwrap();
+    exec_approve(&mut backend, admin1.clone(), b.clone(), midnight).unwrap();
+    exec_reserve(&mut backend, op1.clone(), a.clone()).unwrap();
+    exec_reserve(&mut backend, op1.clone(), b.clone()).unwrap();
+    // Simulate holds made before cumulative accounting: nothing was committed.
+    set_grant_committed(&mut backend, &gid, 0).unwrap();
+
+    let da = compute_intent_digest(&env, &a).unwrap();
+    let db = compute_intent_digest(&env, &b).unwrap();
+    // Funds must never stay locked: void and expire both complete, no underflow abort.
+    exec_void(&mut backend, admin1, da).unwrap();
+    backend.timestamp = midnight + 1;
+    exec_expire(&mut backend, db).unwrap();
+    assert_eq!(backend.get_held(&asset_bytes(&env)).unwrap(), 0);
+    assert_eq!(grant_committed(&mut backend, &gid).unwrap(), 0);
 }
