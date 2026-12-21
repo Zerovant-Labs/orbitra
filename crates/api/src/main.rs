@@ -9,6 +9,7 @@ pub mod prep_r3;
 pub mod rails;
 pub mod ratelimit;
 pub mod reports;
+pub mod suppliers;
 pub mod treasury;
 
 pub use treasury::{AppState, BackendState};
@@ -2143,6 +2144,156 @@ async fn funding_prepare(
     prep_r3::prepare_funding(&state.auth, backend, &treasury_id, req, &trace_id).await
 }
 
+macro_rules! backend_or_503 {
+    ($state:expr, $trace:expr) => {
+        $state
+            .backend
+            .as_ref()
+            .ok_or_else(|| ApiError::dependency_unavailable(&$trace))?
+    };
+}
+
+async fn suppliers_list(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    headers: HeaderMap,
+    RawQuery(raw_query): RawQuery,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    let q = parse_page_query(raw_query.as_deref(), "suppliers", false, &trace_id)?;
+    let (items, more) = suppliers::list_suppliers(
+        &state.auth,
+        backend,
+        &treasury_id,
+        q.offset,
+        q.limit,
+        &headers,
+        &trace_id,
+    )
+    .await?;
+    let next = if more {
+        encode_page_cursor("suppliers", q.offset + q.limit)
+    } else {
+        "END".to_owned()
+    };
+    page_json_response(Json(items), &next, &trace_id).await
+}
+
+async fn suppliers_create(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::create_supplier(&state.auth, backend, &treasury_id, req, &trace_id).await
+}
+
+async fn payees_list(
+    State(state): State<AppState>,
+    Path((treasury_id, supplier_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    RawQuery(raw_query): RawQuery,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    let q = parse_page_query(raw_query.as_deref(), "payees", false, &trace_id)?;
+    suppliers::list_payees(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &supplier_id,
+        q.offset,
+        q.limit,
+        &headers,
+        &trace_id,
+    )
+    .await
+}
+
+async fn payees_revise(
+    State(state): State<AppState>,
+    Path((treasury_id, supplier_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::revise_payee(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &supplier_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn payee_challenge_endpoint(
+    State(state): State<AppState>,
+    Path((treasury_id, payee_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::payee_challenge(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &payee_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn payee_verify_endpoint(
+    State(state): State<AppState>,
+    Path((treasury_id, payee_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::verify_payee(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &payee_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn attachment_upload(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::upload_attachment(&state.auth, backend, &treasury_id, req, &trace_id).await
+}
+
+async fn attachment_download(
+    State(state): State<AppState>,
+    Path((treasury_id, attachment_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::download_attachment(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &attachment_id,
+        &headers,
+        &trace_id,
+    )
+    .await
+}
+
 async fn fallback_not_found(State(state): State<AuthState>) -> Response {
     let mut resp = ApiError::not_found(state.next_trace_id()).into_response();
     apply_private_headers(resp.headers_mut());
@@ -2253,6 +2404,32 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .route(
             "/api/v1/treasuries/{treasuryId}/delegations/{delegationId}/revoke",
             post(revoke_delegation),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/suppliers",
+            get(suppliers_list).post(suppliers_create),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/suppliers/{supplierId}/payees",
+            get(payees_list).post(payees_revise),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/payees/{payeeId}/challenge",
+            post(payee_challenge_endpoint),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/payees/{payeeId}/verify",
+            post(payee_verify_endpoint),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/attachments",
+            post(attachment_upload).layer(axum::extract::DefaultBodyLimit::max(
+                suppliers::MAX_ATTACHMENT_BYTES + 1024,
+            )),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/attachments/{attachmentId}",
+            get(attachment_download),
         )
         .route("/api/v1/quotes", post(create_quote))
         .route(

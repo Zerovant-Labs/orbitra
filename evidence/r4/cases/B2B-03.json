@@ -1,0 +1,12 @@
+{
+  "case": "B2B-03",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "1f626d0",
+  "branch": "work/A63/g1",
+  "result": "PASS (local, in-process router + temp PostgreSQL 17 for persistence)",
+  "test": "cargo test -p orbitra-api a63::b2b_03_one_use_scoped_control_proof",
+  "expected": "wrong-wallet signature 422 INVALID_PROOF; unknown nonce 422; owner (destination key) signature accepted once; replay 409; v1 proof against v2 422; challenge expired after 300s 422; operator who owns the supplier gets 403 DUTY_CONFLICT",
+  "actual": "matches (see test assertions in tests/e06/E06-A.rs mod a63)",
+  "limitations": "Local mode accepts the deterministic local proof as well as real crypto; the Stellar ed25519 and SIWE-free paths were exercised with real ed25519 signatures. EVM destination proof uses the existing SIWE verifier but has no dedicated EVM test in A63. No live or testnet call."
+}

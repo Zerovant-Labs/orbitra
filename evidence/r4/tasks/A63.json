@@ -1,0 +1,75 @@
+{
+  "task": "A63",
+  "mode": "LOCAL",
+  "generation": 1,
+  "branch": "work/A63/g1",
+  "baseSha": "1f626d0",
+  "changedPaths": [
+    "crates/api/src/suppliers.rs",
+    "crates/api/src/auth.rs",
+    "crates/api/src/main.rs",
+    "crates/api/src/pg.rs",
+    "migrations/0009_r4_suppliers.sql",
+    "tests/e06/E06-A.rs",
+    "evidence/r4/tasks/A63.json",
+    "evidence/r4/cases/B2B-01.json",
+    "evidence/r4/cases/B2B-02.json",
+    "evidence/r4/cases/B2B-03.json",
+    "planning/continuation/execution/checkpoints/A63/g1.md"
+  ],
+  "initialGap": "No supplier, payee, control-proof or attachment code existed in api, migrations or wire handlers (only rail-common wire types and permissions.yaml rows); 0 routes under /suppliers, /payees, /attachments.",
+  "fix": "suppliers.rs: org-scoped suppliers; immutable payee versions bound to (network, canonical USDC asset); rotation supersedes live payees of the same network+asset in the same commit and bumps supplier revision (stale revision -> PAYEE_STALE); operator-only one-use 5-minute control challenge (Stellar ed25519 over a scoped payload, EVM via SIWE verifier) with DUTY_CONFLICT for maker/owner self-review and a global unique proof digest; check_payee_approvable() for later payment packets; PDF-only <=5 MiB private attachments (magic, %%EOF, active-content token deny list), content-addressed per treasury, download as attachment/nosniff for maker and operator only. All writes persist to PostgreSQL first, then memory; state hydrates per org on first use. Routes wired in main.rs; auth.rs adds Permission::Reviewer, payee_stale, duty_conflict and a capped body reader; api pg.rs adds persist/load and applies 0009.",
+  "migrationImpact": "0009 adds four tables (orb_supplier, orb_payee, orb_payee_challenge, orb_file), all FORCE RLS with tenant policy and least-privilege grants (no DELETE); no existing table touched; old readers unaffected. Table count is now 42. scripts/test-db.sh and scripts/restore-check.sh pin 38 and are outside this diff: verify-worker E06 exits 1 there until L0 updates them (verified passing with the literals 38->42 applied to an in-memory copy). Rollback: stop calling the routes; rows, holds and claims stay.",
+  "commands": [
+    {
+      "cmd": "cargo test -p orbitra-api --offline a63",
+      "result": "5 passed (b2b_01, b2b_02, b2b_03, attachments, pg_persistence_survives_restart_and_enforces_rls on temp PG 17.12)"
+    },
+    {
+      "cmd": "mutation: skip DUTY_CONFLICT check",
+      "result": "b2b_03 FAILED as expected; reverted"
+    },
+    {
+      "cmd": "mutation: rotation leaves old payee live",
+      "result": "b2b_02 FAILED as expected; reverted"
+    },
+    {
+      "cmd": "cargo test -p orbitra-api --offline",
+      "result": "59 passed, 9 ignored, 0 failed (table-count test updated 38->42)"
+    },
+    {
+      "cmd": "cargo clippy -p orbitra-rail-common -p orbitra-api -p orbitra-indexer --all-targets -- -D warnings; cargo fmt --check",
+      "result": "clean"
+    },
+    {
+      "cmd": "cargo test -p orbitra-indexer --offline",
+      "result": "13 passed, 1 failed: daemon_multi_rail_observer_and_tip_poller_dispatches_all_rails (cctp observe MessageTooShort); indexer and rail-cctp untouched by A63, same failure A61 recorded"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E06",
+      "result": "exit 1 at scripts/test-db.sh: expected 38 public tables, found 42 (outside diff, L0-owned)"
+    },
+    {
+      "cmd": "test-db.sh and restore-check.sh with 38->42 applied to an in-memory copy",
+      "result": "both exit 0: 42/42 tables, 42/42 forced RLS, restore matched 42/42"
+    }
+  ],
+  "unavailable": [
+    "verify-worker.sh E06 clean pass (needs L0 to bump 38->42 in scripts/test-db.sh and scripts/restore-check.sh)",
+    "separate reproduction and C2 CI on final candidate",
+    "docker PG image (host PG 17.12 used)"
+  ],
+  "limitations": [
+    "Attachment bytes are stored in a bytea column of an RLS table, not in encrypted object storage; no antivirus engine, only structural PDF checks (scan_state STATIC_CHECKED).",
+    "No unattached-object 24h purge job (no deletion path granted to runtime role); belongs to the attachment-consuming packet.",
+    "Approvals and obligations do not exist yet: invalidation of pending authorizations is expressed as payee supersession plus check_payee_approvable() returning PAYEE_STALE; A64 must call it at approval and submission.",
+    "orb_right from interfaces.md migration 0009 is outside this packet and not created.",
+    "Supplier suspension has no HTTP route (set_supplier_status for investigator packets).",
+    "Supplier/payee/file tables have no FK to orb_treasury or orb_user because those rows can lag in memory-seeded setups; org FK and RLS enforce tenancy.",
+    "Offset cursors are not snapshot-pinned.",
+    "EVM payee control proof path reuses the SIWE verifier but has no dedicated A63 test."
+  ],
+  "humanSteps": [
+    "L0: bump table-count literals in scripts/test-db.sh and scripts/restore-check.sh to 42; request separate reproduction and C2 checks"
+  ]
+}
