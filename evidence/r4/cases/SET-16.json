@@ -3,10 +3,30 @@
   "owner": "E03",
   "level": "local boundary",
   "status": "PARTIAL",
-  "coveredByF03": ["reverse CCTP direction rejected (DomainSwap)", "ORBLZ and ORBAX routes rejected by the CCTP route gate (UnsupportedRoute)", "message-only proof: attestation must bind exact message bytes and nonce", "attestation shorter than 65 bytes rejected in prepare_mint (existing)", "inbound action: prepare_burn rejects action != 1 and C1 hook carries no action (existing)"],
-  "notCovered": ["directional capabilities, evidence age and health exposure", "stale health reported as unknown", "API/UI/SDK rejection of unsupported calls"],
-  "reason": "Not covered items live in lib.rs, api and web, outside the F03 write list",
-  "tests": ["f03_route_gate_rejects_reverse_and_non_cctp_routes", "f03_attestation_must_bind_exact_message_bytes", "f03_forwarder_or_domain_change_fails"],
-  "productSha": "ad87ebe543fdd9cd60a298df17dc85026b17d9f9",
+  "coveredByF03": [
+    "reverse CCTP direction rejected (DomainSwap)",
+    "ORBLZ and ORBAX routes rejected by the CCTP route gate (UnsupportedRoute)",
+    "message-only proof: attestation must bind exact message bytes and nonce",
+    "attestation shorter than 65 bytes rejected in prepare_mint (existing)",
+    "inbound action: prepare_burn rejects action != 1 and C1 hook carries no action (existing)",
+    "directional capabilities: one CCTP capability per direction, usable only when available and Healthy",
+    "evidence age: probes older than 300s, absent or future-dated are Unknown, never Healthy",
+    "live observation binds attestation to exact message bytes and records forwarder (mismatch disputes)",
+    "LayerZero/Axelar routes rejected with typed UnsupportedRoute in rail-cctp"
+  ],
+  "notCovered": [
+    "API rejection of unsupported calls (crates/api, E06 follow-up)",
+    "UI/SDK rejection and stale-health labelling (apps/web, packages/sdk, E08 follow-up)"
+  ],
+  "reason": "Remaining items live in crates/api and apps/web, other lanes",
+  "tests": [
+    "f03_route_gate_rejects_reverse_and_non_cctp_routes",
+    "f03_attestation_must_bind_exact_message_bytes",
+    "f03_forwarder_or_domain_change_fails",
+    "f03_stale_or_missing_health_is_unknown_never_healthy",
+    "f03_capability_usable_needs_available_and_healthy_and_cctp_route_only",
+    "f03_observe_live_rejects_event_nonce_not_bound_to_message_bytes"
+  ],
+  "productSha": "3e406281577d6199e5ba1b142e2e859ea88883c2",
   "live": "unavailable"
 }

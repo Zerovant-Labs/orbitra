@@ -3,31 +3,91 @@
   "mode": "LOCAL",
   "generation": 1,
   "baseSha": "bf5b76936b34546865ce1ce725c29d3f1c3491eb",
-  "candidateProductSha": "ad87ebe543fdd9cd60a298df17dc85026b17d9f9",
+  "candidateProductSha": "3e406281577d6199e5ba1b142e2e859ea88883c2",
   "branch": "work/F03/g1",
-  "changedPaths": ["crates/rail-cctp/src/message.rs", "crates/rail-cctp/src/observe.rs", "crates/rail-cctp/src/prepare.rs", "tests/e03/E03-A.rs", "evidence/r4/tasks/F03.json", "evidence/r4/cases/SET-16.json", "planning/continuation/execution/checkpoints/F03/g1.md"],
+  "changedPaths": [
+    "crates/rail-cctp/src/message.rs",
+    "crates/rail-cctp/src/observe.rs",
+    "crates/rail-cctp/src/prepare.rs",
+    "tests/e03/E03-A.rs",
+    "evidence/r4/tasks/F03.json",
+    "evidence/r4/cases/SET-16.json",
+    "planning/continuation/execution/checkpoints/F03/g1.md",
+    "crates/rail-cctp/src/lib.rs",
+    "crates/rail-cctp/src/rpc.rs",
+    "tests/e03/E03-B.rs"
+  ],
   "initialGap": "Baseline verify-worker E03 passed (18 rail-cctp tests, 3 soroban-cctp). Missing: route-bound direction gate (reverse and ORBLZ/ORBAX routes), attestation to exact-message-bytes binding, lost-response burn lookup and second-burn refusal. Forwarder/domain change already failed in validate_inbound_message but had no inbound test.",
   "implemented": [
     "message.rs: validate_message_route (DomainSwap/InvalidDomain/UnsupportedRoute), CctpError::SecondBurn",
     "observe.rs: bind_attestation_to_message (complete status, sha256(raw)==message_hash, nonce equal)",
     "prepare.rs: RecordedBurn, BurnLookup, lookup_burn, prepare_burn_once (digest is the identity; Original or Unknown both refuse a new burn)",
-    "tests/e03/E03-A.rs: 4 tests f03_*"
+    "tests/e03/E03-A.rs: 4 tests f03_*",
+    "rpc.rs observe_live: extracts exact Iris message bytes, bind_attestation_to_message (hash and nonce), validate_message_route, observed destination_caller recorded as forwarder; any failure returns Err before a receipt is trusted",
+    "observe.rs: ReceiveMessageLog.forwarder and CircleObservationContext.expected_forwarder; mismatch disputes CCTP_FORWARDER_MISMATCH (expected = configured relayer left-padded, zero if unset)",
+    "lib.rs: RouteHealth, CCTP_HEALTH_MAX_AGE_SECS=300, CircleRail::route_health (stale/absent/future probe = Unknown), usable (available AND Healthy), require_cctp_route (LayerZero/Axelar -> UnsupportedRoute)",
+    "tests: f03_observe_live_rejects_event_nonce_not_bound_to_message_bytes, f03_stale_or_missing_health_is_unknown_never_healthy, f03_capability_usable_needs_available_and_healthy_and_cctp_route_only, forwarder case in t013; rpc mock tests now use real v2 message bytes and 65-byte attestations (no assertion removed)"
   ],
   "commands": [
-    {"cmd": "bash scripts/doctor.sh E03", "result": "pass"},
-    {"cmd": "env -u ORBITRA_ORIGIN bash scripts/verify-worker.sh E03 (before)", "result": "exit 0, 18 rail-cctp tests"},
-    {"cmd": "cargo test --locked --offline -p orbitra-rail-cctp f03", "result": "4 passed"},
-    {"cmd": "env -u ORBITRA_ORIGIN bash scripts/verify-worker.sh E03 (after)", "result": "exit 0, 22 rail-cctp tests, 3 soroban-cctp"}
+    {
+      "cmd": "bash scripts/doctor.sh E03",
+      "result": "pass"
+    },
+    {
+      "cmd": "env -u ORBITRA_ORIGIN bash scripts/verify-worker.sh E03 (before)",
+      "result": "exit 0, 18 rail-cctp tests"
+    },
+    {
+      "cmd": "cargo test --locked --offline -p orbitra-rail-cctp f03",
+      "result": "4 passed"
+    },
+    {
+      "cmd": "env -u ORBITRA_ORIGIN bash scripts/verify-worker.sh E03 (after)",
+      "result": "exit 0, 22 rail-cctp tests, 3 soroban-cctp"
+    },
+    {
+      "cmd": "cargo test --locked --offline -p orbitra-rail-cctp",
+      "result": "25 passed"
+    },
+    {
+      "cmd": "mutation tests (11 temporary disables, each restored): rpc bind, forwarder check, stale health, route gate x2, usable-ignores-health, second burn x2, bind hash, bind nonce, swap gate",
+      "result": "all 11 killed by a failing f03/t013 test"
+    },
+    {
+      "cmd": "env -u ORBITRA_ORIGIN bash scripts/verify-worker.sh E03",
+      "result": "exit 0, 25 rail-cctp + 3 soroban-cctp"
+    },
+    {
+      "cmd": "cargo check --workspace --all-targets --locked --offline",
+      "result": "exit 0"
+    }
   ],
-  "reasonCodes": ["DomainSwap", "InvalidDomain", "UnsupportedRoute", "WrongDestinationCaller", "WrongMintRecipient", "InvalidProof", "SecondBurn"],
-  "unavailable": ["live CCTP evidence (Circle attestation, Sepolia/Stellar txs)", "Docker daemon", "Stellar CLI", "separate-session peer E08 reproduction"],
-  "migrationImpact": "Additive only: new pure functions and one new CctpError variant; existing structs and signatures unchanged; no stored data change. Callers (api/indexer) are not yet wired to lookup_burn or bind_attestation_to_message.",
+  "reasonCodes": [
+    "DomainSwap",
+    "InvalidDomain",
+    "UnsupportedRoute",
+    "WrongDestinationCaller",
+    "WrongMintRecipient",
+    "InvalidProof",
+    "SecondBurn"
+  ],
+  "unavailable": [
+    "live CCTP evidence (Circle attestation, Sepolia/Stellar txs)",
+    "Docker daemon",
+    "Stellar CLI",
+    "separate-session peer E08 reproduction"
+  ],
+  "migrationImpact": "Additive for library callers except two new struct fields (ReceiveMessageLog.forwarder, CircleObservationContext.expected_forwarder); all in-repo constructors updated (rpc.rs, observe.rs tests, E03-B.rs). No stored data change.",
   "rollback": "Do not call the new functions; old paths unchanged.",
   "openItems": [
-    "SET-16 capability exposure (directional capabilities, evidence age, health, stale health unknown) and API/SDK/UI rejection live in crates/rail-cctp/src/lib.rs, crates/api and apps/web: outside the F03 packet; L0 must assign or extend the write list",
-    "REL-12 durable idempotency across API, worker, indexer needs crates/api and indexer wiring: outside packet",
-    "observe_circle still checks the receive log only by nonce; wiring bind_attestation_to_message into rpc.rs observation path needs rpc.rs (outside packet)",
-    "ReceiveMessageLog has no forwarder field; adding one breaks rpc.rs and E03-B.rs (outside packet)",
-    "ORBITRA_ORIGIN=3006 breaks orbitra-api t025 and t_020 is fixed only on work/F06/g1; unrelated to E03"
+    "FOLLOW-UP packet E06 (crates/api): SET-16 API rejection of unsupported/unavailable routes and exposure of RouteHealth/evidence age; REL-12 durable idempotency using lookup_burn/prepare_burn_once across API, worker and indexer (paths: crates/api/src/rails.rs, crates/api/src/intents.rs, crates/indexer/src)",
+    "FOLLOW-UP packet E08 (apps/web): SET-16 UI/SDK rejection and stale-health 'unknown' labelling (paths: apps/web/src, packages/sdk)",
+    "Sepolia->Stellar inbound observation still pending until Soroban verification (existing behaviour, not wired here)",
+    "Live CCTP evidence, Docker, Stellar CLI and peer E08 reproduction unavailable",
+    "ORBITRA_ORIGIN=3006 breaks orbitra-api t025; t_020 fixed only on work/F06/g1; unrelated to E03"
+  ],
+  "previousProductSha": "ad87ebe543fdd9cd60a298df17dc85026b17d9f9",
+  "exceptions": [
+    "L0 extended F03 write list with crates/rail-cctp/src/lib.rs, crates/rail-cctp/src/rpc.rs, tests/e03/E03-B.rs (same crate and lane)"
   ]
 }
