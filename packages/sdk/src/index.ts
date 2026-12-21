@@ -1857,3 +1857,223 @@ export function parseVerdict(raw: unknown): Verdict {
     supersedes: raw.supersedes === null ? null : parseVerdict(raw.supersedes),
   };
 }
+
+// ---- Receipt bundle verification (mirrors crates/sdk `verify`) ----------------------------
+// verifyReceipt is offline: integrity only, never current finality.
+// recheckReceipt asks independent endpoints fresh; failures are UNKNOWN, never failure.
+
+export interface BundleLeg {
+  position: number;
+  beneficiary: string;
+  payeeVersionId: string;
+  minimum: string;
+}
+
+export interface BundleCommitment {
+  obligationId: string;
+  revision: number;
+  quoteId: string;
+  deadline: string;
+  policyDigest: string;
+  feeCeiling: string;
+  legs: BundleLeg[];
+}
+
+export interface ReceiptBundle {
+  version: 1;
+  receipt: Receipt;
+  commitment: BundleCommitment;
+  commitmentDigest: string;
+  finality?: "UNKNOWN" | "PROVISIONAL" | "FINAL";
+  ledgerActual: string;
+  events: string[];
+  manifestExpiresAt: string;
+  bundleDigest: string;
+}
+
+export interface VerifyFinding {
+  code: string;
+  detail: string;
+}
+
+export interface OfflineReport {
+  integrityOk: boolean;
+  findings: VerifyFinding[];
+  currentFinality: "NOT_ESTABLISHED";
+}
+
+export type RecheckOutcome = "CONFIRMED" | "PENDING" | "CONFLICT" | "UNKNOWN";
+
+export interface RecheckReport {
+  outcome: RecheckOutcome;
+  endpoints: { endpoint: string; outcome: RecheckOutcome; code: string }[];
+}
+
+export const REQUIRED_BUNDLE_EVENTS = ["SOURCE_TX", "DESTINATION_RECEIPT", "LEDGER_POST"] as const;
+
+function sha256Hex(domain: string, fields: readonly string[]): string {
+  const bytes = sha256Bytes(new TextEncoder().encode([domain, ...fields].join("\0")));
+  return `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+export function commitmentDigest(c: BundleCommitment): string {
+  const f = [c.obligationId, String(c.revision), c.quoteId, c.deadline, c.policyDigest, c.feeCeiling, String(c.legs.length)];
+  for (const l of c.legs) {
+    f.push(String(l.position), l.beneficiary, l.payeeVersionId, l.minimum);
+  }
+  return sha256Hex("ORBITRA/ACTION_COMMITMENT/1", f);
+}
+
+export function bundleDigest(b: ReceiptBundle): string {
+  const r = b.receipt;
+  return sha256Hex("ORBITRA/RECEIPT_BUNDLE/1", [
+    r.id, r.orgId, r.intentId, r.messageId, r.txId, r.asset, r.actual, r.fee, r.beneficiary, r.observedAt,
+    b.commitmentDigest, b.finality ?? "", b.ledgerActual, b.events.join(","), b.manifestExpiresAt,
+  ]);
+}
+
+function bundleError(message: string): OrbitraError {
+  return new OrbitraError(400, {
+    code: "INVALID_REQUEST",
+    message: `Bundle: ${message}`,
+    nextStep: "Edit the request.",
+    retryable: false,
+    traceId: ZERO_TRACE_ID,
+  });
+}
+
+function onlyKeys(o: unknown, keys: readonly string[], what: string): Record<string, unknown> {
+  if (o === null || typeof o !== "object" || Array.isArray(o)) throw bundleError(`${what} must be an object`);
+  const rec = o as Record<string, unknown>;
+  for (const k of Object.keys(rec)) if (!keys.includes(k)) throw bundleError(`unknown field ${what}.${k}`);
+  return rec;
+}
+
+function str(v: unknown, what: string): string {
+  if (typeof v !== "string" || v.includes("\0")) throw bundleError(`${what} must be a string`);
+  return v;
+}
+
+function uint(v: unknown, what: string): number {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 0xffff_ffff) throw bundleError(`${what} out of range`);
+  return v;
+}
+
+/** Strict parse: unknown or missing fields and wrong versions throw. Missing `finality` is allowed. */
+export function parseReceiptBundle(input: string | unknown): ReceiptBundle {
+  const raw = typeof input === "string" ? (JSON.parse(input) as unknown) : input;
+  const o = onlyKeys(raw, ["version", "receipt", "commitment", "commitmentDigest", "finality", "ledgerActual", "events", "manifestExpiresAt", "bundleDigest"], "bundle");
+  if (o.version !== 1) throw bundleError("unsupported version");
+  const rk = ["id", "orgId", "intentId", "messageId", "txId", "asset", "actual", "fee", "beneficiary", "observedAt"] as const;
+  const rr = onlyKeys(o.receipt, rk, "receipt");
+  const receipt = Object.fromEntries(rk.map((k) => [k, str(rr[k], k)])) as unknown as Receipt;
+  const ck = ["obligationId", "revision", "quoteId", "deadline", "policyDigest", "feeCeiling", "legs"] as const;
+  const cr = onlyKeys(o.commitment, ck, "commitment");
+  if (!Array.isArray(cr.legs)) throw bundleError("legs must be an array");
+  const legs = cr.legs.map((lv): BundleLeg => {
+    const l = onlyKeys(lv, ["position", "beneficiary", "payeeVersionId", "minimum"], "leg");
+    return {
+      position: uint(l.position, "position"),
+      beneficiary: str(l.beneficiary, "beneficiary"),
+      payeeVersionId: str(l.payeeVersionId, "payeeVersionId"),
+      minimum: str(l.minimum, "minimum"),
+    };
+  });
+  let finality: ReceiptBundle["finality"];
+  if (o.finality !== undefined && o.finality !== null) {
+    if (o.finality !== "UNKNOWN" && o.finality !== "PROVISIONAL" && o.finality !== "FINAL") throw bundleError("unknown finality");
+    finality = o.finality;
+  }
+  if (!Array.isArray(o.events)) throw bundleError("events must be an array");
+  const bundle: ReceiptBundle = {
+    version: 1,
+    receipt,
+    commitment: {
+      obligationId: str(cr.obligationId, "obligationId"),
+      revision: uint(cr.revision, "revision"),
+      quoteId: str(cr.quoteId, "quoteId"),
+      deadline: str(cr.deadline, "deadline"),
+      policyDigest: str(cr.policyDigest, "policyDigest"),
+      feeCeiling: str(cr.feeCeiling, "feeCeiling"),
+      legs,
+    },
+    commitmentDigest: str(o.commitmentDigest, "commitmentDigest"),
+    ledgerActual: str(o.ledgerActual, "ledgerActual"),
+    events: o.events.map((e) => str(e, "events")),
+    manifestExpiresAt: str(o.manifestExpiresAt, "manifestExpiresAt"),
+    bundleDigest: str(o.bundleDigest, "bundleDigest"),
+  };
+  if (finality !== undefined) bundle.finality = finality;
+  return bundle;
+}
+
+function amountOf(v: string): bigint | null {
+  return /^[0-9]+$/.test(v) ? BigInt(v) : null;
+}
+
+/** Offline integrity check; `now` is an RFC 3339 UTC string in the bundle's `...Z` format. Never uses the network. */
+export function verifyReceipt(b: ReceiptBundle, now: string): OfflineReport {
+  const findings: VerifyFinding[] = [];
+  const add = (code: string, detail: string) => findings.push({ code, detail });
+  if (commitmentDigest(b.commitment) !== b.commitmentDigest) add("COMMITMENT_MISMATCH", "commitment fields do not hash to commitmentDigest");
+  if (bundleDigest(b) !== b.bundleDigest) add("BUNDLE_DIGEST_MISMATCH", "bundle fields do not hash to bundleDigest");
+  b.commitment.legs.forEach((l, i) => {
+    if (l.position !== i) add("LEG_ORDER_INVALID", `leg ${i} has position ${l.position}`);
+  });
+  for (const want of REQUIRED_BUNDLE_EVENTS) if (!b.events.includes(want)) add("EVENT_MISSING", want);
+  const actual = amountOf(b.receipt.actual);
+  const ledger = amountOf(b.ledgerActual);
+  if (actual === null || ledger === null) add("AMOUNT_INVALID", "receipt.actual or ledgerActual is not a decimal integer");
+  else if (actual !== ledger) add("LEDGER_CONFLICT", "ledgerActual differs from receipt.actual");
+  const leg = b.commitment.legs.find((l) => l.beneficiary === b.receipt.beneficiary);
+  if (!leg) add("RECIPIENT_NOT_COMMITTED", "receipt.beneficiary is not a committed leg");
+  else {
+    const min = amountOf(leg.minimum);
+    if (actual !== null && min !== null && actual < min) add("AMOUNT_BELOW_MINIMUM", "receipt.actual is below the committed minimum");
+  }
+  if (b.manifestExpiresAt <= now) add("MANIFEST_STALE", "manifestExpiresAt is not after now");
+  if (b.finality === undefined) add("FINALITY_MISSING", "bundle records no finality");
+  else if (b.finality !== "FINAL") add("FINALITY_NOT_FINAL", "recorded finality is not FINAL");
+  return { integrityOk: findings.length === 0, findings, currentFinality: "NOT_ESTABLISHED" };
+}
+
+export interface RecheckOptions {
+  fetch?: typeof globalThis.fetch;
+  timeoutMs?: number;
+}
+
+/** Fresh verification. Only an equal finalized receipt from every endpoint confirms; errors and timeouts are UNKNOWN. */
+export async function recheckReceipt(b: ReceiptBundle, endpoints: readonly string[], opts: RecheckOptions = {}): Promise<RecheckReport> {
+  const doFetch = opts.fetch ?? globalThis.fetch;
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const keys = ["id", "orgId", "intentId", "messageId", "txId", "asset", "actual", "fee", "beneficiary"] as const;
+  const results: RecheckReport["endpoints"] = [];
+  for (const endpoint of endpoints) {
+    let outcome: RecheckOutcome = "UNKNOWN";
+    let code = "RPC_UNAVAILABLE";
+    try {
+      const url = new URL(`/api/v1/intents/${encodeURIComponent(b.receipt.intentId)}/receipt`, endpoint);
+      const res = await doFetch(url, { method: "GET", signal: AbortSignal.timeout(timeoutMs), headers: { accept: "application/json" } });
+      if (res.status === 202) {
+        outcome = "PENDING";
+        code = "RECEIPT_PENDING";
+      } else if (res.status === 200) {
+        const fresh = (await res.json()) as Record<string, unknown>;
+        const equal = keys.every((k) => fresh[k] === b.receipt[k]);
+        outcome = equal ? "CONFIRMED" : "CONFLICT";
+        code = equal ? "RECEIPT_CONFIRMED" : "RECEIPT_CONFLICT";
+      }
+    } catch {
+      // timeout, DNS, TLS or bad JSON: stays UNKNOWN
+    }
+    results.push({ endpoint, outcome, code });
+  }
+  const has = (o: RecheckOutcome) => results.some((r) => r.outcome === o);
+  let outcome: RecheckOutcome;
+  if (has("CONFLICT")) outcome = "CONFLICT";
+  else if (results.length === 0 || b.finality !== "FINAL") outcome = "UNKNOWN";
+  else if (results.every((r) => r.outcome === "CONFIRMED")) outcome = "CONFIRMED";
+  else if (has("UNKNOWN")) outcome = "UNKNOWN";
+  else outcome = "PENDING";
+  return { outcome, endpoints: results };
+}

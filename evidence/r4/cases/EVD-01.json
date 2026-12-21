@@ -1,0 +1,12 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "1f626d0",
+  "branch": "work/A72/g1",
+  "case": "EVD-01",
+  "result": "PASS (local sim)",
+  "test": "offline_flags_missing_conflicting_and_stale_evidence_separately; offline_ok_never_claims_current_finality",
+  "expected": "missing event, conflicting ledger and stale manifest each yield a distinct code (EVENT_MISSING, LEDGER_CONFLICT, MANIFEST_STALE); no completion claim offline",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite receipt_verify",
+  "note": "Local unit evidence only. Bundle format is defined by this packet (no prior spec); golden digests were produced by Rust and reproduced by the TS reader. Not an integrated or live proof."
+}

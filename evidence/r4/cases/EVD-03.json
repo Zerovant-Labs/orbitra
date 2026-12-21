@@ -1,0 +1,12 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "1f626d0",
+  "branch": "work/A72/g1",
+  "case": "EVD-03",
+  "result": "PASS (local sim)",
+  "test": "commitment_rejects_mutated_terms_and_reordered_legs; parse_roundtrip_and_golden_digests",
+  "expected": "commitment rebuilds from canonical fields; fee, policy, obligation, revision, leg minimum or leg reorder changes the digest and yields COMMITMENT_MISMATCH / LEG_ORDER_INVALID",
+  "actual": "matches; Rust and TS produce identical digests (0x0c79cf8d... commitment, 0x295c5f23... bundle)",
+  "note": "Local unit evidence only. Bundle format is defined by this packet (no prior spec); golden digests were produced by Rust and reproduced by the TS reader. Not an integrated or live proof."
+}

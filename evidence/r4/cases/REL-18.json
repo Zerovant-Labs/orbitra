@@ -1,0 +1,12 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "1f626d0",
+  "branch": "work/A72/g1",
+  "case": "REL-18",
+  "result": "PASS (local sim)",
+  "test": "offline_detects_mutation_and_missing_finality; recheck_confirms_conflicts_and_timeout_is_unknown",
+  "expected": "offline reports current_finality NOT_ESTABLISHED always; removed finality, blocked RPC or substituted chain/amount never confirm; RPC timeout is UNKNOWN",
+  "actual": "matches; CLI smoke: offline rc0/rc1(MANIFEST_STALE), recheck to closed port rc3 Unknown RPC_UNAVAILABLE",
+  "note": "Local unit evidence only. Bundle format is defined by this packet (no prior spec); golden digests were produced by Rust and reproduced by the TS reader. Not an integrated or live proof."
+}

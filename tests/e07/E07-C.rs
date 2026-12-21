@@ -422,3 +422,324 @@ fn t_028_ts_and_rust_examples_match_canonical_string_amounts_and_outcome() {
     assert!(ts_inspect_stdout.contains("\"mayRetry\":false"));
     assert!(ts_inspect_stdout.contains("\"mayReclaim\":false"));
 }
+
+mod receipt_verify {
+    use super::*;
+    use orbitra_rail_common::{Receipt, ReceiptLegFinality};
+    use orbitra_sdk::verify::{
+        bundle_digest, commitment_digest, parse_bundle, recheck_receipt, verify_receipt, Bundle,
+        Commitment, CommitmentLeg, CurrentFinality, RecheckOutcome,
+    };
+
+    const NOW: &str = "2026-12-18T12:05:00Z";
+
+    fn sealed(mut b: Bundle) -> Bundle {
+        b.commitment_digest = commitment_digest(&b.commitment);
+        b.bundle_digest = bundle_digest(&b);
+        b
+    }
+
+    fn good() -> Bundle {
+        sealed(Bundle {
+            receipt: Receipt {
+                id: UUID_INTENT.to_owned(),
+                org_id: UUID_ORG.to_owned(),
+                intent_id: UUID_INTENT.to_owned(),
+                message_id: HASH_DIGEST.to_owned(),
+                tx_id: HASH_SPEC.to_owned(),
+                asset: SEPOLIA_USDC.to_owned(),
+                actual: "995000".to_owned(),
+                fee: "5000".to_owned(),
+                beneficiary: "0x1212121212121212121212121212121212121212".to_owned(),
+                observed_at: "2026-12-18T12:00:40Z".to_owned(),
+            },
+            commitment: Commitment {
+                obligation_id: UUID_TREASURY.to_owned(),
+                revision: 1,
+                quote_id: UUID_QUOTE.to_owned(),
+                deadline: "2026-12-18T12:15:00Z".to_owned(),
+                policy_digest: HASH_SPEC.to_owned(),
+                fee_ceiling: "10000".to_owned(),
+                legs: vec![
+                    CommitmentLeg {
+                        position: 0,
+                        beneficiary: "0x1212121212121212121212121212121212121212".to_owned(),
+                        payee_version_id: UUID_POLICY.to_owned(),
+                        minimum: "900000".to_owned(),
+                    },
+                    CommitmentLeg {
+                        position: 1,
+                        beneficiary: "0x3434343434343434343434343434343434343434".to_owned(),
+                        payee_version_id: UUID_ORG.to_owned(),
+                        minimum: "1000".to_owned(),
+                    },
+                ],
+            },
+            commitment_digest: String::new(),
+            finality: Some(ReceiptLegFinality::Final),
+            ledger_actual: "995000".to_owned(),
+            events: vec![
+                "SOURCE_TX".into(),
+                "DESTINATION_RECEIPT".into(),
+                "LEDGER_POST".into(),
+            ],
+            manifest_expires_at: "2026-12-19T00:00:00Z".to_owned(),
+            bundle_digest: String::new(),
+        })
+    }
+
+    fn codes(b: &Bundle) -> Vec<&'static str> {
+        verify_receipt(b, NOW)
+            .findings
+            .iter()
+            .map(|f| f.code)
+            .collect()
+    }
+
+    // EVD-01 / REL-18: intact bundle passes integrity but never establishes finality.
+    #[test]
+    fn offline_ok_never_claims_current_finality() {
+        let r = verify_receipt(&good(), NOW);
+        assert!(r.integrity_ok(), "{:?}", r.findings);
+        assert_eq!(r.current_finality, CurrentFinality::NotEstablished);
+    }
+
+    // EVD-01: missing event, conflicting ledger and stale manifest are separate findings.
+    #[test]
+    fn offline_flags_missing_conflicting_and_stale_evidence_separately() {
+        let mut b = good();
+        b.events.retain(|e| e != "LEDGER_POST");
+        assert_eq!(codes(&sealed(b)), ["EVENT_MISSING"]);
+
+        let mut b = good();
+        b.ledger_actual = "994999".to_owned();
+        assert_eq!(codes(&sealed(b)), ["LEDGER_CONFLICT"]);
+
+        assert_eq!(
+            verify_receipt(&good(), "2026-12-19T00:00:00Z")
+                .findings
+                .iter()
+                .map(|f| f.code)
+                .collect::<Vec<_>>(),
+            ["MANIFEST_STALE"]
+        );
+    }
+
+    // REL-18: tampering without resealing breaks the bundle digest; removing finality is refused.
+    #[test]
+    fn offline_detects_mutation_and_missing_finality() {
+        let mut b = good();
+        b.receipt.actual = "999000".to_owned();
+        b.ledger_actual = "999000".to_owned();
+        assert_eq!(codes(&b), ["BUNDLE_DIGEST_MISMATCH"]);
+
+        let mut b = good();
+        b.receipt.beneficiary = "0x9999999999999999999999999999999999999999".to_owned();
+        assert!(codes(&sealed(b)).contains(&"RECIPIENT_NOT_COMMITTED"));
+
+        let mut b = good();
+        b.receipt.actual = "1".to_owned();
+        b.ledger_actual = "1".to_owned();
+        assert_eq!(codes(&sealed(b)), ["AMOUNT_BELOW_MINIMUM"]);
+
+        let mut b = good();
+        b.finality = None;
+        assert_eq!(codes(&sealed(b)), ["FINALITY_MISSING"]);
+
+        let mut b = good();
+        b.finality = Some(ReceiptLegFinality::Provisional);
+        assert_eq!(codes(&sealed(b)), ["FINALITY_NOT_FINAL"]);
+    }
+
+    // EVD-03: commitment rebuilds from canonical fields; any term change or leg reorder rejects.
+    #[test]
+    fn commitment_rejects_mutated_terms_and_reordered_legs() {
+        let base = good();
+        let d = commitment_digest(&base.commitment);
+        assert_eq!(d, base.commitment_digest);
+
+        let mutate: [fn(&mut Commitment); 6] = [
+            |c| c.fee_ceiling = "10001".into(),
+            |c| c.policy_digest = HASH_DIGEST.into(),
+            |c| c.obligation_id = UUID_DEST_ACCOUNT.into(),
+            |c| c.revision = 2,
+            |c| c.legs[1].minimum = "1001".into(),
+            |c| c.legs.swap(0, 1),
+        ];
+        for m in mutate {
+            let mut c = base.commitment.clone();
+            m(&mut c);
+            assert_ne!(commitment_digest(&c), d);
+            // A bundle carrying the old digest over mutated terms is rejected.
+            let mut b = base.clone();
+            b.commitment = c;
+            b.bundle_digest = bundle_digest(&b);
+            assert!(codes(&b).contains(&"COMMITMENT_MISMATCH"));
+        }
+        // Reordered legs keep their positions out of sequence even when resealed.
+        let mut b = base;
+        b.commitment.legs.swap(0, 1);
+        assert!(codes(&sealed(b)).contains(&"LEG_ORDER_INVALID"));
+    }
+
+    fn json_of(b: &Bundle) -> String {
+        let r = &b.receipt;
+        let c = &b.commitment;
+        let legs: Vec<String> = c
+            .legs
+            .iter()
+            .map(|l| {
+                format!(
+                    "{{\"position\":{},\"beneficiary\":\"{}\",\"payeeVersionId\":\"{}\",\"minimum\":\"{}\"}}",
+                    l.position, l.beneficiary, l.payee_version_id, l.minimum
+                )
+            })
+            .collect();
+        let events: Vec<String> = b.events.iter().map(|e| format!("\"{e}\"")).collect();
+        let fin = match &b.finality {
+            Some(ReceiptLegFinality::Final) => "\"finality\":\"FINAL\",",
+            _ => "",
+        };
+        format!(
+            "{{\"version\":1,\"receipt\":{{\"id\":\"{}\",\"orgId\":\"{}\",\"intentId\":\"{}\",\"messageId\":\"{}\",\"txId\":\"{}\",\"asset\":\"{}\",\"actual\":\"{}\",\"fee\":\"{}\",\"beneficiary\":\"{}\",\"observedAt\":\"{}\"}},\"commitment\":{{\"obligationId\":\"{}\",\"revision\":{},\"quoteId\":\"{}\",\"deadline\":\"{}\",\"policyDigest\":\"{}\",\"feeCeiling\":\"{}\",\"legs\":[{}]}},\"commitmentDigest\":\"{}\",{fin}\"ledgerActual\":\"{}\",\"events\":[{}],\"manifestExpiresAt\":\"{}\",\"bundleDigest\":\"{}\"}}",
+            r.id, r.org_id, r.intent_id, r.message_id, r.tx_id, r.asset, r.actual, r.fee,
+            r.beneficiary, r.observed_at, c.obligation_id, c.revision, c.quote_id, c.deadline,
+            c.policy_digest, c.fee_ceiling, legs.join(","), b.commitment_digest,
+            b.ledger_actual, events.join(","), b.manifest_expires_at, b.bundle_digest
+        )
+    }
+
+    // Digest golden shared with packages/sdk (TS) so both readers agree.
+    pub const GOLDEN_BUNDLE_DIGEST: &str =
+        "0x295c5f23892ebe79cecab007023dea893273946e4f4ffc1ff6ffb793516e3746";
+    pub const GOLDEN_COMMITMENT_DIGEST: &str =
+        "0x0c79cf8db879f103ee80cf9ca1c5dd652ffb4ddee96eaeb02b1e24dd99dcb5e3";
+
+    #[test]
+    fn parse_roundtrip_and_golden_digests() {
+        let b = good();
+        assert_eq!(parse_bundle(&json_of(&b)).expect("parse"), b);
+        assert_eq!(b.bundle_digest, GOLDEN_BUNDLE_DIGEST);
+        assert_eq!(b.commitment_digest, GOLDEN_COMMITMENT_DIGEST);
+        assert!(parse_bundle(&json_of(&b).replace("\"version\":1", "\"version\":2")).is_err());
+        assert!(
+            parse_bundle(&json_of(&b).replace("\"version\":1,", "\"version\":1,\"x\":1,")).is_err()
+        );
+    }
+
+    struct Fresh {
+        body: Option<String>, // None => RPC timeout
+        status: u16,
+    }
+
+    impl Transport for Fresh {
+        fn send(&self, _req: HttpRequest) -> Result<HttpResponse, OrbitraError> {
+            match &self.body {
+                None => Err(OrbitraError::unavailable("timeout")),
+                Some(b) => Ok(HttpResponse {
+                    status: self.status,
+                    headers: BTreeMap::new(),
+                    body: b.clone(),
+                }),
+            }
+        }
+    }
+
+    fn receipt_body(b: &Bundle, actual: &str, asset: &str) -> String {
+        let r = &b.receipt;
+        format!(
+            "{{\"id\":\"{}\",\"orgId\":\"{}\",\"intentId\":\"{}\",\"messageId\":\"{}\",\"txId\":\"{}\",\"asset\":\"{asset}\",\"actual\":\"{actual}\",\"fee\":\"{}\",\"beneficiary\":\"{}\",\"observedAt\":\"2026-12-18T12:09:00Z\"}}",
+            r.id, r.org_id, r.intent_id, r.message_id, r.tx_id, r.fee, r.beneficiary
+        )
+    }
+
+    fn eps() -> Vec<String> {
+        vec!["https://rpc-a.example".to_owned()]
+    }
+
+    // REL-18: fresh verification confirms, conflicts on amount/chain substitution, and treats timeout as UNKNOWN.
+    #[test]
+    fn recheck_confirms_conflicts_and_timeout_is_unknown() {
+        let b = good();
+        let ok = Fresh {
+            body: Some(receipt_body(&b, "995000", SEPOLIA_USDC)),
+            status: 200,
+        };
+        assert_eq!(
+            recheck_receipt(&b, &eps(), &ok).outcome,
+            RecheckOutcome::Confirmed
+        );
+
+        let amount = Fresh {
+            body: Some(receipt_body(&b, "1", SEPOLIA_USDC)),
+            status: 200,
+        };
+        assert_eq!(
+            recheck_receipt(&b, &eps(), &amount).outcome,
+            RecheckOutcome::Conflict
+        );
+
+        let chain = Fresh {
+            body: Some(receipt_body(&b, "995000", STELLAR_USDC)),
+            status: 200,
+        };
+        assert_eq!(
+            recheck_receipt(&b, &eps(), &chain).outcome,
+            RecheckOutcome::Conflict
+        );
+
+        let down = Fresh {
+            body: None,
+            status: 0,
+        };
+        let r = recheck_receipt(&b, &eps(), &down);
+        assert_eq!(r.outcome, RecheckOutcome::Unknown);
+        assert_eq!(r.endpoints[0].code, "RPC_UNAVAILABLE");
+
+        let pending = Fresh {
+            body: Some(format!("{{\"id\":\"{UUID_INTENT}\",\"accepted\":true}}")),
+            status: 202,
+        };
+        assert_eq!(
+            recheck_receipt(&b, &eps(), &pending).outcome,
+            RecheckOutcome::Pending
+        );
+
+        assert_eq!(
+            recheck_receipt(&b, &[], &ok).outcome,
+            RecheckOutcome::Unknown
+        );
+
+        // One confirming and one blocked endpoint is not confirmation.
+        let two = vec![
+            "https://a.example".to_owned(),
+            "https://b.example".to_owned(),
+        ];
+        struct Mixed(String);
+        impl Transport for Mixed {
+            fn send(&self, req: HttpRequest) -> Result<HttpResponse, OrbitraError> {
+                if req.url.contains("b.example") {
+                    return Err(OrbitraError::unavailable("blocked"));
+                }
+                Ok(HttpResponse {
+                    status: 200,
+                    headers: BTreeMap::new(),
+                    body: self.0.clone(),
+                })
+            }
+        }
+        let m = Mixed(receipt_body(&b, "995000", SEPOLIA_USDC));
+        assert_eq!(
+            recheck_receipt(&b, &two, &m).outcome,
+            RecheckOutcome::Unknown
+        );
+
+        // Removed finality: a matching fresh receipt is still not confirmed.
+        let mut nf = b.clone();
+        nf.finality = None;
+        assert_eq!(
+            recheck_receipt(&nf, &eps(), &ok).outcome,
+            RecheckOutcome::Unknown
+        );
+    }
+}
