@@ -724,6 +724,369 @@
               ]
             }
           }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "supplier"
+            },
+            "type": {
+              "const": "orbitra.supplier.proposed.v2"
+            },
+            "next": {
+              "const": "PROPOSED"
+            },
+            "prior": {
+              "enum": [
+                "NONE"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "supplier"
+            },
+            "type": {
+              "const": "orbitra.supplier.verified.v2"
+            },
+            "next": {
+              "const": "VERIFIED"
+            },
+            "prior": {
+              "enum": [
+                "PROPOSED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "supplier"
+            },
+            "type": {
+              "const": "orbitra.supplier.superseded.v2"
+            },
+            "next": {
+              "const": "SUPERSEDED"
+            },
+            "prior": {
+              "enum": [
+                "VERIFIED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "supplier"
+            },
+            "type": {
+              "const": "orbitra.supplier.suspended.v2"
+            },
+            "next": {
+              "const": "SUSPENDED"
+            },
+            "prior": {
+              "enum": [
+                "VERIFIED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "obligation"
+            },
+            "type": {
+              "const": "orbitra.obligation.open.v2"
+            },
+            "next": {
+              "const": "OPEN"
+            },
+            "prior": {
+              "enum": [
+                "NONE"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "obligation"
+            },
+            "type": {
+              "const": "orbitra.obligation.reserved.v2"
+            },
+            "next": {
+              "const": "RESERVED"
+            },
+            "prior": {
+              "enum": [
+                "OPEN",
+                "PARTIAL"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "obligation"
+            },
+            "type": {
+              "const": "orbitra.obligation.open.v2"
+            },
+            "next": {
+              "const": "OPEN"
+            },
+            "prior": {
+              "enum": [
+                "RESERVED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "obligation"
+            },
+            "type": {
+              "const": "orbitra.obligation.partial.v2"
+            },
+            "next": {
+              "const": "PARTIAL"
+            },
+            "prior": {
+              "enum": [
+                "RESERVED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "obligation"
+            },
+            "type": {
+              "const": "orbitra.obligation.in_flight.v2"
+            },
+            "next": {
+              "const": "IN_FLIGHT"
+            },
+            "prior": {
+              "enum": [
+                "RESERVED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "obligation"
+            },
+            "type": {
+              "const": "orbitra.obligation.finance_acceptance_pending.v2"
+            },
+            "next": {
+              "const": "FINANCE_ACCEPTANCE_PENDING"
+            },
+            "prior": {
+              "enum": [
+                "IN_FLIGHT"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "obligation"
+            },
+            "type": {
+              "const": "orbitra.obligation.partial.v2"
+            },
+            "next": {
+              "const": "PARTIAL"
+            },
+            "prior": {
+              "enum": [
+                "FINANCE_ACCEPTANCE_PENDING"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "obligation"
+            },
+            "type": {
+              "const": "orbitra.obligation.paid.v2"
+            },
+            "next": {
+              "const": "PAID"
+            },
+            "prior": {
+              "enum": [
+                "FINANCE_ACCEPTANCE_PENDING"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "obligation"
+            },
+            "type": {
+              "const": "orbitra.obligation.disputed.v2"
+            },
+            "next": {
+              "const": "DISPUTED"
+            },
+            "prior": {
+              "enum": [
+                "FINANCE_ACCEPTANCE_PENDING"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "obligation"
+            },
+            "type": {
+              "const": "orbitra.obligation.finance_acceptance_pending.v2"
+            },
+            "next": {
+              "const": "FINANCE_ACCEPTANCE_PENDING"
+            },
+            "prior": {
+              "enum": [
+                "DISPUTED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "obligation"
+            },
+            "type": {
+              "const": "orbitra.obligation.closed.v2"
+            },
+            "next": {
+              "const": "CLOSED"
+            },
+            "prior": {
+              "enum": [
+                "PAID"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "plan"
+            },
+            "type": {
+              "const": "orbitra.plan.draft.v2"
+            },
+            "next": {
+              "const": "DRAFT"
+            },
+            "prior": {
+              "enum": [
+                "NONE"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "plan"
+            },
+            "type": {
+              "const": "orbitra.plan.approving.v2"
+            },
+            "next": {
+              "const": "APPROVING"
+            },
+            "prior": {
+              "enum": [
+                "DRAFT"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "plan"
+            },
+            "type": {
+              "const": "orbitra.plan.authorized.v2"
+            },
+            "next": {
+              "const": "AUTHORIZED"
+            },
+            "prior": {
+              "enum": [
+                "APPROVING"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "plan"
+            },
+            "type": {
+              "const": "orbitra.plan.locked.v2"
+            },
+            "next": {
+              "const": "LOCKED"
+            },
+            "prior": {
+              "enum": [
+                "AUTHORIZED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "machine": {
+              "const": "plan"
+            },
+            "type": {
+              "const": "orbitra.plan.superseded.v2"
+            },
+            "next": {
+              "const": "SUPERSEDED"
+            },
+            "prior": {
+              "enum": [
+                "DRAFT",
+                "APPROVING",
+                "AUTHORIZED"
+              ]
+            }
+          }
         }
       ]
     },
@@ -738,12 +1101,15 @@
       "enum": [
         "action",
         "delivery",
+        "obligation",
+        "plan",
         "policy",
         "proposal",
         "receipt",
         "recovery",
         "reservation",
-        "source"
+        "source",
+        "supplier"
       ]
     },
     "Text": {

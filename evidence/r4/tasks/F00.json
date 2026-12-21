@@ -1,0 +1,121 @@
+{
+  "task": "F00",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "1c84d38bd1cf5cb0ff71841f350b44960d48d7ce",
+  "productSha": "da1a0f4eba8cbb63d9653749c6bf22e1b2ec7dec",
+  "branch": "work/F00/g1",
+  "authority": {
+    "lease": "F00 g1 LOCAL_ONLY, control commit 98abf20",
+    "release": "G0-R4 LOCAL_ONLY owner-signed"
+  },
+  "changedPaths": [
+    "config/ci-risk.json",
+    "crates/rail-common/src/wire.rs",
+    "packages/generated-types/src/index.ts",
+    "scripts/validate-spec.py",
+    "spec/SHA256SUMS",
+    "spec/compatibility.md",
+    "spec/domain-types.yaml",
+    "spec/errors.yaml",
+    "spec/event-schemas/transition.schema.json",
+    "spec/fixtures/http.json",
+    "spec/fixtures/intent-v2/golden.json",
+    "spec/fixtures/split-5_4.json",
+    "spec/openapi.yaml",
+    "spec/transitions.yaml",
+    "tests/lead/risk.json"
+  ],
+  "exceptions": [
+    "spec/fixtures/http.json added to the F00 write list by L0 decision (39 new operations need fixtures)"
+  ],
+  "initialGap": "check-schema.sh failed: KeyError 'registerChallenge' (spec had 51 ops, http.json lacked 39 entries); validate.py needs openapi_spec_validator (use .orbitra/python)",
+  "result": {
+    "operations": {
+      "H": 87,
+      "P": 3,
+      "baselineH": 62,
+      "additions": 25
+    },
+    "schemas": 162,
+    "errorCodes": 26,
+    "transitions": 56,
+    "goldenV2Cases": 8,
+    "classifierCases": 12
+  },
+  "commands": [
+    {
+      "cmd": "python3 planning/continuation/validate.py && bash scripts/check-schema.sh && bash scripts/test-classifier.sh",
+      "python": ".orbitra/python/bin/python3",
+      "result": "PASS exit 0; ops H=87 P=3 transitions=56 golden_v2=8; classifier 12/12"
+    },
+    {
+      "cmd": "pnpm exec openapi-typescript + scripts/generate-wire.py run twice",
+      "result": "identical sha256 both runs (index.ts 234dbde6..., wire.rs 2dabfb04...)"
+    },
+    {
+      "cmd": "cargo check --locked --offline --workspace --all-targets",
+      "result": "PASS"
+    },
+    {
+      "cmd": "pnpm -r --if-present typecheck",
+      "result": "PASS (generated-types, sdk, web)"
+    },
+    {
+      "cmd": "env -u ORBITRA_ORIGIN cargo test --locked --offline -p orbitra-rail-common -p orbitra-api",
+      "result": "53 passed, 1 failed: t_020 ConnectionReset at tests/e06/E06-A.rs:762, the F06 fixture bug fixed on work/F06/g1; not an F00 regression"
+    },
+    {
+      "cmd": "tamper test: change gross in golden case 0 and call check_intent_v2_golden",
+      "result": "rejected (changed vector denial)"
+    }
+  ],
+  "validatorChanges": [
+    "accepts non-JSON media (text/plain, application/pdf) with string examples",
+    "accepts inline response schemas",
+    "asserts H=87 P=3 and 56 transitions",
+    "verifies intent-v2 golden vectors with a Python reference serializer and split-5_4 arithmetic"
+  ],
+  "unavailable": [
+    "Docker daemon",
+    "Stellar CLI",
+    "remote clone",
+    "peer E01 reproduction on a distinct session"
+  ],
+  "openIssues": [
+    "r3 nullable fields (usedAt, revokedAt, txHash, rpcStatus/nextStep) are optional in spec; Rust server may still send null",
+    "kind required on r3 challenge requests and orgId on linkAccountChallenge: stricter than the server",
+    "r3 502 response dropped",
+    "share and incident transitions (D-069) not specified, none added; contract-events.yaml unchanged",
+    "REVIEW actor and CLOCK for reservation release edges need L0 confirmation",
+    "intent-v2 typed beneficiary bytes (kind byte 0x02 Stellar, 0x01 EVM + canonical bytes) are a fixture assumption; Python v2/v1 digests are not yet cross-checked against crates/domain/src/intent.rs",
+    "crates/rail-common/src/intent.rs and lib.rs not changed; no Rust IntentV2 type yet (E01 follow-up)",
+    "Leg schema cannot express fixed/bps oneOf in domain-types fields; wire.rs Leg has required fields only",
+    "new-operation examples are synthesized from schemas (fixture quality, not semantic)"
+  ],
+  "migrationImpact": "additive spec; ErrorCode enum +10; old readers unchanged",
+  "rollback": "revert work/F00/g1; no data or chain effects",
+  "d070": {
+    "decision": "Typed beneficiary canonical bytes = u8 kind + raw payload; 0x01 EVM 20 bytes, 0x02 Stellar 32 bytes (decoded StrKey payload); other kinds/lengths rejected.",
+    "reason": "Independent review of 3690d7d found the earlier kind bytes and 20-byte Stellar form were an unspecified assumption not in interfaces.md or intent.rs.",
+    "changed": [
+      "scripts/validate-spec.py",
+      "spec/fixtures/intent-v2/golden.json",
+      "spec/compatibility.md",
+      "spec/SHA256SUMS"
+    ],
+    "negatives": [
+      "stellar-20-byte-payload",
+      "evm-32-byte-payload",
+      "unknown-kind",
+      "empty"
+    ],
+    "checks": "validate.py, check-schema.sh, test-classifier.sh (12/12) pass; generators twice identical; shasum -c clean",
+    "stillOpen": "Rust IntentV2 cross-check is F01/E01; Python v1/v2 digests not yet compared with crates/domain"
+  },
+  "review": {
+    "commit": "3690d7d",
+    "items1_3_4_5": "PASS",
+    "item2": "FAIL on kind bytes, fixed by D-070"
+  }
+}

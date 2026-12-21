@@ -1,0 +1,27 @@
+{
+  "fixture": true,
+  "section": "5.4",
+  "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  "scale": 6,
+  "gross": "10000000000",
+  "providerFee": "8000000",
+  "sponsorFee": "2000000",
+  "net": "9990000000",
+  "legs": [
+    {
+      "position": 0,
+      "bps": 6000,
+      "amount": "5994000000"
+    },
+    {
+      "position": 1,
+      "bps": 3000,
+      "amount": "2997000000"
+    },
+    {
+      "position": 2,
+      "bps": 1000,
+      "amount": "999000000"
+    }
+  ]
+}

@@ -108,5 +108,31 @@
       "critical-spec",
       "critical-release"
     ]
+  },
+  {
+    "case": "f00-interface-digest-spec",
+    "files": [
+      "spec/openapi.yaml",
+      "spec/transitions.yaml",
+      "crates/rail-common/src/wire.rs",
+      "packages/generated-types/src/index.ts"
+    ],
+    "semantic": "CRITICAL",
+    "expected": "C2",
+    "jobs": [
+      "critical-spec",
+      "critical-settlement"
+    ]
+  },
+  {
+    "case": "f00-evidence-r4-task-fails-closed-to-release",
+    "files": [
+      "evidence/r4/tasks/F00.json"
+    ],
+    "semantic": "CRITICAL",
+    "expected": "C2",
+    "jobs": [
+      "critical-release"
+    ]
   }
 ]
