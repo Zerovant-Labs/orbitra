@@ -18,6 +18,7 @@ pub enum ReportFormat {
     Json,
     Csv,
     Jsonl,
+    Journal,
 }
 
 pub async fn export(
@@ -44,11 +45,31 @@ pub async fn export(
     let _ = check_treasury_exists(backend, &session.user.org_id, &treasury_id, &trace_id)?;
 
     let now = state.auth.now_secs();
-    let (format, cleaned_query) = extract_format_param(raw_query.as_deref());
+    let (format, invoice, cleaned_query) = extract_format_param(raw_query.as_deref())
+        .map_err(|_| ApiError::invalid_request(&trace_id))?;
+    let user = session.user.id.as_str();
+    if format == ReportFormat::Journal {
+        return journal_page(
+            backend,
+            &session.user.org_id,
+            &treasury_id,
+            user,
+            invoice.as_deref(),
+            cleaned_query.as_deref(),
+            now,
+            &trace_id,
+        )
+        .await;
+    }
+    if invoice.is_some() {
+        return Err(ApiError::invalid_request(&trace_id));
+    }
+    // Cursors bind actor, treasury and filter, so a page token cannot be replayed elsewhere.
+    let tag = format!("reports:{treasury_id}:{user}");
     let query = parse_snapshot_query(
         cleaned_query.as_deref(),
         &session.user.org_id,
-        "reports",
+        &tag,
         false,
         now,
         &trace_id,
@@ -60,6 +81,7 @@ pub async fn export(
             &store,
             &session.user.org_id,
             &treasury_id,
+            &tag,
             query.snapshot_seq,
             query.last_seq,
             &query.last_id,
@@ -69,6 +91,7 @@ pub async fn export(
     };
 
     match format {
+        ReportFormat::Journal => unreachable!("journal handled before the ledger snapshot"),
         ReportFormat::Json => Ok(json_private_response(StatusCode::OK, &report)),
         ReportFormat::Csv => Ok(text_private_download_response(
             "text/csv; charset=utf-8",
@@ -88,6 +111,7 @@ pub fn export_snapshot_report(
     store: &BackendStore,
     org_id: &str,
     treasury_id: &str,
+    cursor_tag: &str,
     snapshot_seq: Option<u64>,
     last_seq: u64,
     last_id: &str,
@@ -126,7 +150,7 @@ pub fn export_snapshot_report(
     let has_more = combined.len() > take;
     let next = if has_more {
         let last = &combined[take - 1];
-        encode_snapshot_cursor(org_id, "reports", "", snap, last.0, last.1, now_secs)
+        encode_snapshot_cursor(org_id, cursor_tag, "", snap, last.0, last.1, now_secs)
     } else {
         "END".to_owned()
     };
@@ -337,32 +361,158 @@ pub fn format_jsonl_export(report: &Report) -> String {
     out
 }
 
-fn extract_format_param(raw_query: Option<&str>) -> (ReportFormat, Option<String>) {
-    let Some(raw) = raw_query else {
-        return (ReportFormat::Json, None);
+/// Splits `format` and `invoiceId` from the snapshot query. Err on a repeated or malformed invoiceId.
+#[allow(clippy::type_complexity)]
+fn extract_format_param(
+    raw_query: Option<&str>,
+) -> Result<(ReportFormat, Option<String>, Option<String>), ()> {
+    let Some(raw) = raw_query.filter(|r| !r.is_empty()) else {
+        return Ok((ReportFormat::Json, None, None));
     };
-    if raw.is_empty() {
-        return (ReportFormat::Json, None);
-    }
     let mut format = ReportFormat::Json;
+    let mut invoice: Option<String> = None;
     let mut kept: Vec<&str> = Vec::new();
     for pair in raw.split('&') {
         if let Some(val) = pair.strip_prefix("format=") {
             format = match val {
                 "csv" => ReportFormat::Csv,
                 "jsonl" | "ndjson" => ReportFormat::Jsonl,
+                "journal" => ReportFormat::Journal,
                 _ => ReportFormat::Json,
             };
+        } else if let Some(val) = pair.strip_prefix("invoiceId=") {
+            if invoice.is_some() || !crate::auth::is_valid_uuid_v4(val) {
+                return Err(());
+            }
+            invoice = Some(val.to_owned());
         } else if !pair.is_empty() {
             kept.push(pair);
         }
     }
-    let cleaned = if kept.is_empty() {
-        None
-    } else {
-        Some(kept.join("&"))
+    let cleaned = (!kept.is_empty()).then(|| kept.join("&"));
+    Ok((format, invoice, cleaned))
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JournalLeg {
+    decision_id: String,
+    invoice_id: String,
+    invoice_number: String,
+    leg_id: String,
+    fact_id: String,
+    decision: &'static str,
+    actor_id: String,
+    amount: String,
+    reason: String,
+    prior_revision: u32,
+    /// false: the fact names no receipt, so gross, fees, liability and tx references are not known here.
+    settled: bool,
+    balanced: Option<bool>,
+    gross: Option<String>,
+    fee: Option<String>,
+    net: Option<String>,
+    received: Option<String>,
+    liability: Option<String>,
+    disposition: Option<&'static str>,
+    source_asset: Option<String>,
+    destination_asset: Option<String>,
+    source_tx: Option<String>,
+    destination_tx: Option<String>,
+    totals: Vec<crate::treasury::AssetBalanceTotals>,
+    entries: Vec<LedgerEntry>,
+}
+
+#[derive(serde::Serialize)]
+struct JournalPage {
+    #[serde(rename = "asOf")]
+    as_of: String,
+    items: Vec<JournalLeg>,
+    next: String,
+}
+
+/// Finance decisions with the balanced journal of the receipt each one accepted, paged under one pinned cut
+/// of the append-only decision list. Later decisions and later ledger rows never move a page boundary.
+#[allow(clippy::too_many_arguments)]
+async fn journal_page(
+    backend: &crate::treasury::BackendState,
+    org_id: &str,
+    treasury_id: &str,
+    user: &str,
+    invoice: Option<&str>,
+    cleaned_query: Option<&str>,
+    now: u64,
+    trace_id: &str,
+) -> Result<Response, ApiError> {
+    let tag = format!("journal:{treasury_id}:{user}:{}", invoice.unwrap_or(""));
+    let q = parse_snapshot_query(cleaned_query, org_id, &tag, false, now, trace_id)?;
+    let (cut, rows) = crate::suppliers::decisions_snapshot(
+        backend,
+        org_id,
+        treasury_id,
+        invoice,
+        q.snapshot_seq.map(|s| s as usize),
+        trace_id,
+    )
+    .await?;
+    // sequence = index + 1; the cursor carries the last sequence and id already returned
+    let rows: Vec<_> = rows
+        .into_iter()
+        .filter(|(i, d, _)| {
+            let seq = *i as u64 + 1;
+            seq > q.last_seq || (seq == q.last_seq && d.id.as_str() > q.last_id.as_str())
+        })
+        .collect();
+    let take = rows.len().min(q.limit);
+    let next = match rows.get(take.wrapping_sub(1)).filter(|_| rows.len() > take) {
+        Some((i, d, _)) => {
+            encode_snapshot_cursor(org_id, &tag, "", cut as u64, *i as u64 + 1, &d.id, now)
+        }
+        None => "END".to_owned(),
     };
-    (format, cleaned)
+    let store = backend.store.read().expect("backend read lock");
+    let items = rows
+        .into_iter()
+        .take(take)
+        .map(|(_, d, number)| {
+            let f = crate::treasury::settlement_facts(&store, org_id, treasury_id, &d.fact_id);
+            let s = |v: u128| Some(v.to_string());
+            JournalLeg {
+                decision_id: d.id,
+                invoice_id: d.invoice_id,
+                invoice_number: number,
+                leg_id: d.leg_id,
+                fact_id: d.fact_id,
+                decision: d.decision,
+                actor_id: d.actor_id,
+                amount: d.amount.to_string(),
+                reason: d.reason,
+                prior_revision: d.prior_revision,
+                settled: f.is_some(),
+                balanced: f.as_ref().map(|f| f.balanced),
+                gross: f.as_ref().and_then(|f| s(f.gross)),
+                fee: f.as_ref().and_then(|f| s(f.fee)),
+                net: f.as_ref().and_then(|f| s(f.net)),
+                received: f.as_ref().and_then(|f| s(f.received)),
+                liability: f.as_ref().and_then(|f| s(f.liability)),
+                disposition: f.as_ref().map(|f| f.disposition),
+                source_asset: f.as_ref().map(|f| f.source_asset.clone()),
+                destination_asset: f.as_ref().map(|f| f.destination_asset.clone()),
+                source_tx: f.as_ref().and_then(|f| f.source_tx.clone()),
+                destination_tx: f.as_ref().map(|f| f.destination_tx.clone()),
+                totals: f.as_ref().map(|f| f.totals.clone()).unwrap_or_default(),
+                entries: f.map(|f| f.entries).unwrap_or_default(),
+            }
+        })
+        .collect();
+    Ok(json_private_response(
+        StatusCode::OK,
+        &JournalPage {
+            as_of: format_utc_rfc3339(now),
+            items,
+            next,
+        },
+    ))
 }
 
 fn bucket_name(bucket: &Bucket) -> &'static str {

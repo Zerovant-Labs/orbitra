@@ -2793,7 +2793,59 @@ impl BackendState {
             .map(|t| t.id.clone())
             .unwrap_or_else(|| derive_scoped_uuid(b"ORBITRA/SRC_TX/1", &[org_id, intent_id]));
 
-        let src_settle = gross.saturating_sub(fee_src);
+        // Balanced settlement: gross = fee + settled, and every posting must be new or identical before any
+        // state changes, so a conflicting replay aborts the whole unit instead of leaving half a journal.
+        let src_settle = gross
+            .checked_sub(fee_src)
+            .ok_or_else(|| "fee exceeds gross".to_owned())?;
+        {
+            let (dest_bucket, dest_leg) = if action_succeeded {
+                (
+                    Bucket::Beneficiary,
+                    format!("dest_credit_complete:{intent_id}"),
+                )
+            } else {
+                (Bucket::Claim, format!("dest_claim_funded:{intent_id}"))
+            };
+            let planned = [
+                (
+                    &source_asset,
+                    Bucket::Fees,
+                    Bucket::Transit,
+                    fee_src,
+                    format!("source_fee:{intent_id}"),
+                ),
+                (
+                    &source_asset,
+                    Bucket::Bridge,
+                    Bucket::Transit,
+                    src_settle,
+                    format!("source_settled:{intent_id}"),
+                ),
+                (
+                    &dest_asset,
+                    dest_bucket,
+                    Bucket::Opening,
+                    actual_dest,
+                    dest_leg,
+                ),
+            ];
+            for (asset, d, c, amt, leg) in &planned {
+                if *amt > 0 {
+                    crate::treasury::ledger_posting_check(
+                        &s,
+                        org_id,
+                        &treasury_id,
+                        asset,
+                        d,
+                        c,
+                        *amt,
+                        tx_hash,
+                        leg,
+                    )?;
+                }
+            }
+        }
         if fee_src > 0 {
             post_ledger(
                 &mut s,

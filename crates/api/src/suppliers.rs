@@ -31,6 +31,7 @@ use crate::auth::{
 use crate::treasury::{
     api_error, append_audit, auth_mutation, auth_read_fresh, check_treasury_exists,
     derive_scoped_hash, lookup_idem, save_idem, serialize_json_str, state_conflict, BackendState,
+    ZERO_HASH,
 };
 
 pub const MAX_ATTACHMENT_BYTES: usize = 5 * 1024 * 1024;
@@ -104,6 +105,8 @@ pub struct SupplierState {
     pub files: BTreeMap<String, FileRec>,
     pub invoices: BTreeMap<String, InvoiceRec>,
     pub allocations: BTreeMap<String, AllocRec>,
+    /// Append-only finance decisions in decision order (index = export sequence).
+    pub decisions: Vec<DecisionRec>,
     pub loaded_orgs: BTreeSet<String>,
 }
 
@@ -116,6 +119,7 @@ pub struct Delta {
     pub files: Vec<(FileRec, Vec<u8>)>,
     pub invoices: Vec<InvoiceRec>,
     pub allocations: Vec<AllocRec>,
+    pub decisions: Vec<DecisionRec>,
 }
 
 pub type SupplierStore = Arc<Mutex<SupplierState>>;
@@ -255,6 +259,11 @@ fn apply(st: &mut SupplierState, d: Delta) {
     }
     for a in d.allocations {
         st.allocations.insert(a.id.clone(), a);
+    }
+    for x in d.decisions {
+        if !st.decisions.iter().any(|y| y.id == x.id) {
+            st.decisions.push(x);
+        }
     }
 }
 
@@ -1254,6 +1263,22 @@ pub struct AllocRec {
     pub created_by: String,
 }
 
+/// One finance decision, kept forever. `prior_revision` is the invoice revision it was taken against.
+#[derive(Clone, Debug)]
+pub struct DecisionRec {
+    pub id: String,
+    pub org_id: String,
+    pub treasury_id: String,
+    pub invoice_id: String,
+    pub leg_id: String,
+    pub fact_id: String,
+    pub actor_id: String,
+    pub decision: &'static str,
+    pub amount: u128,
+    pub reason: String,
+    pub prior_revision: u32,
+}
+
 enum Placed {
     Created(InvoiceRec),
     Duplicate(InvoiceRec),
@@ -1656,6 +1681,7 @@ pub async fn decide_invoice(
         return Err(state_conflict(trace_id));
     }
     let mut d = Delta::default();
+    let mut decided = 0u128;
     let s = rec.invoice.state.clone();
     let held = matches!(
         s,
@@ -1681,6 +1707,10 @@ pub async fn decide_invoice(
                 })
                 .cloned()
                 .ok_or_else(|| state_conflict(trace_id))?;
+            // Separation of duties: whoever raised the payment cannot accept it.
+            if alloc.created_by == ctx.session.user.id {
+                return Err(ApiError::duty_conflict(trace_id));
+            }
             let accepted = crate::treasury::parse_canonical_amount(&body.amount)
                 .ok()
                 .filter(|v| *v > 0 && *v <= alloc.amount)
@@ -1692,6 +1722,36 @@ pub async fn decide_invoice(
                         trace_id,
                     )
                 })?;
+            // When the fact names a receipt, accept only what that receipt delivered, once, and only
+            // from a balanced journal. Unresolved facts stay a finance judgement (no receipt to bound it).
+            let facts = {
+                let s = backend.store.read().expect("backend read lock");
+                crate::treasury::settlement_facts(&s, &org, treasury_id, &alloc.fact_id)
+            };
+            if let Some(f) = facts {
+                let taken: u128 = st
+                    .allocations
+                    .values()
+                    .filter(|a| {
+                        a.org_id == org
+                            && a.fact_id == alloc.fact_id
+                            && a.state == AllocState::Accepted
+                    })
+                    .filter_map(|a| a.accepted)
+                    .sum();
+                if !f.balanced {
+                    return Err(state_conflict(trace_id));
+                }
+                if taken.saturating_add(accepted) > f.received {
+                    return Err(unprocessable(
+                        ErrorCode::InvalidAmount,
+                        "The accepted amount exceeds what the receipt delivered.",
+                        "Accept no more than the unaccepted received amount.",
+                        trace_id,
+                    ));
+                }
+            }
+            decided = accepted;
             let left = rec
                 .invoice
                 .outstanding
@@ -1738,6 +1798,32 @@ pub async fn decide_invoice(
             rec.invoice.state = InvoiceState::Closed;
         }
     }
+    d.decisions.push(DecisionRec {
+        id: auth.new_uuid(),
+        org_id: org.clone(),
+        treasury_id: treasury_id.to_owned(),
+        invoice_id: invoice_id.to_owned(),
+        leg_id: if is_hash(&body.leg_id) {
+            body.leg_id.clone()
+        } else {
+            ZERO_HASH.to_owned()
+        },
+        fact_id: if is_hash(&body.fact_id) {
+            body.fact_id.clone()
+        } else {
+            ZERO_HASH.to_owned()
+        },
+        actor_id: ctx.session.user.id.clone(),
+        decision: match body.decision {
+            DecideInvoiceInputDecision::Accept => "ACCEPT",
+            DecideInvoiceInputDecision::Dispute => "DISPUTE",
+            DecideInvoiceInputDecision::Resolve => "RESOLVE",
+            DecideInvoiceInputDecision::Close => "CLOSE",
+        },
+        amount: decided,
+        reason: body.reason.clone(),
+        prior_revision: body.revision,
+    });
     rec.invoice.revision += 1;
     let out = rec.invoice.clone();
     d.invoices.push(rec);
@@ -1920,4 +2006,38 @@ pub async fn check_allocation_dispatchable(
         return Err(state_conflict(trace_id));
     }
     check_payee_approvable(&st, org_id, &a.payee_id, trace_id)
+}
+
+/// Decisions of one treasury (optionally one invoice) in decision order with their invoice number, cut at
+/// `snap` (index into the append-only decision list; None pins the current end). Returns the pinned cut.
+pub async fn decisions_snapshot(
+    backend: &BackendState,
+    org_id: &str,
+    treasury_id: &str,
+    invoice_id: Option<&str>,
+    snap: Option<usize>,
+    trace_id: &str,
+) -> Result<(usize, Vec<(usize, DecisionRec, String)>), ApiError> {
+    let store = supplier_store(backend);
+    let mut st = store.lock().await;
+    ensure_loaded(backend, &mut st, org_id, trace_id).await?;
+    let cut = snap.unwrap_or(st.decisions.len()).min(st.decisions.len());
+    let rows = st.decisions[..cut]
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| {
+            d.org_id == org_id
+                && d.treasury_id == treasury_id
+                && invoice_id.is_none_or(|i| d.invoice_id == i)
+        })
+        .map(|(i, d)| {
+            let n = st
+                .invoices
+                .get(&d.invoice_id)
+                .map(|i| i.invoice.invoice_number.clone())
+                .unwrap_or_default();
+            (i, d.clone(), n)
+        })
+        .collect();
+    Ok((cut, rows))
 }

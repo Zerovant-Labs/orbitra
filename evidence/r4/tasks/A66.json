@@ -1,0 +1,42 @@
+{
+  "task": "A66",
+  "mode": "LOCAL",
+  "generation": 1,
+  "branch": "work/A66/g1",
+  "baseSha": "3dd2eb0",
+  "changedPaths": [
+    "crates/api/src/intents.rs", "crates/api/src/pg.rs", "crates/api/src/reports.rs", "crates/api/src/suppliers.rs",
+    "crates/api/src/treasury.rs", "migrations/0011_r4_acceptance.sql", "tests/e06/E06-D.rs",
+    "tests/e06/E06-B.rs (outside diff, one superseded A64 assertion setup)",
+    "evidence/r4/tasks/A66.json", "evidence/r4/cases/B2B-15.json",
+    "planning/continuation/execution/checkpoints/A66/g1.md"
+  ],
+  "initialGap": "post_ledger returned Ok on a repeated key even when asset, buckets or amount differed, and the DB insert used ON CONFLICT DO NOTHING, so a changed posting vanished; saturating_sub hid fee > gross; finance ACCEPT let the payment's own creator accept, accepted any amount, and left no decision record; /reports had no per-leg journal and its cursor bound only the org; balances counted every intent's hold, in-flight and receipt on every account row of the asset; reclaim was bounded only by the treasury-wide claim bucket.",
+  "fix": "treasury.rs: ledger_posting_check/post_ledger return LEDGER_IDEMPOTENCY_CONFLICT for same key with different body; settlement_facts() resolves a fact id (ORBITRA/FACT/1 over org, intent, message key) to the receipt and builds the leg journal from ledger entries (gross, fee, net, received, liability, disposition, source and destination tx, per-asset debit/credit totals, balanced flag); exposure_for_account() attributes held and in-flight to the quote's account and a receipt to one account; evaluate balance check uses account-scoped hold; intent_claim_funded() bounds reclaim per intent leg in addition to the aggregate bucket. intents.rs observe_destination_outcome: fee > gross is an error and all three postings are pre-checked before any state change. suppliers.rs decide_invoice: DUTY_CONFLICT (403) when the decider raised the allocation; when the fact names a receipt, journal must be balanced (else 409) and accepted total across all obligations for that fact cannot exceed received (422 INVALID_AMOUNT); every decision is appended as DecisionRec; decisions_snapshot() for export. reports.rs: format=journal&invoiceId= pages decisions under a pinned cut with their balanced journals; all report cursors now bind treasury and actor. pg.rs: 0011 applied; ledger sync writes orb_posting_guard and aborts the unit on body mismatch; decisions persisted and loaded. migration 0011 adds orb_finance_decision (append only, unique invoice/prior_revision) and orb_posting_guard (46 tables).",
+  "migrationImpact": "0011 adds orb_finance_decision and orb_posting_guard: tables 44 -> 46. orb_snapshot from the interface table is NOT created (cursors are self-contained, 15 min). FORCE RLS tenant USING/WITH CHECK, runtime role SELECT, INSERT only. Additive; old readers unaffected; legacy ledger rows get a guard row on next ledger sync. Rollback: stop using format=journal and decision routes; data, holds, claims and prior readers stay.",
+  "testsUpdated": "tests/e06/E06-B.rs mod a64: the allocation is now reserved by the admin instead of the operator who accepts it, because own acceptance is rejected with DUTY_CONFLICT under D-060..069 separation of duties. pg.rs migration test pin 44 -> 46.",
+  "commands": [
+    { "cmd": "cargo test -p orbitra-api", "result": "76 passed, 0 failed, 10 ignored (live PG)" },
+    { "cmd": "cargo test -p orbitra-api a66", "result": "4 passed (b2b_15, b2b_05 duties, risk_01, set_07)" },
+    { "cmd": "mutation: drop the per-leg reclaim guard", "result": "set_07 test fails as expected; guard restored" },
+    { "cmd": "cargo clippy -p orbitra-api --tests -- -D warnings; cargo fmt --all -- --check", "result": "clean" },
+    { "cmd": "copy of scripts/test-db.sh with 44 -> 46 (not committed, removed)", "result": "PASS: 46/46 tables, forced RLS, WITH CHECK, cross-tenant probe, orbitra-api 10 live_pg tests incl. live_pg_a64 extended with decision append-only/unique/tenant assertions, indexer 7 live tests" },
+    { "cmd": "bash scripts/verify-worker.sh E06", "result": "FAIL only at pinned table count in scripts/test-db.sh: expected 44 public tables, found 46 (script outside A66 diff; L0 must bump pin; scripts/restore-check.sh pins 44 as well)" },
+    { "cmd": "ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh", "result": "same pin failure until bumped; passes with the pin at 46" }
+  ],
+  "unavailable": [
+    "separate reproduction by peer E01",
+    "targeted C2 CI on the final candidate",
+    "verify-worker.sh E06 and test-db.sh green on the committed pin (needs 44 -> 46 in scripts/test-db.sh and scripts/restore-check.sh)"
+  ],
+  "limitations": [
+    "Accept of a fact that names no receipt stays a finance judgement bounded only by the allocation; the plan packet that binds facts to receipts is not in this diff. The export marks those rows settled=false.",
+    "Wire Report, Balance and DecideInvoiceInput types are frozen outside this diff, so the journal is a new format=journal response, balances keep available/held/inFlight/received and unresolved/settled/recovered are not separate Balance fields.",
+    "Three silent 'let _ = post_ledger' calls in the preparation-finalize path (reserve, transit, release) still ignore errors; they cannot hit a content conflict because their keys carry intent id and evidence, but they should propagate when that function is made transactional.",
+    "orb_snapshot not created; reports cursors are not durable beyond 15 minutes and are not signed.",
+    "No HTTP route reserves allocations (reserve_allocation/check_allocation_dispatchable stay library functions); main.rs is outside the diff.",
+    "In-memory scans (ledger, intents) per request; fine for this scale, add indexes with volume.",
+    "Local mode only; no live or testnet call."
+  ],
+  "tablePinForL0": "scripts/test-db.sh and scripts/restore-check.sh: 44 -> 46"
+}

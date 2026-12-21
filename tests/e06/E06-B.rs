@@ -1682,16 +1682,22 @@ mod a64 {
 
         // allocations: hold, block, accept 60 of 100, allow at most 40
         let pid = verified_payee(&e, &sid, 10, 1).await;
-        let a1 = reserve_allocation(&e.auth, &e.backend, ORG, &id, &pid, LEG, F1, 60, U_OP, "t")
-            .await
-            .expect("first hold");
-        let again = reserve_allocation(&e.auth, &e.backend, ORG, &id, &pid, LEG, F1, 60, U_OP, "t")
-            .await
-            .expect("replay is the same allocation");
+        let a1 = reserve_allocation(
+            &e.auth, &e.backend, ORG, &id, &pid, LEG, F1, 60, U_ADMIN, "t",
+        )
+        .await
+        .expect("first hold");
+        let again = reserve_allocation(
+            &e.auth, &e.backend, ORG, &id, &pid, LEG, F1, 60, U_ADMIN, "t",
+        )
+        .await
+        .expect("replay is the same allocation");
         assert_eq!(a1.id, again.id);
-        let err = reserve_allocation(&e.auth, &e.backend, ORG, &id, &pid, LEG, F2, 40, U_OP, "t")
-            .await
-            .unwrap_err();
+        let err = reserve_allocation(
+            &e.auth, &e.backend, ORG, &id, &pid, LEG, F2, 40, U_ADMIN, "t",
+        )
+        .await
+        .unwrap_err();
         assert_eq!(
             err.body.code,
             orbitra_rail_common::ErrorCode::AcceptancePending
@@ -1701,9 +1707,11 @@ mod a64 {
             .unwrap();
         let (_, inv) = e.get(&e.admin, &inv_path()).await;
         assert_eq!(inv["items"][0]["state"], "FINANCE_ACCEPTANCE_PENDING");
-        let err = reserve_allocation(&e.auth, &e.backend, ORG, &id, &pid, LEG, F2, 40, U_OP, "t")
-            .await
-            .unwrap_err();
+        let err = reserve_allocation(
+            &e.auth, &e.backend, ORG, &id, &pid, LEG, F2, 40, U_ADMIN, "t",
+        )
+        .await
+        .unwrap_err();
         assert_eq!(
             err.body.code,
             orbitra_rail_common::ErrorCode::AcceptancePending
@@ -1725,13 +1733,17 @@ mod a64 {
         );
         // the same decision cannot be applied twice
         assert_eq!(e.post(&e.op, &dec, accept(rev + 1, "60", F1)).await.0, 409);
-        let err = reserve_allocation(&e.auth, &e.backend, ORG, &id, &pid, LEG, F2, 41, U_OP, "t")
-            .await
-            .unwrap_err();
+        let err = reserve_allocation(
+            &e.auth, &e.backend, ORG, &id, &pid, LEG, F2, 41, U_ADMIN, "t",
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.body.code, orbitra_rail_common::ErrorCode::InvalidAmount);
-        let a2 = reserve_allocation(&e.auth, &e.backend, ORG, &id, &pid, LEG, F2, 40, U_OP, "t")
-            .await
-            .expect("at most 40");
+        let a2 = reserve_allocation(
+            &e.auth, &e.backend, ORG, &id, &pid, LEG, F2, 40, U_ADMIN, "t",
+        )
+        .await
+        .expect("at most 40");
         check_allocation_dispatchable(&e.backend, ORG, &a2.id, "t")
             .await
             .expect("fresh payee");
