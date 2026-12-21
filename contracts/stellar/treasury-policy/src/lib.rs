@@ -7,7 +7,7 @@ use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, Vec};
 
 use crate::storage::{
     compute_intent_digest, compute_policy_digest, ensure_disjoint, estimate_intent_bytes,
-    estimate_rules_bytes, is_zero_b32, validate_intent_with_backend,
+    estimate_rules_bytes, is_zero_b32, route_is_paused, validate_intent_with_backend,
     validate_proposer_and_grant_with_backend, validate_rules_with_admins, validate_unique_set,
     BoundIntent, ContractError, Grant, PolicyBackend, Rules, SorobanBackend, StoredGrant,
     MAX_ADMINS, MAX_ASSET_BYTES, MAX_ATOMIC_I128, MAX_OPERATORS, MAX_RAILS, OUTCOME_ABSENT,
@@ -43,6 +43,29 @@ impl TreasuryPolicy {
     pub fn set_pause(env: Env, admin: Address, paused: bool) -> Result<(), ContractError> {
         let mut backend = SorobanBackend::new(&env);
         dispatch::exec_set_pause(&mut backend, admin, paused)
+    }
+
+    pub fn set_guardians(
+        env: Env,
+        admin: Address,
+        guardians: Vec<Address>,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_set_guardians(&mut backend, admin, guardians)
+    }
+
+    pub fn pause_route(env: Env, caller: Address, route: u32) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_pause_route(&mut backend, caller, route)
+    }
+
+    pub fn unpause_route(env: Env, admin: Address, route: u32) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_unpause_route(&mut backend, admin, route)
+    }
+
+    pub fn route_pause_mask(env: Env) -> u32 {
+        SorobanBackend::new(&env).route_pause_mask().unwrap_or(0)
     }
 
     pub fn revoke(env: Env, admin: Address, version: u32) -> Result<(), ContractError> {
@@ -238,7 +261,7 @@ pub fn exec_delegate<B: PolicyBackend>(
 
     backend.check_resource_bounds(44, 160u32.saturating_add(grant.asset.len()))?;
 
-    if backend.is_paused()? {
+    if backend.is_paused()? || route_is_paused(backend, grant.route)? {
         return Err(ContractError::Paused);
     }
     if is_zero_b32(&grant.id) {
@@ -249,6 +272,7 @@ pub fn exec_delegate<B: PolicyBackend>(
     }
     if backend.get_admins()?.contains(&grant.agent)
         || backend.get_operators()?.contains(&grant.agent)
+        || backend.get_guardians()?.contains(&grant.agent)
         || grant.agent == backend.current_contract_address()
     {
         return Err(ContractError::Auth);
@@ -294,7 +318,7 @@ pub fn exec_approve<B: PolicyBackend>(
 
     backend.check_resource_bounds(112, estimate_intent_bytes(&intent))?;
 
-    if backend.is_paused()? {
+    if backend.is_paused()? || route_is_paused(backend, intent.route)? {
         return Err(ContractError::Paused);
     }
     if admin == intent.proposer {
@@ -395,7 +419,7 @@ pub fn exec_reserve<B: PolicyBackend>(
     let asset_key_bytes = 24u32.saturating_add(intent.source_asset.len());
     backend.check_resource_bounds(asset_key_bytes, estimate_intent_bytes(&intent))?;
 
-    if backend.is_paused()? {
+    if backend.is_paused()? || route_is_paused(backend, intent.route)? {
         return Err(ContractError::Paused);
     }
 
