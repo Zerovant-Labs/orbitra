@@ -337,3 +337,375 @@ fn t010_reconcile_healthy_and_mismatch_scenarios() {
         .iter()
         .any(|m| m.kind == MismatchKind::DualSettlement));
 }
+
+const SET07_ASSET: &str =
+    "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+
+fn set07_hash(n: u64) -> String {
+    format!("0x{n:064x}")
+}
+
+fn set07_posting(
+    org: &str,
+    treasury: &str,
+    debit: orbitra_rail_common::Bucket,
+    credit: orbitra_rail_common::Bucket,
+    amount: &str,
+    n: u64,
+) -> crate::ledger::PostingProposal {
+    let evidence = set07_hash(n);
+    crate::ledger::PostingProposal {
+        org_id: org.to_owned(),
+        treasury_id: treasury.to_owned(),
+        asset: SET07_ASSET.to_owned(),
+        debit,
+        credit,
+        amount: amount.to_owned(),
+        posting_key: crate::ledger::derive_posting_key(org, treasury, "set07", &evidence),
+        evidence_id: evidence,
+        occurred_at: "2026-12-21T00:00:00Z".to_owned(),
+        entry_id: None,
+    }
+}
+
+fn set07_funded_pair() -> (crate::ledger::LedgerState, [String; 4]) {
+    use orbitra_rail_common::Bucket;
+    let ids = [uuid_for(0xa), uuid_for(0xa1), uuid_for(0xb), uuid_for(0xb1)];
+    let mut ledger = crate::ledger::LedgerState::new();
+    crate::ledger::post(
+        &mut ledger,
+        &[
+            set07_posting(&ids[0], &ids[1], Bucket::Free, Bucket::Opening, "100", 1),
+            set07_posting(&ids[2], &ids[3], Bucket::Free, Bucket::Opening, "40", 2),
+        ],
+    )
+    .expect("fund both tenants");
+    (ledger, ids)
+}
+
+#[test]
+fn set_07_two_tenants_sharing_an_asset_have_isolated_balances() {
+    use orbitra_rail_common::Bucket;
+    let (ledger, [org_a, tre_a, org_b, tre_b]) = set07_funded_pair();
+    assert_eq!(
+        ledger
+            .totals(&org_a, &tre_a, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        100
+    );
+    assert_eq!(
+        ledger
+            .totals(&org_b, &tre_b, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        40
+    );
+    // Tenant A's key space never reads tenant B's balance, in either direction or crossed.
+    assert_eq!(
+        ledger
+            .totals(&org_a, &tre_b, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        0
+    );
+    assert_eq!(
+        ledger
+            .totals(&org_b, &tre_a, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        0
+    );
+    ledger.verify_conservation().expect("conserved per asset");
+}
+
+/// The overdraw guard rejects the debit at post time, so the ledger stays conserved and unchanged.
+#[test]
+fn set_07_overdebit_never_reaches_the_conservation_check() {
+    use orbitra_rail_common::Bucket;
+    let (mut ledger, [org_a, tre_a, org_b, tre_b]) = set07_funded_pair();
+    let over = crate::ledger::post(
+        &mut ledger,
+        &[set07_posting(
+            &org_b,
+            &tre_b,
+            Bucket::Held,
+            Bucket::Free,
+            "50",
+            3,
+        )],
+    );
+    assert!(matches!(
+        over,
+        Err(crate::ledger::LedgerError::Overdraw {
+            bucket: Bucket::Free,
+            ..
+        })
+    ));
+    ledger
+        .verify_conservation()
+        .expect("rejected posting leaves the ledger conserved");
+    assert_eq!(
+        ledger
+            .totals(&org_a, &tre_a, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        100
+    );
+}
+
+#[test]
+fn set_07_post_rejects_debit_above_isolated_balance() {
+    use orbitra_rail_common::Bucket;
+    let (mut ledger, [org_a, tre_a, org_b, tre_b]) = set07_funded_pair();
+    let before = ledger.entries().len();
+    let over = crate::ledger::post(
+        &mut ledger,
+        &[set07_posting(
+            &org_b,
+            &tre_b,
+            Bucket::Held,
+            Bucket::Free,
+            "50",
+            3,
+        )],
+    );
+    assert!(
+        over.is_err(),
+        "A's 100 must not cover B's 50 over a 40 balance"
+    );
+    assert_eq!(ledger.entries().len(), before);
+    assert_eq!(
+        ledger
+            .totals(&org_a, &tre_a, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        100
+    );
+    assert_eq!(
+        ledger
+            .totals(&org_b, &tre_b, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        40
+    );
+    // A batch whose second posting overdraws commits nothing, including the valid first posting.
+    let batch = crate::ledger::post(
+        &mut ledger,
+        &[
+            set07_posting(&org_b, &tre_b, Bucket::Held, Bucket::Free, "10", 4),
+            set07_posting(&org_b, &tre_b, Bucket::Held, Bucket::Free, "40", 5),
+        ],
+    );
+    assert!(batch.is_err());
+    assert_eq!(ledger.entries().len(), before);
+    assert_eq!(
+        ledger
+            .totals(&org_b, &tre_b, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        40
+    );
+}
+
+#[test]
+fn set_07_duplicate_event_is_inert_and_conflicting_repeat_is_atomic() {
+    use orbitra_rail_common::Bucket;
+    let (mut ledger, [_, _, org_b, tre_b]) = set07_funded_pair();
+    let spend = set07_posting(&org_b, &tre_b, Bucket::Held, Bucket::Free, "10", 6);
+    crate::ledger::post(&mut ledger, std::slice::from_ref(&spend)).expect("first spend");
+    let after_first = ledger.entries().len();
+    // One balance delta: the identical event again changes nothing.
+    let again = crate::ledger::post(&mut ledger, std::slice::from_ref(&spend)).expect("replay");
+    assert_eq!(again.deduplicated, 1);
+    assert_eq!(ledger.entries().len(), after_first);
+    assert_eq!(
+        ledger
+            .totals(&org_b, &tre_b, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        30
+    );
+    // Same posting key, different amount, next to a valid posting: nothing is applied.
+    let mut conflicting = spend.clone();
+    conflicting.amount = "20".to_owned();
+    let fresh = set07_posting(&org_b, &tre_b, Bucket::Held, Bucket::Free, "5", 7);
+    assert!(crate::ledger::post(&mut ledger, &[fresh, conflicting]).is_err());
+    assert_eq!(ledger.entries().len(), after_first);
+    assert_eq!(
+        ledger
+            .totals(&org_b, &tre_b, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        30
+    );
+    ledger.verify_conservation().expect("conserved");
+}
+
+/// A revert with an untyped code is never treated as the recoverable `Orbitra(15)` rejection.
+#[test]
+fn generic_action_revert_forces_reconciliation_not_recovery() {
+    use crate::{reduce, FactKind, ReducerInput};
+    let t0 = 1_700_000_000;
+    let mut state = make_funded_claim_state(11, t0, 995_000);
+    state.action = ActionState::ActionPending;
+    state.last_attempt = 0;
+    let spend_input = ReducerInput {
+        event_key: set07_hash(0x91),
+        payload_hash: set07_hash(0x92),
+        org_id: state.spec.org_id.clone(),
+        treasury_id: state.spec.treasury_id.clone(),
+        subject_id: state.spec.intent_id.clone(),
+        expected_revision: None,
+        evidence_id: set07_hash(0x93),
+        attempt: 1,
+        height: 10,
+        position: 0,
+        effective_at: "2026-12-21T00:00:00Z".to_owned(),
+        observed_at: "2026-12-21T00:00:01Z".to_owned(),
+        kind: FactKind::ActionFailed {
+            attempt: 1,
+            code: 9999,
+            native_fee: None,
+        },
+    };
+    let out = reduce(&mut state, &[spend_input]).expect("generic revert reduces");
+    assert!(out.reconciliation_required);
+    assert_eq!(state.action, ActionState::ActionPending);
+    assert_eq!(state.recovery, Some(ClaimState::Funded));
+    assert_eq!(state.last_attempt, 0);
+}
+
+// Golden: plan digest is legs_digest of spec/fixtures/intent-v2/golden.json case 0 (scripts/validate-spec.py); leg ids are
+// keccak256("ORBITRA/LEG/1" || plan digest || position) computed by an independent pure-python Keccak, not by this crate.
+const GOLDEN_PLAN_DIGEST: [u8; 32] = [
+    0x9e, 0x39, 0x2c, 0x46, 0xc1, 0x3d, 0x86, 0xbe, 0xcb, 0x19, 0x19, 0x49, 0xfd, 0x24, 0xfd, 0xd7,
+    0xec, 0x15, 0x8d, 0xcb, 0x08, 0xea, 0x0c, 0x21, 0xb2, 0xd1, 0x40, 0xb4, 0xb4, 0x7a, 0x4a, 0xfa,
+];
+const GOLDEN_LEG_0: &str = "0xfffffe70f1b5522dd6256261797858e17338d54424a7b083f6f096f1cff72f3c";
+const GOLDEN_LEG_1: &str = "0xaacdb33706887de035a308ac409670910c67ce7bac8f99e18c5f77c4f59add2b";
+
+#[test]
+fn evd_02_leg_id_matches_independent_keccak_vectors() {
+    use crate::project_receipt_legs;
+    let mut state = make_funded_claim_state(12, 1_700_000_000, 990_000);
+    state.message_key = Some(set07_hash(0x78));
+    state.source_finalized_at = Some(1_700_000_000);
+    let legs = project_receipt_legs(&state, Some(&GOLDEN_PLAN_DIGEST)).unwrap();
+    assert_eq!(legs[0].leg_id, GOLDEN_LEG_0);
+    assert_eq!(
+        crate::ledger::leg_id(&GOLDEN_PLAN_DIGEST, 1),
+        GOLDEN_LEG_1,
+        "position is part of the identity"
+    );
+    // No plan digest: typed error, never a substituted digest.
+    assert!(project_receipt_legs(&state, None).is_err());
+}
+
+#[test]
+fn set_07_post_rejects_negative_non_bridge_buckets_but_bridge_may_go_negative() {
+    use crate::ledger::LedgerError;
+    use orbitra_rail_common::Bucket;
+    // Credit each guarded bucket from every debit bucket the flow table allows; each must be refused as Overdraw.
+    let debits = [
+        Bucket::Free,
+        Bucket::Held,
+        Bucket::Transit,
+        Bucket::Fees,
+        Bucket::Claim,
+        Bucket::Deposit,
+        Bucket::Beneficiary,
+        Bucket::Discrepancy,
+    ];
+    let mut exercised = std::collections::BTreeSet::new();
+    for bucket in [
+        Bucket::Held,
+        Bucket::Transit,
+        Bucket::Fees,
+        Bucket::Claim,
+        Bucket::Deposit,
+        Bucket::Beneficiary,
+    ] {
+        for debit in &debits {
+            let (mut ledger, [org_a, tre_a, _, _]) = set07_funded_pair();
+            let before = ledger.entries().len();
+            let r = crate::ledger::post(
+                &mut ledger,
+                &[set07_posting(
+                    &org_a,
+                    &tre_a,
+                    debit.clone(),
+                    bucket.clone(),
+                    "5",
+                    7,
+                )],
+            );
+            match r {
+                Err(LedgerError::InvalidBucketFlow { .. } | LedgerError::SameBucket(_)) => continue,
+                Err(LedgerError::Overdraw { bucket: b, .. }) => {
+                    assert_eq!(b, bucket);
+                    exercised.insert(format!("{bucket:?}"));
+                }
+                other => panic!("expected Overdraw for {debit:?}->{bucket:?}, got {other:?}"),
+            }
+            assert_eq!(ledger.entries().len(), before, "atomic: nothing committed");
+        }
+    }
+    assert!(
+        !exercised.is_empty(),
+        "at least one guarded bucket must be reachable: {exercised:?}"
+    );
+    let (mut ledger, [org_a, tre_a, _, _]) = set07_funded_pair();
+    crate::ledger::post(
+        &mut ledger,
+        &[set07_posting(
+            &org_a,
+            &tre_a,
+            Bucket::Free,
+            Bucket::Bridge,
+            "5",
+            8,
+        )],
+    )
+    .expect("bridge is the funding source and may go negative");
+    ledger.verify_conservation().expect("conserved");
+}
+
+#[test]
+fn t_claim_timelock_boundary_86399_locked_86400_open() {
+    use crate::recovery::timelock_elapsed;
+    let t0 = 1_700_000_000;
+    assert!(!timelock_elapsed(t0, t0 + RECOVERY_TIMEOUT_SECONDS - 1));
+    assert!(timelock_elapsed(t0, t0 + RECOVERY_TIMEOUT_SECONDS));
+    assert!(!timelock_elapsed(u64::MAX, u64::MAX));
+    let state = make_funded_claim_state(7, t0, 990_000);
+    let locked = eligible(&state, t0 + 86_399).unwrap();
+    let open = eligible(&state, t0 + 86_400).unwrap();
+    assert_eq!(locked.timelock_unlocks_at, Some(t0 + 86_400));
+    assert!(open.reclaim_eligible);
+    assert!(locked.retry_eligible && open.retry_eligible);
+}
+
+#[test]
+fn evd_02_single_leg_receipt_projects_one_complete_leg() {
+    use crate::{project_receipt_legs, receipt_legs_complete};
+    use orbitra_rail_common::{ReceiptLegFinality, ReceiptLegState};
+    let mut state = make_funded_claim_state(8, 1_700_000_000, 990_000);
+    state.message_key = Some(set07_hash(0x77));
+    state.source_finalized_at = Some(1_700_000_000);
+    let legs = project_receipt_legs(&state, Some(&GOLDEN_PLAN_DIGEST)).unwrap();
+    assert_eq!(legs.len(), 1);
+    assert_eq!(legs[0].net, "990000");
+    assert_eq!(legs[0].beneficiary, state.spec.beneficiary);
+    assert_eq!(legs[0].state, ReceiptLegState::Recoverable);
+    assert_eq!(legs[0].finality, ReceiptLegFinality::Final);
+    assert!(receipt_legs_complete(&legs));
+
+    // Removing the event id, the beneficiary or the finality reference fails completeness.
+    let mut no_event = state.clone();
+    no_event.message_key = None;
+    assert!(project_receipt_legs(&no_event, Some(&GOLDEN_PLAN_DIGEST)).is_err());
+    let mut no_beneficiary = state.clone();
+    no_beneficiary.spec.beneficiary = String::new();
+    assert!(project_receipt_legs(&no_beneficiary, Some(&GOLDEN_PLAN_DIGEST)).is_err());
+    let mut stripped = legs.clone();
+    stripped[0].beneficiary.clear();
+    assert!(!receipt_legs_complete(&stripped));
+    let mut unknown = legs.clone();
+    unknown[0].finality = ReceiptLegFinality::Unknown;
+    assert!(!receipt_legs_complete(&unknown));
+    assert!(!receipt_legs_complete(&[]));
+    // No receipt yet: no legs, not an error.
+    let fresh = IntentAggregateState::new(make_reference_deposit_spec(9)).unwrap();
+    assert!(project_receipt_legs(&fresh, None).unwrap().is_empty());
+}

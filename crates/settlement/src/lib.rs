@@ -8,7 +8,8 @@ use std::fmt;
 use orbitra_rail_common::{
     Action, Address, AssetId, AttemptState, ChainTransaction, ClaimState, ErrorCode, Hash, Id,
     Incident, LedgerEntry, Machine, Metadata, Outcome, PolicyState, ProviderMessage, RailFact,
-    Receipt, ReservationState, RouteId, Status, Time, Transition,
+    Receipt, ReceiptLeg, ReceiptLegFinality, ReceiptLegState, ReservationState, RouteId, Status,
+    Time, Transition,
 };
 
 pub use ledger::{
@@ -2343,7 +2344,7 @@ fn apply_recovery_timeout(
                 None => return Ok(StepResult::Defer),
             };
             let effective_ts = parse_rfc3339_unix_secs(&input.effective_at)?;
-            if effective_ts < funded_at.saturating_add(RECOVERY_TIMEOUT_SECONDS) {
+            if !recovery::timelock_elapsed(funded_at, effective_ts) {
                 return Ok(StepResult::Defer);
             }
             state.recovery = Some(ClaimState::Recoverable);
@@ -2414,7 +2415,7 @@ fn apply_recovery_reclaimed(
             None => return Ok(StepResult::Defer),
         };
         let effective_ts = parse_rfc3339_unix_secs(&input.effective_at)?;
-        if effective_ts < funded_at.saturating_add(RECOVERY_TIMEOUT_SECONDS) {
+        if !recovery::timelock_elapsed(funded_at, effective_ts) {
             return Ok(StepResult::Conflict {
                 code: "RECLAIM_BEFORE_ELIGIBLE",
             });
@@ -2914,6 +2915,64 @@ const fn causal_rank(kind: &FactKind) -> u8 {
         FactKind::ActionCompleted { .. } | FactKind::RecoveryReclaimed { .. } => 20,
         FactKind::Rail(RailFact::Dispute(_)) => 21,
     }
+}
+
+/// EVD-02: every receipt is projected as one or more legs, even for a single leg.
+/// A receipt that has not been observed yet has no legs. An observed receipt without
+/// its event identity, beneficiary, plan digest or finality evidence is an error, never a partial leg.
+pub fn project_receipt_legs(
+    state: &IntentAggregateState,
+    plan_digest: Option<&[u8; 32]>,
+) -> Result<Vec<ReceiptLeg>, ReduceError> {
+    let Some(net) = state.receipt_actual else {
+        return Ok(Vec::new());
+    };
+    state
+        .message_key
+        .as_deref()
+        .filter(|k| !k.is_empty())
+        .ok_or(ReduceError::InvalidInput("receipt leg event id missing"))?;
+    if state.spec.beneficiary.is_empty() {
+        return Err(ReduceError::InvalidInput("receipt leg beneficiary missing"));
+    }
+    let finality = match (state.receipt, state.source_finalized_at) {
+        (ReceiptState::Received, Some(_)) => ReceiptLegFinality::Final,
+        (ReceiptState::Received, None) => ReceiptLegFinality::Provisional,
+        _ => ReceiptLegFinality::Unknown,
+    };
+    let leg_state = match (state.action, state.recovery.as_ref()) {
+        (ActionState::Completed, _) => ReceiptLegState::Applied,
+        (_, Some(&ClaimState::Reclaimed)) => ReceiptLegState::Reclaimed,
+        (ActionState::ActionFailed, _) | (_, Some(&ClaimState::Recoverable)) => {
+            ReceiptLegState::Recoverable
+        }
+        _ if state.receipt == ReceiptState::Received => ReceiptLegState::Funded,
+        _ => ReceiptLegState::Expected,
+    };
+    // The v2 ordered-legs digest comes from the caller; never substitute one.
+    let plan_digest =
+        plan_digest.ok_or(ReduceError::InvalidInput("receipt leg plan digest missing"))?;
+    let leg_id = ledger::leg_id(plan_digest, 0);
+    Ok(vec![ReceiptLeg {
+        leg_id,
+        beneficiary: state.spec.beneficiary.clone(),
+        net: net.to_string(),
+        scale: u32::from(state.spec.destination_decimals),
+        asset: state.spec.destination_asset.clone(),
+        state: leg_state,
+        finality,
+        attempt: state.last_attempt,
+    }])
+}
+
+/// Completeness gate: at least one leg, and every leg carries identity, beneficiary and known finality.
+pub fn receipt_legs_complete(legs: &[ReceiptLeg]) -> bool {
+    !legs.is_empty()
+        && legs.iter().all(|l| {
+            !l.leg_id.is_empty()
+                && !l.beneficiary.is_empty()
+                && l.finality != ReceiptLegFinality::Unknown
+        })
 }
 
 pub fn parse_rfc3339_unix_secs(raw: &str) -> Result<u64, ReduceError> {

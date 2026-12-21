@@ -1923,6 +1923,7 @@ name = "orbitra-settlement"
 version = "0.1.0"
 dependencies = [
  "orbitra-rail-common",
+ "sha3",
 ]
 
 [[package]]
