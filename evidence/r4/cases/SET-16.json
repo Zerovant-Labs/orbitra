@@ -28,5 +28,17 @@
     "f03_observe_live_rejects_event_nonce_not_bound_to_message_bytes"
   ],
   "productSha": "3e406281577d6199e5ba1b142e2e859ea88883c2",
-  "live": "unavailable"
+  "live": "unavailable",
+  "reviewLimitations": [
+    "(a) prepare_burn_once, lookup_burn, route_health, usable and require_cctp_route are library-level only: no production caller outside tests. 'No second burn' and the route health gate are NOT enforced on the API prepare path. Mandatory E06 follow-up: crates/api/src/rails.rs must route prepare through prepare_burn_once and the health gate; crates/api/src/intents.rs and crates/indexer/src for REL-12 durable idempotency.",
+    "(b) Attestation binding checks nonce/hash consistency within the same Iris response. It does not verify the 65-byte attestation signature; the destination MessageTransmitter verifies it at receive.",
+    "(c) recv.forwarder is taken from the attested message destination_caller, not from the on-chain receive log caller. It catches a wrong destination caller in the message but does not prove who called receiveMessage.",
+    "(d) observe_live test covers nonce mismatch only. Hash mismatch and route mismatch are tested at unit level only."
+  ],
+  "l0Review": {
+    "reviewer": "independent L0 fork review of 605984a",
+    "result": "PASS items: verify-worker E03 exit 0, cargo check, no new network/secrets, paths within packet+exceptions, amounts untouched. PARTIAL: enforcement and binding strength (below).",
+    "approvalConditions": "F03 approved as library-level only. Not accepted as enforced until E06 follow-up lands."
+  },
+  "enforcedOnApiPath": false
 }

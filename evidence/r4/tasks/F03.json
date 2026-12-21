@@ -84,10 +84,23 @@
     "FOLLOW-UP packet E08 (apps/web): SET-16 UI/SDK rejection and stale-health 'unknown' labelling (paths: apps/web/src, packages/sdk)",
     "Sepolia->Stellar inbound observation still pending until Soroban verification (existing behaviour, not wired here)",
     "Live CCTP evidence, Docker, Stellar CLI and peer E08 reproduction unavailable",
-    "ORBITRA_ORIGIN=3006 breaks orbitra-api t025; t_020 fixed only on work/F06/g1; unrelated to E03"
+    "ORBITRA_ORIGIN=3006 breaks orbitra-api t025; t_020 fixed only on work/F06/g1; unrelated to E03",
+    "E06: wire crates/api/src/rails.rs through prepare_burn_once and the CCTP health gate (mandatory; no-second-burn not enforced until then)",
+    "E06: crates/api/src/intents.rs and crates/indexer/src for REL-12"
   ],
   "previousProductSha": "ad87ebe543fdd9cd60a298df17dc85026b17d9f9",
   "exceptions": [
     "L0 extended F03 write list with crates/rail-cctp/src/lib.rs, crates/rail-cctp/src/rpc.rs, tests/e03/E03-B.rs (same crate and lane)"
-  ]
+  ],
+  "reviewLimitations": [
+    "(a) prepare_burn_once, lookup_burn, route_health, usable and require_cctp_route are library-level only: no production caller outside tests. 'No second burn' and the route health gate are NOT enforced on the API prepare path. Mandatory E06 follow-up: crates/api/src/rails.rs must route prepare through prepare_burn_once and the health gate; crates/api/src/intents.rs and crates/indexer/src for REL-12 durable idempotency.",
+    "(b) Attestation binding checks nonce/hash consistency within the same Iris response. It does not verify the 65-byte attestation signature; the destination MessageTransmitter verifies it at receive.",
+    "(c) recv.forwarder is taken from the attested message destination_caller, not from the on-chain receive log caller. It catches a wrong destination caller in the message but does not prove who called receiveMessage.",
+    "(d) observe_live test covers nonce mismatch only. Hash mismatch and route mismatch are tested at unit level only."
+  ],
+  "l0Review": {
+    "reviewer": "independent L0 fork review of 605984a",
+    "result": "PASS items: verify-worker E03 exit 0, cargo check, no new network/secrets, paths within packet+exceptions, amounts untouched. PARTIAL: enforcement and binding strength (below).",
+    "approvalConditions": "F03 approved as library-level only. Not accepted as enforced until E06 follow-up lands."
+  }
 }
