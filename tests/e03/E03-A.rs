@@ -762,3 +762,62 @@ fn f03_lost_response_lookup_returns_original_and_blocks_second_burn() {
     }];
     assert!(prepare_burn_once(&intent, &cfg, 1_700_000_000, &unrelated).is_ok());
 }
+
+#[test]
+fn f03_stale_or_missing_health_is_unknown_never_healthy() {
+    use crate::{CircleRail, RouteHealth, CCTP_HEALTH_MAX_AGE_SECS};
+    let now = 1_800_000_000u64;
+    assert_eq!(
+        CircleRail::route_health(Some((true, now)), now),
+        RouteHealth::Healthy
+    );
+    assert_eq!(
+        CircleRail::route_health(Some((false, now)), now),
+        RouteHealth::Unhealthy
+    );
+    let edge = now - CCTP_HEALTH_MAX_AGE_SECS;
+    assert_eq!(
+        CircleRail::route_health(Some((true, edge)), now),
+        RouteHealth::Healthy
+    );
+    assert_eq!(
+        CircleRail::route_health(Some((true, edge - 1)), now),
+        RouteHealth::Unknown
+    );
+    assert_eq!(
+        CircleRail::route_health(Some((false, edge - 1)), now),
+        RouteHealth::Unknown
+    );
+    assert_eq!(
+        CircleRail::route_health(Some((true, now + 1)), now),
+        RouteHealth::Unknown
+    );
+    assert_eq!(CircleRail::route_health(None, now), RouteHealth::Unknown);
+}
+
+#[test]
+fn f03_capability_usable_needs_available_and_healthy_and_cctp_route_only() {
+    use crate::{CircleRail, RouteHealth};
+    let caps = CircleRail::capabilities_fixture();
+    assert_eq!(caps.len(), 2);
+    assert_ne!(caps[0].source, caps[1].source, "directions are distinct");
+    for cap in &caps {
+        // fixture routes are disabled until live evidence exists
+        assert!(!CircleRail::usable(cap, RouteHealth::Healthy));
+        let mut on = cap.clone();
+        on.available = true;
+        assert!(CircleRail::usable(&on, RouteHealth::Healthy));
+        assert!(!CircleRail::usable(&on, RouteHealth::Unknown));
+        assert!(!CircleRail::usable(&on, RouteHealth::Unhealthy));
+        assert!(CircleRail::require_cctp_route(&cap.route).is_ok());
+    }
+    for route in [
+        RouteId::OftStellarSepoliaOrblzV1,
+        RouteId::ItsStellarSepoliaOrbaxV1,
+    ] {
+        assert_eq!(
+            CircleRail::require_cctp_route(&route),
+            Err(CctpError::UnsupportedRoute)
+        );
+    }
+}
