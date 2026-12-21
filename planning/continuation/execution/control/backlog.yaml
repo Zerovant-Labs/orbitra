@@ -4,13 +4,13 @@ H0:
   owner: L0
   reviewer: E01
   gate: G1
-  status: blocked
-  blocker: G0-R4
+  status: review
+  blocker: null
   dependencySHAs: {}
   risk: C2
   hours: 4
   features: []
-  next: Verify prerequisites for H0 before claiming execution/tasks/H0.md
+  next: Local evidence in evidence/r4/tasks/H0.json; awaiting E01 reproduction
 F00:
   stage: A
   priority: 2
