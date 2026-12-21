@@ -2036,3 +2036,78 @@ fn cancellation_expiry_dispute_conflict_and_sha256_determinism() {
     assert_eq!(trs.len(), 3);
     assert_eq!(trs[2].next, "EXPIRED");
 }
+
+fn risk_post(
+    ledger: &mut LedgerState,
+    treasury: &str,
+    asset: &str,
+    debit: Bucket,
+    credit: Bucket,
+    amount: &str,
+    tag: u64,
+) -> Result<ledger::PostOutcome, ledger::LedgerError> {
+    let ev = h(tag);
+    ledger::post(
+        ledger,
+        &[PostingProposal {
+            org_id: ORG_ID.to_owned(),
+            treasury_id: treasury.to_owned(),
+            asset: asset.to_owned(),
+            debit,
+            credit,
+            amount: amount.to_owned(),
+            evidence_id: ev.clone(),
+            posting_key: derive_posting_key(ORG_ID, treasury, "risk01", &ev),
+            occurred_at: "2026-12-18T12:00:00Z".to_owned(),
+            entry_id: None,
+        }],
+    )
+}
+
+#[test]
+fn risk_01_in_flight_is_not_deducted_twice_and_treasuries_do_not_leak() {
+    let (t1, t2) = (uuid(1), uuid(2));
+    let a = ASSET_STELLAR_USDC;
+    let mut l = LedgerState::new();
+    // delayed funding: exposure is zero until Opening funds Free.
+    assert_eq!(l.exposure(ORG_ID, &t1, a).unwrap(), Default::default());
+    assert!(risk_post(&mut l, &t1, a, Bucket::Free, Bucket::Opening, "110", 2).is_ok());
+    risk_post(&mut l, &t1, a, Bucket::Held, Bucket::Free, "20", 3).unwrap();
+    risk_post(&mut l, &t1, a, Bucket::Transit, Bucket::Free, "10", 4).unwrap();
+    // second treasury shares the asset
+    risk_post(&mut l, &t2, a, Bucket::Free, Bucket::Opening, "500", 5).unwrap();
+
+    let p = l.exposure(ORG_ID, &t1, a).unwrap();
+    assert_eq!(
+        (p.observed, p.reserved, p.in_flight, p.uncommitted),
+        (100, 20, 10, 80)
+    );
+    assert_eq!(l.exposure(ORG_ID, &t2, a).unwrap().uncommitted, 500);
+
+    // beneficiary receipt lands in settled, not uncommitted
+    risk_post(&mut l, &t1, a, Bucket::Bridge, Bucket::Transit, "10", 6).unwrap();
+    risk_post(&mut l, &t1, a, Bucket::Beneficiary, Bucket::Bridge, "10", 7).unwrap();
+    let p = l.exposure(ORG_ID, &t1, a).unwrap();
+    assert_eq!((p.in_flight, p.settled, p.uncommitted), (0, 10, 80));
+
+    let rep = reconcile::exposure_report(&l).unwrap();
+    assert_eq!(rep.len(), 2);
+    assert_eq!(
+        rep[&(ORG_ID.to_owned(), t2.clone(), a.to_owned())].observed,
+        500
+    );
+    l.verify_conservation().unwrap();
+}
+
+#[test]
+fn risk_01_duplicate_inert_conflict_atomic() {
+    let t = uuid(1);
+    let a = ASSET_STELLAR_USDC;
+    let mut l = LedgerState::new();
+    risk_post(&mut l, &t, a, Bucket::Free, Bucket::Opening, "100", 9).unwrap();
+    let dup = risk_post(&mut l, &t, a, Bucket::Free, Bucket::Opening, "100", 9).unwrap();
+    assert_eq!((dup.applied.len(), dup.deduplicated), (0, 1));
+    assert!(risk_post(&mut l, &t, a, Bucket::Free, Bucket::Opening, "101", 9).is_err());
+    let p = l.exposure(ORG_ID, &t, a).unwrap();
+    assert_eq!((p.observed, l.entries().len()), (100, 1));
+}

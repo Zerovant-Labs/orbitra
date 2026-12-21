@@ -196,6 +196,52 @@ impl AssetTotals {
     }
 }
 
+/// RISK-01 exposure partition for one (org, treasury, asset). Each unit sits in exactly one field.
+/// `observed` = balance still on the account (free + held); in-flight funds were already debited, so
+/// they are NOT deducted again: `uncommitted = observed - reserved`.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ExposurePartition {
+    pub observed: u128,
+    pub reserved: u128,
+    pub in_flight: u128,
+    pub unresolved: u128,
+    pub settled: u128,
+    /// Funds parked in recovery custody (claim bucket); not yet paid out.
+    pub recovered: u128,
+    pub uncommitted: u128,
+}
+
+impl AssetTotals {
+    pub fn exposure(&self, asset: &str) -> Result<ExposurePartition, LedgerError> {
+        let bad = |reason: &str| LedgerError::ConservationViolation {
+            asset: asset.to_owned(),
+            reason: reason.to_owned(),
+        };
+        let pos = |v: i128, name: &str| {
+            u128::try_from(v).map_err(|_| bad(&format!("negative {name} bucket balance ({v})")))
+        };
+        let free = pos(self.free, "free")?;
+        let reserved = pos(self.held, "held")?;
+        let observed = free
+            .checked_add(reserved)
+            .ok_or(LedgerError::ArithmeticOverflow)?;
+        let settled = pos(self.deposit, "deposit")?
+            .checked_add(pos(self.beneficiary, "beneficiary")?)
+            .ok_or(LedgerError::ArithmeticOverflow)?;
+        Ok(ExposurePartition {
+            observed,
+            reserved,
+            in_flight: pos(self.transit, "transit")?,
+            unresolved: u128::try_from(self.discrepancy).unwrap_or(0),
+            settled,
+            recovered: pos(self.claim, "claim")?,
+            uncommitted: observed
+                .checked_sub(reserved)
+                .ok_or(LedgerError::ArithmeticOverflow)?,
+        })
+    }
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct LedgerState {
     entries: Vec<LedgerEntry>,
@@ -235,6 +281,16 @@ impl LedgerState {
             .get(&(org_id.to_owned(), treasury_id.to_owned(), asset.to_owned()))
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// Exposure for one tenant key only; another treasury sharing the asset never contributes.
+    pub fn exposure(
+        &self,
+        org_id: &str,
+        treasury_id: &str,
+        asset: &str,
+    ) -> Result<ExposurePartition, LedgerError> {
+        self.totals(org_id, treasury_id, asset).exposure(asset)
     }
 
     pub fn all_totals(&self) -> &BTreeMap<(Id, Id, AssetId), AssetTotals> {
