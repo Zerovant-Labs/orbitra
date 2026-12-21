@@ -1,1 +1,46 @@
-{"task":"H0","status":"done_local","head":"7ec861022518928e7d9069d4e340ce1233c920ee","commands":[{"cmd":"python3 planning/continuation/validate.py (venv)","result":"pass: 131 requirements 188 packets"},{"cmd":"python3 planning/continuation/verification/rehearse.py","result":"pass, lostCommittedChanges 0"},{"cmd":"shasum -a 256 -c SHA256SUMS","result":"121 sealed files OK"},{"cmd":"two local clean clones, validate+seal","result":"pass both, same SHA"}],"unavailable":["remote clone (no network by D-070)","separate human reproduction/independent reviewer E01"],"humanSteps":["E01 independent reproduction pending"],"tools":"forge 1.5.1 and stellar 30.1.0 installed later; verified by --version only, contract suites not part of H0","limitations":"Local-only; accepted into integration/r4 not claimed; no live proof."}
+{
+  "task": "H0",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "c3ea8375bbfa43f132412e073badc8b0d2328e3b",
+  "branch": "work/H0/g1",
+  "authority": {
+    "lease": "H0 g1 LOCAL_ONLY, owner chat approval 2026-12-21, control commit 31ef69c"
+  },
+  "initialGap": "No prior H0 evidence; sealed inputs unreproduced on clean clones.",
+  "commands": [
+    {
+      "cmd": "git clone --no-hardlinks <S1 repo> .orbitra/scratch-h0/clone{A,B} && git checkout c3ea837",
+      "result": "both HEAD == base, clean"
+    },
+    {
+      "cmd": ".orbitra/python/bin/python3 planning/continuation/validate.py (each clone)",
+      "result": "Verified sealed files 121; R4 structural pass 131 requirements 188 packets 4 mixes 138 controls 152 claims; G0 remains BLOCKED (structural only)"
+    },
+    {
+      "cmd": "shasum -a 256 -c SHA256SUMS (each clone)",
+      "result": "0 non-OK lines"
+    },
+    {
+      "cmd": "shasum -a 256 planning/continuation/SHA256SUMS (clones + S1)",
+      "result": "all equal 019c369b1d34188ae81f52786f0ca0d607e9865a017d28586ea2268c32fe261f"
+    },
+    {
+      "cmd": "bash scripts/doctor.sh L0; bash scripts/doctor.sh E01",
+      "result": "passed (spec ops H48 P3, transitions 36, routes 4)"
+    }
+  ],
+  "rejected": "none: SHA, digest all match; no shared DB",
+  "unavailable": [
+    "Docker daemon",
+    "Stellar CLI",
+    "remote clone from origin (remote verification not authorized)",
+    "separate-host clone"
+  ],
+  "migrationImpact": "none; evidence only",
+  "openHumanSteps": [
+    "Independent peer E01 review/reproduction on distinct session",
+    "owner remote verification (remoteVerified stays false)"
+  ],
+  "finding": "system python3 lacks openapi_spec_validator; validate.py needs slot .orbitra/python venv"
+}
