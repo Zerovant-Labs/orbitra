@@ -1,9 +1,9 @@
 use std::fmt;
 
 use crate::packet::{
-    hex_encode_prefixed, parse_canonical_amount, parse_evm_address, parse_hex32, sd_to_ld, sha256,
-    LayerZeroError, ORBLZ_DESTINATION_ASSET_ID, SEPOLIA_EID, STELLAR_NATIVE_ASSET_ID,
-    STELLAR_TESTNET_EID,
+    hex_encode_prefixed, parse_canonical_amount, parse_evm_address, parse_guid, parse_hex32,
+    sd_to_ld, sha256, verify_packet_peers, LayerZeroError, ValidatedOftWiring,
+    ORBLZ_DESTINATION_ASSET_ID, SEPOLIA_EID, STELLAR_NATIVE_ASSET_ID, STELLAR_TESTNET_EID,
 };
 use orbitra_rail_common::{
     Amount, ChainTransaction, Incident, Metadata, NetworkId, Outcome, ProviderMessage, RailFact,
@@ -373,11 +373,85 @@ pub fn verify_oft_guid_binding(
     Ok(send_guid)
 }
 
+/// Destination-side proof that the credit is the directed ORBLZ OFT transfer Orbitra sent.
+pub struct LzFinalEvidence<'a> {
+    /// Raw delivered OFT packet (header, GUID, OFT message) as observed on the destination.
+    pub packet: &'a [u8],
+    pub wiring: &'a ValidatedOftWiring,
+    /// Destination token identity read from the receive log, not from the request.
+    pub asset: &'a str,
+    pub balance_before: &'a Amount,
+    pub balance_after: &'a Amount,
+}
+
+/// Fail-closed final-credit check: GUID, peers, amount, asset and the beneficiary's token delta.
+pub fn verify_oft_final_credit(
+    send: &LzSourceSendEvent,
+    scan: &LzScanFixture,
+    recv: &LzDestinationReceiveEvent,
+    ev: &LzFinalEvidence<'_>,
+) -> Result<[u8; 32], &'static str> {
+    let guid = verify_oft_guid_binding(send, scan, Some(recv))?;
+    let proof = parse_guid(ev.packet).map_err(|e| match e {
+        LayerZeroError::NonEmptyComposeMsg(_) => "LZ_COMPOSE_UNSUPPORTED",
+        LayerZeroError::EidSwap { .. } => "LZ_REVERSE_DIRECTION",
+        LayerZeroError::InvalidGuid { .. } => "LZ_GUID_MISMATCH",
+        _ => "LZ_INVALID_PACKET",
+    })?;
+    verify_packet_peers(&proof, ev.wiring).map_err(|_| "LZ_PEER_MISMATCH")?;
+    if proof.guid != guid {
+        return Err("LZ_GUID_MISMATCH");
+    }
+    if ev.asset != ORBLZ_DESTINATION_ASSET_ID {
+        return Err("LZ_ASSET_UNSUPPORTED");
+    }
+    if proof.amount_sd != send.amount_sd
+        || proof.beneficiary
+            != parse_evm_address(&recv.recipient).map_err(|_| "LZ_INVALID_RECIPIENT")?
+    {
+        return Err("LZ_AMOUNT_MISMATCH");
+    }
+    let before = parse_canonical_amount(ev.balance_before).map_err(|_| "LZ_DELTA_MISMATCH")?;
+    let after = parse_canonical_amount(ev.balance_after).map_err(|_| "LZ_DELTA_MISMATCH")?;
+    match after.checked_sub(before) {
+        Some(delta) if delta == i128::from(proof.amount_sd) => Ok(guid),
+        _ => Err("LZ_DELTA_MISMATCH"),
+    }
+}
+
+/// Like `observe_oft`, but a delivered credit needs final evidence; without it the credit is a dispute.
+pub fn observe_oft_strict(
+    ctx: &LzObservationContext,
+    send: &LzSourceSendEvent,
+    scan: &LzScanFixture,
+    recv_opt: Option<&LzDestinationReceiveEvent>,
+    evidence: Option<&LzFinalEvidence<'_>>,
+) -> Result<OftObservationResult, LzObserveError> {
+    let extra = match (scan.status, recv_opt) {
+        (LzDeliveryStatus::Delivered, Some(recv)) => match evidence {
+            None => Some("LZ_MISSING_FINAL_EVIDENCE"),
+            Some(ev) => verify_oft_final_credit(send, scan, recv, ev).err(),
+        },
+        _ => None,
+    };
+    observe_oft_inner(ctx, send, scan, recv_opt, extra)
+}
+
 pub fn observe_oft(
     ctx: &LzObservationContext,
     send: &LzSourceSendEvent,
     scan: &LzScanFixture,
     recv_opt: Option<&LzDestinationReceiveEvent>,
+) -> Result<OftObservationResult, LzObserveError> {
+    observe_oft_inner(ctx, send, scan, recv_opt, None)
+}
+
+fn observe_oft_inner(
+    ctx: &LzObservationContext,
+    send: &LzSourceSendEvent,
+    scan: &LzScanFixture,
+    recv_opt: Option<&LzDestinationReceiveEvent>,
+    extra_dispute: Option<&'static str>,
 ) -> Result<OftObservationResult, LzObserveError> {
     let guid = parse_hex32(&send.guid)?;
     let _ = parse_canonical_amount(&send.height)?;
@@ -395,7 +469,8 @@ pub fn observe_oft(
             LzDeliveryStatus::Failed => Some("LZ_DELIVERY_FAILED"),
             LzDeliveryStatus::Blocked => Some("LZ_DELIVERY_BLOCKED"),
         },
-    };
+    }
+    .or(extra_dispute);
     let outcome = if dispute_code.is_some() {
         Outcome::Failed
     } else if scan.status == LzDeliveryStatus::Delivered {

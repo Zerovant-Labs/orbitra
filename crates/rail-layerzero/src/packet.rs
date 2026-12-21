@@ -439,6 +439,23 @@ fn check_frozen_field(
     Ok(())
 }
 
+/// ORBLZ is a directed Stellar to Sepolia OFT TRANSFER of ORBLZ only: no reverse, USDC, ORBAX or action.
+pub fn validate_orblz_request(
+    src_eid: u32,
+    dst_eid: u32,
+    asset: &str,
+    action: &str,
+) -> Result<(), LayerZeroError> {
+    validate_eid_direction(src_eid, dst_eid)?;
+    if asset != ORBLZ_SOURCE_ASSET_ID {
+        return Err(LayerZeroError::UnsupportedAsset);
+    }
+    if action != "TRANSFER" {
+        return Err(LayerZeroError::UnsupportedAction);
+    }
+    Ok(())
+}
+
 pub fn validate_eid_direction(src_eid: u32, dst_eid: u32) -> Result<(), LayerZeroError> {
     if src_eid == SEPOLIA_EID && dst_eid == STELLAR_TESTNET_EID {
         return Err(LayerZeroError::EidSwap { src_eid, dst_eid });
