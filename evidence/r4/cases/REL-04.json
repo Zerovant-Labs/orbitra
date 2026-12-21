@@ -1,0 +1,16 @@
+{
+ "task": "A22",
+ "mode": "LOCAL",
+ "generation": 1,
+ "baseSha": "936aa1b",
+ "branch": "work/A22/g1",
+ "case": "REL-04",
+ "result": "PARTIAL",
+ "proven": "8 of 34 legacy invariants run positive + mutated negative in orbitra-settlement with stable error code and ledger/receipt consequence: INV-001, INV-006, INV-007, INV-008, INV-009, INV-010, INV-011, INV-013",
+ "delegated": "26 invariants are enforced in other lanes' code (contracts, rail crates, migrations, indexer, api, agent, sdk, web). The test asserts each enforcement path exists and prints DELEGATED; those lanes' suites must supply positive/negative proof.",
+ "tests": [
+  "e02_c_tests::rel04::rel_04_every_legacy_invariant_is_accounted_for"
+ ],
+ "replay": "cargo test -p orbitra-settlement rel_04 -- --nocapture",
+ "status": "OPEN_PARTIAL"
+}
