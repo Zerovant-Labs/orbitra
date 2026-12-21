@@ -759,6 +759,589 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/register/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** issue single-use registration challenge */
+        post: operations["registerChallenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/register/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** verify proof and create organization session */
+        post: operations["registerVerify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/invitations/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** issue single-use invitation challenge */
+        post: operations["inviteChallenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/invitations/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** verify proof and accept invitation */
+        post: operations["inviteAccept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/select-organization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** switch organization session */
+        post: operations["selectOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** list organization members */
+        get: operations["listOrgMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** list organization invitations */
+        get: operations["listOrgInvitations"];
+        put?: never;
+        /** create invitation with one-time token */
+        post: operations["createOrgInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/invitations/{invitationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** revoke pending invitation */
+        delete: operations["revokeOrgInvitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/preparations/{preparationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** read persisted preparation */
+        get: operations["getPreparation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/preparations/{preparationId}/broadcast": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** broadcast signed preparation */
+        post: operations["broadcastPreparation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/funding/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** prepare inbound funding transaction */
+        post: operations["prepareFunding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/accounts/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** issue single-use account ownership challenge */
+        post: operations["linkAccountChallenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Prometheus text exposition for operators */
+        get: operations["metrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/suppliers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** suppliers */
+        get: operations["suppliers"];
+        put?: never;
+        /** create supplier */
+        post: operations["createSupplier"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/suppliers/{supplierId}/payees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** payees */
+        get: operations["payees"];
+        put?: never;
+        /** revise payee */
+        post: operations["revisePayee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/payees/{payeeId}/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** payee challenge */
+        post: operations["payeeChallenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/payees/{payeeId}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** verify payee */
+        post: operations["verifyPayee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** upload attachment */
+        post: operations["uploadAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** download attachment */
+        get: operations["downloadAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** invoices */
+        get: operations["invoices"];
+        put?: never;
+        /** create invoice */
+        post: operations["createInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/invoices/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** import invoices */
+        post: operations["importInvoices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** create plan */
+        post: operations["createPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** decide invoice */
+        post: operations["decideInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/plans/{planId}/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** evaluate plan */
+        post: operations["evaluatePlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/plans/{planId}/intents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** bind plan */
+        post: operations["bindPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/intents/{intentId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** reject intent */
+        post: operations["rejectIntent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/intents/{intentId}/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** verified receipt */
+        get: operations["verifiedReceipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/intents/{intentId}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** create share */
+        post: operations["createShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/shares/{receiptId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** revoke share */
+        delete: operations["revokeShare"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/receipts/{receiptId}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** verify share */
+        post: operations["verifyShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/incidents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** incidents */
+        get: operations["incidents"];
+        put?: never;
+        /** assign incident */
+        post: operations["assignIncident"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/incidents/{incidentId}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** resolve incident */
+        post: operations["resolveIncident"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/routes/{routeId}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** pause route */
+        post: operations["pauseRoute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/routes/{routeId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** resume route */
+        post: operations["resumeRoute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1299,7 +1882,7 @@ export interface components {
             url: components["schemas"]["Text"];
         };
         /** @enum {string} */
-        ErrorCode: "INVALID_REQUEST" | "SESSION_REQUIRED" | "FORBIDDEN" | "NOT_FOUND" | "STATE_CONFLICT" | "IDEMPOTENCY_MISMATCH" | "STALE_QUOTE" | "SUBMISSION_UNKNOWN" | "TOO_LARGE" | "POLICY_DENIED" | "UNSUPPORTED_ROUTE" | "INVALID_AMOUNT" | "INVALID_PROOF" | "RATE_LIMITED" | "INTERNAL" | "DEPENDENCY_UNAVAILABLE";
+        ErrorCode: "INVALID_REQUEST" | "SESSION_REQUIRED" | "FORBIDDEN" | "NOT_FOUND" | "STATE_CONFLICT" | "IDEMPOTENCY_MISMATCH" | "STALE_QUOTE" | "SUBMISSION_UNKNOWN" | "TOO_LARGE" | "POLICY_DENIED" | "UNSUPPORTED_ROUTE" | "INVALID_AMOUNT" | "INVALID_PROOF" | "RATE_LIMITED" | "INTERNAL" | "DEPENDENCY_UNAVAILABLE" | "PAYEE_STALE" | "ACCEPTANCE_PENDING" | "DUTY_CONFLICT" | "EVIDENCE_INCOMPLETE" | "LEDGER_IDEMPOTENCY_CONFLICT" | "ROUTE_OPERATION_UNSUPPORTED" | "BENEFICIARY_FORMAT_INVALID" | "AMOUNT_UNREPRESENTABLE" | "IDEMPOTENCY_CONFLICT" | "SIMULATION_UNAVAILABLE";
         Error: {
             code: components["schemas"]["ErrorCode"];
             message: components["schemas"]["Text"];
@@ -1361,6 +1944,329 @@ export interface components {
         };
         WebhookSubscriptionPage: {
             items: components["schemas"]["WebhookSubscription"][];
+            next: components["schemas"]["Text"];
+        };
+        Supplier: {
+            id: components["schemas"]["Id"];
+            treasuryId: components["schemas"]["Id"];
+            name: components["schemas"]["Text"];
+            ownerId: components["schemas"]["Id"];
+            status: components["schemas"]["SupplierStatus"];
+            revision: components["schemas"]["Count"];
+        };
+        Payee: {
+            id: components["schemas"]["Id"];
+            supplierId: components["schemas"]["Id"];
+            version: components["schemas"]["Count"];
+            network: components["schemas"]["NetworkId"];
+            asset: components["schemas"]["AssetId"];
+            address: components["schemas"]["Address"];
+            state: components["schemas"]["PayeeState"];
+            verifiedBy?: components["schemas"]["Id"];
+            verifiedAt?: components["schemas"]["Time"];
+        };
+        Invoice: {
+            id: components["schemas"]["Id"];
+            supplierId: components["schemas"]["Id"];
+            invoiceNumber: components["schemas"]["Text"];
+            asset: components["schemas"]["AssetId"];
+            scale: components["schemas"]["Count"];
+            amount: components["schemas"]["Amount"];
+            dueAt: components["schemas"]["Time"];
+            outstanding: components["schemas"]["Amount"];
+            state: components["schemas"]["InvoiceState"];
+            revision: components["schemas"]["Count"];
+        };
+        Leg: {
+            position: components["schemas"]["Count"];
+            beneficiary: components["schemas"]["Address"];
+            payeeVersionId: components["schemas"]["Id"];
+            minimum: components["schemas"]["Amount"];
+            fixed?: components["schemas"]["Amount"];
+            bps?: components["schemas"]["Count"];
+        } & (unknown | unknown);
+        Plan: {
+            id: components["schemas"]["Id"];
+            obligationId: components["schemas"]["Id"];
+            revision: components["schemas"]["Count"];
+            legs: components["schemas"]["Leg"][];
+            digest: components["schemas"]["Hash"];
+            quoteId: components["schemas"]["Id"];
+            deadline: components["schemas"]["Time"];
+            state: components["schemas"]["PlanState"];
+        };
+        ReceiptLeg: {
+            legId: components["schemas"]["Hash"];
+            beneficiary: components["schemas"]["Address"];
+            net: components["schemas"]["Amount"];
+            scale: components["schemas"]["Count"];
+            asset: components["schemas"]["AssetId"];
+            state: components["schemas"]["ReceiptLegState"];
+            factId?: components["schemas"]["Hash"];
+            finality: components["schemas"]["ReceiptLegFinality"];
+            attempt: components["schemas"]["Count"];
+            fundedAt?: components["schemas"]["Time"];
+            eligibleAt?: components["schemas"]["Time"];
+        };
+        Case: {
+            id: components["schemas"]["Id"];
+            rule: components["schemas"]["Text"];
+            state: components["schemas"]["CaseState"];
+            ownerId: components["schemas"]["Id"];
+            observedAt: components["schemas"]["Time"];
+            revision: components["schemas"]["Count"];
+        };
+        Proof: {
+            nonce: components["schemas"]["Hash"];
+            expiresAt: components["schemas"]["Time"];
+            challenge: components["schemas"]["Text"];
+        };
+        Share: {
+            receiptId: components["schemas"]["Id"];
+            expiresAt: components["schemas"]["Time"];
+            token: components["schemas"]["Text"];
+        };
+        Projection: {
+            status: components["schemas"]["Text"];
+            asset?: components["schemas"]["AssetId"];
+            amount?: components["schemas"]["Amount"];
+            scale?: components["schemas"]["Count"];
+            verifiedAt?: components["schemas"]["Time"];
+            scope: components["schemas"]["Text"];
+        };
+        ImportResult: {
+            index: components["schemas"]["Count"];
+            reason: components["schemas"]["Text"];
+            obligationId?: components["schemas"]["Id"];
+        };
+        File: {
+            id: components["schemas"]["Id"];
+            digest: components["schemas"]["Hash"];
+        };
+        CreateSupplierInput: {
+            name: components["schemas"]["Text"];
+            ownerId: components["schemas"]["Id"];
+        };
+        RevisePayeeInput: {
+            revision: components["schemas"]["Count"];
+            network: components["schemas"]["NetworkId"];
+            asset: components["schemas"]["AssetId"];
+            address: components["schemas"]["Address"];
+        };
+        PayeeChallengeInput: {
+            revision: components["schemas"]["Count"];
+        };
+        VerifyPayeeInput: {
+            revision: components["schemas"]["Count"];
+            nonce: components["schemas"]["Hash"];
+            signature: components["schemas"]["Text"];
+        };
+        CreateInvoiceInput: {
+            supplierId: components["schemas"]["Id"];
+            invoiceNumber: components["schemas"]["Text"];
+            asset: components["schemas"]["AssetId"];
+            scale: components["schemas"]["Count"];
+            amount: components["schemas"]["Amount"];
+            dueAt: components["schemas"]["Time"];
+            attachmentId: components["schemas"]["Id"];
+            attachmentDigest: components["schemas"]["Hash"];
+        };
+        ImportInvoicesInput: {
+            dryRun: components["schemas"]["Flag"];
+            batchDigest?: components["schemas"]["Hash"];
+            rows: components["schemas"]["CreateInvoiceInput"][];
+        };
+        CreatePlanInput: {
+            revision: components["schemas"]["Count"];
+            quoteId: components["schemas"]["Id"];
+            legs: components["schemas"]["Leg"][];
+            policyId: components["schemas"]["Id"];
+            deadline: components["schemas"]["Time"];
+        };
+        DecideInvoiceInput: {
+            revision: components["schemas"]["Count"];
+            decision: components["schemas"]["DecideInvoiceInputDecision"];
+            factId: components["schemas"]["Hash"];
+            legId: components["schemas"]["Hash"];
+            amount: components["schemas"]["Amount"];
+            reason: components["schemas"]["Text"];
+        };
+        EvaluatePlanInput: {
+            revision: components["schemas"]["Count"];
+            digest: components["schemas"]["Hash"];
+        };
+        BindPlanInput: {
+            revision: components["schemas"]["Count"];
+            digest: components["schemas"]["Hash"];
+            nonce: components["schemas"]["Hash"];
+        };
+        RejectIntentInput: {
+            digest: components["schemas"]["Hash"];
+            reason: components["schemas"]["Text"];
+        };
+        CreateShareInput: {
+            digest: components["schemas"]["Hash"];
+            expiresAt: components["schemas"]["Time"];
+            showAmount: components["schemas"]["Flag"];
+            consentId: components["schemas"]["Id"];
+        };
+        VerifyShareInput: {
+            token: components["schemas"]["Text"];
+        };
+        AssignIncidentInput: {
+            rule: components["schemas"]["Text"];
+            subjectId: components["schemas"]["Id"];
+            ownerId: components["schemas"]["Id"];
+            reason: components["schemas"]["Text"];
+        };
+        ResolveIncidentInput: {
+            revision: components["schemas"]["Count"];
+            factId: components["schemas"]["Hash"];
+            reason: components["schemas"]["Text"];
+        };
+        PauseRouteInput: {
+            reason: components["schemas"]["Text"];
+            revision: components["schemas"]["Count"];
+        };
+        ResumeRouteInput: {
+            reason: components["schemas"]["Text"];
+            revision: components["schemas"]["Count"];
+        };
+        RevisionAck: {
+            id: components["schemas"]["Id"];
+            revision: components["schemas"]["Count"];
+        };
+        ControlDecision: {
+            id: components["schemas"]["Id"];
+            rule: components["schemas"]["Text"];
+            observed: components["schemas"]["Text"];
+            threshold: components["schemas"]["Text"];
+            asOf: components["schemas"]["Time"];
+            nextStep: components["schemas"]["Text"];
+            state: components["schemas"]["ControlDecisionState"];
+        };
+        VerifiedReceipt: {
+            version: components["schemas"]["Text"];
+            intentId: components["schemas"]["Id"];
+            digest: components["schemas"]["Hash"];
+            policyDigest: components["schemas"]["Hash"];
+            manifestDigest: components["schemas"]["Hash"];
+            buildDigest: components["schemas"]["Hash"];
+            sourceFactId?: components["schemas"]["Hash"];
+            providerId?: components["schemas"]["Text"];
+            destinationFactId?: components["schemas"]["Hash"];
+            legs: components["schemas"]["ReceiptLeg"][];
+            feeAtoms: components["schemas"]["Amount"];
+            sponsorAtoms: components["schemas"]["Amount"];
+            reconciliation: components["schemas"]["VerifiedReceiptReconciliation"];
+        };
+        /** @enum {string} */
+        SupplierStatus: "PROPOSED" | "VERIFIED" | "SUSPENDED";
+        /** @enum {string} */
+        PayeeState: "PROPOSED" | "VERIFIED" | "SUSPENDED" | "SUPERSEDED";
+        /** @enum {string} */
+        InvoiceState: "OPEN" | "RESERVED" | "IN_FLIGHT" | "FINANCE_ACCEPTANCE_PENDING" | "PARTIAL" | "DISPUTED" | "PAID" | "CLOSED";
+        /** @enum {string} */
+        PlanState: "DRAFT" | "APPROVING" | "AUTHORIZED" | "LOCKED" | "SUPERSEDED";
+        /** @enum {string} */
+        ReceiptLegState: "EXPECTED" | "FUNDED" | "RECOVERABLE" | "APPLIED" | "RECLAIMED";
+        /** @enum {string} */
+        ReceiptLegFinality: "UNKNOWN" | "PROVISIONAL" | "FINAL";
+        /** @enum {string} */
+        CaseState: "OPEN" | "INVESTIGATING" | "RESOLVED";
+        /** @enum {string} */
+        DecideInvoiceInputDecision: "ACCEPT" | "DISPUTE" | "RESOLVE" | "CLOSE";
+        /** @enum {string} */
+        ControlDecisionState: "ALLOW" | "HOLD" | "BLOCK";
+        /** @enum {string} */
+        VerifiedReceiptReconciliation: "UNKNOWN" | "MATCHED" | "CONFLICT";
+        RegisterChallengeRequest: {
+            kind: components["schemas"]["ProofKind"];
+            orgName: components["schemas"]["Text"];
+            wallet: components["schemas"]["Address"];
+        };
+        RegisterVerifyRequest: {
+            challengeId: components["schemas"]["Id"];
+            orgName: components["schemas"]["Text"];
+            signature: components["schemas"]["Payload"];
+        };
+        InviteChallengeRequest: {
+            inviteToken: components["schemas"]["Text"];
+            kind: components["schemas"]["ProofKind"];
+            orgId: components["schemas"]["Id"];
+            wallet: components["schemas"]["Address"];
+        };
+        InviteAcceptRequest: {
+            challengeId: components["schemas"]["Id"];
+            signature: components["schemas"]["Payload"];
+        };
+        SelectOrgRequest: {
+            orgId: components["schemas"]["Id"];
+        };
+        CreateInvitationRequest: {
+            expiresAt: components["schemas"]["Time"];
+            role: components["schemas"]["Role"];
+            wallet: components["schemas"]["Address"];
+        };
+        CreatedInvitation: {
+            invitation: components["schemas"]["InvitationSummary"];
+            token: components["schemas"]["Text"];
+        };
+        /** @description Never exposes plaintext invitation token or tokenHash. */
+        InvitationSummary: {
+            createdAt: components["schemas"]["Time"];
+            expiresAt: components["schemas"]["Time"];
+            id: components["schemas"]["Id"];
+            orgId: components["schemas"]["Id"];
+            revokedAt?: components["schemas"]["Time"];
+            role: components["schemas"]["Role"];
+            usedAt?: components["schemas"]["Time"];
+            wallet: components["schemas"]["Address"];
+        };
+        PrepareFundingRequest: {
+            amount: components["schemas"]["Amount"];
+            asset: components["schemas"]["AssetId"];
+            network: components["schemas"]["NetworkId"];
+            signer: components["schemas"]["Address"];
+            until?: components["schemas"]["Time"];
+        };
+        PreparationDetail: {
+            closed: components["schemas"]["Flag"];
+            digest: components["schemas"]["Hash"];
+            expiresAt: components["schemas"]["Time"];
+            id: components["schemas"]["Id"];
+            network: components["schemas"]["NetworkId"];
+            orgId: components["schemas"]["Id"];
+            phase: components["schemas"]["Phase"];
+            signer: components["schemas"]["Address"];
+            status: components["schemas"]["Text"];
+            subjectId: components["schemas"]["Id"];
+            treasuryId: components["schemas"]["Id"];
+            txHash?: components["schemas"]["Hash"];
+            unsigned: components["schemas"]["Payload"];
+        };
+        BroadcastRequest: {
+            network: components["schemas"]["NetworkId"];
+            signedTxXdr: components["schemas"]["Payload"];
+        };
+        BroadcastResponse: {
+            nextStep?: components["schemas"]["Text"];
+            preparationId: components["schemas"]["Id"];
+            rpcStatus?: components["schemas"]["Text"];
+            status: components["schemas"]["Text"];
+            txHash: components["schemas"]["Hash"];
+        };
+        LinkAccountChallengeRequest: {
+            kind: components["schemas"]["ProofKind"];
+            orgId: components["schemas"]["Id"];
+            wallet: components["schemas"]["Address"];
+        };
+        OrgMemberPage: {
+            items: components["schemas"]["User"][];
+            next: components["schemas"]["Text"];
+        };
+        InvitationPage: {
+            items: components["schemas"]["InvitationSummary"][];
             next: components["schemas"]["Text"];
         };
     };
@@ -12669,6 +13575,8036 @@ export interface operations {
                 };
             };
             /** @description A required service is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    registerChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "kind": "SEP10",
+                 *       "orgName": "Fixture",
+                 *       "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+                 *     }
+                 */
+                "application/json": components["schemas"]["RegisterChallengeRequest"];
+            };
+        };
+        responses: {
+            /** @description Single-use authentication challenge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "payload": "Zml4dHVyZQ==",
+                     *       "expiresAt": "2026-12-18T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Challenge"];
+                };
+            };
+            /** @description Check the highlighted fields. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description You lack the required permission. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This record is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The operation changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request exceeds the limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Policy prevents this transfer. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description We could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INTERNAL",
+                     *       "message": "We could not complete the request.",
+                     *       "nextStep": "Check operation history.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A required service is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    registerVerify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "challengeId": "00000000-0000-4000-8000-000000000001",
+                 *       "orgName": "Fixture",
+                 *       "signature": "Zml4dHVyZQ=="
+                 *     }
+                 */
+                "application/json": components["schemas"]["RegisterVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description Organization registered and session issued */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "user": {
+                     *         "id": "00000000-0000-4000-8000-000000000001",
+                     *         "orgId": "00000000-0000-4000-8000-000000000001",
+                     *         "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+                     *         "role": "ADMIN",
+                     *         "enabled": true
+                     *       },
+                     *       "expiresAt": "2026-12-18T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Identity"];
+                };
+            };
+            /** @description Check the highlighted fields. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description You lack the required permission. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This record is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The operation changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request exceeds the limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Policy prevents this transfer. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description We could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INTERNAL",
+                     *       "message": "We could not complete the request.",
+                     *       "nextStep": "Check operation history.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A required service is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    inviteChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "inviteToken": "Fixture",
+                 *       "kind": "SEP10",
+                 *       "orgId": "00000000-0000-4000-8000-000000000001",
+                 *       "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+                 *     }
+                 */
+                "application/json": components["schemas"]["InviteChallengeRequest"];
+            };
+        };
+        responses: {
+            /** @description Single-use authentication challenge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "payload": "Zml4dHVyZQ==",
+                     *       "expiresAt": "2026-12-18T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Challenge"];
+                };
+            };
+            /** @description Check the highlighted fields. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description You lack the required permission. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This record is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The operation changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request exceeds the limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Policy prevents this transfer. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description We could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INTERNAL",
+                     *       "message": "We could not complete the request.",
+                     *       "nextStep": "Check operation history.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A required service is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    inviteAccept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "challengeId": "00000000-0000-4000-8000-000000000001",
+                 *       "signature": "Zml4dHVyZQ=="
+                 *     }
+                 */
+                "application/json": components["schemas"]["InviteAcceptRequest"];
+            };
+        };
+        responses: {
+            /** @description Session issued or rotated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "user": {
+                     *         "id": "00000000-0000-4000-8000-000000000001",
+                     *         "orgId": "00000000-0000-4000-8000-000000000001",
+                     *         "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+                     *         "role": "ADMIN",
+                     *         "enabled": true
+                     *       },
+                     *       "expiresAt": "2026-12-18T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Identity"];
+                };
+            };
+            /** @description Check the highlighted fields. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description You lack the required permission. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This record is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The operation changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request exceeds the limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Policy prevents this transfer. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description We could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INTERNAL",
+                     *       "message": "We could not complete the request.",
+                     *       "nextStep": "Check operation history.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A required service is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    selectOrganization: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "orgId": "00000000-0000-4000-8000-000000000001"
+                 *     }
+                 */
+                "application/json": components["schemas"]["SelectOrgRequest"];
+            };
+        };
+        responses: {
+            /** @description Session issued or rotated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "user": {
+                     *         "id": "00000000-0000-4000-8000-000000000001",
+                     *         "orgId": "00000000-0000-4000-8000-000000000001",
+                     *         "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+                     *         "role": "ADMIN",
+                     *         "enabled": true
+                     *       },
+                     *       "expiresAt": "2026-12-18T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Identity"];
+                };
+            };
+            /** @description Check the highlighted fields. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Your session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description You lack the required permission. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This record is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The operation changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request exceeds the limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Policy prevents this transfer. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description We could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INTERNAL",
+                     *       "message": "We could not complete the request.",
+                     *       "nextStep": "Check operation history.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A required service is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listOrgMembers: {
+        parameters: {
+            query?: {
+                cursor?: components["schemas"]["Text"];
+                limit?: components["schemas"]["Count"];
+            };
+            header?: never;
+            path: {
+                orgId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organization members */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "00000000-0000-4000-8000-000000000001",
+                     *           "orgId": "00000000-0000-4000-8000-000000000001",
+                     *           "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+                     *           "role": "ADMIN",
+                     *           "enabled": true
+                     *         }
+                     *       ],
+                     *       "next": "Fixture"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["OrgMemberPage"];
+                };
+            };
+            /** @description Check the highlighted fields. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Your session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description You lack the required permission. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This record is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The operation changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request exceeds the limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Policy prevents this transfer. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description We could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INTERNAL",
+                     *       "message": "We could not complete the request.",
+                     *       "nextStep": "Check operation history.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A required service is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listOrgInvitations: {
+        parameters: {
+            query?: {
+                cursor?: components["schemas"]["Text"];
+                limit?: components["schemas"]["Count"];
+            };
+            header?: never;
+            path: {
+                orgId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organization invitations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "createdAt": "2026-12-18T12:00:00Z",
+                     *           "expiresAt": "2026-12-18T12:00:00Z",
+                     *           "id": "00000000-0000-4000-8000-000000000001",
+                     *           "orgId": "00000000-0000-4000-8000-000000000001",
+                     *           "role": "ADMIN",
+                     *           "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+                     *         }
+                     *       ],
+                     *       "next": "Fixture"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["InvitationPage"];
+                };
+            };
+            /** @description Check the highlighted fields. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Your session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description You lack the required permission. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This record is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The operation changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request exceeds the limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Policy prevents this transfer. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description We could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INTERNAL",
+                     *       "message": "We could not complete the request.",
+                     *       "nextStep": "Check operation history.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A required service is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createOrgInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                orgId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "expiresAt": "2026-12-18T12:00:00Z",
+                 *       "role": "ADMIN",
+                 *       "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+                 *     }
+                 */
+                "application/json": components["schemas"]["CreateInvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description Invitation created with one-time plaintext token */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "invitation": {
+                     *         "createdAt": "2026-12-18T12:00:00Z",
+                     *         "expiresAt": "2026-12-18T12:00:00Z",
+                     *         "id": "00000000-0000-4000-8000-000000000001",
+                     *         "orgId": "00000000-0000-4000-8000-000000000001",
+                     *         "role": "ADMIN",
+                     *         "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+                     *       },
+                     *       "token": "Fixture"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CreatedInvitation"];
+                };
+            };
+            /** @description Check the highlighted fields. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Your session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description You lack the required permission. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This record is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The operation changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request exceeds the limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Policy prevents this transfer. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description We could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INTERNAL",
+                     *       "message": "We could not complete the request.",
+                     *       "nextStep": "Check operation history.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A required service is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    revokeOrgInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                orgId: components["schemas"]["Id"];
+                invitationId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked invitation summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "createdAt": "2026-12-18T12:00:00Z",
+                     *       "expiresAt": "2026-12-18T12:00:00Z",
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "orgId": "00000000-0000-4000-8000-000000000001",
+                     *       "role": "ADMIN",
+                     *       "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["InvitationSummary"];
+                };
+            };
+            /** @description Check the highlighted fields. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Your session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description You lack the required permission. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This record is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The operation changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request exceeds the limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Policy prevents this transfer. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description We could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INTERNAL",
+                     *       "message": "We could not complete the request.",
+                     *       "nextStep": "Check operation history.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A required service is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getPreparation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preparationId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Persisted preparation detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "closed": true,
+                     *       "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                     *       "expiresAt": "2026-12-18T12:00:00Z",
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "network": "stellar:testnet",
+                     *       "orgId": "00000000-0000-4000-8000-000000000001",
+                     *       "phase": "ACTIVATE",
+                     *       "signer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+                     *       "status": "Fixture",
+                     *       "subjectId": "00000000-0000-4000-8000-000000000001",
+                     *       "treasuryId": "00000000-0000-4000-8000-000000000001",
+                     *       "unsigned": "Zml4dHVyZQ=="
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PreparationDetail"];
+                };
+            };
+            /** @description Check the highlighted fields. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Your session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description You lack the required permission. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This record is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The operation changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request exceeds the limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Policy prevents this transfer. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description We could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INTERNAL",
+                     *       "message": "We could not complete the request.",
+                     *       "nextStep": "Check operation history.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A required service is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    broadcastPreparation: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                preparationId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "network": "stellar:testnet",
+                 *       "signedTxXdr": "Zml4dHVyZQ=="
+                 *     }
+                 */
+                "application/json": components["schemas"]["BroadcastRequest"];
+            };
+        };
+        responses: {
+            /** @description Transaction accepted by source RPC */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "preparationId": "00000000-0000-4000-8000-000000000001",
+                     *       "status": "Fixture",
+                     *       "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["BroadcastResponse"];
+                };
+            };
+            /** @description Check the highlighted fields. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Your session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description You lack the required permission. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This record is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The operation changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request exceeds the limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Policy prevents this transfer. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description We could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INTERNAL",
+                     *       "message": "We could not complete the request.",
+                     *       "nextStep": "Check operation history.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A required service is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    prepareFunding: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "amount": "1000000",
+                 *       "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                 *       "network": "stellar:testnet",
+                 *       "signer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+                 *     }
+                 */
+                "application/json": components["schemas"]["PrepareFundingRequest"];
+            };
+        };
+        responses: {
+            /** @description Prepared funding payload */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "phase": "ACTIVATE",
+                     *       "network": "stellar:testnet",
+                     *       "signer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+                     *       "unsigned": "Zml4dHVyZQ==",
+                     *       "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                     *       "expiresAt": "2026-12-18T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Prepared"];
+                };
+            };
+            /** @description Check the highlighted fields. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Your session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description You lack the required permission. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This record is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The operation changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request exceeds the limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Policy prevents this transfer. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description We could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INTERNAL",
+                     *       "message": "We could not complete the request.",
+                     *       "nextStep": "Check operation history.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A required service is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    linkAccountChallenge: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "kind": "SEP10",
+                 *       "orgId": "00000000-0000-4000-8000-000000000001",
+                 *       "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+                 *     }
+                 */
+                "application/json": components["schemas"]["LinkAccountChallengeRequest"];
+            };
+        };
+        responses: {
+            /** @description issue single-use account ownership challenge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "payload": "Zml4dHVyZQ==",
+                     *       "expiresAt": "2026-12-18T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Challenge"];
+                };
+            };
+            /** @description Check the highlighted fields. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Your session has ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description You lack the required permission. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This record is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The operation changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request exceeds the limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Policy prevents this transfer. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description We could not complete the request. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INTERNAL",
+                     *       "message": "We could not complete the request.",
+                     *       "nextStep": "Check operation history.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A required service is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    metrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Prometheus text format 0.0.4 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example # HELP orbitra_up Service liveness.
+                     *     # TYPE orbitra_up gauge
+                     *     orbitra_up 1
+                     */
+                    "text/plain": string;
+                };
+            };
+            /** @description A required service is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    suppliers: {
+        parameters: {
+            query?: {
+                cursor?: components["schemas"]["Text"];
+                q?: components["schemas"]["Text"];
+            };
+            header?: never;
+            path: {
+                treasuryId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "00000000-0000-4000-8000-000000000001",
+                     *           "treasuryId": "00000000-0000-4000-8000-000000000001",
+                     *           "name": "Fixture",
+                     *           "ownerId": "00000000-0000-4000-8000-000000000001",
+                     *           "status": "PROPOSED",
+                     *           "revision": 1
+                     *         }
+                     *       ],
+                     *       "asOf": "2026-12-18T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": {
+                        items: components["schemas"]["Supplier"][];
+                        next?: components["schemas"]["Text"];
+                        asOf: components["schemas"]["Time"];
+                    };
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createSupplier: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Fixture",
+                 *       "ownerId": "00000000-0000-4000-8000-000000000001"
+                 *     }
+                 */
+                "application/json": components["schemas"]["CreateSupplierInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "treasuryId": "00000000-0000-4000-8000-000000000001",
+                     *       "name": "Fixture",
+                     *       "ownerId": "00000000-0000-4000-8000-000000000001",
+                     *       "status": "PROPOSED",
+                     *       "revision": 1
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Supplier"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    payees: {
+        parameters: {
+            query?: {
+                cursor?: components["schemas"]["Text"];
+                q?: components["schemas"]["Text"];
+            };
+            header?: never;
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                supplierId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "00000000-0000-4000-8000-000000000001",
+                     *           "supplierId": "00000000-0000-4000-8000-000000000001",
+                     *           "version": 1,
+                     *           "network": "stellar:testnet",
+                     *           "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                     *           "address": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+                     *           "state": "PROPOSED"
+                     *         }
+                     *       ],
+                     *       "asOf": "2026-12-18T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": {
+                        items: components["schemas"]["Payee"][];
+                        next?: components["schemas"]["Text"];
+                        asOf: components["schemas"]["Time"];
+                    };
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    revisePayee: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                supplierId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 1,
+                 *       "network": "stellar:testnet",
+                 *       "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                 *       "address": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+                 *     }
+                 */
+                "application/json": components["schemas"]["RevisePayeeInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "supplierId": "00000000-0000-4000-8000-000000000001",
+                     *       "version": 1,
+                     *       "network": "stellar:testnet",
+                     *       "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                     *       "address": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+                     *       "state": "PROPOSED"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Payee"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    payeeChallenge: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                payeeId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 1
+                 *     }
+                 */
+                "application/json": components["schemas"]["PayeeChallengeInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "nonce": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                     *       "expiresAt": "2026-12-18T12:00:00Z",
+                     *       "challenge": "Fixture"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Proof"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    verifyPayee: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                payeeId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 1,
+                 *       "nonce": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                 *       "signature": "Fixture"
+                 *     }
+                 */
+                "application/json": components["schemas"]["VerifyPayeeInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "supplierId": "00000000-0000-4000-8000-000000000001",
+                     *       "version": 1,
+                     *       "network": "stellar:testnet",
+                     *       "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                     *       "address": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+                     *       "state": "PROPOSED"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Payee"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    uploadAttachment: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /** @example %PDF-1.4 fixture */
+                "application/pdf": string;
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "digest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["File"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    downloadAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                attachmentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /** @example %PDF-1.4 fixture */
+                    "application/pdf": string;
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoices: {
+        parameters: {
+            query?: {
+                cursor?: components["schemas"]["Text"];
+                q?: components["schemas"]["Text"];
+            };
+            header?: never;
+            path: {
+                treasuryId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "00000000-0000-4000-8000-000000000001",
+                     *           "supplierId": "00000000-0000-4000-8000-000000000001",
+                     *           "invoiceNumber": "Fixture",
+                     *           "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                     *           "scale": 1,
+                     *           "amount": "1000000",
+                     *           "dueAt": "2026-12-18T12:00:00Z",
+                     *           "outstanding": "1000000",
+                     *           "state": "OPEN",
+                     *           "revision": 1
+                     *         }
+                     *       ],
+                     *       "asOf": "2026-12-18T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": {
+                        items: components["schemas"]["Invoice"][];
+                        next?: components["schemas"]["Text"];
+                        asOf: components["schemas"]["Time"];
+                    };
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createInvoice: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "supplierId": "00000000-0000-4000-8000-000000000001",
+                 *       "invoiceNumber": "Fixture",
+                 *       "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                 *       "scale": 1,
+                 *       "amount": "1000000",
+                 *       "dueAt": "2026-12-18T12:00:00Z",
+                 *       "attachmentId": "00000000-0000-4000-8000-000000000001",
+                 *       "attachmentDigest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+                 *     }
+                 */
+                "application/json": components["schemas"]["CreateInvoiceInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "supplierId": "00000000-0000-4000-8000-000000000001",
+                     *       "invoiceNumber": "Fixture",
+                     *       "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                     *       "scale": 1,
+                     *       "amount": "1000000",
+                     *       "dueAt": "2026-12-18T12:00:00Z",
+                     *       "outstanding": "1000000",
+                     *       "state": "OPEN",
+                     *       "revision": 1
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    importInvoices: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "dryRun": true,
+                 *       "rows": [
+                 *         {
+                 *           "supplierId": "00000000-0000-4000-8000-000000000001",
+                 *           "invoiceNumber": "Fixture",
+                 *           "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                 *           "scale": 1,
+                 *           "amount": "1000000",
+                 *           "dueAt": "2026-12-18T12:00:00Z",
+                 *           "attachmentId": "00000000-0000-4000-8000-000000000001",
+                 *           "attachmentDigest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["ImportInvoicesInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "index": 1,
+                     *         "reason": "Fixture"
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["ImportResult"][];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createPlan: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                invoiceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 1,
+                 *       "quoteId": "00000000-0000-4000-8000-000000000001",
+                 *       "legs": [
+                 *         {
+                 *           "position": 1,
+                 *           "beneficiary": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+                 *           "payeeVersionId": "00000000-0000-4000-8000-000000000001",
+                 *           "minimum": "1000000",
+                 *           "fixed": "1000000"
+                 *         }
+                 *       ],
+                 *       "policyId": "00000000-0000-4000-8000-000000000001",
+                 *       "deadline": "2026-12-18T12:00:00Z"
+                 *     }
+                 */
+                "application/json": components["schemas"]["CreatePlanInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "obligationId": "00000000-0000-4000-8000-000000000001",
+                     *       "revision": 1,
+                     *       "legs": [
+                     *         {
+                     *           "position": 1,
+                     *           "beneficiary": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+                     *           "payeeVersionId": "00000000-0000-4000-8000-000000000001",
+                     *           "minimum": "1000000",
+                     *           "fixed": "1000000"
+                     *         }
+                     *       ],
+                     *       "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                     *       "quoteId": "00000000-0000-4000-8000-000000000001",
+                     *       "deadline": "2026-12-18T12:00:00Z",
+                     *       "state": "DRAFT"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Plan"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    decideInvoice: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                invoiceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 1,
+                 *       "decision": "ACCEPT",
+                 *       "factId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                 *       "legId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                 *       "amount": "1000000",
+                 *       "reason": "Fixture"
+                 *     }
+                 */
+                "application/json": components["schemas"]["DecideInvoiceInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "supplierId": "00000000-0000-4000-8000-000000000001",
+                     *       "invoiceNumber": "Fixture",
+                     *       "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                     *       "scale": 1,
+                     *       "amount": "1000000",
+                     *       "dueAt": "2026-12-18T12:00:00Z",
+                     *       "outstanding": "1000000",
+                     *       "state": "OPEN",
+                     *       "revision": 1
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Invoice"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    evaluatePlan: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                planId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 1,
+                 *       "digest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+                 *     }
+                 */
+                "application/json": components["schemas"]["EvaluatePlanInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "rule": "Fixture",
+                     *       "observed": "Fixture",
+                     *       "threshold": "Fixture",
+                     *       "asOf": "2026-12-18T12:00:00Z",
+                     *       "nextStep": "Fixture",
+                     *       "state": "ALLOW"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ControlDecision"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    bindPlan: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                planId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 1,
+                 *       "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                 *       "nonce": "0x0000000000000000000000000000000000000000000000000000000000000001"
+                 *     }
+                 */
+                "application/json": components["schemas"]["BindPlanInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "revision": 1
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RevisionAck"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    rejectIntent: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                intentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                 *       "reason": "Fixture"
+                 *     }
+                 */
+                "application/json": components["schemas"]["RejectIntentInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "revision": 1
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RevisionAck"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    verifiedReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                intentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": "Fixture",
+                     *       "intentId": "00000000-0000-4000-8000-000000000001",
+                     *       "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                     *       "policyDigest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                     *       "manifestDigest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                     *       "buildDigest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                     *       "legs": [
+                     *         {
+                     *           "legId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                     *           "beneficiary": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+                     *           "net": "1000000",
+                     *           "scale": 1,
+                     *           "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+                     *           "state": "EXPECTED",
+                     *           "finality": "UNKNOWN",
+                     *           "attempt": 1
+                     *         }
+                     *       ],
+                     *       "feeAtoms": "1000000",
+                     *       "sponsorAtoms": "1000000",
+                     *       "reconciliation": "UNKNOWN"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["VerifiedReceipt"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createShare: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                intentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                 *       "expiresAt": "2026-12-18T12:00:00Z",
+                 *       "showAmount": true,
+                 *       "consentId": "00000000-0000-4000-8000-000000000001"
+                 *     }
+                 */
+                "application/json": components["schemas"]["CreateShareInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "receiptId": "00000000-0000-4000-8000-000000000001",
+                     *       "expiresAt": "2026-12-18T12:00:00Z",
+                     *       "token": "Fixture"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Share"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    revokeShare: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                receiptId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "revision": 1
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RevisionAck"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    verifyShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "token": "Fixture"
+                 *     }
+                 */
+                "application/json": components["schemas"]["VerifyShareInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": "Fixture",
+                     *       "scope": "Fixture"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Projection"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    incidents: {
+        parameters: {
+            query?: {
+                cursor?: components["schemas"]["Text"];
+                q?: components["schemas"]["Text"];
+            };
+            header?: never;
+            path: {
+                treasuryId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "00000000-0000-4000-8000-000000000001",
+                     *           "rule": "Fixture",
+                     *           "state": "OPEN",
+                     *           "ownerId": "00000000-0000-4000-8000-000000000001",
+                     *           "observedAt": "2026-12-18T12:00:00Z",
+                     *           "revision": 1
+                     *         }
+                     *       ],
+                     *       "asOf": "2026-12-18T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": {
+                        items: components["schemas"]["Case"][];
+                        next?: components["schemas"]["Text"];
+                        asOf: components["schemas"]["Time"];
+                    };
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    assignIncident: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "rule": "Fixture",
+                 *       "subjectId": "00000000-0000-4000-8000-000000000001",
+                 *       "ownerId": "00000000-0000-4000-8000-000000000001",
+                 *       "reason": "Fixture"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AssignIncidentInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "rule": "Fixture",
+                     *       "state": "OPEN",
+                     *       "ownerId": "00000000-0000-4000-8000-000000000001",
+                     *       "observedAt": "2026-12-18T12:00:00Z",
+                     *       "revision": 1
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Case"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    resolveIncident: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                incidentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 1,
+                 *       "factId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                 *       "reason": "Fixture"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ResolveIncidentInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "rule": "Fixture",
+                     *       "state": "OPEN",
+                     *       "ownerId": "00000000-0000-4000-8000-000000000001",
+                     *       "observedAt": "2026-12-18T12:00:00Z",
+                     *       "revision": 1
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Case"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    pauseRoute: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                routeId: components["schemas"]["RouteId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "reason": "Fixture",
+                 *       "revision": 1
+                 *     }
+                 */
+                "application/json": components["schemas"]["PauseRouteInput"];
+            };
+        };
+        responses: {
+            /** @description Prepared only */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "revision": 1
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RevisionAck"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    resumeRoute: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                routeId: components["schemas"]["RouteId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "reason": "Fixture",
+                 *       "revision": 1
+                 *     }
+                 */
+                "application/json": components["schemas"]["ResumeRouteInput"];
+            };
+        };
+        responses: {
+            /** @description Prepared only */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "00000000-0000-4000-8000-000000000001",
+                     *       "revision": 1
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RevisionAck"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "STATE_CONFLICT",
+                     *       "message": "The operation changed.",
+                     *       "nextStep": "Refresh the timeline.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Domain rejection */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "POLICY_DENIED",
+                     *       "message": "Policy prevents this transfer.",
+                     *       "nextStep": "Review policy limits.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait for Retry-After.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
             503: {
                 headers: {
                     [name: string]: unknown;

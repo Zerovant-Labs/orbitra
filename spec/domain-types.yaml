@@ -31,6 +31,14 @@ persistence:
 - Inbox
 - Evidence
 - Adjustment
+- Supplier
+- Payee
+- Attachment
+- Invoice
+- Plan
+- Share
+- Invitation
+- Preparation
 fields:
   Organization:
     id: Id
@@ -463,6 +471,233 @@ fields:
     nextStep: Text
     retryable: Flag
     traceId: Id
+  Supplier:
+    id: Id
+    treasuryId: Id
+    name: Text
+    ownerId: Id
+    status: SupplierStatus
+    revision: Count
+  Payee:
+    id: Id
+    supplierId: Id
+    version: Count
+    network: NetworkId
+    asset: AssetId
+    address: Address
+    state: PayeeState
+  Invoice:
+    id: Id
+    supplierId: Id
+    invoiceNumber: Text
+    asset: AssetId
+    scale: Count
+    amount: Amount
+    dueAt: Time
+    outstanding: Amount
+    state: InvoiceState
+    revision: Count
+  Leg:
+    position: Count
+    beneficiary: Address
+    payeeVersionId: Id
+    minimum: Amount
+  Plan:
+    id: Id
+    obligationId: Id
+    revision: Count
+    legs: '*Leg'
+    digest: Hash
+    quoteId: Id
+    deadline: Time
+    state: PlanState
+  ReceiptLeg:
+    legId: Hash
+    beneficiary: Address
+    net: Amount
+    scale: Count
+    asset: AssetId
+    state: ReceiptLegState
+    finality: ReceiptLegFinality
+    attempt: Count
+  Case:
+    id: Id
+    rule: Text
+    state: CaseState
+    ownerId: Id
+    observedAt: Time
+    revision: Count
+  Proof:
+    nonce: Hash
+    expiresAt: Time
+    challenge: Text
+  Share:
+    receiptId: Id
+    expiresAt: Time
+    token: Text
+  Projection:
+    status: Text
+    scope: Text
+  ImportResult:
+    index: Count
+    reason: Text
+  File:
+    id: Id
+    digest: Hash
+  CreateSupplierInput:
+    name: Text
+    ownerId: Id
+  RevisePayeeInput:
+    revision: Count
+    network: NetworkId
+    asset: AssetId
+    address: Address
+  PayeeChallengeInput:
+    revision: Count
+  VerifyPayeeInput:
+    revision: Count
+    nonce: Hash
+    signature: Text
+  CreateInvoiceInput:
+    supplierId: Id
+    invoiceNumber: Text
+    asset: AssetId
+    scale: Count
+    amount: Amount
+    dueAt: Time
+    attachmentId: Id
+    attachmentDigest: Hash
+  ImportInvoicesInput:
+    dryRun: Flag
+    rows: '*CreateInvoiceInput'
+  CreatePlanInput:
+    revision: Count
+    quoteId: Id
+    legs: '*Leg'
+    policyId: Id
+    deadline: Time
+  DecideInvoiceInput:
+    revision: Count
+    decision: DecideInvoiceInputDecision
+    factId: Hash
+    legId: Hash
+    amount: Amount
+    reason: Text
+  EvaluatePlanInput:
+    revision: Count
+    digest: Hash
+  BindPlanInput:
+    revision: Count
+    digest: Hash
+    nonce: Hash
+  RejectIntentInput:
+    digest: Hash
+    reason: Text
+  CreateShareInput:
+    digest: Hash
+    expiresAt: Time
+    showAmount: Flag
+    consentId: Id
+  VerifyShareInput:
+    token: Text
+  AssignIncidentInput:
+    rule: Text
+    subjectId: Id
+    ownerId: Id
+    reason: Text
+  ResolveIncidentInput:
+    revision: Count
+    factId: Hash
+    reason: Text
+  PauseRouteInput:
+    reason: Text
+    revision: Count
+  ResumeRouteInput:
+    reason: Text
+    revision: Count
+  RevisionAck:
+    id: Id
+    revision: Count
+  ControlDecision:
+    id: Id
+    rule: Text
+    observed: Text
+    threshold: Text
+    asOf: Time
+    nextStep: Text
+    state: ControlDecisionState
+  VerifiedReceipt:
+    version: Text
+    intentId: Id
+    digest: Hash
+    policyDigest: Hash
+    manifestDigest: Hash
+    buildDigest: Hash
+    legs: '*ReceiptLeg'
+    feeAtoms: Amount
+    sponsorAtoms: Amount
+    reconciliation: VerifiedReceiptReconciliation
+  RegisterChallengeRequest:
+    wallet: Address
+    orgName: Text
+    kind: ProofKind
+  RegisterVerifyRequest:
+    challengeId: Id
+    signature: Payload
+    orgName: Text
+  InviteChallengeRequest:
+    orgId: Id
+    wallet: Address
+    inviteToken: Text
+    kind: ProofKind
+  InviteAcceptRequest:
+    challengeId: Id
+    signature: Payload
+  SelectOrgRequest:
+    orgId: Id
+  CreateInvitationRequest:
+    wallet: Address
+    role: Role
+    expiresAt: Time
+  CreatedInvitation:
+    invitation: InvitationSummary
+    token: Text
+  InvitationSummary:
+    id: Id
+    orgId: Id
+    wallet: Address
+    role: Role
+    expiresAt: Time
+    createdAt: Time
+  PrepareFundingRequest:
+    network: NetworkId
+    asset: AssetId
+    amount: Amount
+    signer: Address
+  PreparationDetail:
+    id: Id
+    orgId: Id
+    treasuryId: Id
+    subjectId: Id
+    phase: Phase
+    network: NetworkId
+    signer: Address
+    unsigned: Payload
+    digest: Hash
+    status: Text
+    expiresAt: Time
+    closed: Flag
+  BroadcastRequest:
+    signedTxXdr: Payload
+    network: NetworkId
+  BroadcastResponse:
+    preparationId: Id
+    txHash: Hash
+    status: Text
+  LinkAccountChallengeRequest:
+    orgId: Id
+    wallet: Address
+    kind: ProofKind
 scalars:
   Id:
     type: string
@@ -693,5 +928,86 @@ scalars:
     - RATE_LIMITED
     - INTERNAL
     - DEPENDENCY_UNAVAILABLE
-rules: All fields required, no implicit defaults. IDs are UUIDv4. Time UTC RFC3339 seconds. No JSON null. Absence by
-  empty list or 404.
+    - PAYEE_STALE
+    - ACCEPTANCE_PENDING
+    - DUTY_CONFLICT
+    - EVIDENCE_INCOMPLETE
+    - LEDGER_IDEMPOTENCY_CONFLICT
+    - ROUTE_OPERATION_UNSUPPORTED
+    - BENEFICIARY_FORMAT_INVALID
+    - AMOUNT_UNREPRESENTABLE
+    - IDEMPOTENCY_CONFLICT
+    - SIMULATION_UNAVAILABLE
+  SupplierStatus:
+    type: string
+    enum:
+    - PROPOSED
+    - VERIFIED
+    - SUSPENDED
+  PayeeState:
+    type: string
+    enum:
+    - PROPOSED
+    - VERIFIED
+    - SUSPENDED
+    - SUPERSEDED
+  InvoiceState:
+    type: string
+    enum:
+    - OPEN
+    - RESERVED
+    - IN_FLIGHT
+    - FINANCE_ACCEPTANCE_PENDING
+    - PARTIAL
+    - DISPUTED
+    - PAID
+    - CLOSED
+  PlanState:
+    type: string
+    enum:
+    - DRAFT
+    - APPROVING
+    - AUTHORIZED
+    - LOCKED
+    - SUPERSEDED
+  ReceiptLegState:
+    type: string
+    enum:
+    - EXPECTED
+    - FUNDED
+    - RECOVERABLE
+    - APPLIED
+    - RECLAIMED
+  ReceiptLegFinality:
+    type: string
+    enum:
+    - UNKNOWN
+    - PROVISIONAL
+    - FINAL
+  CaseState:
+    type: string
+    enum:
+    - OPEN
+    - INVESTIGATING
+    - RESOLVED
+  DecideInvoiceInputDecision:
+    type: string
+    enum:
+    - ACCEPT
+    - DISPUTE
+    - RESOLVE
+    - CLOSE
+  ControlDecisionState:
+    type: string
+    enum:
+    - ALLOW
+    - HOLD
+    - BLOCK
+  VerifiedReceiptReconciliation:
+    type: string
+    enum:
+    - UNKNOWN
+    - MATCHED
+    - CONFLICT
+rules: All fields required, no implicit defaults. IDs are UUIDv4. Time UTC RFC3339
+  seconds. No JSON null. Absence by empty list or 404.

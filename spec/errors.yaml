@@ -78,3 +78,53 @@
   message: A required service is unavailable.
   nextStep: Check status before continuing.
   retryable: true
+- http: 409
+  code: PAYEE_STALE
+  message: The payee changed.
+  nextStep: Fetch the payee and approve the current revision.
+  retryable: false
+- http: 409
+  code: ACCEPTANCE_PENDING
+  message: Finance acceptance is pending.
+  nextStep: Wait for an independent reviewer.
+  retryable: false
+- http: 403
+  code: DUTY_CONFLICT
+  message: This actor cannot perform both duties.
+  nextStep: Use a different authorized actor.
+  retryable: false
+- http: 422
+  code: EVIDENCE_INCOMPLETE
+  message: Required evidence is incomplete.
+  nextStep: Attach the missing evidence.
+  retryable: false
+- http: 409
+  code: LEDGER_IDEMPOTENCY_CONFLICT
+  message: This ledger key is already used.
+  nextStep: Inspect the earlier posting.
+  retryable: false
+- http: 422
+  code: ROUTE_OPERATION_UNSUPPORTED
+  message: This route does not support the operation.
+  nextStep: Review supported route operations.
+  retryable: false
+- http: 422
+  code: BENEFICIARY_FORMAT_INVALID
+  message: The beneficiary format is invalid.
+  nextStep: Check the destination address format.
+  retryable: false
+- http: 422
+  code: AMOUNT_UNREPRESENTABLE
+  message: The amount cannot be represented exactly.
+  nextStep: Use a representable atomic amount.
+  retryable: false
+- http: 409
+  code: IDEMPOTENCY_CONFLICT
+  message: This key belongs to an in-progress request.
+  nextStep: Retry with the original request later.
+  retryable: false
+- http: 503
+  code: SIMULATION_UNAVAILABLE
+  message: Simulation is unavailable.
+  nextStep: Retry shortly or check status.
+  retryable: true
