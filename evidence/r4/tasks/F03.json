@@ -1,0 +1,33 @@
+{
+  "task": "F03",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "bf5b76936b34546865ce1ce725c29d3f1c3491eb",
+  "candidateProductSha": "ad87ebe543fdd9cd60a298df17dc85026b17d9f9",
+  "branch": "work/F03/g1",
+  "changedPaths": ["crates/rail-cctp/src/message.rs", "crates/rail-cctp/src/observe.rs", "crates/rail-cctp/src/prepare.rs", "tests/e03/E03-A.rs", "evidence/r4/tasks/F03.json", "evidence/r4/cases/SET-16.json", "planning/continuation/execution/checkpoints/F03/g1.md"],
+  "initialGap": "Baseline verify-worker E03 passed (18 rail-cctp tests, 3 soroban-cctp). Missing: route-bound direction gate (reverse and ORBLZ/ORBAX routes), attestation to exact-message-bytes binding, lost-response burn lookup and second-burn refusal. Forwarder/domain change already failed in validate_inbound_message but had no inbound test.",
+  "implemented": [
+    "message.rs: validate_message_route (DomainSwap/InvalidDomain/UnsupportedRoute), CctpError::SecondBurn",
+    "observe.rs: bind_attestation_to_message (complete status, sha256(raw)==message_hash, nonce equal)",
+    "prepare.rs: RecordedBurn, BurnLookup, lookup_burn, prepare_burn_once (digest is the identity; Original or Unknown both refuse a new burn)",
+    "tests/e03/E03-A.rs: 4 tests f03_*"
+  ],
+  "commands": [
+    {"cmd": "bash scripts/doctor.sh E03", "result": "pass"},
+    {"cmd": "env -u ORBITRA_ORIGIN bash scripts/verify-worker.sh E03 (before)", "result": "exit 0, 18 rail-cctp tests"},
+    {"cmd": "cargo test --locked --offline -p orbitra-rail-cctp f03", "result": "4 passed"},
+    {"cmd": "env -u ORBITRA_ORIGIN bash scripts/verify-worker.sh E03 (after)", "result": "exit 0, 22 rail-cctp tests, 3 soroban-cctp"}
+  ],
+  "reasonCodes": ["DomainSwap", "InvalidDomain", "UnsupportedRoute", "WrongDestinationCaller", "WrongMintRecipient", "InvalidProof", "SecondBurn"],
+  "unavailable": ["live CCTP evidence (Circle attestation, Sepolia/Stellar txs)", "Docker daemon", "Stellar CLI", "separate-session peer E08 reproduction"],
+  "migrationImpact": "Additive only: new pure functions and one new CctpError variant; existing structs and signatures unchanged; no stored data change. Callers (api/indexer) are not yet wired to lookup_burn or bind_attestation_to_message.",
+  "rollback": "Do not call the new functions; old paths unchanged.",
+  "openItems": [
+    "SET-16 capability exposure (directional capabilities, evidence age, health, stale health unknown) and API/SDK/UI rejection live in crates/rail-cctp/src/lib.rs, crates/api and apps/web: outside the F03 packet; L0 must assign or extend the write list",
+    "REL-12 durable idempotency across API, worker, indexer needs crates/api and indexer wiring: outside packet",
+    "observe_circle still checks the receive log only by nonce; wiring bind_attestation_to_message into rpc.rs observation path needs rpc.rs (outside packet)",
+    "ReceiveMessageLog has no forwarder field; adding one breaks rpc.rs and E03-B.rs (outside packet)",
+    "ORBITRA_ORIGIN=3006 breaks orbitra-api t025 and t_020 is fixed only on work/F06/g1; unrelated to E03"
+  ]
+}
