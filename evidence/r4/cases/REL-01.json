@@ -1,0 +1,12 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "014ada5",
+  "branch": "work/A81/g1",
+  "case": "REL-01",
+  "result": "PASS (local sim)",
+  "test": "tests/e08/E08-B.spec.ts 'A81 settlement lab and replay'",
+  "expected": "Wallet-free Lab: role switch, 8 named cases, reset, signingCalls always 0",
+  "actual": "labReset/labSwitchRole/labRun; AGENT run yields ROLE_FORBIDDEN with no hold",
+  "note": "Local simulation only; no browser rendering run, no live network."
+}

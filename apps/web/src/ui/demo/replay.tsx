@@ -4,7 +4,122 @@ import Link from "next/link";
 import { useState } from "react";
 import type { FixtureScenario } from "../../docs";
 import { fmt } from "./format";
-import { AlertBox, Button, Card, Icon, Kv, StatusBadge } from "../primitives";
+import { AlertBox, Button, Card, Icon, Kv, Pill, StatusBadge } from "../primitives";
+
+// LAB-ENGINE-BEGIN (pure, import-free: loaded verbatim by tests/e08/E08-B.spec.ts)
+export type LabRole = "ADMIN" | "OPERATOR" | "AUDITOR" | "AGENT" | "PUBLIC";
+export type LabCaseId =
+  | "happy"
+  | "provider-lag"
+  | "provider-outage"
+  | "failed-action"
+  | "stale-quote"
+  | "lost-response"
+  | "approval-rejected"
+  | "capacity-failure";
+export type LabOutcome = "COMPLETED" | "PENDING" | "RECOVERABLE" | "REJECTED" | "UNKNOWN";
+export interface LabResult {
+  label: "SIMULATED";
+  caseId: LabCaseId;
+  role: LabRole;
+  outcome: LabOutcome;
+  reasonCode: string;
+  holdMade: boolean;
+  signingCalls: 0;
+  resubmitAllowed: boolean;
+  expectedReason: string;
+  matchesExpected: boolean;
+  note: string;
+}
+export interface LabState {
+  seed: number;
+  role: LabRole;
+  runs: readonly LabResult[];
+}
+export const LAB_SEED = 7;
+export const LAB_ROLES: readonly LabRole[] = ["ADMIN", "OPERATOR", "AUDITOR", "AGENT", "PUBLIC"];
+const APPROVERS: readonly LabRole[] = ["ADMIN", "OPERATOR"];
+interface LabCaseSpec {
+  label: string;
+  outcome: LabOutcome;
+  reason: string;
+  hold: boolean;
+  resubmit: boolean;
+  note: string;
+}
+export const LAB_CASES: Record<LabCaseId, LabCaseSpec> = {
+  happy: { label: "Completed deposit", outcome: "COMPLETED", reason: "OK", hold: true, resubmit: false, note: "Receipt and destination action both verified." },
+  "provider-lag": { label: "Provider lag / delayed finality", outcome: "PENDING", reason: "DELIVERY_PENDING", hold: true, resubmit: false, note: "Missing evidence is UNKNOWN, not success. Hold stays." },
+  "provider-outage": { label: "Provider outage", outcome: "UNKNOWN", reason: "PROVIDER_UNAVAILABLE", hold: true, resubmit: false, note: "No fallback provider after dispatch. Observe only." },
+  "failed-action": { label: "Destination action failed", outcome: "RECOVERABLE", reason: "ACTION_FAILED_CLAIM_HELD", hold: true, resubmit: false, note: "Bridge transfer stays final. Net funds held as an eligible claim." },
+  "stale-quote": { label: "Stale quote", outcome: "REJECTED", reason: "QUOTE_EXPIRED", hold: false, resubmit: true, note: "Rejected before dispatch. A new quote and policy evaluation are required." },
+  "lost-response": { label: "Lost submit response", outcome: "UNKNOWN", reason: "SUBMISSION_UNKNOWN", hold: true, resubmit: false, note: "Ambiguous submission is never replayed. Reconcile from chain evidence." },
+  "approval-rejected": { label: "Approval rejected", outcome: "REJECTED", reason: "APPROVAL_REJECTED", hold: false, resubmit: false, note: "No hold or debit is made." },
+  "capacity-failure": { label: "Destination capacity exceeded", outcome: "RECOVERABLE", reason: "ACTION_CAPACITY_EXCEEDED", hold: true, resubmit: false, note: "Action reverted after receipt. Claim preserved." },
+};
+export const LAB_CASE_IDS = Object.keys(LAB_CASES) as LabCaseId[];
+
+export function labReset(role: LabRole = "ADMIN"): LabState {
+  return { seed: LAB_SEED, role, runs: [] };
+}
+export function labSwitchRole(state: LabState, role: LabRole): LabState {
+  return LAB_ROLES.includes(role) ? { ...state, role } : state;
+}
+/** Deterministic: result depends only on (case, role). Injected timeouts never satisfy an expected contract rejection. */
+export function labRun(state: LabState, caseId: LabCaseId): LabState {
+  const c = LAB_CASES[caseId];
+  const mayApprove = APPROVERS.includes(state.role);
+  const denied = !mayApprove && caseId !== "stale-quote";
+  const reasonCode = denied ? "ROLE_FORBIDDEN" : c.reason;
+  const result: LabResult = {
+    label: "SIMULATED",
+    caseId,
+    role: state.role,
+    outcome: denied ? "REJECTED" : c.outcome,
+    reasonCode,
+    holdMade: denied ? false : c.hold,
+    signingCalls: 0,
+    resubmitAllowed: denied ? false : c.resubmit,
+    expectedReason: mayApprove ? c.reason : "ROLE_FORBIDDEN",
+    matchesExpected: false,
+    note: denied ? `Role ${state.role} cannot approve or dispatch. No hold made.` : c.note,
+  };
+  result.matchesExpected = result.reasonCode === result.expectedReason;
+  return { ...state, runs: [...state.runs, result] };
+}
+
+export interface HistoricalRecord {
+  recordId: string;
+  specDigest: string;
+  routeVersion: string;
+  policyVersion: string;
+  sourceGross: string;
+  actualFee: string;
+  actualCredit: string;
+  status: string;
+}
+export interface ReplayPins {
+  specDigest: string;
+  routeVersion: string;
+  policyVersion: string;
+}
+export interface ReplayResult {
+  label: "HISTORICAL" | "SIMULATED";
+  parity: "MATCH" | "MISMATCH" | "REFUSED";
+  reasonCode: string;
+  recomputedCredit: string | null;
+  liveOutput: null;
+}
+/** Source has 7 decimals, destination/fee 6: credit = floor(gross/10) - fee. Parity refused when any pin differs. */
+export function replayHistorical(rec: HistoricalRecord, pins: ReplayPins): ReplayResult {
+  if (rec.specDigest !== pins.specDigest || rec.routeVersion !== pins.routeVersion || rec.policyVersion !== pins.policyVersion) {
+    return { label: "SIMULATED", parity: "REFUSED", reasonCode: "REVISION_MISMATCH", recomputedCredit: null, liveOutput: null };
+  }
+  const credit = BigInt(rec.sourceGross) / 10n - BigInt(rec.actualFee);
+  const ok = rec.status === "DENIED" ? rec.actualCredit === "0" : credit.toString() === rec.actualCredit;
+  return { label: "HISTORICAL", parity: ok ? "MATCH" : "MISMATCH", reasonCode: ok ? "OK" : "CREDIT_DIFFERS", recomputedCredit: credit.toString(), liveOutput: null };
+}
+// LAB-ENGINE-END
 
 const STATE_NOTE: Record<string, string> = {
   DRAFT: "Intent bound to route, asset, amount and beneficiary.",
@@ -138,6 +253,73 @@ export function SettlementReplay({ scenarios }: { scenarios: readonly FixtureSce
             </Link>
           </div>
         </div>
+      </Card>
+    </div>
+  );
+}
+
+const PINS: ReplayPins = { specDigest: "local-fixture-spec", routeVersion: "cctp-stellar-sepolia-usdc-v1", policyVersion: "1" };
+
+export function SettlementLab({ scenarios }: { scenarios: readonly FixtureScenario[] }) {
+  const [lab, setLab] = useState<LabState>(() => labReset());
+  const [altered, setAltered] = useState(false);
+  const s = scenarios[0];
+  const last = lab.runs[lab.runs.length - 1];
+  const rec: HistoricalRecord | null = s
+    ? { recordId: "fixture-success", ...PINS, sourceGross: s.sourceGross, actualFee: s.actualFee, actualCredit: s.actualCredit, status: s.status }
+    : null;
+  const replay = rec ? replayHistorical(rec, altered ? { ...PINS, policyVersion: "2" } : PINS) : null;
+
+  return (
+    <div id="lab-content" className="stack">
+      <Card>
+        <div className="card-heading">
+          <div>
+            <h3>Settlement Lab</h3>
+            <p className="small">SIMULATED · deterministic · no wallet, no signing provider, no network calls</p>
+          </div>
+          <Pill tone="warn">SIMULATED</Pill>
+        </div>
+        <label className="small" htmlFor="lab-role">Role</label>{" "}
+        <select id="lab-role" value={lab.role} onChange={(e) => setLab(labSwitchRole(lab, e.target.value as LabRole))}>
+          {LAB_ROLES.map((r) => (
+            <option key={r} value={r}>{r}</option>
+          ))}
+        </select>
+        <div className="tabs" role="group" aria-label="Lab cases" style={{ marginTop: 12 }}>
+          {LAB_CASE_IDS.map((id) => (
+            <button key={id} type="button" className="tab" onClick={() => setLab(labRun(lab, id))}>
+              {LAB_CASES[id].label}
+            </button>
+          ))}
+        </div>
+        <div aria-live="polite" style={{ marginTop: 12 }}>
+          {last ? (
+            <Kv label="Last run">
+              {last.label} · {last.outcome} · {last.reasonCode} · hold {last.holdMade ? "held" : "none"} · signing calls {last.signingCalls}
+            </Kv>
+          ) : (
+            <p className="small">Pick a case. Expected outcomes are fixed by the case, not by wall-clock time.</p>
+          )}
+          {last ? <p className="small">{last.note}</p> : null}
+        </div>
+        <Button size="s" onClick={() => setLab(labReset(lab.role))}>Reset simulation</Button>
+      </Card>
+      <Card>
+        <div className="card-heading">
+          <h3>Historical replay</h3>
+          {replay ? <Pill tone={replay.label === "HISTORICAL" ? "brand" : "warn"}>{replay.label}</Pill> : null}
+        </div>
+        <p className="small">Sanitized amounts and versions only. Fixture-derived record, not a live output.</p>
+        {replay ? (
+          <Kv label="Parity">
+            {replay.parity} · {replay.reasonCode}
+            {replay.recomputedCredit ? ` · recomputed credit ${fmt(replay.recomputedCredit, 6)} USDC` : ""}
+          </Kv>
+        ) : null}
+        <Button size="s" onClick={() => setAltered(!altered)}>
+          {altered ? "Restore pinned revision" : "Alter policy revision"}
+        </Button>
       </Card>
     </div>
   );

@@ -10,7 +10,7 @@ import {
 } from "../../src/docs";
 import { DocsCodePanel } from "../../src/ui/docs/code-panel";
 import { fmt, truncHash } from "../../src/ui/demo/format";
-import { SettlementReplay } from "../../src/ui/demo/replay";
+import { SettlementLab, SettlementReplay } from "../../src/ui/demo/replay";
 import { AlertBox, Asset, Card, Icon, Pill, Table } from "../../src/ui/primitives";
 import { RecoveryGraphic } from "../../src/ui/home/sections";
 
@@ -123,6 +123,11 @@ export default function DemoPage() {
             Synthetic fixture ID: <span className="mono">{success.intentId}</span> ({success.units})
           </p>
           <SettlementReplay scenarios={FIXTURE_SCENARIOS} />
+        </section>
+
+        <section id="demo-lab" aria-labelledby="demo-lab-h" className="stack">
+          <h2 id="demo-lab-h">Settlement Lab</h2>
+          <SettlementLab scenarios={FIXTURE_SCENARIOS} />
         </section>
 
         <section id="demo-reclaim" aria-labelledby="demo-reclaim-h" className="stack">
