@@ -1699,6 +1699,71 @@ pub fn validate_intent_with_backend<B: PolicyBackend>(
     Ok(())
 }
 
+// shortcut: grant allowance lives at the Used(grant_id, u64::MAX) slot (a day no ledger reaches) to avoid a new DataKey; give it its own key at the next storage migration.
+const GRANT_SLOT_DAY: u64 = u64::MAX;
+
+fn grant_slot<B: PolicyBackend>(backend: &B, grant_id: &BytesN<32>) -> Bytes {
+    Bytes::from_array(backend.env(), &grant_id.to_array())
+}
+
+/// AGT-09: committed (held + dispatched) amount of a delegated grant; zero for operator/admin intents.
+pub fn grant_committed<B: PolicyBackend>(
+    backend: &mut B,
+    grant_id: &BytesN<32>,
+) -> Result<i128, ContractError> {
+    if is_zero_b32(grant_id) {
+        return Ok(0);
+    }
+    let slot = grant_slot(backend, grant_id);
+    backend.get_used(&slot, GRANT_SLOT_DAY)
+}
+
+pub fn set_grant_committed<B: PolicyBackend>(
+    backend: &mut B,
+    grant_id: &BytesN<32>,
+    value: i128,
+) -> Result<(), ContractError> {
+    if is_zero_b32(grant_id) {
+        return Ok(());
+    }
+    let slot = grant_slot(backend, grant_id);
+    backend.set_used(&slot, GRANT_SLOT_DAY, value)
+}
+
+/// Reserve-side check: committed + gross must stay within the signed cap, with checked math.
+pub fn grant_reserve_amount<B: PolicyBackend>(
+    backend: &mut B,
+    intent: &BoundIntent,
+) -> Result<Option<i128>, ContractError> {
+    if is_zero_b32(&intent.grant_id) {
+        return Ok(None);
+    }
+    let stored = backend
+        .get_grant(&intent.grant_id)?
+        .ok_or(ContractError::Approval)?;
+    let next = grant_committed(backend, &intent.grant_id)?
+        .checked_add(intent.gross)
+        .ok_or(ContractError::Budget)?;
+    if next > stored.grant.cap {
+        return Err(ContractError::Budget);
+    }
+    Ok(Some(next))
+}
+
+/// Void/expire side: give a held intent's gross back to its grant exactly once.
+pub fn grant_release<B: PolicyBackend>(
+    backend: &mut B,
+    intent: &BoundIntent,
+) -> Result<(), ContractError> {
+    if is_zero_b32(&intent.grant_id) {
+        return Ok(());
+    }
+    let next = grant_committed(backend, &intent.grant_id)?
+        .checked_sub(intent.gross)
+        .ok_or(ContractError::State)?;
+    set_grant_committed(backend, &intent.grant_id, next)
+}
+
 pub fn validate_proposer_and_grant_with_backend<B: PolicyBackend>(
     backend: &mut B,
     intent: &BoundIntent,
@@ -1726,7 +1791,8 @@ pub fn validate_proposer_and_grant_with_backend<B: PolicyBackend>(
     if grant.route != intent.route || grant.asset != intent.source_asset {
         return Err(ContractError::Route);
     }
-    if now > grant.until || intent.deadline > grant.until {
+    // AGT-04: the grant window is half-open, so the exact expiry second is already expired.
+    if now >= grant.until || intent.deadline > grant.until {
         return Err(ContractError::Expired);
     }
     if intent.gross > grant.cap {
