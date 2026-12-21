@@ -1,0 +1,39 @@
+{
+  "task": "F04",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "bf5b76936b34546865ce1ce725c29d3f1c3491eb",
+  "productSha": "bf557e6",
+  "branch": "work/F04/g1",
+  "changedPaths": ["crates/rail-layerzero/src/observe.rs", "crates/rail-layerzero/src/packet.rs", "tests/e04/E04-A.rs", "evidence/r4/tasks/F04.json", "planning/continuation/execution/checkpoints/F04/g1.md"],
+  "initialGap": "Baseline rail-layerzero tests passed (20). observe_oft matched GUID, EIDs, payload hash, recipient and amount but had no peer check, no destination token asset check, no final balance delta, and no compose or reverse detection on the delivered packet. packet.rs had no single ORBLZ request gate for asset and action.",
+  "added": {
+    "observe.rs": ["LzFinalEvidence", "verify_oft_final_credit", "observe_oft_strict (delivered credit requires final evidence, otherwise dispute LZ_MISSING_FINAL_EVIDENCE)"],
+    "packet.rs": ["validate_orblz_request (directed Stellar->Sepolia, ORBLZ asset only, TRANSFER only)"]
+  },
+  "reasonCodes": ["LZ_PEER_MISMATCH", "LZ_COMPOSE_UNSUPPORTED", "LZ_REVERSE_DIRECTION", "LZ_GUID_MISMATCH", "LZ_ASSET_UNSUPPORTED", "LZ_AMOUNT_MISMATCH", "LZ_DELTA_MISMATCH", "LZ_MISSING_FINAL_EVIDENCE", "LZ_INVALID_PACKET"],
+  "commands": [
+    {"cmd": "cargo test --locked --offline -p orbitra-rail-layerzero", "result": "23 passed (20 baseline + 3 new f04_*)"},
+    {"cmd": "python3 .orbitra/f04/mut.py (10 mutations, one guard disabled at a time)", "result": "10 of 10 KILLED: peer, asset, delta, packet-guid, missing-evidence, compose-code, reverse-code, amount/beneficiary, request-asset, request-action; files restored"},
+    {"cmd": "env -u ORBITRA_ORIGIN bash scripts/verify-worker.sh E04", "result": "exit 0 (ORBITRA_ORIGIN unset because slot S3 exports :3006 while older api tests hard-code :3000; not touched by E04)"},
+    {"cmd": "cargo check --workspace --all-targets", "result": "exit 0"}
+  ],
+  "setCoverage": {
+    "SET-16": "PARTIAL. Rail-layer rejection of inbound action, reverse, non-ORBLZ asset (USDC, ORBAX) and non-TRANSFER action exists in validate_orblz_request. Capability/health/evidence-age exposure and API/UI/SDK rejection are not in this packet."
+  },
+  "limits": [
+    "verify_oft_final_credit and observe_oft_strict have no production caller. crates/rail-layerzero/src/rpc.rs observe_live still calls observe_oft and BUILDS the destination event from the send event: amount_received_ld is set to amount_sd.to_string() (rpc.rs ~L181), so amount equality there is tautological and no final token delta or delivered packet is read. Not fixed here (rpc.rs outside the packet).",
+    "validate_orblz_request is not yet called from the API or prepare path.",
+    "Recovery is rejected by absence: the route has recovery=false, Failed/Blocked scan states never emit a Credit (existing tests), and no recovery capability is added.",
+    "Dust is rejected for a zero amount at observation (sd_to_ld) and by ld_to_sd/validate_route_amount at prepare (existing); no new decimal logic.",
+    "Evidence is local: no live LayerZero or Sepolia calls, no peer E08 reproduction, no Docker or Stellar CLI."
+  ],
+  "followUps": [
+    {"lane": "E04", "path": "crates/rail-layerzero/src/rpc.rs", "need": "observe_live must read the delivered OFT packet and destination ORBLZ balance before/after (Sepolia eth_getLogs OFTReceived and balanceOf at block-1/block) and call observe_oft_strict; stop deriving amount_received_ld from the send event; add the frozen wiring to RpcConfig"},
+    {"lane": "E06", "path": "crates/api/src/rails.rs", "need": "call validate_orblz_request on prepare; expose directional capabilities, evidence age and health; unknown when stale (SET-16, REL-12)"},
+    {"lane": "E08", "path": "apps/web", "need": "UI/SDK rejection of inbound action, ORBAX reverse, ORBLZ USDC and message-only proof"}
+  ],
+  "migrationImpact": "Additive. observe_oft and all existing types are unchanged; new functions are opt-in. Old readers unaffected.",
+  "unavailable": ["live LayerZero/Sepolia evidence", "Docker daemon", "Stellar CLI", "peer E08 reproduction"],
+  "authorship": "user git identity only"
+}
