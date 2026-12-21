@@ -28,6 +28,10 @@
     {
       "cmd": "git merge origin/work/F00/g1 (bf5b769) then bash scripts/verify-worker.sh E08",
       "result": "exit 1: 11/12 suites pass; 1 fail 'verifyEvidenceBundle passes cleanly on real repository lead evidence bundle': manifest.specDigest e031886a... != sha256(spec/SHA256SUMS) 17fd59cd... . Caused by F00 spec digest change; test and evidence bundle are outside F08 write list. Needs L0/F00 owner to update the lead evidence manifest digest. F08 own tests (E08-B) pass."
+    },
+    {
+      "cmd": "visual review via headless Chrome CDP, 50 screenshots (ADMIN/PUBLIC x 5 routes x 5 widths), 3 viewed in detail",
+      "result": "Fixed: phone topbar role label, 360 search/address overlap, 1024 breadcrumb wrap, disabled nav contrast .45->.6. Typecheck pass; E08-B.spec 12/12; verify-worker 11/12 (only external specDigest failure)."
     }
   ],
   "changed": [
@@ -42,7 +46,9 @@
     "Nav filtered by role via canRoleSatisfyPermission; denied-route card; StatusNotice (stale/denied/interrupted/recovery).",
     "AGENT role mapping (MEMBER on Agents/Transfers, blocked on HUMAN pages) is an unspecified assumption for L0 review.",
     "Server authorization unchanged; UI filter is a hint only.",
-    "Migration impact: none, additive UI; prior readers retained."
+    "Migration impact: none, additive UI; prior readers retained.",
+    "SET-07 (UI part): agents.tsx blocks cross-treasury source account. Leaks reported to L0, outside write list: transfer-detail.tsx:73 deep link finds intent across treasuries; transfer-form.tsx:45,46,64,65,133 fall back to accounts[0]/policies[0] and list all accounts.",
+    "Cosmetic outside write list: preloader.tsx replays ~6.5s on every deep link; 'Role:  ADMIN' double space."
   ],
   "unavailable": [
     "Repo Playwright suite: PENDING (slot python lacks Playwright)",

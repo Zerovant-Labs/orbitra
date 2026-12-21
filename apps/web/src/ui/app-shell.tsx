@@ -333,7 +333,7 @@ export function AppFrame({
             <Pill tone="brand">{isLocal ? "LOCAL FIXTURES" : "TESTNET"}</Pill>
             <IconButton icon="search" label="Search pages (Cmd/Ctrl+K)" onClick={openCommandMenu} />
             <ThemeToggle />
-            <Pill tone={state.role === "PUBLIC" ? "warn" : "info"}>Role: {state.role}</Pill>
+            <Pill tone={state.role === "PUBLIC" ? "warn" : "info"}><span className="role-label">Role: </span>{state.role}</Pill>
             <button
               type="button"
               className="avatar"

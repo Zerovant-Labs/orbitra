@@ -1391,3 +1391,8 @@ html:root .hero-home .hero-title .line.payoff{font-size:1em;white-space:normal;w
 /* F08 widths: 360/390 phones (<=480) and 1440 desktops (>=1300) */
 @media(max-width:480px){.app-content{padding:18px 12px}.app-content :is(pre,code,.mono){overflow-wrap:anywhere}.app-content .btn{min-height:44px}}
 @media(min-width:1300px){.app-content{padding:30px 40px}}
+/* F08 review: keep the role visible on phones (word only), readable disabled nav, one-line breadcrumb */
+.navitem.disabled{opacity:.6}
+.app-top-left{overflow:hidden}.app-top .breadcrumb{flex-wrap:nowrap;white-space:nowrap;min-width:0}
+@media(max-width:1100px){.app-top .breadcrumb>:not(:last-child){display:none}}
+@media(max-width:530px){.app-top .right .pill{display:inline-flex;padding:3px 8px;font-size:10px}.app-top .right .pill:first-child{display:none}.app-top .right .role-label{display:none}.app-top .right{flex-shrink:0}}
