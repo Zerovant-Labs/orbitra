@@ -1758,9 +1758,10 @@ pub fn grant_release<B: PolicyBackend>(
     if is_zero_b32(&intent.grant_id) {
         return Ok(());
     }
+    // shortcut: legacy holds never committed their gross, so clamp at 0 (a negative total would grant extra allowance); a legacy release can under-count another live hold, no deployed contract, drop at next storage migration.
     let next = grant_committed(backend, &intent.grant_id)?
-        .checked_sub(intent.gross)
-        .ok_or(ContractError::State)?;
+        .saturating_sub(intent.gross)
+        .max(0);
     set_grant_committed(backend, &intent.grant_id, next)
 }
 

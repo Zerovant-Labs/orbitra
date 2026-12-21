@@ -15,6 +15,7 @@ use super::storage::{
     ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER, OUTCOME_ABSENT, OUTCOME_DISPATCHED, OUTCOME_HELD,
     ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY, SEPOLIA_CHAIN_ID,
 };
+use super::storage::{grant_committed, set_grant_committed};
 use super::{
     exec_activate, exec_approve, exec_constructor, exec_delegate, exec_expire, exec_reserve,
     exec_void,
@@ -1217,4 +1218,45 @@ fn a12_agt04_exact_expiry_and_revoke_refuse_reserve_and_dispatch() {
         exec_reserve(&mut backend, op1, c),
         Err(ContractError::Approval)
     );
+}
+
+#[test]
+fn a12_legacy_hold_without_committed_amount_still_voids_and_expires() {
+    let (env, mut backend, _rules, admin1, op1, agent1, _rail) = setup_harness();
+    let midnight = (BASE_TS / SECONDS_PER_DAY + 1) * SECONDS_PER_DAY;
+    let (grant, gid) = a12_grant(&env, &agent1, 5_000_000, BASE_TS + 2 * SECONDS_PER_DAY);
+    exec_delegate(&mut backend, admin1.clone(), grant).unwrap();
+    let a = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        gid.clone(),
+        2_000_000,
+        0x41,
+        midnight,
+    );
+    let b = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        gid.clone(),
+        2_000_000,
+        0x42,
+        midnight,
+    );
+    exec_approve(&mut backend, admin1.clone(), a.clone(), midnight).unwrap();
+    exec_approve(&mut backend, admin1.clone(), b.clone(), midnight).unwrap();
+    exec_reserve(&mut backend, op1.clone(), a.clone()).unwrap();
+    exec_reserve(&mut backend, op1.clone(), b.clone()).unwrap();
+    // Simulate holds made before cumulative accounting: nothing was committed.
+    set_grant_committed(&mut backend, &gid, 0).unwrap();
+
+    let da = compute_intent_digest(&env, &a).unwrap();
+    let db = compute_intent_digest(&env, &b).unwrap();
+    // Funds must never stay locked: void and expire both complete, no underflow abort.
+    exec_void(&mut backend, admin1, da).unwrap();
+    backend.timestamp = midnight + 1;
+    exec_expire(&mut backend, db).unwrap();
+    assert_eq!(backend.get_held(&asset_bytes(&env)).unwrap(), 0);
+    assert_eq!(grant_committed(&mut backend, &gid).unwrap(), 0);
 }
