@@ -1,0 +1,275 @@
+# Audit @ 6f52297 (read-only). RISK-01..18, AGT-01..14. No fresh browser/deploy proof bound to this SHA -> nothing "verified".
+features:
+- id: RISK-01
+  status: partial
+  code: ["crates/api/src/treasury.rs:2762-2819", "crates/rail-common/src/wire.rs:1018-1026", "apps/web/src/ui/views/overview.tsx:12-55"]
+  tests: ["tests/e06/E06-B.rs:338"]
+  ui: ["/app"]
+  have: "Balance exposes available/held/inFlight/received/stale per observation; overview bars show available/held/in-flight."
+  gap: "No unresolved/settled/recovered buckets; held+inFlight summed per asset treasury-wide, not per account (double count across accounts); UI omits received; in-flight status sets disagree with planner."
+  owner_lane: E06
+- id: RISK-02
+  status: missing
+  code: ["contracts/stellar/treasury-policy/src/lib.rs:457-471"]
+  tests: []
+  ui: []
+  have: "Contract caps per-intent/daily/lifetime exposure per asset only."
+  gap: "No per-route outstanding cap; no rule that SUBMISSION_UNKNOWN dispatch keeps consuming route capacity."
+  owner_lane: E01
+- id: RISK-03
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: "Nothing beyond per-asset exposure."
+  gap: "No per-network aggregate exposure across providers."
+  owner_lane: E01
+- id: RISK-04
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: "Nothing."
+  gap: "No provider ceiling across routes; denial does not name limiting constraint."
+  owner_lane: E01
+- id: RISK-05
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: "Nothing (no supplier/invoice model)."
+  gap: "Counterparty exposure model, limits, tests."
+  owner_lane: E06
+- id: RISK-06
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: "Explicit no-cross-asset valuation (crates/agent/src/lib.rs planner rejects cross-asset)."
+  gap: "Concentration denominator, missing-valuation and zero-total handling."
+  owner_lane: E01
+- id: RISK-07
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: "No oracle use (grep oracle: none)."
+  gap: "Oracle age/source-min/disagreement rules and fail-closed blocking."
+  owner_lane: E01
+- id: RISK-08
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: "Nothing."
+  gap: "Stablecoin deviation detection, response record, false-alarm recovery test."
+  owner_lane: E06
+- id: RISK-09
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: "No trustline/auth_required/clawback/freeze checks anywhere in crates/, contracts/, apps/web/src, packages/sdk/src."
+  gap: "Asset flag + trustline check before quote/prepare; distinguish freeze capability vs active freeze."
+  owner_lane: E03
+- id: RISK-10
+  status: partial
+  code: ["crates/api/src/treasury.rs:2063-2100", "crates/api/src/rails.rs:114-120", "contracts/stellar/treasury-policy/src/lib.rs:63-85"]
+  tests: ["tests/e01/E01-B.rs:1189"]
+  ui: []
+  have: "Treasury deploy XDR uses env-pinned WASM hash; contract pin_wasm/upgrade/rollback; network passphrase hash in BoundIntent."
+  gap: "No runtime check that deployed contract executable/network/rail deps match manifest; no mismatch escalation."
+  owner_lane: E06
+- id: RISK-11
+  status: partial
+  code: ["crates/api/src/prep_r3.rs:119-148", "apps/web/src/wallet.ts:528-550", "crates/api/src/intents.rs:640-646"]
+  tests: ["crates/api/src/prep_r3.rs:868"]
+  ui: ["/app/transfers/[intentId]"]
+  have: "Server rejects signed envelope unless tx body byte-equal to prepared tx and signer matches."
+  gap: "Neither server nor wallet decodes invoke args to match approved recipient/asset/amount/fee/action/network; UI only heuristic XDR sniff; non-EVM beneficiary silently sha256-truncated."
+  owner_lane: E08
+- id: RISK-12
+  status: partial
+  code: ["crates/api/src/treasury.rs:4474-4580", "crates/rail-common/src/wire.rs:1050-1054"]
+  tests: ["tests/e06/E06-B.rs:338"]
+  ui: ["/app/transfers/new"]
+  have: "Decision returns reason codes (TREASURY_PAUSED, EXCEEDS_DAILY_LIMIT...) plus snapshot hash."
+  gap: "No observation, threshold, evidence age or permitted next step per rule; planner errors are free text."
+  owner_lane: E06
+- id: RISK-13
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: "Nothing."
+  gap: "External signed verdict verification (scope/issuer/expiry/replay), never overriding policy."
+  owner_lane: E01
+- id: RISK-14
+  status: partial
+  code: ["crates/api/src/rails.rs:241-301", "crates/api/src/rails.rs:319-345", "crates/api/src/health.rs:77-130", "apps/web/app/status/page.tsx:18", "apps/web/src/ui/marketing/status-console.tsx:74-108"]
+  tests: ["tests/e06/E06-C.rs:457", "tests/e06/E06-A.rs:942"]
+  ui: ["/status"]
+  have: "/readyz degrades on indexer lag/cursor gap; optional live capability probe; status console fetches healthz/readyz/routes."
+  gap: "No per-route probe history, finality lag or incidents; failed probe falls back to config-enabled available=true with checked_at=now; LiveVerified from env var; no-checkpoint lag=0 reports OK."
+  owner_lane: E06
+- id: RISK-15
+  status: missing
+  code: ["crates/api/src/treasury.rs:4037-4055"]
+  tests: []
+  ui: []
+  have: "Manual admin pause/resume only."
+  gap: "Breaker trip/reset, hysteresis, cooldown, audited override."
+  owner_lane: E06
+- id: RISK-16
+  status: partial
+  code: ["migrations/0001_foundation.sql:504-517", "crates/indexer/src/ingest.rs:2532"]
+  tests: []
+  ui: ["/app/recovery"]
+  have: "Indexer opens orb_incident rows; RECONCILIATION_REQUIRED counted in readiness."
+  gap: "No assignee, ageing SLA, investigation timestamps or operator workflow/API/UI."
+  owner_lane: E06
+- id: RISK-17
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: "Nothing."
+  gap: "Stress model for delayed funds/fee spikes/simultaneous claims; liquid shortfall report."
+  owner_lane: E02
+- id: RISK-18
+  status: partial
+  code: ["crates/api/src/treasury.rs:4565-4580", "contracts/stellar/treasury-policy/src/lib.rs:402-411"]
+  tests: ["tests/e01/E01-B.rs:1531"]
+  ui: ["/app/audit"]
+  have: "Immutable policy versions + policy_hash bound into intent; decision snapshot hash in audit."
+  gap: "Decision inputs/reasons not persisted (only hash over treasury,policy,gross,beneficiary,allowed); cannot reproduce approval reasons after config change."
+  owner_lane: E06
+- id: AGT-01
+  status: partial
+  code: ["crates/api/src/auth.rs:931-932", "crates/agent/src/grants.rs:240-300", "contracts/stellar/treasury-policy/src/lib.rs:250-258", "contracts/stellar/treasury-policy/src/storage.rs:1584-1618"]
+  tests: ["tests/e07/E07-B.rs:233", "tests/e01/E01-B.rs:1601"]
+  ui: ["/app/agents"]
+  have: "Role::Agent actor; grant scoped to treasury/route/asset; agent cannot be admin/operator; agent cannot approve/prepare/submit."
+  gap: "Grant has no action-type scope; agent can create intents directly (Proposer includes Agent), not proposal-only by default."
+  owner_lane: E07
+- id: AGT-02
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/storage.rs:1614", "apps/web/src/ui/views/agents.tsx:95-101"]
+  tests: ["tests/e07/E07-A.rs:229"]
+  ui: ["/app/agents"]
+  have: "Per-intent grant cap enforced on-chain; UI shows \"Per-proposal cap\"."
+  gap: "No per-agent rolling spend counter or remaining allowance shown before submit."
+  owner_lane: E01
+- id: AGT-03
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/storage.rs:1608-1610", "crates/api/src/treasury.rs:4501-4512"]
+  tests: ["tests/e01/E01-B.rs:1531"]
+  ui: ["/app/agents"]
+  have: "Grant restricts route+asset; policy-level beneficiary/action allowlists."
+  gap: "No per-agent merchant/beneficiary/network/action allowlist; recipient-variant rejection relies on policy-wide list."
+  owner_lane: E01
+- id: AGT-04
+  status: implemented_unverified
+  code: ["contracts/stellar/treasury-policy/src/storage.rs:1601-1613", "contracts/stellar/treasury-policy/src/dispatch.rs:240", "crates/api/src/intents.rs:2482-2494"]
+  tests: ["tests/e01/E01-C.rs:565", "tests/e07/E07-B.rs:337"]
+  ui: ["/app/agents"]
+  have: "Grant revoke/expiry checked at reserve and again at dispatch; API rejects revoked/expired delegation."
+  gap: "No fresh live proof at 6f52297; open off-chain proposals not re-marked on revoke."
+  owner_lane: E01
+- id: AGT-05
+  status: partial
+  code: ["crates/api/src/intents.rs:603-613", "contracts/stellar/treasury-policy/src/lib.rs:416-422"]
+  tests: ["tests/e01/E01-B.rs:1675"]
+  ui: []
+  have: "Intent digest binds nonce, fee_cap, deadline; nonce/digest replay rejected on-chain."
+  gap: "No purchase object (merchant, cost ceiling, single-use) for agent purchases."
+  owner_lane: E07
+- id: AGT-06
+  status: partial
+  code: ["crates/api/src/treasury.rs:4565-4575"]
+  tests: []
+  ui: []
+  have: "Decision snapshot hash."
+  gap: "Hash omits actor and intent id; no signed decision; no forged/mismatched response rejection."
+  owner_lane: E07
+- id: AGT-07
+  status: implemented_unverified
+  code: ["contracts/stellar/treasury-policy/src/lib.rs:440-454", "contracts/stellar/treasury-policy/src/storage.rs:1447", "crates/agent/src/lib.rs:668"]
+  tests: ["tests/e01/E01-B.rs:1601", "tests/e07/E07-B.rs:638"]
+  ui: ["/app/agents", "/app/approvals"]
+  have: "Agent intents go through same reserve path; threshold>=1 approvals excluding proposer."
+  gap: "API propose_plan skips policy predicates/simulation (see findings); no browser proof."
+  owner_lane: E07
+- id: AGT-08
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/lib.rs:457-471"]
+  tests: ["tests/e01/E01-B.rs:1426"]
+  ui: []
+  have: "Daily/exposure budget per asset shared by all proposers on-chain."
+  gap: "No department budget entity."
+  owner_lane: E01
+- id: AGT-09
+  status: implemented_unverified
+  code: ["contracts/stellar/treasury-policy/src/lib.rs:457-482", "crates/api/src/main.rs:2350-2354"]
+  tests: ["tests/e01/E01-B.rs:1426"]
+  ui: []
+  have: "On-chain held/daily check; test: two reservations against cap yield one hold (sequential sim)."
+  gap: "No true concurrent API/live race test; API gate is process-local mutex (multi-replica unsafe)."
+  owner_lane: E01
+- id: AGT-10
+  status: research
+  code: []
+  tests: []
+  ui: []
+  have: "Nothing (grep x402: none)."
+  gap: "Go/no-go research for isolated x402 sandbox."
+  owner_lane: E07
+- id: AGT-11
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: "Nothing (no MCP server)."
+  gap: "Scoped MCP read/proposal tools with escalation and secret-leak controls."
+  owner_lane: E07
+- id: AGT-12
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/lib.rs:250-258", "crates/api/src/treasury.rs:4037-4055"]
+  tests: ["tests/e01/E01-C.rs:565"]
+  ui: []
+  have: "Agents cannot self-grant (grant to admin/operator rejected; delegate admin-only); admin pause."
+  gap: "No preauthorized defensive action set for agents."
+  owner_lane: E01
+- id: AGT-13
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: "Intent nonce/epoch only."
+  gap: "Machine sequence/epoch/order-terms authentication and delivery dedup."
+  owner_lane: E07
+- id: AGT-14
+  status: partial
+  code: ["crates/api/src/intents.rs:700-712", "crates/api/src/intents.rs:2585-2594"]
+  tests: ["tests/e07/E07-B.rs:553"]
+  ui: ["/app/audit", "/app/transfers/[intentId]"]
+  have: "Timeline actor AGENT/HUMAN; audit events agent.proposed/intent.created."
+  gap: "No single agent activity view joining proposal, decision, human interventions and settlement evidence."
+  owner_lane: E08
+
+findings:
+  - "crates/api/src/intents.rs:2437-2541 propose_plan reimplements planner and ignores crates/agent (not a dependency of api): no pause/policy-active/window/daily/exposure check, deficit computed from SOURCE account balance + in-flight instead of destination balance; agent proposals can be generated that policy would deny."
+  - "crates/api/src/intents.rs:599-601 human intents get grant_id=sha256(ORBITRA/HUMAN_GRANT/1,user) (non-zero); contract storage.rs:1589-1600 treats non-zero grant_id as agent grant -> get_grant None -> Approval error. Likely blocks human reserve on live contract; verify (evidence/lead/live/L05.json:31 shows Approval error)."
+  - "crates/api/src/intents.rs:640-646 non-EVM beneficiary silently replaced by first 20 bytes of sha256(string) in BoundIntent; signed intent would bind an unrelated address instead of failing closed."
+  - "crates/api/src/treasury.rs:2762-2808 held/in-flight summed per asset across whole treasury and subtracted from each account row -> exposure double counted with >1 account per asset (RISK-01)."
+  - "In-flight status sets disagree: balances use Finalized|Pending|Delayed|Delivered (treasury.rs:2786-2791); planner uses Reserved|Pending|Delivered|RetryPending (intents.rs:2519-2525); Prepared/Submitted/SubmissionUnknown counted in neither once hold projection changes."
+  - "crates/api/src/treasury.rs:4549-4560 policy evaluation skips INSUFFICIENT_AVAILABLE_BALANCE when no observation exists and never checks observation staleness (advisory fail-open)."
+  - "crates/api/src/health.rs:148 lag_secs.unwrap_or(0): with zero checkpoint rows (indexer never ran) /readyz reports OK; health.rs:154-158 no PG -> backend ready; open incidents (104-109) never degrade."
+  - "crates/api/src/rails.rs:266-301 failed live probe (unwrap_or_default) falls back to static capability with available=enabled and checked_at=now (rails.rs:319-345); evidence LiveVerified set from env ORBITRA_LIVE_VERIFIED_ROUTES (rails.rs:107-113), not proof. Stale shown as fresh."
+  - "apps/web/app/status/page.tsx:18 initialCheckedAt hardcoded 2026-12-18T12:00:00Z used as checkedAt for UNKNOWN states (status-console.tsx:36,43)."
+  - "apps/web/src/client.ts:2973-2981 revokeDelegation fallback (backend unreachable or no session) fabricates a Prepared with unsigned 'Zml4dHVyZQ==' (fixture) and zero digest, not gated on LOCAL mode; UI proceeds into signing flow with fake payload."
+  - "crates/api/src/main.rs:2350-2380 mutation serialization = process-local mutex + full store clone + full sync_from_backend per mutation; multi-replica deployment races reservations/idempotency off-chain; O(store) cost per write."
+  - "crates/agent/src/lib.rs:163-166,182-226 planner dedup lease kept in in-memory BTreeMap; lost on restart and per-process (crate only used by crates/sdk)."
+  - "crates/agent/src/lib.rs:385 agent identity check skipped when snapshot.agent is None; caller can omit agent to bypass role/enabled check in planner."
+  - "contracts/stellar/treasury-policy/src/storage.rs:1614 grant cap is per-intent only; agent can drain up to policy daily via repeated intents (no rolling per-agent allowance, AGT-02); UI labels it per-proposal cap (agents.tsx:95-101)."
+  - "crates/api/src/treasury.rs:4565-4575 decision snapshot excludes actor, intent id, route, asset, observations; cannot bind or reproduce decisions (AGT-06/RISK-18)."

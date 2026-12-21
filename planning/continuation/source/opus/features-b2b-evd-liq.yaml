@@ -1,0 +1,343 @@
+# Audit of B2B/EVD/LIQ features vs main @ 6f52297. Keyword grep (supplier|invoice|payee|obligation|attestor|payroll|netting|journal|forecast|replenish) over crates/apps/migrations/spec/scripts/packages/contracts/tests = 0 files.
+- id: B2B-01
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Only policy beneficiary/handler fields in BoundIntent (crates/rail-common/src/lib.rs:30); no supplier entity.
+  gap: Supplier table, owner, status, per-asset/network destinations, API, UI.
+  owner_lane: E06
+- id: B2B-02
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Policy versions are immutable (migrations/0001_foundation.sql:88 UNIQUE version); nothing for payout details.
+  gap: Versioned payout details, independent verification, draft/approval invalidation on change.
+  owner_lane: E06
+- id: B2B-03
+  status: partial
+  code: [crates/api/src/auth_r3.rs, migrations/0003_r3_auth.sql]
+  tests: [tests/e06/E06-A.rs]
+  ui: [apps/web/src/ui/views/accounts.tsx]
+  have: SEP-10/SIWE control proof for linking treasury's own accounts.
+  gap: No proof for third-party destinations; no method/reviewer/date record or alternative-verification path.
+  owner_lane: E06
+- id: B2B-04
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Intent binds amount/asset/beneficiary/deadline digest; no invoice/payable.
+  gap: Payable entity binding invoice no, currency, due date, private attachment digest.
+  owner_lane: E06
+- id: B2B-05
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Intent nonce/digest uniqueness (migrations/0001_foundation.sql:169-171), API idempotency.
+  gap: Obligation dedupe across UI/CSV/API; partial-payment remaining-balance tracking.
+  owner_lane: E06
+- id: B2B-06
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Supplier accept/reject of exact terms; re-acceptance on edit.
+  owner_lane: E06
+- id: B2B-07
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: PO/invoice/delivery three-way match and mismatch display.
+  owner_lane: E06
+- id: B2B-08
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Milestone schedule, revisions, remainder, cumulative overpayment rejection.
+  owner_lane: E02
+- id: B2B-09
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Evidence-threshold gating of milestones; conflict hold.
+  owner_lane: E02
+- id: B2B-10
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: CSV is export-only (crates/api/src/reports.rs:247).
+  gap: CSV import dry run, row errors, dedupe, batch approval digest, per-row results.
+  owner_lane: E06
+- id: B2B-11
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: none (agent is manual request-driven, no scheduler in crates/agent/src/lib.rs)
+  gap: Recurring proposals with per-cycle budget/recipient/approval recheck, skip/stop.
+  owner_lane: E07
+- id: B2B-12
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Payroll rows, role isolation, private payslips, employer summary.
+  owner_lane: E06
+- id: B2B-13
+  status: partial
+  code: [crates/api/src/intents.rs, spec/openapi.yaml]
+  tests: [tests/e06/E06-B.rs]
+  ui: [apps/web/src/ui/views/transfer-detail.tsx]
+  have: Pre-dispatch cancel with reservation release (spec/openapi.yaml:5839, crates/api/src/intents.rs:1816).
+  gap: No dispute model; no post-dispatch rights/irreversibility explanation tied to obligations.
+  owner_lane: E02
+- id: B2B-14
+  status: partial
+  code: [crates/domain/src/intent.rs, crates/settlement/src/recovery.rs]
+  tests: [tests/e02/E02-C.rs]
+  ui: []
+  have: Intent deadline and recovery timelock (crates/settlement/src/recovery.rs:12-26).
+  gap: No acceptance/evidence deadlines; no exact-boundary tests across all four.
+  owner_lane: E02
+- id: B2B-15
+  status: partial
+  code: [crates/api/src/reports.rs, crates/api/src/treasury.rs]
+  tests: [tests/e06/E06-C.rs]
+  ui: [apps/web/src/ui/views/ledger.tsx]
+  have: Double-entry bucket postings exported as CSV/JSONL (crates/api/src/reports.rs:247-338).
+  gap: No per-obligation/leg grouping, gross/fee/net columns, liabilities, tx hashes (only evidence_id); paginated CSV drops cursor.
+  owner_lane: E06
+- id: B2B-16
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: none (no webhook/ERP connector found)
+  gap: Authenticated ERP import, durable external IDs, idempotent status, reconciled events.
+  owner_lane: E06
+- id: EVD-01
+  status: partial
+  code: [scripts/verify-evidence.mjs, scripts/verify-evidence-r3.mjs]
+  tests: [tests/e08/verify-evidence-r3.test.mjs]
+  ui: []
+  have: Offline verifier checks file sha256, hash shape, explorer URL, secrets.
+  gap: Never queries chain/RPC; trusts self-reported confirmed=true; no stale/conflict detection; evidence/r3/index.json absent so verifier FAILS today.
+  owner_lane: E08
+- id: EVD-02
+  status: partial
+  code: [crates/rail-common/src/wire.rs]
+  tests: [tests/e02/E02-B.rs, tests/e03/E03-B.rs]
+  ui: [apps/web/src/ui/views/transfer-detail.tsx]
+  have: Receipt has actual, fee, beneficiary, txId, messageId (crates/rail-common/src/wire.rs:575-591).
+  gap: Receipt lacks leg state, event ID and finality evidence fields.
+  owner_lane: E02
+- id: EVD-03
+  status: implemented_unverified
+  code: [crates/domain/src/intent.rs, crates/api/src/intents.rs, crates/api/src/prep_r3.rs]
+  tests: [tests/e01/, crates/api/src/prep_r3.rs]
+  ui: []
+  have: Canonical intent digest over action/handler/beneficiary/amounts (crates/rail-common/src/lib.rs:30-52); tamper rejection tests (prep_r3.rs:868, 2204).
+  gap: No live proof bound to 6f52297 (L-R3 tamper proof PENDING).
+  owner_lane: E01
+- id: EVD-04
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Evidence source registry, signing identities, field mappings, validity, revocation history.
+  owner_lane: E02
+- id: EVD-05
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Attestor threshold, operator correlation, duplicate-weight rejection.
+  owner_lane: E02
+- id: EVD-06
+  status: partial
+  code: [migrations/0001_foundation.sql]
+  tests: [tests/e06/E06-B.rs]
+  ui: []
+  have: orb_provider_message UNIQUE(route,message_key) (migrations/0001_foundation.sql:280).
+  gap: Uniqueness is route-scoped, not stable across provider versions; no external payment ID; no concurrency test.
+  owner_lane: E06
+- id: EVD-07
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Policy hash bound into intent only.
+  gap: Evidence rule version bound to obligation; revocation/dispute handling.
+  owner_lane: E02
+- id: EVD-08
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Selective field disclosure and explanation of independently verifiable claims.
+  owner_lane: E08
+- id: EVD-09
+  status: research
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Payroll leakage/linkability threat model doc.
+  owner_lane: E01
+- id: EVD-10
+  status: research
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Recipient-bound expiring eligibility proof prototype.
+  owner_lane: E01
+- id: EVD-11
+  status: research
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: zkTLS vs signed provider evidence comparison doc.
+  owner_lane: E02
+- id: EVD-12
+  status: partial
+  code: [crates/api/src/auth.rs, crates/api/src/auth_r3.rs, migrations/0003_r3_auth.sql]
+  tests: [crates/api/src/auth_r3.rs]
+  ui: [apps/web/src/ui/views/audit.tsx]
+  have: AUDITOR role; invitations expire/revocable (migrations/0003_r3_auth.sql:20-27); HumanAuditExport permission.
+  gap: Access grant itself not scoped/expiring; no download access log; no irreversible-download warning.
+  owner_lane: E06
+- id: EVD-13
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Error-string redaction only (crates/api/src/reports.rs:151).
+  gap: Consented redacted receipt; IDs are deterministic sha256-derived (predictable); no public-chain visibility disclosure.
+  owner_lane: E08
+- id: LIQ-01
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Multi-funder mandates with revocation recheck.
+  owner_lane: E01
+- id: LIQ-02
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Weighted contribution split with deterministic remainder.
+  owner_lane: E02
+- id: LIQ-03
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Consented shortfall redistribution or hold.
+  owner_lane: E02
+- id: LIQ-04
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Destination reclaim to beneficiary only (crates/settlement/src/recovery.rs).
+  gap: Return of unused funds to actual contributors.
+  owner_lane: E02
+- id: LIQ-05
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Funding threshold/deadline and partial unwind.
+  owner_lane: E02
+- id: LIQ-06
+  status: partial
+  code: [crates/agent/src/lib.rs]
+  tests: [tests/e07/]
+  ui: [apps/web/src/ui/views/agents.tsx]
+  have: Deterministic deficit-to-target proposal, policy-bounded, 30s snapshot dedupe (crates/agent/src/lib.rs:477-618).
+  gap: No reserve-floor trigger, no scheduler, no cooldown beyond 30s lease.
+  owner_lane: E07
+- id: LIQ-07
+  status: research
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Multilateral netting evaluation.
+  owner_lane: E02
+- id: LIQ-08
+  status: research
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Bilateral FX evaluation with signed quotes.
+  owner_lane: E07
+- id: LIQ-09
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Forecast from invoices/reservations/due dates vs baseline.
+  owner_lane: E07
+- id: LIQ-10
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Agent validates a single supplied quote (crates/agent/src/lib.rs:486-590).
+  gap: Cross-route equivalence-filtered cost/time comparison.
+  owner_lane: E07
+- id: LIQ-11
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: none
+  gap: Provider success/delay/unresolved stats with window and denominators.
+  owner_lane: E06
+- id: LIQ-12
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Agent is deterministic and requires human approval (crates/agent/src/lib.rs:738).
+  gap: Backtesting and abstention logic.
+  owner_lane: E07
+---
+findings:
+  - crates/api/src/treasury.rs:1379-1403 API keeps its own post_ledger, separate from settlement LedgerState (conservation/is_balanced in crates/settlement/src/ledger.rs:151); settlement reconcile() is not called by crates/api or crates/indexer, so served ledger is never balance-checked.
+  - crates/api/src/treasury.rs:1396-1398 duplicate posting_key returns Ok silently even if amount/buckets differ; conflicting re-post is dropped, not flagged.
+  - crates/api/src/intents.rs:1816 and crates/api/src/treasury.rs:1065 `let _ = post_ledger(...)` discards errors; reservation hold/release can occur with no ledger entry, so totals can disagree with state.
+  - apps/web/src/client.ts:1600 buildReportSnapshot hardcodes next:"END" while client.ts:1902 loads only first ledger/audit page; "Download report" (apps/web/src/ui/views/ledger.tsx:49) can ship a truncated report claiming completeness, built from dashboard state not /reports.
+  - crates/api/src/reports.rs:73-77 CSV/JSONL export paginates (limit) but body omits `next` cursor; downloaded file silently truncated.
+  - crates/api/src/reports.rs:247-264 journal CSV lacks intent/leg, tx hash, gross/fee/net; not usable as balanced per-obligation journal (B2B-15).
+  - crates/settlement/src/ledger.rs:659 and crates/api/src/treasury.rs:1400 entry IDs are unsalted sha256(org_id,posting_key) formatted as UUIDv4; predictable/linkable if exported publicly (EVD-13).
+  - scripts/verify-evidence-r3.mjs:262 accepts self-reported `confirmed === true`; never checks chain/RPC, so verification trusts the evidence author, not independent sources (EVD-01).
+  - scripts/verify-evidence-r3.mjs (run locally) fails "Missing evidence/r3/index.json"; docs/hackathon/proof-index.md:72 says R3 proofs PENDING and live under untracked evidence/r3/.
+  - apps/web/src/ui/views/ledger.tsx:120 UI states it does not compute discrepancies; no server discrepancy endpoint exists either.
+  - crates/rail-common/src/wire.rs:575-591 Receipt has no finality/state/event-ID fields; per-leg evidence incomplete (EVD-02).
+  - migrations/0001_foundation.sql:280 provider message uniqueness scoped by route; same external payment via a new route/provider version would not collide (EVD-06).

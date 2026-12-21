@@ -1,0 +1,328 @@
+# Audit of SET-01..18, GOV-01..20 at main@6f52297 (read-only).
+# Global notes:
+# - Live evidence (evidence/lead/live/L01-L08.json, evidence/lead/deployment.json) is bound to commit 563cc69,
+#   not 6f52297. Contracts changed since (git diff 563cc69 6f52297: OrbitraVault.sol, rail-*/lib.rs,
+#   treasury-policy/storage.rs, settlement/recovery.rs). No row can be "verified".
+# - Local run at 6f52297: cargo test -p orbitra-treasury-policy -p orbitra-settlement -> 11 + 10 passed.
+#   Foundry tests/e02/E02-B.t.sol not run.
+features:
+- id: SET-01
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/lib.rs:348-383", "contracts/stellar/treasury-policy/src/storage.rs:44", "crates/api/src/intents.rs:70-80"]
+  tests: ["tests/e01/E01-B.rs:1291"]
+  ui: ["/app/transfers/new"]
+  have: Inbound CCTP Sepolia->Stellar route plus single-admin approve_funding digest marker; ROUTE_CCTP_IN constant only.
+  gap: No inbound attribution engine, no quarantine state/ledger bucket for unattributed USDC, no governance of credited funds after arrival; existing "quarantine" is only for legacy governance preparations (crates/api/src/treasury.rs:224).
+  owner_lane: E02
+- id: SET-02
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/storage.rs:115-138", "contracts/stellar/treasury-policy/src/lib.rs:325-332", "crates/api/src/intents.rs:937-939"]
+  tests: ["tests/e01/E01-B.rs:1531", "tests/e01/E01-A.rs:348"]
+  ui: ["/app/approvals"]
+  have: Single-action intent digest binds gross, fee_cap, native_cap, minimum, action, handler, quote_hash; any field change yields a new digest so approvals do not carry over.
+  gap: No ordered multi-action/multi-leg plan object; one action per intent. API prepare mutates bound.minimum after approval (crates/api/src/rails.rs:1337-1341), breaking the "edit voids approval" guarantee at the API layer.
+  owner_lane: E01
+- id: SET-03
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Single beneficiary per intent (BoundIntent.beneficiary BytesN<20>).
+  gap: No 1-5 recipient split model, preview, total validation or excess rejection in contract, domain, API or UI.
+  owner_lane: E02
+- id: SET-04
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Nothing; no fixed/basis-point allocation types anywhere (grep bps/basis point empty).
+  gap: Allocation order semantics, insufficient-net handling, spec and tests all absent.
+  owner_lane: E02
+- id: SET-05
+  status: missing
+  code: ["crates/settlement/src/ledger.rs:648"]
+  tests: []
+  ui: []
+  have: Ledger posting key takes a free-form "leg" string (posting leg, not a payment-plan leg).
+  gap: No plan legs; no deterministic leg-ID derivation from plan hash + position; reorder semantics undefined.
+  owner_lane: E02
+- id: SET-06
+  status: partial
+  code: ["contracts/external/settlement/OrbitraVault.sol:271-350", "crates/settlement/src/recovery.rs:17-60"]
+  tests: ["tests/e02/E02-B.t.sol:318", "tests/e02/E02-B.t.sol:366", "tests/e02/E02-C.rs:53"]
+  ui: ["/app/recovery"]
+  have: Per-digest claim with monotonic attempt counter; SPENT/RECLAIMED are terminal so closed claims cannot re-execute; retry/reclaim mutual exclusion tested.
+  gap: Recovery is per-intent only; no per-leg independent recovery because legs do not exist.
+  owner_lane: E02
+- id: SET-07
+  status: implemented_unverified
+  code: ["crates/settlement/src/ledger.rs:193-198", "contracts/external/settlement/OrbitraVault.sol:63-72", "contracts/stellar/treasury-policy/src/lib.rs:459-482", "crates/api/src/intents.rs:178-191"]
+  tests: ["tests/e02/E02-A.rs:445"]
+  ui: ["/app/ledger"]
+  have: Ledger totals keyed (org, treasury, asset); vault claims keyed by digest with immutable sourceTreasury; contract holds per asset; API object access org-scoped.
+  gap: No explicit negative test proving no cross-treasury/cross-org funding; leg dimension n/a; API intent access is org-scoped only, not treasury-role scoped; no fresh proof at 6f52297.
+  owner_lane: E02
+- id: SET-08
+  status: partial
+  code: ["crates/api/src/intents.rs:1159", "crates/api/src/intents.rs:992-1003", "apps/web/src/ui/views/transfer-form.tsx:282"]
+  tests: []
+  ui: ["/app/transfers/new"]
+  have: Soroban simulate-and-prepare of unsigned XDR; quote expiresAt shown with 120s window.
+  gap: No quote-age display, no destination-effects preview, no explicit list of checks that could not be simulated; non-strict mode swallows prepare failures (crates/api/src/rails.rs:1363).
+  owner_lane: E08
+- id: SET-09
+  status: implemented_unverified
+  code: ["contracts/stellar/treasury-policy/src/storage.rs:1520-1580", "contracts/stellar/treasury-policy/src/lib.rs:462-474", "contracts/stellar/treasury-policy/src/dispatch.rs:263-295", "crates/domain/src/money.rs:135-216"]
+  tests: ["tests/e01/E01-A.rs:50", "tests/e01/E01-A.rs:221"]
+  ui: ["/app/transfers/new"]
+  have: Separate fee_cap (token/provider) and native_cap (gas) bound into intent and capped by policy; checked i128/u128/U256 math; fee_cap < gross enforced.
+  gap: No distinct relayer-fee field (relayer cost folded into native_cap); quote fee is a hardcoded gross/1000 heuristic unless live fees present (crates/api/src/intents.rs:66,78,105); no fresh proof.
+  owner_lane: E01
+- id: SET-10
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Nothing (grep sponsor empty).
+  gap: No sponsorship model, payer explanation, reserve accounting, failure handling or self-pay fallback.
+  owner_lane: E06
+- id: SET-11
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/dispatch.rs:157-183", "contracts/stellar/treasury-policy/src/dispatch.rs:320-337"]
+  tests: ["tests/e01/E01-C.rs:831"]
+  ui: []
+  have: Admin-set rail address list; dispatch resolves rail by positional index; replacing list stops use of a removed rail.
+  gap: No identity/version/operation registry; positional mapping is fragile (len 4 skips index 1); single-admin immediate swap with no delay or event diff.
+  owner_lane: E01
+- id: SET-12
+  status: partial
+  code: ["contracts/external/settlement/ReferenceDeposit.sol", "contracts/external/settlement/OrbitraVault.sol:287-305"]
+  tests: ["tests/e02/E02-B.t.sol:250"]
+  ui: ["/app/transfers"]
+  have: Balance-delta and credit-record verification against Orbitra's own ReferenceDeposit contract.
+  gap: No reviewed external deposit protocol integrated; reference contract only.
+  owner_lane: E02
+- id: SET-13
+  status: implemented_unverified
+  code: ["contracts/external/settlement/OrbitraVault.sol:244-247", "contracts/external/settlement/OrbitraVault.sol:262-268", "contracts/external/settlement/OrbitraVault.sol:291-302", "contracts/stellar/treasury-policy/src/storage.rs:829-841"]
+  tests: ["tests/e02/E02-B.t.sol:409"]
+  ui: []
+  have: Vault enforces delta==expectedNet>=minimum, zero residual allowance, exact beneficiary/net credit; OFT/ITS rails check exact treasury balance delta.
+  gap: Shares n/a; Stellar CCTP path ignores allowance-reset failure (`let _ =` storage.rs:830-831) and has no post-burn balance check; evidence stale.
+  owner_lane: E02
+- id: SET-14
+  status: partial
+  code: ["crates/api/src/intents.rs:1741", "contracts/stellar/treasury-policy/src/lib.rs:489-537"]
+  tests: ["tests/e02/E02-A.rs:1813"]
+  ui: ["/app/transfers/[intentId]"]
+  have: Pre-dispatch cancel/void; new intent gets a new digest and needs fresh approval.
+  gap: No amend operation linking old->new plan with explicit invalidation record; irreversible-boundary check not modeled as amend.
+  owner_lane: E06
+- id: SET-15
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/storage.rs:1543-1567", "crates/settlement/src/ledger.rs:573-605", "crates/api/src/intents.rs:55-57"]
+  tests: ["tests/e01/E01-A.rs:102"]
+  ui: ["/app/transfers/new"]
+  have: 7->6 dust rejected (gross%10, fee_cap%10) in contract, ledger scaler and API.
+  gap: No split remainder display (splits missing); API minimum computed in source units then heuristically /10 at prepare (rails.rs:1337-1341) instead of using scale_amount_exact.
+  owner_lane: E01
+- id: SET-16
+  status: partial
+  code: ["crates/api/src/main.rs:398-420", "crates/rail-common/src/wire.rs:918-931", "spec/route-matrix.yaml:41", "crates/api/src/intents.rs:225-235"]
+  tests: []
+  ui: ["/integrations"]
+  have: /api/v1/routes with directional source/destination, actions, evidence level, available, checkedAt; API returns unsupported_route for mismatched account/asset/action.
+  gap: RouteCapability wire type has no recovery capability, evidence age or provider health fields (recovery only in route-matrix.yaml); no test cited for rejection matrix.
+  owner_lane: E06
+- id: SET-17
+  status: partial
+  code: ["spec/route-matrix.yaml:1-60"]
+  tests: []
+  ui: []
+  have: Route matrix has evidence/enabled/blocker/sources fields per directed route.
+  gap: No corridor-admission gate tooling, failure-drill runbook automation or fresh-receipt requirement enforced.
+  owner_lane: E03
+- id: SET-18
+  status: research
+  code: ["spec/route-matrix.yaml:110", "spec/route-matrix.yaml:182"]
+  tests: []
+  ui: []
+  have: OFT and ITS rows mark recovery false; recovery UI only for CCTP reference deposit.
+  gap: Separate OFT/ITS recovery research and go/no-go not done.
+  owner_lane: E04
+- id: GOV-01
+  status: missing
+  code: ["contracts/stellar/treasury-policy/src/lib.rs:193-227", "contracts/stellar/treasury-policy/src/storage.rs:1436"]
+  tests: []
+  ui: []
+  have: Admin set; payment approvers must be a subset of admins.
+  gap: Every critical admin op (activate, set_rails, upgrade, rollback, pause, delegate) needs one admin signature; no admin quorum and not distinct from payment approvers.
+  owner_lane: E01
+- id: GOV-02
+  status: missing
+  code: ["contracts/stellar/treasury-policy/src/lib.rs:207-222"]
+  tests: []
+  ui: ["/app/policies"]
+  have: Versioned immutable policies.
+  gap: Activation is immediate for loosening and tightening; no pending diff, timelock, cancel or veto.
+  owner_lane: E01
+- id: GOV-03
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/lib.rs:207-222", "contracts/stellar/treasury-policy/src/dispatch.rs:202-205", "contracts/external/settlement/OrbitraVault.sol:326-350"]
+  tests: ["tests/e01/E01-C.rs:565"]
+  ui: ["/app/policies"]
+  have: New version takes effect at once; dispatch requires intent.version==current so pending holds are blocked; funded vault claims independent of policy.
+  gap: No approval quorum for tightening; held budget not released on supersede (waits for expire/void); no revalidation job; TR-005 "void unspent approvals" not done on-chain.
+  owner_lane: E01
+- id: GOV-04
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: No guardian role (grep guardian empty).
+  gap: Narrow guardian (pause-only, cannot pay/redirect/unpause) and its negative tests absent; any admin can unpause.
+  owner_lane: E01
+- id: GOV-05
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/dispatch.rs:10-29", "contracts/stellar/treasury-policy/src/storage.rs:1350-1360"]
+  tests: ["tests/e01/E01-C.rs:565"]
+  ui: []
+  have: Global pause; route allowlist per policy version.
+  gap: No per-route pause; removing a route requires a new policy version that invalidates all pending intents on every route.
+  owner_lane: E01
+- id: GOV-06
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/dispatch.rs:10-29", "contracts/stellar/treasury-policy/src/storage.rs:1464-1470"]
+  tests: ["tests/e01/E01-C.rs:565"]
+  ui: []
+  have: Policy is single-asset, so global pause pauses that asset on all routes.
+  gap: No per-asset pause primitive; no multi-asset treasury so "others unaffected" cannot be proven.
+  owner_lane: E01
+- id: GOV-07
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/dispatch.rs:157-183", "contracts/external/settlement/OrbitraVault.sol:326-350"]
+  tests: ["tests/e01/E01-C.rs:831"]
+  ui: []
+  have: Rail list can be replaced; vault reclaim does not depend on Stellar rail.
+  gap: No disable-adapter state or reason; no test that in-flight/recovery remains available after rail removal.
+  owner_lane: E01
+- id: GOV-08
+  status: missing
+  code: ["contracts/stellar/treasury-policy/src/lib.rs:181-182"]
+  tests: []
+  ui: []
+  have: Admins/operators set only in constructor.
+  gap: No signer rotation entrypoint, effective-version history or removed-key revocation.
+  owner_lane: E01
+- id: GOV-09
+  status: implemented_unverified
+  code: ["contracts/stellar/treasury-policy/src/lib.rs:307-321", "contracts/stellar/treasury-policy/src/dispatch.rs:202-223", "crates/api/src/intents.rs:937-939"]
+  tests: ["tests/e01/E01-B.rs:1531", "tests/e01/E01-C.rs:565"]
+  ui: ["/app/approvals"]
+  have: Approvals keyed by digest over version, policy_hash, route, beneficiary, quote_hash; version change or revoke blocks reserve/dispatch; API rejects digest mismatch.
+  gap: Authority-change case untestable (no rotation); API normalizes bound.minimum after approval (rails.rs:1337-1341) so approved and dispatched digests can diverge; no fresh proof.
+  owner_lane: E01
+- id: GOV-10
+  status: partial
+  code: ["migrations/0001_foundation.sql:8-52", "crates/api/src/intents.rs:178-191", "crates/api/src/pg.rs:118"]
+  tests: []
+  ui: ["/app/treasuries"]
+  have: Org/user/treasury tables with FORCE RLS; roles ADMIN/OPERATOR/AUDITOR/DEVELOPER/AGENT/PUBLIC; treasury roles resolved from finalized preparations.
+  gap: No written org->treasury->role inheritance; intent access checks org only; no negative cross-tenant/cross-treasury object tests cited.
+  owner_lane: E06
+- id: GOV-11
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Nothing (grep department empty).
+  gap: Department allocations under treasury ceiling and dual remaining-balance display absent.
+  owner_lane: E01
+- id: GOV-12
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/lib.rs:431-437", "contracts/stellar/treasury-policy/src/lib.rs:459-468", "contracts/stellar/treasury-policy/src/dispatch.rs:273-283"]
+  tests: ["tests/e01/E01-B.rs:1426", "tests/e01/E01-C.rs:565"]
+  ui: ["/app/policies/new"]
+  have: Daily cap counts used + held reservations; UTC-midnight deadline guard tested.
+  gap: UTC calendar day (now/86400), not rolling 24h; exact rolling edge test absent.
+  owner_lane: E01
+- id: GOV-13
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Only daily + lifetime exposure caps.
+  gap: Weekly/monthly limits, timezone, reset and overlap rules absent.
+  owner_lane: E01
+- id: GOV-14
+  status: missing
+  code: ["contracts/stellar/treasury-policy/src/storage.rs:1484-1490"]
+  tests: []
+  ui: []
+  have: Beneficiary allowlist only.
+  gap: No per-beneficiary exposure aggregation, alias mapping or split-payment aggregation.
+  owner_lane: E01
+- id: GOV-15
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/storage.rs:1584-1617", "crates/api/src/intents.rs:574-597"]
+  tests: ["tests/e01/E01-B.rs:1601"]
+  ui: ["/app/agents"]
+  have: Grant cap checked per intent (gross <= cap) on-chain and in API.
+  gap: Cap is not cumulative; concurrent or sequential agent intents can each use the full cap; no shared parent cap.
+  owner_lane: E01
+- id: GOV-16
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/lib.rs:441-454", "contracts/stellar/treasury-policy/src/storage.rs:1447"]
+  tests: ["tests/e01/E01-B.rs:1601"]
+  ui: ["/app/policies/new"]
+  have: Flat M-of-N threshold per policy, proposer excluded.
+  gap: No amount/risk tiered quorum; no cumulative split-evasion detection.
+  owner_lane: E01
+- id: GOV-17
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/lib.rs:476-486", "contracts/stellar/treasury-policy/src/lib.rs:489-564", "contracts/stellar/treasury-policy/src/dispatch.rs:297-303"]
+  tests: ["tests/e01/E01-B.rs:1426", "tests/e01/E01-C.rs:700"]
+  ui: []
+  have: Hold, release (void), expire and full capture on dispatch.
+  gap: No partial capture; no once-only reconciliation of uncaptured amount.
+  owner_lane: E01
+- id: GOV-18
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Nothing.
+  gap: No exact, expiring, single-use exception object with two independent approvals; no hard-ban list.
+  owner_lane: E01
+- id: GOV-19
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/storage.rs:78-93", "crates/domain/src/money.rs:509"]
+  tests: ["tests/e01/E01-A.rs:102"]
+  ui: []
+  have: Canonical asset ID string with issuer/contract and decimals; one asset per policy.
+  gap: No multi-asset policy, valuation source, freshness or exposure conversion.
+  owner_lane: E01
+- id: GOV-20
+  status: partial
+  code: ["contracts/stellar/treasury-policy/src/dispatch.rs:82-155"]
+  tests: ["tests/e01/E01-C.rs:770"]
+  ui: []
+  have: Pin wasm hash, upgrade with previous-hash rollback.
+  gap: Single-admin upgrade with no binding to reviewed artifact/config digest, no rehearsal evidence, no timelock; old-liability servicing not tested.
+  owner_lane: E01
+findings:
+- "contracts/stellar/treasury-policy/src/lib.rs:193-227 + dispatch.rs:106-132: any ONE admin can activate a policy (new beneficiaries, threshold=1) or upgrade wasm immediately. With one colluding operator as proposer this bypasses the payment quorum and can redirect funds. Evidence L01 limitation confirms single test admin key."
+- "crates/api/src/intents.rs:243 sets quote minimum = gross - fee in SOURCE units (7dp) for CCTP Stellar->Sepolia; contract checks net in DEST units (storage.rs:1543-1552). approve_intent prepares on-chain approve with the unnormalized agg.bound (intents.rs:975), while prepare rescales minimum heuristically (rails.rs:1337-1341). Approved digest and dispatched digest can diverge, or approve reverts with Amount. Needs a live re-check."
+- "crates/api/src/rails.rs:1358 overwrites prepared.digest with agg.intent.digest after the bound was mutated, so the stored/evidence digest can mislabel the on-chain digest."
+- "crates/api/src/rails.rs:1363,1489,1648: `Err(_) => Ok(None)` when route is not strict-live swallows prepare failures and returns no transaction instead of an error. Silent non-execution path."
+- "crates/api/src/intents.rs:628,636,638,639,673: unwrap_or([0u8;N]) fallbacks for org, network_hash, policy_hash, grant_id and quote_hash build a BoundIntent with zero fields instead of failing closed."
+- "crates/api/src/intents.rs:641-645: a non-EVM beneficiary is silently replaced by sha256(text)[..20] and bound as the recipient. That address is unspendable or wrong."
+- "contracts/stellar/treasury-policy/src/lib.rs:348-383: approve_funding needs one admin and sets funding_used=true at approval time. There is no threshold and no binding to amount or route. The digest is opaque."
+- "contracts/stellar/treasury-policy/src/storage.rs:1614: the grant cap is checked per intent only. A delegated agent can open unlimited intents up to cap each, so GOV-15 cumulative cap is not enforced."
+- "contracts/stellar/treasury-policy/src/storage.rs:829-831,845-847: the CCTP allowance reset to 0 ignores its result (`let _ =`). There is also no post-burn treasury balance-delta check, unlike OFT/ITS (storage.rs:833-840)."
+- "contracts/stellar/treasury-policy/src/dispatch.rs:320-337: resolve_rail maps rails by list position. With 4 rails, index 1 is never used and OFT maps to index 2. A set_rails reorder by one admin silently reroutes a route to a different contract."
+- "contracts/stellar/treasury-policy/src/lib.rs:431 + dispatch.rs:232: the daily budget uses the UTC calendar day, not rolling 24h. Spend can reach 2x daily across midnight. This contradicts GOV-12."
+- "spec/transitions.yaml TR-003/TR-004 model pause on the policy machine, but the contract pause is treasury-global (dispatch.rs:10-29). TR-005 says 'void unspent approvals', but revoke only sets a flag (dispatch.rs:50) and holds stay counted in held until expire/void."
+- "crates/api/src/intents.rs:66,78,105: the quote fee is a hardcoded gross/1000 heuristic unless live fees are present. It is presented as a quote, not a provider-sourced figure."
+- "crates/api/src/intents.rs:965-971: the API lets a treasury admin who is not in policy approvers prepare an approve. The contract then rejects it (lib.rs:312), so the UI shows an action that cannot succeed."
+- "Evidence: all evidence/lead/live/L0*.json and deployment.json are bound to commit 563cc69. OrbitraVault.sol, rail-*/lib.rs and treasury-policy/storage.rs changed after that, so the live proof is stale for 6f52297."

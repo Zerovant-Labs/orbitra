@@ -1,0 +1,161 @@
+# REL-01..REL-20 audit at main@6f52297. Read-only. No bound proof exists at this SHA, so nothing is "verified".
+- id: REL-01
+  status: partial
+  code: [apps/web/src/controls.tsx:457, apps/web/src/controls.tsx:493, apps/web/src/ui/demo/replay.tsx:61, apps/web/app/demo/page.tsx:125]
+  tests: [tests/e08/E08-B.spec.ts:1]
+  ui: [/demo, /app (LOCAL workspace state selector)]
+  have: LOCAL workspace has UI-state selector (normal/loading/empty/error/stale/partial/forbidden/disconnected) and "Reset fixtures"; /demo replays synthetic fixture scenarios (success/recoverable/reclaimed), labeled synthetic.
+  gap: No labeled Settlement Lab with named business scenarios, role switching, expected-outcome assertions or wallet-free reset tied to the domain engine; selector only drives presentation states.
+  owner_lane: web+settlement
+- id: REL-02
+  status: partial
+  code: [apps/web/src/docs.ts:305, apps/web/src/docs.ts:464, apps/web/app/demo/page.tsx:88, evidence/lead/live/L01.json]
+  tests: [tests/e08/verify-evidence.test.mjs:1]
+  ui: [/demo, /integrations, /]
+  have: Historical live proofs (L01-L08) listed separately from synthetic fixtures; demo labels "Synthetic fixture ID".
+  gap: No replay of a sanitized real record through pinned inputs; LIVE_TESTNET_PROOFS is a hand-copied TS constant, not derived from evidence/; no simulated-vs-historical-vs-live output tagging in a replay engine.
+  owner_lane: web+release
+- id: REL-03
+  status: partial
+  code: [crates/api/src/prep_r3.rs:2044, crates/indexer/src/ingest.rs:2033, crates/api/src/intents.rs:1]
+  tests: [tests/e02/E02-A.rs:130, tests/e03/E03-P.rs:1, tests/e07/E07-B.rs:1, crates/api/src/prep_r3.rs:1642]
+  ui: []
+  have: Duplicate/reordered/missing provider events (t_006), crash-stage lease preservation, unknown-submission lease across restart, some provider-unavailable/quote-expired paths.
+  gap: No unified failure-injection harness covering provider lag/outage, failed action, stale quote and lost response end-to-end with precise domain-result assertions; live_pg tests need Postgres and are unproven at this SHA.
+  owner_lane: settlement+backend
+- id: REL-04
+  status: partial
+  code: [planning/financial/invariants.yaml:1]
+  tests: [tests/e02/E02-A.rs:445, tests/e01/E01-B.rs:1]
+  ui: []
+  have: 34 invariants (INV-001..) defined; conservation/double-entry replay tests exist under T-IDs.
+  gap: Tests do not reference INV IDs (no machine traceability); no per-invariant positive+negative pair audit; no visible receipt/ledger consequence mapping.
+  owner_lane: settlement
+- id: REL-05
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Deterministic fixed-order tests only.
+  gap: No proptest/fuzz/randomized event order, retry, rounding or concurrency testing; no failing-seed persistence or replay command.
+  owner_lane: settlement+backend
+- id: REL-06
+  status: missing
+  code: []
+  tests: []
+  ui: []
+  have: Unit tests of fee/rounding math only.
+  gap: No machine-checked (Kani/proof/SMT) bound on fee, split, conservation math; no documented uncovered assumptions.
+  owner_lane: settlement+contracts
+- id: REL-07
+  status: partial
+  code: [spec/fixtures/http.json, spec/fixtures/success.json, crates/sdk/src/lib.rs:3317]
+  tests: [tests/e01/E01-A.rs:307, tests/e07/E07-A.rs:163, tests/e03/E03-A.rs:1]
+  ui: []
+  have: Shared spec/fixtures/*.json consumed by Rust SDK fixture tests; NIST SHA-256 vectors in E01-A/E07-A.
+  gap: No single vector set exercised by contract, Rust domain, TS SDK and UI preview with CI blocking on unit/reason/threshold differences.
+  owner_lane: spec+sdk+web
+- id: REL-08
+  status: partial
+  code: [contracts/stellar/treasury-policy/src/lib.rs:1, evidence/lead/live/L01.json]
+  tests: [tests/e01/E01-C.rs:1]
+  ui: []
+  have: One live TreasuryPolicy WASM upgrade recorded (L01-UPGRADE).
+  gap: No upgrade rehearsal comparing authorization, events, balances, unresolved claims and storage pre/post.
+  owner_lane: contracts
+- id: REL-09
+  status: partial
+  code: [scripts/provenance.sh:40, scripts/release-check.sh:7, config/testnet.schema.json]
+  tests: [scripts/test-classifier.sh:1]
+  ui: []
+  have: spec/SHA256SUMS + lockfile hashing; release-check validates testnet manifest schema and evidence.
+  gap: No detection of on-chain contract/WASM or deployed-service drift vs manifest; no degradation/controlled-restore rehearsal.
+  owner_lane: ops/release
+- id: REL-10
+  status: partial
+  code: [contracts/stellar/treasury-policy/src/storage.rs:942, contracts/stellar/treasury-policy/src/storage.rs:951]
+  tests: [tests/e01/E01-B.rs:332, tests/e01/E01-B.rs:350]
+  ui: []
+  have: extend_ttl on instance/persistent keys; E01-B simulates archival + restore in a test model.
+  gap: No TTL/archival monitoring, no real Soroban archival->restore test, no claim-survives-archival-and-restart test.
+  owner_lane: contracts+ops
+- id: REL-11
+  status: partial
+  code: [crates/indexer/src/daemon.rs:4104, crates/api/src/health.rs:22]
+  tests: [crates/api/src/health.rs:326]
+  ui: []
+  have: Monotonic checkpoint upsert; Sepolia reorg slack; cursor regression flagged (CURSOR_REGRESSION) and readyz degrades on gap.
+  gap: Reorg/rewind only detected, not corrected; no projection rollback/re-derivation preserving audit trail; no finality-delay tests.
+  owner_lane: backend(indexer)
+- id: REL-12
+  status: implemented_unverified
+  code: [migrations/0001_foundation.sql:592, migrations/0004_r3_preparations.sql:117, crates/api/src/main.rs:664, crates/api/src/auth.rs:1055, crates/api/src/pg.rs:3099, migrations/0001_foundation.sql:448, migrations/0001_foundation.sql:613, crates/indexer/src/outbox.rs:29]
+  tests: [tests/e06/E06-B.rs:338, tests/e06/E06-D.rs:990, crates/api/src/pg.rs:3657, crates/api/src/prep_r3.rs:1642]
+  ui: []
+  have: Postgres orb_idempotency with body-hash replay, Idempotency-Key extraction, broadcast lease, outbox lease, inbox dedupe, restart hydration tests.
+  gap: live_pg tests not bound to a run at 6f52297; cross-process (API+worker+indexer) restart proof not recorded.
+  owner_lane: backend
+- id: REL-13
+  status: partial
+  code: [crates/indexer/src/daemon.rs:573, crates/indexer/src/daemon.rs:4526, crates/api/src/health.rs:195, apps/web/src/ui/marketing/status-console.tsx:75]
+  tests: [crates/api/src/health.rs:306]
+  ui: [/status]
+  have: Indexer probes, orb_incident rows, readyz degradation, browser-side /healthz,/readyz probe on /status.
+  gap: No continuous rate-limited probe scheduler with alert owner/routing, stale markers persisted, or incident resolution workflow/UI (/app/incidents absent).
+  owner_lane: ops+backend
+- id: REL-14
+  status: missing
+  code: [migrations/0001_foundation.sql:469, crates/api/src/main.rs:224, crates/api/src/main.rs:2163]
+  tests: []
+  ui: []
+  have: orb_webhook_subscription table only; capability webhooks:false; endpoints 404 in H.
+  gap: No signing, endpoint ownership proof, SSRF guard, replay rejection or retry exercise.
+  owner_lane: backend
+- id: REL-15
+  status: implemented_unverified
+  code: [packages/sdk/src/index.ts:88, packages/sdk/src/index.ts:110, packages/sdk/package.json:3, crates/sdk/src/lib.rs:2245, examples/rust/src/main.rs:536, examples/typescript/quickstart.ts:259]
+  tests: [packages/sdk/test/r3.test.ts:1, crates/sdk/tests/e07_suite.rs:1, tests/e07/E07-C.rs:48, tests/e08/examples-parity.test.mjs:25]
+  ui: [/developers, /docs]
+  have: TS+Rust SDK v0.1.0 with typed OrbitraError classes; Rust/TS quickstart (create intent, track) with offline and live HTTP modes.
+  gap: SDK private/unpublished; example stops at intent tracking, not agent proposal -> verified receipt; no live run bound to revision.
+  owner_lane: sdk
+- id: REL-16
+  status: partial
+  code: [scripts/provenance.sh:44, scripts/release-check.sh:19, scripts/verify-evidence-r3.mjs:7]
+  tests: [tests/e08/verify-evidence-r3.test.mjs:1]
+  ui: []
+  have: Spec digest check, manifest schema validation, evidence shape/secret checks.
+  gap: Build artifact, container, WASM, config and proof digests not bound together; no test rejecting a substituted artifact.
+  owner_lane: ops/release
+- id: REL-17
+  status: partial
+  code: [crates/api/src/treasury.rs:4037, crates/api/src/treasury.rs:4057, infra/backend/restore.sh:26, scripts/restore-check.sh:6, crates/api/src/health.rs:52]
+  tests: [crates/api/src/health.rs:382]
+  ui: [/app/settings (pause/resume)]
+  have: Pause/resume API+UI, backup/verify/restore/resume-checkpoint script, LOCAL restore-check.
+  gap: No recorded drill (pause, escalation, restore, reconcile, restart) with recovery time and residual risk.
+  owner_lane: ops
+- id: REL-18
+  status: partial
+  code: [scripts/verify-evidence-r3.mjs:23, scripts/testnet/stellar-verify.sh, scripts/testnet/sepolia-verify.sh]
+  tests: [tests/e08/verify-evidence-r3.test.mjs:1]
+  ui: []
+  have: Offline evidence shape/hash verifier; separate network verify scripts.
+  gap: No receipt verifier product (/verify/[receiptId]) or CLI that labels offline result as unable to establish current finality and runs fresh RPC checks separately.
+  owner_lane: release+web
+- id: REL-19
+  status: implemented_unverified
+  code: [apps/web/src/client.ts:2334, apps/web/src/controls.tsx:637, apps/web/src/client.ts:1769, crates/sdk/src/lib.rs:3464]
+  tests: [tests/e08/examples-parity.test.mjs:25, tests/e08/E08-B.spec.ts:1]
+  ui: [/app/* in LOCAL mode]
+  have: LOCAL mode with deterministic fixtures, reset, fixture prepared tx ("Zml4dHVyZQ==") that cannot be signed; offline example mode.
+  gap: No isolated developer sandbox credentials against a hosted API; fixture logic duplicated client-side in web rather than server sandbox.
+  owner_lane: web+sdk
+- id: REL-20
+  status: partial
+  code: [scripts/verify-evidence-r3.mjs:7, scripts/verify-evidence-r3.mjs:127, scripts/release-check.sh:40, evidence/lead/live/L01.json]
+  tests: [tests/e08/verify-evidence-r3.test.mjs:1, tests/e08/verify-evidence.test.mjs:1]
+  ui: [/demo, /integrations]
+  have: Evidence verifier expects L-R3-01..13 and keeps historical L01-L08 separate.
+  gap: No proof matrix bound to 6f52297; expected-failure and recovery rows per enabled capability not enumerated/verified.
+  owner_lane: release
