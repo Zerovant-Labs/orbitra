@@ -52,5 +52,12 @@
     "route pause bit survives upgrade only if instance storage is preserved",
     "peer E08 review open",
     "wasm build and Soroban host test not run"
-  ]
+  ],
+  "reviewFix": {
+    "finding": "independent review: exec_set_rails did not forbid a guardian as a rail (set_guardians forbade the reverse); admin-only, low severity",
+    "fix": "dispatch.rs exec_set_rails ensure_disjoint(guardians, rails, Auth)",
+    "test": "tests/e01/E01-B.rs a11_set_rails_rejects_guardian_as_rail",
+    "verify": "bash scripts/verify-worker.sh E01 exit 0, 19 domain + 16 treasury-policy",
+    "fixCommit": "584cf7c"
+  }
 }
