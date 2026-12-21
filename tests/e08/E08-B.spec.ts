@@ -737,3 +737,49 @@ describe("F08 SET-07 treasury isolation (source level)", () => {
     assert.match(src, /!accountInTreasury \|\| !beneficiary\.trim\(\)/, "Generate proposal must stay disabled for a foreign account");
   });
 });
+
+describe("A81 settlement lab and replay (REL-01..03)", async () => {
+  const ts = (await import("typescript")).default;
+  const src = fs.readFileSync(path.join(REPO_ROOT, "apps/web/src/ui/demo/replay.tsx"), "utf8");
+  const body = src.slice(src.indexOf("// LAB-ENGINE-BEGIN"), src.indexOf("// LAB-ENGINE-END"));
+  const js = ts.transpileModule(body, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const E = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(js)}`);
+  const rec = { recordId: "r", specDigest: "d", routeVersion: "v1", policyVersion: "1", sourceGross: "10000000", actualFee: "5000", actualCredit: "995000", status: "COMPLETED" };
+  const pins = { specDigest: "d", routeVersion: "v1", policyVersion: "1" };
+
+  test("REL-01 role switch, named cases, reset, no signing", () => {
+    let s = E.labReset();
+    for (const id of E.LAB_CASE_IDS) s = E.labRun(s, id);
+    assert.equal(s.runs.length, 8);
+    assert.ok(s.runs.every((r: { signingCalls: number; label: string }) => r.signingCalls === 0 && r.label === "SIMULATED"));
+    s = E.labRun(E.labSwitchRole(E.labReset(), "AGENT"), "happy");
+    assert.equal(s.runs[0].reasonCode, "ROLE_FORBIDDEN");
+    assert.equal(s.runs[0].holdMade, false);
+    assert.deepEqual(E.labReset("AUDITOR"), { seed: E.LAB_SEED, role: "AUDITOR", runs: [] });
+    assert.deepEqual(E.labRun(E.labReset(), "happy"), E.labRun(E.labReset(), "happy"));
+  });
+
+  test("REL-02 replay pins, refuses altered revision, never emits live", () => {
+    const ok = E.replayHistorical(rec, pins);
+    assert.deepEqual([ok.label, ok.parity, ok.recomputedCredit, ok.liveOutput], ["HISTORICAL", "MATCH", "995000", null]);
+    const bad = E.replayHistorical(rec, { ...pins, policyVersion: "2" });
+    assert.deepEqual([bad.label, bad.parity, bad.reasonCode], ["SIMULATED", "REFUSED", "REVISION_MISMATCH"]);
+    assert.equal(E.replayHistorical({ ...rec, actualCredit: "994999" }, pins).parity, "MISMATCH");
+  });
+
+  test("REL-03 injected failures give precise domain results", () => {
+    const run = (id: string) => E.labRun(E.labReset(), id).runs[0];
+    assert.deepEqual([run("stale-quote").outcome, run("stale-quote").reasonCode, run("stale-quote").holdMade], ["REJECTED", "QUOTE_EXPIRED", false]);
+    assert.deepEqual([run("lost-response").outcome, run("lost-response").resubmitAllowed], ["UNKNOWN", false]);
+    assert.equal(run("provider-lag").outcome, "PENDING");
+    assert.equal(run("provider-outage").reasonCode, "PROVIDER_UNAVAILABLE");
+    assert.equal(run("failed-action").outcome, "RECOVERABLE");
+    assert.equal(run("capacity-failure").reasonCode, "ACTION_CAPACITY_EXCEEDED");
+    assert.ok(E.LAB_CASE_IDS.every((id: string) => run(id).matchesExpected));
+  });
+
+  test("lab engine is isolated from signing, wallet and network code", () => {
+    assert.ok(!/wallet|fetch\(|sign[A-Z(]/i.test(body.replace(/signingCalls/g, "")));
+    assert.match(fs.readFileSync(path.join(WEB_DIR, "app/demo/page.tsx"), "utf8"), /<SettlementLab/);
+  });
+});
