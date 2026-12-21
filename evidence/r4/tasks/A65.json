@@ -1,0 +1,59 @@
+{
+  "task": "A65",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "e1844fa",
+  "branch": "work/A65/g1",
+  "changedPaths": [
+    "crates/api/src/intents.rs",
+    "crates/api/src/treasury.rs",
+    "evidence/r4/tasks/A65.json",
+    "tests/e06/E06-B.rs",
+    "tests/e06/E06-D.rs",
+    "tests/e06/E06-C.rs"
+  ],
+  "initialGap": "retry/reclaim POSTs let Role::Admin act for any beneficiary; GET recovery ignored unknown broadcast attempts and caller; reclaim apply debited first claim only with no isolated-balance check; receipt leg could be projected without event id/tx/beneficiary.",
+  "implemented": [
+    "recovery_view(): one eligibility (claim, 86400 inclusive timelock, pause, beneficiary, unknown broadcast) used by GET /recovery and both POSTs",
+    "Admin exemption removed: only the claim beneficiary wallet may retry/reclaim (403 otherwise)",
+    "Broadcast Retry/Reclaim preparation with projection_state UNAPPLIED => SUBMISSION_UNKNOWN: GET flags false, POSTs 409",
+    "reclaim apply sums Recoverable claims and rejects debit above the org/treasury/asset Claim ledger bucket (SET-07)",
+    "observe_destination_outcome rejects a receipt leg lacking message key, tx hash or beneficiary (EVD-02)",
+    "over-bucket reclaim quarantines the preparation (QUARANTINED, RECLAIM_EXCEEDS_ISOLATED_CLAIM) and leaves the claim untouched"
+  ],
+  "commands": [
+    {
+      "cmd": "cargo test -p orbitra-api --offline",
+      "result": "pass: 72 passed, 10 ignored (live PG)"
+    },
+    {
+      "cmd": "cargo clippy -p orbitra-api --all-targets -D warnings; cargo fmt",
+      "result": "clean"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E06",
+      "result": "rc=0 (44 tables matched, indexer 15 passed)"
+    }
+  ],
+  "unavailable": [
+    "live PG tests",
+    "separate reproduction and C2 CI"
+  ],
+  "exceptionsNeededFromL0": [
+    "wire Receipt has no legs field; API legs need rail-common + openapi change"
+  ],
+  "limitations": [
+    "SET-07 and EVD-02 guards have no dedicated tests (no cheap fixture); only compile and pass-through coverage",
+    "indexer ingest.rs untouched; its existing SubmissionUnknown handling was not re-verified for retry/reclaim",
+    "tables unchanged (44)"
+  ],
+  "migrationImpact": "none; no schema change. Behaviour change: admin can no longer retry/reclaim for another beneficiary; rollback by reverting commit, data retained.",
+  "namedCases": [
+    "a62::evd02_receipt_leg_without_event_id_or_beneficiary_is_rejected_and_complete_leg_projects",
+    "a62::set07_reclaim_above_isolated_claim_bucket_is_rejected_and_other_tenant_cannot_fund_it",
+    "recovery_routes (403 non-beneficiary, 409 unknown broadcast)"
+  ],
+  "reviewFixes": [
+    "L0 exception used: E06-B t_023 and E06-D rewritten to assert admin 403 and beneficiary success"
+  ]
+}

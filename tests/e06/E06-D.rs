@@ -330,7 +330,7 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
 
     let admin_a = login_d(addr, ORG_A, WALLET_ADMIN_A, ProofKind::Sep10).await;
     let op_a = login_d(addr, ORG_A, WALLET_OP_A, ProofKind::Sep10).await;
-    let auditor_a = login_d(addr, ORG_A, WALLET_AUDITOR_A, ProofKind::Sep10).await;
+    let _auditor_a = login_d(addr, ORG_A, WALLET_AUDITOR_A, ProofKind::Sep10).await;
     let _initial_admin_b = login_d(addr, ORG_B, WALLET_ADMIN_B, ProofKind::Sep10).await;
 
     // 1. Create + finalize Treasury
@@ -719,11 +719,32 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
         )
         .expect("dest action failed");
 
+    // R4: admin cannot substitute for the claim beneficiary.
+    let not_ben = authed_post_d!(
+        addr,
+        &admin_a,
+        &format!("/api/v1/intents/{}/retry", intent.id),
+        "00000000-0000-4000-8000-400000000099",
+        Confirm {
+            digest: intent.digest.clone(),
+        }
+    );
+    assert_eq!(not_ben.status, StatusCode::FORBIDDEN);
+    backend
+        .store
+        .write()
+        .unwrap()
+        .intents
+        .get_mut(&intent.id)
+        .unwrap()
+        .recovery_claims[0]
+        .beneficiary = WALLET_ADMIN_A.to_owned();
+
     let rec_r = send_http_d(
         addr,
         "GET",
         &format!("/api/v1/intents/{}/recovery", intent.id),
-        &[("Cookie", &auditor_a.cookie)],
+        &[("Cookie", &admin_a.cookie)],
         None,
     )
     .await;

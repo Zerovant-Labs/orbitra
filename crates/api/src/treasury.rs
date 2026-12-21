@@ -1273,9 +1273,10 @@ impl BackendState {
                         .ok_or_else(|| "missing intent".to_owned())?;
                     let amt = agg
                         .recovery_claims
-                        .first()
-                        .and_then(|c| parse_canonical_amount(&c.remaining).ok())
-                        .unwrap_or(0);
+                        .iter()
+                        .filter(|c| c.state == ClaimState::Recoverable)
+                        .filter_map(|c| parse_canonical_amount(&c.remaining).ok())
+                        .sum::<u128>();
                     (
                         agg.intent.org_id.clone(),
                         agg.intent.treasury_id.clone(),
@@ -1283,6 +1284,31 @@ impl BackendState {
                         amt,
                     )
                 };
+                // SET-07: never debit more than the isolated claim bucket of this org, treasury and asset holds.
+                let claim_bucket = s
+                    .ledger
+                    .iter()
+                    .filter(|r| {
+                        r.entry.org_id == org_id
+                            && r.entry.treasury_id == treasury_id
+                            && r.entry.asset == dest_asset
+                    })
+                    .fold(0i128, |acc, r| {
+                        let a = parse_canonical_amount(&r.entry.amount).unwrap_or(0) as i128;
+                        acc + if r.entry.debit == Bucket::Claim { a } else { 0 }
+                            - if r.entry.credit == Bucket::Claim {
+                                a
+                            } else {
+                                0
+                            }
+                    });
+                if claim_amt as i128 > claim_bucket {
+                    if let Some(p) = s.preparations.get_mut(prep_id) {
+                        p.projection_state = "QUARANTINED".to_owned();
+                        p.quarantine_reason = Some("RECLAIM_EXCEEDS_ISOLATED_CLAIM".to_owned());
+                    }
+                    return Err("reclaim exceeds isolated claim balance".to_owned());
+                }
                 if let Some(agg) = s.intents.get_mut(&intent_id) {
                     for c in &mut agg.recovery_claims {
                         c.state = ClaimState::Reclaimed;
