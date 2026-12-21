@@ -1303,6 +1303,10 @@ impl BackendState {
                             }
                     });
                 if claim_amt as i128 > claim_bucket {
+                    if let Some(p) = s.preparations.get_mut(prep_id) {
+                        p.projection_state = "QUARANTINED".to_owned();
+                        p.quarantine_reason = Some("RECLAIM_EXCEEDS_ISOLATED_CLAIM".to_owned());
+                    }
                     return Err("reclaim exceeds isolated claim balance".to_owned());
                 }
                 if let Some(agg) = s.intents.get_mut(&intent_id) {

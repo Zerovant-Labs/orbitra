@@ -789,7 +789,28 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
     );
     assert_eq!(op_reclaim.status, StatusCode::FORBIDDEN);
 
-    // Reclaim BEFORE 24h timelock (as authorized admin) -> 409 STATE_CONFLICT
+    // R4: admin is not the claim beneficiary -> 403; then bind the claim to the admin wallet.
+    let admin_not_ben = authed_post!(
+        addr,
+        &admin_a,
+        &format!("/api/v1/intents/{}/reclaim", intent.id),
+        "00000000-0000-4000-8000-100000000098",
+        Confirm {
+            digest: intent.digest.clone(),
+        }
+    );
+    assert_eq!(admin_not_ben.status, StatusCode::FORBIDDEN);
+    backend
+        .store
+        .write()
+        .unwrap()
+        .intents
+        .get_mut(&intent.id)
+        .unwrap()
+        .recovery_claims[0]
+        .beneficiary = WALLET_ADMIN_A.to_owned();
+
+    // Reclaim BEFORE 24h timelock (as the claim beneficiary) -> 409 STATE_CONFLICT
     let early_reclaim = authed_post!(
         addr,
         &admin_a,
@@ -827,7 +848,7 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
         addr,
         "GET",
         &format!("/api/v1/intents/{}/recovery", intent.id),
-        &[("Cookie", &op_a.cookie)],
+        &[("Cookie", &admin_a.cookie)],
         None,
     )
     .await;
@@ -858,7 +879,7 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
     );
     let reclaim_prep = parse_json!(reclaim_r, Prepared);
     assert_eq!(reclaim_prep.phase, Phase::Reclaim);
-    assert_eq!(reclaim_prep.signer, EVM_BENEFICIARY);
+    assert_eq!(reclaim_prep.signer, WALLET_ADMIN_A);
     backend
         .observe_preparation_finalized(&auth, &reclaim_prep.id, auth.now_secs())
         .expect("finalize reclaim");

@@ -1017,6 +1017,103 @@ mod a62 {
         require_authorization_fresh(&s, s.intents.get(INTENT).unwrap(), now, true)
     }
 
+    #[test]
+    fn evd02_receipt_leg_without_event_id_or_beneficiary_is_rejected_and_complete_leg_projects() {
+        for (key, tx) in [("", "0xaa"), ("0xmsg", "")] {
+            let b = world();
+            assert!(b
+                .observe_destination_outcome(ORG_A, INTENT, tx, key, 990_000, 10_000, true, NOW)
+                .is_err());
+            assert!(b.store.read().unwrap().intents[INTENT].receipt.is_none());
+        }
+        let b = world();
+        b.store
+            .write()
+            .unwrap()
+            .quotes
+            .get_mut(QUOTE)
+            .unwrap()
+            .quote
+            .beneficiary = String::new();
+        assert!(b
+            .observe_destination_outcome(ORG_A, INTENT, "0xaa", "0xmsg", 990_000, 10_000, true, NOW)
+            .is_err());
+        assert!(b.store.read().unwrap().intents[INTENT].receipt.is_none());
+        let b = world();
+        b.observe_destination_outcome(ORG_A, INTENT, "0xaa", "0xmsg", 990_000, 10_000, true, NOW)
+            .unwrap();
+        assert!(b.store.read().unwrap().intents[INTENT].receipt.is_some());
+    }
+
+    #[test]
+    fn set07_reclaim_above_isolated_claim_bucket_is_rejected_and_other_tenant_cannot_fund_it() {
+        use crate::treasury::{GovernanceAction, PreparationRecord};
+        use orbitra_rail_common::{ClaimState, Phase, RecoveryClaim};
+        let auth = crate::auth::AuthState::empty("http://localhost:3000");
+        let b = world();
+        {
+            let mut s = b.store.write().unwrap();
+            let a = s.intents.get_mut(INTENT).unwrap();
+            a.intent.status = Status::ActionFailed;
+            a.recovery_claims.push(RecoveryClaim {
+                id: "00000000-0000-4000-8000-0000000000b9".to_owned(),
+                org_id: ORG_A.to_owned(),
+                receipt_id: "00000000-0000-4000-8000-0000000000ba".to_owned(),
+                beneficiary: BENEFICIARY.to_owned(),
+                asset: crate::treasury::STELLAR_USDC_ASSET_ID.to_owned(),
+                funded: "500".to_owned(),
+                remaining: "500".to_owned(),
+                state: ClaimState::Recoverable,
+            });
+            // Another tenant's claim bucket on the same asset must not count toward ORG_A.
+            crate::treasury::post_ledger(
+                &mut s,
+                "00000000-0000-4000-8000-0000000000b1",
+                TREASURY_A,
+                crate::treasury::STELLAR_USDC_ASSET_ID,
+                orbitra_rail_common::Bucket::Claim,
+                orbitra_rail_common::Bucket::Opening,
+                10_000,
+                "0xother",
+                "dest_claim_funded:x",
+                &iso(NOW),
+            )
+            .unwrap();
+            s.preparations.insert(
+                "p1".to_owned(),
+                PreparationRecord {
+                    id: "p1".to_owned(),
+                    org_id: ORG_A.to_owned(),
+                    subject_id: INTENT.to_owned(),
+                    treasury_id: TREASURY_A.to_owned(),
+                    phase: Phase::Reclaim,
+                    signer: BENEFICIARY.to_owned(),
+                    network: NetworkId::Eip15511155111,
+                    nonce: "n".to_owned(),
+                    digest: DIGEST.to_owned(),
+                    unsigned_b64: String::new(),
+                    expires_at: iso(NOW + 60),
+                    expires_at_secs: NOW + 60,
+                    tx_hash: Some("0xrec".to_owned()),
+                    closed: false,
+                    projection_state: "UNAPPLIED".to_owned(),
+                    verified_observation_id: None,
+                    quarantine_reason: None,
+                    reserved_subject_id: None,
+                    action: GovernanceAction::IntentReclaim {
+                        intent_id: INTENT.to_owned(),
+                        digest: DIGEST.to_owned(),
+                    },
+                },
+            );
+        }
+        assert!(b.observe_preparation_finalized(&auth, "p1", NOW).is_err());
+        let s = b.store.read().unwrap();
+        assert_eq!(s.preparations["p1"].projection_state, "QUARANTINED");
+        assert_eq!(s.intents[INTENT].recovery_claims[0].remaining, "500");
+        assert_eq!(s.intents[INTENT].intent.status, Status::ActionFailed);
+    }
+
     fn mutate(f: impl FnOnce(&mut crate::treasury::BackendStore)) -> Result<(), GuardFailure> {
         let b = world();
         assert_eq!(fresh(&b, NOW), Ok(()), "baseline must be fresh");
