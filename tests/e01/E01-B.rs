@@ -1,5 +1,6 @@
 extern crate std;
 
+use crate::dispatch::{exec_dispatch, exec_set_rails};
 use crate::storage::{
     address_strkey_bytes, compute_intent_digest, compute_policy_digest, BoundIntent, ContractError,
     DataKey, Grant, PolicyBackend, Rules, StoredGrant, ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER,
@@ -129,6 +130,8 @@ impl SimKey {
             | DataKey::Current
             | DataKey::Paused
             | DataKey::ActiveWasm
+            | DataKey::RailsRev
+            | DataKey::HoldRails(_)
             | DataKey::PrevWasm => panic!("instance keys are not stored in persistent storage"),
         }
     }
@@ -253,6 +256,8 @@ struct SimBackend {
     admins: Option<Vec<Address>>,
     operators: Option<Vec<Address>>,
     rails: Option<Vec<Address>>,
+    rails_rev: u64,
+    hold_rails: BTreeMap<[u8; 32], u64>,
     epoch: Option<BytesN<32>>,
     current_version: u32,
     paused: bool,
@@ -285,6 +290,8 @@ impl SimBackend {
             admins: None,
             operators: None,
             rails: None,
+            rails_rev: 0,
+            hold_rails: BTreeMap::new(),
             epoch: None,
             current_version: 0,
             paused: false,
@@ -658,6 +665,24 @@ impl PolicyBackend for SimBackend {
     fn remove_hold(&mut self, digest: &BytesN<32>) -> Result<(), ContractError> {
         self.meter.write_entries = self.meter.write_entries.saturating_add(1);
         self.persistent.remove(&SimKey::Hold(digest.to_array()));
+        Ok(())
+    }
+
+    fn rails_rev(&self) -> Result<u64, ContractError> {
+        Ok(self.rails_rev)
+    }
+
+    fn bump_rails_rev(&mut self) -> Result<(), ContractError> {
+        self.rails_rev += 1;
+        Ok(())
+    }
+
+    fn get_hold_rails_rev(&mut self, digest: &BytesN<32>) -> Result<Option<u64>, ContractError> {
+        Ok(self.hold_rails.get(&digest.to_array()).copied())
+    }
+
+    fn set_hold_rails_rev(&mut self, digest: &BytesN<32>, rev: u64) -> Result<(), ContractError> {
+        self.hold_rails.insert(digest.to_array(), rev);
         Ok(())
     }
 
@@ -1595,6 +1620,40 @@ fn t_003_alter_chain_action_signer_or_recipient_rejects_without_consuming_approv
         exec_budget(&f.backend, f.asset.clone(), DAY_INDEX).unwrap(),
         (0, 10_000_000, 0)
     );
+}
+
+#[test]
+fn gov_09_rail_swap_after_approval_voids_dispatch() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let deadline = NOW_TS + 120;
+    let intent = make_intent(&f, 10, 10_000_000, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), intent.clone()).unwrap();
+    let digest = compute_intent_digest(&f.env, &intent).unwrap();
+
+    // Swap the rail contract after approval and hold: dispatch must fail closed before any external call.
+    let new_rail = make_contract_addr(&f.env, 77);
+    exec_set_rails(
+        &mut f.backend,
+        f.admin1.clone(),
+        Vec::from_array(&f.env, [new_rail]),
+    )
+    .unwrap();
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), intent),
+        Err(ContractError::Route)
+    );
+    assert_eq!(exec_outcome(&f.backend, digest).unwrap(), OUTCOME_HELD);
+}
+
+#[test]
+fn gov_09_unchanged_rail_still_dispatches() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let deadline = NOW_TS + 120;
+    let intent = make_intent(&f, 11, 10_000_000, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), intent.clone()).unwrap();
+    exec_dispatch(&mut f.backend, f.operator1.clone(), intent).unwrap();
 }
 
 #[test]

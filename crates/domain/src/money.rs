@@ -18,6 +18,7 @@ pub const FEE_CUSHION_DENOMINATOR: u64 = 100;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MoneyError {
     InvalidAmount(&'static str),
+    AmountUnrepresentable(&'static str),
     PolicyDenied(&'static str),
     UnsupportedRoute(&'static str),
 }
@@ -26,6 +27,7 @@ impl MoneyError {
     pub const fn code(&self) -> ErrorCode {
         match self {
             Self::InvalidAmount(_) => ErrorCode::InvalidAmount,
+            Self::AmountUnrepresentable(_) => ErrorCode::AmountUnrepresentable,
             Self::PolicyDenied(_) => ErrorCode::PolicyDenied,
             Self::UnsupportedRoute(_) => ErrorCode::UnsupportedRoute,
         }
@@ -34,6 +36,7 @@ impl MoneyError {
     pub const fn code_str(&self) -> &'static str {
         match self {
             Self::InvalidAmount(_) => "INVALID_AMOUNT",
+            Self::AmountUnrepresentable(_) => "AMOUNT_UNREPRESENTABLE",
             Self::PolicyDenied(_) => "POLICY_DENIED",
             Self::UnsupportedRoute(_) => "UNSUPPORTED_ROUTE",
         }
@@ -41,7 +44,10 @@ impl MoneyError {
 
     pub const fn detail(&self) -> &'static str {
         match self {
-            Self::InvalidAmount(msg) | Self::PolicyDenied(msg) | Self::UnsupportedRoute(msg) => msg,
+            Self::InvalidAmount(msg)
+            | Self::AmountUnrepresentable(msg)
+            | Self::PolicyDenied(msg)
+            | Self::UnsupportedRoute(msg) => msg,
         }
     }
 }
@@ -573,7 +579,7 @@ pub fn parse_decimal_to_atomic(input: &str, decimals: u32) -> Result<Amount, Mon
 /// Converts 7-decimal Stellar atomic units to 6-decimal message/EVM units, rejecting 7th-digit dust.
 pub fn seven_to_six_outbound(local_7: Amount) -> Result<Amount, MoneyError> {
     if !local_7.as_u128().is_multiple_of(SEVEN_TO_SIX_FACTOR) {
-        return Err(MoneyError::InvalidAmount(
+        return Err(MoneyError::AmountUnrepresentable(
             "seventh-digit dust rejected on 7-to-6 route",
         ));
     }
@@ -700,4 +706,112 @@ pub fn evm_worst_case_fee(
 ) -> Result<Amount, MoneyError> {
     let total = gas_limit.checked_mul(max_fee_per_gas)?.checked_add(value)?;
     Amount::from_u256(total)
+}
+
+/// Splits `total` across legs by basis points (must sum to 10000, 1..=5 legs, none zero).
+/// Floors each leg, then gives the leftover atoms one each to the largest remainders,
+/// ties to the earliest leg, so parts always sum to `total`.
+pub fn split_largest_remainder(total: Amount, bps: &[u16]) -> Result<Vec<Amount>, MoneyError> {
+    if bps.is_empty() || bps.len() > 5 {
+        return Err(MoneyError::InvalidAmount("leg count must be 1 to 5"));
+    }
+    if bps.contains(&0) || bps.iter().map(|b| u32::from(*b)).sum::<u32>() != 10_000 {
+        return Err(MoneyError::InvalidAmount(
+            "leg bps must be non-zero and sum to 10000",
+        ));
+    }
+    let denom = U256::from_u64(10_000);
+    let mut parts = Vec::with_capacity(bps.len());
+    let mut rems = Vec::with_capacity(bps.len());
+    let mut floor_sum: u128 = 0;
+    for b in bps {
+        let scaled = total.as_u256().checked_mul(U256::from_u64(u64::from(*b)))?;
+        let (q, r) = scaled.checked_div_rem(denom)?;
+        let q = Amount::from_u256(q)?.as_u128();
+        floor_sum = floor_sum
+            .checked_add(q)
+            .ok_or(MoneyError::InvalidAmount("split sum overflow"))?;
+        parts.push(q);
+        rems.push(r.limbs()[0]);
+    }
+    let leftover = total
+        .as_u128()
+        .checked_sub(floor_sum)
+        .ok_or(MoneyError::InvalidAmount("split floors exceed total"))?;
+    let mut order: Vec<usize> = (0..bps.len()).collect();
+    order.sort_by(|a, b| rems[*b].cmp(&rems[*a]).then(a.cmp(b)));
+    for i in order.into_iter().take(leftover as usize) {
+        parts[i] += 1;
+    }
+    parts.into_iter().map(Amount::from_u128).collect()
+}
+
+#[cfg(test)]
+mod set15_tests {
+    use super::*;
+
+    fn amt(v: u128) -> Amount {
+        Amount::from_u128(v).unwrap()
+    }
+    fn split(total: u128, bps: &[u16]) -> Vec<u128> {
+        split_largest_remainder(amt(total), bps)
+            .unwrap()
+            .into_iter()
+            .map(Amount::as_u128)
+            .collect()
+    }
+
+    #[test]
+    fn set15_seven_to_six_conversion_and_dust() {
+        assert_eq!(
+            seven_to_six_outbound(amt(10_000_000)).unwrap().as_u128(),
+            1_000_000
+        );
+        assert!(matches!(
+            seven_to_six_outbound(amt(10_000_001)),
+            Err(MoneyError::AmountUnrepresentable(_))
+        ));
+        assert_eq!(
+            six_to_seven_inbound(amt(1_000_000)).unwrap().as_u128(),
+            10_000_000
+        );
+    }
+
+    #[test]
+    fn set15_eleven_atoms_fifty_fifty_is_six_and_five() {
+        assert_eq!(split(11, &[5000, 5000]), vec![6, 5]);
+    }
+
+    #[test]
+    fn set15_split_5_4_fixture_is_exact() {
+        assert_eq!(
+            split(9_990_000_000, &[6000, 3000, 1000]),
+            vec![5_994_000_000, 2_997_000_000, 999_000_000]
+        );
+    }
+
+    #[test]
+    fn set15_remainders_go_to_largest_then_earliest() {
+        // 10 atoms at 3333/3333/3334: floors 3,3,3 rem 3330,3330,3340 -> leftover 1 to leg 2
+        assert_eq!(split(10, &[3333, 3333, 3334]), vec![3, 3, 4]);
+        // equal remainders: earliest wins
+        assert_eq!(split(1, &[5000, 5000]), vec![1, 0]);
+        for total in [0u128, 1, 7, 11, 99, 12_345] {
+            assert_eq!(
+                split(total, &[2500, 2500, 2500, 2500]).iter().sum::<u128>(),
+                total
+            );
+        }
+    }
+
+    #[test]
+    fn set15_rejects_bad_weights_and_overflow() {
+        for bad in [&[][..], &[5000, 4999], &[10_001], &[0, 10_000], &[2000; 6]] {
+            assert!(split_largest_remainder(amt(11), bad).is_err());
+        }
+        let max = Amount::from_u128(MAX_ATOMIC_U128).unwrap();
+        let parts = split_largest_remainder(max, &[5000, 5000]).unwrap();
+        let sum: u128 = parts.iter().map(|a| a.as_u128()).sum();
+        assert_eq!(sum, MAX_ATOMIC_U128);
+    }
 }

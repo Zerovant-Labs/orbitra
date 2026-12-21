@@ -175,6 +175,8 @@ pub enum DataKey {
     Lifetime(Bytes),
     Funding(ApprovalKey),
     FundUsed(BytesN<32>),
+    RailsRev,
+    HoldRails(BytesN<32>),
 }
 
 #[contractevent(topics = ["orb1", "Initialized"])]
@@ -348,6 +350,20 @@ pub trait PolicyBackend {
     fn set_hold(&mut self, digest: &BytesN<32>, intent: &BoundIntent) -> Result<(), ContractError>;
     fn get_hold(&mut self, digest: &BytesN<32>) -> Result<Option<BoundIntent>, ContractError>;
     fn remove_hold(&mut self, digest: &BytesN<32>) -> Result<(), ContractError>;
+
+    // GOV-09: rail code is bound by revision. Defaults model a backend with no rail revisions (legacy).
+    fn rails_rev(&self) -> Result<u64, ContractError> {
+        Ok(0)
+    }
+    fn bump_rails_rev(&mut self) -> Result<(), ContractError> {
+        Ok(())
+    }
+    fn get_hold_rails_rev(&mut self, _digest: &BytesN<32>) -> Result<Option<u64>, ContractError> {
+        Ok(None)
+    }
+    fn set_hold_rails_rev(&mut self, _digest: &BytesN<32>, _rev: u64) -> Result<(), ContractError> {
+        Ok(())
+    }
 
     fn has_nonce(&mut self, nonce: &BytesN<32>) -> Result<bool, ContractError>;
     fn set_nonce(&mut self, nonce: &BytesN<32>, digest: &BytesN<32>) -> Result<(), ContractError>;
@@ -637,6 +653,37 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             .storage()
             .persistent()
             .remove(&DataKey::Hold(digest.clone()));
+        Ok(())
+    }
+
+    fn rails_rev(&self) -> Result<u64, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::RailsRev)
+            .unwrap_or(0))
+    }
+
+    fn bump_rails_rev(&mut self) -> Result<(), ContractError> {
+        let next = self
+            .rails_rev()?
+            .checked_add(1)
+            .ok_or(ContractError::State)?;
+        self.env.storage().instance().set(&DataKey::RailsRev, &next);
+        Ok(())
+    }
+
+    fn get_hold_rails_rev(&mut self, digest: &BytesN<32>) -> Result<Option<u64>, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .persistent()
+            .get(&DataKey::HoldRails(digest.clone())))
+    }
+
+    fn set_hold_rails_rev(&mut self, digest: &BytesN<32>, rev: u64) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::HoldRails(digest.clone()), &rev);
         Ok(())
     }
 

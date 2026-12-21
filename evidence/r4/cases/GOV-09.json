@@ -1,0 +1,52 @@
+{
+  "task": "F01",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "bf5b769",
+  "candidateSha": "57c248d13e05d78a79b45a7d83d795670f23b637",
+  "branch": "work/F01/g1",
+  "case": "GOV-09",
+  "reasonCodes": {
+    "policy/authority/signer": "VERSION or EVIDENCE or State at dispatch (hold mismatch)",
+    "quote/recipient/route": "digest differs so no stored hold/approval: State then Approval"
+  },
+  "mutationsTested": [
+    "policy version",
+    "policy hash",
+    "authority epoch",
+    "signer set / rule snapshot",
+    "proposer",
+    "quote hash",
+    "quote minimum",
+    "quote fee cap",
+    "quote validity",
+    "recipient",
+    "leg recipient",
+    "rail code",
+    "adapter code hash",
+    "route config revision",
+    "provider fee ceiling",
+    "payee digest",
+    "leg payee digest",
+    "rail code (set_rails after approval+hold) -> dispatch Route, gov_09_rail_swap_after_approval_voids_dispatch"
+  ],
+  "result": "each single-field change alters digest_v2 (and v1 where the field is in the v1 body), voiding every digest-keyed approval",
+  "tests": [
+    "e01_a_tests::t_gov09_each_bound_field_change_voids_the_approval_digest",
+    "e01_a_tests::t_gov09_altered_fee_payee_or_route_changes_digest_and_v1_stays_readable",
+    "tests/e01/E01-B.rs t_003"
+  ],
+  "limit": "Rail code now bound by stored rails revision recorded in the hold at reserve (DataKey::RailsRev, DataKey::HoldRails). v2 digest adapterVersionHash/routeConfigRevision still not wired on-chain.",
+  "commands": [
+    {
+      "cmd": "cargo test --locked --offline -p orbitra-domain",
+      "result": "19 passed, 0 failed (7 original t_001 + 3 new t_set15/t_gov09 in E01-A, 4 v2_tests in intent.rs, 5 set15_tests in money.rs)"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E01",
+      "result": "PASS exit 0: fmt, clippy, domain 19 tests, treasury-policy 11 tests"
+    },
+    "cargo test --locked --offline -p orbitra-treasury-policy gov_09 : 2 passed; mutation (dispatch check disabled) makes swap test fail",
+    "bash scripts/verify-worker.sh E01 : exit 0, 19 domain + 13 treasury-policy tests"
+  ]
+}
