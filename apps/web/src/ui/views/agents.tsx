@@ -52,6 +52,10 @@ export function AgentsView() {
   const scopedDelegations = state.delegations.filter((d) => d.treasuryId === state.activeTreasuryId);
   const scopedProposals = state.proposals.filter((p) => p.treasuryId === state.activeTreasuryId);
   const activeGrant = scopedDelegations.find((d) => !d.revoked) ?? null;
+  // SET-07: a proposal may only draw on an enabled account of the active treasury.
+  const accountInTreasury = state.accounts.some(
+    (a) => a.id === accountId.trim() && a.treasuryId === state.activeTreasuryId && a.enabled,
+  );
 
   const delegateGuard = guard("delegate", { expectedNetwork: "stellar:testnet" });
   const revokeGuard = guard("revokeDelegation", { expectedNetwork: "stellar:testnet" });
@@ -181,7 +185,10 @@ export function AgentsView() {
             <GuardedNotice guardResult={proposeGuard} />
             <div className="stack">
               <Field label="Source account ID" htmlFor="ag-account-id">
-                <input id="ag-account-id" value={accountId} onChange={(e) => setAccountId(e.target.value)} />
+                <input id="ag-account-id" value={accountId} onChange={(e) => setAccountId(e.target.value)} aria-invalid={!!accountId.trim() && !accountInTreasury} />
+                {accountId.trim() && !accountInTreasury ? (
+                  <small role="alert">Account is not an enabled account of this treasury. Cross-treasury funding is rejected.</small>
+                ) : null}
               </Field>
               <Field label="Beneficiary address" htmlFor="ag-beneficiary">
                 <input id="ag-beneficiary" placeholder="0x... or G..." value={beneficiary} onChange={(e) => setBeneficiary(e.target.value)} />
@@ -194,7 +201,7 @@ export function AgentsView() {
               </Field>
               <Button
                 variant="primary"
-                disabled={!proposeGuard.allowed || !activeGrant || !accountId.trim() || !beneficiary.trim()}
+                disabled={!proposeGuard.allowed || !activeGrant || !accountInTreasury || !beneficiary.trim()}
                 onClick={() => {
                   if (!activeGrant) return;
                   setFeedback(

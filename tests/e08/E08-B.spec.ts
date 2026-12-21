@@ -711,3 +711,29 @@ describe("BROWSER-UI-14..BROWSER-UI-28 rendered Next.js private routes verificat
     assert.ok(unknownDetailPlain.includes("Back to transfers"));
   });
 });
+
+describe("F08 SET-07 treasury isolation (source level)", () => {
+  const read = (rel: string) => fs.readFileSync(path.join(WEB_DIR, rel), "utf8");
+
+  test("every F08 list view scopes fixtures by activeTreasuryId", () => {
+    const scoped: Record<string, RegExp[]> = {
+      "accounts.tsx": [/a\.treasuryId === state\.activeTreasuryId/, /b\.observation\.treasuryId === state\.activeTreasuryId/],
+      "overview.tsx": [/b\.observation\.treasuryId === state\.activeTreasuryId/, /i\.intent\.treasuryId === state\.activeTreasuryId/],
+      "transfers.tsx": [/i\.intent\.treasuryId === state\.activeTreasuryId/],
+      "agents.tsx": [/d\.treasuryId === state\.activeTreasuryId/, /p\.treasuryId === state\.activeTreasuryId/],
+      "policies.tsx": [/p\.treasuryId === state\.activeTreasuryId/],
+      "treasuries.tsx": [/a\.treasuryId === state\.activeTreasuryId/],
+    };
+    for (const [file, res] of Object.entries(scoped)) {
+      const src = read(`src/ui/views/${file}`);
+      for (const re of res) assert.match(src, re, `${file} must filter by active treasury`);
+    }
+  });
+
+  test("agent proposal rejects a source account outside the active treasury", () => {
+    const src = read("src/ui/views/agents.tsx");
+    assert.match(src, /accountInTreasury/);
+    assert.match(src, /a\.treasuryId === state\.activeTreasuryId && a\.enabled/);
+    assert.match(src, /!accountInTreasury \|\| !beneficiary\.trim\(\)/, "Generate proposal must stay disabled for a foreign account");
+  });
+});
