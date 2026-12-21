@@ -566,29 +566,99 @@ fn generic_action_revert_forces_reconciliation_not_recovery() {
     assert_eq!(state.last_attempt, 0);
 }
 
+// Golden: plan digest is legs_digest of spec/fixtures/intent-v2/golden.json case 0 (scripts/validate-spec.py); leg ids are
+// keccak256("ORBITRA/LEG/1" || plan digest || position) computed by an independent pure-python Keccak, not by this crate.
+const GOLDEN_PLAN_DIGEST: [u8; 32] = [
+    0x9e, 0x39, 0x2c, 0x46, 0xc1, 0x3d, 0x86, 0xbe, 0xcb, 0x19, 0x19, 0x49, 0xfd, 0x24, 0xfd, 0xd7,
+    0xec, 0x15, 0x8d, 0xcb, 0x08, 0xea, 0x0c, 0x21, 0xb2, 0xd1, 0x40, 0xb4, 0xb4, 0x7a, 0x4a, 0xfa,
+];
+const GOLDEN_LEG_0: &str = "0xfffffe70f1b5522dd6256261797858e17338d54424a7b083f6f096f1cff72f3c";
+const GOLDEN_LEG_1: &str = "0xaacdb33706887de035a308ac409670910c67ce7bac8f99e18c5f77c4f59add2b";
+
 #[test]
-fn evd_02_leg_id_is_keccak256_of_domain_plan_digest_and_position() {
+fn evd_02_leg_id_matches_independent_keccak_vectors() {
     use crate::project_receipt_legs;
-    use sha3::{Digest, Keccak256};
     let mut state = make_funded_claim_state(12, 1_700_000_000, 990_000);
     state.message_key = Some(set07_hash(0x78));
     state.source_finalized_at = Some(1_700_000_000);
-    let plan = crate::ledger::scoped_digest(
-        b"ORBITRA/PLAN/1",
-        &[state.message_key.as_deref().unwrap(), &state.spec.intent_id],
-    );
-    let mut hasher = Keccak256::new();
-    hasher.update(b"ORBITRA/LEG/1");
-    hasher.update(plan);
-    hasher.update([0u8]);
-    let expected = crate::ledger::hex_0x(&hasher.finalize().into());
-    let legs = project_receipt_legs(&state).unwrap();
-    assert_eq!(legs[0].leg_id, expected);
-    assert_ne!(
-        crate::ledger::leg_id(&plan, 1),
-        expected,
+    let legs = project_receipt_legs(&state, Some(&GOLDEN_PLAN_DIGEST)).unwrap();
+    assert_eq!(legs[0].leg_id, GOLDEN_LEG_0);
+    assert_eq!(
+        crate::ledger::leg_id(&GOLDEN_PLAN_DIGEST, 1),
+        GOLDEN_LEG_1,
         "position is part of the identity"
     );
+    // No plan digest: typed error, never a substituted digest.
+    assert!(project_receipt_legs(&state, None).is_err());
+}
+
+#[test]
+fn set_07_post_rejects_negative_non_bridge_buckets_but_bridge_may_go_negative() {
+    use crate::ledger::LedgerError;
+    use orbitra_rail_common::Bucket;
+    // Credit each guarded bucket from every debit bucket the flow table allows; each must be refused as Overdraw.
+    let debits = [
+        Bucket::Free,
+        Bucket::Held,
+        Bucket::Transit,
+        Bucket::Fees,
+        Bucket::Claim,
+        Bucket::Deposit,
+        Bucket::Beneficiary,
+        Bucket::Discrepancy,
+    ];
+    let mut exercised = std::collections::BTreeSet::new();
+    for bucket in [
+        Bucket::Held,
+        Bucket::Transit,
+        Bucket::Fees,
+        Bucket::Claim,
+        Bucket::Deposit,
+        Bucket::Beneficiary,
+    ] {
+        for debit in &debits {
+            let (mut ledger, [org_a, tre_a, _, _]) = set07_funded_pair();
+            let before = ledger.entries().len();
+            let r = crate::ledger::post(
+                &mut ledger,
+                &[set07_posting(
+                    &org_a,
+                    &tre_a,
+                    debit.clone(),
+                    bucket.clone(),
+                    "5",
+                    7,
+                )],
+            );
+            match r {
+                Err(LedgerError::InvalidBucketFlow { .. } | LedgerError::SameBucket(_)) => continue,
+                Err(LedgerError::Overdraw { bucket: b, .. }) => {
+                    assert_eq!(b, bucket);
+                    exercised.insert(format!("{bucket:?}"));
+                }
+                other => panic!("expected Overdraw for {debit:?}->{bucket:?}, got {other:?}"),
+            }
+            assert_eq!(ledger.entries().len(), before, "atomic: nothing committed");
+        }
+    }
+    assert!(
+        !exercised.is_empty(),
+        "at least one guarded bucket must be reachable: {exercised:?}"
+    );
+    let (mut ledger, [org_a, tre_a, _, _]) = set07_funded_pair();
+    crate::ledger::post(
+        &mut ledger,
+        &[set07_posting(
+            &org_a,
+            &tre_a,
+            Bucket::Free,
+            Bucket::Bridge,
+            "5",
+            8,
+        )],
+    )
+    .expect("bridge is the funding source and may go negative");
+    ledger.verify_conservation().expect("conserved");
 }
 
 #[test]
@@ -613,7 +683,7 @@ fn evd_02_single_leg_receipt_projects_one_complete_leg() {
     let mut state = make_funded_claim_state(8, 1_700_000_000, 990_000);
     state.message_key = Some(set07_hash(0x77));
     state.source_finalized_at = Some(1_700_000_000);
-    let legs = project_receipt_legs(&state).unwrap();
+    let legs = project_receipt_legs(&state, Some(&GOLDEN_PLAN_DIGEST)).unwrap();
     assert_eq!(legs.len(), 1);
     assert_eq!(legs[0].net, "990000");
     assert_eq!(legs[0].beneficiary, state.spec.beneficiary);
@@ -624,10 +694,10 @@ fn evd_02_single_leg_receipt_projects_one_complete_leg() {
     // Removing the event id, the beneficiary or the finality reference fails completeness.
     let mut no_event = state.clone();
     no_event.message_key = None;
-    assert!(project_receipt_legs(&no_event).is_err());
+    assert!(project_receipt_legs(&no_event, Some(&GOLDEN_PLAN_DIGEST)).is_err());
     let mut no_beneficiary = state.clone();
     no_beneficiary.spec.beneficiary = String::new();
-    assert!(project_receipt_legs(&no_beneficiary).is_err());
+    assert!(project_receipt_legs(&no_beneficiary, Some(&GOLDEN_PLAN_DIGEST)).is_err());
     let mut stripped = legs.clone();
     stripped[0].beneficiary.clear();
     assert!(!receipt_legs_complete(&stripped));
@@ -637,5 +707,5 @@ fn evd_02_single_leg_receipt_projects_one_complete_leg() {
     assert!(!receipt_legs_complete(&[]));
     // No receipt yet: no legs, not an error.
     let fresh = IntentAggregateState::new(make_reference_deposit_spec(9)).unwrap();
-    assert!(project_receipt_legs(&fresh).unwrap().is_empty());
+    assert!(project_receipt_legs(&fresh, None).unwrap().is_empty());
 }

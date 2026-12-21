@@ -2919,12 +2919,15 @@ const fn causal_rank(kind: &FactKind) -> u8 {
 
 /// EVD-02: every receipt is projected as one or more legs, even for a single leg.
 /// A receipt that has not been observed yet has no legs. An observed receipt without
-/// its event identity, beneficiary or finality evidence is an error, never a partial leg.
-pub fn project_receipt_legs(state: &IntentAggregateState) -> Result<Vec<ReceiptLeg>, ReduceError> {
+/// its event identity, beneficiary, plan digest or finality evidence is an error, never a partial leg.
+pub fn project_receipt_legs(
+    state: &IntentAggregateState,
+    plan_digest: Option<&[u8; 32]>,
+) -> Result<Vec<ReceiptLeg>, ReduceError> {
     let Some(net) = state.receipt_actual else {
         return Ok(Vec::new());
     };
-    let event_id = state
+    state
         .message_key
         .as_deref()
         .filter(|k| !k.is_empty())
@@ -2946,9 +2949,10 @@ pub fn project_receipt_legs(state: &IntentAggregateState) -> Result<Vec<ReceiptL
         _ if state.receipt == ReceiptState::Received => ReceiptLegState::Funded,
         _ => ReceiptLegState::Expected,
     };
-    // shortcut: IntentAggregateState carries no plan digest, so a SHA-256 commitment over event id and intent id stands in; upgrade when the spec adds one.
-    let plan_digest = ledger::scoped_digest(b"ORBITRA/PLAN/1", &[event_id, &state.spec.intent_id]);
-    let leg_id = ledger::leg_id(&plan_digest, 0);
+    // The v2 ordered-legs digest comes from the caller; never substitute one.
+    let plan_digest =
+        plan_digest.ok_or(ReduceError::InvalidInput("receipt leg plan digest missing"))?;
+    let leg_id = ledger::leg_id(plan_digest, 0);
     Ok(vec![ReceiptLeg {
         leg_id,
         beneficiary: state.spec.beneficiary.clone(),

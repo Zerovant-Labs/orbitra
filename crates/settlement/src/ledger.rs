@@ -467,13 +467,29 @@ fn post_internal(
     }
 
     // SET-07: same predicate as verify_conservation, judged on the whole batch so a reversal may be repaid
-    // by its replacement. shortcut: assets with no Opening posting are untracked here, upgrade with per-asset funding state.
+    // by its replacement. Bridge is the destination funding source and may go negative. shortcut: Free is only
+    // guarded on assets with an Opening posting, upgrade with per-asset funding state.
     for ((_, _, asset), totals) in &staged_totals {
         if totals.opening < 0 && totals.free < 0 {
             return Err(LedgerError::Overdraw {
                 asset: asset.clone(),
                 bucket: Bucket::Free,
             });
+        }
+        for (bucket, value) in [
+            (Bucket::Held, totals.held),
+            (Bucket::Transit, totals.transit),
+            (Bucket::Fees, totals.fees),
+            (Bucket::Claim, totals.claim),
+            (Bucket::Deposit, totals.deposit),
+            (Bucket::Beneficiary, totals.beneficiary),
+        ] {
+            if value < 0 {
+                return Err(LedgerError::Overdraw {
+                    asset: asset.clone(),
+                    bucket,
+                });
+            }
         }
     }
 
