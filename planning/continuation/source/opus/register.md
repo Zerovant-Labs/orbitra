@@ -167,4 +167,3 @@ Treasury agents differ from development sessions. Separate permissions and recor
 - REL-18 A S10 Separate offline receipt checks from fresh network verification. Offline cannot establish current finality.
 - REL-19 B S10 Isolated developer sandbox credentials or local fixtures, deterministic resets, no live signing.
 - REL-20 A O Revision-specific proof matrix for every enabled capability including expected failures and supported recovery.
-
