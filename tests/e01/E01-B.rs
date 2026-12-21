@@ -2138,3 +2138,30 @@ fn e01_b_host_crypto_sha256_matches_e01_a_preimage_bytes() {
     assert_ne!(p_digest_v1, p_digest_v2);
     assert_ne!(p_digest_v1, host_digest);
 }
+
+#[test]
+fn a11_set_rails_rejects_guardian_as_rail() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let guardian = make_account(&f.env, 50);
+    let rail = make_account(&f.env, 52);
+    exec_set_guardians(
+        &mut f.backend,
+        f.admin1.clone(),
+        Vec::from_array(&f.env, [guardian.clone()]),
+    )
+    .unwrap();
+    assert_eq!(
+        exec_set_rails(
+            &mut f.backend,
+            f.admin1.clone(),
+            Vec::from_array(&f.env, [guardian])
+        ),
+        Err(ContractError::Auth)
+    );
+    exec_set_rails(
+        &mut f.backend,
+        f.admin1.clone(),
+        Vec::from_array(&f.env, [rail]),
+    )
+    .unwrap();
+}

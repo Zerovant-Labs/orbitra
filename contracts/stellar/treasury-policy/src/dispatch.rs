@@ -249,6 +249,7 @@ pub fn exec_set_rails<B: PolicyBackend>(
     let operators = backend.get_operators()?;
     ensure_disjoint(&admins, &rails, ContractError::Auth)?;
     ensure_disjoint(&operators, &rails, ContractError::Auth)?;
+    ensure_disjoint(&backend.get_guardians()?, &rails, ContractError::Auth)?;
     if rails.contains(backend.current_contract_address()) {
         return Err(ContractError::Route);
     }
