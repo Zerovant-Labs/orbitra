@@ -5,11 +5,14 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   FIXTURE_IDS,
+  findPayeeForBeneficiary,
   formatAtomicAmount,
   getRouteMeta,
   hasSeventhDigitDust,
   isPositiveCanonicalAmount,
+  payeeUsability,
   routeRequiresSeventhDigitDustGuard,
+  useSupplierDirectory,
   useTreasury,
   type Action,
   type ActionGuardResult,
@@ -70,6 +73,11 @@ export function TransferForm() {
     quoteExpiresAt: quote?.expiresAt,
   });
   const evalGuard = guard("evaluate");
+  // A beneficiary that is a known supplier payee must be its latest verified version.
+  const directory = useSupplierDirectory();
+  const knownPayee = findPayeeForBeneficiary(directory.payees, beneficiary);
+  const payeeCheck = knownPayee ? payeeUsability(knownPayee, directory.payees) : null;
+  const payeeBlocked = payeeCheck !== null && !payeeCheck.allowed;
 
   const dustGuardActive = routeRequiresSeventhDigitDustGuard(route);
   const dustWarning =
@@ -236,11 +244,12 @@ export function TransferForm() {
           <Card labelledBy="nt-policy-h">
             <CardHead title="Policy" id="nt-policy-h" />
             <GuardNotice guardResult={createGuard} />
+            {payeeBlocked ? <AlertBox title={`${payeeCheck?.code}: ${payeeCheck?.reason}`} desc={payeeCheck?.nextStep ?? ""} tone="warn" /> : null}
             <div className="flex wraprow" style={{ marginTop: createGuard.allowed ? 0 : 12 }}>
               <button
                 type="button"
                 className="btn primary"
-                disabled={!createGuard.allowed || !quote || !activePolicy}
+                disabled={!createGuard.allowed || !quote || !activePolicy || payeeBlocked}
                 onClick={() => {
                   if (!quote || !activePolicy) return;
                   const res = createTransferIntent(quote.id, activePolicy.id);

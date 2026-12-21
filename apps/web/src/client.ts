@@ -202,7 +202,18 @@ export type OperationId =
   | "reports"
   | "pause"
   | "resume"
-  | "recordTransaction";
+  | "recordTransaction"
+  | "suppliers"
+  | "createSupplier"
+  | "payees"
+  | "revisePayee"
+  | "payeeChallenge"
+  | "verifyPayee"
+  | "uploadAttachment"
+  | "invoices"
+  | "createInvoice"
+  | "importInvoices"
+  | "decideInvoice";
 
 export type PermissionGroup =
   | "PUBLIC"
@@ -257,6 +268,19 @@ export const OPERATION_PERMISSION: Record<OperationId, PermissionGroup> = {
   pause: "ADMIN",
   resume: "ADMIN",
   recordTransaction: "SIGNER",
+  // Server is authoritative for MAKER/OPERATOR/APPROVER; the UI role set has no MAKER, so
+  // maker writes map to the human-write group (ADMIN|OPERATOR) and review writes to SIGNER.
+  suppliers: "MEMBER",
+  createSupplier: "HUMAN",
+  payees: "MEMBER",
+  revisePayee: "HUMAN",
+  payeeChallenge: "SIGNER",
+  verifyPayee: "SIGNER",
+  uploadAttachment: "HUMAN",
+  invoices: "MEMBER",
+  createInvoice: "HUMAN",
+  importInvoices: "HUMAN",
+  decideInvoice: "SIGNER",
 };
 
 export function canRoleSatisfyPermission(
@@ -4361,4 +4385,368 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
   );
 
   return createElement(TreasuryContext.Provider, { value }, children);
+}
+
+/* ------------------------------------------------------------------------------------------
+ * A82: supplier, payee, invoice and acceptance service contracts (B2B-04, B2B-05).
+ * Typed over spec/openapi.yaml operations suppliers, createSupplier, payees, revisePayee,
+ * payeeChallenge, verifyPayee, uploadAttachment, invoices, createInvoice, importInvoices,
+ * decideInvoice. Client checks are advisory fast-fail; the API remains authoritative.
+ * ------------------------------------------------------------------------------------------ */
+
+export type Supplier = components["schemas"]["Supplier"];
+export type Payee = components["schemas"]["Payee"];
+export type Invoice = components["schemas"]["Invoice"];
+export type InvoiceState = components["schemas"]["InvoiceState"];
+export type CreateInvoiceInput = components["schemas"]["CreateInvoiceInput"];
+export type ImportInvoicesInput = components["schemas"]["ImportInvoicesInput"];
+export type ImportResult = components["schemas"]["ImportResult"];
+export type DecideInvoiceInput = components["schemas"]["DecideInvoiceInput"];
+export type InvoiceDecision = DecideInvoiceInput["decision"];
+export type PayeeProof = components["schemas"]["Proof"];
+export type AttachmentFile = components["schemas"]["File"];
+
+export interface ScopedPage<T> {
+  items: T[];
+  next: string;
+  asOf?: string;
+}
+
+export interface InvoiceRuleResult {
+  allowed: boolean;
+  code?: components["schemas"]["ErrorCode"] | "WALLET_REFUSED" | "DUPLICATE_INVOICE" | "DIGEST_MISMATCH" | "ATTACHMENT_REQUIRED";
+  reason: string;
+  nextStep: string;
+}
+
+const RULE_OK: InvoiceRuleResult = { allowed: true, reason: "", nextStep: "" };
+
+function deny(
+  code: NonNullable<InvoiceRuleResult["code"]>,
+  reason: string,
+  nextStep: string,
+): InvoiceRuleResult {
+  return { allowed: false, code, reason, nextStep };
+}
+
+/** Canonical invoice number: NFKC, trimmed, single-spaced, upper-case (INV-1042 == " inv-1042 "). */
+export function normalizeInvoiceNumber(raw: string): string {
+  return raw.normalize("NFKC").trim().replace(/\s+/g, " ").toUpperCase();
+}
+
+export function invoiceDedupeKey(supplierId: string, invoiceNumber: string): string {
+  return `${supplierId}\u0000${normalizeInvoiceNumber(invoiceNumber)}`;
+}
+
+/** Local pre-flight for one payable. Rejects an unattached file and a digest that differs from the uploaded file. */
+export function validateInvoiceInput(
+  input: CreateInvoiceInput,
+  attachment: AttachmentFile | null,
+): InvoiceRuleResult {
+  if (!normalizeInvoiceNumber(input.invoiceNumber)) {
+    return deny("INVALID_REQUEST", "Invoice number is required.", "Enter the supplier invoice number.");
+  }
+  if (!attachment || !input.attachmentId || attachment.id !== input.attachmentId) {
+    return deny("ATTACHMENT_REQUIRED", "Attach the invoice file before creating the payable.", "Upload the private attachment, then retry.");
+  }
+  if (!isValidHash(input.attachmentDigest) || input.attachmentDigest !== attachment.digest) {
+    return deny("DIGEST_MISMATCH", "Attachment digest does not match the uploaded file.", "Re-upload the file and use the digest returned by Orbitra.");
+  }
+  if (!isPositiveCanonicalAmount(input.amount)) {
+    return deny("INVALID_AMOUNT", "Amount must be a positive canonical integer in smallest units.", "Remove leading zeros, signs and decimals.");
+  }
+  if (!/Z$/.test(input.dueAt) || parseTimestampMs(input.dueAt) === null) {
+    return deny("INVALID_REQUEST", "Due date must be a UTC timestamp ending in Z.", "Use YYYY-MM-DDTHH:MM:SSZ.");
+  }
+  return RULE_OK;
+}
+
+export interface ImportRowPlan {
+  index: number;
+  reason: string;
+  duplicateOf?: string;
+}
+
+/**
+ * Collapses UI, CSV and API submissions of the same normalized supplier+invoice number to one row.
+ * First occurrence wins; reasons mirror ImportResult.reason ("OK" or a rejection code).
+ */
+export function planImportRows(
+  rows: readonly CreateInvoiceInput[],
+  existing: readonly Invoice[],
+  attachments: ReadonlyMap<string, AttachmentFile>,
+): ImportRowPlan[] {
+  const seen = new Map<string, string>();
+  for (const inv of existing) seen.set(invoiceDedupeKey(inv.supplierId, inv.invoiceNumber), inv.id);
+  return rows.map((row, index) => {
+    const check = validateInvoiceInput(row, attachments.get(row.attachmentId) ?? null);
+    if (!check.allowed) return { index, reason: check.code ?? "INVALID_REQUEST" };
+    const key = invoiceDedupeKey(row.supplierId, row.invoiceNumber);
+    const prior = seen.get(key);
+    if (prior) return { index, reason: "DUPLICATE_INVOICE", duplicateOf: prior };
+    seen.set(key, `row:${index}`);
+    return { index, reason: "OK" };
+  });
+}
+
+/** Partial acceptance: accepted must be in (0, outstanding]; returns what remains payable. */
+export function remainingAfterAcceptance(
+  outstanding: string,
+  accepted: string,
+): { ok: true; remaining: string } | { ok: false; max: string; reason: string } {
+  if (!isPositiveCanonicalAmount(accepted) || !isCanonicalAmount(outstanding)) {
+    return { ok: false, max: outstanding, reason: "INVALID_AMOUNT" };
+  }
+  const o = BigInt(outstanding);
+  const a = BigInt(accepted);
+  if (a > o) return { ok: false, max: outstanding, reason: "OVER_ACCEPTANCE" };
+  return { ok: true, remaining: (o - a).toString() };
+}
+
+export function isInvoiceOverdue(invoice: Pick<Invoice, "dueAt" | "state">, nowMs: number): boolean {
+  const due = parseTimestampMs(invoice.dueAt);
+  return due !== null && nowMs > due && invoice.state !== "PAID" && invoice.state !== "CLOSED";
+}
+
+/** A payee is usable only if it is VERIFIED and no later version exists for its supplier. */
+export function payeeUsability(payee: Payee | undefined, all: readonly Payee[]): InvoiceRuleResult {
+  if (!payee) {
+    return deny("PAYEE_STALE", "No verified payee on file for this supplier.", "Propose a payee and have an independent operator verify it.");
+  }
+  const newer = all.some((p) => p.supplierId === payee.supplierId && p.version > payee.version);
+  if (payee.state !== "VERIFIED" || newer) {
+    return deny("PAYEE_STALE", "Payee details changed or are not verified.", "Verify the latest payee version before paying.");
+  }
+  return RULE_OK;
+}
+
+/** Latest-version payee that owns this beneficiary address, if any. */
+export function findPayeeForBeneficiary(payees: readonly Payee[], beneficiary: string): Payee | undefined {
+  const b = beneficiary.trim().toLowerCase();
+  return payees
+    .filter((p) => p.address.toLowerCase() === b)
+    .sort((x, y) => y.version - x.version)[0];
+}
+
+/** Independent-review and state rules for one invoice decision. */
+export function evaluateInvoiceDecision(args: {
+  invoice: Invoice;
+  decision: InvoiceDecision;
+  amount: string;
+  actorId: string | null;
+  supplier: Supplier | undefined;
+  payee: Payee | undefined;
+  payees: readonly Payee[];
+}): InvoiceRuleResult {
+  const { invoice, decision, amount, actorId, supplier, payee, payees } = args;
+  const s = invoice.state;
+  if (s === "PAID" || s === "CLOSED") {
+    return deny("STATE_CONFLICT", "Invoice is already settled.", "No further decision is possible.");
+  }
+  if (decision === "RESOLVE" && s !== "DISPUTED") {
+    return deny("STATE_CONFLICT", "Only a disputed invoice can be resolved.", "Open the dispute first.");
+  }
+  if (decision !== "ACCEPT") return RULE_OK;
+  if (s !== "FINANCE_ACCEPTANCE_PENDING" && s !== "PARTIAL") {
+    return deny("STATE_CONFLICT", "Invoice is not awaiting finance acceptance.", "Wait for verified receipt evidence.");
+  }
+  if (actorId && supplier && supplier.ownerId === actorId) {
+    return deny("DUTY_CONFLICT", "The supplier owner cannot accept this invoice.", "Ask an independent operator to review.");
+  }
+  const usable = payeeUsability(payee, payees);
+  if (!usable.allowed) return usable;
+  const r = remainingAfterAcceptance(invoice.outstanding, amount);
+  if (!r.ok) {
+    return deny(
+      "INVALID_AMOUNT",
+      r.reason === "OVER_ACCEPTANCE" ? `Accepted amount exceeds the outstanding ${r.max}.` : "Accepted amount must be positive.",
+      `Accept at most ${r.max} smallest units.`,
+    );
+  }
+  return RULE_OK;
+}
+
+/** Independent-review and challenge-expiry rules for payee verification. */
+export function evaluatePayeeVerification(args: {
+  payee: Payee;
+  supplier: Supplier | undefined;
+  actorId: string | null;
+  proof?: PayeeProof;
+  nowMs: number;
+}): InvoiceRuleResult {
+  const { payee, supplier, actorId, proof, nowMs } = args;
+  if (payee.state !== "PROPOSED") {
+    return deny("STATE_CONFLICT", "Only a proposed payee version can be verified.", "Propose a new payee version.");
+  }
+  if (actorId && supplier && supplier.ownerId === actorId) {
+    return deny("DUTY_CONFLICT", "The supplier owner cannot verify their own payee.", "Ask an independent operator to verify.");
+  }
+  const exp = proof ? parseTimestampMs(proof.expiresAt) : null;
+  if (proof && (exp === null || nowMs >= exp)) {
+    return deny("INVALID_PROOF", "The verification challenge expired.", "Request a new challenge.");
+  }
+  return RULE_OK;
+}
+
+const treasuryBase = (treasuryId: string) => `/api/v1/treasuries/${encodeURIComponent(treasuryId)}`;
+
+function newKey(): string {
+  return globalThis.crypto.randomUUID();
+}
+
+async function listPaged<T>(
+  c: OrbitraSessionClient,
+  path: string,
+  opts?: { cursor?: string; q?: string },
+): Promise<ScopedPage<T>> {
+  const qs = new URLSearchParams();
+  if (opts?.cursor) qs.set("cursor", opts.cursor);
+  if (opts?.q) qs.set("q", opts.q);
+  const suffix = qs.size ? `?${qs.toString()}` : "";
+  return (await c.requestJson<ScopedPage<T>>("GET", `${path}${suffix}`)).data;
+}
+
+async function listAll<T>(c: OrbitraSessionClient, path: string): Promise<T[]> {
+  const out: T[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < 50; i++) {
+    const page = await listPaged<T>(c, path, { cursor });
+    out.push(...page.items);
+    if (!page.next) return out;
+    cursor = page.next;
+  }
+  return out;
+}
+
+export const supplierService = {
+  list: (c: OrbitraSessionClient, tid: string, o?: { cursor?: string; q?: string }) =>
+    listPaged<Supplier>(c, `${treasuryBase(tid)}/suppliers`, o),
+  create: async (c: OrbitraSessionClient, tid: string, body: components["schemas"]["CreateSupplierInput"], key = newKey()) =>
+    (await c.requestJson<Supplier>("POST", `${treasuryBase(tid)}/suppliers`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  payees: (c: OrbitraSessionClient, tid: string, supplierId: string, o?: { cursor?: string; q?: string }) =>
+    listPaged<Payee>(c, `${treasuryBase(tid)}/suppliers/${encodeURIComponent(supplierId)}/payees`, o),
+  revisePayee: async (c: OrbitraSessionClient, tid: string, supplierId: string, body: components["schemas"]["RevisePayeeInput"], key = newKey()) =>
+    (await c.requestJson<Payee>("POST", `${treasuryBase(tid)}/suppliers/${encodeURIComponent(supplierId)}/payees`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  challenge: async (c: OrbitraSessionClient, tid: string, payeeId: string, revision: number, key = newKey()) =>
+    (await c.requestJson<PayeeProof>("POST", `${treasuryBase(tid)}/payees/${encodeURIComponent(payeeId)}/challenge`, { body: { revision }, requiresCsrf: true, idempotencyKey: key })).data,
+  verify: async (c: OrbitraSessionClient, tid: string, payeeId: string, body: components["schemas"]["VerifyPayeeInput"], key = newKey()) =>
+    (await c.requestJson<Payee>("POST", `${treasuryBase(tid)}/payees/${encodeURIComponent(payeeId)}/verify`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+};
+
+/**
+ * Verify a payee. The signature comes from `sign`; a refusal or empty result sends nothing
+ * and leaves the payee PROPOSED (no state change, no retry of an ambiguous call).
+ */
+export async function verifyPayeeWithSignature(args: {
+  client: OrbitraSessionClient;
+  treasuryId: string;
+  payee: Payee;
+  supplier: Supplier | undefined;
+  actorId: string | null;
+  nowMs?: number;
+  sign: (challenge: string) => Promise<string>;
+}): Promise<{ result: InvoiceRuleResult; payee?: Payee }> {
+  const now = args.nowMs ?? Date.now();
+  const pre = evaluatePayeeVerification({ payee: args.payee, supplier: args.supplier, actorId: args.actorId, nowMs: now });
+  if (!pre.allowed) return { result: pre };
+  const proof = await supplierService.challenge(args.client, args.treasuryId, args.payee.id, args.payee.version);
+  const post = evaluatePayeeVerification({ payee: args.payee, supplier: args.supplier, actorId: args.actorId, proof, nowMs: now });
+  if (!post.allowed) return { result: post };
+  let signature = "";
+  try {
+    signature = (await args.sign(proof.challenge)).trim();
+  } catch {
+    signature = "";
+  }
+  if (!signature) {
+    return { result: deny("WALLET_REFUSED", "Signature was refused or not provided.", "The payee stays unverified. Obtain the signature and retry.") };
+  }
+  const payee = await supplierService.verify(args.client, args.treasuryId, args.payee.id, {
+    revision: args.payee.version,
+    nonce: proof.nonce,
+    signature,
+  });
+  return { result: RULE_OK, payee };
+}
+
+export const invoiceService = {
+  list: (c: OrbitraSessionClient, tid: string, o?: { cursor?: string; q?: string }) =>
+    listPaged<Invoice>(c, `${treasuryBase(tid)}/invoices`, o),
+  create: async (c: OrbitraSessionClient, tid: string, body: CreateInvoiceInput, key = newKey()) =>
+    (await c.requestJson<Invoice>("POST", `${treasuryBase(tid)}/invoices`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  import: async (c: OrbitraSessionClient, tid: string, body: ImportInvoicesInput, key = newKey()) =>
+    (await c.requestJson<ImportResult[]>("POST", `${treasuryBase(tid)}/invoices/import`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  decide: async (c: OrbitraSessionClient, tid: string, invoiceId: string, body: DecideInvoiceInput, key = newKey()) =>
+    (await c.requestJson<Invoice>("POST", `${treasuryBase(tid)}/invoices/${encodeURIComponent(invoiceId)}/decisions`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  /** Private PDF upload; the returned digest is the only digest a payable may bind. */
+  upload: async (c: OrbitraSessionClient, tid: string, bytes: Uint8Array, key = newKey()): Promise<AttachmentFile> => {
+    const csrf = c.getCsrfToken();
+    if (!csrf) {
+      throw new SessionError(401, { code: "SESSION_REQUIRED", message: "Missing X-Orbitra-CSRF token for session mutation.", nextStep: "Connect your wallet and verify authentication.", retryable: false, traceId: "00000000-0000-4000-8000-000000000000" });
+    }
+    const res = await fetch(`${window.location.origin}${treasuryBase(tid)}/attachments`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/pdf", "X-Orbitra-CSRF": csrf, "Idempotency-Key": key },
+      body: bytes as unknown as BodyInit,
+    });
+    const json = (await res.json().catch(() => ({}))) as Partial<ApiError> & Partial<AttachmentFile>;
+    if (!res.ok) {
+      throw new SessionError(res.status, {
+        code: json.code ?? "INTERNAL",
+        message: json.message ?? "Upload failed.",
+        nextStep: json.nextStep ?? "Retry the upload.",
+        retryable: json.retryable ?? res.status >= 500,
+        traceId: json.traceId ?? "00000000-0000-4000-8000-000000000000",
+      });
+    }
+    return json as AttachmentFile;
+  },
+};
+
+export function describeServiceError(e: unknown): ApiError {
+  if (e instanceof SessionError) {
+    return { code: e.code, message: e.message, nextStep: e.nextStep, retryable: e.retryable, traceId: e.traceId };
+  }
+  return { code: "INTERNAL", message: e instanceof Error ? e.message : "Unexpected error.", nextStep: "Retry or check /status.", retryable: false, traceId: "00000000-0000-4000-8000-000000000000" };
+}
+
+export interface SupplierDirectory {
+  suppliers: Supplier[];
+  payees: Payee[];
+  invoices: Invoice[];
+}
+
+/** Loads suppliers, payees and invoices for the active treasury through the typed services. */
+export function useSupplierDirectory() {
+  const { state, getSessionClient } = useTreasury();
+  const treasuryId = state.activeTreasuryId;
+  const [dir, setDir] = useState<SupplierDirectory>({ suppliers: [], payees: [], invoices: [] });
+  const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [error, setError] = useState<ApiError | null>(null);
+  const reload = useCallback(async () => {
+    const c = getSessionClient();
+    if (!c || !treasuryId || !state.sessionAuthenticated) {
+      setStatus("idle");
+      return;
+    }
+    setStatus("loading");
+    try {
+      const suppliers = await listAll<Supplier>(c, `${treasuryBase(treasuryId)}/suppliers`);
+      const [invoices, payeeLists] = await Promise.all([
+        listAll<Invoice>(c, `${treasuryBase(treasuryId)}/invoices`),
+        Promise.all(suppliers.map((s) => listAll<Payee>(c, `${treasuryBase(treasuryId)}/suppliers/${encodeURIComponent(s.id)}/payees`))),
+      ]);
+      setDir({ suppliers, invoices, payees: payeeLists.flat() });
+      setError(null);
+      setStatus("ready");
+    } catch (e) {
+      setError(describeServiceError(e));
+      setStatus("error");
+    }
+  }, [getSessionClient, treasuryId, state.sessionAuthenticated]);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+  return { ...dir, status, error, reload, treasuryId };
 }

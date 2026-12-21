@@ -1,0 +1,33 @@
+{
+  "task": "A82",
+  "generation": 1,
+  "mode": "LOCAL",
+  "baseSha": "15aa42af8f6061c8093e5b49993fe9685470a7e5",
+  "lease": "D-070 LOCAL implementation release; no remote lease or review SHA resolved (integration.yaml absent)",
+  "commands": [
+    {"cmd": "pnpm --filter @orbitra/web typecheck", "result": "passed"},
+    {"cmd": "bash scripts/verify-worker.sh E08", "result": "exit 0: typecheck, next build (routes /app/invoices and /app/suppliers emitted), node tests 12/12 and 60/60 pass, 0 fail"},
+    {"cmd": "node --experimental-strip-types --test tests/e08/E08-C.spec.ts (A82 block)", "result": "B2B-04 attachment/digest, B2B-05 dedupe, 60-of-100 partial, payee verification and permissions cases pass"}
+  ],
+  "cases": {
+    "B2B-04": "validateInvoiceInput rejects missing attachment (ATTACHMENT_REQUIRED) and altered digest (DIGEST_MISMATCH); create path uploads first and binds the server-returned digest. Cross-tenant download is server-side only and not exercised.",
+    "B2B-05": "planImportRows collapses normalized INV-1042 across UI, CSV and existing rows to one; remainingAfterAcceptance 60 of 100 leaves 40 and rejects 41.",
+    "duty/payee/expiry/wallet": "evaluateInvoiceDecision DUTY_CONFLICT, PAYEE_STALE (unverified or newer version), STATE_CONFLICT; evaluatePayeeVerification expired challenge INVALID_PROOF; wallet refusal returns WALLET_REFUSED and sends no verify request."
+  },
+  "unavailable": [
+    "Playwright/browser run (ORBITRA_RUN_PLAYWRIGHT not set)",
+    "Live API: no server-side supplier/invoice implementation exercised; services tested with a fake client only",
+    "Separate peer E01 reproduction and C2 CI on final candidate (requested, not done)"
+  ],
+  "limitations": [
+    "app-shell.tsx is outside the exclusive diff: no nav entries for /app/invoices and /app/suppliers (reachable by URL).",
+    "SuppliersView, InvoicesView and the acceptance panel live in approvals.tsx because new view files are outside the diff.",
+    "UI role set has no MAKER/APPROVER; writes map to ADMIN/OPERATOR via PermissionGroup. Server remains authoritative.",
+    "Independent-review check uses supplier.ownerId as maker proxy; Invoice carries no creator field.",
+    "Attachment digest algorithm is unspecified in spec; client compares only against the digest the server returns.",
+    "Payee signature is pasted from the payee's wallet; no in-app signer for external payee addresses.",
+    "Receipt fact/leg ids for acceptance are entered manually; no receipt-fact endpoint in the contract."
+  ],
+  "migration": "Additive: new OperationId and permission entries, new exports and routes. Existing readers and transfer flow unchanged except createIntent is blocked when the beneficiary is a known stale supplier payee. Rollback: remove the two routes and the payeeBlocked guard; no data touched.",
+  "network": "none; no push, deploy, signing or live calls"
+}
