@@ -2165,3 +2165,94 @@ fn a11_set_rails_rejects_guardian_as_rail() {
     )
     .unwrap();
 }
+
+impl SimBackend {
+    /// Restores every archived entry (what a restore footprint would list before spending).
+    fn restore_all_archived(&mut self) -> usize {
+        let keys: StdVec<SimKey> = self.archived.keys().cloned().collect();
+        let n = keys.len();
+        for sk in keys {
+            if let Some(mut e) = self.archived.remove(&sk) {
+                e.live_until = self.ledger_seq + TTL_EXTEND_TO_LEDGERS;
+                self.persistent.insert(sk, e);
+            }
+        }
+        n
+    }
+}
+
+/// REL-10: an outstanding hold and a delegation grant archive; spend fails closed until
+/// restored, then dispatches exactly once; no duplicate grant, no lost hold, no second reserve.
+#[test]
+fn rel_10_archived_hold_restores_before_spending_without_duplicate_or_loss() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let deadline = NOW_TS + 120;
+    let grant = Grant {
+        id: BytesN::from_array(&f.env, &[0x78; 32]),
+        agent: f.agent.clone(),
+        route: ROUTE_CCTP_OUT,
+        asset: f.asset.clone(),
+        cap: 20_000_000,
+        until: NOW_TS + 120,
+    };
+    call_delegate(&mut f.backend, f.admin1.clone(), grant.clone()).unwrap();
+    let intent = make_intent(&f, 71, 10_000_000, deadline);
+    let digest = compute_intent_digest(&f.env, &intent).unwrap();
+    call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), intent.clone()).unwrap();
+    let budget_before = exec_budget(&f.backend, f.asset.clone(), DAY_INDEX).unwrap();
+    assert_eq!(
+        exec_outcome(&f.backend, digest.clone()).unwrap(),
+        OUTCOME_HELD
+    );
+
+    // Ledger time passes beyond the 90-day bound with no touch: everything archives.
+    f.backend.advance_ledgers(100 * LEDGERS_PER_DAY);
+    assert!(f.backend.is_archived(&DataKey::Outcome(digest.clone())));
+    assert!(f.backend.is_archived(&DataKey::Grant(grant.id.clone())));
+
+    // Fail closed while archived: no spend, no re-reserve, no duplicate grant, no outcome read.
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), intent.clone()),
+        Err(ContractError::State)
+    );
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), intent.clone()),
+        Err(ContractError::State)
+    );
+    assert_eq!(
+        call_delegate(&mut f.backend, f.admin1.clone(), grant.clone()),
+        Err(ContractError::State)
+    );
+    assert!(exec_outcome(&f.backend, digest.clone()).is_err());
+
+    // Restore, then replays are rejected and the hold survives intact.
+    assert!(f.backend.restore_all_archived() > 0);
+    assert_eq!(
+        exec_outcome(&f.backend, digest.clone()).unwrap(),
+        OUTCOME_HELD
+    );
+    assert_eq!(
+        exec_budget(&f.backend, f.asset.clone(), DAY_INDEX).unwrap(),
+        budget_before
+    );
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), intent.clone()),
+        Err(ContractError::Replay)
+    );
+    assert_eq!(
+        call_delegate(&mut f.backend, f.admin1.clone(), grant),
+        Err(ContractError::Replay)
+    );
+
+    // Spend exactly once.
+    exec_dispatch(&mut f.backend, f.operator1.clone(), intent.clone()).unwrap();
+    assert_eq!(
+        exec_outcome(&f.backend, digest.clone()).unwrap(),
+        crate::storage::OUTCOME_DISPATCHED
+    );
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), intent),
+        Err(ContractError::State)
+    );
+}
