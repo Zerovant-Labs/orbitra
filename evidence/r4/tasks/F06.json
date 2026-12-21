@@ -1,0 +1,24 @@
+{
+  "task": "F06",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "c3ea8375bbfa43f132412e073badc8b0d2328e3b",
+  "candidateSha": "270a6b43681a5ffae30d1e1196980a6b5909df82",
+  "branch": "work/F06/g1",
+  "changedPaths": ["tests/e06/E06-A.rs", "evidence/r4/tasks/F06.json", "planning/continuation/execution/checkpoints/F06/g1.md"],
+  "authority": {"lease": "ABSENT", "release": "pending G0-R4", "note": "Proceeded on explicit user (owner) instruction to act as leader; control records NOT modified; L0 must ratify or discard."},
+  "initialFailure": "ConnectionReset os54 at E06-A.rs:762 read_to_end; POST /api/v1/treasuries 65537-byte body; server sent complete 413 TOO_LARGE then closed with unread body -> macOS RST",
+  "fix": "send_http tolerates ConnectionReset only when headers terminator and Content-Length bytes already received; all other errors panic",
+  "commands": [
+    {"cmd": "cargo test --locked --offline -p orbitra-api t_020_auth_roles_csrf_org_isolation_and_all_48_h_routes", "runs": 3, "result": "3x ok (1 passed)"},
+    {"cmd": "bash scripts/verify-worker.sh E06", "result": "FAIL with slot env ORBITRA_ORIGIN=http://localhost:3006: E06-C t025 expects 403!=200 (pre-existing on base, hard-coded localhost:3000)"},
+    {"cmd": "env -u ORBITRA_ORIGIN bash scripts/verify-worker.sh E06", "result": "PASS exit 0"}
+  ],
+  "unavailable": ["Stellar CLI", "deployment", "live signing", "remote actions", "Docker daemon"],
+  "review": "independent subagent: acceptable, no truncated/malformed response passes; minor: chunked+Content-Length judged on length, status line unchecked (parse_http_response backstop)",
+  "findingsForL0": [
+    "tests/e06/E06-C.rs:186 t025 and E06-A/B hard-code Origin localhost:3000 but slot activate.sh exports ORBITRA_ORIGIN=localhost:3006; verify-worker fails in non-S0 slots unless the var is unset. Outside F06 packet; needs separate task or activate.sh change.",
+    "Weak assertions (status-only role checks, wrong-CSRF only on POST /treasuries, cross-tenant POST only pause, spawn_server discards errors) left unchanged."
+  ],
+  "migrationImpact": "none; test-only"
+}

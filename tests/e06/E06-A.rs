@@ -759,7 +759,26 @@ async fn send_http(
         stream.flush().expect("flush request");
 
         let mut raw = Vec::new();
-        stream.read_to_end(&mut raw).expect("read http response");
+        if let Err(e) = stream.read_to_end(&mut raw) {
+            // Server may RST after an early reject (413) with unread body; tolerate only once a full response arrived.
+            let complete = raw
+                .windows(4)
+                .position(|w| w == b"\r\n\r\n")
+                .is_some_and(|i| {
+                    let head = String::from_utf8_lossy(&raw[..i]).to_ascii_lowercase();
+                    head.lines()
+                        .find_map(|l| {
+                            l.strip_prefix("content-length:")?
+                                .trim()
+                                .parse::<usize>()
+                                .ok()
+                        })
+                        .is_some_and(|n| raw.len() >= i + 4 + n)
+                });
+            if !(e.kind() == std::io::ErrorKind::ConnectionReset && complete) {
+                panic!("read http response: {e:?}");
+            }
+        }
         parse_http_response(&raw)
     })
     .await
