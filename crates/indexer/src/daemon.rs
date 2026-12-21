@@ -457,6 +457,9 @@ pub struct DaemonCycleReport {
     pub jobs_settled: usize,
     pub jobs_requeued: usize,
     pub dead_lettered: usize,
+    pub rewinds: usize,
+    /// Inclusive Stellar ledger ranges (stream, from, to) that need a rescan after a cursor gap.
+    pub rescan_ranges: Vec<(String, u64, u64)>,
     pub discovery_status: OrgDiscoveryStatus,
 }
 
@@ -697,7 +700,13 @@ pub async fn run_sync_cycle_with_discovery(
     let (tips, tip_failures) = cfg.poll_chain_tips_with_status(http).await;
 
     for org_id in &org_ids {
+        let (rewinds, gaps) = reconcile_org_checkpoints(pool, cfg, org_id, &tips).await?;
+        report.rewinds += rewinds;
         upsert_org_checkpoints(pool, org_id, &tips).await?;
+        mark_cursor_gaps(pool, org_id, &gaps).await?;
+        report
+            .rescan_ranges
+            .extend(gaps.iter().map(|g| (g.stream.clone(), g.from, g.to)));
         report.checkpoints_upserted += tips.len();
         record_checkpoint_failures(pool, org_id, &tip_failures).await?;
         report.checkpoint_failures += tip_failures.len();
@@ -4069,6 +4078,183 @@ async fn insert_dead_letter(
     Ok(())
 }
 
+/// Stellar ledgers a tip may jump between polls before the stream counts as a cursor gap (~1h at 5s).
+const STELLAR_CONTIGUITY_LEDGERS: u64 = 720;
+
+#[derive(Debug, PartialEq, Eq)]
+enum TipAction {
+    Advance,
+    /// Tip is behind the stored checkpoint beyond the network's reorg slack: rewind to the tip.
+    Rewind,
+    /// Stellar ledger range `from..=to` was skipped: rescan it.
+    Gap(u64, u64),
+}
+
+struct CursorGap {
+    stream: String,
+    from: u64,
+    to: u64,
+}
+
+fn classify_tip(org_id: &str, tip: &ChainTip, prior: Option<(u64, String)>) -> TipAction {
+    let Some((have, hash)) = prior else {
+        return TipAction::Advance;
+    };
+    let slack = match tip.network {
+        NetworkId::StellarTestnet => 0,
+        NetworkId::Eip15511155111 => MAX_SEPOLIA_REORG_SLACK as u64,
+    };
+    if tip.height.saturating_add(slack) < have {
+        return TipAction::Rewind;
+    }
+    if tip.network == NetworkId::StellarTestnet {
+        let mut store = crate::ingest::IndexerStore::default();
+        let key = (
+            org_id.to_owned(),
+            network_str(&tip.network).to_owned(),
+            tip.stream.clone(),
+        );
+        store.checkpoints.insert(
+            key,
+            orbitra_rail_common::IndexerCheckpoint {
+                id: String::new(),
+                org_id: org_id.to_owned(),
+                network: tip.network.clone(),
+                stream: tip.stream.clone(),
+                height: have.to_string(),
+                block_hash: hash,
+                cursor: String::new(),
+                updated_at: String::new(),
+            },
+        );
+        if let Some((from, to)) =
+            crate::ingest::detect_cursor_gap(&store, org_id, &tip.network, &tip.stream, tip.height)
+        {
+            if to - from + 1 > STELLAR_CONTIGUITY_LEDGERS {
+                return TipAction::Gap(from, to);
+            }
+        }
+    }
+    TipAction::Advance
+}
+
+/// Compare polled tips with stored checkpoints: rewind regressions (durable, via `rewind_sqlx`) and
+/// collect Stellar gap ranges. Must run before `upsert_org_checkpoints`, which would mask both.
+async fn reconcile_org_checkpoints(
+    pool: &PgPool,
+    cfg: &DaemonConfig,
+    org_id: &str,
+    tips: &[ChainTip],
+) -> Result<(usize, Vec<CursorGap>), String> {
+    let mut rewinds = 0;
+    let mut gaps = Vec::new();
+    for tip in tips {
+        let net = network_str(&tip.network);
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|e| format!("reconcile tx begin failed: {e}"))?;
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("reconcile set_config failed: {e}"))?;
+        sqlx::query("SET LOCAL ROLE orbitra_runtime")
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("reconcile role failed: {e}"))?;
+        let row: Option<(String, String)> = sqlx::query_as(
+            "SELECT height::text, block_hash FROM orb_indexer_checkpoint \
+             WHERE org_id = $1::uuid AND network = $2 AND stream = $3",
+        )
+        .bind(org_id)
+        .bind(net)
+        .bind(&tip.stream)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| format!("reconcile checkpoint read failed: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("reconcile commit failed: {e}"))?;
+        let prior = row.and_then(|(h, b)| Some((h.parse().ok()?, b)));
+        match classify_tip(org_id, tip, prior) {
+            TipAction::Advance => {}
+            TipAction::Gap(from, to) => gaps.push(CursorGap {
+                stream: tip.stream.clone(),
+                from,
+                to,
+            }),
+            TipAction::Rewind => {
+                let evidence_id = sha256_hex32(&[
+                    b"ORBITRA/TIP-REWIND/1",
+                    org_id.as_bytes(),
+                    net.as_bytes(),
+                    tip.stream.as_bytes(),
+                    tip.height.to_string().as_bytes(),
+                    tip.block_hash.as_bytes(),
+                ]);
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let req = crate::ingest::RewindRequest {
+                    org_id: org_id.to_owned(),
+                    network: tip.network.clone(),
+                    stream: tip.stream.clone(),
+                    ancestor_height: tip.height,
+                    ancestor_hash: tip.block_hash.clone(),
+                    cursor: tip.cursor.clone(),
+                    evidence_id,
+                    evidence_location: format!("tip-poller:{}", tip.stream),
+                    observed_at: crate::ingest::format_utc_rfc3339(now),
+                };
+                crate::pg::PgIndexerStore::connect(&cfg.database_url)
+                    .await?
+                    .rewind_sqlx(&req)
+                    .await?;
+                rewinds += 1;
+            }
+        }
+    }
+    Ok((rewinds, gaps))
+}
+
+async fn mark_cursor_gaps(pool: &PgPool, org_id: &str, gaps: &[CursorGap]) -> Result<(), String> {
+    if gaps.is_empty() {
+        return Ok(());
+    }
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| format!("gap tx begin failed: {e}"))?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("gap set_config failed: {e}"))?;
+    sqlx::query("SET LOCAL ROLE orbitra_runtime")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("gap role failed: {e}"))?;
+    for g in gaps {
+        sqlx::query(
+            "UPDATE orb_indexer_checkpoint SET cursor_gap_detected = true, last_error_code = $4 \
+             WHERE org_id = $1::uuid AND network = $2 AND stream = $3",
+        )
+        .bind(org_id)
+        .bind(network_str(&NetworkId::StellarTestnet))
+        .bind(&g.stream)
+        .bind(format!("CURSOR_GAP:{}-{}", g.from, g.to))
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("mark cursor gap failed: {e}"))?;
+    }
+    tx.commit()
+        .await
+        .map_err(|e| format!("gap commit failed: {e}"))?;
+    Ok(())
+}
+
 async fn upsert_org_checkpoints(
     pool: &PgPool,
     org_id: &str,
@@ -4932,6 +5118,39 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
+    fn hex_lower(b: &[u8]) -> String {
+        b.iter().map(|x| format!("{x:02x}")).collect()
+    }
+
+    /// Real CCTP V2 burn message (Stellar 27 -> Sepolia 0), encoded by the strict rail codec.
+    fn valid_cctp_v2_message() -> Vec<u8> {
+        use orbitra_rail_cctp::message::{encode_v2, BurnBody, CctpV2Message};
+        encode_v2(&CctpV2Message {
+            version: 1,
+            source_domain: 27,
+            destination_domain: 0,
+            nonce: [0x11; 32],
+            sender: [0x22; 32],
+            recipient: [0x33; 32],
+            destination_caller: [0u8; 32],
+            min_finality_threshold: 2000,
+            finality_threshold_executed: 2000,
+            message_body: Vec::new(),
+            body: BurnBody {
+                version: 1,
+                burn_token: [0x44; 32],
+                mint_recipient: [0x33; 32],
+                amount: 1_000_000,
+                message_sender: [0x22; 32],
+                max_fee: 5_000,
+                fee_executed: 0,
+                expiration_block: 0,
+                hook_data: Vec::new(),
+            },
+        })
+        .expect("valid fixture")
+    }
+
     async fn spawn_mock_rail_server() -> (String, tokio::task::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -4954,7 +5173,7 @@ mod tests {
                             "messages": [{
                                 "status": "complete",
                                 "attestation": format!("0x{}", "ab".repeat(65)),
-                                "message": format!("0x{}", "01".repeat(64)),
+                                "message": format!("0x{}", hex_lower(&valid_cctp_v2_message())),
                                 "eventNonce": format!("0x{}", "11".repeat(32)),
                                 "decodedMessage": {
                                     "mintRecipient": format!("0x{}3333333333333333333333333333333333333333", "00".repeat(12)),
@@ -5120,6 +5339,128 @@ mod tests {
             .any(|f| matches!(f, RailFact::Message(_, _))));
 
         handle.abort();
+    }
+
+    fn stellar_tip(h: u64) -> ChainTip {
+        ChainTip {
+            network: NetworkId::StellarTestnet,
+            stream: "soroban-ledger".to_owned(),
+            height: h,
+            finalized_height: Some(h),
+            block_hash: format!("0x{}", "11".repeat(32)),
+            cursor: format!("ledger:{h}"),
+        }
+    }
+
+    #[test]
+    fn classify_tip_rewinds_regression_and_flags_stellar_gap() {
+        let org = "00000000-0000-4000-8000-000000000001";
+        let prior = |h| Some((h, format!("0x{}", "22".repeat(32))));
+        assert_eq!(
+            classify_tip(org, &stellar_tip(100), None),
+            TipAction::Advance
+        );
+        assert_eq!(
+            classify_tip(org, &stellar_tip(150), prior(100)),
+            TipAction::Advance
+        );
+        assert_eq!(
+            classify_tip(org, &stellar_tip(99), prior(100)),
+            TipAction::Rewind
+        );
+        assert_eq!(
+            classify_tip(
+                org,
+                &stellar_tip(100 + STELLAR_CONTIGUITY_LEDGERS + 2),
+                prior(100)
+            ),
+            TipAction::Gap(101, 100 + STELLAR_CONTIGUITY_LEDGERS + 1)
+        );
+        let mut sep = stellar_tip(98);
+        sep.network = NetworkId::Eip15511155111;
+        assert_eq!(classify_tip(org, &sep, prior(100)), TipAction::Advance);
+        sep.height = 90;
+        assert_eq!(classify_tip(org, &sep, prior(100)), TipAction::Rewind);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_daemon_rewinds_regression_and_flags_gap() {
+        let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
+            .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
+        let pg = crate::pg::PgIndexerStore::connect(&db_url)
+            .await
+            .expect("connect pg");
+        pg.ensure_schema().await.expect("apply migrations");
+        let org_id = "00000000-0000-4000-8000-0000000000e1";
+        sqlx::query(
+            "INSERT INTO orb_organization (id, name, created_at) VALUES ($1::uuid, 'A61fix Org', '2026-12-22T00:00:00Z') ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(org_id)
+        .execute(pg.pool())
+        .await
+        .expect("insert org");
+        let cfg = DaemonConfig {
+            database_url: db_url.clone(),
+            discovery_database_url: None,
+            org_ids: vec![org_id.to_owned()],
+            worker_id: "t".to_owned(),
+            poll_secs: 1,
+            once: true,
+            soroban_rpc_url: String::new(),
+            sepolia_rpc_url: String::new(),
+            iris_base_url: String::new(),
+            lz_scan_base_url: String::new(),
+            axelarscan_base_url: String::new(),
+            vault_evm: DEFAULT_LOCAL_VAULT_EVM,
+            reference_deposit_evm: DEFAULT_REFERENCE_DEPOSIT_EVM,
+            lz_oft_contract: String::new(),
+            lz_stellar_endpoint: DEFAULT_LZ_ENDPOINT_STELLAR.to_owned(),
+            axelar_its_gateway: DEFAULT_AXELAR_ITS_STELLAR.to_owned(),
+            axelar_token_id: [0x11; 32],
+            request_timeout: Duration::from_secs(3),
+        };
+        let read = |q: &'static str| {
+            let pool = pg.pool().clone();
+            async move {
+                let mut tx = pool.begin().await.unwrap();
+                sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+                    .bind(org_id)
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+                sqlx::query("SET LOCAL ROLE orbitra_runtime")
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+                let r: (String, bool) = sqlx::query_as(q).fetch_one(&mut *tx).await.unwrap();
+                tx.commit().await.unwrap();
+                r
+            }
+        };
+        const Q: &str = "SELECT height::text, cursor_gap_detected FROM orb_indexer_checkpoint WHERE stream = 'soroban-ledger'";
+        upsert_org_checkpoints(pg.pool(), org_id, &[stellar_tip(5000)])
+            .await
+            .unwrap();
+        // regression: rewound to 4990, checkpoint moves back
+        let (rw, gaps) = reconcile_org_checkpoints(pg.pool(), &cfg, org_id, &[stellar_tip(4990)])
+            .await
+            .unwrap();
+        assert_eq!((rw, gaps.len()), (1, 0));
+        assert_eq!(read(Q).await.0, "4990");
+        // gap: jump far ahead, range reported and flag persisted after upsert
+        let tip = stellar_tip(4990 + STELLAR_CONTIGUITY_LEDGERS + 10);
+        let (rw, gaps) =
+            reconcile_org_checkpoints(pg.pool(), &cfg, org_id, std::slice::from_ref(&tip))
+                .await
+                .unwrap();
+        assert_eq!(rw, 0);
+        assert_eq!(gaps.len(), 1);
+        upsert_org_checkpoints(pg.pool(), org_id, &[tip])
+            .await
+            .unwrap();
+        mark_cursor_gaps(pg.pool(), org_id, &gaps).await.unwrap();
+        assert!(read(Q).await.1);
     }
 
     #[test]
