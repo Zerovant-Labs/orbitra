@@ -20,6 +20,10 @@
     {
       "cmd": "LOCAL Chrome 159 headless via CDP, next start :3008, 14 /app routes x widths 360,390,768,1024,1440",
       "result": "70 page loads: 0 horizontal overflow, <main> present on all. Screenshots and role-switching not captured."
+    },
+    {
+      "cmd": "LOCAL Chrome CDP at 1440px, /app/approvals: 12 Tab presses, then role switch via fixture select",
+      "result": "Skip link first, every focus stop shows outline/box-shadow. PUBLIC: 10 nav items aria-disabled (only Overview/Onboarding live). AGENT: Approvals/Recovery/Ledger/Audit disabled, 'Not available to role AGENT'. AUDITOR: 'Your role cannot perform this action'. ADMIN: approvals content shown."
     }
   ],
   "changed": [
@@ -40,7 +44,7 @@
     "Repo Playwright suite: PENDING (slot python lacks Playwright)",
     "B2B-04 and SET-07 named vectors: not exercised (UI-only fixtures); open",
     "/app/invoices, suppliers, incidents routes: absent, outside F08 write list",
-    "Browser: only overflow/landmark checks done; no visual review or keyboard-focus pass"
+    "Browser: only overflow/landmark checks done; no visual/screenshot review"
   ],
   "next": "L0: accept F00, then review candidate; request separate reproduction and C2 checks. A81 needs own lease."
 }
