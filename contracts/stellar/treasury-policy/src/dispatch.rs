@@ -1,10 +1,10 @@
 use soroban_sdk::{Address, BytesN, Vec};
 
 use crate::storage::{
-    compute_intent_digest, ensure_disjoint, estimate_intent_bytes, is_zero_b32,
+    compute_intent_digest, ensure_disjoint, estimate_intent_bytes, is_zero_b32, route_is_paused,
     validate_intent_with_backend, validate_proposer_and_grant_with_backend, validate_unique_set,
-    BoundIntent, ContractError, PolicyBackend, MAX_RAILS, OUTCOME_DISPATCHED, OUTCOME_HELD,
-    ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY,
+    BoundIntent, ContractError, PolicyBackend, MAX_GUARDIANS, MAX_RAILS, OUTCOME_DISPATCHED,
+    OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY,
 };
 
 pub fn exec_set_pause<B: PolicyBackend>(
@@ -25,6 +25,86 @@ pub fn exec_set_pause<B: PolicyBackend>(
     backend.set_paused(paused)?;
     backend.extend_instance_ttl();
     backend.emit_pause_changed(paused);
+    Ok(())
+}
+
+pub fn exec_set_guardians<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    guardians: Vec<Address>,
+) -> Result<(), ContractError> {
+    let admins = backend.get_admins()?;
+    if !admins.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+
+    validate_unique_set(&guardians, 0, MAX_GUARDIANS, ContractError::Auth)?;
+    ensure_disjoint(&guardians, &admins, ContractError::Auth)?;
+    ensure_disjoint(&guardians, &backend.get_operators()?, ContractError::Auth)?;
+    ensure_disjoint(&guardians, &backend.get_rails()?, ContractError::Auth)?;
+    if guardians.contains(backend.current_contract_address()) {
+        return Err(ContractError::Auth);
+    }
+    backend.check_resource_bounds(32, guardians.len().saturating_mul(64).saturating_add(64))?;
+
+    backend.set_guardians(&guardians)?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+fn require_known_route(route: u32) -> Result<(), ContractError> {
+    match route {
+        ROUTE_CCTP_OUT | ROUTE_OFT_OUT | ROUTE_ITS_OUT => Ok(()),
+        _ => Err(ContractError::Route),
+    }
+}
+
+/// GOV-04/05: an admin or guardian pauses new risk on one route. Nothing else is reachable by a guardian.
+pub fn exec_pause_route<B: PolicyBackend>(
+    backend: &mut B,
+    caller: Address,
+    route: u32,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&caller) && !backend.get_guardians()?.contains(&caller) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&caller)?;
+    backend.check_resource_bounds(32, 64)?;
+    require_known_route(route)?;
+
+    let mask = backend.route_pause_mask()?;
+    let bit = 1u32 << route;
+    if mask & bit != 0 {
+        return Err(ContractError::State);
+    }
+    backend.set_route_pause_mask(mask | bit)?;
+    backend.extend_instance_ttl();
+    backend.emit_route_pause_changed(route, true);
+    Ok(())
+}
+
+/// Only an admin lifts a route pause; guardians can never unpause.
+pub fn exec_unpause_route<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    route: u32,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    backend.check_resource_bounds(32, 64)?;
+    require_known_route(route)?;
+
+    let mask = backend.route_pause_mask()?;
+    let bit = 1u32 << route;
+    if mask & bit == 0 {
+        return Err(ContractError::State);
+    }
+    backend.set_route_pause_mask(mask & !bit)?;
+    backend.extend_instance_ttl();
+    backend.emit_route_pause_changed(route, false);
     Ok(())
 }
 
@@ -169,6 +249,7 @@ pub fn exec_set_rails<B: PolicyBackend>(
     let operators = backend.get_operators()?;
     ensure_disjoint(&admins, &rails, ContractError::Auth)?;
     ensure_disjoint(&operators, &rails, ContractError::Auth)?;
+    ensure_disjoint(&backend.get_guardians()?, &rails, ContractError::Auth)?;
     if rails.contains(backend.current_contract_address()) {
         return Err(ContractError::Route);
     }
@@ -196,7 +277,7 @@ pub fn exec_dispatch<B: PolicyBackend>(
     let asset_key_bytes = 24u32.saturating_add(intent.source_asset.len());
     backend.check_resource_bounds(asset_key_bytes, estimate_intent_bytes(&intent))?;
 
-    if backend.is_paused()? {
+    if backend.is_paused()? || route_is_paused(backend, intent.route)? {
         return Err(ContractError::Paused);
     }
 

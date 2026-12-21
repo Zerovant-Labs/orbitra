@@ -1,0 +1,13 @@
+{
+  "case": "GOV-05",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "a64688a",
+  "candidateSha": "251b6d79f83523bfcb79fe74c003c431a8980b54",
+  "branch": "work/A11/g1",
+  "result": "PASS (local sim) with open item",
+  "test": "gov_05_route_pause_blocks_new_risk_on_that_route_only",
+  "expected": "pause CCTP: CCTP dispatch, reserve, approve rejected Paused; valid OFT dispatch on its own policy still succeeds; void remains available",
+  "actual": "matches; mutation check fails the test",
+  "open": "CCTP observation and beneficiary reclaim are outside treasury-policy and not exercised here"
+}

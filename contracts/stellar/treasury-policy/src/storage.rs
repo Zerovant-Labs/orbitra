@@ -7,6 +7,7 @@ use soroban_sdk::{
 
 pub const MAX_ADMINS: u32 = 8;
 pub const MAX_OPERATORS: u32 = 8;
+pub const MAX_GUARDIANS: u32 = 4;
 pub const MAX_RAILS: u32 = 4;
 pub const MAX_LIST_ENTRIES: u32 = 8;
 pub const MAX_ASSET_BYTES: u32 = 150;
@@ -177,6 +178,8 @@ pub enum DataKey {
     FundUsed(BytesN<32>),
     RailsRev,
     HoldRails(BytesN<32>),
+    Guardians,
+    RoutePause,
 }
 
 #[contractevent(topics = ["orb1", "Initialized"])]
@@ -288,6 +291,13 @@ pub struct RailsUpdated {
     pub count: u32,
 }
 
+#[contractevent(topics = ["orb1", "RoutePauseChanged"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RoutePauseChanged {
+    pub route: u32,
+    pub paused: bool,
+}
+
 /// Abstracts Soroban host storage, ledger, auth, resource ceiling checks, and event emission
 /// so contract logic runs identically on-chain and inside hostless unit harnesses.
 pub trait PolicyBackend {
@@ -364,6 +374,21 @@ pub trait PolicyBackend {
     fn set_hold_rails_rev(&mut self, _digest: &BytesN<32>, _rev: u64) -> Result<(), ContractError> {
         Ok(())
     }
+
+    // GOV-04/05: guardians may only pause one route. Defaults model a backend with no guardians and no route pauses (legacy).
+    fn get_guardians(&self) -> Result<Vec<Address>, ContractError> {
+        Ok(Vec::new(self.env()))
+    }
+    fn set_guardians(&mut self, _guardians: &Vec<Address>) -> Result<(), ContractError> {
+        Ok(())
+    }
+    fn route_pause_mask(&self) -> Result<u32, ContractError> {
+        Ok(0)
+    }
+    fn set_route_pause_mask(&mut self, _mask: u32) -> Result<(), ContractError> {
+        Ok(())
+    }
+    fn emit_route_pause_changed(&mut self, _route: u32, _paused: bool) {}
 
     fn has_nonce(&mut self, nonce: &BytesN<32>) -> Result<bool, ContractError>;
     fn set_nonce(&mut self, nonce: &BytesN<32>, digest: &BytesN<32>) -> Result<(), ContractError>;
@@ -685,6 +710,44 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
     fn set_hold_rails_rev(&mut self, digest: &BytesN<32>, rev: u64) -> Result<(), ContractError> {
         set_persistent(self.env, &DataKey::HoldRails(digest.clone()), &rev);
         Ok(())
+    }
+
+    fn get_guardians(&self) -> Result<Vec<Address>, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::Guardians)
+            .unwrap_or_else(|| Vec::new(self.env)))
+    }
+
+    fn set_guardians(&mut self, guardians: &Vec<Address>) -> Result<(), ContractError> {
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::Guardians, guardians);
+        Ok(())
+    }
+
+    fn route_pause_mask(&self) -> Result<u32, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::RoutePause)
+            .unwrap_or(0))
+    }
+
+    fn set_route_pause_mask(&mut self, mask: u32) -> Result<(), ContractError> {
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::RoutePause, &mask);
+        Ok(())
+    }
+
+    fn emit_route_pause_changed(&mut self, route: u32, paused: bool) {
+        RoutePauseChanged { route, paused }.publish(self.env);
     }
 
     fn has_nonce(&mut self, nonce: &BytesN<32>) -> Result<bool, ContractError> {
@@ -1319,6 +1382,14 @@ impl BytesN32Ext for BytesN<32> {
     fn to_be_bytes_shim(&self) -> [u8; 32] {
         self.to_array()
     }
+}
+
+/// True when `route` (1..=4) has its pause bit set. Routes outside 1..=31 are never paused.
+pub fn route_is_paused<B: PolicyBackend>(backend: &B, route: u32) -> Result<bool, ContractError> {
+    if route == 0 || route > 31 {
+        return Ok(false);
+    }
+    Ok(backend.route_pause_mask()? & (1u32 << route) != 0)
 }
 
 pub fn validate_unique_set(

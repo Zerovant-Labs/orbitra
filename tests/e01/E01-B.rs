@@ -1,6 +1,9 @@
 extern crate std;
 
-use crate::dispatch::{exec_dispatch, exec_set_rails};
+use crate::dispatch::{
+    exec_dispatch, exec_pause_route, exec_set_guardians, exec_set_pause, exec_set_rails,
+    exec_unpause_route,
+};
 use crate::storage::{
     address_strkey_bytes, compute_intent_digest, compute_policy_digest, BoundIntent, ContractError,
     DataKey, Grant, PolicyBackend, Rules, StoredGrant, ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER,
@@ -132,6 +135,8 @@ impl SimKey {
             | DataKey::ActiveWasm
             | DataKey::RailsRev
             | DataKey::HoldRails(_)
+            | DataKey::Guardians
+            | DataKey::RoutePause
             | DataKey::PrevWasm => panic!("instance keys are not stored in persistent storage"),
         }
     }
@@ -257,6 +262,8 @@ struct SimBackend {
     operators: Option<Vec<Address>>,
     rails: Option<Vec<Address>>,
     rails_rev: u64,
+    guardians: Option<Vec<Address>>,
+    route_mask: u32,
     hold_rails: BTreeMap<[u8; 32], u64>,
     epoch: Option<BytesN<32>>,
     current_version: u32,
@@ -291,6 +298,8 @@ impl SimBackend {
             operators: None,
             rails: None,
             rails_rev: 0,
+            guardians: None,
+            route_mask: 0,
             hold_rails: BTreeMap::new(),
             epoch: None,
             current_version: 0,
@@ -665,6 +674,27 @@ impl PolicyBackend for SimBackend {
     fn remove_hold(&mut self, digest: &BytesN<32>) -> Result<(), ContractError> {
         self.meter.write_entries = self.meter.write_entries.saturating_add(1);
         self.persistent.remove(&SimKey::Hold(digest.to_array()));
+        Ok(())
+    }
+
+    fn get_guardians(&self) -> Result<Vec<Address>, ContractError> {
+        Ok(self
+            .guardians
+            .clone()
+            .unwrap_or_else(|| Vec::new(&self.env)))
+    }
+
+    fn set_guardians(&mut self, guardians: &Vec<Address>) -> Result<(), ContractError> {
+        self.guardians = Some(guardians.clone());
+        Ok(())
+    }
+
+    fn route_pause_mask(&self) -> Result<u32, ContractError> {
+        Ok(self.route_mask)
+    }
+
+    fn set_route_pause_mask(&mut self, mask: u32) -> Result<(), ContractError> {
+        self.route_mask = mask;
         Ok(())
     }
 
@@ -1657,6 +1687,177 @@ fn gov_09_unchanged_rail_still_dispatches() {
 }
 
 #[test]
+fn gov_04_guardian_pauses_one_route_and_nothing_else() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let guardian = make_account(&f.env, 50);
+    let stranger = make_account(&f.env, 51);
+    let guardians = Vec::from_array(&f.env, [guardian.clone()]);
+
+    // Only an admin names guardians, and guardians stay disjoint from every other role.
+    assert_eq!(
+        exec_set_guardians(&mut f.backend, guardian.clone(), guardians.clone()),
+        Err(ContractError::Auth)
+    );
+    for clash in [f.admin1.clone(), f.operator1.clone()] {
+        assert_eq!(
+            exec_set_guardians(
+                &mut f.backend,
+                f.admin1.clone(),
+                Vec::from_array(&f.env, [clash])
+            ),
+            Err(ContractError::Auth)
+        );
+    }
+    exec_set_guardians(&mut f.backend, f.admin1.clone(), guardians).unwrap();
+
+    let deadline = NOW_TS + 120;
+    let intent = make_intent(&f, 60, 10_000_000, deadline);
+    // Forbidden: payment, approval, redirection, self-grant, global unpause and route unpause.
+    assert_eq!(
+        exec_dispatch(&mut f.backend, guardian.clone(), intent.clone()),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(
+        call_reserve(&mut f.backend, guardian.clone(), intent.clone()),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(
+        call_approve(&mut f.backend, guardian.clone(), intent, deadline),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(
+        exec_set_rails(
+            &mut f.backend,
+            guardian.clone(),
+            Vec::from_array(&f.env, [make_contract_addr(&f.env, 77)])
+        ),
+        Err(ContractError::Auth)
+    );
+    let self_grant = Grant {
+        id: BytesN::from_array(&f.env, &[0x71; 32]),
+        agent: guardian.clone(),
+        route: ROUTE_CCTP_OUT,
+        asset: f.asset.clone(),
+        cap: 1_000_000,
+        until: deadline,
+    };
+    assert_eq!(
+        call_delegate(&mut f.backend, guardian.clone(), self_grant.clone()),
+        Err(ContractError::Auth)
+    );
+    // Even an admin cannot turn a guardian into a delegated agent.
+    assert_eq!(
+        call_delegate(&mut f.backend, f.admin1.clone(), self_grant),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(
+        exec_set_pause(&mut f.backend, guardian.clone(), true),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(
+        exec_pause_route(&mut f.backend, stranger, ROUTE_CCTP_OUT),
+        Err(ContractError::Auth)
+    );
+
+    // Allowed: pause one known route, once. Unknown routes are rejected.
+    assert_eq!(
+        exec_pause_route(&mut f.backend, guardian.clone(), 9),
+        Err(ContractError::Route)
+    );
+    exec_pause_route(&mut f.backend, guardian.clone(), ROUTE_CCTP_OUT).unwrap();
+    assert_eq!(
+        exec_pause_route(&mut f.backend, guardian.clone(), ROUTE_CCTP_OUT),
+        Err(ContractError::State)
+    );
+    assert_eq!(
+        exec_unpause_route(&mut f.backend, guardian, ROUTE_CCTP_OUT),
+        Err(ContractError::Auth)
+    );
+    exec_unpause_route(&mut f.backend, f.admin1.clone(), ROUTE_CCTP_OUT).unwrap();
+    assert_eq!(
+        exec_unpause_route(&mut f.backend, f.admin1.clone(), ROUTE_CCTP_OUT),
+        Err(ContractError::State)
+    );
+}
+
+#[test]
+fn gov_05_route_pause_blocks_new_risk_on_that_route_only() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let guardian = make_account(&f.env, 50);
+    exec_set_guardians(
+        &mut f.backend,
+        f.admin1.clone(),
+        Vec::from_array(&f.env, [guardian.clone()]),
+    )
+    .unwrap();
+    exec_set_rails(
+        &mut f.backend,
+        f.admin1.clone(),
+        Vec::from_array(
+            &f.env,
+            [
+                make_contract_addr(&f.env, 40),
+                make_contract_addr(&f.env, 41),
+            ],
+        ),
+    )
+    .unwrap();
+
+    let deadline = NOW_TS + 120;
+    let g_id = BytesN::from_array(&f.env, &[0x55; 32]);
+    call_delegate(
+        &mut f.backend,
+        f.admin1.clone(),
+        Grant {
+            id: g_id.clone(),
+            agent: f.agent.clone(),
+            route: ROUTE_OFT_OUT,
+            asset: f.asset.clone(),
+            cap: 15_000_000,
+            until: deadline,
+        },
+    )
+    .unwrap();
+
+    let cctp = make_intent(&f, 61, 10_000_000, deadline);
+    let mut oft = make_intent(&f, 62, 10_000_000, deadline);
+    oft.proposer = f.agent.clone();
+    oft.grant_id = g_id;
+    oft.route = ROUTE_OFT_OUT;
+    oft.action = ACTION_TRANSFER;
+    oft.handler = BytesN::from_array(&f.env, &[0u8; 20]);
+    oft.fee_cap = 0;
+    oft.minimum = 1_000_000;
+    for i in [&cctp, &oft] {
+        call_approve(&mut f.backend, f.admin1.clone(), i.clone(), deadline).unwrap();
+        call_reserve(&mut f.backend, f.operator1.clone(), i.clone()).unwrap();
+    }
+
+    exec_pause_route(&mut f.backend, guardian, ROUTE_CCTP_OUT).unwrap();
+
+    // CCTP: dispatch, new reserve and new approval are blocked; the other route keeps working.
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), cctp.clone()),
+        Err(ContractError::Paused)
+    );
+    let fresh = make_intent(&f, 63, 10_000_000, deadline);
+    assert_eq!(
+        call_approve(&mut f.backend, f.admin1.clone(), fresh.clone(), deadline),
+        Err(ContractError::Paused)
+    );
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), fresh),
+        Err(ContractError::Paused)
+    );
+    exec_dispatch(&mut f.backend, f.operator1.clone(), oft).unwrap();
+
+    // Recovery stays open: an admin can void the paused route's hold and release its budget.
+    let digest = compute_intent_digest(&f.env, &cctp).unwrap();
+    call_void(&mut f.backend, f.admin1.clone(), digest.clone()).unwrap();
+    assert_eq!(exec_outcome(&f.backend, digest).unwrap(), OUTCOME_VOID);
+}
+
+#[test]
 fn e01_b2_threshold_two_and_delegated_agent_proposal() {
     let mut f = setup_fixture(2, 30_000_000, 40_000_000, 60_000_000);
 
@@ -1936,4 +2137,31 @@ fn e01_b_host_crypto_sha256_matches_e01_a_preimage_bytes() {
     );
     assert_ne!(p_digest_v1, p_digest_v2);
     assert_ne!(p_digest_v1, host_digest);
+}
+
+#[test]
+fn a11_set_rails_rejects_guardian_as_rail() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let guardian = make_account(&f.env, 50);
+    let rail = make_account(&f.env, 52);
+    exec_set_guardians(
+        &mut f.backend,
+        f.admin1.clone(),
+        Vec::from_array(&f.env, [guardian.clone()]),
+    )
+    .unwrap();
+    assert_eq!(
+        exec_set_rails(
+            &mut f.backend,
+            f.admin1.clone(),
+            Vec::from_array(&f.env, [guardian])
+        ),
+        Err(ContractError::Auth)
+    );
+    exec_set_rails(
+        &mut f.backend,
+        f.admin1.clone(),
+        Vec::from_array(&f.env, [rail]),
+    )
+    .unwrap();
 }
