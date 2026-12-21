@@ -1,0 +1,12 @@
+{
+  "case": "V-SET-09",
+  "level": "local boundary",
+  "assertion": "gross 10000, provider 8 + sponsor 2 vs cap 50 reconciles to 10; cap+1 fails; gas never deducted from principal",
+  "tests": [
+    "tests/e03/E03-B.rs set09_separates_provider_and_sponsor_fees_against_signed_cap",
+    "tests/e03/E03-B.rs set09_rejects_stale_quote_residual_approval_and_missing_burn",
+    "contracts/stellar/rail-cctp burn_rejects_missing_burn_and_residual_allowance"
+  ],
+  "result": "pass (local unit only)",
+  "integratedProof": "not run: no live or testnet transaction authorized"
+}

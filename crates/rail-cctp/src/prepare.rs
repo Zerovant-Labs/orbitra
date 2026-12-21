@@ -630,6 +630,60 @@ pub fn prepare_burn(
     })
 }
 
+/// Fee components in message units (6-decimal atoms), kept apart so each is reconciled once.
+/// Gas is paid in the native asset and never appears here, so it cannot reduce principal.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FeeComponents {
+    pub provider: u64,
+    pub sponsor: u64,
+}
+
+/// Checked total of the components. Fails above the signed cap, at or above gross, or on overflow.
+pub fn reconcile_fee_components(
+    gross: u64,
+    components: FeeComponents,
+    signed_cap: u64,
+) -> Result<u64, CctpError> {
+    let total = components
+        .provider
+        .checked_add(components.sponsor)
+        .ok_or(CctpError::AmountOverflow)?;
+    if total > signed_cap {
+        return Err(CctpError::FeeBelowRequired {
+            provided: signed_cap,
+            required: total,
+        });
+    }
+    if total >= gross {
+        return Err(CctpError::FeeExceedsGross { fee: total, gross });
+    }
+    Ok(total)
+}
+
+/// Quote is usable only strictly before its expiry.
+pub fn require_fresh_quote(now_unix: u64, expires_at_unix: u64) -> Result<(), CctpError> {
+    if now_unix >= expires_at_unix {
+        return Err(CctpError::StaleQuote);
+    }
+    Ok(())
+}
+
+/// After the burn no approval to the messenger may remain.
+pub fn require_allowance_cleared(residual: u64) -> Result<(), CctpError> {
+    if residual != 0 {
+        return Err(CctpError::InvalidProof("residual approval after burn"));
+    }
+    Ok(())
+}
+
+/// Actual burn delta: the observed balance drop must equal gross exactly. No drop means no burn.
+pub fn require_burn_delta(before: u64, after: u64, gross: u64) -> Result<(), CctpError> {
+    if before.checked_sub(after) != Some(gross) {
+        return Err(CctpError::InvalidProof("burn balance delta mismatch"));
+    }
+    Ok(())
+}
+
 /// One recorded burn attempt. `tx_hash: None` means the submit response was lost and the result is unknown.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RecordedBurn {

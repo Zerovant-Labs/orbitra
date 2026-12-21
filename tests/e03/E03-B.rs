@@ -7,6 +7,10 @@ use crate::observe::{
     extract_attestation_metadata, observe_circle, parse_attestation_fixture_json,
     reconcile_fee_and_credit, AttestationReceipt, CircleObservationContext, ReceiveMessageLog,
 };
+use crate::prepare::{
+    reconcile_fee_components, require_allowance_cleared, require_burn_delta, require_fresh_quote,
+    FeeComponents,
+};
 use orbitra_rail_common::{Metadata, NetworkId, Outcome, RailFact, RouteId};
 
 fn sample_ctx(
@@ -206,4 +210,52 @@ fn t013_rejects_incomplete_attestation_and_fee_overflow_and_disputes_tampering()
     assert!(
         matches!(&failed_dispute.facts[2], RailFact::Dispute(i) if i.code == "CCTP_RECEIVE_FAILED")
     );
+}
+
+#[test]
+fn set09_separates_provider_and_sponsor_fees_against_signed_cap() {
+    // 10000 gross, provider 8 + sponsor 2 = 10, cap 50: reconciled once.
+    let c = FeeComponents {
+        provider: 8,
+        sponsor: 2,
+    };
+    assert_eq!(reconcile_fee_components(10_000, c, 50), Ok(10));
+    // At the cap passes; one atom above fails.
+    let at = FeeComponents {
+        provider: 30,
+        sponsor: 20,
+    };
+    assert_eq!(reconcile_fee_components(10_000, at, 50), Ok(50));
+    let over = FeeComponents {
+        provider: 30,
+        sponsor: 21,
+    };
+    assert!(reconcile_fee_components(10_000, over, 50).is_err());
+    // Overflow and fee >= gross fail closed.
+    let big = FeeComponents {
+        provider: u64::MAX,
+        sponsor: 1,
+    };
+    assert!(reconcile_fee_components(10_000, big, u64::MAX).is_err());
+    assert!(reconcile_fee_components(
+        10,
+        FeeComponents {
+            provider: 5,
+            sponsor: 5
+        },
+        50
+    )
+    .is_err());
+}
+
+#[test]
+fn set09_rejects_stale_quote_residual_approval_and_missing_burn() {
+    assert!(require_fresh_quote(99, 100).is_ok());
+    assert!(require_fresh_quote(100, 100).is_err());
+    assert!(require_allowance_cleared(0).is_ok());
+    assert!(require_allowance_cleared(1).is_err());
+    assert!(require_burn_delta(10_000, 0, 10_000).is_ok());
+    assert!(require_burn_delta(10_000, 10_000, 10_000).is_err());
+    assert!(require_burn_delta(10_000, 1, 10_000).is_err());
+    assert!(require_burn_delta(5, 10, 5).is_err());
 }
