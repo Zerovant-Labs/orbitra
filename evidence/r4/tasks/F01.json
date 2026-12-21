@@ -1,0 +1,59 @@
+{
+  "task": "F01",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "bf5b769",
+  "candidateSha": "c715cd3a0f4bd37aa4dfc079b6583fd93b7ed769",
+  "branch": "work/F01/g1",
+  "authority": {
+    "lease": "F01 g1 LOCAL_ONLY, owner chat direction, control commit a732c24",
+    "release": "G0-R4 LOCAL_ONLY"
+  },
+  "changedPaths": [
+    "crates/domain/src/intent.rs",
+    "crates/domain/src/money.rs",
+    "tests/e01/E01-A.rs",
+    "evidence/r4/tasks/F01.json",
+    "evidence/r4/cases/SET-15.json",
+    "evidence/r4/cases/GOV-09.json",
+    "planning/continuation/execution/checkpoints/F01/g1.md"
+  ],
+  "initialGap": "No Rust v2 digest; no split allocator; dust returned INVALID_AMOUNT not AMOUNT_UNREPRESENTABLE; no tests for GOV-09 field binding.",
+  "commands": [
+    {
+      "cmd": "cargo test --locked --offline -p orbitra-domain",
+      "result": "19 passed, 0 failed (7 original t_001 + 3 new t_set15/t_gov09 in E01-A, 4 v2_tests in intent.rs, 5 set15_tests in money.rs)"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E01",
+      "result": "PASS exit 0: fmt, clippy, domain 19 tests, treasury-policy 11 tests"
+    },
+    {
+      "cmd": "cargo check --workspace --all-targets --locked --offline",
+      "result": "exit 0"
+    },
+    {
+      "cmd": "cargo test --locked --offline -p orbitra-api",
+      "result": "52 passed, 2 failed, both outside F01: e06_c t025 (slot ORBITRA_ORIGIN=3006 vs hard-coded 3000) and e06_a t_020 (ConnectionReset, fixed on work/F06/g1)"
+    }
+  ],
+  "storageRsDecision": "contracts/stellar/treasury-policy/src/storage.rs NOT changed. Approvals and holds are keyed by the intent digest (ApprovalKey{digest,admin}, DataKey::Hold/Outcome); dispatch (dispatch.rs) requires version==current, policy_hash match, hold==intent, outcome HELD and threshold approvals from the current approver set. Any bound field change yields a different digest, so no stored approval matches. Contract-level proof for chain/action/signer/recipient exists in tests/e01/E01-B.rs t_003 and passes in verify-worker. dispatch.rs/lib.rs are outside the F01 exclusive diff.",
+  "migrationImpact": "v1 BoundIntent digest and storage keys unchanged; v1 approvals stay readable. New MoneyError/IntentError variant AmountUnrepresentable: dust on 7-to-6 routes now reports AMOUNT_UNREPRESENTABLE (was INVALID_AMOUNT); three existing dust assertions in E01-A.rs updated accordingly. API/SDK callers that matched INVALID_AMOUNT for dust must accept the new code (wire ErrorCode already has it).",
+  "unavailable": [
+    "Docker daemon",
+    "Stellar CLI",
+    "contract-level dispatch test for the v2 wrapper (needs dispatch.rs/lib.rs change outside packet)",
+    "separate reproduction on distinct session"
+  ],
+  "openItems": [
+    "peer E08 review",
+    "IntentV2 is not yet re-exported from crates/domain/src/lib.rs (outside packet); tests use crate::intent paths",
+    "v2_tests use a minimal JSON reader because orbitra-domain has no serde_json dependency",
+    "deny_reason reports position holes as INVALID_REQUEST, digest_v2 does not (golden altered-leg-order must hash)",
+    "contract dispatch does not yet verify the v2 digest on-chain; v2 binding is enforced via the v1 digest on-chain plus off-chain v2 digest until a later task wires it"
+  ],
+  "knownOutsideFailures": [
+    "e06_c t025 with slot ORBITRA_ORIGIN",
+    "e06_a t_020 until F06 merges"
+  ]
+}
