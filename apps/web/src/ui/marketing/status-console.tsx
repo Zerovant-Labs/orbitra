@@ -9,7 +9,7 @@ import { AlertBox, Card, Coin, Icon, Pill, toRouteView, type Tone } from "./kit"
 interface CheckState {
   status: "OK" | "DEGRADED" | "UNKNOWN";
   detail: string;
-  checkedAt: string;
+  checkedAt: string | null;
 }
 
 const tone = (s: CheckState["status"]): Tone => (s === "OK" ? "success" : s === "DEGRADED" ? "warn" : "info");
@@ -19,11 +19,9 @@ type Capability = CanonicalRouteEntry["capability"];
 export function StatusConsole({
   mode,
   routes,
-  initialCheckedAt,
 }: {
   mode: string;
   routes: readonly CanonicalRouteEntry[];
-  initialCheckedAt: string;
 }) {
   const isTestnet = mode === "TESTNET";
   const [loading, setLoading] = useState(false);
@@ -33,14 +31,14 @@ export function StatusConsole({
     detail: isTestnet
       ? "Probing live backend API (/healthz, /readyz) for recent observation."
       : "No live API observation in local static mode. Unknown means we lack recent evidence.",
-    checkedAt: initialCheckedAt,
+    checkedAt: null,
   });
   const [indexing, setIndexing] = useState<CheckState>({
     status: "UNKNOWN",
     detail: isTestnet
       ? "Querying PostgreSQL 17 and indexer readiness."
       : "Indexer checkpoints unavailable in ORBITRA_MODE=LOCAL.",
-    checkedAt: initialCheckedAt,
+    checkedAt: null,
   });
   const [sdkNotice, setSdkNotice] = useState(
     isTestnet
@@ -175,7 +173,7 @@ export function StatusConsole({
           ) : (
           <div className="reveal">
           <p className="small">{api.detail}</p>
-          <p className="small">Last observed: {api.checkedAt}</p>
+          <p className="small">Last observed: {api.checkedAt ?? "not yet observed"}</p>
           {latencyMs !== null ? <p className="small mono">Probe RTT: {latencyMs}ms</p> : null}
           <p className="small">{sdkNotice}</p>
           {specDigest ? <p className="small mono">Canonical spec digest: {specDigest}</p> : null}
@@ -195,7 +193,7 @@ export function StatusConsole({
           ) : (
             <div className="reveal">
               <p className="small">{indexing.detail}</p>
-              <p className="small">Last observed: {indexing.checkedAt}</p>
+              <p className="small">Last observed: {indexing.checkedAt ?? "not yet observed"}</p>
             </div>
           )}
         </Card>

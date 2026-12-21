@@ -14,8 +14,6 @@ export const metadata: Metadata = {
 export default function Status() {
   const mode = getOrbitraMode();
   const routes = getCanonicalRoutes(mode);
-  const initialCheckedAt = "2026-12-18T12:00:00Z";
-
   return (
     <main id="main-content" tabIndex={-1}>
       <PubSub
@@ -24,7 +22,7 @@ export default function Status() {
         desc="Each result includes its last observation. Unknown means we lack recent evidence. Runtime health is distinct from past transaction verification."
         actions={<BtnLink href="/demo">Published proof records</BtnLink>}
       />
-      <StatusConsole mode={mode} routes={routes} initialCheckedAt={initialCheckedAt} />
+      <StatusConsole mode={mode} routes={routes} />
     </main>
   );
 }

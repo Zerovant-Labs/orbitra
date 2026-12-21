@@ -1,0 +1,39 @@
+{
+  "task": "A84",
+  "generation": 1,
+  "mode": "LOCAL",
+  "baseSha": "30745b4",
+  "features": ["REL-20"],
+  "initialGap": [
+    "/status passed a hardcoded 2026-12-18T12:00:00Z as the initial 'Last observed' for API and indexer, presenting an invented observation",
+    "no /app/incidents route existed",
+    "fonts NOTICE.txt lacked per-file mapping and redistribution terms",
+    "proof-index had per-case rows but no per-route matrix of revision, authority, positive, negative and recovery proof"
+  ],
+  "changes": [
+    "status page and StatusConsole: initial checkedAt is null, rendered as 'not yet observed'",
+    "new apps/web/app/app/incidents/page.tsx: honest no-feed state, noindex, states empty is not evidence of no incidents",
+    "fonts/NOTICE.txt: file-to-family mapping, OFL 1.1, no third-party runtime loading",
+    "docs/hackathon/proof-index.md: REL-20 matrix, four routes, all HISTORICAL R2.1, current revision PENDING",
+    "tests/e08/E08-D.spec.ts: one new A84 test"
+  ],
+  "commands": [
+    {"cmd": "bash scripts/verify-worker.sh E08", "result": "exit 0: typecheck, next build, 71 node tests pass / 0 fail (incl. new A84 test)"}
+  ],
+  "unavailable": [
+    "Playwright/browser render of /status and /app/incidents",
+    "peer E01 reproduction on a distinct session",
+    "integration.yaml SHA resolution (absent)",
+    "separate C2 CI on final candidate",
+    "public link reproduction (network not used; links reviewed textually only)",
+    "font file inspection of upstream build/version (fontTools not installed); NOTICE makes no variable/static claim"
+  ],
+  "limitations": [
+    "Not edited because outside the exclusive diff: apps/web/app/sitemap.ts static lastModified 2026-12-16, app-shell nav has no Incidents link, docs/SUPPORTED_ROUTES.md and docs/RECOVERY.md left unchanged (already route-scoped and R2.1-labeled)",
+    "Incidents page does not read the incidents API: web client and SDK expose no incidents method; wiring needs client.ts / SDK owners",
+    "Proof matrix reflects R2.1 evidence only; no R3 or current-revision proof exists. Negative proof absent for CCTP inbound and Axelar ITS",
+    "Public pages page.tsx, product, security, etc. reviewed for audit/uptime/endorsement claims: none ungrounded found; not modified"
+  ],
+  "migrationImpact": "None. Readers of existing routes and status props unchanged except StatusConsole drops the initialCheckedAt prop (only caller is status page).",
+  "rollback": "Revert commit; no data affected"
+}
