@@ -3,7 +3,7 @@
   "mode": "LOCAL",
   "generation": 1,
   "baseSha": "bf5b769",
-  "candidateSha": "c715cd3a0f4bd37aa4dfc079b6583fd93b7ed769",
+  "candidateSha": "57c248d13e05d78a79b45a7d83d795670f23b637",
   "branch": "work/F01/g1",
   "case": "GOV-09",
   "reasonCodes": {
@@ -27,7 +27,8 @@
     "route config revision",
     "provider fee ceiling",
     "payee digest",
-    "leg payee digest"
+    "leg payee digest",
+    "rail code (set_rails after approval+hold) -> dispatch Route, gov_09_rail_swap_after_approval_voids_dispatch"
   ],
   "result": "each single-field change alters digest_v2 (and v1 where the field is in the v1 body), voiding every digest-keyed approval",
   "tests": [
@@ -35,7 +36,7 @@
     "e01_a_tests::t_gov09_altered_fee_payee_or_route_changes_digest_and_v1_stays_readable",
     "tests/e01/E01-B.rs t_003"
   ],
-  "limit": "dispatch-time rejection is proven at contract level by E01-B t_003 for chain/action/signer/recipient only; the other fields are proven at digest level.",
+  "limit": "Rail code now bound by stored rails revision recorded in the hold at reserve (DataKey::RailsRev, DataKey::HoldRails). v2 digest adapterVersionHash/routeConfigRevision still not wired on-chain.",
   "commands": [
     {
       "cmd": "cargo test --locked --offline -p orbitra-domain",
@@ -44,6 +45,8 @@
     {
       "cmd": "bash scripts/verify-worker.sh E01",
       "result": "PASS exit 0: fmt, clippy, domain 19 tests, treasury-policy 11 tests"
-    }
+    },
+    "cargo test --locked --offline -p orbitra-treasury-policy gov_09 : 2 passed; mutation (dispatch check disabled) makes swap test fail",
+    "bash scripts/verify-worker.sh E01 : exit 0, 19 domain + 13 treasury-policy tests"
   ]
 }
