@@ -1,0 +1,3094 @@
+openapi: 3.1.0
+info:
+  title: Orbitra supplier and control additions · design only
+  version: 2.0.0
+paths:
+  /api/v1/treasuries/{treasuryId}/suppliers:
+    get:
+      operationId: suppliers
+      x-roles:
+      - maker
+      - operator
+      - auditor
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: cursor
+        in: query
+        schema:
+          $ref: '#/components/schemas/Text'
+      - name: q
+        in: query
+        schema:
+          $ref: '#/components/schemas/Text'
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Supplier'
+                  next:
+                    $ref: '#/components/schemas/Text'
+                  asOf:
+                    $ref: '#/components/schemas/Time'
+                required:
+                - items
+                - asOf
+                additionalProperties: false
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      operationId: createSupplier
+      x-roles:
+      - maker
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '201':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Supplier'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSupplierInput'
+  /api/v1/treasuries/{treasuryId}/suppliers/{supplierId}/payees:
+    get:
+      operationId: payees
+      x-roles:
+      - maker
+      - operator
+      - auditor
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: supplierId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: cursor
+        in: query
+        schema:
+          $ref: '#/components/schemas/Text'
+      - name: q
+        in: query
+        schema:
+          $ref: '#/components/schemas/Text'
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Payee'
+                  next:
+                    $ref: '#/components/schemas/Text'
+                  asOf:
+                    $ref: '#/components/schemas/Time'
+                required:
+                - items
+                - asOf
+                additionalProperties: false
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      operationId: revisePayee
+      x-roles:
+      - maker
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: supplierId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '201':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payee'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevisePayeeInput'
+  /api/v1/treasuries/{treasuryId}/payees/{payeeId}/challenge:
+    post:
+      operationId: payeeChallenge
+      x-roles:
+      - operator
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: payeeId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proof'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PayeeChallengeInput'
+  /api/v1/treasuries/{treasuryId}/payees/{payeeId}/verify:
+    post:
+      operationId: verifyPayee
+      x-roles:
+      - operator
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: payeeId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payee'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyPayeeInput'
+  /api/v1/treasuries/{treasuryId}/attachments:
+    post:
+      operationId: uploadAttachment
+      x-roles:
+      - maker
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '201':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/File'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/pdf:
+            schema:
+              type: string
+              format: binary
+  /api/v1/treasuries/{treasuryId}/attachments/{attachmentId}:
+    get:
+      operationId: downloadAttachment
+      x-roles:
+      - maker
+      - operator
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: attachmentId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/treasuries/{treasuryId}/invoices:
+    get:
+      operationId: invoices
+      x-roles:
+      - maker
+      - operator
+      - approver
+      - auditor
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: cursor
+        in: query
+        schema:
+          $ref: '#/components/schemas/Text'
+      - name: q
+        in: query
+        schema:
+          $ref: '#/components/schemas/Text'
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Invoice'
+                  next:
+                    $ref: '#/components/schemas/Text'
+                  asOf:
+                    $ref: '#/components/schemas/Time'
+                required:
+                - items
+                - asOf
+                additionalProperties: false
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      operationId: createInvoice
+      x-roles:
+      - maker
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '201':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInvoiceInput'
+  /api/v1/treasuries/{treasuryId}/invoices/import:
+    post:
+      operationId: importInvoices
+      x-roles:
+      - maker
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ImportResult'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportInvoicesInput'
+  /api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/plans:
+    post:
+      operationId: createPlan
+      x-roles:
+      - maker
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: invoiceId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '201':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePlanInput'
+  /api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/decisions:
+    post:
+      operationId: decideInvoice
+      x-roles:
+      - operator
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: invoiceId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideInvoiceInput'
+  /api/v1/treasuries/{treasuryId}/plans/{planId}/evaluate:
+    post:
+      operationId: evaluatePlan
+      x-roles:
+      - maker
+      - approver
+      - operator
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: planId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvaluatePlanInput'
+  /api/v1/treasuries/{treasuryId}/plans/{planId}/intents:
+    post:
+      operationId: bindPlan
+      x-roles:
+      - maker
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: planId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '201':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BindPlanInput'
+  /api/v1/treasuries/{treasuryId}/intents/{intentId}/reject:
+    post:
+      operationId: rejectIntent
+      x-roles:
+      - approver
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: intentId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectIntentInput'
+  /api/v1/treasuries/{treasuryId}/intents/{intentId}/receipt:
+    get:
+      operationId: verifiedReceipt
+      x-roles:
+      - maker
+      - operator
+      - beneficiary
+      - auditor
+      - approver
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: intentId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/treasuries/{treasuryId}/intents/{intentId}/shares:
+    post:
+      operationId: createShare
+      x-roles:
+      - operator
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: intentId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '201':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Share'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateShareInput'
+  /api/v1/treasuries/{treasuryId}/shares/{receiptId}:
+    delete:
+      operationId: revokeShare
+      x-roles:
+      - operator
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: receiptId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/public/receipts/{receiptId}/verify:
+    post:
+      operationId: verifyShare
+      x-roles:
+      - public
+      security: []
+      parameters:
+      - name: receiptId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Projection'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyShareInput'
+  /api/v1/treasuries/{treasuryId}/incidents:
+    get:
+      operationId: incidents
+      x-roles:
+      - operator
+      - guardian
+      - treasury_admin
+      - auditor
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: cursor
+        in: query
+        schema:
+          $ref: '#/components/schemas/Text'
+      - name: q
+        in: query
+        schema:
+          $ref: '#/components/schemas/Text'
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Case'
+                  next:
+                    $ref: '#/components/schemas/Text'
+                  asOf:
+                    $ref: '#/components/schemas/Time'
+                required:
+                - items
+                - asOf
+                additionalProperties: false
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      operationId: assignIncident
+      x-roles:
+      - operator
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Case'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignIncidentInput'
+  /api/v1/treasuries/{treasuryId}/incidents/{incidentId}/resolve:
+    post:
+      operationId: resolveIncident
+      x-roles:
+      - operator
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: incidentId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Case'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveIncidentInput'
+  /api/v1/treasuries/{treasuryId}/routes/{routeId}/pause:
+    post:
+      operationId: pauseRoute
+      x-roles:
+      - guardian
+      - treasury_admin
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: routeId
+        required: true
+        schema:
+          $ref: '#/components/schemas/RouteId'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '202':
+          description: Prepared only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PauseRouteInput'
+  /api/v1/treasuries/{treasuryId}/routes/{routeId}/resume:
+    post:
+      operationId: resumeRoute
+      x-roles:
+      - treasury_admin
+      security:
+      - session: []
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: routeId
+        required: true
+        schema:
+          $ref: '#/components/schemas/RouteId'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Text'
+        in: header
+      responses:
+        '202':
+          description: Prepared only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResumeRouteInput'
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-orbitra
+  schemas:
+    Id:
+      type: string
+      minLength: 1
+      maxLength: 36
+      format: uuid
+    Time:
+      type: string
+      minLength: 1
+      maxLength: 20
+      format: date-time
+      pattern: Z$
+    Amount:
+      type: string
+      minLength: 1
+      maxLength: 38
+      pattern: ^(0|[1-9][0-9]{0,37})$
+    Hash:
+      type: string
+      minLength: 1
+      maxLength: 66
+      pattern: ^0x[a-f0-9]{64}$
+    RouteId:
+      type: string
+      enum:
+      - cctp-stellar-sepolia-usdc-v1
+      - cctp-sepolia-stellar-usdc-v1
+      - oft-stellar-sepolia-orblz-v1
+      - its-stellar-sepolia-orbax-v1
+    AssetId:
+      type: string
+      minLength: 1
+      maxLength: 150
+    NetworkId:
+      type: string
+      enum:
+      - stellar:testnet
+      - eip155:11155111
+    Address:
+      type: string
+      minLength: 1
+      maxLength: 56
+      pattern: ^(G[A-Z2-7]{55}|C[A-Z2-7]{55}|0x[a-f0-9]{40})$
+    Text:
+      type: string
+      minLength: 1
+      maxLength: 256
+    Flag:
+      type: boolean
+    Count:
+      type: integer
+      minimum: 0
+      maximum: 2147483647
+    Error:
+      type: object
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          $ref: '#/components/schemas/Text'
+        nextStep:
+          $ref: '#/components/schemas/Text'
+        retryable:
+          $ref: '#/components/schemas/Flag'
+        traceId:
+          $ref: '#/components/schemas/Id'
+      required:
+      - code
+      - message
+      - nextStep
+      - retryable
+      - traceId
+      additionalProperties: false
+    ErrorCode:
+      type: string
+      enum:
+      - INVALID_REQUEST
+      - SESSION_REQUIRED
+      - FORBIDDEN
+      - NOT_FOUND
+      - STATE_CONFLICT
+      - IDEMPOTENCY_MISMATCH
+      - STALE_QUOTE
+      - SUBMISSION_UNKNOWN
+      - TOO_LARGE
+      - POLICY_DENIED
+      - UNSUPPORTED_ROUTE
+      - INVALID_AMOUNT
+      - INVALID_PROOF
+      - RATE_LIMITED
+      - INTERNAL
+      - DEPENDENCY_UNAVAILABLE
+      - PAYEE_STALE
+      - ACCEPTANCE_PENDING
+      - DUTY_CONFLICT
+      - EVIDENCE_INCOMPLETE
+      - LEDGER_IDEMPOTENCY_CONFLICT
+      - ROUTE_OPERATION_UNSUPPORTED
+      - BENEFICIARY_FORMAT_INVALID
+      - AMOUNT_UNREPRESENTABLE
+      - IDEMPOTENCY_CONFLICT
+      - SIMULATION_UNAVAILABLE
+    Supplier:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        treasuryId:
+          $ref: '#/components/schemas/Id'
+        name:
+          $ref: '#/components/schemas/Text'
+        ownerId:
+          $ref: '#/components/schemas/Id'
+        status:
+          type: string
+          enum:
+          - PROPOSED
+          - VERIFIED
+          - SUSPENDED
+        revision:
+          $ref: '#/components/schemas/Count'
+      required:
+      - id
+      - treasuryId
+      - name
+      - ownerId
+      - status
+      - revision
+      additionalProperties: false
+    Payee:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        supplierId:
+          $ref: '#/components/schemas/Id'
+        version:
+          $ref: '#/components/schemas/Count'
+        network:
+          $ref: '#/components/schemas/NetworkId'
+        asset:
+          $ref: '#/components/schemas/AssetId'
+        address:
+          $ref: '#/components/schemas/Address'
+        state:
+          type: string
+          enum:
+          - PROPOSED
+          - VERIFIED
+          - SUSPENDED
+          - SUPERSEDED
+        verifiedBy:
+          $ref: '#/components/schemas/Id'
+        verifiedAt:
+          $ref: '#/components/schemas/Time'
+      required:
+      - id
+      - supplierId
+      - version
+      - network
+      - asset
+      - address
+      - state
+      additionalProperties: false
+    Invoice:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        supplierId:
+          $ref: '#/components/schemas/Id'
+        invoiceNumber:
+          $ref: '#/components/schemas/Text'
+        asset:
+          $ref: '#/components/schemas/AssetId'
+        scale:
+          $ref: '#/components/schemas/Count'
+        amount:
+          $ref: '#/components/schemas/Amount'
+        dueAt:
+          $ref: '#/components/schemas/Time'
+        outstanding:
+          $ref: '#/components/schemas/Amount'
+        state:
+          type: string
+          enum:
+          - OPEN
+          - RESERVED
+          - IN_FLIGHT
+          - FINANCE_ACCEPTANCE_PENDING
+          - PARTIAL
+          - DISPUTED
+          - PAID
+          - CLOSED
+        revision:
+          $ref: '#/components/schemas/Count'
+      required:
+      - id
+      - supplierId
+      - invoiceNumber
+      - asset
+      - scale
+      - amount
+      - dueAt
+      - outstanding
+      - state
+      - revision
+      additionalProperties: false
+    Leg:
+      type: object
+      properties:
+        position:
+          $ref: '#/components/schemas/Count'
+        beneficiary:
+          $ref: '#/components/schemas/Address'
+        payeeVersionId:
+          $ref: '#/components/schemas/Id'
+        minimum:
+          $ref: '#/components/schemas/Amount'
+        fixed:
+          $ref: '#/components/schemas/Amount'
+        bps:
+          $ref: '#/components/schemas/Count'
+      required:
+      - position
+      - beneficiary
+      - payeeVersionId
+      - minimum
+      additionalProperties: false
+      oneOf:
+      - required:
+        - fixed
+      - required:
+        - bps
+    Plan:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        obligationId:
+          $ref: '#/components/schemas/Id'
+        revision:
+          $ref: '#/components/schemas/Count'
+        legs:
+          type: array
+          items:
+            $ref: '#/components/schemas/Leg'
+          minItems: 1
+          maxItems: 5
+        digest:
+          $ref: '#/components/schemas/Hash'
+        quoteId:
+          $ref: '#/components/schemas/Id'
+        deadline:
+          $ref: '#/components/schemas/Time'
+        state:
+          type: string
+          enum:
+          - DRAFT
+          - APPROVING
+          - AUTHORIZED
+          - LOCKED
+          - SUPERSEDED
+      required:
+      - id
+      - obligationId
+      - revision
+      - legs
+      - digest
+      - quoteId
+      - deadline
+      - state
+      additionalProperties: false
+    ReceiptLeg:
+      type: object
+      properties:
+        legId:
+          $ref: '#/components/schemas/Hash'
+        beneficiary:
+          $ref: '#/components/schemas/Address'
+        net:
+          $ref: '#/components/schemas/Amount'
+        scale:
+          $ref: '#/components/schemas/Count'
+        asset:
+          $ref: '#/components/schemas/AssetId'
+        state:
+          type: string
+          enum:
+          - EXPECTED
+          - FUNDED
+          - RECOVERABLE
+          - APPLIED
+          - RECLAIMED
+        factId:
+          $ref: '#/components/schemas/Hash'
+        finality:
+          type: string
+          enum:
+          - UNKNOWN
+          - PROVISIONAL
+          - FINAL
+        attempt:
+          $ref: '#/components/schemas/Count'
+        fundedAt:
+          $ref: '#/components/schemas/Time'
+        eligibleAt:
+          $ref: '#/components/schemas/Time'
+      required:
+      - legId
+      - beneficiary
+      - net
+      - scale
+      - asset
+      - state
+      - finality
+      - attempt
+      additionalProperties: false
+    Receipt:
+      type: object
+      properties:
+        version:
+          $ref: '#/components/schemas/Text'
+        intentId:
+          $ref: '#/components/schemas/Id'
+        digest:
+          $ref: '#/components/schemas/Hash'
+        policyDigest:
+          $ref: '#/components/schemas/Hash'
+        manifestDigest:
+          $ref: '#/components/schemas/Hash'
+        buildDigest:
+          $ref: '#/components/schemas/Hash'
+        sourceFactId:
+          $ref: '#/components/schemas/Hash'
+        providerId:
+          $ref: '#/components/schemas/Text'
+        destinationFactId:
+          $ref: '#/components/schemas/Hash'
+        legs:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReceiptLeg'
+          minItems: 1
+          maxItems: 5
+        feeAtoms:
+          $ref: '#/components/schemas/Amount'
+        sponsorAtoms:
+          $ref: '#/components/schemas/Amount'
+        reconciliation:
+          type: string
+          enum:
+          - UNKNOWN
+          - MATCHED
+          - CONFLICT
+      required:
+      - version
+      - intentId
+      - digest
+      - policyDigest
+      - manifestDigest
+      - buildDigest
+      - legs
+      - feeAtoms
+      - sponsorAtoms
+      - reconciliation
+      additionalProperties: false
+    Case:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        rule:
+          $ref: '#/components/schemas/Text'
+        state:
+          type: string
+          enum:
+          - OPEN
+          - INVESTIGATING
+          - RESOLVED
+        ownerId:
+          $ref: '#/components/schemas/Id'
+        observedAt:
+          $ref: '#/components/schemas/Time'
+        revision:
+          $ref: '#/components/schemas/Count'
+      required:
+      - id
+      - rule
+      - state
+      - ownerId
+      - observedAt
+      - revision
+      additionalProperties: false
+    Decision:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        rule:
+          $ref: '#/components/schemas/Text'
+        observed:
+          $ref: '#/components/schemas/Text'
+        threshold:
+          $ref: '#/components/schemas/Text'
+        asOf:
+          $ref: '#/components/schemas/Time'
+        nextStep:
+          $ref: '#/components/schemas/Text'
+        state:
+          type: string
+          enum:
+          - ALLOW
+          - HOLD
+          - BLOCK
+      required:
+      - id
+      - rule
+      - observed
+      - threshold
+      - asOf
+      - nextStep
+      - state
+      additionalProperties: false
+    Proof:
+      type: object
+      properties:
+        nonce:
+          $ref: '#/components/schemas/Hash'
+        expiresAt:
+          $ref: '#/components/schemas/Time'
+        challenge:
+          $ref: '#/components/schemas/Text'
+      required:
+      - nonce
+      - expiresAt
+      - challenge
+      additionalProperties: false
+    Share:
+      type: object
+      properties:
+        receiptId:
+          $ref: '#/components/schemas/Id'
+        expiresAt:
+          $ref: '#/components/schemas/Time'
+        token:
+          $ref: '#/components/schemas/Text'
+      required:
+      - receiptId
+      - expiresAt
+      - token
+      additionalProperties: false
+    Projection:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/Text'
+        asset:
+          $ref: '#/components/schemas/AssetId'
+        amount:
+          $ref: '#/components/schemas/Amount'
+        scale:
+          $ref: '#/components/schemas/Count'
+        verifiedAt:
+          $ref: '#/components/schemas/Time'
+        scope:
+          $ref: '#/components/schemas/Text'
+      required:
+      - status
+      - scope
+      additionalProperties: false
+    ImportResult:
+      type: object
+      properties:
+        index:
+          $ref: '#/components/schemas/Count'
+        reason:
+          $ref: '#/components/schemas/Text'
+        obligationId:
+          $ref: '#/components/schemas/Id'
+      required:
+      - index
+      - reason
+      additionalProperties: false
+    File:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        digest:
+          $ref: '#/components/schemas/Hash'
+      required:
+      - id
+      - digest
+      additionalProperties: false
+    Ack:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        revision:
+          $ref: '#/components/schemas/Count'
+      required:
+      - id
+      - revision
+      additionalProperties: false
+    CreateSupplierInput:
+      type: object
+      properties:
+        name:
+          $ref: '#/components/schemas/Text'
+        ownerId:
+          $ref: '#/components/schemas/Id'
+      required:
+      - name
+      - ownerId
+      additionalProperties: false
+    RevisePayeeInput:
+      type: object
+      properties:
+        revision:
+          $ref: '#/components/schemas/Count'
+        network:
+          $ref: '#/components/schemas/NetworkId'
+        asset:
+          $ref: '#/components/schemas/AssetId'
+        address:
+          $ref: '#/components/schemas/Address'
+      required:
+      - revision
+      - network
+      - asset
+      - address
+      additionalProperties: false
+    PayeeChallengeInput:
+      type: object
+      properties:
+        revision:
+          $ref: '#/components/schemas/Count'
+      required:
+      - revision
+      additionalProperties: false
+    VerifyPayeeInput:
+      type: object
+      properties:
+        revision:
+          $ref: '#/components/schemas/Count'
+        nonce:
+          $ref: '#/components/schemas/Hash'
+        signature:
+          $ref: '#/components/schemas/Text'
+      required:
+      - revision
+      - nonce
+      - signature
+      additionalProperties: false
+    CreateInvoiceInput:
+      type: object
+      properties:
+        supplierId:
+          $ref: '#/components/schemas/Id'
+        invoiceNumber:
+          $ref: '#/components/schemas/Text'
+        asset:
+          $ref: '#/components/schemas/AssetId'
+        scale:
+          $ref: '#/components/schemas/Count'
+        amount:
+          $ref: '#/components/schemas/Amount'
+        dueAt:
+          $ref: '#/components/schemas/Time'
+        attachmentId:
+          $ref: '#/components/schemas/Id'
+        attachmentDigest:
+          $ref: '#/components/schemas/Hash'
+      required:
+      - supplierId
+      - invoiceNumber
+      - asset
+      - scale
+      - amount
+      - dueAt
+      - attachmentId
+      - attachmentDigest
+      additionalProperties: false
+    ImportInvoicesInput:
+      type: object
+      properties:
+        dryRun:
+          $ref: '#/components/schemas/Flag'
+        batchDigest:
+          $ref: '#/components/schemas/Hash'
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/CreateInvoiceInput'
+      required:
+      - dryRun
+      - rows
+      additionalProperties: false
+    CreatePlanInput:
+      type: object
+      properties:
+        revision:
+          $ref: '#/components/schemas/Count'
+        quoteId:
+          $ref: '#/components/schemas/Id'
+        legs:
+          type: array
+          items:
+            $ref: '#/components/schemas/Leg'
+        policyId:
+          $ref: '#/components/schemas/Id'
+        deadline:
+          $ref: '#/components/schemas/Time'
+      required:
+      - revision
+      - quoteId
+      - legs
+      - policyId
+      - deadline
+      additionalProperties: false
+    DecideInvoiceInput:
+      type: object
+      properties:
+        revision:
+          $ref: '#/components/schemas/Count'
+        decision:
+          type: string
+          enum:
+          - ACCEPT
+          - DISPUTE
+          - RESOLVE
+          - CLOSE
+        factId:
+          $ref: '#/components/schemas/Hash'
+        legId:
+          $ref: '#/components/schemas/Hash'
+        amount:
+          $ref: '#/components/schemas/Amount'
+        reason:
+          $ref: '#/components/schemas/Text'
+      required:
+      - revision
+      - decision
+      - factId
+      - legId
+      - amount
+      - reason
+      additionalProperties: false
+    EvaluatePlanInput:
+      type: object
+      properties:
+        revision:
+          $ref: '#/components/schemas/Count'
+        digest:
+          $ref: '#/components/schemas/Hash'
+      required:
+      - revision
+      - digest
+      additionalProperties: false
+    BindPlanInput:
+      type: object
+      properties:
+        revision:
+          $ref: '#/components/schemas/Count'
+        digest:
+          $ref: '#/components/schemas/Hash'
+        nonce:
+          $ref: '#/components/schemas/Hash'
+      required:
+      - revision
+      - digest
+      - nonce
+      additionalProperties: false
+    RejectIntentInput:
+      type: object
+      properties:
+        digest:
+          $ref: '#/components/schemas/Hash'
+        reason:
+          $ref: '#/components/schemas/Text'
+      required:
+      - digest
+      - reason
+      additionalProperties: false
+    CreateShareInput:
+      type: object
+      properties:
+        digest:
+          $ref: '#/components/schemas/Hash'
+        expiresAt:
+          $ref: '#/components/schemas/Time'
+        showAmount:
+          $ref: '#/components/schemas/Flag'
+        consentId:
+          $ref: '#/components/schemas/Id'
+      required:
+      - digest
+      - expiresAt
+      - showAmount
+      - consentId
+      additionalProperties: false
+    VerifyShareInput:
+      type: object
+      properties:
+        token:
+          $ref: '#/components/schemas/Text'
+      required:
+      - token
+      additionalProperties: false
+    AssignIncidentInput:
+      type: object
+      properties:
+        rule:
+          $ref: '#/components/schemas/Text'
+        subjectId:
+          $ref: '#/components/schemas/Id'
+        ownerId:
+          $ref: '#/components/schemas/Id'
+        reason:
+          $ref: '#/components/schemas/Text'
+      required:
+      - rule
+      - subjectId
+      - ownerId
+      - reason
+      additionalProperties: false
+    ResolveIncidentInput:
+      type: object
+      properties:
+        revision:
+          $ref: '#/components/schemas/Count'
+        factId:
+          $ref: '#/components/schemas/Hash'
+        reason:
+          $ref: '#/components/schemas/Text'
+      required:
+      - revision
+      - factId
+      - reason
+      additionalProperties: false
+    PauseRouteInput:
+      type: object
+      properties:
+        reason:
+          $ref: '#/components/schemas/Text'
+        revision:
+          $ref: '#/components/schemas/Count'
+      required:
+      - reason
+      - revision
+      additionalProperties: false
+    ResumeRouteInput:
+      type: object
+      properties:
+        reason:
+          $ref: '#/components/schemas/Text'
+        revision:
+          $ref: '#/components/schemas/Count'
+      required:
+      - reason
+      - revision
+      additionalProperties: false

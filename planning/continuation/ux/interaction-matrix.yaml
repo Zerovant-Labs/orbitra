@@ -1,0 +1,1798 @@
+- route: /
+  actor: public
+  control: Try a failure scenario
+  prerequisite: Available public resource
+  event: go:/demo
+  request: go:/demo
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /demo
+  next: /demo
+  focus: destination h1
+  test: UI-home-01
+- route: /
+  actor: public
+  control: Open testnet app
+  prerequisite: Available public resource
+  event: go:/app/onboarding
+  request: go:/app/onboarding
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /app/onboarding
+  next: /app/onboarding
+  focus: destination h1
+  test: UI-home-02
+- route: /
+  actor: public
+  control: Read documentation
+  prerequisite: Available public resource
+  event: go:/docs
+  request: go:/docs
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /docs
+  next: /docs
+  focus: destination h1
+  test: UI-home-03
+- route: /product
+  actor: public
+  control: Explore the workflow
+  prerequisite: Available public resource
+  event: go:/how-it-works
+  request: go:/how-it-works
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /how-it-works
+  next: /how-it-works
+  focus: destination h1
+  test: UI-product-01
+- route: /product
+  actor: public
+  control: Inspect a receipt
+  prerequisite: Available public resource
+  event: go:/demo
+  request: go:/demo
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /demo
+  next: /demo
+  focus: destination h1
+  test: UI-product-02
+- route: /how-it-works
+  actor: public
+  control: Inspect a failure
+  prerequisite: Available public resource
+  event: go:/demo
+  request: go:/demo
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /demo
+  next: /demo
+  focus: destination h1
+  test: UI-how-01
+- route: /how-it-works
+  actor: public
+  control: Check supported directions
+  prerequisite: Available public resource
+  event: go:/integrations
+  request: go:/integrations
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /integrations
+  next: /integrations
+  focus: destination h1
+  test: UI-how-02
+- route: /integrations
+  actor: public
+  control: Filter directions
+  prerequisite: Available public resource
+  event: local:filter
+  request: local:filter
+  mutation: presentation only
+  confirmation: none
+  authority: none
+  feedback: Announce filter directions result
+  next: /integrations
+  focus: retain trigger, announce status or focus error summary
+  test: UI-integrations-01
+- route: /integrations
+  actor: public
+  control: Inspect evidence
+  prerequisite: Available public resource
+  event: go:/demo
+  request: go:/demo
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /demo
+  next: /demo
+  focus: destination h1
+  test: UI-integrations-02
+- route: /integrations
+  actor: public
+  control: View status
+  prerequisite: Available public resource
+  event: go:/status
+  request: go:/status
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /status
+  next: /status
+  focus: destination h1
+  test: UI-integrations-03
+- route: /security
+  actor: public
+  control: Read limitations
+  prerequisite: Available public resource
+  event: go:/docs
+  request: go:/docs
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /docs
+  next: /docs
+  focus: destination h1
+  test: UI-security-01
+- route: /security
+  actor: public
+  control: Check status
+  prerequisite: Available public resource
+  event: go:/status
+  request: go:/status
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /status
+  next: /status
+  focus: destination h1
+  test: UI-security-02
+- route: /developers
+  actor: public
+  control: Copy example
+  prerequisite: Available public resource
+  event: local:copy
+  request: local:copy
+  mutation: presentation only
+  confirmation: none
+  authority: none
+  feedback: Announce copy example result
+  next: /developers
+  focus: retain trigger, announce status or focus error summary
+  test: UI-developers-01
+- route: /developers
+  actor: public
+  control: Open API reference
+  prerequisite: Available public resource
+  event: go:/docs
+  request: go:/docs
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /docs
+  next: /docs
+  focus: destination h1
+  test: UI-developers-02
+- route: /developers
+  actor: public
+  control: Try a scenario
+  prerequisite: Available public resource
+  event: go:/demo
+  request: go:/demo
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /demo
+  next: /demo
+  focus: destination h1
+  test: UI-developers-03
+- route: /demo
+  actor: public
+  control: Choose scenario
+  prerequisite: Available public resource
+  event: local:scenario
+  request: local:scenario
+  mutation: presentation only
+  confirmation: none
+  authority: none
+  feedback: Announce choose scenario result
+  next: /demo
+  focus: retain trigger, announce status or focus error summary
+  test: UI-demo-01
+- route: /demo
+  actor: public
+  control: Switch simulated role
+  prerequisite: Available public resource
+  event: local:role
+  request: local:role
+  mutation: presentation only
+  confirmation: none
+  authority: none
+  feedback: Announce switch simulated role result
+  next: /demo
+  focus: retain trigger, announce status or focus error summary
+  test: UI-demo-02
+- route: /demo
+  actor: public
+  control: Advance one step
+  prerequisite: Available public resource
+  event: local:step
+  request: local:step
+  mutation: presentation only
+  confirmation: none
+  authority: none
+  feedback: Announce advance one step result
+  next: /demo
+  focus: retain trigger, announce status or focus error summary
+  test: UI-demo-03
+- route: /demo
+  actor: public
+  control: Replay historical evidence
+  prerequisite: Available public resource
+  event: local:history
+  request: local:history
+  mutation: presentation only
+  confirmation: none
+  authority: none
+  feedback: Announce replay historical evidence result
+  next: /demo
+  focus: retain trigger, announce status or focus error summary
+  test: UI-demo-04
+- route: /demo
+  actor: public
+  control: Reset Lab
+  prerequisite: Available public resource
+  event: local:reset
+  request: local:reset
+  mutation: presentation only
+  confirmation: none
+  authority: none
+  feedback: Announce reset lab result
+  next: /demo
+  focus: retain trigger, announce status or focus error summary
+  test: UI-demo-05
+- route: /status
+  actor: public
+  control: Refresh observations
+  prerequisite: Validate input, origin, rate and freshness
+  event: health
+  request: GET /healthz
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /status
+  focus: retain trigger, announce status or focus error summary
+  test: UI-status-01
+- route: /status
+  actor: public
+  control: Check readiness
+  prerequisite: Validate input, origin, rate and freshness
+  event: ready
+  request: GET /readyz
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /status
+  focus: retain trigger, announce status or focus error summary
+  test: UI-status-02
+- route: /status
+  actor: public
+  control: Inspect capabilities
+  prerequisite: Validate input, origin, rate and freshness
+  event: capabilities
+  request: GET /api/v1/capabilities
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /status
+  focus: retain trigger, announce status or focus error summary
+  test: UI-status-03
+- route: /docs/[[...slug]]
+  actor: public
+  control: Search docs
+  prerequisite: Available public resource
+  event: local:search
+  request: local:search
+  mutation: presentation only
+  confirmation: none
+  authority: none
+  feedback: Announce search docs result
+  next: /docs/[[...slug]]
+  focus: retain trigger, announce status or focus error summary
+  test: UI-docs-01
+- route: /docs/[[...slug]]
+  actor: public
+  control: Copy command
+  prerequisite: Available public resource
+  event: local:copy
+  request: local:copy
+  mutation: presentation only
+  confirmation: none
+  authority: none
+  feedback: Announce copy command result
+  next: /docs/[[...slug]]
+  focus: retain trigger, announce status or focus error summary
+  test: UI-docs-02
+- route: /docs/[[...slug]]
+  actor: public
+  control: Next article
+  prerequisite: Available public resource
+  event: local:next
+  request: local:next
+  mutation: presentation only
+  confirmation: none
+  authority: none
+  feedback: Announce next article result
+  next: /docs/[[...slug]]
+  focus: retain trigger, announce status or focus error summary
+  test: UI-docs-03
+- route: /about
+  actor: public
+  control: How it works
+  prerequisite: Available public resource
+  event: go:/how-it-works
+  request: go:/how-it-works
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /how-it-works
+  next: /how-it-works
+  focus: destination h1
+  test: UI-about-01
+- route: /privacy
+  actor: public
+  control: Read security details
+  prerequisite: Available public resource
+  event: go:/security
+  request: go:/security
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /security
+  next: /security
+  focus: destination h1
+  test: UI-privacy-01
+- route: /terms
+  actor: public
+  control: Read privacy information
+  prerequisite: Available public resource
+  event: go:/privacy
+  request: go:/privacy
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /privacy
+  next: /privacy
+  focus: destination h1
+  test: UI-terms-01
+- route: /404 (not-found)
+  actor: public
+  control: Go home
+  prerequisite: Available public resource
+  event: go:/
+  request: go:/
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /
+  next: /
+  focus: destination h1
+  test: UI-not-found-01
+- route: error boundary
+  actor: public
+  control: Reload view
+  prerequisite: Available public resource
+  event: local:reload
+  request: local:reload
+  mutation: presentation only
+  confirmation: none
+  authority: none
+  feedback: Announce reload view result
+  next: error boundary
+  focus: retain trigger, announce status or focus error summary
+  test: UI-error-01
+- route: error boundary
+  actor: public
+  control: Check service status
+  prerequisite: Available public resource
+  event: go:/status
+  request: go:/status
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /status
+  next: /status
+  focus: destination h1
+  test: UI-error-02
+- route: /app
+  actor: member
+  control: View balances
+  prerequisite: Authorize member and verify active object revision
+  event: balances
+  request: GET /api/v1/treasuries/{treasuryId}/balances
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app
+  focus: retain trigger, announce status or focus error summary
+  test: UI-overview-01
+- route: /app
+  actor: member
+  control: Review approvals
+  prerequisite: Loaded, current scope and selected object
+  event: go:/app/approvals
+  request: go:/app/approvals
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /app/approvals
+  next: /app/approvals
+  focus: destination h1
+  test: UI-overview-02
+- route: /app
+  actor: member
+  control: Investigate exceptions
+  prerequisite: Loaded, current scope and selected object
+  event: go:/app/recovery
+  request: go:/app/recovery
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /app/recovery
+  next: /app/recovery
+  focus: destination h1
+  test: UI-overview-03
+- route: /app
+  actor: member
+  control: View ledger
+  prerequisite: Loaded, current scope and selected object
+  event: go:/app/ledger
+  request: go:/app/ledger
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /app/ledger
+  next: /app/ledger
+  focus: destination h1
+  test: UI-overview-04
+- route: /app/onboarding
+  actor: public
+  control: Connect wallet
+  prerequisite: Loaded, current scope and selected object
+  event: local:wallet
+  request: local:wallet
+  mutation: presentation only
+  confirmation: none
+  authority: none
+  feedback: Announce connect wallet result
+  next: /app/onboarding
+  focus: retain trigger, announce status or focus error summary
+  test: UI-onboarding-01
+- route: /app/onboarding
+  actor: public
+  control: Request sign-in
+  prerequisite: Validate input, origin, rate and freshness
+  event: challenge
+  request: POST /api/v1/auth/challenge
+  mutation: challenge
+  confirmation: none
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/onboarding
+  focus: retain trigger, announce status or focus error summary
+  test: UI-onboarding-02
+- route: /app/onboarding
+  actor: public
+  control: Sign in
+  prerequisite: Validate input, origin, rate and freshness
+  event: verify
+  request: POST /api/v1/auth/verify
+  mutation: verify
+  confirmation: Show precise scope and require explicit confirmation
+  authority: wallet ownership proof only
+  feedback: Refresh verified result before continuing
+  next: /app/onboarding
+  focus: retain trigger, announce status or focus error summary
+  test: UI-onboarding-03
+- route: /app/onboarding
+  actor: public
+  control: Start registration
+  prerequisite: Validate input, origin, rate and freshness
+  event: registerChallenge
+  request: POST /api/v1/auth/register/challenge
+  mutation: registerChallenge
+  confirmation: none
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/onboarding
+  focus: retain trigger, announce status or focus error summary
+  test: UI-onboarding-04
+- route: /app/onboarding
+  actor: public
+  control: Create organization
+  prerequisite: Validate input, origin, rate and freshness
+  event: registerVerify
+  request: POST /api/v1/auth/register/verify
+  mutation: registerVerify
+  confirmation: Show precise scope and require explicit confirmation
+  authority: wallet ownership proof only
+  feedback: Refresh verified result before continuing
+  next: /app/onboarding
+  focus: retain trigger, announce status or focus error summary
+  test: UI-onboarding-05
+- route: /app/onboarding
+  actor: public
+  control: Check invitation
+  prerequisite: Validate input, origin, rate and freshness
+  event: inviteChallenge
+  request: POST /api/v1/auth/invitations/challenge
+  mutation: inviteChallenge
+  confirmation: none
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/onboarding
+  focus: retain trigger, announce status or focus error summary
+  test: UI-onboarding-06
+- route: /app/onboarding
+  actor: public
+  control: Accept invitation
+  prerequisite: Validate input, origin, rate and freshness
+  event: inviteAccept
+  request: POST /api/v1/auth/invitations/accept
+  mutation: inviteAccept
+  confirmation: Show precise scope and require explicit confirmation
+  authority: wallet ownership proof only
+  feedback: Refresh verified result before continuing
+  next: /app/onboarding
+  focus: retain trigger, announce status or focus error summary
+  test: UI-onboarding-07
+- route: /app/onboarding
+  actor: member
+  control: Select organization
+  prerequisite: Authorize member and verify active object revision
+  event: selectOrganization
+  request: POST /api/v1/auth/select-organization
+  mutation: selectOrganization
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/onboarding
+  focus: retain trigger, announce status or focus error summary
+  test: UI-onboarding-08
+- route: /app/onboarding
+  actor: public
+  control: Continue to treasury
+  prerequisite: Loaded, current scope and selected object
+  event: go:/app/treasuries
+  request: go:/app/treasuries
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /app/treasuries
+  next: /app/treasuries
+  focus: destination h1
+  test: UI-onboarding-09
+- route: /app/treasuries
+  actor: member
+  control: Select treasury
+  prerequisite: Authorize member and verify active object revision
+  event: treasuries
+  request: GET /api/v1/treasuries
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/treasuries
+  focus: retain trigger, announce status or focus error summary
+  test: UI-treasuries-01
+- route: /app/treasuries
+  actor: treasury_admin
+  control: Create treasury
+  prerequisite: Authorize treasury_admin and verify active object revision
+  event: createTreasury
+  request: POST /api/v1/treasuries
+  mutation: createTreasury
+  confirmation: Show precise scope and require explicit confirmation
+  authority: prepare only, require exact signer at handoff
+  feedback: Prepared for review. No confirmed effect yet.
+  next: /app/treasuries
+  focus: retain trigger, announce status or focus error summary
+  test: UI-treasuries-02
+- route: /app/treasuries
+  actor: treasury_admin
+  control: Prepare funding
+  prerequisite: Authorize treasury_admin and verify active object revision
+  event: prepareFunding
+  request: POST /api/v1/treasuries/{treasuryId}/funding/prepare
+  mutation: prepareFunding
+  confirmation: Show precise scope and require explicit confirmation
+  authority: prepare only, require exact signer at handoff
+  feedback: Prepared for review. No confirmed effect yet.
+  next: /app/treasuries
+  focus: retain trigger, announce status or focus error summary
+  test: UI-treasuries-03
+- route: /app/treasuries
+  actor: bound_signer
+  control: Sign and submit
+  prerequisite: Authorize bound_signer and verify active object revision
+  event: broadcastPreparation
+  request: POST /api/v1/preparations/{preparationId}/broadcast
+  mutation: broadcastPreparation
+  confirmation: Show precise scope and require explicit confirmation
+  authority: verified prepared signer only
+  feedback: Submitted for verification. Check original transaction.
+  next: /app/treasuries
+  focus: retain trigger, announce status or focus error summary
+  test: UI-treasuries-04
+- route: /app/treasuries
+  actor: member
+  control: Check deployment
+  prerequisite: Authorize member and verify active object revision
+  event: getPreparation
+  request: GET /api/v1/preparations/{preparationId}
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/treasuries
+  focus: retain trigger, announce status or focus error summary
+  test: UI-treasuries-05
+- route: /app/treasuries
+  actor: member
+  control: Link account
+  prerequisite: Loaded, current scope and selected object
+  event: go:/app/accounts
+  request: go:/app/accounts
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /app/accounts
+  next: /app/accounts
+  focus: destination h1
+  test: UI-treasuries-06
+- route: /app/accounts
+  actor: member
+  control: Refresh accounts
+  prerequisite: Authorize member and verify active object revision
+  event: accounts
+  request: GET /api/v1/treasuries/{treasuryId}/accounts
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/accounts
+  focus: retain trigger, announce status or focus error summary
+  test: UI-accounts-01
+- route: /app/accounts
+  actor: treasury_admin
+  control: Request account proof
+  prerequisite: Authorize treasury_admin and verify active object revision
+  event: linkAccountChallenge
+  request: POST /api/v1/treasuries/{treasuryId}/accounts/challenge
+  mutation: linkAccountChallenge
+  confirmation: none
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/accounts
+  focus: retain trigger, announce status or focus error summary
+  test: UI-accounts-02
+- route: /app/accounts
+  actor: public
+  control: Verify account
+  prerequisite: Validate input, origin, rate and freshness
+  event: verify
+  request: POST /api/v1/auth/verify
+  mutation: verify
+  confirmation: Show precise scope and require explicit confirmation
+  authority: wallet ownership proof only
+  feedback: Refresh verified result before continuing
+  next: /app/accounts
+  focus: retain trigger, announce status or focus error summary
+  test: UI-accounts-03
+- route: /app/accounts
+  actor: treasury_admin
+  control: Link account
+  prerequisite: Authorize treasury_admin and verify active object revision
+  event: linkAccount
+  request: POST /api/v1/treasuries/{treasuryId}/accounts
+  mutation: linkAccount
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/accounts
+  focus: retain trigger, announce status or focus error summary
+  test: UI-accounts-04
+- route: /app/accounts
+  actor: treasury_admin
+  control: Unlink account
+  prerequisite: Authorize treasury_admin and verify active object revision
+  event: unlink
+  request: DELETE /api/v1/treasuries/{treasuryId}/accounts/{accountId}
+  mutation: unlink
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/accounts
+  focus: retain trigger, announce status or focus error summary
+  test: UI-accounts-05
+- route: /app/policies
+  actor: member
+  control: Inspect version
+  prerequisite: Authorize member and verify active object revision
+  event: policy
+  request: GET /api/v1/treasuries/{treasuryId}/policies/{policyId}
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/policies
+  focus: retain trigger, announce status or focus error summary
+  test: UI-policies-01
+- route: /app/policies
+  actor: member
+  control: Create policy
+  prerequisite: Loaded, current scope and selected object
+  event: go:/app/policies/new
+  request: go:/app/policies/new
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /app/policies/new
+  next: /app/policies/new
+  focus: destination h1
+  test: UI-policies-02
+- route: /app/policies
+  actor: member
+  control: Preview effects
+  prerequisite: Authorize member and verify active object revision
+  event: simulate
+  request: POST /api/v1/treasuries/{treasuryId}/policies/{policyId}/simulate
+  mutation: simulate
+  confirmation: none
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/policies
+  focus: retain trigger, announce status or focus error summary
+  test: UI-policies-03
+- route: /app/policies
+  actor: treasury_admin
+  control: Request activation
+  prerequisite: Authorize treasury_admin and verify active object revision
+  event: activate
+  request: POST /api/v1/treasuries/{treasuryId}/policies/{policyId}/activate
+  mutation: activate
+  confirmation: Show precise scope and require explicit confirmation
+  authority: prepare only, require exact signer at handoff
+  feedback: Prepared for review. No confirmed effect yet.
+  next: /app/policies
+  focus: retain trigger, announce status or focus error summary
+  test: UI-policies-04
+- route: /app/policies
+  actor: treasury_admin
+  control: Revoke policy
+  prerequisite: Authorize treasury_admin and verify active object revision
+  event: revokePolicy
+  request: POST /api/v1/treasuries/{treasuryId}/policies/{policyId}/revoke
+  mutation: revokePolicy
+  confirmation: Show precise scope and require explicit confirmation
+  authority: prepare only, require exact signer at handoff
+  feedback: Prepared for review. No confirmed effect yet.
+  next: /app/policies
+  focus: retain trigger, announce status or focus error summary
+  test: UI-policies-05
+- route: /app/policies/new
+  actor: treasury_admin
+  control: Save draft
+  prerequisite: Authorize treasury_admin and verify active object revision
+  event: createPolicy
+  request: POST /api/v1/treasuries/{treasuryId}/policies
+  mutation: createPolicy
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/policies/new
+  focus: retain trigger, announce status or focus error summary
+  test: UI-new-policy-01
+- route: /app/policies/new
+  actor: member
+  control: Test limits
+  prerequisite: Authorize member and verify active object revision
+  event: simulate
+  request: POST /api/v1/treasuries/{treasuryId}/policies/{policyId}/simulate
+  mutation: simulate
+  confirmation: none
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/policies/new
+  focus: retain trigger, announce status or focus error summary
+  test: UI-new-policy-02
+- route: /app/policies/new
+  actor: member
+  control: Review versions
+  prerequisite: Loaded, current scope and selected object
+  event: go:/app/policies
+  request: go:/app/policies
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /app/policies
+  next: /app/policies
+  focus: destination h1
+  test: UI-new-policy-03
+- route: /app/agents
+  actor: member
+  control: Inspect delegations
+  prerequisite: Authorize member and verify active object revision
+  event: delegations
+  request: GET /api/v1/treasuries/{treasuryId}/delegations
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/agents
+  focus: retain trigger, announce status or focus error summary
+  test: UI-agents-01
+- route: /app/agents
+  actor: treasury_admin
+  control: Request grant
+  prerequisite: Authorize treasury_admin and verify active object revision
+  event: delegate
+  request: POST /api/v1/treasuries/{treasuryId}/delegations
+  mutation: delegate
+  confirmation: Show precise scope and require explicit confirmation
+  authority: prepare only, require exact signer at handoff
+  feedback: Prepared for review. No confirmed effect yet.
+  next: /app/agents
+  focus: retain trigger, announce status or focus error summary
+  test: UI-agents-02
+- route: /app/agents
+  actor: treasury_admin
+  control: Revoke grant
+  prerequisite: Authorize treasury_admin and verify active object revision
+  event: revokeDelegation
+  request: POST /api/v1/treasuries/{treasuryId}/delegations/{delegationId}/revoke
+  mutation: revokeDelegation
+  confirmation: Show precise scope and require explicit confirmation
+  authority: prepare only, require exact signer at handoff
+  feedback: Prepared for review. No confirmed effect yet.
+  next: /app/agents
+  focus: retain trigger, announce status or focus error summary
+  test: UI-agents-03
+- route: /app/agents
+  actor: delegate,maker,operator
+  control: Create proposal
+  prerequisite: Authorize delegate,maker,operator and verify active object revision
+  event: propose
+  request: POST /api/v1/treasuries/{treasuryId}/agent-proposals
+  mutation: propose
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/agents
+  focus: retain trigger, announce status or focus error summary
+  test: UI-agents-04
+- route: /app/agents
+  actor: member
+  control: View proposals
+  prerequisite: Authorize member and verify active object revision
+  event: proposals
+  request: GET /api/v1/treasuries/{treasuryId}/agent-proposals
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/agents
+  focus: retain trigger, announce status or focus error summary
+  test: UI-agents-05
+- route: /app/transfers
+  actor: member
+  control: Find payments
+  prerequisite: Authorize member and verify active object revision
+  event: intents
+  request: GET /api/v1/treasuries/{treasuryId}/intents
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/transfers
+  focus: retain trigger, announce status or focus error summary
+  test: UI-transfers-01
+- route: /app/transfers
+  actor: member
+  control: Save filter
+  prerequisite: Loaded, current scope and selected object
+  event: local:save
+  request: local:save
+  mutation: presentation only
+  confirmation: none
+  authority: none
+  feedback: Announce save filter result
+  next: /app/transfers
+  focus: retain trigger, announce status or focus error summary
+  test: UI-transfers-02
+- route: /app/transfers
+  actor: member
+  control: Open payment
+  prerequisite: Loaded, current scope and selected object
+  event: go:/app/transfers/[intentId]
+  request: go:/app/transfers/[intentId]
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /app/transfers/[intentId]
+  next: /app/transfers/[intentId]
+  focus: destination h1
+  test: UI-transfers-03
+- route: /app/transfers
+  actor: member
+  control: New payment
+  prerequisite: Loaded, current scope and selected object
+  event: go:/app/transfers/new
+  request: go:/app/transfers/new
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /app/transfers/new
+  next: /app/transfers/new
+  focus: destination h1
+  test: UI-transfers-04
+- route: /app/transfers/new
+  actor: public
+  control: Check routes
+  prerequisite: Validate input, origin, rate and freshness
+  event: routes
+  request: GET /api/v1/routes
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/transfers/new
+  focus: retain trigger, announce status or focus error summary
+  test: UI-transfer-form-01
+- route: /app/transfers/new
+  actor: delegate,maker,operator
+  control: Request quote
+  prerequisite: Authorize delegate,maker,operator and verify active object revision
+  event: quote
+  request: POST /api/v1/quotes
+  mutation: quote
+  confirmation: none
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/transfers/new
+  focus: retain trigger, announce status or focus error summary
+  test: UI-transfer-form-02
+- route: /app/transfers/new
+  actor: maker
+  control: Save payment plan
+  prerequisite: Authorize maker and verify active object revision
+  event: createPlan
+  request: POST /api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/plans
+  mutation: createPlan
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/transfers/new
+  focus: retain trigger, announce status or focus error summary
+  test: UI-transfer-form-03
+- route: /app/transfers/new
+  actor: maker,approver,operator
+  control: Simulate plan
+  prerequisite: Authorize maker,approver,operator and verify active object revision
+  event: evaluatePlan
+  request: POST /api/v1/treasuries/{treasuryId}/plans/{planId}/evaluate
+  mutation: evaluatePlan
+  confirmation: none
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/transfers/new
+  focus: retain trigger, announce status or focus error summary
+  test: UI-transfer-form-04
+- route: /app/transfers/new
+  actor: maker
+  control: Request approvals
+  prerequisite: Authorize maker and verify active object revision
+  event: bindPlan
+  request: POST /api/v1/treasuries/{treasuryId}/plans/{planId}/intents
+  mutation: bindPlan
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/transfers/new
+  focus: retain trigger, announce status or focus error summary
+  test: UI-transfer-form-05
+- route: /app/transfers/new
+  actor: member
+  control: Review pending approvals
+  prerequisite: Loaded, current scope and selected object
+  event: go:/app/approvals
+  request: go:/app/approvals
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /app/approvals
+  next: /app/approvals
+  focus: destination h1
+  test: UI-transfer-form-06
+- route: /app/transfers/[intentId]
+  actor: member
+  control: Refresh payment
+  prerequisite: Authorize member and verify active object revision
+  event: intent
+  request: GET /api/v1/intents/{intentId}
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/transfers/[intentId]
+  focus: retain trigger, announce status or focus error summary
+  test: UI-transfer-detail-01
+- route: /app/transfers/[intentId]
+  actor: member
+  control: View timeline
+  prerequisite: Authorize member and verify active object revision
+  event: timeline
+  request: GET /api/v1/intents/{intentId}/timeline
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/transfers/[intentId]
+  focus: retain trigger, announce status or focus error summary
+  test: UI-transfer-detail-02
+- route: /app/transfers/[intentId]
+  actor: member
+  control: Validate terms
+  prerequisite: Authorize member and verify active object revision
+  event: evaluate
+  request: POST /api/v1/intents/{intentId}/evaluate
+  mutation: evaluate
+  confirmation: none
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/transfers/[intentId]
+  focus: retain trigger, announce status or focus error summary
+  test: UI-transfer-detail-03
+- route: /app/transfers/[intentId]
+  actor: operator
+  control: Prepare transaction
+  prerequisite: Authorize operator and verify active object revision
+  event: prepare
+  request: POST /api/v1/intents/{intentId}/prepare
+  mutation: prepare
+  confirmation: Show precise scope and require explicit confirmation
+  authority: prepare only, require exact signer at handoff
+  feedback: Prepared for review. No confirmed effect yet.
+  next: /app/transfers/[intentId]
+  focus: retain trigger, announce status or focus error summary
+  test: UI-transfer-detail-04
+- route: /app/transfers/[intentId]
+  actor: bound_signer
+  control: Sign and submit
+  prerequisite: Authorize bound_signer and verify active object revision
+  event: broadcastPreparation
+  request: POST /api/v1/preparations/{preparationId}/broadcast
+  mutation: broadcastPreparation
+  confirmation: Show precise scope and require explicit confirmation
+  authority: verified prepared signer only
+  feedback: Submitted for verification. Check original transaction.
+  next: /app/transfers/[intentId]
+  focus: retain trigger, announce status or focus error summary
+  test: UI-transfer-detail-05
+- route: /app/transfers/[intentId]
+  actor: bound_signer
+  control: Record wallet transaction
+  prerequisite: Authorize bound_signer and verify active object revision
+  event: recordTransaction
+  request: POST /api/v1/preparations/{preparationId}/transactions
+  mutation: recordTransaction
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/transfers/[intentId]
+  focus: retain trigger, announce status or focus error summary
+  test: UI-transfer-detail-06
+- route: /app/transfers/[intentId]
+  actor: member
+  control: Check original transaction
+  prerequisite: Authorize member and verify active object revision
+  event: getPreparation
+  request: GET /api/v1/preparations/{preparationId}
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/transfers/[intentId]
+  focus: retain trigger, announce status or focus error summary
+  test: UI-transfer-detail-07
+- route: /app/transfers/[intentId]
+  actor: maker,operator
+  control: Cancel before dispatch
+  prerequisite: Authorize maker,operator and verify active object revision
+  event: cancel
+  request: POST /api/v1/intents/{intentId}/cancel
+  mutation: cancel
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/transfers/[intentId]
+  focus: retain trigger, announce status or focus error summary
+  test: UI-transfer-detail-08
+- route: /app/transfers/[intentId]
+  actor: maker,operator,beneficiary,auditor,approver
+  control: Inspect receipt
+  prerequisite: Authorize maker,operator,beneficiary,auditor,approver and verify active object revision
+  event: verifiedReceipt
+  request: GET /api/v1/treasuries/{treasuryId}/intents/{intentId}/receipt
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/transfers/[intentId]
+  focus: retain trigger, announce status or focus error summary
+  test: UI-transfer-detail-09
+- route: /app/transfers/[intentId]
+  actor: member
+  control: Open recovery
+  prerequisite: Loaded, current scope and selected object
+  event: go:/app/recovery
+  request: go:/app/recovery
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /app/recovery
+  next: /app/recovery
+  focus: destination h1
+  test: UI-transfer-detail-10
+- route: /app/approvals
+  actor: member
+  control: Inspect intent
+  prerequisite: Authorize member and verify active object revision
+  event: intent
+  request: GET /api/v1/intents/{intentId}
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/approvals
+  focus: retain trigger, announce status or focus error summary
+  test: UI-approvals-01
+- route: /app/approvals
+  actor: member
+  control: Recheck authority
+  prerequisite: Authorize member and verify active object revision
+  event: evaluate
+  request: POST /api/v1/intents/{intentId}/evaluate
+  mutation: evaluate
+  confirmation: none
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/approvals
+  focus: retain trigger, announce status or focus error summary
+  test: UI-approvals-02
+- route: /app/approvals
+  actor: approver
+  control: Approve exact terms
+  prerequisite: Authorize approver and verify active object revision
+  event: approve
+  request: POST /api/v1/intents/{intentId}/approvals
+  mutation: approve
+  confirmation: Show precise scope and require explicit confirmation
+  authority: prepare only, require exact signer at handoff
+  feedback: Prepared for review. No confirmed effect yet.
+  next: /app/approvals
+  focus: retain trigger, announce status or focus error summary
+  test: UI-approvals-03
+- route: /app/approvals
+  actor: approver
+  control: Reject with reason
+  prerequisite: Authorize approver and verify active object revision
+  event: rejectIntent
+  request: POST /api/v1/treasuries/{treasuryId}/intents/{intentId}/reject
+  mutation: rejectIntent
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Rejected. Check reservation release.
+  next: /app/approvals
+  focus: retain trigger, announce status or focus error summary
+  test: UI-approvals-04
+- route: /app/recovery
+  actor: beneficiary,operator
+  control: Check claim
+  prerequisite: Authorize beneficiary,operator and verify active object revision
+  event: recovery
+  request: GET /api/v1/intents/{intentId}/recovery
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/recovery
+  focus: retain trigger, announce status or focus error summary
+  test: UI-recovery-01
+- route: /app/recovery
+  actor: beneficiary
+  control: Prepare retry
+  prerequisite: Authorize beneficiary and verify active object revision
+  event: retry
+  request: POST /api/v1/intents/{intentId}/retry
+  mutation: retry
+  confirmation: Show precise scope and require explicit confirmation
+  authority: prepare only, require exact signer at handoff
+  feedback: Prepared for review. No confirmed effect yet.
+  next: /app/recovery
+  focus: retain trigger, announce status or focus error summary
+  test: UI-recovery-02
+- route: /app/recovery
+  actor: beneficiary
+  control: Prepare beneficiary reclaim
+  prerequisite: Authorize beneficiary and verify active object revision
+  event: reclaim
+  request: POST /api/v1/intents/{intentId}/reclaim
+  mutation: reclaim
+  confirmation: Show precise scope and require explicit confirmation
+  authority: prepare only, require exact signer at handoff
+  feedback: Prepared for review. No confirmed effect yet.
+  next: /app/recovery
+  focus: retain trigger, announce status or focus error summary
+  test: UI-recovery-03
+- route: /app/recovery
+  actor: bound_signer
+  control: Sign recovery
+  prerequisite: Authorize bound_signer and verify active object revision
+  event: broadcastPreparation
+  request: POST /api/v1/preparations/{preparationId}/broadcast
+  mutation: broadcastPreparation
+  confirmation: Show precise scope and require explicit confirmation
+  authority: verified prepared signer only
+  feedback: Submitted for verification. Check original transaction.
+  next: /app/recovery
+  focus: retain trigger, announce status or focus error summary
+  test: UI-recovery-04
+- route: /app/recovery
+  actor: member
+  control: Inspect payment
+  prerequisite: Loaded, current scope and selected object
+  event: go:/app/transfers/[intentId]
+  request: go:/app/transfers/[intentId]
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /app/transfers/[intentId]
+  next: /app/transfers/[intentId]
+  focus: destination h1
+  test: UI-recovery-05
+- route: /app/ledger
+  actor: auditor,operator
+  control: Refresh ledger
+  prerequisite: Authorize auditor,operator and verify active object revision
+  event: ledger
+  request: GET /api/v1/treasuries/{treasuryId}/ledger
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/ledger
+  focus: retain trigger, announce status or focus error summary
+  test: UI-ledger-01
+- route: /app/ledger
+  actor: auditor,operator
+  control: Export snapshot
+  prerequisite: Authorize auditor,operator and verify active object revision
+  event: reports
+  request: GET /api/v1/treasuries/{treasuryId}/reports
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/ledger
+  focus: retain trigger, announce status or focus error summary
+  test: UI-ledger-02
+- route: /app/ledger
+  actor: member
+  control: Investigate
+  prerequisite: Loaded, current scope and selected object
+  event: go:/app/incidents
+  request: go:/app/incidents
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /app/incidents
+  next: /app/incidents
+  focus: destination h1
+  test: UI-ledger-03
+- route: /app/audit
+  actor: auditor,operator
+  control: Inspect audit trail
+  prerequisite: Authorize auditor,operator and verify active object revision
+  event: audit
+  request: GET /api/v1/treasuries/{treasuryId}/audit-events
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/audit
+  focus: retain trigger, announce status or focus error summary
+  test: UI-audit-01
+- route: /app/audit
+  actor: auditor,operator
+  control: Export evidence
+  prerequisite: Authorize auditor,operator and verify active object revision
+  event: reports
+  request: GET /api/v1/treasuries/{treasuryId}/reports
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/audit
+  focus: retain trigger, announce status or focus error summary
+  test: UI-audit-02
+- route: /app/audit
+  actor: member
+  control: Verify local bundle
+  prerequisite: Loaded, current scope and selected object
+  event: local:verify
+  request: local:verify
+  mutation: presentation only
+  confirmation: none
+  authority: none
+  feedback: Announce verify local bundle result
+  next: /app/audit
+  focus: retain trigger, announce status or focus error summary
+  test: UI-audit-03
+- route: /app/audit
+  actor: operator
+  control: Create redacted share
+  prerequisite: Authorize operator and verify active object revision and recorded consent
+  event: createShare
+  request: POST /api/v1/treasuries/{treasuryId}/intents/{intentId}/shares
+  mutation: createShare
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Copy this private link once.
+  next: /app/audit
+  focus: retain trigger, announce status or focus error summary
+  test: UI-audit-04
+- route: /app/audit
+  actor: operator
+  control: Revoke share
+  prerequisite: Authorize operator and verify active object revision
+  event: revokeShare
+  request: DELETE /api/v1/treasuries/{treasuryId}/shares/{receiptId}
+  mutation: revokeShare
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/audit
+  focus: retain trigger, announce status or focus error summary
+  test: UI-audit-05
+- route: /app/settings
+  actor: owner
+  control: View members
+  prerequisite: Authorize owner and verify active object revision
+  event: listOrgMembers
+  request: GET /api/v1/organizations/{orgId}/members
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/settings
+  focus: retain trigger, announce status or focus error summary
+  test: UI-settings-01
+- route: /app/settings
+  actor: owner
+  control: View invitations
+  prerequisite: Authorize owner and verify active object revision
+  event: listOrgInvitations
+  request: GET /api/v1/organizations/{orgId}/invitations
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/settings
+  focus: retain trigger, announce status or focus error summary
+  test: UI-settings-02
+- route: /app/settings
+  actor: owner
+  control: Invite member
+  prerequisite: Authorize owner and verify active object revision
+  event: createOrgInvitation
+  request: POST /api/v1/organizations/{orgId}/invitations
+  mutation: createOrgInvitation
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/settings
+  focus: retain trigger, announce status or focus error summary
+  test: UI-settings-03
+- route: /app/settings
+  actor: owner
+  control: Revoke invitation
+  prerequisite: Authorize owner and verify active object revision
+  event: revokeOrgInvitation
+  request: DELETE /api/v1/organizations/{orgId}/invitations/{invitationId}
+  mutation: revokeOrgInvitation
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/settings
+  focus: retain trigger, announce status or focus error summary
+  test: UI-settings-04
+- route: /app/settings
+  actor: treasury_admin
+  control: Pause treasury
+  prerequisite: Authorize treasury_admin and verify active object revision
+  event: pause
+  request: POST /api/v1/treasuries/{treasuryId}/pause
+  mutation: pause
+  confirmation: Show precise scope and require explicit confirmation
+  authority: prepare only, require exact signer at handoff
+  feedback: Prepared for review. No confirmed effect yet.
+  next: /app/settings
+  focus: retain trigger, announce status or focus error summary
+  test: UI-settings-05
+- route: /app/settings
+  actor: treasury_admin
+  control: Resume treasury
+  prerequisite: Authorize treasury_admin and verify active object revision
+  event: resume
+  request: POST /api/v1/treasuries/{treasuryId}/resume
+  mutation: resume
+  confirmation: Show precise scope and require explicit confirmation
+  authority: prepare only, require exact signer at handoff
+  feedback: Prepared for review. No confirmed effect yet.
+  next: /app/settings
+  focus: retain trigger, announce status or focus error summary
+  test: UI-settings-06
+- route: /app/settings
+  actor: member
+  control: Sign out
+  prerequisite: Authorize member and verify active object revision
+  event: logout
+  request: POST /api/v1/auth/logout
+  mutation: logout
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/settings
+  focus: retain trigger, announce status or focus error summary
+  test: UI-settings-07
+- route: /app/suppliers
+  actor: maker,operator,auditor
+  control: Find supplier
+  prerequisite: Authorize maker,operator,auditor and verify active object revision
+  event: suppliers
+  request: GET /api/v1/treasuries/{treasuryId}/suppliers
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/suppliers
+  focus: retain trigger, announce status or focus error summary
+  test: UI-suppliers-01
+- route: /app/suppliers
+  actor: maker
+  control: Add supplier
+  prerequisite: Authorize maker and verify active object revision
+  event: createSupplier
+  request: POST /api/v1/treasuries/{treasuryId}/suppliers
+  mutation: createSupplier
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/suppliers
+  focus: retain trigger, announce status or focus error summary
+  test: UI-suppliers-02
+- route: /app/suppliers
+  actor: maker,operator,auditor
+  control: Inspect versions
+  prerequisite: Authorize maker,operator,auditor and verify active object revision
+  event: payees
+  request: GET /api/v1/treasuries/{treasuryId}/suppliers/{supplierId}/payees
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/suppliers
+  focus: retain trigger, announce status or focus error summary
+  test: UI-suppliers-03
+- route: /app/suppliers
+  actor: maker
+  control: Change destination
+  prerequisite: Authorize maker and verify active object revision
+  event: revisePayee
+  request: POST /api/v1/treasuries/{treasuryId}/suppliers/{supplierId}/payees
+  mutation: revisePayee
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/suppliers
+  focus: retain trigger, announce status or focus error summary
+  test: UI-suppliers-04
+- route: /app/suppliers
+  actor: operator
+  control: Request ownership proof
+  prerequisite: Authorize operator and verify active object revision
+  event: payeeChallenge
+  request: POST /api/v1/treasuries/{treasuryId}/payees/{payeeId}/challenge
+  mutation: payeeChallenge
+  confirmation: none
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/suppliers
+  focus: retain trigger, announce status or focus error summary
+  test: UI-suppliers-05
+- route: /app/suppliers
+  actor: operator
+  control: Verify destination
+  prerequisite: Authorize operator and verify active object revision
+  event: verifyPayee
+  request: POST /api/v1/treasuries/{treasuryId}/payees/{payeeId}/verify
+  mutation: verifyPayee
+  confirmation: Show precise scope and require explicit confirmation
+  authority: wallet ownership proof only
+  feedback: Refresh verified result before continuing
+  next: /app/suppliers
+  focus: retain trigger, announce status or focus error summary
+  test: UI-suppliers-06
+- route: /app/suppliers
+  actor: member
+  control: Open invoices
+  prerequisite: Loaded, current scope and selected object
+  event: go:/app/invoices
+  request: go:/app/invoices
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /app/invoices
+  next: /app/invoices
+  focus: destination h1
+  test: UI-suppliers-07
+- route: /app/invoices
+  actor: maker,operator,approver,auditor
+  control: Find invoice
+  prerequisite: Authorize maker,operator,approver,auditor and verify active object revision
+  event: invoices
+  request: GET /api/v1/treasuries/{treasuryId}/invoices
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/invoices
+  focus: retain trigger, announce status or focus error summary
+  test: UI-invoices-01
+- route: /app/invoices
+  actor: maker
+  control: Upload private PDF
+  prerequisite: Authorize maker and verify active object revision
+  event: uploadAttachment
+  request: POST /api/v1/treasuries/{treasuryId}/attachments
+  mutation: uploadAttachment
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/invoices
+  focus: retain trigger, announce status or focus error summary
+  test: UI-invoices-02
+- route: /app/invoices
+  actor: maker,operator
+  control: Inspect attachment
+  prerequisite: Authorize maker,operator and verify active object revision
+  event: downloadAttachment
+  request: GET /api/v1/treasuries/{treasuryId}/attachments/{attachmentId}
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/invoices
+  focus: retain trigger, announce status or focus error summary
+  test: UI-invoices-03
+- route: /app/invoices
+  actor: maker
+  control: Create invoice
+  prerequisite: Authorize maker and verify active object revision
+  event: createInvoice
+  request: POST /api/v1/treasuries/{treasuryId}/invoices
+  mutation: createInvoice
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/invoices
+  focus: retain trigger, announce status or focus error summary
+  test: UI-invoices-04
+- route: /app/invoices
+  actor: maker
+  control: Check CSV
+  prerequisite: Authorize maker and verify active object revision and B08 release for batch commit. Dry run is read only.
+  event: importInvoices
+  request: POST /api/v1/treasuries/{treasuryId}/invoices/import
+  mutation: importInvoices
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/invoices
+  focus: retain trigger, announce status or focus error summary
+  test: UI-invoices-05
+- route: /app/invoices
+  actor: member
+  control: Start payment
+  prerequisite: Loaded, current scope and selected object
+  event: go:/app/transfers/new
+  request: go:/app/transfers/new
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /app/transfers/new
+  next: /app/transfers/new
+  focus: destination h1
+  test: UI-invoices-06
+- route: /app/invoices
+  actor: operator
+  control: Accept verified net
+  prerequisite: Authorize operator and verify active object revision and separate independent review. Match evidence, amount and
+    expected balance.
+  event: decideInvoice
+  request: POST /api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/decisions
+  mutation: decideInvoice
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Reload accepted amount and remaining balance.
+  next: /app/invoices
+  focus: retain trigger, announce status or focus error summary
+  test: UI-invoices-07
+- route: /app/invoices
+  actor: operator
+  control: Dispute evidence
+  prerequisite: Authorize operator and verify active object revision and separate independent review. Match evidence, amount and
+    expected balance.
+  event: decideInvoice
+  request: POST /api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/decisions
+  mutation: decideInvoice
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Reload accepted amount and remaining balance.
+  next: /app/invoices
+  focus: retain trigger, announce status or focus error summary
+  test: UI-invoices-08
+- route: /app/invoices
+  actor: operator
+  control: Resolve dispute
+  prerequisite: Authorize operator and verify active object revision and separate independent review. Match evidence, amount and
+    expected balance.
+  event: decideInvoice
+  request: POST /api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/decisions
+  mutation: decideInvoice
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Reload accepted amount and remaining balance.
+  next: /app/invoices
+  focus: retain trigger, announce status or focus error summary
+  test: UI-invoices-09
+- route: /app/invoices
+  actor: operator
+  control: Close reconciled invoice
+  prerequisite: Authorize operator and verify active object revision and separate independent review. Match evidence, amount and
+    expected balance.
+  event: decideInvoice
+  request: POST /api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/decisions
+  mutation: decideInvoice
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Reload accepted amount and remaining balance.
+  next: /app/invoices
+  focus: retain trigger, announce status or focus error summary
+  test: UI-invoices-10
+- route: /app/incidents
+  actor: operator,guardian,treasury_admin,auditor
+  control: Refresh cases
+  prerequisite: Authorize operator,guardian,treasury_admin,auditor and verify active object revision
+  event: incidents
+  request: GET /api/v1/treasuries/{treasuryId}/incidents
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Show scoped result and observed time, or unknown
+  next: /app/incidents
+  focus: retain trigger, announce status or focus error summary
+  test: UI-incidents-01
+- route: /app/incidents
+  actor: operator
+  control: Assign investigation
+  prerequisite: Authorize operator and verify active object revision
+  event: assignIncident
+  request: POST /api/v1/treasuries/{treasuryId}/incidents
+  mutation: assignIncident
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/incidents
+  focus: retain trigger, announce status or focus error summary
+  test: UI-incidents-02
+- route: /app/incidents
+  actor: guardian,treasury_admin
+  control: Pause route
+  prerequisite: Authorize guardian,treasury_admin and verify active object revision
+  event: pauseRoute
+  request: POST /api/v1/treasuries/{treasuryId}/routes/{routeId}/pause
+  mutation: pauseRoute
+  confirmation: Show precise scope and require explicit confirmation
+  authority: prepare only, require exact signer at handoff
+  feedback: Prepared for review. No confirmed effect yet.
+  next: /app/incidents
+  focus: retain trigger, announce status or focus error summary
+  test: UI-incidents-03
+- route: /app/incidents
+  actor: operator
+  control: Resolve investigation
+  prerequisite: Authorize operator and verify active object revision
+  event: resolveIncident
+  request: POST /api/v1/treasuries/{treasuryId}/incidents/{incidentId}/resolve
+  mutation: resolveIncident
+  confirmation: Show precise scope and require explicit confirmation
+  authority: none
+  feedback: Refresh verified result before continuing
+  next: /app/incidents
+  focus: retain trigger, announce status or focus error summary
+  test: UI-incidents-04
+- route: /app/incidents
+  actor: treasury_admin
+  control: Resume route
+  prerequisite: Authorize treasury_admin and verify active object revision
+  event: resumeRoute
+  request: POST /api/v1/treasuries/{treasuryId}/routes/{routeId}/resume
+  mutation: resumeRoute
+  confirmation: Show precise scope and require explicit confirmation
+  authority: prepare only, require exact signer at handoff
+  feedback: Prepared for review. No confirmed effect yet.
+  next: /app/incidents
+  focus: retain trigger, announce status or focus error summary
+  test: UI-incidents-05
+- route: /verify/[receiptId]
+  actor: public
+  control: Open shared receipt
+  prerequisite: Validate input, origin, rate and freshness
+  event: verifyShare
+  request: POST /api/v1/public/receipts/{receiptId}/verify
+  mutation: access audit only
+  confirmation: none
+  authority: none
+  feedback: Show permitted projection and verification limits
+  next: /verify/[receiptId]
+  focus: retain trigger, announce status or focus error summary
+  test: UI-verify-01
+- route: /verify/[receiptId]
+  actor: public
+  control: Check local bundle
+  prerequisite: Available public resource
+  event: local:verify
+  request: local:verify
+  mutation: presentation only
+  confirmation: none
+  authority: none
+  feedback: Announce check local bundle result
+  next: /verify/[receiptId]
+  focus: retain trigger, announce status or focus error summary
+  test: UI-verify-02
+- route: /verify/[receiptId]
+  actor: public
+  control: Read verification limits
+  prerequisite: Available public resource
+  event: go:/security
+  request: go:/security
+  mutation: none
+  confirmation: none
+  authority: none
+  feedback: Open /security
+  next: /security
+  focus: destination h1
+  test: UI-verify-03
