@@ -1,0 +1,56 @@
+{
+  "task": "A11",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "a64688a",
+  "candidateSha": "251b6d79f83523bfcb79fe74c003c431a8980b54",
+  "branch": "work/A11/g1",
+  "authority": {
+    "lease": "A11 g1 LOCAL_ONLY, control 757777d"
+  },
+  "initialGap": "contract had only global admin pause; no guardian role; no per-route pause (storage.rs, dispatch.rs, lib.rs)",
+  "changedPaths": [
+    "contracts/stellar/treasury-policy/src/dispatch.rs",
+    "contracts/stellar/treasury-policy/src/lib.rs",
+    "contracts/stellar/treasury-policy/src/storage.rs",
+    "tests/e01/E01-B.rs",
+    "evidence/r4/tasks/A11.json",
+    "evidence/r4/cases/GOV-04.json",
+    "evidence/r4/cases/GOV-05.json",
+    "planning/continuation/execution/checkpoints/A11/g1.md"
+  ],
+  "design": "guardians stored in instance DataKey::Guardians (admin set via set_guardians, <=4, disjoint from admins/operators/rails/contract, and may not be delegated agents); DataKey::RoutePause u32 bitmask (bit = 1<<route); pause_route by admin or guardian, unpause_route by admin only; blocked at reserve, approve, delegate and dispatch; global set_pause unchanged and admin-only; void/expire unaffected",
+  "commands": [
+    {
+      "cmd": "cargo test --locked --offline -p orbitra-treasury-policy",
+      "result": "15 passed (13 prior + gov_04, gov_05)"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E01",
+      "result": "exit 0; 19 orbitra-domain, 15 orbitra-treasury-policy; first run failed rustfmt only, fixed"
+    },
+    {
+      "cmd": "mutation: remove route_is_paused from exec_dispatch, run gov_05",
+      "result": "gov_05 fails as required (restored)"
+    }
+  ],
+  "reasonCodes": {
+    "guardian forbidden action": "Auth",
+    "unknown route": "Route",
+    "already paused/not paused": "State",
+    "paused route new risk or dispatch": "Paused"
+  },
+  "migrationImpact": "additive instance keys with defaults (no guardians, mask 0); old state reads unchanged; PolicyBackend new methods have defaults so IsolatedBackend unchanged; set_guardians must be called to enable guardians; rollback by clearing guardians and unpausing routes, holds and claims untouched",
+  "unavailable": [
+    "Docker daemon",
+    "Stellar CLI / wasm contract invocation",
+    "separate-session peer E08 reproduction"
+  ],
+  "openItems": [
+    "GOV-05 CCTP observation and beneficiary reclaim availability live in rail-cctp/settlement vault (not in this packet): this contract keeps void and expire open on paused routes but has no observation/reclaim endpoints",
+    "approve_funding takes only a digest, so it is blocked by global pause only, not by route pause",
+    "route pause bit survives upgrade only if instance storage is preserved",
+    "peer E08 review open",
+    "wasm build and Soroban host test not run"
+  ]
+}

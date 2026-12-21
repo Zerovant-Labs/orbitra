@@ -1,0 +1,12 @@
+{
+  "case": "GOV-04",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "a64688a",
+  "candidateSha": "251b6d79f83523bfcb79fe74c003c431a8980b54",
+  "branch": "work/A11/g1",
+  "result": "PASS (local sim)",
+  "test": "gov_04_guardian_pauses_one_route_and_nothing_else",
+  "expected": "guardian may only pause a known route once; payment, reserve, approve, redirect (set_rails), self-grant, delegate to guardian, global pause/unpause, route unpause and set_guardians all rejected with Auth",
+  "actual": "matches; unknown route Route; repeat pause State; admin unpause ok"
+}
