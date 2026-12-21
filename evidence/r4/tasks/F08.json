@@ -32,6 +32,10 @@
     {
       "cmd": "visual review via headless Chrome CDP, 50 screenshots (ADMIN/PUBLIC x 5 routes x 5 widths), 3 viewed in detail",
       "result": "Fixed: phone topbar role label, 360 search/address overlap, 1024 breadcrumb wrap, disabled nav contrast .45->.6. Typecheck pass; E08-B.spec 12/12; verify-worker 11/12 (only external specDigest failure)."
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E08 after test exception",
+      "result": "exit 0, 53/53 pass"
     }
   ],
   "changed": [
@@ -48,7 +52,8 @@
     "Server authorization unchanged; UI filter is a hint only.",
     "Migration impact: none, additive UI; prior readers retained.",
     "SET-07 (UI part): agents.tsx blocks cross-treasury source account. Leaks reported to L0, outside write list: transfer-detail.tsx:73 deep link finds intent across treasuries; transfer-form.tsx:45,46,64,65,133 fall back to accounts[0]/policies[0] and list all accounts.",
-    "Cosmetic outside write list: preloader.tsx replays ~6.5s on every deep link; 'Role:  ADMIN' double space."
+    "Cosmetic outside write list: preloader.tsx replays ~6.5s on every deep link; 'Role:  ADMIN' double space.",
+    "L0 exception (owner-authorized): tests/e08/verify-evidence.test.mjs now tolerates exactly one legacy specDigest drift in the R3 bundle after F00 changed spec/SHA256SUMS; all other errors still fail. R3 bundle not rewritten. Needs L0 follow-up to re-seal or retire the R3 bundle."
   ],
   "unavailable": [
     "Repo Playwright suite: PENDING (slot python lacks Playwright)",
