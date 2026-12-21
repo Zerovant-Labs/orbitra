@@ -1145,6 +1145,360 @@ impl Sha256 {
     }
 }
 
+// ---- Versioned verdicts and exact holds (RISK-12, RISK-18) ----
+
+/// Wire version of `Verdict`. Readers must ignore nothing: unknown versions are rejected by clients.
+pub const VERDICT_SCHEMA: u32 = 1;
+
+/// One failed or unmeasurable rule. `observed`/`threshold` are None only when the
+/// measurement is unknown; they are never invented.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Hold {
+    pub rule: String,
+    pub observed: Option<String>,
+    pub threshold: Option<String>,
+    pub observed_at: Option<Time>,
+    pub evidence_age_secs: Option<u64>,
+    pub next_step: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VerdictOutcome {
+    Allow,
+    Hold,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Verdict {
+    pub schema: u32,
+    pub outcome: VerdictOutcome,
+    pub config_digest: Hash,
+    pub evaluated_at: Time,
+    pub holds: Vec<Hold>,
+    /// Original verdict when a changed config produced this one; preserved unmodified.
+    pub supersedes: Option<Box<Verdict>>,
+}
+
+/// Digest of every rule input that can change a verdict, independent of `policy.digest`.
+pub fn config_digest(snapshot: &PlannerSnapshot) -> Hash {
+    let mut h = Sha256::new();
+    h.update(b"ORBITRA/VERDICT_CONFIG/1\0");
+    let p = &snapshot.policy;
+    let r = &p.rules;
+    hash_str(&mut h, &p.id);
+    h.update(&p.version.to_be_bytes());
+    for s in [
+        &r.start,
+        &r.end,
+        &r.asset,
+        &r.per_intent,
+        &r.daily,
+        &r.exposure,
+        &r.fee_cap,
+        &r.native_cap,
+        &r.minimum,
+    ] {
+        hash_str(&mut h, s);
+    }
+    h.update(&r.threshold.to_be_bytes());
+    for route in &r.routes {
+        hash_str(&mut h, route_str(route));
+    }
+    for s in r.beneficiaries.iter().chain(r.approvers.iter()) {
+        hash_str(&mut h, s);
+    }
+    hash_str(&mut h, &format!("{:?}", r.actions));
+    hash_str(&mut h, &format!("{:?}", p.state));
+    hash_str(&mut h, &snapshot.delegation.cap);
+    hash_str(&mut h, &snapshot.delegation.expires_at);
+    h.update(&OBSERVATION_MAX_AGE_SECS.to_be_bytes());
+    format!("0x{}", hex_lower(&h.finalize()))
+}
+
+fn age(now: u64, at: &str) -> Option<u64> {
+    parse_rfc3339_utc(at).map(|t| now.saturating_sub(t))
+}
+
+/// One rule comparison. `floor` flips the test (observed must not fall below threshold).
+/// An unmeasurable side yields a hold with the unknown side left empty.
+fn check(
+    rule: &str,
+    observed: Option<u128>,
+    threshold: Option<u128>,
+    floor: bool,
+    now: Option<u64>,
+    at: &str,
+    next_step: String,
+) -> Option<Hold> {
+    let bad = match (observed, threshold) {
+        (Some(o), Some(t)) => (floor && o < t) || (!floor && o > t),
+        _ => true,
+    };
+    bad.then(|| Hold {
+        rule: rule.to_owned(),
+        observed: observed.map(|v| v.to_string()),
+        threshold: threshold.map(|v| v.to_string()),
+        observed_at: now.map(|_| at.to_owned()),
+        evidence_age_secs: now.and_then(|n| age(n, at)),
+        next_step,
+    })
+}
+
+/// Compute every hold (no short circuit), then fall back to the planner's own refusal.
+pub fn evaluate_verdict(
+    request: &PlanRequest,
+    snapshot: &PlannerSnapshot,
+    quote: &Quote,
+) -> Verdict {
+    let now = parse_rfc3339_utc(&snapshot.now);
+    let mut holds = Vec::new();
+    let r = &snapshot.policy.rules;
+    let a = |s: &str| parse_amount(s, "x").ok();
+    let gross = a(&quote.gross);
+    let src_at = snapshot.source_balance.observation.observed_at.clone();
+    let dst_at = snapshot.destination_balance.observation.observed_at.clone();
+
+    let sum = |xs: &[&str]| xs.iter().try_fold(0u128, |acc, s| acc.checked_add(a(s)?));
+    let with_gross = |base: Option<u128>| match (base, gross) {
+        (Some(b), Some(g)) => b.checked_add(g),
+        _ => None,
+    };
+    let n = snapshot.now.as_str();
+    // minimum is a floor: hold when the quote minimum is below the policy minimum
+    holds.extend(check(
+        "policy.minimum",
+        a(&quote.minimum),
+        a(&r.minimum),
+        true,
+        now,
+        &snapshot.now,
+        "Request a quote with a higher minimum receive.".to_owned(),
+    ));
+    let mut over = |rule: &str, o: Option<u128>, t: Option<u128>, at: &str, fix: String| {
+        holds.extend(check(rule, o, t, false, now, at, fix));
+    };
+    over(
+        "policy.per_intent",
+        gross,
+        a(&r.per_intent),
+        n,
+        format!("Lower the amount to at most {}.", r.per_intent),
+    );
+    over(
+        "policy.daily",
+        with_gross(sum(&[&snapshot.used_today, &snapshot.held])),
+        a(&r.daily),
+        n,
+        "Wait for the daily window or lower the amount.".to_owned(),
+    );
+    over(
+        "policy.exposure",
+        with_gross(sum(&[&snapshot.lifetime_dispatched, &snapshot.held])),
+        a(&r.exposure),
+        n,
+        "Settle outstanding exposure or lower the amount.".to_owned(),
+    );
+    over(
+        "delegation.cap",
+        gross,
+        a(&snapshot.delegation.cap),
+        n,
+        format!("Lower the amount to at most {}.", snapshot.delegation.cap),
+    );
+    over(
+        "balance.available",
+        gross,
+        a(&snapshot.source_balance.available),
+        &src_at,
+        "Fund the source account or lower the amount.".to_owned(),
+    );
+    over(
+        "policy.fee_cap",
+        a(&quote.fee_cap),
+        a(&r.fee_cap),
+        n,
+        "Request a quote within the policy fee cap.".to_owned(),
+    );
+    over(
+        "policy.native_cap",
+        a(&quote.native_cap),
+        a(&r.native_cap),
+        n,
+        "Request a quote within the policy native cap.".to_owned(),
+    );
+    over(
+        "balance.native",
+        a(&quote.native_cap),
+        a(&snapshot.native_balance_available),
+        n,
+        "Top up the native fee balance.".to_owned(),
+    );
+    for (rule, at) in [
+        ("evidence.source_age", &src_at),
+        ("evidence.destination_age", &dst_at),
+    ] {
+        let secs = now.and_then(|t| age(t, at));
+        over(
+            rule,
+            secs.map(u128::from),
+            Some(u128::from(OBSERVATION_MAX_AGE_SECS)),
+            at,
+            "Refresh the finalized balance observation.".to_owned(),
+        );
+    }
+    if let (Some(t), Some(e)) = (now, parse_rfc3339_utc(&quote.expires_at)) {
+        over(
+            "quote.expiry",
+            Some(u128::from(t)),
+            Some(u128::from(e).saturating_sub(1)),
+            n,
+            "Request a new quote.".to_owned(),
+        );
+    }
+    let flag = |rule: &str, bad: bool, fix: &str| {
+        bad.then(|| Hold {
+            rule: rule.to_owned(),
+            observed: Some("true".to_owned()),
+            threshold: Some("false".to_owned()),
+            observed_at: Some(snapshot.now.clone()),
+            evidence_age_secs: Some(0),
+            next_step: fix.to_owned(),
+        })
+    };
+    holds.extend(flag(
+        "treasury.paused",
+        snapshot.treasury.paused,
+        "Wait for an admin to unpause.",
+    ));
+    holds.extend(flag(
+        "delegation.revoked",
+        snapshot.delegation.revoked,
+        "Request a new delegation.",
+    ));
+    holds.extend(flag(
+        "evidence.source_stale",
+        snapshot.source_balance.stale,
+        "Refresh the finalized balance observation.",
+    ));
+    holds.extend(flag(
+        "evidence.destination_stale",
+        snapshot.destination_balance.stale,
+        "Refresh the finalized balance observation.",
+    ));
+
+    if holds.is_empty() {
+        if let Err(e) = Planner::evaluate_plan(request.clone(), snapshot.clone(), quote.clone()) {
+            holds.push(Hold {
+                rule: format!("planner.{:?}", e.code),
+                observed: None,
+                threshold: None,
+                observed_at: None,
+                evidence_age_secs: None,
+                next_step: e.next_step,
+            });
+        }
+    }
+    Verdict {
+        schema: VERDICT_SCHEMA,
+        outcome: if holds.is_empty() {
+            VerdictOutcome::Allow
+        } else {
+            VerdictOutcome::Hold
+        },
+        config_digest: config_digest(snapshot),
+        evaluated_at: snapshot.now.clone(),
+        holds,
+        supersedes: None,
+    }
+}
+
+fn js(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+fn js_opt(v: &Option<String>) -> String {
+    v.as_deref().map_or("null".to_owned(), js)
+}
+
+impl Verdict {
+    /// Wire JSON consumed by the Rust and TypeScript SDK decoders.
+    pub fn to_json(&self) -> String {
+        let holds: Vec<String> = self
+            .holds
+            .iter()
+            .map(|h| {
+                format!(
+                    "{{\"rule\":{},\"observed\":{},\"threshold\":{},\"observedAt\":{},\"evidenceAgeSecs\":{},\"nextStep\":{}}}",
+                    js(&h.rule),
+                    js_opt(&h.observed),
+                    js_opt(&h.threshold),
+                    js_opt(&h.observed_at),
+                    h.evidence_age_secs.map_or("null".to_owned(), |a| a.to_string()),
+                    js(&h.next_step)
+                )
+            })
+            .collect();
+        format!(
+            "{{\"schema\":{},\"outcome\":\"{}\",\"configDigest\":{},\"evaluatedAt\":{},\"holds\":[{}],\"supersedes\":{}}}",
+            self.schema,
+            if self.outcome == VerdictOutcome::Allow { "ALLOW" } else { "HOLD" },
+            js(&self.config_digest),
+            js(&self.evaluated_at),
+            holds.join(","),
+            self.supersedes.as_ref().map_or("null".to_owned(), |v| v.to_json())
+        )
+    }
+}
+
+/// Archived inputs plus the verdict they produced. Replays use the archived config only.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArchivedVerdict {
+    pub request: PlanRequest,
+    pub snapshot: PlannerSnapshot,
+    pub quote: Quote,
+    pub verdict: Verdict,
+}
+
+impl ArchivedVerdict {
+    pub fn archive(request: PlanRequest, snapshot: PlannerSnapshot, quote: Quote) -> Self {
+        let verdict = evaluate_verdict(&request, &snapshot, &quote);
+        Self {
+            request,
+            snapshot,
+            quote,
+            verdict,
+        }
+    }
+
+    /// Original inputs against the original config digest; must equal the stored verdict.
+    pub fn replay(&self) -> Verdict {
+        evaluate_verdict(&self.request, &self.snapshot, &self.quote)
+    }
+
+    /// Same archived inputs under a changed policy. Equal digest returns the original;
+    /// otherwise a distinct verdict that keeps the original reasons and time.
+    pub fn reevaluate(&self, policy: PolicyVersion) -> Verdict {
+        let mut snapshot = self.snapshot.clone();
+        snapshot.policy = policy;
+        let mut v = evaluate_verdict(&self.request, &snapshot, &self.quote);
+        if v.config_digest == self.verdict.config_digest {
+            return self.verdict.clone();
+        }
+        v.supersedes = Some(Box::new(self.verdict.clone()));
+        v
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

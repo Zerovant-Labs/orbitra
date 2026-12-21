@@ -1669,6 +1669,31 @@ fn fallback_error_for_status(status: u16) -> Error {
     }
 }
 
+/// Exact rule hold. `observed`/`threshold`/`observed_at`/`evidence_age_secs` are None only
+/// when the measurement is unknown. Mirrors `orbitra_agent::Hold`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Hold {
+    pub rule: String,
+    pub observed: Option<String>,
+    pub threshold: Option<String>,
+    pub observed_at: Option<String>,
+    pub evidence_age_secs: Option<u32>,
+    pub next_step: String,
+}
+
+/// Versioned verdict. `supersedes` keeps the original verdict when config changed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Verdict {
+    pub schema: u32,
+    pub allowed: bool,
+    pub config_digest: String,
+    pub evaluated_at: String,
+    pub holds: Vec<Hold>,
+    pub supersedes: Option<Box<Verdict>>,
+}
+
+pub const VERDICT_SCHEMA: u32 = 1;
+
 pub mod json {
     use super::*;
 
@@ -2342,6 +2367,71 @@ pub mod json {
                 "Invalid ErrorCode: {other}"
             ))),
         }
+    }
+
+    pub fn decode_verdict(raw: &str) -> Result<Verdict, OrbitraError> {
+        decode_verdict_value(parse(raw)?)
+    }
+
+    fn opt_str(v: Value, field: &str) -> Result<Option<String>, OrbitraError> {
+        match v {
+            Value::Null => Ok(None),
+            v => as_str(v, field).map(Some),
+        }
+    }
+
+    fn decode_verdict_value(v: Value) -> Result<Verdict, OrbitraError> {
+        let mut obj = Obj::from_value("Verdict", v)?;
+        let schema = as_u32(obj.take("schema")?, "schema")?;
+        if schema != VERDICT_SCHEMA {
+            return Err(OrbitraError::invalid_request(format!(
+                "Unsupported verdict schema {schema}."
+            )));
+        }
+        let allowed = match as_str(obj.take("outcome")?, "outcome")?.as_str() {
+            "ALLOW" => true,
+            "HOLD" => false,
+            _ => return Err(OrbitraError::invalid_request("Unknown verdict outcome.")),
+        };
+        let config_digest = as_str(obj.take("configDigest")?, "configDigest")?;
+        let evaluated_at = as_str(obj.take("evaluatedAt")?, "evaluatedAt")?;
+        let holds = as_array(obj.take("holds")?, "holds")?
+            .into_iter()
+            .map(|h| {
+                let mut o = Obj::from_value("Hold", h)?;
+                let hold = Hold {
+                    rule: as_str(o.take("rule")?, "rule")?,
+                    observed: opt_str(o.take("observed")?, "observed")?,
+                    threshold: opt_str(o.take("threshold")?, "threshold")?,
+                    observed_at: opt_str(o.take("observedAt")?, "observedAt")?,
+                    evidence_age_secs: match o.take("evidenceAgeSecs")? {
+                        Value::Null => None,
+                        v => Some(as_u32(v, "evidenceAgeSecs")?),
+                    },
+                    next_step: as_str(o.take("nextStep")?, "nextStep")?,
+                };
+                o.finish()?;
+                Ok(hold)
+            })
+            .collect::<Result<Vec<_>, OrbitraError>>()?;
+        if allowed != holds.is_empty() {
+            return Err(OrbitraError::invalid_request(
+                "Verdict outcome contradicts its holds.",
+            ));
+        }
+        let supersedes = match obj.take("supersedes")? {
+            Value::Null => None,
+            v => Some(Box::new(decode_verdict_value(v)?)),
+        };
+        obj.finish()?;
+        Ok(Verdict {
+            schema,
+            allowed,
+            config_digest,
+            evaluated_at,
+            holds,
+            supersedes,
+        })
     }
 
     pub fn decode_error(raw: &str) -> Result<Error, OrbitraError> {

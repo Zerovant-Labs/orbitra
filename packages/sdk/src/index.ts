@@ -1785,3 +1785,75 @@ export class IdempotencyGuard {
     return result;
   }
 }
+
+export const VERDICT_SCHEMA = 1;
+
+/** Exact rule hold; null fields mean the measurement is unknown, never a default. */
+export interface Hold {
+  rule: string;
+  observed: string | null;
+  threshold: string | null;
+  observedAt: string | null;
+  evidenceAgeSecs: number | null;
+  nextStep: string;
+}
+
+export interface Verdict {
+  schema: typeof VERDICT_SCHEMA;
+  outcome: "ALLOW" | "HOLD";
+  configDigest: string;
+  evaluatedAt: string;
+  holds: Hold[];
+  /** Original verdict kept unmodified when a changed config produced this one. */
+  supersedes: Verdict | null;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const strOrNull = (v: unknown, f: string): string | null => {
+  if (v === null) return null;
+  if (typeof v !== "string") throw new TypeError(`Expected string or null for ${f}.`);
+  return v;
+};
+
+export function parseVerdict(raw: unknown): Verdict {
+  if (!isObj(raw)) throw new TypeError("Expected verdict object.");
+  if (raw.schema !== VERDICT_SCHEMA) {
+    throw new TypeError(`Unsupported verdict schema ${String(raw.schema)}.`);
+  }
+  if (raw.outcome !== "ALLOW" && raw.outcome !== "HOLD") {
+    throw new TypeError("Unknown verdict outcome.");
+  }
+  if (typeof raw.configDigest !== "string" || typeof raw.evaluatedAt !== "string") {
+    throw new TypeError("Verdict requires configDigest and evaluatedAt.");
+  }
+  if (!Array.isArray(raw.holds)) throw new TypeError("Verdict requires holds.");
+  const holds = raw.holds.map((h: unknown): Hold => {
+    if (!isObj(h) || typeof h.rule !== "string" || typeof h.nextStep !== "string") {
+      throw new TypeError("Invalid hold.");
+    }
+    const age = h.evidenceAgeSecs;
+    if (age !== null && !(typeof age === "number" && Number.isInteger(age) && age >= 0)) {
+      throw new TypeError("Invalid evidenceAgeSecs.");
+    }
+    return {
+      rule: h.rule,
+      observed: strOrNull(h.observed, "observed"),
+      threshold: strOrNull(h.threshold, "threshold"),
+      observedAt: strOrNull(h.observedAt, "observedAt"),
+      evidenceAgeSecs: age as number | null,
+      nextStep: h.nextStep,
+    };
+  });
+  if ((raw.outcome === "ALLOW") !== (holds.length === 0)) {
+    throw new TypeError("Verdict outcome contradicts its holds.");
+  }
+  return {
+    schema: VERDICT_SCHEMA,
+    outcome: raw.outcome,
+    configDigest: raw.configDigest,
+    evaluatedAt: raw.evaluatedAt,
+    holds,
+    supersedes: raw.supersedes === null ? null : parseVerdict(raw.supersedes),
+  };
+}
