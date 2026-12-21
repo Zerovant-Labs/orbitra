@@ -14,8 +14,10 @@ use axum::{
 };
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use orbitra_rail_common::{
-    Challenge, CreateSupplierInput, ErrorCode, File, Mode, NetworkId, Payee, PayeeChallengeInput,
-    PayeeState, ProofKind, RevisePayeeInput, Role, Supplier, SupplierStatus, VerifyPayeeInput,
+    Challenge, CreateInvoiceInput, CreateSupplierInput, DecideInvoiceInput,
+    DecideInvoiceInputDecision, ErrorCode, File, ImportInvoicesInput, Invoice, InvoiceState, Mode,
+    NetworkId, Payee, PayeeChallengeInput, PayeeState, ProofKind, RevisePayeeInput, Role, Supplier,
+    SupplierStatus, VerifyPayeeInput,
 };
 use serde::Serialize;
 use tokio::sync::Mutex;
@@ -100,6 +102,8 @@ pub struct SupplierState {
     pub payees: BTreeMap<String, PayeeRec>,
     pub challenges: BTreeMap<String, ChallengeRec>,
     pub files: BTreeMap<String, FileRec>,
+    pub invoices: BTreeMap<String, InvoiceRec>,
+    pub allocations: BTreeMap<String, AllocRec>,
     pub loaded_orgs: BTreeSet<String>,
 }
 
@@ -110,6 +114,8 @@ pub struct Delta {
     pub payees: Vec<PayeeRec>,
     pub challenges: Vec<ChallengeRec>,
     pub files: Vec<(FileRec, Vec<u8>)>,
+    pub invoices: Vec<InvoiceRec>,
+    pub allocations: Vec<AllocRec>,
 }
 
 pub type SupplierStore = Arc<Mutex<SupplierState>>;
@@ -243,6 +249,12 @@ fn apply(st: &mut SupplierState, d: Delta) {
     for (mut f, bytes) in d.files {
         f.content = (!bytes.is_empty()).then_some(bytes);
         st.files.insert(f.id.clone(), f);
+    }
+    for i in d.invoices {
+        st.invoices.insert(i.invoice.id.clone(), i);
+    }
+    for a in d.allocations {
+        st.allocations.insert(a.id.clone(), a);
     }
 }
 
@@ -1182,4 +1194,730 @@ pub async fn download_attachment(
         HeaderValue::from_static("default-src 'none'; sandbox"),
     );
     Ok(resp)
+}
+
+// ---- obligations (A64, B2B-04/05) ----
+// An obligation never moves money. It records what is owed and how much of it is held by an in-progress
+// payment allocation. Spend authority still comes only from policy, approval and the intent workflow.
+
+pub const MAX_IMPORT_ROWS: usize = 500;
+
+#[derive(Clone, Debug)]
+pub struct InvoiceRec {
+    pub invoice: Invoice,
+    pub org_id: String,
+    pub treasury_id: String,
+    pub dedupe_key: String,
+    pub attachment_id: String,
+    pub attachment_digest: String,
+    pub created_by: String,
+    pub seq: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AllocState {
+    Held,
+    Accepted,
+    Released,
+}
+
+impl AllocState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Held => "HELD",
+            Self::Accepted => "ACCEPTED",
+            Self::Released => "RELEASED",
+        }
+    }
+    pub fn from_db(s: &str) -> Result<Self, String> {
+        match s {
+            "HELD" => Ok(Self::Held),
+            "ACCEPTED" => Ok(Self::Accepted),
+            "RELEASED" => Ok(Self::Released),
+            o => Err(format!("allocation state '{o}'")),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct AllocRec {
+    pub id: String,
+    pub org_id: String,
+    pub treasury_id: String,
+    pub invoice_id: String,
+    pub payee_id: String,
+    pub fact_id: String,
+    pub leg_id: String,
+    pub amount: u128,
+    pub accepted: Option<u128>,
+    pub state: AllocState,
+    pub created_by: String,
+}
+
+enum Placed {
+    Created(InvoiceRec),
+    Duplicate(InvoiceRec),
+}
+
+fn is_hash(s: &str) -> bool {
+    s.len() == 66
+        && s.starts_with("0x")
+        && s[2..]
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// "INV-1042", "inv 1042" and "INV1042" are the same payable.
+fn dedupe_key(number: &str) -> Option<String> {
+    let t = number.trim();
+    if t.is_empty() || t.len() > 64 || !t.chars().all(|c| c.is_ascii_graphic() || c == ' ') {
+        return None;
+    }
+    let k: String = t
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    (!k.is_empty()).then_some(k)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn place_row(
+    st: &SupplierState,
+    pending: &[InvoiceRec],
+    org: &str,
+    treasury_id: &str,
+    user: &str,
+    new_id: impl FnOnce() -> String,
+    row: &CreateInvoiceInput,
+) -> Result<Placed, &'static str> {
+    let key = dedupe_key(&row.invoice_number).ok_or("INVALID_NUMBER")?;
+    let scale = match row.asset.as_str() {
+        STELLAR_USDC => 7,
+        SEPOLIA_USDC => 6,
+        _ => return Err("UNSUPPORTED_ASSET"),
+    };
+    if row.scale != scale {
+        return Err("INVALID_SCALE");
+    }
+    if crate::treasury::parse_canonical_amount(&row.amount).map_or(true, |v| v == 0) {
+        return Err("INVALID_AMOUNT");
+    }
+    let due =
+        crate::treasury::parse_rfc3339_utc_seconds(&row.due_at).map_err(|_| "INVALID_DUE_DATE")?;
+    let due_at = format_utc_rfc3339(due);
+    if !is_hash(&row.attachment_digest) {
+        return Err("INVALID_DIGEST");
+    }
+    let sup = st
+        .suppliers
+        .get(&row.supplier_id)
+        .filter(|s| s.org_id == org && s.supplier.treasury_id == treasury_id)
+        .ok_or("SUPPLIER_NOT_FOUND")?;
+    if sup.supplier.status == SupplierStatus::Suspended {
+        return Err("SUPPLIER_SUSPENDED");
+    }
+    // The file must exist in this organization and treasury and hash to the digest the caller binds.
+    let file = st
+        .files
+        .get(&row.attachment_id)
+        .filter(|f| f.org_id == org && f.treasury_id == treasury_id)
+        .ok_or("ATTACHMENT_NOT_FOUND")?;
+    if file.digest != row.attachment_digest {
+        return Err("ATTACHMENT_DIGEST_MISMATCH");
+    }
+    if let Some(e) = st.invoices.values().chain(pending.iter()).find(|i| {
+        i.org_id == org
+            && i.treasury_id == treasury_id
+            && i.invoice.supplier_id == row.supplier_id
+            && i.dedupe_key == key
+    }) {
+        let x = &e.invoice;
+        return if x.asset == row.asset
+            && x.amount == row.amount
+            && x.due_at == due_at
+            && e.attachment_digest == row.attachment_digest
+        {
+            Ok(Placed::Duplicate(e.clone()))
+        } else {
+            Err("DUPLICATE_CONFLICT")
+        };
+    }
+    Ok(Placed::Created(InvoiceRec {
+        invoice: Invoice {
+            id: new_id(),
+            supplier_id: row.supplier_id.clone(),
+            invoice_number: row.invoice_number.trim().to_owned(),
+            asset: row.asset.clone(),
+            scale,
+            amount: row.amount.clone(),
+            due_at,
+            outstanding: row.amount.clone(),
+            state: InvoiceState::Open,
+            revision: 1,
+        },
+        org_id: org.to_owned(),
+        treasury_id: treasury_id.to_owned(),
+        dedupe_key: key,
+        attachment_id: row.attachment_id.clone(),
+        attachment_digest: row.attachment_digest.clone(),
+        created_by: user.to_owned(),
+        seq: (st.invoices.len() + pending.len()) as u64,
+    }))
+}
+
+fn row_error(reason: &str, trace_id: &str) -> ApiError {
+    match reason {
+        "SUPPLIER_NOT_FOUND" | "ATTACHMENT_NOT_FOUND" => ApiError::not_found(trace_id),
+        "DUPLICATE_CONFLICT" | "SUPPLIER_SUSPENDED" => state_conflict(trace_id),
+        "INVALID_AMOUNT" => unprocessable(
+            ErrorCode::InvalidAmount,
+            "The amount is not valid.",
+            "Use a positive whole number of atomic units.",
+            trace_id,
+        ),
+        "UNSUPPORTED_ASSET" => unprocessable(
+            ErrorCode::UnsupportedRoute,
+            "The asset is not supported.",
+            "Choose a supported asset.",
+            trace_id,
+        ),
+        _ => ApiError::invalid_request(trace_id),
+    }
+}
+
+pub async fn list_invoices(
+    auth: &AuthState,
+    backend: &BackendState,
+    treasury_id: &str,
+    offset: usize,
+    limit: usize,
+    headers: &HeaderMap,
+    trace_id: &str,
+) -> Result<(Vec<Invoice>, bool), ApiError> {
+    let session = auth_read_fresh(
+        auth,
+        backend,
+        headers,
+        Permission::HumanAuditExport,
+        false,
+        trace_id,
+    )
+    .await?;
+    let org = session.user.org_id;
+    check_treasury_exists(backend, &org, treasury_id, trace_id)?;
+    let store = supplier_store(backend);
+    let mut st = store.lock().await;
+    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let mut recs: Vec<&InvoiceRec> = st
+        .invoices
+        .values()
+        .filter(|i| i.org_id == org && i.treasury_id == treasury_id)
+        .collect();
+    recs.sort_by_key(|i| i.seq);
+    let more = recs.len() > offset + limit;
+    Ok((
+        recs.into_iter()
+            .skip(offset)
+            .take(limit)
+            .map(|i| i.invoice.clone())
+            .collect(),
+        more,
+    ))
+}
+
+pub async fn create_invoice(
+    auth: &AuthState,
+    backend: &BackendState,
+    treasury_id: &str,
+    req: Request,
+    trace_id: &str,
+) -> Result<Response, ApiError> {
+    let ctx = auth_mutation(
+        auth,
+        backend,
+        req,
+        Permission::HumanWrite,
+        true,
+        Some(treasury_id),
+        trace_id,
+    )
+    .await?;
+    let org = ctx.session.user.org_id.clone();
+    check_treasury_exists(backend, &org, treasury_id, trace_id)?;
+    let body: CreateInvoiceInput = parse_json_body(&ctx.headers, &ctx.body_bytes, trace_id).await?;
+    if let Some(cached) = lookup_idem(auth, backend, &ctx, "createInvoice", trace_id)? {
+        return Ok(cached);
+    }
+    let store = supplier_store(backend);
+    let mut st = store.lock().await;
+    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let placed = place_row(
+        &st,
+        &[],
+        &org,
+        treasury_id,
+        &ctx.session.user.id,
+        || auth.new_uuid(),
+        &body,
+    )
+    .map_err(|r| row_error(r, trace_id))?;
+    let (status, rec) = match placed {
+        Placed::Duplicate(rec) => (StatusCode::OK, rec),
+        Placed::Created(rec) => {
+            commit(
+                backend,
+                &mut st,
+                &org,
+                Delta {
+                    invoices: vec![rec.clone()],
+                    ..Delta::default()
+                },
+                trace_id,
+            )
+            .await?;
+            audit(
+                backend,
+                auth,
+                &org,
+                treasury_id,
+                &ctx.session.user.id,
+                "INVOICE_CREATED",
+                &rec.invoice.id,
+                trace_id,
+            );
+            (StatusCode::CREATED, rec)
+        }
+    };
+    drop(st);
+    let json = serialize_json_str(&rec.invoice, trace_id).await?;
+    save_idem(auth, backend, &ctx, "createInvoice", status, json.clone());
+    Ok(json_cached_response(status, json))
+}
+
+pub async fn import_invoices(
+    auth: &AuthState,
+    backend: &BackendState,
+    treasury_id: &str,
+    req: Request,
+    trace_id: &str,
+) -> Result<Response, ApiError> {
+    let ctx = auth_mutation(
+        auth,
+        backend,
+        req,
+        Permission::HumanWrite,
+        true,
+        Some(treasury_id),
+        trace_id,
+    )
+    .await?;
+    let org = ctx.session.user.org_id.clone();
+    check_treasury_exists(backend, &org, treasury_id, trace_id)?;
+    let body: ImportInvoicesInput =
+        parse_json_body(&ctx.headers, &ctx.body_bytes, trace_id).await?;
+    if body.rows.is_empty() || body.rows.len() > MAX_IMPORT_ROWS {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+    if let Some(cached) = lookup_idem(auth, backend, &ctx, "importInvoices", trace_id)? {
+        return Ok(cached);
+    }
+    let store = supplier_store(backend);
+    let mut st = store.lock().await;
+    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let mut pending: Vec<InvoiceRec> = Vec::new();
+    let mut results = Vec::with_capacity(body.rows.len());
+    for (index, row) in body.rows.iter().enumerate() {
+        let placed = place_row(
+            &st,
+            &pending,
+            &org,
+            treasury_id,
+            &ctx.session.user.id,
+            || auth.new_uuid(),
+            row,
+        );
+        results.push(match placed {
+            Ok(Placed::Created(rec)) => {
+                let id = rec.invoice.id.clone();
+                pending.push(rec);
+                let reason = if body.dry_run { "WOULD_CREATE" } else { "CREATED" };
+                serde_json::json!({"index": index, "reason": reason, "obligationId": id})
+            }
+            Ok(Placed::Duplicate(rec)) => {
+                serde_json::json!({"index": index, "reason": "DUPLICATE", "obligationId": rec.invoice.id})
+            }
+            Err(reason) => serde_json::json!({"index": index, "reason": reason}),
+        });
+    }
+    if !body.dry_run && !pending.is_empty() {
+        let ids: Vec<String> = pending.iter().map(|r| r.invoice.id.clone()).collect();
+        commit(
+            backend,
+            &mut st,
+            &org,
+            Delta {
+                invoices: pending,
+                ..Delta::default()
+            },
+            trace_id,
+        )
+        .await?;
+        for id in ids {
+            audit(
+                backend,
+                auth,
+                &org,
+                treasury_id,
+                &ctx.session.user.id,
+                "INVOICE_CREATED",
+                &id,
+                trace_id,
+            );
+        }
+    }
+    drop(st);
+    let json = serialize_json_str(&results, trace_id).await?;
+    save_idem(
+        auth,
+        backend,
+        &ctx,
+        "importInvoices",
+        StatusCode::OK,
+        json.clone(),
+    );
+    Ok(json_cached_response(StatusCode::OK, json))
+}
+
+fn acceptance_pending(trace_id: &str) -> ApiError {
+    api_error(
+        StatusCode::CONFLICT,
+        ErrorCode::AcceptancePending,
+        "Finance has not accepted the earlier payment.",
+        "Wait for finance to decide before allocating again.",
+        trace_id.to_owned(),
+    )
+}
+
+fn release_held(d: &mut Delta, st: &SupplierState, invoice_id: &str) {
+    for a in st
+        .allocations
+        .values()
+        .filter(|a| a.invoice_id == invoice_id && a.state == AllocState::Held)
+    {
+        let mut r = a.clone();
+        r.state = AllocState::Released;
+        d.allocations.push(r);
+    }
+}
+
+/// Finance decision on an obligation. ACCEPT converts one held allocation into a settled amount, so the
+/// outstanding balance only shrinks on this explicit step; the rest of the decisions move the lifecycle.
+pub async fn decide_invoice(
+    auth: &AuthState,
+    backend: &BackendState,
+    treasury_id: &str,
+    invoice_id: &str,
+    req: Request,
+    trace_id: &str,
+) -> Result<Response, ApiError> {
+    let ctx = auth_mutation(
+        auth,
+        backend,
+        req,
+        Permission::Reviewer,
+        true,
+        Some(treasury_id),
+        trace_id,
+    )
+    .await?;
+    let org = ctx.session.user.org_id.clone();
+    check_treasury_exists(backend, &org, treasury_id, trace_id)?;
+    if !is_valid_uuid_v4(invoice_id) {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+    let body: DecideInvoiceInput = parse_json_body(&ctx.headers, &ctx.body_bytes, trace_id).await?;
+    if body.reason.trim().is_empty() || body.reason.chars().count() > 200 {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+    if let Some(cached) = lookup_idem(auth, backend, &ctx, "decideInvoice", trace_id)? {
+        return Ok(cached);
+    }
+    let store = supplier_store(backend);
+    let mut st = store.lock().await;
+    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let mut rec = st
+        .invoices
+        .get(invoice_id)
+        .filter(|i| i.org_id == org && i.treasury_id == treasury_id)
+        .cloned()
+        .ok_or_else(|| ApiError::not_found(trace_id))?;
+    if rec.invoice.revision != body.revision {
+        return Err(state_conflict(trace_id));
+    }
+    let mut d = Delta::default();
+    let s = rec.invoice.state.clone();
+    let held = matches!(
+        s,
+        InvoiceState::Reserved | InvoiceState::FinanceAcceptancePending
+    );
+    match body.decision {
+        DecideInvoiceInputDecision::Accept => {
+            if !held || !is_hash(&body.fact_id) || !is_hash(&body.leg_id) {
+                return Err(if held {
+                    ApiError::invalid_request(trace_id)
+                } else {
+                    state_conflict(trace_id)
+                });
+            }
+            let alloc = st
+                .allocations
+                .values()
+                .find(|a| {
+                    a.invoice_id == invoice_id
+                        && a.state == AllocState::Held
+                        && a.fact_id == body.fact_id
+                        && a.leg_id == body.leg_id
+                })
+                .cloned()
+                .ok_or_else(|| state_conflict(trace_id))?;
+            let accepted = crate::treasury::parse_canonical_amount(&body.amount)
+                .ok()
+                .filter(|v| *v > 0 && *v <= alloc.amount)
+                .ok_or_else(|| {
+                    unprocessable(
+                        ErrorCode::InvalidAmount,
+                        "The accepted amount is not valid.",
+                        "Accept a positive amount no larger than the allocation.",
+                        trace_id,
+                    )
+                })?;
+            let left = rec
+                .invoice
+                .outstanding
+                .parse::<u128>()
+                .ok()
+                .and_then(|o| o.checked_sub(accepted))
+                .ok_or_else(|| state_conflict(trace_id))?;
+            rec.invoice.outstanding = left.to_string();
+            rec.invoice.state = if left == 0 {
+                InvoiceState::Paid
+            } else {
+                InvoiceState::Partial
+            };
+            let mut a = alloc;
+            a.state = AllocState::Accepted;
+            a.accepted = Some(accepted);
+            d.allocations.push(a);
+        }
+        DecideInvoiceInputDecision::Dispute => {
+            if matches!(
+                s,
+                InvoiceState::Disputed | InvoiceState::Paid | InvoiceState::Closed
+            ) {
+                return Err(state_conflict(trace_id));
+            }
+            release_held(&mut d, &st, invoice_id);
+            rec.invoice.state = InvoiceState::Disputed;
+        }
+        DecideInvoiceInputDecision::Resolve => {
+            if s != InvoiceState::Disputed {
+                return Err(state_conflict(trace_id));
+            }
+            rec.invoice.state = if rec.invoice.outstanding == rec.invoice.amount {
+                InvoiceState::Open
+            } else {
+                InvoiceState::Partial
+            };
+        }
+        DecideInvoiceInputDecision::Close => {
+            if matches!(s, InvoiceState::Paid | InvoiceState::Closed) {
+                return Err(state_conflict(trace_id));
+            }
+            release_held(&mut d, &st, invoice_id);
+            rec.invoice.state = InvoiceState::Closed;
+        }
+    }
+    rec.invoice.revision += 1;
+    let out = rec.invoice.clone();
+    d.invoices.push(rec);
+    commit(backend, &mut st, &org, d, trace_id).await?;
+    audit(
+        backend,
+        auth,
+        &org,
+        treasury_id,
+        &ctx.session.user.id,
+        "INVOICE_DECIDED",
+        &out.id,
+        trace_id,
+    );
+    drop(st);
+    let json = serialize_json_str(&out, trace_id).await?;
+    save_idem(
+        auth,
+        backend,
+        &ctx,
+        "decideInvoice",
+        StatusCode::OK,
+        json.clone(),
+    );
+    Ok(json_cached_response(StatusCode::OK, json))
+}
+
+/// Reserve part of an obligation for one payment leg. Used by the plan workflow, not routed here.
+/// A held or unaccepted earlier allocation blocks a new one; the payee must still be approvable.
+#[allow(clippy::too_many_arguments)]
+pub async fn reserve_allocation(
+    auth: &AuthState,
+    backend: &BackendState,
+    org_id: &str,
+    invoice_id: &str,
+    payee_id: &str,
+    leg_id: &str,
+    fact_id: &str,
+    amount: u128,
+    actor: &str,
+    trace_id: &str,
+) -> Result<AllocRec, ApiError> {
+    if !is_hash(leg_id) || !is_hash(fact_id) {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+    let store = supplier_store(backend);
+    let mut st = store.lock().await;
+    ensure_loaded(backend, &mut st, org_id, trace_id).await?;
+    let mut rec = st
+        .invoices
+        .get(invoice_id)
+        .filter(|i| i.org_id == org_id)
+        .cloned()
+        .ok_or_else(|| ApiError::not_found(trace_id))?;
+    if let Some(a) = st
+        .allocations
+        .values()
+        .find(|a| a.invoice_id == invoice_id && a.fact_id == fact_id)
+    {
+        return if a.payee_id == payee_id && a.leg_id == leg_id && a.amount == amount {
+            Ok(a.clone())
+        } else {
+            Err(state_conflict(trace_id))
+        };
+    }
+    match rec.invoice.state {
+        InvoiceState::Open | InvoiceState::Partial => {}
+        InvoiceState::Reserved
+        | InvoiceState::InFlight
+        | InvoiceState::FinanceAcceptancePending => return Err(acceptance_pending(trace_id)),
+        _ => return Err(state_conflict(trace_id)),
+    }
+    let outstanding = rec.invoice.outstanding.parse::<u128>().unwrap_or(0);
+    if amount == 0 || amount > outstanding {
+        return Err(unprocessable(
+            ErrorCode::InvalidAmount,
+            "The amount exceeds what is still owed.",
+            "Allocate no more than the outstanding amount.",
+            trace_id,
+        ));
+    }
+    // The payee must belong to this supplier and still be the verified destination.
+    st.payees
+        .get(payee_id)
+        .filter(|p| p.org_id == org_id && p.payee.supplier_id == rec.invoice.supplier_id)
+        .ok_or_else(|| ApiError::not_found(trace_id))?;
+    check_payee_approvable(&st, org_id, payee_id, trace_id)?;
+    let a = AllocRec {
+        id: auth.new_uuid(),
+        org_id: org_id.to_owned(),
+        treasury_id: rec.treasury_id.clone(),
+        invoice_id: invoice_id.to_owned(),
+        payee_id: payee_id.to_owned(),
+        fact_id: fact_id.to_owned(),
+        leg_id: leg_id.to_owned(),
+        amount,
+        accepted: None,
+        state: AllocState::Held,
+        created_by: actor.to_owned(),
+    };
+    rec.invoice.state = InvoiceState::Reserved;
+    rec.invoice.revision += 1;
+    let treasury_id = rec.treasury_id.clone();
+    commit(
+        backend,
+        &mut st,
+        org_id,
+        Delta {
+            invoices: vec![rec],
+            allocations: vec![a.clone()],
+            ..Delta::default()
+        },
+        trace_id,
+    )
+    .await?;
+    audit(
+        backend,
+        auth,
+        org_id,
+        &treasury_id,
+        actor,
+        "ALLOCATION_RESERVED",
+        &a.id,
+        trace_id,
+    );
+    Ok(a)
+}
+
+/// The held payment finished at the destination and now waits for a finance decision.
+pub async fn mark_finance_pending(
+    backend: &BackendState,
+    org_id: &str,
+    invoice_id: &str,
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    let store = supplier_store(backend);
+    let mut st = store.lock().await;
+    ensure_loaded(backend, &mut st, org_id, trace_id).await?;
+    let mut rec = st
+        .invoices
+        .get(invoice_id)
+        .filter(|i| i.org_id == org_id)
+        .cloned()
+        .ok_or_else(|| ApiError::not_found(trace_id))?;
+    if rec.invoice.state != InvoiceState::Reserved {
+        return Err(state_conflict(trace_id));
+    }
+    rec.invoice.state = InvoiceState::FinanceAcceptancePending;
+    rec.invoice.revision += 1;
+    commit(
+        backend,
+        &mut st,
+        org_id,
+        Delta {
+            invoices: vec![rec],
+            ..Delta::default()
+        },
+        trace_id,
+    )
+    .await
+}
+
+/// Dispatch-time re-check: an approval bound to an allocation is stale once the destination changed
+/// (PAYEE_STALE) or the hold is gone (STATE_CONFLICT).
+pub async fn check_allocation_dispatchable(
+    backend: &BackendState,
+    org_id: &str,
+    allocation_id: &str,
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    let store = supplier_store(backend);
+    let mut st = store.lock().await;
+    ensure_loaded(backend, &mut st, org_id, trace_id).await?;
+    let a = st
+        .allocations
+        .get(allocation_id)
+        .filter(|a| a.org_id == org_id)
+        .ok_or_else(|| ApiError::not_found(trace_id))?;
+    if a.state != AllocState::Held {
+        return Err(state_conflict(trace_id));
+    }
+    check_payee_approvable(&st, org_id, &a.payee_id, trace_id)
 }

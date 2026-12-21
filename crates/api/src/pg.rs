@@ -27,6 +27,7 @@ const MIGRATION_0006_SQL: &str = include_str!("../../../migrations/0006_r3_durab
 const MIGRATION_0007_SQL: &str = include_str!("../../../migrations/0007_r3_treasury_roles.sql");
 const MIGRATION_0008_SQL: &str = include_str!("../../../migrations/0008_r4_evidence.sql");
 const MIGRATION_0009_SQL: &str = include_str!("../../../migrations/0009_r4_suppliers.sql");
+const MIGRATION_0010_SQL: &str = include_str!("../../../migrations/0010_r4_obligations.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -487,6 +488,17 @@ impl PgStore {
                     .await
                     .map_err(|e| format!("apply 0009_r4_suppliers.sql failed: {e}"))?;
             }
+            let has_invoices: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_invoice')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0010 failed: {e}"))?;
+            if has_invoices.is_none() {
+                sqlx::raw_sql(MIGRATION_0010_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0010_r4_obligations.sql failed: {e}"))?;
+            }
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
                 .execute(&mut *conn)
@@ -613,6 +625,59 @@ impl PgStore {
             .await
             .map_err(|e| format!("file insert: {e}"))?;
         }
+        for i in &d.invoices {
+            let x = &i.invoice;
+            sqlx::query(
+                "INSERT INTO orb_invoice (id, org_id, treasury_id, supplier_id, invoice_number, dedupe_key, asset, scale, amount, \
+                   outstanding, due_at, attachment_id, attachment_digest, state, revision, created_by) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9::numeric, $10::numeric, $11::timestamptz, \
+                   $12::uuid, $13, $14, $15, $16::uuid) \
+                 ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, outstanding = EXCLUDED.outstanding, revision = EXCLUDED.revision",
+            )
+            .bind(&x.id)
+            .bind(org_id)
+            .bind(&i.treasury_id)
+            .bind(&x.supplier_id)
+            .bind(&x.invoice_number)
+            .bind(&i.dedupe_key)
+            .bind(&x.asset)
+            .bind(x.scale as i32)
+            .bind(&x.amount)
+            .bind(&x.outstanding)
+            .bind(&x.due_at)
+            .bind(&i.attachment_id)
+            .bind(&i.attachment_digest)
+            .bind(enum_to_db_str(&x.state)?)
+            .bind(x.revision as i32)
+            .bind(&i.created_by)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("invoice upsert: {e}"))?;
+        }
+        // Released/accepted rows first so the one-HELD partial unique index never sees two at once.
+        let mut allocs: Vec<&crate::suppliers::AllocRec> = d.allocations.iter().collect();
+        allocs.sort_by_key(|a| a.state == crate::suppliers::AllocState::Held);
+        for a in allocs {
+            sqlx::query(
+                "INSERT INTO orb_allocation (id, org_id, treasury_id, invoice_id, payee_id, fact_id, leg_id, amount, accepted_amount, state, created_by) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6, $7, $8::numeric, $9::numeric, $10, $11::uuid) \
+                 ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, accepted_amount = EXCLUDED.accepted_amount",
+            )
+            .bind(&a.id)
+            .bind(org_id)
+            .bind(&a.treasury_id)
+            .bind(&a.invoice_id)
+            .bind(&a.payee_id)
+            .bind(&a.fact_id)
+            .bind(&a.leg_id)
+            .bind(a.amount.to_string())
+            .bind(a.accepted.map(|v| v.to_string()))
+            .bind(a.state.as_str())
+            .bind(&a.created_by)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("allocation upsert: {e}"))?;
+        }
         tx.commit()
             .await
             .map_err(|e| format!("supplier commit: {e}"))
@@ -724,6 +789,60 @@ impl PgStore {
                 bytes: r.get::<i64, _>(5) as usize,
                 created_at: r.get(6),
                 content: None,
+            });
+        }
+        for r in sqlx::query(
+            "SELECT id::text, treasury_id::text, supplier_id::text, invoice_number, dedupe_key, asset, scale, amount::text, \
+             outstanding::text, to_char(due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), attachment_id::text, \
+             attachment_digest, state, revision, created_by::text FROM orb_invoice ORDER BY row_no",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| format!("invoice load: {e}"))?
+        {
+            d.invoices.push(crate::suppliers::InvoiceRec {
+                invoice: orbitra_rail_common::Invoice {
+                    id: r.get(0),
+                    supplier_id: r.get(2),
+                    invoice_number: r.get(3),
+                    asset: r.get(5),
+                    scale: r.get::<i32, _>(6) as u32,
+                    amount: r.get(7),
+                    due_at: r.get(9),
+                    outstanding: r.get(8),
+                    state: enum_from_db_str(&r.get::<String, _>(12))?,
+                    revision: r.get::<i32, _>(13) as u32,
+                },
+                org_id: org_id.to_owned(),
+                treasury_id: r.get(1),
+                dedupe_key: r.get(4),
+                attachment_id: r.get(10),
+                attachment_digest: r.get(11),
+                created_by: r.get(14),
+                seq: d.invoices.len() as u64,
+            });
+        }
+        for r in sqlx::query(
+            "SELECT id::text, treasury_id::text, invoice_id::text, payee_id::text, fact_id, leg_id, amount::text, \
+             accepted_amount::text, state, created_by::text FROM orb_allocation ORDER BY row_no",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| format!("allocation load: {e}"))?
+        {
+            let num = |v: String| v.parse::<u128>().map_err(|e| format!("allocation amount: {e}"));
+            d.allocations.push(crate::suppliers::AllocRec {
+                id: r.get(0),
+                org_id: org_id.to_owned(),
+                treasury_id: r.get(1),
+                invoice_id: r.get(2),
+                payee_id: r.get(3),
+                fact_id: r.get(4),
+                leg_id: r.get(5),
+                amount: num(r.get(6))?,
+                accepted: r.get::<Option<String>, _>(7).map(num).transpose()?,
+                state: crate::suppliers::AllocState::from_db(&r.get::<String, _>(8))?,
+                created_by: r.get(9),
             });
         }
         tx.commit()
@@ -3891,6 +4010,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0007_SQL,
         MIGRATION_0008_SQL,
         MIGRATION_0009_SQL,
+        MIGRATION_0010_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
@@ -3909,8 +4029,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migration_bundles_contain_all_42_tables_and_enum_roundtrips() {
-        assert_eq!(distinct_table_count_in_migrations(), 42);
+    fn migration_bundles_contain_all_44_tables_and_enum_roundtrips() {
+        assert_eq!(distinct_table_count_in_migrations(), 44);
         let status_s = enum_to_db_str(&Status::AwaitingApproval).expect("status encode");
         assert_eq!(status_s, "AWAITING_APPROVAL");
         assert_eq!(
@@ -3923,6 +4043,179 @@ mod tests {
             enum_from_db_str::<NetworkId>("eip155:11155111").expect("network decode"),
             NetworkId::Eip15511155111
         );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_a64_obligations_round_trip_and_database_guards() {
+        use crate::suppliers::{
+            AllocRec, AllocState, Delta, FileRec, InvoiceRec, PayeeRec, SupplierRec,
+        };
+        use orbitra_rail_common::{
+            Invoice, InvoiceState, Organization, Payee, PayeeState, Supplier, SupplierStatus,
+        };
+        let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
+            .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
+        let pg = PgStore::connect(&db_url).await.expect("connect pg");
+        pg.ensure_schema().await.expect("apply migrations");
+        let org = "00000000-0000-4000-8000-0000000a6401";
+        let other = "00000000-0000-4000-8000-0000000a6402";
+        let id = |n: u32| format!("00000000-0000-4000-8000-0000000a64{n:02}");
+        for (o, name) in [(org, "A64 A"), (other, "A64 B")] {
+            pg.bootstrap_org(&Organization {
+                id: o.into(),
+                name: name.into(),
+                created_at: "2026-12-18T12:00:00Z".into(),
+            })
+            .await
+            .expect("org");
+        }
+        let h = |c: char| format!("0x{}", c.to_string().repeat(64));
+        let user = id(10);
+        let delta = Delta {
+            suppliers: vec![SupplierRec {
+                supplier: Supplier {
+                    id: id(11),
+                    treasury_id: id(12),
+                    name: "Acme".into(),
+                    owner_id: user.clone(),
+                    status: SupplierStatus::Verified,
+                    revision: 2,
+                },
+                org_id: org.into(),
+                created_by: user.clone(),
+            }],
+            payees: vec![PayeeRec {
+                payee: Payee {
+                    id: id(13),
+                    supplier_id: id(11),
+                    version: 1,
+                    network: orbitra_rail_common::NetworkId::StellarTestnet,
+                    asset: "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".into(),
+                    address: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF".into(),
+                    state: PayeeState::Verified,
+                },
+                org_id: org.into(),
+                treasury_id: id(12),
+                created_by: user.clone(),
+                proof_digest: Some(h('a')),
+                reviewer: Some(user.clone()),
+                method: Some("WALLET_SIGNATURE".into()),
+                verified_at: Some("2026-12-18T12:00:00Z".into()),
+            }],
+            files: vec![(
+                FileRec {
+                    id: id(14),
+                    org_id: org.into(),
+                    treasury_id: id(12),
+                    storage_key: "b".repeat(64),
+                    digest: h('c'),
+                    owner_id: user.clone(),
+                    bytes: 4,
+                    created_at: "2026-12-18T12:00:00Z".into(),
+                    content: None,
+                },
+                b"%PDF".to_vec(),
+            )],
+            invoices: vec![InvoiceRec {
+                invoice: Invoice {
+                    id: id(15),
+                    supplier_id: id(11),
+                    invoice_number: "INV-1042".into(),
+                    asset: "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".into(),
+                    scale: 7,
+                    amount: "100".into(),
+                    due_at: "2027-01-15T00:00:00Z".into(),
+                    outstanding: "100".into(),
+                    state: InvoiceState::Open,
+                    revision: 1,
+                },
+                org_id: org.into(),
+                treasury_id: id(12),
+                dedupe_key: "inv1042".into(),
+                attachment_id: id(14),
+                attachment_digest: h('c'),
+                created_by: user.clone(),
+                seq: 0,
+            }],
+            ..Delta::default()
+        };
+        pg.persist_supplier_delta(org, &delta)
+            .await
+            .expect("persist");
+        let alloc = |n: u32, fact: char, state: AllocState| AllocRec {
+            id: id(n),
+            org_id: org.into(),
+            treasury_id: id(12),
+            invoice_id: id(15),
+            payee_id: id(13),
+            fact_id: h(fact),
+            leg_id: h('d'),
+            amount: 60,
+            accepted: (state == AllocState::Accepted).then_some(60),
+            state,
+            created_by: user.clone(),
+        };
+        let mut inv = delta.invoices[0].clone();
+        inv.invoice.state = InvoiceState::Reserved;
+        inv.invoice.revision = 2;
+        pg.persist_supplier_delta(
+            org,
+            &Delta {
+                invoices: vec![inv],
+                allocations: vec![alloc(16, 'e', AllocState::Held)],
+                ..Delta::default()
+            },
+        )
+        .await
+        .expect("reserve");
+        // database guard: a second HELD allocation on the same obligation is rejected
+        assert!(pg
+            .persist_supplier_delta(
+                org,
+                &Delta {
+                    allocations: vec![alloc(17, 'f', AllocState::Held)],
+                    ..Delta::default()
+                },
+            )
+            .await
+            .is_err());
+        // accepting the hold lets a new one in within one transaction
+        pg.persist_supplier_delta(
+            org,
+            &Delta {
+                allocations: vec![
+                    alloc(17, 'f', AllocState::Held),
+                    alloc(16, 'e', AllocState::Accepted),
+                ],
+                ..Delta::default()
+            },
+        )
+        .await
+        .expect("accept then hold");
+        let d = pg.load_supplier_state(org).await.expect("load");
+        assert_eq!(d.invoices.len(), 1);
+        assert_eq!(d.invoices[0].invoice.state, InvoiceState::Reserved);
+        assert_eq!(d.invoices[0].invoice.amount, "100");
+        assert_eq!(d.invoices[0].invoice.due_at, "2027-01-15T00:00:00Z");
+        assert_eq!(d.allocations.len(), 2);
+        let acc = d.allocations.iter().find(|a| a.id == id(16)).unwrap();
+        assert_eq!((acc.state, acc.accepted), (AllocState::Accepted, Some(60)));
+        // a duplicate normalized number for the same supplier is rejected; other tenants see nothing
+        let mut dup = delta.invoices[0].clone();
+        dup.invoice.id = id(18);
+        assert!(pg
+            .persist_supplier_delta(
+                org,
+                &Delta {
+                    invoices: vec![dup],
+                    ..Delta::default()
+                },
+            )
+            .await
+            .is_err());
+        let none = pg.load_supplier_state(other).await.expect("other tenant");
+        assert!(none.invoices.is_empty() && none.allocations.is_empty());
     }
 
     #[tokio::test]

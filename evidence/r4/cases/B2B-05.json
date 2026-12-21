@@ -1,0 +1,12 @@
+{
+  "case": "B2B-05",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "c2c2872",
+  "branch": "work/A64/g1",
+  "result": "PASS (local, in-process router)",
+  "test": "cargo test -p orbitra-api a64::b2b_05_one_obligation_across_ui_csv_api_and_partial_allocations",
+  "expected": "API, operator UI call and CSV import race normalized INV-1042 -> one row, one CREATED; different amount 409; dry run writes nothing; hold 60 of 100, second hold ACCEPTANCE_PENDING (also while finance pending); admin 403, stale revision 409, unknown fact 409, accept 61 or 0 422; accept 60 -> PARTIAL outstanding 40; 41 -> 422, 40 allowed; payee rotation -> PAYEE_STALE at dispatch re-check; CLOSE releases hold",
+  "actual": "matches (see assertions in tests/e06/E06-B.rs mod a64)",
+  "limitations": "Local in-memory path; DB persistence proven separately by live_pg_a64_obligations_round_trip_and_database_guards. No live or testnet call."
+}

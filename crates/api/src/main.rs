@@ -2190,6 +2190,71 @@ async fn suppliers_create(
     suppliers::create_supplier(&state.auth, backend, &treasury_id, req, &trace_id).await
 }
 
+async fn invoices_list(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    headers: HeaderMap,
+    RawQuery(raw_query): RawQuery,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    let q = parse_page_query(raw_query.as_deref(), "invoices", false, &trace_id)?;
+    let (items, more) = suppliers::list_invoices(
+        &state.auth,
+        backend,
+        &treasury_id,
+        q.offset,
+        q.limit,
+        &headers,
+        &trace_id,
+    )
+    .await?;
+    let next = if more {
+        encode_page_cursor("invoices", q.offset + q.limit)
+    } else {
+        "END".to_owned()
+    };
+    page_json_response(Json(items), &next, &trace_id).await
+}
+
+async fn invoices_create(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::create_invoice(&state.auth, backend, &treasury_id, req, &trace_id).await
+}
+
+async fn invoices_import(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::import_invoices(&state.auth, backend, &treasury_id, req, &trace_id).await
+}
+
+async fn invoice_decide(
+    State(state): State<AppState>,
+    Path((treasury_id, invoice_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::decide_invoice(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &invoice_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
 async fn payees_list(
     State(state): State<AppState>,
     Path((treasury_id, supplier_id)): Path<(String, String)>,
@@ -2408,6 +2473,18 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .route(
             "/api/v1/treasuries/{treasuryId}/suppliers",
             get(suppliers_list).post(suppliers_create),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/invoices",
+            get(invoices_list).post(invoices_create),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/invoices/import",
+            post(invoices_import),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/decisions",
+            post(invoice_decide),
         )
         .route(
             "/api/v1/treasuries/{treasuryId}/suppliers/{supplierId}/payees",
