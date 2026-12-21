@@ -415,13 +415,12 @@ fn set_07_two_tenants_sharing_an_asset_have_isolated_balances() {
     ledger.verify_conservation().expect("conserved per asset");
 }
 
-/// Current behaviour: `post` accepts a debit above the isolated balance; only `verify_conservation`
-/// notices the negative bucket. Kept passing so the gap stays visible and cannot silently worsen.
+/// The overdraw guard rejects the debit at post time, so the ledger stays conserved and unchanged.
 #[test]
-fn set_07_overdebit_is_caught_by_conservation_check_today() {
+fn set_07_overdebit_never_reaches_the_conservation_check() {
     use orbitra_rail_common::Bucket;
     let (mut ledger, [org_a, tre_a, org_b, tre_b]) = set07_funded_pair();
-    let _ = crate::ledger::post(
+    let over = crate::ledger::post(
         &mut ledger,
         &[set07_posting(
             &org_b,
@@ -432,10 +431,16 @@ fn set_07_overdebit_is_caught_by_conservation_check_today() {
             3,
         )],
     );
-    assert!(
-        ledger.verify_conservation().is_err(),
-        "negative isolated bucket must be detected"
-    );
+    assert!(matches!(
+        over,
+        Err(crate::ledger::LedgerError::Overdraw {
+            bucket: Bucket::Free,
+            ..
+        })
+    ));
+    ledger
+        .verify_conservation()
+        .expect("rejected posting leaves the ledger conserved");
     assert_eq!(
         ledger
             .totals(&org_a, &tre_a, SET07_ASSET)
@@ -445,7 +450,6 @@ fn set_07_overdebit_is_caught_by_conservation_check_today() {
 }
 
 #[test]
-#[ignore = "SET-07 open: needs post-time overdraw guard in crates/settlement/src/ledger.rs (outside F02 packet)"]
 fn set_07_post_rejects_debit_above_isolated_balance() {
     use orbitra_rail_common::Bucket;
     let (mut ledger, [org_a, tre_a, org_b, tre_b]) = set07_funded_pair();
@@ -477,6 +481,113 @@ fn set_07_post_rejects_debit_above_isolated_balance() {
             .totals(&org_b, &tre_b, SET07_ASSET)
             .bucket(&Bucket::Free),
         40
+    );
+    // A batch whose second posting overdraws commits nothing, including the valid first posting.
+    let batch = crate::ledger::post(
+        &mut ledger,
+        &[
+            set07_posting(&org_b, &tre_b, Bucket::Held, Bucket::Free, "10", 4),
+            set07_posting(&org_b, &tre_b, Bucket::Held, Bucket::Free, "40", 5),
+        ],
+    );
+    assert!(batch.is_err());
+    assert_eq!(ledger.entries().len(), before);
+    assert_eq!(
+        ledger
+            .totals(&org_b, &tre_b, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        40
+    );
+}
+
+#[test]
+fn set_07_duplicate_event_is_inert_and_conflicting_repeat_is_atomic() {
+    use orbitra_rail_common::Bucket;
+    let (mut ledger, [_, _, org_b, tre_b]) = set07_funded_pair();
+    let spend = set07_posting(&org_b, &tre_b, Bucket::Held, Bucket::Free, "10", 6);
+    crate::ledger::post(&mut ledger, std::slice::from_ref(&spend)).expect("first spend");
+    let after_first = ledger.entries().len();
+    // One balance delta: the identical event again changes nothing.
+    let again = crate::ledger::post(&mut ledger, std::slice::from_ref(&spend)).expect("replay");
+    assert_eq!(again.deduplicated, 1);
+    assert_eq!(ledger.entries().len(), after_first);
+    assert_eq!(
+        ledger
+            .totals(&org_b, &tre_b, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        30
+    );
+    // Same posting key, different amount, next to a valid posting: nothing is applied.
+    let mut conflicting = spend.clone();
+    conflicting.amount = "20".to_owned();
+    let fresh = set07_posting(&org_b, &tre_b, Bucket::Held, Bucket::Free, "5", 7);
+    assert!(crate::ledger::post(&mut ledger, &[fresh, conflicting]).is_err());
+    assert_eq!(ledger.entries().len(), after_first);
+    assert_eq!(
+        ledger
+            .totals(&org_b, &tre_b, SET07_ASSET)
+            .bucket(&Bucket::Free),
+        30
+    );
+    ledger.verify_conservation().expect("conserved");
+}
+
+/// A revert with an untyped code is never treated as the recoverable `Orbitra(15)` rejection.
+#[test]
+fn generic_action_revert_forces_reconciliation_not_recovery() {
+    use crate::{reduce, FactKind, ReducerInput};
+    let t0 = 1_700_000_000;
+    let mut state = make_funded_claim_state(11, t0, 995_000);
+    state.action = ActionState::ActionPending;
+    state.last_attempt = 0;
+    let spend_input = ReducerInput {
+        event_key: set07_hash(0x91),
+        payload_hash: set07_hash(0x92),
+        org_id: state.spec.org_id.clone(),
+        treasury_id: state.spec.treasury_id.clone(),
+        subject_id: state.spec.intent_id.clone(),
+        expected_revision: None,
+        evidence_id: set07_hash(0x93),
+        attempt: 1,
+        height: 10,
+        position: 0,
+        effective_at: "2026-12-21T00:00:00Z".to_owned(),
+        observed_at: "2026-12-21T00:00:01Z".to_owned(),
+        kind: FactKind::ActionFailed {
+            attempt: 1,
+            code: 9999,
+            native_fee: None,
+        },
+    };
+    let out = reduce(&mut state, &[spend_input]).expect("generic revert reduces");
+    assert!(out.reconciliation_required);
+    assert_eq!(state.action, ActionState::ActionPending);
+    assert_eq!(state.recovery, Some(ClaimState::Funded));
+    assert_eq!(state.last_attempt, 0);
+}
+
+#[test]
+fn evd_02_leg_id_is_keccak256_of_domain_plan_digest_and_position() {
+    use crate::project_receipt_legs;
+    use sha3::{Digest, Keccak256};
+    let mut state = make_funded_claim_state(12, 1_700_000_000, 990_000);
+    state.message_key = Some(set07_hash(0x78));
+    state.source_finalized_at = Some(1_700_000_000);
+    let plan = crate::ledger::scoped_digest(
+        b"ORBITRA/PLAN/1",
+        &[state.message_key.as_deref().unwrap(), &state.spec.intent_id],
+    );
+    let mut hasher = Keccak256::new();
+    hasher.update(b"ORBITRA/LEG/1");
+    hasher.update(plan);
+    hasher.update([0u8]);
+    let expected = crate::ledger::hex_0x(&hasher.finalize().into());
+    let legs = project_receipt_legs(&state).unwrap();
+    assert_eq!(legs[0].leg_id, expected);
+    assert_ne!(
+        crate::ledger::leg_id(&plan, 1),
+        expected,
+        "position is part of the identity"
     );
 }
 

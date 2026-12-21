@@ -2946,9 +2946,9 @@ pub fn project_receipt_legs(state: &IntentAggregateState) -> Result<Vec<ReceiptL
         _ if state.receipt == ReceiptState::Received => ReceiptLegState::Funded,
         _ => ReceiptLegState::Expected,
     };
-    // shortcut: SHA-256 scoped hash, spec calls for keccak256 over plan digest and position; upgrade when F00 adds sha3 to this crate.
-    let leg_id =
-        ledger::derive_scoped_hash(b"ORBITRA/LEG/1", &[event_id, &state.spec.intent_id, "0"]);
+    // shortcut: IntentAggregateState carries no plan digest, so a SHA-256 commitment over event id and intent id stands in; upgrade when the spec adds one.
+    let plan_digest = ledger::scoped_digest(b"ORBITRA/PLAN/1", &[event_id, &state.spec.intent_id]);
+    let leg_id = ledger::leg_id(&plan_digest, 0);
     Ok(vec![ReceiptLeg {
         leg_id,
         beneficiary: state.spec.beneficiary.clone(),

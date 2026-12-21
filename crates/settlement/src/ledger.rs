@@ -17,6 +17,7 @@ pub enum LedgerError {
     OriginalEntryNotFound { posting_key: Hash },
     ConservationViolation { asset: AssetId, reason: String },
     ArithmeticOverflow,
+    Overdraw { asset: AssetId, bucket: Bucket },
 }
 
 impl LedgerError {
@@ -28,7 +29,8 @@ impl LedgerError {
             | Self::InvalidBucketFlow { .. }
             | Self::PostingConflict { .. }
             | Self::OriginalEntryNotFound { .. }
-            | Self::ConservationViolation { .. } => ErrorCode::StateConflict,
+            | Self::ConservationViolation { .. }
+            | Self::Overdraw { .. } => ErrorCode::StateConflict,
             Self::ArithmeticOverflow => ErrorCode::Internal,
         }
     }
@@ -64,6 +66,11 @@ impl fmt::Display for LedgerError {
                 write!(f, "conservation violation for {asset}: {reason}")
             }
             Self::ArithmeticOverflow => write!(f, "checked ledger arithmetic overflow"),
+            Self::Overdraw { asset, bucket } => write!(
+                f,
+                "posting would overdraw {} bucket for {asset}",
+                bucket_name(bucket)
+            ),
         }
     }
 }
@@ -459,6 +466,17 @@ fn post_internal(
         staged_entries.push(candidate);
     }
 
+    // SET-07: same predicate as verify_conservation, judged on the whole batch so a reversal may be repaid
+    // by its replacement. shortcut: assets with no Opening posting are untracked here, upgrade with per-asset funding state.
+    for ((_, _, asset), totals) in &staged_totals {
+        if totals.opening < 0 && totals.free < 0 {
+            return Err(LedgerError::Overdraw {
+                asset: asset.clone(),
+                bucket: Bucket::Free,
+            });
+        }
+    }
+
     // Commit staged state atomically after all validations succeed.
     for entry in &staged_entries {
         let idx = state.entries.len();
@@ -675,13 +693,27 @@ pub(crate) fn derive_scoped_uuid(domain: &[u8], parts: &[&str]) -> Id {
 }
 
 pub fn derive_scoped_hash(domain: &[u8], parts: &[&str]) -> Hash {
+    hex_0x(&scoped_digest(domain, parts))
+}
+
+pub(crate) fn scoped_digest(domain: &[u8], parts: &[&str]) -> [u8; 32] {
     let mut preimage = Vec::with_capacity(64);
     preimage.extend_from_slice(domain);
     preimage.push(0);
     for part in parts {
         push_len_prefixed(&mut preimage, part.as_bytes());
     }
-    hex_0x(&sha256(&preimage))
+    sha256(&preimage)
+}
+
+/// EVD-02 leg id: keccak256(ASCII "ORBITRA/LEG/1" || plan digest || u8 position), no delimiter.
+pub(crate) fn leg_id(plan_digest: &[u8; 32], position: u8) -> Hash {
+    use sha3::{Digest, Keccak256};
+    let mut hasher = Keccak256::new();
+    hasher.update(b"ORBITRA/LEG/1");
+    hasher.update(plan_digest);
+    hasher.update([position]);
+    hex_0x(&hasher.finalize().into())
 }
 
 fn push_len_prefixed(out: &mut Vec<u8>, bytes: &[u8]) {
