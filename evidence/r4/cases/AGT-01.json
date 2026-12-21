@@ -1,0 +1,12 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "15aa42a",
+  "branch": "work/A71/g1",
+  "case": "AGT-01",
+  "result": "PASS (local sim)",
+  "test": "agt_01_actor_scoped_identity_and_new_delegate_is_proposal_only",
+  "expected": "two delegations in one treasury yield distinct proposal ids, snapshot hashes and grant ids; delegate may CreateIntent/Evaluate only; Approve, Prepare, Submit, Sign, Admin all FORBIDDEN",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; integrated proof (live grant, signed proposal, API audit) not run."
+}

@@ -3490,7 +3490,7 @@ mod tests {
     #[test]
     fn http_fixture_conformance_all_48_h_operations() {
         let root = fixture_root();
-        assert_eq!(root.len(), 51);
+        assert_eq!(root.len(), 90);
         let current_op = RefCell::new(String::new());
         let transport = MockTransport {
             handler: Box::new(|req| {
