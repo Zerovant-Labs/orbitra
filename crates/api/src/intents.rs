@@ -1960,6 +1960,51 @@ pub async fn get_receipt(
     }
 }
 
+/// One eligibility rule for GET recovery and both POSTs (F02 vectors): only the claim beneficiary may act
+/// (an admin cannot substitute), the 86_400 s timelock is inclusive, and any broadcast retry/reclaim whose
+/// outcome is not yet applied (unknown submission) suppresses every further attempt.
+fn recovery_view(
+    s: &BackendStore,
+    agg: &IntentAggregate,
+    caller: &str,
+    now: u64,
+) -> (bool, bool, &'static str) {
+    let Some(claim) = agg.recovery_claims.iter().find(|c| {
+        c.state == ClaimState::Recoverable
+            && parse_canonical_amount(&c.remaining).is_ok_and(|a| a > 0)
+    }) else {
+        return (false, false, "NO_RECOVERABLE_CLAIM");
+    };
+    if agg.intent.status != Status::ActionFailed {
+        return (false, false, "NO_RECOVERABLE_CLAIM");
+    }
+    let unknown = s.preparations.values().any(|p| {
+        p.subject_id == agg.intent.id
+            && p.org_id == agg.intent.org_id
+            && matches!(p.phase, Phase::Retry | Phase::Reclaim)
+            && p.tx_hash.is_some()
+            && p.projection_state == "UNAPPLIED"
+    });
+    if unknown {
+        return (false, false, "SUBMISSION_UNKNOWN");
+    }
+    if !claim.beneficiary.eq_ignore_ascii_case(caller) {
+        return (false, false, "NOT_CLAIM_BENEFICIARY");
+    }
+    let paused = s
+        .treasuries
+        .get(&agg.intent.treasury_id)
+        .is_some_and(|t| t.treasury.paused);
+    let unlocked = agg
+        .funded_at_secs
+        .is_some_and(|t| now >= t.saturating_add(RECLAIM_TIMELOCK_SECS));
+    match (!paused, unlocked) {
+        (_, true) => (!paused, true, "RECLAIM_TIMELOCK_ELAPSED"),
+        (true, false) => (true, false, "ELIGIBLE_FOR_RETRY"),
+        (false, false) => (false, false, "RECLAIM_TIMELOCK_ACTIVE"),
+    }
+}
+
 pub async fn get_recovery(
     auth: &AuthState,
     backend: &BackendState,
@@ -1972,36 +2017,14 @@ pub async fn get_recovery(
     let now = auth.now_secs();
     let s = backend.store.read().expect("backend read lock");
     let agg = check_intent_access(&s, &session.user.org_id, intent_id, trace_id)?;
-    let has_recoverable = agg.recovery_claims.iter().any(|c| {
-        c.state == ClaimState::Recoverable
-            && parse_canonical_amount(&c.remaining).is_ok_and(|a| a > 0)
-    });
-    let paused = s
-        .treasuries
-        .get(&agg.intent.treasury_id)
-        .is_some_and(|t| t.treasury.paused);
-    let may_retry = agg.intent.status == Status::ActionFailed && has_recoverable && !paused;
-    let may_reclaim = agg.intent.status == Status::ActionFailed
-        && has_recoverable
-        && agg
-            .funded_at_secs
-            .is_some_and(|t| now >= t.saturating_add(RECLAIM_TIMELOCK_SECS));
-    let reason = if may_reclaim {
-        "RECLAIM_TIMELOCK_ELAPSED".to_owned()
-    } else if may_retry {
-        "ELIGIBLE_FOR_RETRY".to_owned()
-    } else if has_recoverable && agg.intent.status == Status::ActionFailed {
-        "RECLAIM_TIMELOCK_ACTIVE".to_owned()
-    } else {
-        "NO_RECOVERABLE_CLAIM".to_owned()
-    };
+    let (may_retry, may_reclaim, reason) = recovery_view(&s, agg, &session.user.wallet, now);
     Ok(json_private_response(
         StatusCode::OK,
         &Recovery {
             claims: agg.recovery_claims.clone(),
             may_retry,
             may_reclaim,
-            reason,
+            reason: reason.to_owned(),
         },
     ))
 }
@@ -2058,14 +2081,20 @@ pub async fn retry_intent(
         if body.digest != intent_digest || status != Status::ActionFailed {
             return Err(state_conflict(trace_id));
         }
-        if ctx.session.user.role != Role::Admin
-            && !ctx
-                .session
-                .user
-                .wallet
-                .eq_ignore_ascii_case(&claim_beneficiary)
+        if !ctx
+            .session
+            .user
+            .wallet
+            .eq_ignore_ascii_case(&claim_beneficiary)
         {
             return Err(ApiError::forbidden(trace_id));
+        }
+        let view = {
+            let agg = check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
+            recovery_view(&s, agg, &ctx.session.user.wallet, now)
+        };
+        if view.2 == "SUBMISSION_UNKNOWN" || !view.0 {
+            return Err(state_conflict(trace_id));
         }
         let route = s
             .quotes
@@ -2231,14 +2260,20 @@ pub async fn reclaim_intent(
         if body.digest != intent_digest || status != Status::ActionFailed {
             return Err(state_conflict(trace_id));
         }
-        if ctx.session.user.role != Role::Admin
-            && !ctx
-                .session
-                .user
-                .wallet
-                .eq_ignore_ascii_case(&claim_beneficiary)
+        if !ctx
+            .session
+            .user
+            .wallet
+            .eq_ignore_ascii_case(&claim_beneficiary)
         {
             return Err(ApiError::forbidden(trace_id));
+        }
+        let view = {
+            let agg = check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
+            recovery_view(&s, agg, &ctx.session.user.wallet, now)
+        };
+        if view.2 == "SUBMISSION_UNKNOWN" || !view.1 {
+            return Err(state_conflict(trace_id));
         }
         if !funded_at.is_some_and(|t| now >= t.saturating_add(RECLAIM_TIMELOCK_SECS)) {
             return Err(state_conflict(trace_id));
@@ -2742,6 +2777,10 @@ impl BackendState {
             )
         };
 
+        // EVD-02: a receipt leg without event id, tx reference or beneficiary is never projected.
+        if message_key.is_empty() || tx_hash.is_empty() || beneficiary_addr.is_empty() {
+            return Err("receipt leg incomplete".to_owned());
+        }
         let (_, dst_net) = route_networks(&route);
         let msg_id = derive_scoped_uuid(b"ORBITRA/MSG/1", &[org_id, intent_id, message_key]);
         let dst_tx_id = derive_scoped_uuid(b"ORBITRA/DST_TX/1", &[org_id, intent_id, tx_hash]);
@@ -3142,7 +3181,7 @@ mod tests {
                             id: "00000000-0000-4000-8000-000000000220".to_owned(),
                             org_id: org_id.to_owned(),
                             receipt_id: "00000000-0000-4000-8000-000000000221".to_owned(),
-                            beneficiary: "0x1111111111111111111111111111111111111111".to_owned(),
+                            beneficiary: admin_g.clone(),
                             asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
                             funded: "99000".to_owned(),
                             remaining: "99000".to_owned(),
@@ -3277,6 +3316,106 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(r.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+        }
+
+        // F02/A65: admin cannot substitute for the claim beneficiary; GET and both POSTs agree.
+        backend
+            .store
+            .write()
+            .unwrap()
+            .intents
+            .get_mut(int_cctp_id)
+            .unwrap()
+            .recovery_claims[0]
+            .beneficiary = "0x1111111111111111111111111111111111111111".to_owned();
+        let get_recovery = || async {
+            client
+                .get(format!("{base}/api/v1/intents/{int_cctp_id}/recovery"))
+                .header("Cookie", &cookie)
+                .send()
+                .await
+                .unwrap()
+                .text()
+                .await
+                .unwrap()
+        };
+        let body = get_recovery().await;
+        assert!(body.contains("NOT_CLAIM_BENEFICIARY") && body.contains("\"mayRetry\":false"));
+        for path in ["retry", "reclaim"] {
+            let r = client
+                .post(format!("{base}/api/v1/intents/{int_cctp_id}/{path}"))
+                .header("Origin", "https://orbitra.79-137-204-191.nip.io")
+                .header("Cookie", &cookie)
+                .header(CSRF_HEADER, &csrf)
+                .header(
+                    "idempotency-key",
+                    format!(
+                        "55555555-5555-4555-8555-5555555556{}",
+                        if path == "retry" { "01" } else { "02" }
+                    ),
+                )
+                .header("Content-Type", "application/json")
+                .body(format!(r#"{{"digest":"{digest}"}}"#))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), reqwest::StatusCode::FORBIDDEN, "{path}");
+        }
+
+        // Unknown broadcast: an unapplied broadcast retry suppresses any further attempt.
+        {
+            let mut s = backend.store.write().unwrap();
+            s.intents.get_mut(int_cctp_id).unwrap().recovery_claims[0].beneficiary =
+                admin_g.clone();
+            s.preparations.insert(
+                "unk".to_owned(),
+                PreparationRecord {
+                    id: "unk".to_owned(),
+                    org_id: org_id.to_owned(),
+                    subject_id: int_cctp_id.to_owned(),
+                    treasury_id: tr_id.to_owned(),
+                    phase: Phase::Retry,
+                    signer: admin_g.clone(),
+                    network: NetworkId::Eip15511155111,
+                    nonce: "n".to_owned(),
+                    digest: digest.to_owned(),
+                    unsigned_b64: String::new(),
+                    expires_at: format_utc_rfc3339(now + 60),
+                    expires_at_secs: now + 60,
+                    tx_hash: Some("0xabc".to_owned()),
+                    closed: false,
+                    projection_state: "UNAPPLIED".to_owned(),
+                    verified_observation_id: None,
+                    quarantine_reason: None,
+                    reserved_subject_id: None,
+                    action: GovernanceAction::IntentRetry {
+                        intent_id: int_cctp_id.to_owned(),
+                        attempt: 1,
+                        digest: digest.to_owned(),
+                    },
+                },
+            );
+        }
+        assert!(get_recovery().await.contains("SUBMISSION_UNKNOWN"));
+        for path in ["retry", "reclaim"] {
+            let r = client
+                .post(format!("{base}/api/v1/intents/{int_cctp_id}/{path}"))
+                .header("Origin", "https://orbitra.79-137-204-191.nip.io")
+                .header("Cookie", &cookie)
+                .header(CSRF_HEADER, &csrf)
+                .header(
+                    "idempotency-key",
+                    format!(
+                        "55555555-5555-4555-8555-5555555557{}",
+                        if path == "retry" { "01" } else { "02" }
+                    ),
+                )
+                .header("Content-Type", "application/json")
+                .body(format!(r#"{{"digest":"{digest}"}}"#))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), reqwest::StatusCode::CONFLICT, "{path}");
         }
 
         // 3. approve_intent with approve=false on Completed status conflicts (409) cleanly before RPC.
