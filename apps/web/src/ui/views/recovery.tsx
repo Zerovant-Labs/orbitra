@@ -8,6 +8,7 @@ import {
   ORBITRA_VAULT_RECLAIM_TIMELOCK_SECONDS,
   SCREEN_STATES,
   computeVaultReclaimTimelock,
+  effectiveClaim,
   formatAtomicAmount,
   getRouteRecoveryUnsupportedReason,
   parseTimestampMs,
@@ -39,6 +40,7 @@ export function RecoveryView() {
     return () => window.clearInterval(timer);
   }, []);
 
+  const activeOrgId = state.treasuries.find((t) => t.id === state.activeTreasuryId)?.orgId ?? "";
   const scoped = state.intents.filter((i) => i.intent.treasuryId === state.activeTreasuryId);
   const eligible = scoped.filter(
     (i) => supportsVaultRecovery(i.route) && i.recovery.claims.some((c) => c.state === "RECOVERABLE")
@@ -91,7 +93,10 @@ export function RecoveryView() {
               <span className="iconbox"><Icon name="recovery" /></span>
             </div>
             <div className="metric">{noClaims ? 0 : eligible.length}</div>
-            <div className="metric-foot">Funded OrbitraVault claims</div>
+            <div className="metric-foot">
+              Funded OrbitraVault claims · effective claim{" "}
+              {noClaims ? "0" : effectiveClaim(eligible.flatMap((i) => i.recovery.claims), activeOrgId).toString()}
+            </div>
           </Card>
           <Card className="app-stat" aria-labelledby="rec-amount-h">
             <div className="card-heading">

@@ -4750,3 +4750,102 @@ export function useSupplierDirectory() {
   }, [reload]);
   return { ...dir, status, error, reload, treasuryId };
 }
+
+/* ---- A83 · SET-16 directional capability, SET-07 isolated claims ---- */
+
+/** Capability evidence older than this reads as UNKNOWN health, never OK. */
+export const CAPABILITY_MAX_AGE_MS = 15 * 60 * 1000;
+
+export interface DirectionalCapability {
+  route: RouteId;
+  direction: "OUTBOUND" | "INBOUND";
+  actions: Action[];
+  recovery: boolean;
+  evidenceAgeMs: number | null;
+  health: "OK" | "UNKNOWN";
+  usable: boolean;
+  reason: string;
+}
+
+/** Per-route view of what the UI may offer. Missing, unavailable, unverified or stale evidence is not usable. */
+export function directionalCapability(
+  route: RouteId,
+  cap: RouteCapability | undefined,
+  nowMs: number,
+): DirectionalCapability {
+  const meta = ROUTE_METADATA[route];
+  const outbound = meta.sourceNetwork === "stellar:testnet";
+  const checked = cap ? parseTimestampMs(cap.checkedAt) : null;
+  const age = checked === null ? null : nowMs - checked;
+  const fresh = age !== null && age >= 0 && age <= CAPABILITY_MAX_AGE_MS;
+  const verified = cap?.evidence === "LIVE_VERIFIED" || cap?.evidence === "DOC_VERIFIED";
+  // Inbound legs carry the transfer only: no destination action and no vault claim exists on them.
+  const actions = !cap ? [] : outbound ? [...cap.actions] : cap.actions.filter((a) => a === "TRANSFER");
+  const usable = Boolean(cap?.available) && verified && fresh;
+  return {
+    route,
+    direction: outbound ? "OUTBOUND" : "INBOUND",
+    actions,
+    recovery: outbound && meta.supportsVaultRecovery,
+    evidenceAgeMs: age,
+    health: fresh ? "OK" : "UNKNOWN",
+    usable,
+    reason: !cap
+      ? "No capability evidence for this route."
+      : !fresh
+        ? "Capability evidence is stale; health is unknown."
+        : !verified
+          ? "Route is not verified."
+          : !cap.available
+            ? cap.reason
+            : "Available.",
+  };
+}
+
+/** Same rejection the API applies: inbound action, ORBAX reverse, ORBLZ with USDC, stale or unverified route. */
+export function checkRouteRequest(input: {
+  route: string;
+  asset: string;
+  action: Action;
+  cap: RouteCapability | undefined;
+  nowMs: number;
+}): InvoiceRuleResult {
+  if (!(input.route in ROUTE_METADATA)) {
+    return deny("UNSUPPORTED_ROUTE", "Route is not supported.", "Pick a route from the capability list.");
+  }
+  const route = input.route as RouteId;
+  const meta = ROUTE_METADATA[route];
+  if (meta.symbol !== "USDC" && meta.sourceNetwork !== "stellar:testnet") {
+    return deny("UNSUPPORTED_ROUTE", `${meta.symbol} has no reverse direction.`, "Send it from Stellar only.");
+  }
+  if (!input.asset.toUpperCase().includes(meta.symbol)) {
+    return deny("UNSUPPORTED_ROUTE", `${meta.symbol} route cannot carry this asset.`, "Choose the route for this asset.");
+  }
+  const dc = directionalCapability(route, input.cap, input.nowMs);
+  if (!dc.actions.includes(input.action)) {
+    return deny("ROUTE_OPERATION_UNSUPPORTED", `${input.action} is not supported ${dc.direction.toLowerCase()} on this route.`, "Use a supported operation.");
+  }
+  return dc.usable ? RULE_OK : deny("DEPENDENCY_UNAVAILABLE", dc.reason, "Refresh route health and retry later.");
+}
+
+/** Message delivery alone is not transfer proof: a received amount and a destination transaction are both required. */
+export function isTransferProof(r: Pick<Receipt, "txId" | "messageId" | "actual"> | null): boolean {
+  return Boolean(r && r.txId && r.messageId && isPositiveCanonicalAmount(r.actual));
+}
+
+/** Sum of claim balances the caller's tenant may act on; other tenants and unfunded states never count. */
+export function effectiveClaim(claims: readonly RecoveryClaim[], orgId: string): bigint {
+  return claims
+    .filter((c) => c.orgId === orgId && c.state === "RECOVERABLE" && isCanonicalAmount(c.remaining))
+    .reduce((sum, c) => sum + BigInt(c.remaining), 0n);
+}
+
+/** A claim debit must be the tenant's own and never exceed the isolated remaining balance. */
+export function checkClaimDebit(claim: RecoveryClaim, orgId: string, amount: string): InvoiceRuleResult {
+  if (claim.orgId !== orgId) return deny("NOT_FOUND", "Claim not found.", "Load a claim of the active organization.");
+  if (!isPositiveCanonicalAmount(amount)) return deny("INVALID_AMOUNT", "Amount must be a positive integer.", "Enter the claim amount.");
+  if (BigInt(amount) > BigInt(claim.remaining)) {
+    return deny("INVALID_AMOUNT", "Amount exceeds the funded claim balance.", "Use the exact remaining claim.");
+  }
+  return RULE_OK;
+}

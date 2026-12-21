@@ -1,0 +1,30 @@
+{
+  "task": "A83",
+  "generation": 1,
+  "mode": "LOCAL",
+  "baseSha": "a6e9bc454f4cef27f51811d0c7fdc5a3200663db",
+  "lease": "D-070 LOCAL implementation release; no remote lease or review SHA resolved",
+  "commands": [
+    {"cmd": "pnpm --filter @orbitra/web typecheck", "result": "passed"},
+    {"cmd": "bash scripts/verify-worker.sh E08", "result": "exit 0: typecheck, next build, node tests pass 12, 66 (E08-C incl. 6 new A83 cases), 0 fail"},
+    {"cmd": "node --experimental-strip-types --test tests/e08/E08-C.spec.ts", "result": "23 pass, 0 fail"}
+  ],
+  "cases": {
+    "SET-16": "directionalCapability/checkRouteRequest: inbound drops REFERENCE_DEPOSIT and recovery (ROUTE_OPERATION_UNSUPPORTED); ORBLZ with USDC and unknown routes UNSUPPORTED_ROUTE; stale (>15 min), unparsable or unverified evidence is health UNKNOWN / not usable (DEPENDENCY_UNAVAILABLE); isTransferProof requires txId, messageId and positive actual. ORBAX reverse is rejected by the same client check (no such route exists in ROUTE_METADATA).",
+    "SET-07": "effectiveClaim sums only the active org's RECOVERABLE claims; two orgs on one asset get 40 and 70; checkClaimDebit rejects another org's claim (NOT_FOUND) and a debit above remaining (INVALID_AMOUNT).",
+    "J04-J06 resume": "planSigningResume is server-state only: SUBMISSION_UNKNOWN/SUBMITTED polls the original attempt with queueSubmit=false (any device, any wallet); wrong wallet FORBIDDEN and expired/missing authorization STATE_CONFLICT block a new signature."
+  },
+  "unavailable": [
+    "Playwright/browser run (ORBITRA_RUN_PLAYWRIGHT not set)",
+    "Live API: server-side rejection of unsupported calls and tenant isolation not exercised; UI rules mirror it only",
+    "Separate peer E01 reproduction and C2 CI on final candidate (requested, not done)"
+  ],
+  "limitations": [
+    "r3-funding-wizard.tsx not changed: it does not call checkRouteRequest yet.",
+    "Authorization expiry uses intent.deadline; the spec has no separate approval expiry field in the intent.",
+    "Capability freshness window (15 min) is a client constant, not from the spec.",
+    "Recovery view shows the effective claim figure; debit checks are helper-level and not yet bound to a button."
+  ],
+  "migration": "Additive: new exports in client.ts and session.ts, one banner in transfer-detail, one figure in recovery. Existing readers untouched. Rollback: remove the additions; no data touched.",
+  "network": "none; no push, deploy, signing or live calls"
+}

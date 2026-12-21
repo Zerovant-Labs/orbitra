@@ -11,6 +11,7 @@ import {
   type ActionGuardResult,
   type NetworkId,
 } from "../../client";
+import { planSigningResume } from "../../session";
 import { AppFrame } from "../app-shell";
 import {
   AlertBox,
@@ -111,6 +112,13 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
   const expectedDispatchNetwork: NetworkId =
     bundle.route === "cctp-sepolia-stellar-usdc-v1" ? "eip155:11155111" : "stellar:testnet";
 
+  const resume = planSigningResume({
+    status: bundle.intent.status,
+    activeWallet: state.activeAddress,
+    expectedWallet: state.accounts.find((a) => a.network === expectedPrepNetwork)?.address ?? "",
+    approvalExpiresAt: bundle.intent.deadline,
+    nowMs: Date.now(),
+  });
   const prepGuard = guard("prepare", { expectedNetwork: expectedPrepNetwork, hasUnknownSubmission: isUnknown });
   const submitGuard = guard("submit", { expectedNetwork: expectedDispatchNetwork, hasUnknownSubmission: isUnknown });
   const cancelGuard = guard("cancel", { hasUnknownSubmission: isUnknown });
@@ -133,6 +141,12 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
             stateKey="unknown"
             nextStep="Check the original hash and account activity. Do not sign a replacement."
           />
+        ) : null}
+
+        {resume.action === "BLOCK" ? (
+          <AlertBox title="Signing blocked" desc={resume.reason} tone="warn" />
+        ) : resume.action === "POLL" ? (
+          <AlertBox title="Resuming from server state" desc={resume.reason} />
         ) : null}
 
         <div className="app-headerline" style={{ marginBottom: 0 }}>
