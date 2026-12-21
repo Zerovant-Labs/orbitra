@@ -13,5 +13,16 @@
     "e02_c_tests::set_07_two_tenants_sharing_an_asset_have_isolated_balances",
     "e02_c_tests::set_07_overdebit_is_caught_by_conservation_check_today",
     "e02_c_tests::set_07_post_rejects_debit_above_isolated_balance (ignored, failing)"
-  ]
+  ],
+  "status": "CLOSED_LOCAL",
+  "followUp": {
+    "guard": "ledger.rs post_internal Overdraw",
+    "tests": [
+      "set_07_post_rejects_debit_above_isolated_balance",
+      "set_07_overdebit_never_reaches_the_conservation_check",
+      "set_07_duplicate_event_is_inert_and_conflicting_repeat_is_atomic"
+    ],
+    "mutationChecked": true,
+    "remaining": "guard only for assets with an Opening posting"
+  }
 }

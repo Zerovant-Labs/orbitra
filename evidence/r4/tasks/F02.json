@@ -57,5 +57,44 @@
     "leg id uses SHA-256 scoped hash not keccak256 (marked shortcut in code)",
     "ReceiptLeg wire has no separate event-index field; event identity folded into leg id",
     "generic non-typed revert Solidity case"
-  ]
+  ],
+  "followUp": {
+    "candidateSha": "cd79917",
+    "exceptions": [
+      "crates/settlement/src/ledger.rs",
+      "crates/settlement/Cargo.toml",
+      "Cargo.lock (settlement gains sha3 workspace dep already in lockfile)"
+    ],
+    "closed": [
+      "SET-07 post-time overdraw guard (LedgerError::Overdraw, atomic over whole batch, same predicate as verify_conservation: opening<0 && free<0)",
+      "SET-07 duplicate identical event inert, conflicting repeat atomic, one balance delta",
+      "leg id keccak256(ORBITRA/LEG/1 || plan digest || u8 position)",
+      "generic non-typed revert (code != 15) forces reconciliation, no recovery"
+    ],
+    "commands": [
+      {
+        "cmd": "cargo test --locked --offline -p orbitra-settlement",
+        "result": "18 passed"
+      },
+      {
+        "cmd": "bash scripts/verify-worker.sh E02",
+        "result": "exit 0, 18 settlement + forge tests pass"
+      },
+      {
+        "cmd": "cargo check --locked --offline --workspace --all-targets",
+        "result": "exit 0"
+      },
+      {
+        "cmd": "mutation: guard disabled",
+        "result": "set_07_overdebit_never_reaches_the_conservation_check and set_07_post_rejects_debit_above_isolated_balance fail; guard restored"
+      }
+    ],
+    "remaining": [
+      "assets with no Opening posting are untracked by the guard (shortcut comment in ledger.rs)",
+      "plan digest is a SHA-256 commitment over event id and intent id because IntentAggregateState has no plan digest field",
+      "old test set_07_overdebit_is_caught_by_conservation_check_today replaced by stronger set_07_overdebit_never_reaches_the_conservation_check",
+      "contract-level generic revert (Solidity/Soroban) not newly proven; reducer-level covered",
+      "peer E08 review, Docker, Stellar CLI unavailable"
+    ]
+  }
 }
