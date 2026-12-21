@@ -1,0 +1,32 @@
+{
+  "task": "A31",
+  "mode": "LOCAL",
+  "generation": 1,
+  "branch": "work/A31/g1",
+  "baseSha": "15aa42a",
+  "changedPaths": [
+    "contracts/stellar/rail-cctp/src/lib.rs",
+    "crates/rail-cctp/src/prepare.rs",
+    "tests/e03/E03-B.rs",
+    "evidence/r4/tasks/A31.json",
+    "evidence/r4/cases/SET-09.json",
+    "planning/continuation/execution/checkpoints/A31/g1.md"
+  ],
+  "initialGap": "base had one fee_cap only: no separate provider/sponsor components, no post-burn balance-delta or residual-allowance check in the contract, no reusable stale/delta/allowance guards in prepare.rs",
+  "fix": {
+    "prepare.rs": "FeeComponents, reconcile_fee_components (checked add, <= signed cap, < gross), require_fresh_quote, require_allowance_cleared, require_burn_delta",
+    "contract": "MessengerInvoker gains balance/allowance; execute_burn_with requires balance drop == gross (Error::Evidence) and zero residual allowance (Error::Approval) after the burn; gas is native and never in principal"
+  },
+  "migrationImpact": "additive. Signed intent, digest, config and events unchanged; old readers unaffected. A burn that previously succeeded without an exact balance drop or with a leftover approval now reverts. Local sim only; no deployed contract exists. Roll back by reverting the commit.",
+  "commands": [
+    {"cmd": "cargo test -p orbitra-rail-cctp -p orbitra-soroban-cctp", "result": "27 + 4 passed"},
+    {"cmd": "cargo clippy -p orbitra-rail-cctp -p orbitra-soroban-cctp --all-targets", "result": "no warnings"},
+    {"cmd": "bash scripts/verify-worker.sh E03", "result": "exit 0"}
+  ],
+  "unavailable": ["integrated/live CCTP proof (not authorized)", "separate reproduction and C2 CI on final candidate (reviewer E08 step)"],
+  "limitations": [
+    "Contract balance/allowance check is exercised only through the mock messenger; the real TokenClient path is untested locally",
+    "Actual provider/sponsor fee amounts come from observed evidence; this packet adds the reconciliation guard but does not wire it into observe.rs (outside diff)",
+    "Excess-over-cap error reuses CctpError::FeeBelowRequired and residual/missing-burn reuse InvalidProof because message.rs is outside the diff"
+  ]
+}

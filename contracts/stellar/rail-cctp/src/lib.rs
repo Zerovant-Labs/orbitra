@@ -138,6 +138,10 @@ trait MessengerInvoker {
         min_finality_threshold: u32,
         hook_data: &Bytes,
     );
+    /// Token balance of `who`, read before and after the burn.
+    fn balance(&self, env: &Env, token: &Address, who: &Address) -> i128;
+    /// Allowance `owner` still grants the messenger.
+    fn allowance(&self, env: &Env, token: &Address, owner: &Address) -> i128;
 }
 
 struct LiveMessenger<'a> {
@@ -170,6 +174,14 @@ impl MessengerInvoker for LiveMessenger<'_> {
             &min_finality_threshold,
             hook_data,
         );
+    }
+
+    fn balance(&self, env: &Env, token: &Address, who: &Address) -> i128 {
+        soroban_sdk::token::TokenClient::new(env, token).balance(who)
+    }
+
+    fn allowance(&self, env: &Env, token: &Address, owner: &Address) -> i128 {
+        soroban_sdk::token::TokenClient::new(env, token).allowance(owner, self.provider)
     }
 }
 
@@ -381,6 +393,7 @@ fn execute_burn_with<M: MessengerInvoker>(
     );
     let vault_b32 = evm_to_bytes32(env, &cfg.vault);
 
+    let balance_before = messenger.balance(env, token, treasury);
     messenger.deposit_for_burn_with_hook(
         env,
         treasury,
@@ -393,6 +406,16 @@ fn execute_burn_with<M: MessengerInvoker>(
         cfg.min_finality_threshold,
         &orb1_hook,
     );
+
+    // Actual burn delta must equal gross; gas is native and never leaves principal.
+    let balance_after = messenger.balance(env, token, treasury);
+    if balance_before.checked_sub(balance_after) != Some(intent.gross) {
+        return Err(Error::Evidence);
+    }
+    // No approval to the messenger may survive the burn.
+    if messenger.allowance(env, token, treasury) != 0 {
+        return Err(Error::Approval);
+    }
 
     Ok(BurnRequested {
         digest,
@@ -583,9 +606,22 @@ mod tests {
         hook_data: Bytes,
     }
 
-    #[derive(Default)]
     struct MockMessenger {
         calls: StdVec<RecordedBurnCall>,
+        balance: core::cell::Cell<i128>,
+        burn_amount: i128,
+        residual_allowance: i128,
+    }
+
+    impl Default for MockMessenger {
+        fn default() -> Self {
+            Self {
+                calls: StdVec::new(),
+                balance: core::cell::Cell::new(1_000_000_000),
+                burn_amount: 1_000_000_000, // sentinel: burn whatever was requested
+                residual_allowance: 0,
+            }
+        }
     }
 
     impl MessengerInvoker for MockMessenger {
@@ -602,6 +638,12 @@ mod tests {
             min_finality_threshold: u32,
             hook_data: &Bytes,
         ) {
+            let burned = if self.burn_amount == 1_000_000_000 {
+                amount
+            } else {
+                self.burn_amount
+            };
+            self.balance.set(self.balance.get() - burned);
             self.calls.push(RecordedBurnCall {
                 caller: caller.clone(),
                 amount,
@@ -613,6 +655,14 @@ mod tests {
                 min_finality_threshold,
                 hook_data: hook_data.clone(),
             });
+        }
+
+        fn balance(&self, _: &Env, _: &Address, _: &Address) -> i128 {
+            self.balance.get()
+        }
+
+        fn allowance(&self, _: &Env, _: &Address, _: &Address) -> i128 {
+            self.residual_allowance
         }
     }
 
@@ -1041,5 +1091,48 @@ mod tests {
             validate_init_and_parse_config(&env, &treasury, &treasury, &token, &valid_cfg),
             Err(Error::Route)
         );
+    }
+
+    #[test]
+    fn burn_rejects_missing_burn_and_residual_allowance() {
+        let env = Env::default();
+        let treasury = Address::from_str(&env, SAMPLE_TREASURY);
+        let proposer = Address::from_str(&env, SAMPLE_PROPOSER);
+        let provider = Address::from_str(&env, FROZEN_MESSENGER);
+        let token = Address::from_str(&env, FROZEN_TOKEN);
+        let ref_deposit = [0x22u8; 20];
+        let epoch = [0x01u8; 32];
+        let cfg_bytes = build_config_bytes(&env, [0x11u8; 20], ref_deposit, epoch);
+        let parsed =
+            validate_init_and_parse_config(&env, &treasury, &provider, &token, &cfg_bytes).unwrap();
+        let intent = valid_intent(&env, &treasury, &proposer, ref_deposit, epoch);
+        let run = |m: &mut MockMessenger| {
+            execute_burn_with(
+                &env,
+                &treasury,
+                &token,
+                &parsed,
+                &treasury,
+                &intent,
+                1_700_000_000,
+                true,
+                m,
+            )
+        };
+        let mut none = MockMessenger {
+            burn_amount: 0,
+            ..Default::default()
+        };
+        assert_eq!(run(&mut none), Err(Error::Evidence));
+        let mut partial = MockMessenger {
+            burn_amount: 9_999_999,
+            ..Default::default()
+        };
+        assert_eq!(run(&mut partial), Err(Error::Evidence));
+        let mut residual = MockMessenger {
+            residual_allowance: 1,
+            ..Default::default()
+        };
+        assert_eq!(run(&mut residual), Err(Error::Approval));
     }
 }
