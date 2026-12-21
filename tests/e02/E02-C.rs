@@ -709,3 +709,250 @@ fn evd_02_single_leg_receipt_projects_one_complete_leg() {
     let fresh = IntentAggregateState::new(make_reference_deposit_spec(9)).unwrap();
     assert!(project_receipt_legs(&fresh, None).unwrap().is_empty());
 }
+
+// ---- REL-04: positive + mutated-negative case per legacy invariant -------------------------
+// In-crate rows execute against orbitra-settlement. Rows enforced by another lane's code are listed
+// with their enforcement file (existence checked) and are NOT executed here: run that lane's suite.
+// Print the machine-readable table: cargo test -p orbitra-settlement rel_04 -- --nocapture
+
+mod rel04 {
+    use super::*;
+    use crate::ledger::{self, LedgerError, LedgerState, PostingProposal};
+    use crate::{reduce, FactKind, ReducerInput};
+    use orbitra_rail_common::{Bucket, ErrorCode};
+
+    const A: &str =
+        "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+    const D: &str = "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
+
+    fn post(
+        l: &mut LedgerState,
+        d: Bucket,
+        c: Bucket,
+        amt: &str,
+        n: u64,
+    ) -> Result<ledger::PostOutcome, LedgerError> {
+        let ev = format!("0x{n:064x}");
+        ledger::post(
+            l,
+            &[PostingProposal {
+                org_id: uuid_for(1),
+                treasury_id: uuid_for(2),
+                asset: A.to_owned(),
+                debit: d,
+                credit: c,
+                amount: amt.to_owned(),
+                posting_key: ledger::derive_posting_key(&uuid_for(1), &uuid_for(2), "rel04", &ev),
+                evidence_id: ev,
+                occurred_at: "2026-12-21T00:00:00Z".to_owned(),
+                entry_id: None,
+            }],
+        )
+    }
+
+    fn opening_fact(id: &str, payload: u64) -> ReducerInput {
+        ReducerInput {
+            event_key: format!("0x{:064x}", 1),
+            payload_hash: format!("0x{payload:064x}"),
+            org_id: uuid_for(1),
+            treasury_id: uuid_for(2),
+            subject_id: id.to_owned(),
+            expected_revision: None,
+            evidence_id: format!("0x{:064x}", 77),
+            attempt: 0,
+            height: 1,
+            position: 0,
+            effective_at: "2026-12-21T00:00:00Z".to_owned(),
+            observed_at: "2026-12-21T00:00:00Z".to_owned(),
+            kind: FactKind::OpeningBalance { amount: 100 },
+        }
+    }
+
+    /// (invariant, stable error code observed on the mutated negative, visible consequence)
+    fn exercise(inv: &str) -> Option<(String, String)> {
+        let ec = |c: ErrorCode| format!("{c:?}");
+        match inv {
+            "INV-001" => {
+                assert_eq!(ledger::parse_canonical_amount("10000001"), Ok(10_000_001));
+                let e = ledger::parse_canonical_amount("1.0000001").unwrap_err();
+                Some((
+                    ec(e.code()),
+                    "amount rejected before any posting; ledger untouched".into(),
+                ))
+            }
+            "INV-006" => {
+                let spec = make_reference_deposit_spec(5);
+                let mut st = IntentAggregateState::new(spec.clone()).unwrap();
+                let id = spec.intent_id.clone();
+                let first = reduce(&mut st, &[opening_fact(&id, 2)]).unwrap();
+                let dup = reduce(&mut st, &[opening_fact(&id, 2)]).unwrap();
+                assert_eq!((first.deduplicated, dup.deduplicated), (0, 1));
+                assert!(dup.transitions.is_empty() && dup.ledger_entries.is_empty());
+                let n = st.ledger.entries().len();
+                let conflict = reduce(&mut st, &[opening_fact(&id, 3)]).unwrap();
+                assert!(conflict.reconciliation_required && st.ledger.entries().len() == n);
+                assert_ne!(conflict.status, orbitra_rail_common::Status::Completed);
+                Some((ec(ErrorCode::StateConflict), "conflicting payload opens an incident, spend suppressed, no extra ledger entry, status not Completed".into()))
+            }
+            "INV-007" => {
+                let mut l = LedgerState::new();
+                post(&mut l, Bucket::Free, Bucket::Opening, "100", 1).unwrap();
+                post(&mut l, Bucket::Held, Bucket::Free, "30", 2).unwrap();
+                l.verify_conservation().unwrap();
+                assert_eq!(
+                    post(&mut l, Bucket::Held, Bucket::Free, "30", 2)
+                        .unwrap()
+                        .deduplicated,
+                    1
+                );
+                let before = l.entries().len();
+                let e = post(&mut l, Bucket::Transit, Bucket::Held, "31", 3).unwrap_err();
+                assert!(matches!(e, LedgerError::Overdraw { .. }) && l.entries().len() == before);
+                Some((
+                    ec(e.code()),
+                    "overdraw rejected atomically; journal unchanged, uncommitted stays 70".into(),
+                ))
+            }
+            "INV-008" => {
+                // settlement side only: no funded claim -> reclaim refused; Solidity vault is E02-B forge suite
+                let t0 = crate::parse_rfc3339_unix_secs("2026-01-01T00:00:00Z").unwrap();
+                let mut st = IntentAggregateState::new(make_reference_deposit_spec(8)).unwrap();
+                st.receipt = crate::ReceiptState::Received;
+                st.action = crate::ActionState::ActionFailed;
+                let e = validate_recovery_request(&st, true, t0 + 10 * RECOVERY_TIMEOUT_SECONDS)
+                    .unwrap_err();
+                st.funded_at = Some(t0);
+                assert!(
+                    validate_recovery_request(&st, true, t0 + RECOVERY_TIMEOUT_SECONDS).is_ok()
+                );
+                Some((
+                    ec(e.code()),
+                    "reclaim refused while claim unfunded; no claim movement".into(),
+                ))
+            }
+            "INV-009" | "INV-010" => {
+                let t0 = crate::parse_rfc3339_unix_secs("2026-01-01T00:00:00Z").unwrap();
+                let mut st = make_funded_claim_state(9, t0, 995_000);
+                assert!(validate_recovery_request(&st, false, t0).is_ok());
+                if inv == "INV-009" {
+                    st.action = ActionState::Completed;
+                    st.recovery = Some(orbitra_rail_common::ClaimState::Spent);
+                    let e = validate_recovery_request(&st, false, t0).unwrap_err();
+                    Some((
+                        ec(e.code()),
+                        "completed action: retry refused, claim Spent, one credit".into(),
+                    ))
+                } else {
+                    st.recovery = Some(orbitra_rail_common::ClaimState::Reclaimed);
+                    st.action = ActionState::Abandoned;
+                    let e = validate_recovery_request(&st, true, t0 + RECOVERY_TIMEOUT_SECONDS)
+                        .unwrap_err();
+                    assert!(resolve_competing_recovery_attempt(&st, false).is_err());
+                    Some((
+                        ec(e.code()),
+                        "second payout refused after reclaim; claim stays Reclaimed".into(),
+                    ))
+                }
+            }
+            "INV-011" | "INV-013" => {
+                assert_eq!(ledger::scale_amount_exact(1_234_560, 7, 6), Ok(123_456));
+                let mut p = ledger::BridgePairCheck {
+                    source_asset: A.into(),
+                    destination_asset: D.into(),
+                    source_decimals: 7,
+                    destination_decimals: 6,
+                    source_gross: 1_234_560,
+                    destination_actual: 123_000,
+                    destination_fee: 456,
+                };
+                if inv == "INV-011" {
+                    let e = ledger::scale_amount_exact(1_234_561, 7, 6).unwrap_err();
+                    Some((
+                        ec(e.code()),
+                        "dust rejected, nothing dispatched or rounded".into(),
+                    ))
+                } else {
+                    ledger::verify_bridge_pair(&p).unwrap();
+                    p.destination_fee += 1;
+                    let e = ledger::verify_bridge_pair(&p).unwrap_err();
+                    Some((
+                        ec(e.code()),
+                        "delta mismatch refused; settlement not posted, reconcile needed".into(),
+                    ))
+                }
+            }
+            _ => None,
+        }
+    }
+
+    const MATRIX: [(&str, &str); 34] = [
+        ("INV-001", "crates/domain/src/lib.rs"),
+        ("INV-002", "contracts/stellar/treasury-policy/src/lib.rs"),
+        ("INV-003", "contracts/stellar/treasury-policy/src/lib.rs"),
+        (
+            "INV-004",
+            "contracts/stellar/treasury-policy/src/dispatch.rs",
+        ),
+        (
+            "INV-005",
+            "contracts/stellar/treasury-policy/src/dispatch.rs",
+        ),
+        ("INV-006", "crates/settlement/src/lib.rs"),
+        ("INV-007", "crates/settlement/src/lib.rs"),
+        ("INV-008", "contracts/external/settlement/OrbitraVault.sol"),
+        ("INV-009", "crates/settlement/src/recovery.rs"),
+        ("INV-010", "crates/settlement/src/recovery.rs"),
+        ("INV-011", "crates/rail-cctp/src/lib.rs"),
+        ("INV-012", "contracts/stellar/rail-cctp/src/lib.rs"),
+        ("INV-013", "crates/rail-cctp/src/observe.rs"),
+        ("INV-014", "crates/rail-layerzero/src/lib.rs"),
+        ("INV-015", "contracts/stellar/rail-layerzero/src/lib.rs"),
+        ("INV-016", "crates/rail-layerzero/src/observe.rs"),
+        ("INV-017", "crates/rail-axelar/src/lib.rs"),
+        ("INV-018", "contracts/stellar/rail-axelar/src/lib.rs"),
+        ("INV-019", "crates/rail-axelar/src/observe.rs"),
+        ("INV-020", "migrations/0001_foundation.sql"),
+        ("INV-021", "migrations/0001_foundation.sql"),
+        ("INV-022", "crates/indexer/src/main.rs"),
+        ("INV-023", "crates/indexer/src/main.rs"),
+        ("INV-024", "crates/api/src/reports.rs"),
+        ("INV-025", "crates/api/src/reports.rs"),
+        ("INV-026", "packages/sdk/src/index.ts"),
+        ("INV-027", "crates/agent/src/grants.rs"),
+        ("INV-028", "examples/typescript/quickstart.ts"),
+        ("INV-029", "apps/web/app/layout.tsx"),
+        ("INV-030", "apps/web/src/client.ts"),
+        ("INV-031", "apps/web/src/wallet.ts"),
+        ("INV-032", "apps/web/app/robots.ts"),
+        ("INV-033", "contracts/stellar/treasury-policy/src/lib.rs"),
+        ("INV-034", "crates/api/src/reports.rs"),
+    ];
+
+    #[test]
+    fn rel_04_every_legacy_invariant_is_accounted_for() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let (mut run, mut delegated) = (0, Vec::new());
+        for (inv, file) in MATRIX {
+            match exercise(inv) {
+                Some((code, consequence)) => {
+                    run += 1;
+                    eprintln!("REL04 {inv} EXERCISED positive=ok negative_code={code} consequence={consequence}");
+                }
+                None => {
+                    // enforcing file must still exist, otherwise the delegation pointer is stale
+                    assert!(
+                        root.join(file).exists(),
+                        "{inv}: enforcement path {file} missing"
+                    );
+                    eprintln!("REL04 {inv} DELEGATED enforcement={file}");
+                    delegated.push(inv);
+                }
+            }
+        }
+        assert_eq!(run + delegated.len(), 34);
+        assert_eq!(
+            run, 8,
+            "in-crate rows changed; update evidence/r4/cases/REL-04.json"
+        );
+    }
+}

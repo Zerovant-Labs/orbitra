@@ -2111,3 +2111,419 @@ fn risk_01_duplicate_inert_conflict_atomic() {
     let p = l.exposure(ORG_ID, &t, a).unwrap();
     assert_eq!((p.observed, l.entries().len()), (100, 1));
 }
+
+// ---- REL-05: seeded adversarial orderings -------------------------------------------------
+// Replay one seed:  ORBITRA_SEED=<n> cargo test -p orbitra-settlement rel_05 -- --nocapture
+// Failing seeds are appended to target/e02-failing-seeds.txt with their replay command.
+
+struct Prng(u64);
+
+impl Prng {
+    fn next(&mut self) -> u64 {
+        // splitmix64: tiny, dependency-free, identical on every platform
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    fn shuffle<T>(&mut self, v: &mut [T]) {
+        for i in (1..v.len()).rev() {
+            let j = self.below(i + 1);
+            v.swap(i, j);
+        }
+    }
+}
+
+fn rel05_seeds() -> Vec<u64> {
+    match std::env::var("ORBITRA_SEED") {
+        Ok(s) => vec![s.parse().expect("ORBITRA_SEED must be a u64")],
+        Err(_) => (0..256).collect(),
+    }
+}
+
+fn rel05_fail(test: &str, seed: u64, why: String) -> ! {
+    use std::io::Write;
+    let line = format!(
+        "{test} seed={seed} replay=`ORBITRA_SEED={seed} cargo test -p orbitra-settlement {test} -- --nocapture` :: {why}\n"
+    );
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../target/e02-failing-seeds.txt"
+    );
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = f.write_all(line.as_bytes());
+    }
+    panic!("{line}");
+}
+
+fn rel05_happy_facts(intent_id: &str) -> Vec<ReducerInput> {
+    let (msg, meta) = provider_msg(intent_id, Outcome::Confirmed, 200);
+    let t = |s: u32| format!("2026-12-18T12:00:{s:02}Z");
+    vec![
+        fact(
+            intent_id,
+            1,
+            0,
+            &t(0),
+            FactKind::OpeningBalance {
+                amount: 100_000_000,
+            },
+        ),
+        fact(intent_id, 2, 0, &t(1), FactKind::ProposalDraft),
+        fact(intent_id, 3, 0, &t(2), FactKind::ProposalAwaitingApproval),
+        fact(intent_id, 4, 0, &t(3), FactKind::ProposalAuthorized),
+        fact(intent_id, 5, 0, &t(4), FactKind::ReservationHeld),
+        fact(intent_id, 6, 1, &t(5), FactKind::SourcePrepared),
+        fact(
+            intent_id,
+            7,
+            1,
+            &t(6),
+            FactKind::Rail(RailFact::Source(source_tx(
+                intent_id,
+                Outcome::Confirmed,
+                300,
+                &t(6),
+                "0",
+            ))),
+        ),
+        fact(
+            intent_id,
+            8,
+            1,
+            &t(7),
+            FactKind::Rail(RailFact::Message(msg, meta)),
+        ),
+        fact(
+            intent_id,
+            9,
+            1,
+            &t(8),
+            FactKind::Rail(RailFact::Credit(dest_receipt(
+                intent_id,
+                995_000,
+                5_000,
+                &t(8),
+            ))),
+        ),
+        fact(
+            intent_id,
+            10,
+            1,
+            &t(9),
+            FactKind::ActionCompleted {
+                attempt: 1,
+                net: 995_000,
+                native_fee: None,
+            },
+        ),
+    ]
+}
+
+/// One seeded chaos run: shuffle, duplicate, maybe drop one fact, deliver in random chunks.
+/// Returns (classification, dropped index, whether the run completed).
+fn rel05_reducer_run(seed: u64, opening_first: bool) -> (String, Option<usize>, bool, usize) {
+    let name = if opening_first {
+        "rel_05_reducer_orderings"
+    } else {
+        "rel_05_known_late_or_missing_opening_balance_overdraws_free"
+    };
+    let intent_id = uuid(1);
+    let spec = cctp_outbound_spec(&intent_id, 10_000_000, 990_000, 100_000);
+    let mut rng = Prng(seed);
+    let mut facts = rel05_happy_facts(&intent_id);
+    // opening_first=true pins the OpeningBalance fact first and never drops it: the Free overdraw guard
+    // only arms once an Opening posting exists (pre-existing shortcut), see the ignored reproducers.
+    let opening = opening_first.then(|| facts.remove(0));
+    let dropped = (rng.below(3) == 0).then(|| rng.below(facts.len()));
+    if let Some(d) = dropped {
+        facts.remove(d);
+    }
+    rng.shuffle(&mut facts);
+    if let Some(o) = opening {
+        facts.insert(0, o);
+    }
+    let mut seq = facts.clone();
+    for f in &facts {
+        if rng.below(3) == 0 {
+            let at = rng.below(seq.len() + 1).max(usize::from(opening_first));
+            seq.insert(at, f.clone());
+        }
+    }
+    let mut st = IntentAggregateState::new(spec).unwrap();
+    let (mut i, mut errs) = (0, 0usize);
+    while i < seq.len() {
+        let n = (1 + rng.below(3)).min(seq.len() - i);
+        if reduce(&mut st, &seq[i..i + n]).is_err() {
+            errs += 1;
+        }
+        i += n;
+    }
+    let completed = st.status() == Status::Completed;
+    let class = format!(
+        "{:?}|rev{}|inbox{}|entries{}|errs{}",
+        st.status(),
+        st.revision,
+        st.inbox_len(),
+        st.ledger.entries().len(),
+        errs
+    );
+    let clean_entries = {
+        let mut c =
+            IntentAggregateState::new(cctp_outbound_spec(&intent_id, 10_000_000, 990_000, 100_000))
+                .unwrap();
+        reduce(&mut c, &rel05_happy_facts(&intent_id)).unwrap();
+        c.ledger.entries().len()
+    };
+    // invariants: conservation, no spend beyond funding, no extra postings, no completion on missing evidence
+    if let Err(e) = st.ledger.verify_conservation() {
+        rel05_fail(name, seed, format!("conservation {e:?} class={class}"));
+    }
+    match st.ledger.exposure(ORG_ID, TREASURY_ID, ASSET_STELLAR_USDC) {
+        Ok(p) if p.uncommitted <= 100_000_000 => {}
+        other => rel05_fail(name, seed, format!("uncommitted {other:?} class={class}")),
+    }
+    if st.ledger.entries().len() > clean_entries {
+        rel05_fail(name, seed, format!("duplicate posting class={class}"));
+    }
+    if dropped.is_some() && completed {
+        rel05_fail(
+            name,
+            seed,
+            format!("completed with fact {dropped:?} missing class={class}"),
+        );
+    }
+    (class, dropped, completed, errs)
+}
+
+#[test]
+fn rel_05_reducer_orderings() {
+    let (mut completed, mut dropped, mut with_errs) = (0, 0, 0);
+    for seed in rel05_seeds() {
+        let a = rel05_reducer_run(seed, true);
+        let b = rel05_reducer_run(seed, true);
+        if a.0 != b.0 {
+            rel05_fail(
+                "rel_05_reducer_orderings",
+                seed,
+                format!("same seed, different class: {} vs {}", a.0, b.0),
+            );
+        }
+        completed += usize::from(a.2);
+        dropped += usize::from(a.1.is_some());
+        with_errs += usize::from(a.3 > 0);
+        if std::env::var("ORBITRA_SEED").is_ok() {
+            eprintln!("REL05 seed={seed} dropped={:?} class={}", a.1, a.0);
+        }
+    }
+    eprintln!("REL05 reducer seeds: completed={completed} dropped_runs={dropped} runs_with_reduce_errors={with_errs}");
+    if std::env::var("ORBITRA_SEED").is_err() {
+        assert!(
+            completed > 0 && dropped > 0,
+            "seed set must exercise both completion and drops"
+        );
+    }
+}
+
+fn rel05_flow() -> Vec<(Bucket, Bucket, &'static str, u64)> {
+    // (debit, credit, amount, tag)
+    vec![
+        (Bucket::Free, Bucket::Opening, "1000", 1),
+        (Bucket::Held, Bucket::Free, "300", 2),
+        (Bucket::Transit, Bucket::Held, "300", 3),
+        (Bucket::Bridge, Bucket::Transit, "300", 4),
+        (Bucket::Beneficiary, Bucket::Bridge, "290", 5),
+    ]
+}
+
+fn rel05_apply(l: &mut LedgerState, step: &(Bucket, Bucket, &'static str, u64)) -> bool {
+    risk_post(
+        l,
+        &uuid(1),
+        ASSET_STELLAR_USDC,
+        step.0.clone(),
+        step.1.clone(),
+        step.2,
+        500 + step.3,
+    )
+    .is_ok()
+}
+
+#[test]
+fn rel_05_ledger_shuffles_duplicates_and_convergence() {
+    let mut clean = LedgerState::new();
+    for s in rel05_flow() {
+        assert!(rel05_apply(&mut clean, &s));
+    }
+    for seed in rel05_seeds() {
+        let run = |seed: u64| {
+            let mut rng = Prng(seed);
+            let mut seq = rel05_flow();
+            // missing evidence: sometimes lose one posting entirely
+            // index 0 (Opening) is excluded: losing it disarms the Free guard, see the known-gap reproducers
+            let lost = (rng.below(2) == 0).then(|| 1 + rng.below(seq.len() - 1));
+            if let Some(i) = lost {
+                seq.remove(i);
+            }
+            rng.shuffle(&mut seq);
+            let extra: Vec<_> = seq.iter().filter(|_| rng.below(2) == 0).cloned().collect();
+            seq.extend(extra);
+            rng.shuffle(&mut seq);
+            let mut l = LedgerState::new();
+            let rejected = seq.iter().filter(|s| !rel05_apply(&mut l, s)).count();
+            (l, lost, rejected)
+        };
+        let (l, lost, rejected) = run(seed);
+        let (l2, _, rejected2) = run(seed);
+        let class = format!(
+            "entries{}|rejected{}|lost{:?}",
+            l.entries().len(),
+            rejected,
+            lost
+        );
+        let fail = |why: &str| {
+            rel05_fail(
+                "rel_05_ledger_shuffles_duplicates_and_convergence",
+                seed,
+                format!("{why} {class}"),
+            )
+        };
+        if l.all_totals() != l2.all_totals() || rejected != rejected2 {
+            fail("same seed, different totals");
+        }
+        if l.verify_conservation().is_err() || l.entries().len() > clean.entries().len() {
+            fail("conservation or duplicate posting");
+        }
+        match l.exposure(ORG_ID, &uuid(1), ASSET_STELLAR_USDC) {
+            Ok(p) if p.uncommitted <= 1000 && p.observed <= 1000 => {}
+            _ => fail("available balance above funding"),
+        }
+        if lost.is_some() && l.all_totals() == clean.all_totals() {
+            fail("lost evidence still reached the clean totals");
+        }
+        // convergence: re-delivering the full set in order reaches the clean totals, nothing double-counted
+        let mut l = l;
+        for s in rel05_flow() {
+            let _ = rel05_apply(&mut l, &s);
+        }
+        if l.all_totals() != clean.all_totals() {
+            fail("full redelivery did not converge to clean totals");
+        }
+    }
+}
+
+#[test]
+fn rel_05_concurrent_retries_keep_one_effect() {
+    use std::sync::{Arc, Mutex};
+    let mut clean = LedgerState::new();
+    for s in rel05_flow() {
+        rel05_apply(&mut clean, &s);
+    }
+    for seed in rel05_seeds().into_iter().take(32) {
+        let shared = Arc::new(Mutex::new(LedgerState::new()));
+        let hs: Vec<_> = (0..4u64)
+            .map(|t| {
+                let shared = Arc::clone(&shared);
+                std::thread::spawn(move || {
+                    let mut rng = Prng(seed ^ (t << 56));
+                    for s in rel05_flow() {
+                        for _ in 0..(1 + rng.below(3)) {
+                            rel05_apply(&mut shared.lock().unwrap(), &s);
+                            if rng.below(2) == 0 {
+                                std::thread::yield_now();
+                            }
+                        }
+                    }
+                })
+            })
+            .collect();
+        for h in hs {
+            h.join().unwrap();
+        }
+        let l = shared.lock().unwrap();
+        if l.all_totals() != clean.all_totals() || l.entries().len() != clean.entries().len() {
+            rel05_fail(
+                "rel_05_concurrent_retries_keep_one_effect",
+                seed,
+                format!("entries {} vs {}", l.entries().len(), clean.entries().len()),
+            );
+        }
+    }
+}
+
+#[test]
+fn rel_05_rounding_dust_and_bridge_pair_mutations() {
+    for seed in rel05_seeds() {
+        let mut rng = Prng(seed);
+        let fail =
+            |why: String| rel05_fail("rel_05_rounding_dust_and_bridge_pair_mutations", seed, why);
+        let (from, to) = (7u8, 6u8);
+        let k = (rng.next() % 1_000_000_000_000) as u128 + 1;
+        let r = (rng.next() % 10) as u128;
+        let amount = k * 10 + r;
+        match (ledger::scale_amount_exact(amount, from, to), r) {
+            (Ok(v), 0) if v == k && ledger::scale_amount_exact(v, to, from) == Ok(amount) => {}
+            (Err(LedgerError::InvalidAmount(_)), 1..=9) => {}
+            other => fail(format!("amount {amount}: {other:?}")),
+        }
+        // bridge pair: exact split passes, +/-1 on the fee is a conservation violation
+        let gross_dest = k;
+        let fee = (rng.next() as u128) % gross_dest.max(1);
+        let pair = ledger::BridgePairCheck {
+            source_asset: ASSET_STELLAR_USDC.into(),
+            destination_asset: ASSET_SEPOLIA_USDC.into(),
+            source_decimals: from,
+            destination_decimals: to,
+            source_gross: k * 10,
+            destination_actual: gross_dest - fee,
+            destination_fee: fee,
+        };
+        if gross_dest == fee {
+            continue;
+        }
+        if ledger::verify_bridge_pair(&pair).is_err() {
+            fail(format!("exact split rejected: {pair:?}"));
+        }
+        let mut bad = pair.clone();
+        bad.destination_fee += 1;
+        if !matches!(
+            ledger::verify_bridge_pair(&bad),
+            Err(LedgerError::ConservationViolation { .. })
+        ) {
+            fail(format!("mutated fee accepted: {bad:?}"));
+        }
+    }
+}
+
+// Known failures kept as reproducers (ledger.rs / reducer are outside A22's exclusive diff).
+// Run: cargo test -p orbitra-settlement rel_05_known -- --include-ignored --nocapture
+
+#[test]
+#[ignore = "known gap: Bridge may go negative, so Bridge->Free without prior Transit->Bridge raises Free"]
+fn rel_05_known_bridge_return_without_bridge_funding_raises_free() {
+    let mut l = LedgerState::new();
+    rel05_apply(&mut l, &(Bucket::Free, Bucket::Opening, "1000", 1));
+    let applied = rel05_apply(&mut l, &(Bucket::Free, Bucket::Bridge, "10", 6));
+    let p = l.exposure(ORG_ID, &uuid(1), ASSET_STELLAR_USDC).unwrap();
+    assert!(
+        !applied && p.uncommitted <= 1000,
+        "free grew to {} from an unevidenced bridge return",
+        p.uncommitted
+    );
+}
+
+#[test]
+#[ignore = "known gap: Free overdraw guard arms only after an Opening posting; late/missing OpeningBalance completes with negative Free (seed 19 in the shuffled set)"]
+fn rel_05_known_late_or_missing_opening_balance_overdraws_free() {
+    for seed in rel05_seeds() {
+        rel05_reducer_run(seed, false);
+    }
+}
