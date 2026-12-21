@@ -1,0 +1,60 @@
+{
+  "task": "A62",
+  "lane": "E06",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "1f626d0",
+  "branch": "work/A62/g1",
+  "changes": [
+    "prep_r3.rs: GuardFailure, quote_preflight, check_fee_components, check_destination_asset, verify_signing_payload (EVM JSON+calldata, Soroban XDR), require_authorization_fresh",
+    "intents.rs prepare_intent: Dispatch checks authorization freshness, quote expiry and fee cap before any RPC; live payloads verified against bound intent; Reserve verified; final write-lock block rechecks Reserve/Dispatch",
+    "rails.rs: test asserts the real inbound payload verifies",
+    "prep_r3.rs testnet_intents fixture made coherent (approval, grant, backend user, quote fee) since Reserve now requires real approval evidence"
+  ],
+  "initialGap": "prepare Dispatch/Reserve did not re-check quote expiry, policy/authority/recipient/route/quote binding, approval validity, nil or revoked grant, or decode wallet payload vs approved intent. Reproduced by reading code; a forced Authorized status with no approvals prepared a Reserve payload (old fixture passed that way).",
+  "commands": [
+    {
+      "cmd": "cargo test -p orbitra-api",
+      "result": "63 passed, 0 failed, 9 ignored"
+    },
+    {
+      "cmd": "cargo test -p orbitra-api a62",
+      "result": "9 passed"
+    },
+    {
+      "cmd": "cargo clippy -p orbitra-api --all-targets -- -D warnings",
+      "result": "clean"
+    },
+    {
+      "cmd": "cargo fmt -p orbitra-api",
+      "result": "applied"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E06",
+      "result": "FAIL only at orbitra-indexer daemon::tests::daemon_multi_rail_observer_and_tip_poller_dispatches_all_rails (cctp observe MessageTooShort); stale daemon.rs fixture outside A62 diff, same as A61 checkpoint"
+    }
+  ],
+  "mutations": [
+    "disabled nil-grant check: gov09 test failed",
+    "disabled approve amount check: caught after adding approve tamper test (initially uncaught, test added)"
+  ],
+  "features": {
+    "SET-08": "pass local",
+    "SET-09": "pass local: 10000 gross, provider 8 + sponsor 2 vs cap 50 =10; cap 9 fails by one atom; overflow and fee>=gross fail. Dispatch wires provider=quote fee, sponsor=0 (quote carries no sponsor component)",
+    "RISK-09": "evaluator only, live read not wired",
+    "RISK-11": "pass local",
+    "GOV-09": "pass local: policy version/state/digest, signer set, threshold, approval digest, epoch, quote hash/minimum/fee, recipient, rail code, route policy, nil grant, inactive grant each fail individually"
+  },
+  "readerCompatibility": "No schema or wire change. Old readers unaffected. Behavior change: intents Authorized without valid stored approvals or with a non-nil grant mismatch now get 409/403 at Reserve/Dispatch prepare. Rollback: revert commit; no data migration. Quote TTL is 60s and Dispatch now rejects expired quotes, so a user must re-quote if dispatch prepare is after expiry; intent deadline alone no longer suffices.",
+  "unavailable": [
+    "live Horizon trustline/issuer flag read (RISK-09 wiring)",
+    "separate reproduction and C2 CI on final candidate",
+    "any live/testnet call"
+  ],
+  "limitations": [
+    "Approver authority recovered from backend users or approval preparation record; pg-loaded state without either fails closed",
+    "non-live fixture payloads are opaque placeholders and are not verified",
+    "approve/void/mint/deposit payloads are not decoded (only reserve and dispatch)"
+  ],
+  "humanSteps": "none"
+}
