@@ -14,7 +14,7 @@ import {
 import { R3OnboardingAccessPanel } from "../../components/r3-org-panels";
 import { WalletPickerPanel } from "../../components/wallet-panel";
 import { AppFrame, GuardedNotice } from "../app-shell";
-import { Button, ButtonLink, Card, CardHead, Field, FlowSteps, Icon, Kv, Pill } from "../primitives";
+import { Button, ButtonLink, StatusNotice, Card, CardHead, Field, FlowSteps, Icon, Kv, Pill } from "../primitives";
 
 interface ConnectedWalletScope {
   network: NetworkId;
@@ -358,6 +358,7 @@ export function OnboardingView() {
       requireMembership={false}
     >
       <FlowSteps steps={["Connect", "Verify", "Create", "Link account", "Fund & policy"]} active={done} done={done} />
+      {state.simulatedState === "stale" ? <StatusNotice kind="stale" nextStep="Refresh before signing." /> : null}
       {feedback && !feedback.allowed ? <GuardedNotice guardResult={feedback} /> : null}
 
       <div className="stack" style={{ marginBottom: 18 }}>

@@ -12,7 +12,7 @@ import {
   type NetworkId,
 } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
-import { Asset, Button, Card, CardHead, Chain, Field, Icon, Kv, Pill, Table } from "../primitives";
+import { Asset, StatusNotice, Button, Card, CardHead, Chain, Field, Icon, Kv, Pill, Table } from "../primitives";
 
 interface ConnectedWalletScope {
   network: NetworkId;
@@ -258,6 +258,11 @@ export function AccountsView() {
       }
     >
       {feedback && !feedback.allowed ? <GuardedNotice guardResult={feedback} /> : null}
+      {scopedBalances.some((b) => b.stale) ? (
+        <StatusNotice kind="stale" nextStep="Refresh observations before linking or signing.">
+          One or more account balances are older than the freshness window.
+        </StatusNotice>
+      ) : null}
       <div className="app-split">
         <div className="stack">
           <Card className="table-card flush" aria-labelledby="acc-bindings-h">
