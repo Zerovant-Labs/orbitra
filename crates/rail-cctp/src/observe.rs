@@ -25,6 +25,7 @@ pub struct CircleObservationContext {
     pub incident_id: String,
     pub expected_beneficiary: String,
     pub expected_burned_amount: String,
+    pub expected_forwarder: String,
     pub max_fee: String,
     pub observed_at: String,
 }
@@ -49,6 +50,7 @@ pub struct ReceiveMessageLog {
     pub amount_received: String,
     pub fee_executed: String,
     pub finality_threshold: u32,
+    pub forwarder: String,
     pub outcome: Outcome,
 }
 
@@ -121,6 +123,25 @@ pub fn parse_attestation_fixture_json(input: &str) -> Result<AttestationReceipt,
     })
 }
 
+/// Bind an attestation to the exact message bytes: hash and nonce must both match.
+pub fn bind_attestation_to_message(
+    att: &AttestationReceipt,
+    raw: &[u8],
+) -> Result<crate::message::CctpV2Message, crate::message::CctpError> {
+    use crate::message::{decode_v2, CctpError};
+    if att.status != "complete" {
+        return Err(CctpError::InvalidProof("attestation not complete"));
+    }
+    if sha256(raw) != att.message_hash {
+        return Err(CctpError::InvalidProof("attestation message hash mismatch"));
+    }
+    let msg = decode_v2(raw)?;
+    if msg.nonce != att.nonce {
+        return Err(CctpError::InvalidProof("attestation nonce mismatch"));
+    }
+    Ok(msg)
+}
+
 pub fn extract_attestation_metadata(att: &AttestationReceipt) -> Metadata {
     Metadata::CircleV2 {
         nonce: att.nonce,
@@ -188,6 +209,9 @@ fn check_observation(
     }
     if recv.beneficiary != ctx.expected_beneficiary {
         return (Outcome::Failed, Some("CCTP_BENEFICIARY_MISMATCH"), None);
+    }
+    if !recv.forwarder.eq_ignore_ascii_case(&ctx.expected_forwarder) {
+        return (Outcome::Failed, Some("CCTP_FORWARDER_MISMATCH"), None);
     }
     if recv.finality_threshold < STANDARD_MIN_FINALITY_THRESHOLD {
         return (Outcome::Failed, Some("CCTP_FINALITY_TOO_LOW"), None);
@@ -323,6 +347,7 @@ mod tests {
             incident_id: "inc-1".into(),
             expected_beneficiary: "dest-acct".into(),
             expected_burned_amount: "10000000".into(),
+            expected_forwarder: "0xfwd".into(),
             max_fee: "50000".into(),
             observed_at: "2026-01-01T00:00:00Z".into(),
         }
@@ -354,6 +379,7 @@ mod tests {
             amount_received: "9950000".into(),
             fee_executed: "50000".into(),
             finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
+            forwarder: "0xfwd".into(),
             outcome,
         }
     }

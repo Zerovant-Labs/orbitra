@@ -31,6 +31,7 @@ fn sample_ctx(
         incident_id: "inc-01".into(),
         expected_beneficiary: beneficiary.into(),
         expected_burned_amount: burned.into(),
+        expected_forwarder: "0xfwd".into(),
         max_fee: max_fee.into(),
         observed_at: "2026-12-17T00:00:00Z".into(),
     }
@@ -76,6 +77,7 @@ fn t013_reconciles_outbound_27_to_0_with_metadata_and_fee_deduction() {
         amount_received: "2490000".into(),
         fee_executed: "10000".into(),
         finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
+        forwarder: "0xfwd".into(),
         outcome: Outcome::Confirmed,
     };
 
@@ -117,6 +119,7 @@ fn t013_reconciles_inbound_0_to_27_with_6_to_7_decimal_scaling() {
         amount_received: "996000".into(),
         fee_executed: "4000".into(),
         finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
+        forwarder: "0xfwd".into(),
         outcome: Outcome::Confirmed,
     };
 
@@ -175,6 +178,7 @@ fn t013_rejects_incomplete_attestation_and_fee_overflow_and_disputes_tampering()
         amount_received: "2490000".into(),
         fee_executed: "10000".into(),
         finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
+        forwarder: "0xfwd".into(),
         outcome: Outcome::Confirmed,
     };
     let nonce_dispute = observe_circle(&ctx, &bad_nonce, &recv_ok);
@@ -187,6 +191,13 @@ fn t013_rejects_incomplete_attestation_and_fee_overflow_and_disputes_tampering()
     let finality_dispute = observe_circle(&ctx, &att, &low_finality);
     assert!(
         matches!(&finality_dispute.facts[2], RailFact::Dispute(i) if i.code == "CCTP_FINALITY_TOO_LOW")
+    );
+
+    let mut wrong_forwarder = recv_ok.clone();
+    wrong_forwarder.forwarder = "0xother".into();
+    let forwarder_dispute = observe_circle(&ctx, &att, &wrong_forwarder);
+    assert!(
+        matches!(&forwarder_dispute.facts[2], RailFact::Dispute(i) if i.code == "CCTP_FORWARDER_MISMATCH")
     );
 
     let mut failed_recv = recv_ok;

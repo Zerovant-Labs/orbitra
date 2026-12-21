@@ -630,6 +630,45 @@ pub fn prepare_burn(
     })
 }
 
+/// One recorded burn attempt. `tx_hash: None` means the submit response was lost and the result is unknown.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RecordedBurn {
+    pub digest: [u8; 32],
+    pub tx_hash: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum BurnLookup {
+    NotSubmitted,
+    Original { tx_hash: String },
+    Unknown,
+}
+
+/// Lost-response lookup: the intent digest is the identity, so a retry finds the original burn.
+pub fn lookup_burn(digest: &[u8; 32], recorded: &[RecordedBurn]) -> BurnLookup {
+    match recorded.iter().find(|r| &r.digest == digest) {
+        None => BurnLookup::NotSubmitted,
+        Some(RecordedBurn {
+            tx_hash: Some(h), ..
+        }) => BurnLookup::Original { tx_hash: h.clone() },
+        Some(_) => BurnLookup::Unknown,
+    }
+}
+
+/// Prepare a burn only when none is recorded for the intent, never a second one.
+pub fn prepare_burn_once(
+    intent: &BoundIntent,
+    cfg: &OutboundBurnConfig,
+    now_unix: u64,
+    recorded: &[RecordedBurn],
+) -> Result<PreparedBurn, CctpError> {
+    let burn = prepare_burn(intent, cfg, now_unix)?;
+    match lookup_burn(&burn.digest, recorded) {
+        BurnLookup::NotSubmitted => Ok(burn),
+        _ => Err(CctpError::SecondBurn),
+    }
+}
+
 pub fn prepare_mint(
     message: &ProviderMessage,
     params: &PrepareMintParams,

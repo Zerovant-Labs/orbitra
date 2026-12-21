@@ -584,3 +584,240 @@ fn pure_rust_crypto_and_frozen_address_vectors_match() {
         ]
     );
 }
+
+// ---- F03: direction, forwarder/domain identity, attestation binding, no second burn ----
+
+#[test]
+fn f03_forwarder_or_domain_change_fails() {
+    let ctx = InboundMessageContext {
+        expected_treasury: sample_treasury_strkey(),
+        expected_source_eoa: None,
+        require_attested: true,
+    };
+    let (ok, _) = build_inbound_v2_message(1_000_000, 5_000, 0);
+    assert!(validate_inbound_message(&ok, &ctx).is_ok());
+
+    let mut bad_caller = ok.clone();
+    bad_caller.destination_caller = [0x42u8; 32];
+    assert!(matches!(
+        validate_inbound_message(&bad_caller, &ctx),
+        Err(CctpError::WrongDestinationCaller { .. })
+    ));
+
+    let mut bad_mint = ok.clone();
+    bad_mint.body.mint_recipient = [0x42u8; 32];
+    assert!(matches!(
+        validate_inbound_message(&bad_mint, &ctx),
+        Err(CctpError::WrongMintRecipient { .. })
+    ));
+
+    let mut bad_domain = ok.clone();
+    bad_domain.destination_domain = 5;
+    assert!(matches!(
+        validate_inbound_message(&bad_domain, &ctx),
+        Err(CctpError::InvalidDomain { .. })
+    ));
+
+    let mut swapped = ok.clone();
+    swapped.source_domain = STELLAR_TESTNET_DOMAIN;
+    swapped.destination_domain = SEPOLIA_DOMAIN;
+    assert!(matches!(
+        validate_inbound_message(&swapped, &ctx),
+        Err(CctpError::DomainSwap { .. })
+    ));
+}
+
+#[test]
+fn f03_route_gate_rejects_reverse_and_non_cctp_routes() {
+    use crate::message::validate_message_route;
+    let (inbound, _) = build_inbound_v2_message(1_000_000, 5_000, 0);
+    let (outbound, _) = build_outbound_v2_message(10_000_000, 60_000, 0, 994_000);
+    assert!(validate_message_route(&RouteId::CctpSepoliaStellarUsdcV1, &inbound).is_ok());
+    assert!(validate_message_route(&RouteId::CctpStellarSepoliaUsdcV1, &outbound).is_ok());
+    assert!(matches!(
+        validate_message_route(&RouteId::CctpStellarSepoliaUsdcV1, &inbound),
+        Err(CctpError::DomainSwap { .. })
+    ));
+    assert!(matches!(
+        validate_message_route(&RouteId::CctpSepoliaStellarUsdcV1, &outbound),
+        Err(CctpError::DomainSwap { .. })
+    ));
+    for route in [
+        RouteId::OftStellarSepoliaOrblzV1,
+        RouteId::ItsStellarSepoliaOrbaxV1,
+    ] {
+        assert_eq!(
+            validate_message_route(&route, &outbound),
+            Err(CctpError::UnsupportedRoute)
+        );
+    }
+}
+
+#[test]
+fn f03_attestation_must_bind_exact_message_bytes() {
+    use crate::observe::{bind_attestation_to_message, AttestationReceipt};
+    let (msg, raw) = build_inbound_v2_message(1_000_000, 5_000, 0);
+    let att = AttestationReceipt {
+        status: "complete".into(),
+        nonce: msg.nonce,
+        attestation_hash: [1u8; 32],
+        message_hash: sha256(&raw),
+    };
+    assert_eq!(
+        bind_attestation_to_message(&att, &raw).unwrap().nonce,
+        msg.nonce
+    );
+
+    let mut tampered = raw.clone();
+    let last = tampered.len() - 1;
+    tampered[last] ^= 1;
+    assert!(bind_attestation_to_message(&att, &tampered).is_err());
+
+    let mut other_nonce = att.clone();
+    other_nonce.nonce = [0xcc; 32];
+    assert!(bind_attestation_to_message(&other_nonce, &raw).is_err());
+
+    let mut pending = att.clone();
+    pending.status = "pending".into();
+    assert!(bind_attestation_to_message(&pending, &raw).is_err());
+}
+
+#[test]
+fn f03_lost_response_lookup_returns_original_and_blocks_second_burn() {
+    use crate::message::{SEPOLIA_CHAIN_ID, STELLAR_MESSENGER, STELLAR_USDC_SAC};
+    use crate::prepare::{
+        lookup_burn, prepare_burn_once, BurnLookup, OutboundBurnConfig, RecordedBurn,
+    };
+    let treasury = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4".to_string();
+    let operator = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF".to_string();
+    let intent = BoundIntent {
+        epoch: [0x01; 32],
+        org: [0x02; 16],
+        treasury: treasury.clone(),
+        network_hash: stellar_testnet_network_hash(),
+        version: 1,
+        policy_hash: [0x03; 32],
+        proposer: operator.clone(),
+        grant_id: [0u8; 32],
+        route: 1,
+        chain_id: SEPOLIA_CHAIN_ID,
+        source_asset: STELLAR_USDC_ASSET_ID.to_string(),
+        destination_asset: SEPOLIA_USDC_ASSET_ID.to_string(),
+        gross: 10_000_000,
+        beneficiary: [0x12; 20],
+        action: 1,
+        handler: [0x22; 20],
+        minimum: 994_000,
+        fee_cap: 60_000,
+        native_cap: 5_000_000,
+        quote_hash: [0x04; 32],
+        nonce: [0x05; 32],
+        deadline: 1_800_000_000,
+    };
+    let cfg = OutboundBurnConfig {
+        preparation_id: "00000000-0000-4000-8000-000000000020".to_string(),
+        treasury,
+        operator,
+        stellar_messenger: STELLAR_MESSENGER.to_string(),
+        stellar_usdc_sac: STELLAR_USDC_SAC.to_string(),
+        source_domain: STELLAR_TESTNET_DOMAIN,
+        destination_domain: SEPOLIA_DOMAIN,
+        min_finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
+        vault: [0x11; 20],
+        reference_deposit: [0x22; 20],
+        expires_at: "2026-12-18T12:02:00Z".to_string(),
+    };
+    let first = prepare_burn_once(&intent, &cfg, 1_700_000_000, &[]).unwrap();
+    let digest = first.digest;
+    assert_eq!(lookup_burn(&digest, &[]), BurnLookup::NotSubmitted);
+
+    let known = [RecordedBurn {
+        digest,
+        tx_hash: Some("0xorig".into()),
+    }];
+    assert_eq!(
+        lookup_burn(&digest, &known),
+        BurnLookup::Original {
+            tx_hash: "0xorig".into()
+        }
+    );
+    assert_eq!(
+        prepare_burn_once(&intent, &cfg, 1_700_000_000, &known),
+        Err(CctpError::SecondBurn)
+    );
+
+    let lost = [RecordedBurn {
+        digest,
+        tx_hash: None,
+    }];
+    assert_eq!(lookup_burn(&digest, &lost), BurnLookup::Unknown);
+    assert_eq!(
+        prepare_burn_once(&intent, &cfg, 1_700_000_000, &lost),
+        Err(CctpError::SecondBurn)
+    );
+
+    let unrelated = [RecordedBurn {
+        digest: [9u8; 32],
+        tx_hash: Some("0xother".into()),
+    }];
+    assert!(prepare_burn_once(&intent, &cfg, 1_700_000_000, &unrelated).is_ok());
+}
+
+#[test]
+fn f03_stale_or_missing_health_is_unknown_never_healthy() {
+    use crate::{CircleRail, RouteHealth, CCTP_HEALTH_MAX_AGE_SECS};
+    let now = 1_800_000_000u64;
+    assert_eq!(
+        CircleRail::route_health(Some((true, now)), now),
+        RouteHealth::Healthy
+    );
+    assert_eq!(
+        CircleRail::route_health(Some((false, now)), now),
+        RouteHealth::Unhealthy
+    );
+    let edge = now - CCTP_HEALTH_MAX_AGE_SECS;
+    assert_eq!(
+        CircleRail::route_health(Some((true, edge)), now),
+        RouteHealth::Healthy
+    );
+    assert_eq!(
+        CircleRail::route_health(Some((true, edge - 1)), now),
+        RouteHealth::Unknown
+    );
+    assert_eq!(
+        CircleRail::route_health(Some((false, edge - 1)), now),
+        RouteHealth::Unknown
+    );
+    assert_eq!(
+        CircleRail::route_health(Some((true, now + 1)), now),
+        RouteHealth::Unknown
+    );
+    assert_eq!(CircleRail::route_health(None, now), RouteHealth::Unknown);
+}
+
+#[test]
+fn f03_capability_usable_needs_available_and_healthy_and_cctp_route_only() {
+    use crate::{CircleRail, RouteHealth};
+    let caps = CircleRail::capabilities_fixture();
+    assert_eq!(caps.len(), 2);
+    assert_ne!(caps[0].source, caps[1].source, "directions are distinct");
+    for cap in &caps {
+        // fixture routes are disabled until live evidence exists
+        assert!(!CircleRail::usable(cap, RouteHealth::Healthy));
+        let mut on = cap.clone();
+        on.available = true;
+        assert!(CircleRail::usable(&on, RouteHealth::Healthy));
+        assert!(!CircleRail::usable(&on, RouteHealth::Unknown));
+        assert!(!CircleRail::usable(&on, RouteHealth::Unhealthy));
+        assert!(CircleRail::require_cctp_route(&cap.route).is_ok());
+    }
+    for route in [
+        RouteId::OftStellarSepoliaOrblzV1,
+        RouteId::ItsStellarSepoliaOrbaxV1,
+    ] {
+        assert_eq!(
+            CircleRail::require_cctp_route(&route),
+            Err(CctpError::UnsupportedRoute)
+        );
+    }
+}

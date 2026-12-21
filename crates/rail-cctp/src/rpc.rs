@@ -1,12 +1,13 @@
 use crate::message::{
-    hex_encode_prefixed, parse_evm_address, sha256, SEPOLIA_DOMAIN, SEPOLIA_MESSENGER,
-    SEPOLIA_NATIVE_ASSET_ID, SEPOLIA_TRANSMITTER, SEPOLIA_USDC_ASSET_ID,
+    hex_encode_prefixed, parse_evm_address, sha256, validate_message_route, SEPOLIA_DOMAIN,
+    SEPOLIA_MESSENGER, SEPOLIA_NATIVE_ASSET_ID, SEPOLIA_TRANSMITTER, SEPOLIA_USDC_ASSET_ID,
     STANDARD_MIN_FINALITY_THRESHOLD, STELLAR_MESSENGER, STELLAR_NATIVE_ASSET_ID,
     STELLAR_TESTNET_DOMAIN, STELLAR_USDC_ASSET_ID, STELLAR_USDC_SAC,
 };
 use crate::observe::{
-    extract_attestation_metadata, observe_circle, parse_attestation_fixture_json,
-    AttestationReceipt, CircleObservationContext, ReceiveMessageLog,
+    bind_attestation_to_message, extract_attestation_metadata, observe_circle,
+    parse_attestation_fixture_json, AttestationReceipt, CircleObservationContext,
+    ReceiveMessageLog,
 };
 use crate::prepare::{
     prepare_burn, prepare_funding, prepare_mint, MintTarget, OutboundBurnConfig,
@@ -469,6 +470,7 @@ impl LiveCircleRail {
             amount_received,
             fee_executed,
             finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
+            forwarder: String::new(),
             outcome,
         }))
     }
@@ -511,8 +513,18 @@ impl LiveCircleRail {
         let burned_amount = iris_fields
             .amount
             .ok_or("Iris message missing decoded burned amount")?;
+        // Bind the attestation to the exact message bytes before any receipt is trusted.
+        let (raw_msg, _) = extract_iris_bytes_for_nonce(&body, &expected_nonce)
+            .ok_or("Iris message bytes missing or attestation shorter than 65 bytes")?;
+        let bound = bind_attestation_to_message(&att, &raw_msg).map_err(|e| format!("{e:?}"))?;
+        validate_message_route(&route, &bound).map_err(|e| format!("{e:?}"))?;
+        let observed_forwarder = hex_encode_prefixed(&bound.destination_caller);
+        // Expected caller: the configured relayer (left-padded to 32 bytes) or zero (permissionless).
+        let mut expected_caller = [0u8; 32];
+        expected_caller[12..].copy_from_slice(&self.cfg.relayer_address);
+        let expected_forwarder = hex_encode_prefixed(&expected_caller);
 
-        if let Some(recv) = if src_domain == STELLAR_TESTNET_DOMAIN {
+        if let Some(mut recv) = if src_domain == STELLAR_TESTNET_DOMAIN {
             self.query_sepolia_receive_log(
                 src_domain,
                 dst_domain,
@@ -529,6 +541,7 @@ impl LiveCircleRail {
             if expected_beneficiary.is_empty() {
                 return Err("missing expected CCTP beneficiary address".to_owned());
             }
+            recv.forwarder = observed_forwarder;
             let ctx = CircleObservationContext {
                 org_id: tx.org_id.clone(),
                 treasury_id: tx.org_id.clone(),
@@ -544,6 +557,7 @@ impl LiveCircleRail {
                 incident_id: format!("cctp-inc-{}", tx.id),
                 expected_beneficiary,
                 expected_burned_amount: burned_amount,
+                expected_forwarder,
                 max_fee: iris_fields.max_fee.unwrap_or_else(|| "0".to_owned()),
                 observed_at: tx.observed_at.clone(),
             };
@@ -947,6 +961,89 @@ mod tests {
         format!("http://{addr}")
     }
 
+    /// Real v2 burn message plus a 65-byte attestation so observe_live binding runs on true bytes.
+    fn iris_message(nonce: u128) -> (String, String) {
+        use crate::message::{encode_v2, BurnBody, CctpV2Message};
+        let mut n = [0u8; 32];
+        n[16..].copy_from_slice(&nonce.to_be_bytes());
+        let body = BurnBody {
+            version: 1,
+            burn_token: [0x11; 32],
+            mint_recipient: [0x22; 32],
+            amount: 2_500_000,
+            message_sender: [0x33; 32],
+            max_fee: 5_000,
+            fee_executed: 2_500,
+            expiration_block: 0,
+            hook_data: Vec::new(),
+        };
+        let msg = CctpV2Message {
+            version: 1,
+            source_domain: STELLAR_TESTNET_DOMAIN,
+            destination_domain: SEPOLIA_DOMAIN,
+            nonce: n,
+            sender: [0x44; 32],
+            recipient: [0x55; 32],
+            destination_caller: [0u8; 32],
+            min_finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
+            finality_threshold_executed: STANDARD_MIN_FINALITY_THRESHOLD,
+            message_body: body.encode().unwrap(),
+            body,
+        };
+        (
+            hex_encode_prefixed(&encode_v2(&msg).unwrap()),
+            format!("0x{}", "ab".repeat(65)),
+        )
+    }
+
+    #[tokio::test]
+    async fn f03_observe_live_rejects_event_nonce_not_bound_to_message_bytes() {
+        let (msg, att) = iris_message(88);
+        // eventNonce says 99 but the signed message bytes carry nonce 88.
+        let body = serde_json::json!({
+            "messages": [{
+                "status": "complete",
+                "eventNonce": format!("0x{:064x}", 99u128),
+                "message": msg,
+                "attestation": att,
+                "decodedMessage": {"decodedMessageBody": {
+                    "amount": "2500000", "maxFee": "5000",
+                    "mintRecipient": format!("0x{}", "00".repeat(12) + &"cd".repeat(20))
+                }}
+            }]
+        })
+        .to_string();
+        let iris_url = spawn_mock_http(vec![http_json(
+            "200 OK",
+            "Content-Type: application/json\r\n",
+            &body,
+        )])
+        .await;
+        let rail = LiveCircleRail::new(CctpRpcConfig {
+            iris_base_url: iris_url,
+            vault_address: [0xcd; 20],
+            retry_delays: vec![Duration::from_millis(5)],
+            ..CctpRpcConfig::default()
+        })
+        .unwrap();
+        let err = rail
+            .observe_live(&ChainTransaction {
+                id: "00000000-0000-4000-8000-000000000010".to_owned(),
+                org_id: "00000000-0000-4000-8000-000000000001".to_owned(),
+                network: NetworkId::StellarTestnet,
+                tx_hash: format!("0x{}", "1".repeat(64)),
+                height: "100".to_owned(),
+                block_hash: format!("0x{}", "2".repeat(64)),
+                result: Outcome::Confirmed,
+                fee_asset: STELLAR_NATIVE_ASSET_ID.to_owned(),
+                fee: "1000".to_owned(),
+                observed_at: "2026-12-17T00:00:00Z".to_owned(),
+            })
+            .await
+            .unwrap_err();
+        assert!(err.contains("InvalidProof"), "{err}");
+    }
+
     #[tokio::test]
     async fn live_circle_rail_retries_on_429_quotes_and_checks_capabilities() {
         let iris = spawn_mock_http(vec![
@@ -1019,12 +1116,13 @@ mod tests {
             }]
         })
         .to_string();
+        let (msg77, att77) = iris_message(77);
         let iris_with_amount = serde_json::json!({
             "messages": [{
                 "status": "complete",
                 "eventNonce": nonce,
-                "message": "0x00000001",
-                "attestation": "0xaabbccdd",
+                "message": msg77,
+                "attestation": att77,
                 "decodedMessage": {
                     "decodedMessageBody": {
                         "amount": "2500000",
@@ -1106,12 +1204,13 @@ mod tests {
         let vault_hex: String = vault.iter().map(|b| format!("{b:02x}")).collect();
         let nonce = format!("0x{:064x}", 88u128);
         let dst_tx = format!("0x{}", "9".repeat(64));
+        let (msg88, att88) = iris_message(88);
         let iris_body = serde_json::json!({
             "messages": [{
                 "status": "complete",
                 "eventNonce": nonce,
-                "message": "0x00000001",
-                "attestation": "0xdeadbeef",
+                "message": msg88,
+                "attestation": att88,
                 "decodedMessage": {
                     "decodedMessageBody": {
                         "amount": "2500000",

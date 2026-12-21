@@ -128,6 +128,7 @@ pub enum CctpError {
     NonZeroHandler,
     InvalidHex,
     InvalidProof(&'static str),
+    SecondBurn,
 }
 
 impl fmt::Display for CctpError {
@@ -209,6 +210,7 @@ impl fmt::Display for CctpError {
             Self::NonZeroHandler => write!(f, "expected zero handler for transfer-only operation"),
             Self::InvalidHex => write!(f, "invalid hexadecimal string"),
             Self::InvalidProof(msg) => write!(f, "invalid CCTP proof: {msg}"),
+            Self::SecondBurn => write!(f, "burn already submitted or unknown for this intent"),
         }
     }
 }
@@ -723,6 +725,32 @@ pub fn validate_inbound_message(
         return Err(CctpError::InvalidAddress("C1 hook treasury mismatch"));
     }
     Ok(hook)
+}
+
+/// Route-bound direction gate: only the two CCTP routes exist, and a reversed message is a swap.
+pub fn validate_message_route(
+    route: &orbitra_rail_common::RouteId,
+    msg: &CctpV2Message,
+) -> Result<(), CctpError> {
+    use orbitra_rail_common::RouteId;
+    let (src, dst) = match route {
+        RouteId::CctpStellarSepoliaUsdcV1 => (STELLAR_TESTNET_DOMAIN, SEPOLIA_DOMAIN),
+        RouteId::CctpSepoliaStellarUsdcV1 => (SEPOLIA_DOMAIN, STELLAR_TESTNET_DOMAIN),
+        _ => return Err(CctpError::UnsupportedRoute),
+    };
+    if msg.source_domain == dst && msg.destination_domain == src {
+        return Err(CctpError::DomainSwap {
+            source: msg.source_domain,
+            destination: msg.destination_domain,
+        });
+    }
+    if msg.source_domain != src || msg.destination_domain != dst {
+        return Err(CctpError::InvalidDomain {
+            source: msg.source_domain,
+            destination: msg.destination_domain,
+        });
+    }
+    Ok(())
 }
 
 pub fn stellar_to_message_units(stellar_amount: i128) -> Result<u64, CctpError> {
