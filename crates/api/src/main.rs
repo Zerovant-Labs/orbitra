@@ -2706,6 +2706,7 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
             "/api/v1/treasuries/{treasuryId}/members/{userId}",
             axum::routing::put(b02::put_member).delete(b02::delete_member),
         )
+        .merge(b07::routes())
         .fallback(fallback_not_found)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -3756,3 +3757,7 @@ mod e06_c_tests;
 #[cfg(test)]
 #[path = "../../../tests/e06/E06-D.rs"]
 mod e06_d_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/B07.rs"]
+mod b07_tests;
