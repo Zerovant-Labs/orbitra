@@ -8,12 +8,12 @@
 //! * A narrowed member can read but never mutate, so a viewer never inherits signer powers.
 
 use crate::auth::{extract_session_token, role_permits, ApiError, Permission};
-use crate::treasury::AppState;
+use crate::treasury::{AppState, BackendState};
 use crate::{check_authenticated_mutation, check_treasury_scope, is_valid_uuid_v4};
-use axum::extract::{Path, Request, State};
+use axum::extract::{FromRequestParts, Path, RawPathParams, Request, State};
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
-use orbitra_rail_common::Role;
+use orbitra_rail_common::{Role, User};
 use std::collections::BTreeSet;
 use std::sync::{OnceLock, RwLock};
 
@@ -87,7 +87,7 @@ pub fn has_grant(org: &str, treasury: &str, user: &str) -> bool {
         .unwrap_or(true) // poisoned lock: fail closed to the narrower view
 }
 
-fn set_grant(org: &str, treasury: &str, user: &str, on: bool) {
+pub(crate) fn set_grant(org: &str, treasury: &str, user: &str, on: bool) {
     if let Ok(mut c) = cache().write() {
         let k = (org.to_owned(), treasury.to_owned(), user.to_owned());
         if on {
@@ -100,7 +100,7 @@ fn set_grant(org: &str, treasury: &str, user: &str, on: bool) {
 
 /// Load one org's persisted grants once per process. Failure leaves the org unloaded so the next
 /// request retries; the gate reports 503 meanwhile instead of treating the org as un-narrowed.
-async fn ensure_loaded(state: &AppState, org: &str) -> Result<(), ()> {
+async fn ensure_loaded(backend: Option<&BackendState>, org: &str) -> Result<(), ()> {
     if loaded_orgs()
         .read()
         .map(|l| l.contains(org))
@@ -108,7 +108,7 @@ async fn ensure_loaded(state: &AppState, org: &str) -> Result<(), ()> {
     {
         return Ok(());
     }
-    if let Some(pg) = state.backend.as_ref().and_then(|b| b.pg.as_ref()) {
+    if let Some(pg) = backend.and_then(|b| b.pg.as_ref()) {
         let rows = pg.list_treasury_members(org).await.map_err(|_| ())?;
         for (t, u) in rows {
             set_grant(org, &t, &u, true);
@@ -120,44 +120,89 @@ async fn ensure_loaded(state: &AppState, org: &str) -> Result<(), ()> {
     Ok(())
 }
 
-fn treasury_from_path(path: &str) -> Option<&str> {
-    let rest = path.strip_prefix("/api/v1/treasuries/")?;
-    let id = rest.split('/').next()?;
-    is_valid_uuid_v4(id).then_some(id)
+/// Refuse a mutation of `treasury` by a member narrowed on it. Handlers that reach a treasury through
+/// another object (intent, preparation, quote body) call this once the object's treasury is known.
+pub async fn check_write(
+    backend: Option<&BackendState>,
+    org: &str,
+    user: &str,
+    treasury: &str,
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    ensure_loaded(backend, org)
+        .await
+        .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+    if has_grant(org, treasury, user) {
+        return Err(ApiError::forbidden(trace_id));
+    }
+    Ok(())
 }
 
-/// Middleware: a narrowed member may only read the treasury. Runs before the handlers, so a viewer
-/// cannot reach any mutation whatever its org role allows.
+pub async fn check_preparation_write(
+    backend: &BackendState,
+    user: &User,
+    preparation_id: &str,
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    let treasury_id = {
+        let s = backend.store.read().expect("backend read lock");
+        s.preparations
+            .get(preparation_id)
+            .filter(|p| p.org_id == user.org_id)
+            .map(|p| p.treasury_id.clone())
+            .ok_or_else(|| ApiError::not_found(trace_id))?
+    };
+    check_write(
+        Some(backend),
+        &user.org_id,
+        &user.id,
+        &treasury_id,
+        trace_id,
+    )
+    .await
+}
+
+/// Middleware for every `/treasuries/{treasuryId}` route: a narrowed member may only read the treasury.
+/// Uses the router's own decoded parameter, so an encoded id cannot differ from what the handler sees.
+/// A foreign id carries no grant of the caller's org and falls through to the handlers' 404.
 pub async fn grant_gate(
     State(state): State<AppState>,
     request: Request,
     next: axum::middleware::Next,
 ) -> Response {
-    let Some(treasury) = treasury_from_path(request.uri().path()).map(str::to_owned) else {
-        return next.run(request).await;
-    };
-    let Ok(Some(tok)) = extract_session_token(request.headers()) else {
-        return next.run(request).await;
-    };
-    let Some(rec) = state.auth.session_record_by_token(&tok) else {
-        return next.run(request).await;
-    };
-    // Only an org's own treasury can be narrowed; foreign ids fall through to the handlers' 404.
-    if !state.auth.has_treasury_in_org(&rec.org_id, &treasury) {
+    if matches!(
+        *request.method(),
+        Method::GET | Method::HEAD | Method::OPTIONS
+    ) {
         return next.run(request).await;
     }
-    if ensure_loaded(&state, &rec.org_id).await.is_err() {
+    let (mut parts, body) = request.into_parts();
+    let treasury = RawPathParams::from_request_parts(&mut parts, &state)
+        .await
+        .ok()
+        .and_then(|p| {
+            p.iter()
+                .find(|(k, _)| *k == "treasuryId")
+                .map(|(_, v)| v.to_owned())
+        });
+    let request = Request::from_parts(parts, body);
+    let session = extract_session_token(request.headers())
+        .ok()
+        .flatten()
+        .and_then(|tok| state.auth.session_record_by_token(&tok));
+    if let (Some(treasury), Some(rec)) = (treasury, session) {
         let t = state.auth.next_trace_id();
-        return axum::response::IntoResponse::into_response(ApiError::dependency_unavailable(t));
-    }
-    if has_grant(&rec.org_id, &treasury, &rec.user_id)
-        && !matches!(
-            *request.method(),
-            Method::GET | Method::HEAD | Method::OPTIONS
+        if let Err(e) = check_write(
+            state.backend.as_ref(),
+            &rec.org_id,
+            &rec.user_id,
+            &treasury,
+            &t,
         )
-    {
-        let t = state.auth.next_trace_id();
-        return axum::response::IntoResponse::into_response(ApiError::forbidden(t));
+        .await
+        {
+            return axum::response::IntoResponse::into_response(e);
+        }
     }
     next.run(request).await
 }
@@ -174,7 +219,7 @@ pub async fn list_members(
     let t = state.auth.next_trace_id();
     let s = crate::check_authenticated_read(&state.auth, &headers, Permission::Admin, false, &t)?;
     check_treasury_scope(&state.auth, &s.user.org_id, &treasury_id, &t)?;
-    ensure_loaded(&state, &s.user.org_id)
+    ensure_loaded(state.backend.as_ref(), &s.user.org_id)
         .await
         .map_err(|_| ApiError::dependency_unavailable(t.clone()))?;
     let items: Vec<_> = state
@@ -362,18 +407,6 @@ mod tests {
             effective_role(&Role::Operator, Some(&Role::Auditor)),
             Ok(Role::Auditor)
         );
-    }
-
-    #[test]
-    fn gov_10_path_parse_requires_a_real_treasury_id() {
-        let id = "00000000-0000-4000-8000-0000000000c1";
-        assert_eq!(
-            treasury_from_path(&format!("/api/v1/treasuries/{id}/intents")),
-            Some(id)
-        );
-        assert_eq!(treasury_from_path("/api/v1/treasuries"), None);
-        assert_eq!(treasury_from_path("/api/v1/treasuries/not-a-uuid/x"), None);
-        assert_eq!(treasury_from_path("/api/v1/intents/x"), None);
     }
 
     #[test]

@@ -2345,6 +2345,143 @@ mod a66 {
         assert_eq!(err.status.as_u16(), 409);
     }
 
+    /// GOV-10: narrowing follows the object's treasury, not the URL shape (APIfix2 finding 1).
+    #[tokio::test]
+    async fn gov_10_narrowed_member_cannot_change_treasury_objects_by_object_id() {
+        use crate::treasury::{GovernanceAction, PreparationRecord};
+        use orbitra_rail_common::Phase;
+        // own treasury id: the grant cache is process-global and other tests share TRE
+        const T2: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2";
+        const PREP: &str = "bbbbbbbb-bbbb-4bbb-8bbb-777777777701";
+        let e = env().await;
+        e.auth.seed_treasury(ORG, T2);
+        e.backend.seed_treasury(
+            Treasury {
+                id: T2.into(),
+                org_id: ORG.into(),
+                name: "T2".into(),
+                contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4".into(),
+                epoch: h(0x11),
+                paused: false,
+                created_at: "2026-12-18T12:00:00Z".into(),
+            },
+            vec![],
+            vec![],
+        );
+        let id = put_intent(&e.backend, 1, ACCT, Status::Authorized, 1_000_000, None);
+        {
+            let mut s = e.backend.store.write().unwrap();
+            let agg = s.intents.get_mut(&id).unwrap();
+            agg.intent.treasury_id = T2.to_owned();
+            agg.chain_txs.clear();
+            let digest = agg.intent.digest.clone();
+            s.preparations.insert(
+                PREP.into(),
+                PreparationRecord {
+                    id: PREP.into(),
+                    org_id: ORG.into(),
+                    subject_id: id.clone(),
+                    treasury_id: T2.into(),
+                    phase: Phase::Dispatch,
+                    signer: g_addr(22).1,
+                    network: NetworkId::StellarTestnet,
+                    nonce: h(1),
+                    digest: digest.clone(),
+                    unsigned_b64: "x".into(),
+                    expires_at: iso(NOW + 60),
+                    expires_at_secs: NOW + 60,
+                    tx_hash: None,
+                    closed: false,
+                    projection_state: "UNAPPLIED".into(),
+                    verified_observation_id: None,
+                    quarantine_reason: None,
+                    reserved_subject_id: None,
+                    action: GovernanceAction::IntentPhase {
+                        intent_id: id.clone(),
+                        phase: Phase::Dispatch,
+                        digest,
+                    },
+                },
+            );
+        }
+        let d = h(0x06);
+        let i = |p: &str| format!("/api/v1/intents/{id}/{p}");
+        let encoded = format!("/api/v1/treasuries/%62{}/pause", &T2[1..]);
+        // cancel last: it is the one call that succeeds without the grant
+        let calls: Vec<(&Sess, String, Value)> = vec![
+            (&e.admin, encoded, json!({"digest": d})),
+            (
+                &e.admin,
+                i("approvals"),
+                json!({"digest": d, "approve": true}),
+            ),
+            (&e.op, i("evaluate"), json!({"digest": d})),
+            (
+                &e.op,
+                i("prepare"),
+                json!({"phase": "RESERVE", "digest": d}),
+            ),
+            (
+                &e.op,
+                i("submit"),
+                json!({"preparationId": id, "network": "stellar:testnet", "txHash": d}),
+            ),
+            (
+                &e.op,
+                "/api/v1/quotes".into(),
+                json!({"treasuryId": T2, "accountId": ACCT, "route": "cctp-sepolia-stellar-usdc-v1",
+                       "asset": SEPOLIA, "gross": "1000000", "beneficiary": BENEF, "action": "TRANSFER"}),
+            ),
+            (
+                &e.op,
+                format!("/api/v1/preparations/{PREP}/broadcast"),
+                json!({"signedTxXdr": "x", "network": "stellar:testnet"}),
+            ),
+            (
+                &e.op,
+                format!("/api/v1/preparations/{PREP}/transactions"),
+                json!({"preparationId": PREP, "network": "eip155:11155111", "txHash": d}),
+            ),
+            (&e.op, i("retry"), json!({"digest": d})),
+            (&e.op, i("reclaim"), json!({"digest": d})),
+            (&e.op, i("cancel"), json!({"reason": "narrowed"})),
+        ];
+        let narrow = |on| {
+            crate::b02::set_grant(ORG, T2, U_OP, on);
+            crate::b02::set_grant(ORG, T2, U_ADMIN, on);
+        };
+        narrow(true);
+        let mut allowed = Vec::new();
+        for (s, path, body) in &calls {
+            let (st, v) = e.post(s, path, body.clone()).await;
+            if (st, v["code"].as_str()) != (403, Some("FORBIDDEN")) {
+                allowed.push(format!("{path} {st} {}", v["code"]));
+            }
+        }
+        assert!(allowed.is_empty(), "narrowed member got past: {allowed:#?}");
+        for s in [&e.op, &e.admin] {
+            assert_eq!(
+                e.get(s, &format!("/api/v1/intents/{id}")).await.0,
+                200,
+                "a narrowed member keeps reads"
+            );
+        }
+        assert_eq!(
+            e.backend.store.read().unwrap().intents[&id].intent.status,
+            Status::Authorized
+        );
+        // control: the same calls without the grant are never refused by role
+        narrow(false);
+        for (s, path, body) in &calls {
+            let (st, v) = e.post(s, path, body.clone()).await;
+            assert_ne!(st, 403, "{path} {v}");
+        }
+        assert_eq!(
+            e.backend.store.read().unwrap().intents[&id].intent.status,
+            Status::Cancelled
+        );
+    }
+
     #[test]
     fn review_local_proof_requires_local_mode_on_a_loopback_origin() {
         use crate::suppliers::local_proof_allowed;

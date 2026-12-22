@@ -4539,6 +4539,8 @@ pub async fn record_transaction(
     if !is_valid_uuid_v4(preparation_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
+    crate::b02::check_preparation_write(backend, &ctx.session.user, preparation_id, trace_id)
+        .await?;
     let body: Submit = parse_json_body(&ctx.headers, &ctx.body_bytes, trace_id).await?;
     if let Some(cached) = lookup_idem(auth, backend, &ctx, "recordTransaction", trace_id)? {
         return Ok(cached);
