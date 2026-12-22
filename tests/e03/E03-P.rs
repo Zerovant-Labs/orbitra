@@ -523,3 +523,95 @@ fn t_012_outbound_prepare_burn_and_mint_match_frozen_addresses_and_reject_bad_ca
         Err(CctpError::WrongDestinationCaller { .. })
     ));
 }
+
+fn rail_with_dead_endpoints() -> crate::rpc::LiveCircleRail {
+    // Unreachable local ports: a refetch can only report the route unavailable.
+    crate::rpc::LiveCircleRail::new(crate::rpc::CctpRpcConfig {
+        iris_base_url: "http://127.0.0.1:1".into(),
+        soroban_rpc_url: "http://127.0.0.1:1".into(),
+        retry_delays: vec![],
+        vault_address: sample_vault(),
+        reference_deposit_address: sample_ref_deposit(),
+        ..crate::rpc::CctpRpcConfig::default()
+    })
+    .unwrap()
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+/// Rail prepare must pass the health gate and the burn-once guard.
+#[tokio::test]
+async fn fix_rail_prepare_enforces_health_gate_and_burn_once() {
+    use orbitra_rail_common::{DomainError, RailV1};
+    let mut intent = sample_outbound_intent();
+    intent.deadline = now_secs() + 3600;
+    let rail = rail_with_dead_endpoints();
+
+    // No probe, endpoints dead: refetch yields unavailable.
+    assert!(matches!(
+        rail.prepare(intent.clone()).await,
+        Err(DomainError::Unavailable)
+    ));
+    // Unhealthy probe.
+    rail.seed_probe(false, now_secs());
+    assert!(matches!(
+        rail.prepare(intent.clone()).await,
+        Err(DomainError::Unavailable)
+    ));
+    // Healthy and fresh probe: prepares.
+    rail.seed_probe(true, now_secs());
+    assert!(rail.prepare(intent.clone()).await.is_ok());
+    // Stale probe is refetched against dead endpoints: unavailable.
+    rail.seed_probe(true, now_secs() - 10_000);
+    assert!(matches!(
+        rail.prepare(intent.clone()).await,
+        Err(DomainError::Unavailable)
+    ));
+    // A recorded burn for the digest (even with lost response) blocks a second prepare.
+    rail.seed_probe(true, now_secs());
+    let digest = intent_digest(&intent).unwrap();
+    rail.record_burn(digest, None);
+    assert!(matches!(
+        rail.prepare(intent.clone()).await,
+        Err(DomainError::Unavailable)
+    ));
+    // Public prepare_burn_once agrees on the reason.
+    let rec = [crate::prepare::RecordedBurn {
+        digest,
+        tx_hash: None,
+    }];
+    assert_eq!(
+        crate::prepare::prepare_burn_once(
+            &intent,
+            &sample_outbound_cfg_at(&intent),
+            now_secs(),
+            &rec
+        )
+        .unwrap_err(),
+        CctpError::SecondBurn
+    );
+}
+
+fn sample_outbound_cfg_at(_i: &BoundIntent) -> OutboundBurnConfig {
+    sample_outbound_cfg()
+}
+
+#[tokio::test]
+async fn fix_rail_quote_rejects_non_cctp_route_without_network() {
+    let rail = rail_with_dead_endpoints();
+    let req = orbitra_rail_common::QuoteRequest {
+        treasury_id: "t".into(),
+        account_id: "a".into(),
+        route: RouteId::OftStellarSepoliaOrblzV1,
+        asset: STELLAR_USDC_ASSET_ID.into(),
+        gross: "10000000".into(),
+        beneficiary: "0x1212121212121212121212121212121212121212".into(),
+        action: Action::ReferenceDeposit,
+    };
+    assert!(rail.quote_live(&req).await.is_err());
+}

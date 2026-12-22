@@ -1,0 +1,10 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "case": "LIQ-10",
+  "result": "PASS (local sim)",
+  "test": "liq_10_dissimilar_rails_return_no_comparable_option,liq_10_only_identical_class_is_ranked_by_cost_then_time",
+  "expected": "comparison only within identical asset/direction/action/finality/recovery class; dissimilar rails give no option",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; no live proof."
+}

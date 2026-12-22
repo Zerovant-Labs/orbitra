@@ -1,0 +1,30 @@
+{
+ "task": "A22",
+ "mode": "LOCAL",
+ "generation": 1,
+ "baseSha": "936aa1b",
+ "branch": "work/A22/g1",
+ "case": "REL-05",
+ "result": "PASS_WITH_KNOWN_FAILURES",
+ "proven": "256 default seeds: reducer shuffle+duplicate+drop (164 completed, 92 drop runs, same seed same classification), ledger shuffle/dup/lost-evidence with convergence on redelivery, 4-thread concurrent retries keep one effect, rounding dust and bridge-pair +/-1 mutation. Duplicates, shuffles and dropped evidence never raised uncommitted above funding and never completed with missing evidence, within the pinned-Opening scope.",
+ "tests": [
+  "rel_05_reducer_orderings",
+  "rel_05_ledger_shuffles_duplicates_and_convergence",
+  "rel_05_concurrent_retries_keep_one_effect",
+  "rel_05_rounding_dust_and_bridge_pair_mutations"
+ ],
+ "knownFailures": [
+  {
+   "test": "rel_05_known_bridge_return_without_bridge_funding_raises_free",
+   "seed": "n/a (deterministic)",
+   "replay": "cargo test -p orbitra-settlement rel_05_known_bridge_return_without_bridge_funding_raises_free -- --include-ignored"
+  },
+  {
+   "test": "rel_05_known_late_or_missing_opening_balance_overdraws_free",
+   "seed": 19,
+   "replay": "ORBITRA_SEED=19 cargo test -p orbitra-settlement rel_05_known_late_or_missing_opening_balance_overdraws_free -- --include-ignored --nocapture"
+  }
+ ],
+ "seedReplay": "ORBITRA_SEED=<n> cargo test -p orbitra-settlement rel_05 -- --nocapture; failing seeds appended to target/e02-failing-seeds.txt",
+ "status": "OPEN_FINDINGS"
+}

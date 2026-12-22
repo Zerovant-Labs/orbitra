@@ -1159,5 +1159,3612 @@
       "id": "00000000-0000-4000-8000-000000000001",
       "accepted": true
     }
+  },
+  "registerChallenge": {
+    "path": "/api/v1/auth/register/challenge",
+    "method": "POST",
+    "headers": {},
+    "body": {
+      "kind": "SEP10",
+      "orgName": "Fixture",
+      "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "payload": "Zml4dHVyZQ==",
+      "expiresAt": "2026-12-18T12:00:00Z"
+    }
+  },
+  "registerVerify": {
+    "path": "/api/v1/auth/register/verify",
+    "method": "POST",
+    "headers": {},
+    "body": {
+      "challengeId": "00000000-0000-4000-8000-000000000001",
+      "orgName": "Fixture",
+      "signature": "Zml4dHVyZQ=="
+    },
+    "status": 201,
+    "response": {
+      "user": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "orgId": "00000000-0000-4000-8000-000000000001",
+        "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+        "role": "ADMIN",
+        "enabled": true
+      },
+      "expiresAt": "2026-12-18T12:00:00Z"
+    }
+  },
+  "inviteChallenge": {
+    "path": "/api/v1/auth/invitations/challenge",
+    "method": "POST",
+    "headers": {},
+    "body": {
+      "inviteToken": "Fixture",
+      "kind": "SEP10",
+      "orgId": "00000000-0000-4000-8000-000000000001",
+      "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "payload": "Zml4dHVyZQ==",
+      "expiresAt": "2026-12-18T12:00:00Z"
+    }
+  },
+  "inviteAccept": {
+    "path": "/api/v1/auth/invitations/accept",
+    "method": "POST",
+    "headers": {},
+    "body": {
+      "challengeId": "00000000-0000-4000-8000-000000000001",
+      "signature": "Zml4dHVyZQ=="
+    },
+    "status": 200,
+    "response": {
+      "user": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "orgId": "00000000-0000-4000-8000-000000000001",
+        "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+        "role": "ADMIN",
+        "enabled": true
+      },
+      "expiresAt": "2026-12-18T12:00:00Z"
+    }
+  },
+  "selectOrganization": {
+    "path": "/api/v1/auth/select-organization",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "orgId": "00000000-0000-4000-8000-000000000001"
+    },
+    "status": 200,
+    "response": {
+      "user": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "orgId": "00000000-0000-4000-8000-000000000001",
+        "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+        "role": "ADMIN",
+        "enabled": true
+      },
+      "expiresAt": "2026-12-18T12:00:00Z"
+    }
+  },
+  "listOrgMembers": {
+    "path": "/api/v1/organizations/00000000-0000-4000-8000-000000000001/members",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "orgId": "00000000-0000-4000-8000-000000000001",
+          "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+          "role": "ADMIN",
+          "enabled": true
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "listOrgInvitations": {
+    "path": "/api/v1/organizations/00000000-0000-4000-8000-000000000001/invitations",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "createdAt": "2026-12-18T12:00:00Z",
+          "expiresAt": "2026-12-18T12:00:00Z",
+          "id": "00000000-0000-4000-8000-000000000001",
+          "orgId": "00000000-0000-4000-8000-000000000001",
+          "role": "ADMIN",
+          "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+        }
+      ],
+      "next": "Fixture"
+    }
+  },
+  "createOrgInvitation": {
+    "path": "/api/v1/organizations/00000000-0000-4000-8000-000000000001/invitations",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "expiresAt": "2026-12-18T12:00:00Z",
+      "role": "ADMIN",
+      "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+    },
+    "status": 201,
+    "response": {
+      "invitation": {
+        "createdAt": "2026-12-18T12:00:00Z",
+        "expiresAt": "2026-12-18T12:00:00Z",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "orgId": "00000000-0000-4000-8000-000000000001",
+        "role": "ADMIN",
+        "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+      },
+      "token": "Fixture"
+    }
+  },
+  "revokeOrgInvitation": {
+    "path": "/api/v1/organizations/00000000-0000-4000-8000-000000000001/invitations/00000000-0000-4000-8000-000000000001",
+    "method": "DELETE",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {},
+    "status": 200,
+    "response": {
+      "createdAt": "2026-12-18T12:00:00Z",
+      "expiresAt": "2026-12-18T12:00:00Z",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "orgId": "00000000-0000-4000-8000-000000000001",
+      "role": "ADMIN",
+      "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+    }
+  },
+  "getPreparation": {
+    "path": "/api/v1/preparations/00000000-0000-4000-8000-000000000001",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "closed": true,
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "expiresAt": "2026-12-18T12:00:00Z",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "network": "stellar:testnet",
+      "orgId": "00000000-0000-4000-8000-000000000001",
+      "phase": "ACTIVATE",
+      "signer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "status": "Fixture",
+      "subjectId": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "unsigned": "Zml4dHVyZQ=="
+    }
+  },
+  "broadcastPreparation": {
+    "path": "/api/v1/preparations/00000000-0000-4000-8000-000000000001/broadcast",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "network": "stellar:testnet",
+      "signedTxXdr": "Zml4dHVyZQ=="
+    },
+    "status": 202,
+    "response": {
+      "preparationId": "00000000-0000-4000-8000-000000000001",
+      "status": "Fixture",
+      "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    }
+  },
+  "prepareFunding": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/funding/prepare",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "amount": "1000000",
+      "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "network": "stellar:testnet",
+      "signer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "phase": "ACTIVATE",
+      "network": "stellar:testnet",
+      "signer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "unsigned": "Zml4dHVyZQ==",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "expiresAt": "2026-12-18T12:00:00Z"
+    }
+  },
+  "linkAccountChallenge": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/accounts/challenge",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "kind": "SEP10",
+      "orgId": "00000000-0000-4000-8000-000000000001",
+      "wallet": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "payload": "Zml4dHVyZQ==",
+      "expiresAt": "2026-12-18T12:00:00Z"
+    }
+  },
+  "metrics": {
+    "path": "/metrics",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": "# HELP orbitra_up Service liveness.\n# TYPE orbitra_up gauge\norbitra_up 1\n"
+  },
+  "suppliers": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/suppliers",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "treasuryId": "00000000-0000-4000-8000-000000000001",
+          "name": "Fixture",
+          "ownerId": "00000000-0000-4000-8000-000000000001",
+          "status": "PROPOSED",
+          "revision": 1
+        }
+      ],
+      "asOf": "2026-12-18T12:00:00Z"
+    }
+  },
+  "createSupplier": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/suppliers",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "name": "Fixture",
+      "ownerId": "00000000-0000-4000-8000-000000000001"
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "name": "Fixture",
+      "ownerId": "00000000-0000-4000-8000-000000000001",
+      "status": "PROPOSED",
+      "revision": 1
+    }
+  },
+  "payees": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/suppliers/00000000-0000-4000-8000-000000000001/payees",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "supplierId": "00000000-0000-4000-8000-000000000001",
+          "version": 1,
+          "network": "stellar:testnet",
+          "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+          "address": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+          "state": "PROPOSED"
+        }
+      ],
+      "asOf": "2026-12-18T12:00:00Z"
+    }
+  },
+  "revisePayee": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/suppliers/00000000-0000-4000-8000-000000000001/payees",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "revision": 1,
+      "network": "stellar:testnet",
+      "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "address": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "supplierId": "00000000-0000-4000-8000-000000000001",
+      "version": 1,
+      "network": "stellar:testnet",
+      "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "address": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "state": "PROPOSED"
+    }
+  },
+  "payeeChallenge": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/payees/00000000-0000-4000-8000-000000000001/challenge",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "revision": 1
+    },
+    "status": 200,
+    "response": {
+      "nonce": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "expiresAt": "2026-12-18T12:00:00Z",
+      "challenge": "Fixture"
+    }
+  },
+  "verifyPayee": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/payees/00000000-0000-4000-8000-000000000001/verify",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "revision": 1,
+      "nonce": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "signature": "Fixture"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "supplierId": "00000000-0000-4000-8000-000000000001",
+      "version": 1,
+      "network": "stellar:testnet",
+      "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "address": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "state": "PROPOSED"
+    }
+  },
+  "uploadAttachment": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/attachments",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": "%PDF-1.4 fixture",
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    }
+  },
+  "downloadAttachment": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/attachments/00000000-0000-4000-8000-000000000001",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": "%PDF-1.4 fixture"
+  },
+  "invoices": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/invoices",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "supplierId": "00000000-0000-4000-8000-000000000001",
+          "invoiceNumber": "Fixture",
+          "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+          "scale": 1,
+          "amount": "1000000",
+          "dueAt": "2026-12-18T12:00:00Z",
+          "outstanding": "1000000",
+          "state": "OPEN",
+          "revision": 1
+        }
+      ],
+      "asOf": "2026-12-18T12:00:00Z"
+    }
+  },
+  "createInvoice": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/invoices",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "supplierId": "00000000-0000-4000-8000-000000000001",
+      "invoiceNumber": "Fixture",
+      "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "scale": 1,
+      "amount": "1000000",
+      "dueAt": "2026-12-18T12:00:00Z",
+      "attachmentId": "00000000-0000-4000-8000-000000000001",
+      "attachmentDigest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "supplierId": "00000000-0000-4000-8000-000000000001",
+      "invoiceNumber": "Fixture",
+      "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "scale": 1,
+      "amount": "1000000",
+      "dueAt": "2026-12-18T12:00:00Z",
+      "outstanding": "1000000",
+      "state": "OPEN",
+      "revision": 1
+    }
+  },
+  "importInvoices": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/invoices/import",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "dryRun": true,
+      "rows": [
+        {
+          "supplierId": "00000000-0000-4000-8000-000000000001",
+          "invoiceNumber": "Fixture",
+          "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+          "scale": 1,
+          "amount": "1000000",
+          "dueAt": "2026-12-18T12:00:00Z",
+          "attachmentId": "00000000-0000-4000-8000-000000000001",
+          "attachmentDigest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+        }
+      ]
+    },
+    "status": 200,
+    "response": [
+      {
+        "index": 1,
+        "reason": "Fixture"
+      }
+    ]
+  },
+  "createPlan": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/invoices/00000000-0000-4000-8000-000000000001/plans",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "revision": 1,
+      "quoteId": "00000000-0000-4000-8000-000000000001",
+      "legs": [
+        {
+          "position": 1,
+          "beneficiary": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+          "payeeVersionId": "00000000-0000-4000-8000-000000000001",
+          "minimum": "1000000",
+          "fixed": "1000000"
+        }
+      ],
+      "policyId": "00000000-0000-4000-8000-000000000001",
+      "deadline": "2026-12-18T12:00:00Z"
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "obligationId": "00000000-0000-4000-8000-000000000001",
+      "revision": 1,
+      "legs": [
+        {
+          "position": 1,
+          "beneficiary": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+          "payeeVersionId": "00000000-0000-4000-8000-000000000001",
+          "minimum": "1000000",
+          "fixed": "1000000"
+        }
+      ],
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "quoteId": "00000000-0000-4000-8000-000000000001",
+      "deadline": "2026-12-18T12:00:00Z",
+      "state": "DRAFT"
+    }
+  },
+  "decideInvoice": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/invoices/00000000-0000-4000-8000-000000000001/decisions",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "revision": 1,
+      "decision": "ACCEPT",
+      "factId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "legId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "amount": "1000000",
+      "reason": "Fixture"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "supplierId": "00000000-0000-4000-8000-000000000001",
+      "invoiceNumber": "Fixture",
+      "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "scale": 1,
+      "amount": "1000000",
+      "dueAt": "2026-12-18T12:00:00Z",
+      "outstanding": "1000000",
+      "state": "OPEN",
+      "revision": 1
+    }
+  },
+  "evaluatePlan": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/plans/00000000-0000-4000-8000-000000000001/evaluate",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "revision": 1,
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "rule": "Fixture",
+      "observed": "Fixture",
+      "threshold": "Fixture",
+      "asOf": "2026-12-18T12:00:00Z",
+      "nextStep": "Fixture",
+      "state": "ALLOW"
+    }
+  },
+  "bindPlan": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/plans/00000000-0000-4000-8000-000000000001/intents",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "revision": 1,
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "nonce": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "revision": 1
+    }
+  },
+  "rejectIntent": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/intents/00000000-0000-4000-8000-000000000001/reject",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "reason": "Fixture"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "revision": 1
+    }
+  },
+  "verifiedReceipt": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/intents/00000000-0000-4000-8000-000000000001/receipt",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "version": "Fixture",
+      "intentId": "00000000-0000-4000-8000-000000000001",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "policyDigest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "manifestDigest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "buildDigest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "legs": [
+        {
+          "legId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "beneficiary": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+          "net": "1000000",
+          "scale": 1,
+          "asset": "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+          "state": "EXPECTED",
+          "finality": "UNKNOWN",
+          "attempt": 1
+        }
+      ],
+      "feeAtoms": "1000000",
+      "sponsorAtoms": "1000000",
+      "reconciliation": "UNKNOWN"
+    }
+  },
+  "createShare": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/intents/00000000-0000-4000-8000-000000000001/shares",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "expiresAt": "2026-12-18T12:00:00Z",
+      "showAmount": true,
+      "consentId": "00000000-0000-4000-8000-000000000001"
+    },
+    "status": 201,
+    "response": {
+      "receiptId": "00000000-0000-4000-8000-000000000001",
+      "expiresAt": "2026-12-18T12:00:00Z",
+      "token": "Fixture"
+    }
+  },
+  "revokeShare": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/shares/00000000-0000-4000-8000-000000000001",
+    "method": "DELETE",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "revision": 1
+    }
+  },
+  "verifyShare": {
+    "path": "/api/v1/public/receipts/00000000-0000-4000-8000-000000000001/verify",
+    "method": "POST",
+    "headers": {},
+    "body": {
+      "token": "Fixture"
+    },
+    "status": 200,
+    "response": {
+      "status": "Fixture",
+      "scope": "Fixture"
+    }
+  },
+  "incidents": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/incidents",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "rule": "Fixture",
+          "state": "OPEN",
+          "ownerId": "00000000-0000-4000-8000-000000000001",
+          "observedAt": "2026-12-18T12:00:00Z",
+          "revision": 1
+        }
+      ],
+      "asOf": "2026-12-18T12:00:00Z"
+    }
+  },
+  "assignIncident": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/incidents",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "rule": "Fixture",
+      "subjectId": "00000000-0000-4000-8000-000000000001",
+      "ownerId": "00000000-0000-4000-8000-000000000001",
+      "reason": "Fixture"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "rule": "Fixture",
+      "state": "OPEN",
+      "ownerId": "00000000-0000-4000-8000-000000000001",
+      "observedAt": "2026-12-18T12:00:00Z",
+      "revision": 1
+    }
+  },
+  "resolveIncident": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/incidents/00000000-0000-4000-8000-000000000001/resolve",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "revision": 1,
+      "factId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "reason": "Fixture"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "rule": "Fixture",
+      "state": "OPEN",
+      "ownerId": "00000000-0000-4000-8000-000000000001",
+      "observedAt": "2026-12-18T12:00:00Z",
+      "revision": 1
+    }
+  },
+  "pauseRoute": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/routes/00000000-0000-4000-8000-000000000001/pause",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "reason": "Fixture",
+      "revision": 1
+    },
+    "status": 202,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "revision": 1
+    }
+  },
+  "resumeRoute": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/routes/00000000-0000-4000-8000-000000000001/resume",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "reason": "Fixture",
+      "revision": 1
+    },
+    "status": 202,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "revision": 1
+    }
+  },
+  "reserveAllocation": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/invoices/00000000-0000-4000-8000-000000000001/allocations",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "payeeId": "00000000-0000-4000-8000-000000000001",
+      "legId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "factId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "amount": "1000000"
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "invoiceId": "00000000-0000-4000-8000-000000000001",
+      "payeeId": "00000000-0000-4000-8000-000000000001",
+      "legId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "factId": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "amount": "1000000",
+      "state": "HELD"
+    }
+  },
+  "checkAllocationDispatchable": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/allocations/00000000-0000-4000-8000-000000000001/dispatch-check",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "accepted": true
+    }
+  },
+  "listTreasuryMembers": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/members",
+    "method": "GET",
+    "headers": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "userId": "00000000-0000-4000-8000-000000000001",
+          "role": "AUDITOR"
+        }
+      ]
+    }
+  },
+  "putTreasuryMember": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/members/00000000-0000-4000-8000-000000000001",
+    "method": "PUT",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "role": "AUDITOR"
+    },
+    "status": 200,
+    "response": {
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "role": "AUDITOR",
+      "changed": true
+    }
+  },
+  "deleteTreasuryMember": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/members/00000000-0000-4000-8000-000000000001",
+    "method": "DELETE",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "status": 200,
+    "response": {
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "role": "NONE",
+      "changed": true
+    }
+  },
+  "getGovernance": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/governance",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "contract": "example",
+      "authority": "CONTRACT",
+      "asOf": "2026-12-18T12:00:00Z",
+      "indexer": {
+        "finalizedLedger": "example",
+        "updatedAt": "2026-12-18T12:00:00Z",
+        "fault": {}
+      },
+      "admins": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "operators": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "adminsVersion": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "adminQuorum": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "guardians": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "treasuryPaused": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "routePauses": [
+        {
+          "route": "cctp-stellar-sepolia-usdc-v1",
+          "paused": {
+            "status": "OBSERVED",
+            "value": {},
+            "ledger": "example",
+            "observedAt": "2026-12-18T12:00:00Z",
+            "reason": "NO_OBSERVER",
+            "lastObserved": {}
+          }
+        }
+      ],
+      "assetPauses": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "activePolicy": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "pendingPolicy": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "contractWasm": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "latestQueueProposal": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "treasuryId": "00000000-0000-4000-8000-000000000001",
+        "action": "example",
+        "params": {},
+        "effect": {},
+        "network": "example",
+        "contract": "example",
+        "function": "example",
+        "signer": "example",
+        "unsigned": "example",
+        "digest": "example",
+        "expectedTxHash": "example",
+        "quorum": {
+          "configAction": 1,
+          "payloadHash": "example",
+          "requiredWhen": "example"
+        },
+        "createdBy": "00000000-0000-4000-8000-000000000001",
+        "createdAt": "2026-12-18T12:00:00Z",
+        "expiresAt": "2026-12-18T12:00:00Z",
+        "grantsAuthority": true,
+        "result": {
+          "status": "CONFIRMED",
+          "reason": "example",
+          "ledger": "example",
+          "observedAt": "2026-12-18T12:00:00Z"
+        }
+      }
+    }
+  },
+  "listGovernanceProposals": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/governance/proposals",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "treasuryId": "00000000-0000-4000-8000-000000000001",
+          "action": "example",
+          "params": {},
+          "effect": {},
+          "network": "example",
+          "contract": "example",
+          "function": "example",
+          "signer": "example",
+          "unsigned": "example",
+          "digest": "example",
+          "expectedTxHash": "example",
+          "quorum": {
+            "configAction": 1,
+            "payloadHash": "example",
+            "requiredWhen": "example"
+          },
+          "createdBy": "00000000-0000-4000-8000-000000000001",
+          "createdAt": "2026-12-18T12:00:00Z",
+          "expiresAt": "2026-12-18T12:00:00Z",
+          "grantsAuthority": true,
+          "result": {
+            "status": "CONFIRMED",
+            "reason": "example",
+            "ledger": "example",
+            "observedAt": "2026-12-18T12:00:00Z"
+          }
+        }
+      ],
+      "next": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  "getGovernanceProposal": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/governance/proposals/00000000-0000-4000-8000-000000000001",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "action": "example",
+      "params": {},
+      "effect": {},
+      "network": "example",
+      "contract": "example",
+      "function": "example",
+      "signer": "example",
+      "unsigned": "example",
+      "digest": "example",
+      "expectedTxHash": "example",
+      "quorum": {
+        "configAction": 1,
+        "payloadHash": "example",
+        "requiredWhen": "example"
+      },
+      "createdBy": "00000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-12-18T12:00:00Z",
+      "expiresAt": "2026-12-18T12:00:00Z",
+      "grantsAuthority": true,
+      "result": {
+        "status": "CONFIRMED",
+        "reason": "example",
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z"
+      }
+    }
+  },
+  "createGovernanceProposal": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/governance/proposals",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "action": "QUEUE_POLICY",
+      "policyId": "example"
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "action": "example",
+      "params": {},
+      "effect": {},
+      "network": "example",
+      "contract": "example",
+      "function": "example",
+      "signer": "example",
+      "unsigned": "example",
+      "digest": "example",
+      "expectedTxHash": "example",
+      "quorum": {
+        "configAction": 1,
+        "payloadHash": "example",
+        "requiredWhen": "example"
+      },
+      "createdBy": "00000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-12-18T12:00:00Z",
+      "expiresAt": "2026-12-18T12:00:00Z",
+      "grantsAuthority": true,
+      "result": {
+        "status": "CONFIRMED",
+        "reason": "example",
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z"
+      }
+    }
+  },
+  "getLimits": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/limits",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "authority": "CONTRACT",
+      "asOf": "2026-12-18T12:00:00Z",
+      "indexer": {
+        "finalizedLedger": "example",
+        "updatedAt": "2026-12-18T12:00:00Z",
+        "fault": {}
+      },
+      "activePolicy": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "holds": {
+        "complete": true,
+        "items": [
+          {
+            "intentId": "00000000-0000-4000-8000-000000000001",
+            "asset": "example",
+            "amount": "example",
+            "expiresAt": "2026-12-18T12:00:00Z",
+            "observation": {
+              "status": "OBSERVED",
+              "value": {},
+              "ledger": "example",
+              "observedAt": "2026-12-18T12:00:00Z",
+              "reason": "NO_OBSERVER",
+              "lastObserved": {}
+            }
+          }
+        ]
+      },
+      "usage": {},
+      "rollingWindow": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "weeklyLimit": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "monthlyLimit": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "riskQuorum": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "pools": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "payeeGroups": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      },
+      "exceptions": {
+        "status": "OBSERVED",
+        "value": {},
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z",
+        "reason": "NO_OBSERVER",
+        "lastObserved": {}
+      }
+    }
+  },
+  "preflightLimits": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/limits/preflight?intentId=00000000-0000-4000-8000-000000000001",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "forecast": true,
+      "authority": "CONTRACT",
+      "intentId": "00000000-0000-4000-8000-000000000001",
+      "asOf": "2026-12-18T12:00:00Z",
+      "outcome": "WOULD_REFUSE",
+      "refusedBy": [
+        "example"
+      ],
+      "checks": [
+        {
+          "rule": "example",
+          "outcome": "WOULD_REFUSE",
+          "limit": "example",
+          "wouldUseAtLeast": "example"
+        }
+      ]
+    }
+  },
+  "createLimitProposal": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/limits/proposals",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "action": "SET_LIMITS",
+      "payeeCap": "example",
+      "groups": [
+        {
+          "id": "example",
+          "aliases": [
+            "example"
+          ]
+        }
+      ],
+      "riskAt": "example",
+      "riskQuorum": 1,
+      "weekly": "example",
+      "monthly": "example"
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "action": "example",
+      "params": {},
+      "effect": {},
+      "network": "example",
+      "contract": "example",
+      "function": "example",
+      "signer": "example",
+      "unsigned": "example",
+      "digest": "example",
+      "expectedTxHash": "example",
+      "quorum": {
+        "configAction": 1,
+        "payloadHash": "example",
+        "requiredWhen": "example"
+      },
+      "createdBy": "00000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-12-18T12:00:00Z",
+      "expiresAt": "2026-12-18T12:00:00Z",
+      "grantsAuthority": true,
+      "result": {
+        "status": "CONFIRMED",
+        "reason": "example",
+        "ledger": "example",
+        "observedAt": "2026-12-18T12:00:00Z"
+      }
+    }
+  },
+  "getRisk": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/risk",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "asOf": "2026-12-18T12:00:00Z",
+      "enforced": true,
+      "limitRevision": 1,
+      "limits": [
+        {
+          "scope": "example",
+          "subject": "example",
+          "cap": "example"
+        }
+      ],
+      "exposure": {
+        "routes": [
+          {
+            "route": "example",
+            "amount": "example"
+          }
+        ],
+        "microUsd": [
+          {
+            "scope": "example",
+            "subject": "example",
+            "amount": "example"
+          }
+        ]
+      },
+      "prices": [
+        {
+          "asset": "example",
+          "microUsd": "example",
+          "unknown": "example"
+        }
+      ],
+      "monitors": [
+        {
+          "kind": "example",
+          "subject": "example",
+          "blocked": true,
+          "state": {},
+          "lastObservedAt": "2026-12-18T12:00:00Z"
+        }
+      ],
+      "refusals": [
+        {
+          "intentId": "00000000-0000-4000-8000-000000000001",
+          "phase": "example",
+          "limitRevision": 1,
+          "reasons": {},
+          "at": "2026-12-18T12:00:00Z"
+        }
+      ],
+      "evidence": {
+        "sources": 1,
+        "revokedKeys": 1,
+        "records": 1,
+        "openReviews": 1,
+        "obligationsUnderReview": 1,
+        "ruleRevision": 1,
+        "latestAcceptedAt": "2026-12-18T12:00:00Z"
+      }
+    }
+  },
+  "setRiskLimits": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/risk/limits",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "limits": [
+        {
+          "scope": "ROUTE",
+          "subject": "example",
+          "cap": "example"
+        }
+      ]
+    },
+    "status": 201,
+    "response": {
+      "revision": 1,
+      "count": 1
+    }
+  },
+  "submitRiskObservation": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/risk/observations",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "sourceId": "example",
+      "keyId": "example",
+      "kind": "PRICE",
+      "subject": "example",
+      "value": "example",
+      "observedAt": "example",
+      "signature": "example"
+    },
+    "status": 201,
+    "response": {
+      "kind": "example",
+      "subject": "example",
+      "observedAt": "2026-12-18T12:00:00Z"
+    }
+  },
+  "submitRiskVerdict": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/risk/verdicts",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "sourceId": "example",
+      "keyId": "example",
+      "intentId": "example",
+      "actorId": "example",
+      "quoteId": "example",
+      "nonce": "example",
+      "verdict": "ALLOW",
+      "expiresAt": "example",
+      "signature": "example"
+    },
+    "status": 201,
+    "response": {
+      "intentId": "00000000-0000-4000-8000-000000000001",
+      "verdict": "ALLOW"
+    }
+  },
+  "resetRiskBreaker": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/risk/breakers/reset",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "provider": "example",
+      "reason": "example"
+    },
+    "status": 200,
+    "response": {
+      "provider": "example",
+      "state": "CLOSED"
+    }
+  },
+  "acknowledgeDepeg": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/risk/depegs/ack",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "asset": "example"
+    },
+    "status": 200,
+    "response": {
+      "asset": "example",
+      "state": "NORMAL"
+    }
+  },
+  "listEvidenceSources": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/evidence/sources",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "name": "example",
+          "operator": "example",
+          "correlationGroup": "example",
+          "fieldMap": {},
+          "keys": [
+            {
+              "keyId": "example",
+              "publicKey": "example",
+              "validFrom": "2026-12-18T12:00:00Z",
+              "revokedAt": "2026-12-18T12:00:00Z",
+              "revokeReason": "example"
+            }
+          ]
+        }
+      ],
+      "next": "example",
+      "asOf": "2026-12-18T12:00:00Z"
+    }
+  },
+  "createEvidenceSource": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/evidence/sources",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "name": "example",
+      "operator": "example",
+      "correlationGroup": "example",
+      "fieldMap": {}
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "example",
+      "operator": "example",
+      "correlationGroup": "example",
+      "fieldMap": {}
+    }
+  },
+  "createEvidenceKey": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/evidence/sources/00000000-0000-4000-8000-000000000001/keys",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "keyId": "example",
+      "publicKey": "example",
+      "validFrom": "example"
+    },
+    "status": 201,
+    "response": {
+      "sourceId": "00000000-0000-4000-8000-000000000001",
+      "keyId": "example",
+      "publicKey": "example",
+      "validFrom": "example",
+      "revokedAt": "2026-12-18T12:00:00Z"
+    }
+  },
+  "revokeEvidenceKey": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/evidence/sources/00000000-0000-4000-8000-000000000001/keys/00000000-0000-4000-8000-000000000001/revoke",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "effectiveAt": "example",
+      "reason": "example"
+    },
+    "status": 200,
+    "response": {
+      "sourceId": "00000000-0000-4000-8000-000000000001",
+      "keyId": "example",
+      "revokedAt": "2026-12-18T12:00:00Z",
+      "flaggedForReview": [
+        "example"
+      ]
+    }
+  },
+  "publishEvidenceRule": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/evidence/rules",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "revision": 1,
+      "threshold": 1
+    },
+    "status": 201,
+    "response": {
+      "revision": 1,
+      "threshold": 1
+    }
+  },
+  "listEvidence": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/evidence",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "example",
+          "sourceId": "example",
+          "keyId": "example",
+          "keyRevokedAt": "2026-12-18T12:00:00Z",
+          "invoiceId": "example",
+          "hasDocument": true,
+          "digest": "example",
+          "status": "ACCEPTED",
+          "reviewReason": "example",
+          "signedAt": "2026-12-18T12:00:00Z",
+          "acceptedAt": "2026-12-18T12:00:00Z",
+          "independentVotes": 1
+        }
+      ],
+      "next": "example",
+      "asOf": "2026-12-18T12:00:00Z"
+    }
+  },
+  "submitEvidence": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/evidence",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "sourceId": "example",
+      "keyId": "example",
+      "documentId": "example",
+      "fields": [
+        {
+          "name": "example",
+          "value": "example",
+          "salt": "example"
+        }
+      ],
+      "signature": "example"
+    },
+    "status": 201,
+    "response": {
+      "id": "example",
+      "digest": "example",
+      "status": "ACCEPTED",
+      "signedAt": "2026-12-18T12:00:00Z",
+      "acceptedAt": "2026-12-18T12:00:00Z"
+    }
+  },
+  "attestEvidence": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/evidence/00000000-0000-4000-8000-000000000001/attestations",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "sourceId": "example",
+      "keyId": "example",
+      "signedAt": "example",
+      "signature": "example"
+    },
+    "status": 201,
+    "response": {
+      "evidenceId": "example",
+      "digest": "example",
+      "independentVotes": 1
+    }
+  },
+  "reviewEvidence": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/evidence/00000000-0000-4000-8000-000000000001/reviews",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "action": "OPEN",
+      "reason": "example"
+    },
+    "status": 200,
+    "response": {
+      "evidenceId": "example",
+      "status": "example"
+    }
+  },
+  "consumeEvidencePayment": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/evidence/00000000-0000-4000-8000-000000000001/payment",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "example"
+    },
+    "status": 200,
+    "response": {
+      "evidenceId": "example",
+      "outcome": "CONSUMED"
+    }
+  },
+  "discloseEvidence": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/evidence/00000000-0000-4000-8000-000000000001/disclosure",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "evidenceId": "example",
+      "digest": "example",
+      "status": "ACCEPTED",
+      "revealed": [
+        {
+          "name": "example",
+          "value": "example",
+          "salt": "example"
+        }
+      ],
+      "hiddenCommitments": {},
+      "hiddenUnverified": {},
+      "signature": "example",
+      "provenance": {
+        "sourceId": "example",
+        "keyId": "example",
+        "publicKey": "example",
+        "keyRevokedAt": "2026-12-18T12:00:00Z",
+        "signedAt": "2026-12-18T12:00:00Z",
+        "acceptedAt": "2026-12-18T12:00:00Z"
+      },
+      "notice": "example"
+    }
+  },
+  "downloadEvidenceDocument": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/evidence/00000000-0000-4000-8000-000000000001/document",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": "%PDF-1.7"
+  },
+  "acceptInvoiceEvidence": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/invoices/00000000-0000-4000-8000-000000000001/evidence-acceptance",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "evidenceId": "example"
+    },
+    "status": 200,
+    "response": {
+      "invoiceId": "00000000-0000-4000-8000-000000000001",
+      "evidenceId": "example",
+      "acceptedUnder": 1
+    }
+  },
+  "listEvidenceGrants": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/evidence/grants",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "example",
+          "userId": "00000000-0000-4000-8000-000000000001",
+          "evidenceIds": [
+            "example"
+          ],
+          "fields": [
+            "example"
+          ],
+          "createdAt": "2026-12-18T12:00:00Z",
+          "expiresAt": "2026-12-18T12:00:00Z",
+          "revokedAt": "2026-12-18T12:00:00Z"
+        }
+      ],
+      "next": "example",
+      "asOf": "2026-12-18T12:00:00Z"
+    }
+  },
+  "createEvidenceGrant": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/evidence/grants",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "userId": "example",
+      "evidenceIds": [
+        "example"
+      ],
+      "fields": [
+        "example"
+      ],
+      "expiresAt": "example"
+    },
+    "status": 201,
+    "response": {
+      "id": "example",
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "evidenceIds": [
+        "example"
+      ],
+      "fields": [
+        "example"
+      ],
+      "expiresAt": "example",
+      "revokedAt": "2026-12-18T12:00:00Z",
+      "notice": "example"
+    }
+  },
+  "revokeEvidenceGrant": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/evidence/grants/00000000-0000-4000-8000-000000000001/revoke",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "reason": "example"
+    },
+    "status": 200,
+    "response": {
+      "id": "example",
+      "revokedAt": "2026-12-18T12:00:00Z",
+      "notice": "example"
+    }
+  },
+  "listEvidenceAccess": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/evidence/access-log",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "evidenceId": "example",
+          "userId": "00000000-0000-4000-8000-000000000001",
+          "fields": [
+            "example"
+          ],
+          "outcome": "example",
+          "at": "2026-12-18T12:00:00Z"
+        }
+      ],
+      "next": "example",
+      "asOf": "2026-12-18T12:00:00Z"
+    }
+  },
+  "createOrder": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/orders",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "supplierId": "example",
+      "payeeId": "example",
+      "currency": "example",
+      "lines": [
+        {
+          "sku": "example",
+          "quantity": "example",
+          "unitPrice": "example"
+        }
+      ],
+      "deliverBy": 1,
+      "acceptBy": 1,
+      "evidenceBy": 1,
+      "executeBy": 1,
+      "expectedRevision": 1
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "revision": 1,
+      "termsDigest": "example",
+      "destination": "example"
+    }
+  },
+  "getOrder": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/orders/00000000-0000-4000-8000-000000000001",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "supplierId": "00000000-0000-4000-8000-000000000001",
+      "payeeId": "00000000-0000-4000-8000-000000000001",
+      "invoiceId": "00000000-0000-4000-8000-000000000001",
+      "revision": 1,
+      "currency": "example",
+      "destination": "example",
+      "lines": [
+        {
+          "sku": "example",
+          "quantity": "example",
+          "unitPrice": "example"
+        }
+      ],
+      "termsDigest": "example",
+      "supplierGate": {},
+      "matched": true,
+      "mismatches": [
+        {
+          "field": "example",
+          "sku": {},
+          "order": {},
+          "invoice": {},
+          "delivery": {}
+        }
+      ],
+      "deliverBy": 1,
+      "acceptBy": 1,
+      "evidenceBy": 1,
+      "executeBy": 1,
+      "open": {
+        "acceptance": true,
+        "evidence": true,
+        "execution": true
+      }
+    }
+  },
+  "reviseOrder": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/orders/00000000-0000-4000-8000-000000000001/revisions",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "supplierId": "example",
+      "payeeId": "example",
+      "currency": "example",
+      "lines": [
+        {
+          "sku": "example",
+          "quantity": "example",
+          "unitPrice": "example"
+        }
+      ],
+      "deliverBy": 1,
+      "acceptBy": 1,
+      "evidenceBy": 1,
+      "executeBy": 1,
+      "expectedRevision": 1
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "revision": 1,
+      "termsDigest": "example",
+      "destination": "example"
+    }
+  },
+  "decideOrder": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/orders/00000000-0000-4000-8000-000000000001/decision",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "termsDigest": "example",
+      "verdict": "ACCEPT",
+      "signedAt": 1,
+      "signature": "example"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "revision": 1,
+      "verdict": "ACCEPT"
+    }
+  },
+  "linkOrderInvoice": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/orders/00000000-0000-4000-8000-000000000001/invoice",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "invoiceId": "example"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "invoiceId": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  "addOrderDocument": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/orders/00000000-0000-4000-8000-000000000001/documents",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "kind": "INVOICE",
+      "supplierId": "example",
+      "currency": "example",
+      "lines": [
+        {
+          "sku": "example",
+          "quantity": "example",
+          "unitPrice": "example"
+        }
+      ],
+      "signature": "example"
+    },
+    "status": 201,
+    "response": {
+      "orderId": "00000000-0000-4000-8000-000000000001",
+      "kind": "INVOICE",
+      "revision": 1,
+      "digest": "example"
+    }
+  },
+  "putMilestones": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/invoices/00000000-0000-4000-8000-000000000001/milestones",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "expectedRevision": 1,
+      "items": [
+        {
+          "id": "example",
+          "amount": "example",
+          "threshold": 1
+        }
+      ]
+    },
+    "status": 200,
+    "response": {
+      "invoiceId": "00000000-0000-4000-8000-000000000001",
+      "revision": 1
+    }
+  },
+  "getMilestones": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/invoices/00000000-0000-4000-8000-000000000001/milestones",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "invoiceId": "00000000-0000-4000-8000-000000000001",
+      "revision": 1,
+      "items": [
+        {
+          "id": "example",
+          "amount": {},
+          "threshold": 1,
+          "accepted": "example",
+          "held": "example",
+          "evidence": "NOT_REQUIRED"
+        }
+      ],
+      "remainder": "example",
+      "due": "example"
+    }
+  },
+  "addMilestoneVerdict": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/invoices/00000000-0000-4000-8000-000000000001/milestones/00000000-0000-4000-8000-000000000001/verdicts",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "evidenceId": "example",
+      "revision": 1,
+      "source": "example",
+      "keyId": "example",
+      "pass": true,
+      "signedAt": 1,
+      "signature": "example"
+    },
+    "status": 201,
+    "response": {
+      "milestoneId": "example",
+      "evidence": "NOT_REQUIRED"
+    }
+  },
+  "createMilestoneSource": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/milestone-sources",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "source": "example",
+      "keyId": "example",
+      "operator": "example",
+      "correlationGroup": "example",
+      "publicKey": "example",
+      "validFrom": 1
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  "revokeMilestoneSource": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/milestone-sources/00000000-0000-4000-8000-000000000001/revoke",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {},
+    "status": 200,
+    "response": {
+      "id": "example",
+      "revokedAt": 1
+    }
+  },
+  "dryRunInvoiceBatch": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/invoice-batches/dry-run",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "csv": "example",
+      "digest": "example"
+    },
+    "status": 200,
+    "response": {
+      "digest": "example",
+      "rows": [
+        {
+          "row": 1,
+          "reason": "example"
+        }
+      ]
+    }
+  },
+  "commitInvoiceBatch": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/invoice-batches",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "csv": "example",
+      "digest": "example"
+    },
+    "status": 201,
+    "response": {
+      "digest": "example",
+      "rows": [
+        {
+          "row": 1,
+          "reason": "example",
+          "invoiceId": "example"
+        }
+      ]
+    }
+  },
+  "getAllocationRights": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/allocations/00000000-0000-4000-8000-000000000001/rights",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "allocationId": "00000000-0000-4000-8000-000000000001",
+      "state": "example",
+      "stage": "RESERVED",
+      "explanation": "example",
+      "beneficiaryRight": "NONE",
+      "fundedAt": 1,
+      "openDisputeId": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  "cancelAllocation": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/allocations/00000000-0000-4000-8000-000000000001/cancel",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {},
+    "status": 200,
+    "response": {
+      "allocationId": "00000000-0000-4000-8000-000000000001",
+      "state": "RELEASED",
+      "explanation": "example"
+    }
+  },
+  "openPaymentDispute": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/allocations/00000000-0000-4000-8000-000000000001/disputes",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "reason": "example"
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "allocationId": "00000000-0000-4000-8000-000000000001",
+      "stage": "RESERVED",
+      "explanation": "example"
+    }
+  },
+  "resolvePaymentDispute": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/disputes/00000000-0000-4000-8000-000000000001/resolve",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "resolution": "example"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "state": "RESOLVED"
+    }
+  },
+  "createRecurringSchedule": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/recurring",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "supplierId": "example",
+      "payeeVersion": 1,
+      "asset": "example",
+      "amount": "example",
+      "due": [
+        1
+      ]
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  "getRecurringSchedule": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/recurring/00000000-0000-4000-8000-000000000001",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "supplierId": "00000000-0000-4000-8000-000000000001",
+      "payeeVersion": 1,
+      "asset": "example",
+      "amount": "example",
+      "due": [
+        1
+      ],
+      "stopped": true,
+      "proposals": [
+        {
+          "id": "example",
+          "due": 1,
+          "missedPeriods": 1,
+          "state": "AWAITING_APPROVAL"
+        }
+      ]
+    }
+  },
+  "runRecurringSchedule": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/recurring/00000000-0000-4000-8000-000000000001/run",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {},
+    "status": 200,
+    "response": {
+      "result": "PROPOSED",
+      "proposalId": "example",
+      "due": 1,
+      "missedPeriods": 1,
+      "state": "AWAITING_APPROVAL"
+    }
+  },
+  "skipRecurringSchedule": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/recurring/00000000-0000-4000-8000-000000000001/skip",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "skippedDue": 1
+    }
+  },
+  "stopRecurringSchedule": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/recurring/00000000-0000-4000-8000-000000000001/stop",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "stopped": true
+    }
+  },
+  "createPayrollRun": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/payroll-runs",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "period": "example",
+      "asset": "example",
+      "rows": [
+        {
+          "employeeId": "example",
+          "gross": "example",
+          "deductions": "example",
+          "net": "example"
+        }
+      ]
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "summary": {
+        "employees": 1,
+        "gross": "example",
+        "deductions": "example",
+        "net": "example"
+      }
+    }
+  },
+  "getPayrollSummary": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/payroll-runs/00000000-0000-4000-8000-000000000001/summary",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "employees": 1,
+      "gross": "example",
+      "deductions": "example",
+      "net": "example"
+    }
+  },
+  "exportPayrollRun": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/payroll-runs/00000000-0000-4000-8000-000000000001/export",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "rows": [
+        {
+          "employeeId": "example",
+          "gross": "example",
+          "deductions": "example",
+          "net": "example"
+        }
+      ]
+    }
+  },
+  "getPayslip": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/payroll-runs/00000000-0000-4000-8000-000000000001/payslips/00000000-0000-4000-8000-000000000001",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "employeeId": "example",
+      "gross": "example",
+      "deductions": "example",
+      "net": "example"
+    }
+  },
+  "grantPayrollExportRight": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/payroll-rights/00000000-0000-4000-8000-000000000001",
+    "method": "PUT",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {},
+    "status": 200,
+    "response": {
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "export": true
+    }
+  },
+  "revokePayrollExportRight": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/payroll-rights/00000000-0000-4000-8000-000000000001",
+    "method": "DELETE",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {},
+    "status": 200,
+    "response": {
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "export": true
+    }
+  },
+  "createErpConnection": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/erp-connections",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "publicKey": "example"
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  "importErpInvoice": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/erp-connections/00000000-0000-4000-8000-000000000001/imports",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "externalId": "example",
+      "body": "example",
+      "signature": "example"
+    },
+    "status": 201,
+    "response": {
+      "obligationId": "00000000-0000-4000-8000-000000000001",
+      "result": "CREATED"
+    }
+  },
+  "recordErpEvent": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/erp-connections/00000000-0000-4000-8000-000000000001/events",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "externalId": "example",
+      "seq": 1,
+      "status": "POSTED",
+      "signature": "example"
+    },
+    "status": 200,
+    "response": {
+      "obligationId": "00000000-0000-4000-8000-000000000001",
+      "status": "POSTED",
+      "appliedSeq": 1,
+      "gap": {},
+      "holdsPayment": true
+    }
+  },
+  "getErpObject": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/erp-connections/00000000-0000-4000-8000-000000000001/objects/00000000-0000-4000-8000-000000000001",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "obligationId": "00000000-0000-4000-8000-000000000001",
+      "status": "POSTED",
+      "appliedSeq": 1,
+      "gap": {},
+      "holdsPayment": true
+    }
+  },
+  "createWebhookEndpoint": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/webhook-endpoints",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "url": "example"
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "challenge": "example",
+      "challengeExpiresAt": 1,
+      "secret": "example"
+    }
+  },
+  "verifyWebhookEndpoint": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/webhook-endpoints/00000000-0000-4000-8000-000000000001/verify",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "status": 1,
+      "answer": "example"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "verified": true
+    }
+  },
+  "disableWebhookEndpoint": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/webhook-endpoints/00000000-0000-4000-8000-000000000001",
+    "method": "DELETE",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "disabled": true
+    }
+  },
+  "listWebhookDeliveries": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/webhook-endpoints/00000000-0000-4000-8000-000000000001/deliveries",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "example",
+          "body": "example",
+          "signedAt": 1,
+          "signature": "example",
+          "attempts": 1,
+          "state": "example",
+          "nextAt": 1,
+          "lastStatus": 1,
+          "createdAt": 1
+        }
+      ],
+      "sending": "DISABLED"
+    }
+  },
+  "createDepartment": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/departments",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "name": "example",
+      "asset": "example",
+      "limit": "1"
+    },
+    "status": 201,
+    "response": {
+      "departmentId": "00000000-0000-4000-8000-000000000001",
+      "grantsAuthority": false
+    }
+  },
+  "getDepartment": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/departments/00000000-0000-4000-8000-000000000001",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "departmentId": "00000000-0000-4000-8000-000000000001",
+      "asset": "example",
+      "limit": "1",
+      "consumed": "1",
+      "remaining": "1"
+    }
+  },
+  "holdDepartmentBudget": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/departments/00000000-0000-4000-8000-000000000001/holds",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "reference": "0x0000000000000000000000000000000000000000000000000000000000000003",
+      "amount": "1"
+    },
+    "status": 201,
+    "response": {
+      "orderId": "00000000-0000-4000-8000-000000000001",
+      "state": "HELD",
+      "grantsAuthority": false
+    }
+  },
+  "createMandate": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/mandates",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "agentUserId": "00000000-0000-4000-8000-000000000001",
+      "asset": "example",
+      "cap": "1",
+      "windowSecs": 1,
+      "expiresAt": "2026-12-18T12:00:00Z",
+      "merchants": [
+        {
+          "alias": "example",
+          "recipient": "example",
+          "verified": true
+        }
+      ],
+      "networks": [
+        "stellar:testnet"
+      ],
+      "actions": [
+        "TRANSFER"
+      ],
+      "departmentId": "00000000-0000-4000-8000-000000000001",
+      "decisionKey": "0x0000000000000000000000000000000000000000000000000000000000000003",
+      "machine": {
+        "key": "0x0000000000000000000000000000000000000000000000000000000000000003",
+        "epoch": 1,
+        "destination": "example"
+      },
+      "defense": {
+        "route": "cctp-stellar-sepolia-usdc-v1",
+        "trigger": "example",
+        "ttlSecs": 1
+      }
+    },
+    "status": 201,
+    "response": {
+      "mandateId": "00000000-0000-4000-8000-000000000001",
+      "revision": 1,
+      "grantsAuthority": false
+    }
+  },
+  "revokeMandate": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/mandates/00000000-0000-4000-8000-000000000001/revoke",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {},
+    "status": 200,
+    "response": {
+      "mandateId": "00000000-0000-4000-8000-000000000001",
+      "revoked": true,
+      "grantsAuthority": false
+    }
+  },
+  "getMandateAllowance": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/mandates/00000000-0000-4000-8000-000000000001/allowance",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "mandateId": "00000000-0000-4000-8000-000000000001",
+      "revision": 1,
+      "revoked": true,
+      "expiresAt": "2026-12-18T12:00:00Z",
+      "cap": "1",
+      "consumed": "1",
+      "remaining": "1",
+      "grantsAuthority": false
+    }
+  },
+  "placeMandateOrder": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/mandates/00000000-0000-4000-8000-000000000001/orders",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "intentId": "00000000-0000-4000-8000-000000000001",
+      "merchantAlias": "example",
+      "maxTotalDebit": "1",
+      "expiresAt": "2026-12-18T12:00:00Z"
+    },
+    "status": 201,
+    "response": {
+      "orderId": "00000000-0000-4000-8000-000000000001",
+      "state": "HELD",
+      "intentDigest": "0x0000000000000000000000000000000000000000000000000000000000000003",
+      "amount": "1",
+      "grantsAuthority": false
+    }
+  },
+  "placeMachineOrder": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/mandates/00000000-0000-4000-8000-000000000001/machine-orders",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "epoch": 1,
+      "seq": 1,
+      "destination": "example",
+      "signature": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "order": {
+        "intentId": "00000000-0000-4000-8000-000000000001",
+        "merchantAlias": "example",
+        "maxTotalDebit": "1",
+        "expiresAt": "2026-12-18T12:00:00Z"
+      }
+    },
+    "status": 201,
+    "response": {
+      "orderId": "00000000-0000-4000-8000-000000000001",
+      "seq": 1,
+      "duplicate": true,
+      "grantsAuthority": false
+    }
+  },
+  "runMandateDefense": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/mandates/00000000-0000-4000-8000-000000000001/defense",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "action": "FREEZE_ROUTE",
+      "route": "example",
+      "trigger": "example"
+    },
+    "status": 200,
+    "response": {
+      "route": "cctp-stellar-sepolia-usdc-v1",
+      "frozenUntil": "2026-12-18T12:00:00Z",
+      "grantsAuthority": false
+    }
+  },
+  "decideMandateOrder": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/mandate-orders/00000000-0000-4000-8000-000000000001/decision",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "actor": "00000000-0000-4000-8000-000000000001",
+      "ruleRevision": 1,
+      "intentDigest": "0x0000000000000000000000000000000000000000000000000000000000000003",
+      "verdict": "ALLOW",
+      "seq": 1,
+      "signature": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "status": 200,
+    "response": {
+      "orderId": "00000000-0000-4000-8000-000000000001",
+      "verdict": "ALLOW",
+      "state": "HELD",
+      "grantsAuthority": false
+    }
+  },
+  "releaseMandateOrder": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/mandate-orders/00000000-0000-4000-8000-000000000001/release",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {},
+    "status": 200,
+    "response": {
+      "orderId": "00000000-0000-4000-8000-000000000001",
+      "state": "HELD",
+      "grantsAuthority": false
+    }
+  },
+  "listInboundReceivers": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/inbound/receivers",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "receiver": "0x0000000000000000000000000000000000000000000000000000000000000003",
+          "planDigest": "0x0000000000000000000000000000000000000000000000000000000000000003",
+          "sourceDomain": 1,
+          "nonce": "0x0000000000000000000000000000000000000000000000000000000000000003",
+          "minNet": "1",
+          "maxNet": "1"
+        }
+      ]
+    }
+  },
+  "registerInboundReceiver": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/inbound/receivers",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "receiver": "0x0000000000000000000000000000000000000000000000000000000000000003",
+      "planDigest": "0x0000000000000000000000000000000000000000000000000000000000000003",
+      "forwarder": "0x0000000000000000000000000000000000000000000000000000000000000003",
+      "sourceDomain": 1,
+      "nonce": "0x0000000000000000000000000000000000000000000000000000000000000003",
+      "asset": "0x0000000000000000000000000000000000000000000000000000000000000003",
+      "minNet": "1",
+      "maxNet": "1"
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "receiver": "0x0000000000000000000000000000000000000000000000000000000000000003",
+      "planDigest": "0x0000000000000000000000000000000000000000000000000000000000000003",
+      "grantsAuthority": false
+    }
+  },
+  "listInboundObservations": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/inbound/observations",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "sourceDomain": 1,
+          "nonce": "0x0000000000000000000000000000000000000000000000000000000000000003",
+          "status": "CREDITED",
+          "reason": "example",
+          "receiverId": "00000000-0000-4000-8000-000000000001",
+          "minted": "example"
+        }
+      ]
+    }
+  },
+  "createSettlementPlan": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/settlement-plans",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "asset": "example",
+      "network": "stellar:testnet",
+      "net": "1",
+      "feeCap": "1",
+      "sponsorAtoms": "1",
+      "legs": [
+        {
+          "recipient": "example",
+          "network": "stellar:testnet",
+          "fixed": "1",
+          "bps": 1,
+          "minShares": "1"
+        }
+      ]
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "asset": "example",
+      "network": "stellar:testnet",
+      "net": "1",
+      "feeCap": "1",
+      "sponsorAtoms": "1",
+      "digest": "example",
+      "dispatch": "NONE",
+      "adapter": {
+        "address": "example",
+        "codeHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+        "version": 1,
+        "operation": "DEPOSIT"
+      },
+      "approvals": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "legs": [
+        {
+          "legId": "example",
+          "recipient": "example",
+          "fixed": "1",
+          "bps": 1,
+          "minShares": "1",
+          "amount": "1",
+          "state": "PENDING",
+          "reason": "example",
+          "resolution": "RETRY"
+        }
+      ],
+      "grantsAuthority": false
+    }
+  },
+  "getSettlementPlan": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/settlement-plans/00000000-0000-4000-8000-000000000001",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "asset": "example",
+      "network": "stellar:testnet",
+      "net": "1",
+      "feeCap": "1",
+      "sponsorAtoms": "1",
+      "digest": "example",
+      "dispatch": "NONE",
+      "adapter": {
+        "address": "example",
+        "codeHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+        "version": 1,
+        "operation": "DEPOSIT"
+      },
+      "approvals": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "legs": [
+        {
+          "legId": "example",
+          "recipient": "example",
+          "fixed": "1",
+          "bps": 1,
+          "minShares": "1",
+          "amount": "1",
+          "state": "PENDING",
+          "reason": "example",
+          "resolution": "RETRY"
+        }
+      ],
+      "grantsAuthority": false
+    }
+  },
+  "approveSettlementPlan": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/settlement-plans/00000000-0000-4000-8000-000000000001/approvals",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "example"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "asset": "example",
+      "network": "stellar:testnet",
+      "net": "1",
+      "feeCap": "1",
+      "sponsorAtoms": "1",
+      "digest": "example",
+      "dispatch": "NONE",
+      "adapter": {
+        "address": "example",
+        "codeHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+        "version": 1,
+        "operation": "DEPOSIT"
+      },
+      "approvals": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "legs": [
+        {
+          "legId": "example",
+          "recipient": "example",
+          "fixed": "1",
+          "bps": 1,
+          "minShares": "1",
+          "amount": "1",
+          "state": "PENDING",
+          "reason": "example",
+          "resolution": "RETRY"
+        }
+      ],
+      "grantsAuthority": false
+    }
+  },
+  "amendSettlementPlan": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/settlement-plans/00000000-0000-4000-8000-000000000001/amend",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "example",
+      "plan": {
+        "asset": "example",
+        "network": "stellar:testnet",
+        "net": "1",
+        "feeCap": "1",
+        "sponsorAtoms": "1",
+        "legs": [
+          {
+            "recipient": "example",
+            "network": "stellar:testnet",
+            "fixed": "1",
+            "bps": 1,
+            "minShares": "1"
+          }
+        ]
+      }
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "asset": "example",
+      "network": "stellar:testnet",
+      "net": "1",
+      "feeCap": "1",
+      "sponsorAtoms": "1",
+      "digest": "example",
+      "dispatch": "NONE",
+      "adapter": {
+        "address": "example",
+        "codeHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+        "version": 1,
+        "operation": "DEPOSIT"
+      },
+      "approvals": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "legs": [
+        {
+          "legId": "example",
+          "recipient": "example",
+          "fixed": "1",
+          "bps": 1,
+          "minShares": "1",
+          "amount": "1",
+          "state": "PENDING",
+          "reason": "example",
+          "resolution": "RETRY"
+        }
+      ],
+      "grantsAuthority": false
+    }
+  },
+  "selfPaySettlementPlan": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/settlement-plans/00000000-0000-4000-8000-000000000001/self-pay",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "example"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "asset": "example",
+      "network": "stellar:testnet",
+      "net": "1",
+      "feeCap": "1",
+      "sponsorAtoms": "1",
+      "digest": "example",
+      "dispatch": "NONE",
+      "adapter": {
+        "address": "example",
+        "codeHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+        "version": 1,
+        "operation": "DEPOSIT"
+      },
+      "approvals": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "legs": [
+        {
+          "legId": "example",
+          "recipient": "example",
+          "fixed": "1",
+          "bps": 1,
+          "minShares": "1",
+          "amount": "1",
+          "state": "PENDING",
+          "reason": "example",
+          "resolution": "RETRY"
+        }
+      ],
+      "grantsAuthority": false
+    }
+  },
+  "lockSettlementDispatch": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/settlement-plans/00000000-0000-4000-8000-000000000001/dispatch-lock",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "example",
+      "adapter": {
+        "address": "example",
+        "codeHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+        "version": 1,
+        "operation": "DEPOSIT"
+      }
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "asset": "example",
+      "network": "stellar:testnet",
+      "net": "1",
+      "feeCap": "1",
+      "sponsorAtoms": "1",
+      "digest": "example",
+      "dispatch": "NONE",
+      "adapter": {
+        "address": "example",
+        "codeHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+        "version": 1,
+        "operation": "DEPOSIT"
+      },
+      "approvals": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "legs": [
+        {
+          "legId": "example",
+          "recipient": "example",
+          "fixed": "1",
+          "bps": 1,
+          "minShares": "1",
+          "amount": "1",
+          "state": "PENDING",
+          "reason": "example",
+          "resolution": "RETRY"
+        }
+      ],
+      "grantsAuthority": false
+    }
+  },
+  "resolveSettlementLeg": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/settlement-plans/00000000-0000-4000-8000-000000000001/legs/0/resolution",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "example",
+      "action": "RETRY"
+    },
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "treasuryId": "00000000-0000-4000-8000-000000000001",
+      "asset": "example",
+      "network": "stellar:testnet",
+      "net": "1",
+      "feeCap": "1",
+      "sponsorAtoms": "1",
+      "digest": "example",
+      "dispatch": "NONE",
+      "adapter": {
+        "address": "example",
+        "codeHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+        "version": 1,
+        "operation": "DEPOSIT"
+      },
+      "approvals": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "legs": [
+        {
+          "legId": "example",
+          "recipient": "example",
+          "fixed": "1",
+          "bps": 1,
+          "minShares": "1",
+          "amount": "1",
+          "state": "PENDING",
+          "reason": "example",
+          "resolution": "RETRY"
+        }
+      ],
+      "grantsAuthority": false
+    }
+  },
+  "setSponsorAllowance": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/sponsor-allowance",
+    "method": "PUT",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "allowance": "1"
+    },
+    "status": 200,
+    "response": {
+      "allowance": "1"
+    }
+  },
+  "setSettlementAdapter": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/settlement-adapters",
+    "method": "PUT",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "adapter": {
+        "address": "example",
+        "codeHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+        "version": 1,
+        "operation": "DEPOSIT"
+      },
+      "registered": true
+    },
+    "status": 200,
+    "response": {
+      "adapter": {
+        "address": "example",
+        "codeHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+        "version": 1,
+        "operation": "DEPOSIT"
+      },
+      "registered": true
+    }
+  },
+  "compareRoutes": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/routing/comparisons",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "optionCount": 1,
+      "groups": [
+        [
+          {
+            "route": "cctp-stellar-sepolia-usdc-v1",
+            "fee": "1",
+            "timeSecs": null
+          }
+        ]
+      ]
+    }
+  },
+  "getProviderStats": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/routing/provider-stats",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "providers": [
+        {
+          "route": "cctp-stellar-sepolia-usdc-v1",
+          "windowSecs": 1,
+          "submitted": 1,
+          "delivered": 1,
+          "actionComplete": 1,
+          "delayed": 1,
+          "unresolved": 1,
+          "recovered": 1,
+          "pending": 1,
+          "sourceFailed": 1
+        }
+      ]
+    }
+  },
+  "getQualifications": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/qualifications",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "protocolDeposit": {
+        "qualified": false,
+        "reason": "PROTOCOL_NOT_APPROVED"
+      },
+      "corridor": {
+        "qualified": false,
+        "reason": "CORRIDOR_OFFICIAL_SUPPORT"
+      }
+    }
+  },
+  "approveValuation": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/valuations",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "asset": "example",
+      "num": "1",
+      "den": "1",
+      "observedAt": 1
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "asset": "example"
+    }
+  },
+  "getExposure": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/exposure",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "liabilities": [
+        {
+          "asset": "example",
+          "amount": "1",
+          "value": "1",
+          "blocked": "example"
+        }
+      ],
+      "totalValue": "1",
+      "concentrationBps": {}
+    }
+  },
+  "getLiquidityStress": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/stress",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "shortfalls": [
+        {
+          "asset": "example",
+          "shortfall": "1"
+        }
+      ]
+    }
+  },
+  "callAgentTool": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/agent-tools/propose_transfer",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "args": {
+        "amount": "1",
+        "asset": "example",
+        "destination": "example"
+      }
+    },
+    "status": 200,
+    "response": {
+      "tool": "propose_transfer",
+      "grantsAuthority": false,
+      "proposalId": "00000000-0000-4000-8000-000000000001",
+      "status": "PROPOSED"
+    }
+  },
+  "listAgentToolProposals": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/agent-tool-proposals",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "proposalId": "00000000-0000-4000-8000-000000000001",
+          "actorId": "00000000-0000-4000-8000-000000000001",
+          "tool": "propose_transfer",
+          "args": {},
+          "createdAt": "2026-12-18T12:00:00Z"
+        }
+      ]
+    }
+  },
+  "createFundingMandate": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/funding-mandates",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "accountId": "00000000-0000-4000-8000-000000000001",
+      "asset": "example",
+      "weight": 1,
+      "cap": "1",
+      "allowance": "1",
+      "redistributeConsent": true
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  "revokeFundingMandate": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/funding-mandates/00000000-0000-4000-8000-000000000001/revoke",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {},
+    "status": 200,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "revoked": true
+    }
+  },
+  "createFundingPool": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/funding-pools",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "asset": "example",
+      "amount": "1",
+      "deadline": 1,
+      "mandates": [
+        "00000000-0000-4000-8000-000000000001"
+      ]
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "asset": "example",
+      "amount": "1",
+      "allocations": [
+        {
+          "mandateId": "00000000-0000-4000-8000-000000000001",
+          "amount": "1"
+        }
+      ]
+    }
+  },
+  "evaluateFundingPool": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/funding-pools/00000000-0000-4000-8000-000000000001/evaluate",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {},
+    "status": 200,
+    "response": {
+      "decision": "REVOKED_HELD",
+      "refunds": [
+        {
+          "mandateId": "00000000-0000-4000-8000-000000000001",
+          "asset": "example",
+          "amount": "1"
+        }
+      ],
+      "authorizesSpend": false
+    }
+  },
+  "proposeReplenishment": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/replenishments",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "asset": "example",
+      "floor": "1"
+    },
+    "status": 201,
+    "response": {
+      "proposal": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "asset": "example",
+        "shortfall": "1"
+      },
+      "authorizesSpend": false
+    }
+  },
+  "createForecast": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/forecasts",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "asset": "example",
+      "horizonDays": 1
+    },
+    "status": 201,
+    "response": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "asset": "example",
+      "horizonDays": 1,
+      "horizonAt": 1,
+      "balance": "1",
+      "outflows": "1",
+      "advisory": true
+    }
+  },
+  "getForecasts": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/forecasts",
+    "method": "GET",
+    "headers": {},
+    "body": {},
+    "status": 200,
+    "response": {
+      "asset": "example",
+      "horizonDays": 1,
+      "advisory": true,
+      "verdict": "ADVISORY",
+      "reason": "example",
+      "observations": 1,
+      "modelAbsError": "1",
+      "baselineAbsError": "1",
+      "forecasts": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "madeAt": 1,
+          "horizonAt": 1,
+          "predicted": "example",
+          "actual": "example"
+        }
+      ]
+    }
+  },
+  "proposerAuthorization": {
+    "path": "/api/v1/intents/00000000-0000-4000-8000-000000000001/proposer-authorization",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 200,
+    "response": {
+      "intentId": "00000000-0000-4000-8000-000000000001",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "proposer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "operator": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "contract": "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+      "function": "reserve",
+      "preimage": "Zml4dHVyZQ==",
+      "signatureExpirationLedger": 1720,
+      "expiresAt": "2026-12-18T12:02:00Z",
+      "signed": false
+    }
   }
 }

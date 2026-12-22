@@ -1,0 +1,195 @@
+health:
+- GET
+- /healthz
+ready:
+- GET
+- /readyz
+capabilities:
+- GET
+- /api/v1/capabilities
+networks:
+- GET
+- /api/v1/networks
+assets:
+- GET
+- /api/v1/assets
+routes:
+- GET
+- /api/v1/routes
+challenge:
+- POST
+- /api/v1/auth/challenge
+verify:
+- POST
+- /api/v1/auth/verify
+logout:
+- POST
+- /api/v1/auth/logout
+me:
+- GET
+- /api/v1/me
+treasuries:
+- GET
+- /api/v1/treasuries
+createTreasury:
+- POST
+- /api/v1/treasuries
+treasury:
+- GET
+- /api/v1/treasuries/{treasuryId}
+accounts:
+- GET
+- /api/v1/treasuries/{treasuryId}/accounts
+linkAccount:
+- POST
+- /api/v1/treasuries/{treasuryId}/accounts
+balances:
+- GET
+- /api/v1/treasuries/{treasuryId}/balances
+policies:
+- GET
+- /api/v1/treasuries/{treasuryId}/policies
+createPolicy:
+- POST
+- /api/v1/treasuries/{treasuryId}/policies
+policy:
+- GET
+- /api/v1/treasuries/{treasuryId}/policies/{policyId}
+simulate:
+- POST
+- /api/v1/treasuries/{treasuryId}/policies/{policyId}/simulate
+activate:
+- POST
+- /api/v1/treasuries/{treasuryId}/policies/{policyId}/activate
+revokePolicy:
+- POST
+- /api/v1/treasuries/{treasuryId}/policies/{policyId}/revoke
+delegations:
+- GET
+- /api/v1/treasuries/{treasuryId}/delegations
+delegate:
+- POST
+- /api/v1/treasuries/{treasuryId}/delegations
+revokeDelegation:
+- POST
+- /api/v1/treasuries/{treasuryId}/delegations/{delegationId}/revoke
+quote:
+- POST
+- /api/v1/quotes
+intents:
+- GET
+- /api/v1/treasuries/{treasuryId}/intents
+createIntent:
+- POST
+- /api/v1/treasuries/{treasuryId}/intents
+intent:
+- GET
+- /api/v1/intents/{intentId}
+timeline:
+- GET
+- /api/v1/intents/{intentId}/timeline
+evaluate:
+- POST
+- /api/v1/intents/{intentId}/evaluate
+approve:
+- POST
+- /api/v1/intents/{intentId}/approvals
+prepare:
+- POST
+- /api/v1/intents/{intentId}/prepare
+submit:
+- POST
+- /api/v1/intents/{intentId}/submit
+cancel:
+- POST
+- /api/v1/intents/{intentId}/cancel
+receipt:
+- GET
+- /api/v1/intents/{intentId}/receipt
+recovery:
+- GET
+- /api/v1/intents/{intentId}/recovery
+retry:
+- POST
+- /api/v1/intents/{intentId}/retry
+reclaim:
+- POST
+- /api/v1/intents/{intentId}/reclaim
+ledger:
+- GET
+- /api/v1/treasuries/{treasuryId}/ledger
+audit:
+- GET
+- /api/v1/treasuries/{treasuryId}/audit-events
+reports:
+- GET
+- /api/v1/treasuries/{treasuryId}/reports
+proposals:
+- GET
+- /api/v1/treasuries/{treasuryId}/agent-proposals
+propose:
+- POST
+- /api/v1/treasuries/{treasuryId}/agent-proposals
+webhooks:
+- GET
+- /api/v1/treasuries/{treasuryId}/webhooks
+subscribe:
+- POST
+- /api/v1/treasuries/{treasuryId}/webhooks
+unsubscribe:
+- DELETE
+- /api/v1/treasuries/{treasuryId}/webhooks/{webhookId}
+pause:
+- POST
+- /api/v1/treasuries/{treasuryId}/pause
+resume:
+- POST
+- /api/v1/treasuries/{treasuryId}/resume
+unlink:
+- DELETE
+- /api/v1/treasuries/{treasuryId}/accounts/{accountId}
+recordTransaction:
+- POST
+- /api/v1/preparations/{preparationId}/transactions
+registerChallenge:
+- POST
+- /api/v1/auth/register/challenge
+registerVerify:
+- POST
+- /api/v1/auth/register/verify
+inviteChallenge:
+- POST
+- /api/v1/auth/invitations/challenge
+inviteAccept:
+- POST
+- /api/v1/auth/invitations/accept
+selectOrganization:
+- POST
+- /api/v1/auth/select-organization
+listOrgMembers:
+- GET
+- /api/v1/organizations/{orgId}/members
+listOrgInvitations:
+- GET
+- /api/v1/organizations/{orgId}/invitations
+createOrgInvitation:
+- POST
+- /api/v1/organizations/{orgId}/invitations
+revokeOrgInvitation:
+- DELETE
+- /api/v1/organizations/{orgId}/invitations/{invitationId}
+getPreparation:
+- GET
+- /api/v1/preparations/{preparationId}
+broadcastPreparation:
+- POST
+- /api/v1/preparations/{preparationId}/broadcast
+prepareFunding:
+- POST
+- /api/v1/treasuries/{treasuryId}/funding/prepare
+linkAccountChallenge:
+- POST
+- /api/v1/treasuries/{treasuryId}/accounts/challenge
+metrics:
+- GET
+- /metrics

@@ -1,0 +1,24 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "task": "LIQ11",
+  "case": "LIQ-11",
+  "result": "PASS (local only)",
+  "status": "local only, TRIAL pending, no live proof",
+  "tests": [
+    "liq_11_counts_denominator_and_pending_never_success",
+    "liq_11_rows_outside_30_day_window_excluded"
+  ],
+  "expected": "30-day submitted/delivered/action-complete/delayed/unresolved/recovered counts with explicit denominator; pending never success",
+  "mutationCheck": "2 mutants killed (pending counted as delivered, window boundary)",
+  "commands": [
+    "cargo test -p orbitra-sdk --test e07_suite"
+  ],
+  "unavailable": [
+    "integrated API/live proof",
+    "separate peer reproduction (E01)",
+    "CI C2 gate on final candidate"
+  ],
+  "migration": "additive only; old readers unchanged",
+  "note": "pure aggregation over supplied rows; no indexer/API feed or ratio rendering (counts only, no percentages)"
+}

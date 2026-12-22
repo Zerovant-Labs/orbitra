@@ -1,0 +1,24 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "task": "LIQ12",
+  "case": "LIQ-12",
+  "result": "PASS (local only)",
+  "status": "local only, TRIAL pending, no live proof",
+  "tests": [
+    "liq_12_abstains_under_30_observations_or_without_improvement",
+    "liq_12_improving_enough_sample_is_advisory_only"
+  ],
+  "expected": "abstain under 30 observations or without improvement on baseline; advisory only, never an authorization input",
+  "mutationCheck": "2 mutants killed (30 threshold, baseline check)",
+  "commands": [
+    "cargo test -p orbitra-sdk --test e07_suite"
+  ],
+  "unavailable": [
+    "integrated API/live proof",
+    "separate peer reproduction (E01)",
+    "CI C2 gate on final candidate"
+  ],
+  "migration": "additive only; old readers unchanged",
+  "note": "authorization separation is structural (Planner::evaluate_plan takes no forecast); no test can prove a negative beyond the signature; later-outcome fixtures are caller-supplied"
+}

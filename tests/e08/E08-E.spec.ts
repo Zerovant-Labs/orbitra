@@ -575,3 +575,165 @@ describe("E08-E: SessionClient full REST coverage + XDR & EIP-1193 calldata help
     assert.equal(wallet.isPreparationClosedByBroadcast("LOCAL", "stellar:testnet"), false);
   });
 });
+
+describe("A85 ledger, audit and public verification", async () => {
+  const c = await import("../../apps/web/src/client.ts");
+  const H = (n: number) => "0x" + n.toString(16).padStart(64, "0");
+  const A = "stellar:testnet/classic/USDC-G";
+  const entry = (n: number, debit: string, credit: string, amount: string, evidenceId = H(9), asset = A) =>
+    ({ id: "00000000-0000-4000-8000-00000000000" + n, orgId: "o", treasuryId: "t", asset, debit, credit, amount, evidenceId, postingKey: H(n), occurredAt: "2026-12-18T12:00:00Z" }) as never;
+  const leg = (o: object = {}) =>
+    ({ legId: H(1), beneficiary: "GBENEFICIARY", net: "1000000", scale: 7, asset: A, state: "APPLIED", factId: H(7), finality: "FINAL", attempt: 1, ...o }) as never;
+  const rec = (o: object = {}) =>
+    ({ version: "1", intentId: "i", digest: H(2), policyDigest: H(3), manifestDigest: H(4), buildDigest: H(5), legs: [leg()], feeAtoms: "0", sponsorAtoms: "0", reconciliation: "MATCHED", ...o }) as never;
+  const NOW = Date.parse("2026-12-18T12:05:00Z");
+  const ASOF = "2026-12-18T12:00:00Z";
+  const v = (receipt: never, ledger: never[] = [entry(1, "deposit", "claim", "1000000", H(7))]) =>
+    c.verifyBundle({ receipt, ledger, manifestDigest: H(4), nowMs: NOW, asOf: ASOF });
+
+  it("EVD-02 flags a missing beneficiary, event or finality, and an empty leg list", () => {
+    assert.equal(c.receiptCompleteness(rec()).length, 0);
+    assert.equal(c.receiptCompleteness({ legs: [] }).length, 1);
+    assert.match(c.receiptCompleteness({ legs: [leg({ beneficiary: "" })] } as never)[0], /beneficiary/);
+    assert.match(c.receiptCompleteness({ legs: [leg({ factId: undefined })] } as never)[0], /event/);
+    assert.match(c.receiptCompleteness({ legs: [leg({ finality: undefined })] } as never)[0], /finality/);
+  });
+
+  it("EVD-01 separates complete, incomplete, conflict and stale; no completion without all FINAL", () => {
+    assert.deepEqual(v(rec()), { verdict: "COMPLETE", completed: true, reasons: [] });
+    assert.equal(v(rec({ legs: [leg({ finality: "PROVISIONAL" })] })).completed, false);
+    assert.equal(v(rec(), []).verdict, "INCOMPLETE"); // missing ledger event
+    assert.equal(v(rec({ reconciliation: "CONFLICT" })).verdict, "CONFLICT");
+    assert.equal(v(rec(), [entry(1, "deposit", "claim", "999", H(7))]).verdict, "CONFLICT");
+    const stale = c.verifyBundle({ receipt: rec(), ledger: [entry(1, "deposit", "claim", "1000000", H(7))], manifestDigest: H(8), nowMs: NOW, asOf: ASOF });
+    assert.equal(stale.verdict, "STALE");
+    assert.equal(stale.completed, false);
+    const old = c.verifyBundle({ receipt: rec(), ledger: [entry(1, "deposit", "claim", "1000000", H(7))], manifestDigest: H(4), nowMs: NOW + 3600_000, asOf: ASOF });
+    assert.equal(old.verdict, "STALE");
+  });
+
+  it("RISK-01 100 observed, 20 held, 10 in flight gives 80 uncommitted, counted once", () => {
+    const e = c.exposureBreakdown({ observed: 100n, reserved: 20n, inFlight: 10n, unresolved: 0n, settled: 0n, recovered: 0n });
+    assert.equal(e.uncommitted, 80n);
+    assert.throws(() => c.exposureBreakdown({ observed: 5n, reserved: 6n, inFlight: 0n, unresolved: 0n, settled: 0n, recovered: 0n }), RangeError);
+    const fromLedger = c.exposureFromLedger(
+      [entry(1, "opening", "free", "80"), entry(2, "free", "held", "20"), entry(3, "free", "transit", "10"), entry(2, "free", "held", "20")],
+      A,
+    );
+    assert.equal(fromLedger.reserved, 20n); // duplicate posting key counted once
+    assert.equal(fromLedger.inFlight, 10n);
+  });
+
+  it("B2B-15 journal balances per asset, keeps assets apart, flags duplicates and stale snapshots", () => {
+    const other = "eip155:11155111/erc20/0xabc";
+    const j = c.buildJournalExport(
+      [entry(1, "deposit", "claim", "995000", H(7), other), entry(2, "fees", "bridge", "5000", H(7), other), entry(3, "free", "held", "7"), entry(3, "free", "held", "7")],
+      ASOF,
+      NOW + 3600_000,
+    );
+    assert.equal(j.assets.length, 2);
+    assert.ok(j.assets.every((a) => a.balanced));
+    assert.equal(j.assets.find((a) => a.asset === other)?.fees, "5000");
+    assert.deepEqual(j.duplicatePostingKeys, [H(3)]);
+    assert.equal(j.stale, true);
+    assert.equal(j.verifiedOffline, false);
+    assert.equal(c.buildJournalExport([], ASOF, NOW).stale, false);
+  });
+
+  it("snapshot digest ignores key order and changes with content; audit chain break found", async () => {
+    assert.equal(await c.snapshotDigest({ a: 1, b: [2, { c: 3, d: 4 }] }), await c.snapshotDigest({ b: [2, { d: 4, c: 3 }], a: 1 }));
+    assert.notEqual(await c.snapshotDigest({ a: 1 }), await c.snapshotDigest({ a: 2 }));
+    const ev = (d: string, p: string) => ({ digest: d, previous: p }) as never;
+    assert.equal(c.auditChainBreak([ev(H(1), H(0)), ev(H(2), H(1)), ev(H(3), H(2))]), -1);
+    assert.equal(c.auditChainBreak([ev(H(1), H(0)), ev(H(2), H(9))]), 1);
+  });
+
+  it("EVD-13 public share drops private fields; revoked, offline and error never read as shown", async () => {
+    const red = c.redactSharedProjection({ status: "VERIFIED", scope: "RECEIPT", asset: A, verifiedAt: "t", invoice: "INV-1042", wallet: "G123", link: "https://x" } as never);
+    assert.deepEqual(red, { status: "VERIFIED", scope: "RECEIPT", verifiedAt: "t" }); // no amount consent: asset hidden too
+    assert.ok(!JSON.stringify(red).includes("INV-1042"));
+    const res = (status: number, body: unknown = {}) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+    assert.equal((await c.verifyPublicShare(res(200, { status: "VERIFIED", scope: "RECEIPT", amount: "5", wallet: "G1" }), "r", "t")).kind, "SHOWN");
+    assert.equal((await c.verifyPublicShare(res(403), "r", "t")).kind, "DENIED");
+    assert.equal((await c.verifyPublicShare(res(410), "r", "t")).kind, "DENIED");
+    assert.equal((await c.verifyPublicShare(res(500), "r", "t")).kind, "ERROR");
+    assert.equal((await c.verifyPublicShare((async () => { throw new TypeError("offline"); }) as unknown as typeof fetch, "r", "t")).kind, "OFFLINE");
+  });
+});
+
+describe("B08/C04 screen services", async () => {
+  const c = await import("../../apps/web/src/client.ts");
+
+  it("times and line inputs are strict", () => {
+    assert.equal(c.epochSeconds("2026-12-31T00:00:00Z"), 1798675200);
+    assert.throws(() => c.epochSeconds("2026-12-31T00:00:00+05:30"));
+    assert.deepEqual(c.parseLines("a,1\n\nb,2,3\n", ["id", "amount", "threshold"], 1), [{ id: "a", amount: "1" }, { id: "b", amount: "2", threshold: "3" }]);
+    for (const bad of ["", "a", "a,,1", "a,1,2,3"]) assert.throws(() => c.parseLines(bad, ["id", "amount", "threshold"], 1));
+  });
+
+  it("an unknown outcome reuses its key; a refusal does not; no reply is invented", async () => {
+    const keys: (string | null)[] = [];
+    let status = 503;
+    const client = new session.OrbitraSessionClient({
+      baseUrl: "https://app.example",
+      origin: "https://app.example",
+      csrf: "x",
+      storage: null,
+      fetchFn: (async (_u: string, init: RequestInit) => {
+        keys.push(new Headers(init.headers).get("Idempotency-Key"));
+        return makeJsonResponse(status, status < 300 ? { id: "d1" } : { code: "STATE_CONFLICT", message: "m" });
+      }) as unknown as typeof fetch,
+    });
+    const call = () => c.tradeService.dispute(client, "t1", "a1", "why");
+    await assert.rejects(call(), (e) => c.isOutcomeUnknown(e));
+    await assert.rejects(call());
+    status = 409;
+    await assert.rejects(call(), (e) => !c.isOutcomeUnknown(e));
+    status = 201;
+    assert.equal((await call()).id, "d1");
+    assert.equal(keys[0], keys[1]);
+    assert.equal(keys[1], keys[2]);
+    assert.notEqual(keys[2], keys[3]);
+  });
+});
+
+describe("B01/B02/B03/B07 screen helpers", async () => {
+  const { buildBody, factView, idempotencyKeys, r4Failure } = await import("../../apps/web/src/r4.ts");
+
+  it("never shows an unobserved fact as a value", () => {
+    const v = factView({ status: "UNKNOWN", value: null, ledger: null, observedAt: null, reason: "NO_OBSERVER", lastObserved: { atLeast: "5" } });
+    assert.equal(v.text, "Unknown");
+    assert.match(v.detail, /NO_OBSERVER; last observed \(not current\)/);
+  });
+
+  it("treats lost and 5xx responses as unknown, not refused", () => {
+    assert.equal(r4Failure(new Error("network")).kind, "unknown");
+    assert.equal(r4Failure({ status: 503 }).kind, "unknown");
+    assert.equal(r4Failure({ status: 409 }).kind, "refused");
+    assert.equal(r4Failure({ status: 404 }).kind, "notfound");
+    assert.equal(r4Failure({ status: 403 }).kind, "forbidden");
+  });
+
+  it("reuses the idempotency key only while the outcome is unknown", () => {
+    let n = 0;
+    const keys = idempotencyKeys(() => `k${++n}`);
+    assert.equal(keys.for("a"), "k1");
+    keys.settle("a", r4Failure({ status: 503 }));
+    assert.equal(keys.for("a"), "k1");
+    assert.equal(keys.for("b"), "k2");
+    keys.settle("a");
+    assert.equal(keys.for("a"), "k3");
+  });
+
+  it("builds typed bodies and rejects bad input", () => {
+    const fields = [
+      { name: "t", label: "T", type: "int" as const },
+      { name: "l", label: "L", type: "list" as const },
+      { name: "o", label: "O", optional: true },
+    ];
+    assert.deepEqual(buildBody(fields, { t: "2", l: "a, b\nc" }), { t: 2, l: ["a", "b", "c"] });
+    assert.throws(() => buildBody(fields, { t: "1.5", l: "a" }), /whole number/);
+    assert.throws(() => buildBody(fields, { t: "1" }), /required/);
+    assert.throws(() => buildBody([{ name: "j", label: "J", type: "json" }], { j: "{" }), /valid JSON/);
+  });
+});

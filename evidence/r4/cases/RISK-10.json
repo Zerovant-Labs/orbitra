@@ -1,0 +1,4 @@
+{"task":"A01","mode":"LOCAL","generation":1,"baseSha":"1f626d0","case":"RISK-10","result":"PASS locally for digest detection",
+"proven":"network identity (mode, epoch, runtime endpoints, contracts), executable (wasm artifacts), and critical dependency locks (Cargo.lock, pnpm-lock.yaml) are separate components; each changed alone returns action QUARANTINE_SIGNING (reasons NETWORK/EXECUTABLE/DEPENDENCY_DIGEST_MISMATCH); manifest change reports manifest and network separately",
+"tests":["tests/lead/provenance.mjs"],
+"limit":"quarantine is reported as a reason code/action; no signer enforces it in this packet. Executable component is absent (present=false) until wasm artifacts exist under artifacts/wasm or target/wasm32*; absence is recorded, not treated as match. On-chain executable hash readback not performed (no network)."}

@@ -1,0 +1,56 @@
+{
+ "task": "A22",
+ "mode": "LOCAL",
+ "generation": 1,
+ "baseSha": "936aa1b",
+ "branch": "work/A22/g1",
+ "initialGap": "REL-04: tests had no INV-id mapping or pos/neg pairs; REL-05: no randomized ordering/seed tests",
+ "change": "tests only: E02-A.rs adds seeded splitmix64 harness (rel_05_*), E02-C.rs adds rel04 matrix. No production code touched; additive, old readers untouched, no migration.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-settlement",
+   "result": "26 passed, 2 ignored (known-gap reproducers)"
+  },
+  {
+   "cmd": "cargo test -p orbitra-settlement rel_05_known -- --include-ignored",
+   "result": "2 FAILED as intended; seed 19 persisted to target/e02-failing-seeds.txt"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-settlement --all-targets -- -D warnings",
+   "result": "clean"
+  },
+  {
+   "cmd": "cargo fmt -p orbitra-settlement --check",
+   "result": "clean"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E02",
+   "result": "exit 0 incl. forge 6 tests"
+  }
+ ],
+ "findings": [
+  {
+   "id": "A22-F1",
+   "test": "rel_05_known_bridge_return_without_bridge_funding_raises_free",
+   "detail": "Bridge may go negative, so Bridge->Free with no prior Transit->Bridge raises Free above funding (seed 1 of shuffled ledger set). Fix is in ledger.rs, outside A22 diff."
+  },
+  {
+   "id": "A22-F2",
+   "test": "rel_05_known_late_or_missing_opening_balance_overdraws_free",
+   "detail": "Free overdraw guard arms only once an Opening posting exists; late or missing OpeningBalance lets the reducer reach Completed with negative Free (seed 19). Pre-existing shortcut from F02/A21. Fix outside A22 diff."
+  }
+ ],
+ "unavailable": [
+  "separate peer reproduction (E08)",
+  "C2 CI on final candidate",
+  "integrated proof",
+  "cross-lane execution of 26 delegated invariants"
+ ],
+ "limitations": [
+  "F02/A21 prerequisite lease rows not checked; proceeded under D-070",
+  "main REL-05 runs pin OpeningBalance first and never drop it (see findings)",
+  "lost evidence excluded for Opening in ledger test",
+  "concurrency test uses 4 OS threads over a Mutex-guarded ledger; ordering is OS scheduled, assertion is outcome-equivalence not schedule replay",
+  "PRNG seed replays classification, not thread schedules"
+ ]
+}

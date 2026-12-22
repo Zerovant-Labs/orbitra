@@ -1,0 +1,62 @@
+{
+  "task": "A64",
+  "mode": "LOCAL",
+  "generation": 1,
+  "branch": "work/A64/g1",
+  "baseSha": "c2c2872",
+  "changedPaths": [
+    "crates/api/src/suppliers.rs",
+    "crates/api/src/main.rs",
+    "crates/api/src/pg.rs",
+    "migrations/0010_r4_obligations.sql",
+    "tests/e06/E06-B.rs",
+    "evidence/r4/tasks/A64.json",
+    "evidence/r4/cases/B2B-04.json",
+    "evidence/r4/cases/B2B-05.json",
+    "planning/continuation/execution/checkpoints/A64/g1.md"
+  ],
+  "initialGap": "Invoice/Obligation/Plan wire types existed in rail-common and spec/openapi.yaml, but no api route, state, migration or persistence handled invoices, import, finance decisions or allocations (0 routes under /invoices).",
+  "fix": "suppliers.rs: org/treasury-scoped obligations bound to supplier, canonical amount, approved asset+scale (Stellar USDC 7, Sepolia USDC 6), UTC due date and an existing private attachment whose digest must match; normalized invoice-number dedupe key (INV-1042 == inv 1042 == INV1042) so UI, CSV import and API converge on one row (identical repeat 200 with same id, differing terms 409); dry-run import; decideInvoice (operator-only, revision-checked) ACCEPT of 60 of a 100 hold leaves 40 outstanding; reserve_allocation holds at most outstanding, blocks a second allocation while one is held or pending finance (ACCEPTANCE_PENDING), and calls check_payee_approvable (PAYEE_STALE); check_allocation_dispatchable re-checks payee and hold at dispatch. main.rs wires GET/POST /invoices, POST /invoices/import, POST /invoices/{id}/decisions. pg.rs applies 0010 and persists/loads invoices and allocations atomically with supplier deltas.",
+  "correction": "2026-12-22 APIfix2: three claims here no longer hold or were wrong. One HELD allocation per invoice broke multi-leg plans in Postgres (503) while the in-memory store accepted them; migration 0019 makes it one per leg, with held amounts capped at the amount owed. ACCEPT did not check the payee, asset, units, leg or an outstanding claim. The cross-process guard is the invoice revision compare-and-swap plus the 0019 index and trigger. See APIfix2.json.",
+  "migrationImpact": "0010 adds orb_invoice and orb_allocation (table count 42 -> 44), FORCE RLS with tenant USING/WITH CHECK, unique (org,treasury,supplier,dedupe_key), one HELD allocation per invoice, runtime role has no DELETE and may only update lifecycle columns. Additive; old readers unaffected. Rollback: stop calling invoice routes; data, holds and claims remain.",
+  "commands": [
+    {
+      "cmd": "cargo test -p orbitra-api a64",
+      "result": "2 passed (b2b_04, b2b_05)"
+    },
+    {
+      "cmd": "cargo test -p orbitra-api",
+      "result": "70 passed, 0 failed, 10 ignored (live PG)"
+    },
+    {
+      "cmd": "cargo clippy -p orbitra-api --tests -- -D warnings; cargo fmt --all -- --check",
+      "result": "clean"
+    },
+    {
+      "cmd": "ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh",
+      "result": "FAIL only at pinned table count: expected 42 public tables, found 44 (script outside A64 diff; L0 must bump pin)"
+    },
+    {
+      "cmd": "copy of scripts/test-db.sh with 42->44 (not committed)",
+      "result": "PASS: 44/44 tables, forced RLS, WITH CHECK, cross-tenant probe, 17 live_pg tests incl. pg::tests::live_pg_a64_obligations_round_trip_and_database_guards"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E06",
+      "result": "FAIL at the same 42-table pin in test-db.sh; earlier steps not independently listed"
+    }
+  ],
+  "unavailable": [
+    "separate reproduction by peer E01",
+    "targeted C2 CI on final candidate",
+    "verify-worker.sh E06 clean run until pin bumped"
+  ],
+  "limitations": [
+    "Allocation reserve/mark pending/dispatch re-check are library functions for the plan packet; no HTTP route reserves allocations (plans route belongs to a later packet).",
+    "Duplicate dedupe is per supplier; same number from a different supplier is a distinct payable.",
+    "GOV-09 only covers the destination (payee) change at allocation reserve and dispatch re-check here; policy, signer-set, quote and rail staleness come from A62 and are not re-proven; no GOV-09 case file written (outside diff).",
+    "Import accepts JSON rows (CSV parsing is a client concern); max 500 rows; index is 0-based.",
+    "In-process mutex serializes races in one API process; the DB unique index is the cross-process guard.",
+    "Local mode only; no live or testnet call."
+  ],
+  "tablePinForL0": "scripts/test-db.sh (42->44 in all occurrences) and scripts/restore-check.sh if it pins table count"
+}

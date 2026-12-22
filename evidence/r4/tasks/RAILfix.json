@@ -1,0 +1,23 @@
+{
+  "task": "RAILfix",
+  "scope": "crates/rail-layerzero, crates/rail-axelar (src only; tests are in-crate rpc.rs mocks)",
+  "changes": [
+    "LZ/Axelar rpc observe paths derive destination evidence from Sepolia receipt logs plus balanceOf before (receipt block-1) and after (blockHash-bound); call observe_oft_strict / observe_its_bound",
+    "Missing/unreadable evidence downgrades to pending (UNKNOWN); observe_its_unproven added; legacy observe_oft/observe_its are cfg(test)",
+    "validate_orblz_request called in quote (validate_quote_request), prepare (validate_bound_intent) and observe_live",
+    "LzFinalEvidence is built from chain reads inside rpc.rs; Axelar mint token comes from the Transfer log emitter and is checked against the registered report"
+  ],
+  "tests": "cargo test -p orbitra-rail-layerzero: 27 pass; -p orbitra-rail-axelar: 26 pass; clippy -D warnings clean; fmt applied; verify-worker E04 and E05 ran with no FAIL lines",
+  "mutation_checks": [
+    "LZ: fabricating credit once tx status is 0x1 -> exploit test FAILS (caught)",
+    "LZ: removing delta check in verify_oft_final_credit -> balance_delta test FAILS (caught)",
+    "Axelar: fabricating credit from request after status check -> exploit test FAILS (caught)"
+  ],
+  "limits": [
+    "No live network calls; all evidence is mock-RPC based",
+    "Axelar hub payload comes from Axelarscan call.returnValues.payload (not a Stellar chain read); absent -> pending",
+    "Axelar needs AxelarRpcConfig.registration + epoch, LZ needs sepolia_oft + oft_contract configured, otherwise nothing completes",
+    "OFTReceived/PacketDelivered/InterchainTransferReceived event signatures from memory of upstream sources, unverified against live logs",
+    "balance delta is fail-closed: other same-block transfers to the beneficiary cause a dispute"
+  ]
+}

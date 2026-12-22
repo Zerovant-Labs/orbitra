@@ -1,0 +1,17 @@
+{
+ "case": "GOV-07",
+ "task": "T-GOV07",
+ "level": "local boundary only",
+ "status": "local only, TRIAL pending, no live proof",
+ "assertion": "Disable an adapter between funding and execute. Suppress new deposits and retry against it. Reclaim remains reachable under original vault rules.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "35 pass, 0 fail"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "see commit; run after commit"
+  }
+ ]
+}

@@ -1,0 +1,28 @@
+{
+  "task": "H0",
+  "mode": "LOCAL",
+  "base": "c3ea8375bbfa43f132412e073badc8b0d2328e3b",
+  "planningDigest": "019c369b1d34188ae81f52786f0ca0d607e9865a017d28586ea2268c32fe261f",
+  "expectedDigest": "019c369b1d34188ae81f52786f0ca0d607e9865a017d28586ea2268c32fe261f",
+  "clones": [
+    {
+      "name": "cloneA",
+      "head": "c3ea8375bbfa43f132412e073badc8b0d2328e3b",
+      "digest": "019c369b1d34188ae81f52786f0ca0d607e9865a017d28586ea2268c32fe261f",
+      "sealedFiles": 121,
+      "shaMismatch": 0,
+      "validate": "R4 structural pass 131 requirements 188 packets 4 mixes 138 controls 152 claims"
+    },
+    {
+      "name": "cloneB",
+      "head": "c3ea8375bbfa43f132412e073badc8b0d2328e3b",
+      "digest": "019c369b1d34188ae81f52786f0ca0d607e9865a017d28586ea2268c32fe261f",
+      "sealedFiles": 121,
+      "shaMismatch": 0,
+      "validate": "R4 structural pass 131 requirements 188 packets 4 mixes 138 controls 152 claims"
+    }
+  ],
+  "result": "MATCH",
+  "toolVersions": "Rust 1.100.1, Node 22.22.0, pnpm 10.32.1, Python 3.14.2, PostgreSQL 17.12",
+  "note": "clones read-only validation, no DB started; slot DB port S1=5433 distinct from S0=5432, no shared DB"
+}

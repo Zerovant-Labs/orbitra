@@ -1,0 +1,8 @@
+{
+ "case": "LIQ-01",
+ "task": "T-LIQ01",
+ "test": "liq01_mandate_binds_source_asset_and_revocation_rechecked",
+ "result": "pass local",
+ "local_only": true,
+ "live": false
+}

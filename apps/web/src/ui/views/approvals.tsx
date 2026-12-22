@@ -2,9 +2,30 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { EMPTY_STATE_COPY, SCREEN_STATES, useTreasury, type ActionGuardResult } from "../../client";
+import {
+  EMPTY_STATE_COPY,
+  FIXTURE_IDS,
+  SCREEN_STATES,
+  describeServiceError,
+  evaluateInvoiceDecision,
+  invoiceService,
+  isInvoiceOverdue,
+  isValidHash,
+  planImportRows,
+  remainingAfterAcceptance,
+  supplierService,
+  useSupplierDirectory,
+  useTreasury,
+  verifyPayeeWithSignature,
+  type ActionGuardResult,
+  type AttachmentFile,
+  type CreateInvoiceInput,
+  type InvoiceDecision,
+  type InvoiceRuleResult,
+  type Payee,
+} from "../../client";
 import { AppFrame } from "../app-shell";
-import { AlertBox, Badge, Card, CardHead, Empty, GuardNotice, Icon, Kv } from "./transfer-bits";
+import { AlertBox, Badge, Card, CardHead, Empty, Field, GuardNotice, Icon, Kv } from "./transfer-bits";
 
 export function ApprovalsView() {
   const { state, guard, prepareIntentOperation, cancelTransferIntent } = useTreasury();
@@ -195,6 +216,8 @@ export function ApprovalsView() {
           </Card>
         </div>
 
+        <InvoiceAcceptancePanel />
+
         <Card labelledBy="ap-history-h">
           <CardHead title="History" id="ap-history-h" />
           {state.simulatedState === "empty" || history.length === 0 ? (
@@ -224,5 +247,105 @@ export function ApprovalsView() {
         </Card>
       </div>
     </AppFrame>
+  );
+}
+
+export function ruleNotice(r: InvoiceRuleResult | null) {
+  return r && !r.allowed ? <AlertBox title={`${r.code ?? "REJECTED"}: ${r.reason}`} desc={r.nextStep} tone="warn" /> : null;
+}
+
+export function useActorId(): string | null {
+  const { getSessionClient } = useTreasury();
+  return getSessionClient()?.getCurrentIdentity()?.user.id ?? null;
+}
+
+/** Finance acceptance of invoices: independent reviewer, verified payee, partial amounts up to the outstanding balance. */
+function InvoiceAcceptancePanel() {
+  const { guard, getSessionClient } = useTreasury();
+  const dir = useSupplierDirectory();
+  const actorId = useActorId();
+  const [amount, setAmount] = useState<Record<string, string>>({});
+  const [factId, setFactId] = useState<Record<string, string>>({});
+  const [legId, setLegId] = useState<Record<string, string>>({});
+  const [note, setNote] = useState<InvoiceRuleResult | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const decideGuard = guard("decideInvoice", { isWrite: true });
+  const pending = dir.invoices.filter((i) => i.state === "FINANCE_ACCEPTANCE_PENDING" || i.state === "PARTIAL");
+
+  async function decide(invoiceId: string, decision: InvoiceDecision) {
+    const invoice = dir.invoices.find((i) => i.id === invoiceId);
+    const client = getSessionClient();
+    if (!invoice || !client || busy) return;
+    const supplier = dir.suppliers.find((s) => s.id === invoice.supplierId);
+    const supplierPayees = dir.payees.filter((p) => p.supplierId === invoice.supplierId);
+    const payee = supplierPayees.sort((a, b) => b.version - a.version)[0];
+    const accepted = decision === "ACCEPT" ? (amount[invoiceId] ?? "") : invoice.outstanding;
+    const rule = evaluateInvoiceDecision({ invoice, decision, amount: accepted, actorId, supplier, payee, payees: supplierPayees });
+    if (!rule.allowed) return setNote(rule);
+    const fact = (factId[invoiceId] ?? "").trim();
+    const leg = (legId[invoiceId] ?? "").trim();
+    if (!isValidHash(fact) || !isValidHash(leg)) {
+      return setNote({ allowed: false, code: "EVIDENCE_INCOMPLETE", reason: "Receipt fact and leg identifiers are required.", nextStep: "Paste the 0x-prefixed identifiers from the verified receipt." });
+    }
+    setBusy(invoiceId);
+    try {
+      await invoiceService.decide(client, dir.treasuryId, invoiceId, { revision: invoice.revision, decision, factId: fact, legId: leg, amount: accepted, reason: `${decision} by finance` });
+      setNote(null);
+      await dir.reload();
+    } catch (e) {
+      const err = describeServiceError(e);
+      setNote({ allowed: false, reason: err.message, nextStep: err.nextStep, code: err.code });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <Card labelledBy="ap-invoices-h">
+      <CardHead title="Invoice acceptance" id="ap-invoices-h" desc="Finance accepts verified receipts; partial acceptance leaves the rest payable." />
+      <GuardNotice guardResult={decideGuard} />
+      {ruleNotice(note)}
+      {dir.error ? <AlertBox title={dir.error.message} desc={dir.error.nextStep} tone="warn" /> : null}
+      {pending.length === 0 ? (
+        <Empty title="No invoices awaiting acceptance" desc="Invoices appear here after verified receipt evidence." />
+      ) : (
+        <div className="stack">
+          {pending.map((inv) => {
+            const accepted = amount[inv.id] ?? "";
+            const preview = accepted ? remainingAfterAcceptance(inv.outstanding, accepted) : null;
+            return (
+              <div key={inv.id} className="card">
+                <div className="between wraprow">
+                  <div>
+                    <h3>{inv.invoiceNumber}</h3>
+                    <p className="small mono">{inv.id}</p>
+                  </div>
+                  <Badge status={inv.state} />
+                </div>
+                <Kv label="Outstanding"><span className="num">{inv.outstanding}</span> of <span className="num">{inv.amount}</span></Kv>
+                <Kv label="Due (UTC)"><span className="num">{inv.dueAt}</span>{isInvoiceOverdue(inv, Date.now()) ? " · overdue" : ""}</Kv>
+                <div className="form-grid">
+                  <Field label="Accepted amount" htmlFor={`ia-amt-${inv.id}`} help={preview ? (preview.ok ? `Remaining payable: ${preview.remaining}` : `At most ${preview.max}`) : undefined}>
+                    <input id={`ia-amt-${inv.id}`} value={accepted} onChange={(e) => setAmount((p) => ({ ...p, [inv.id]: e.target.value }))} />
+                  </Field>
+                  <Field label="Receipt fact" htmlFor={`ia-fact-${inv.id}`}>
+                    <input id={`ia-fact-${inv.id}`} value={factId[inv.id] ?? ""} onChange={(e) => setFactId((p) => ({ ...p, [inv.id]: e.target.value }))} />
+                  </Field>
+                  <Field label="Receipt leg" htmlFor={`ia-leg-${inv.id}`}>
+                    <input id={`ia-leg-${inv.id}`} value={legId[inv.id] ?? ""} onChange={(e) => setLegId((p) => ({ ...p, [inv.id]: e.target.value }))} />
+                  </Field>
+                </div>
+                <div className="flex wraprow" style={{ marginTop: 12 }}>
+                  <button type="button" className="btn danger" disabled={!decideGuard.allowed || busy === inv.id} onClick={() => void decide(inv.id, "DISPUTE")}>Dispute</button>
+                  <button type="button" className="btn primary" disabled={!decideGuard.allowed || busy === inv.id} onClick={() => void decide(inv.id, "ACCEPT")}>
+                    {busy === inv.id ? "Submitting..." : "Accept"}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Card>
   );
 }

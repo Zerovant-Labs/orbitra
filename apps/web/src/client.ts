@@ -1,5 +1,6 @@
 "use client";
 
+import { reserveSigningHash } from "@orbitra/sdk";
 import {
   createContext,
   createElement,
@@ -202,7 +203,19 @@ export type OperationId =
   | "reports"
   | "pause"
   | "resume"
-  | "recordTransaction";
+  | "recordTransaction"
+  | "suppliers"
+  | "createSupplier"
+  | "payees"
+  | "revisePayee"
+  | "payeeChallenge"
+  | "verifyPayee"
+  | "uploadAttachment"
+  | "invoices"
+  | "createInvoice"
+  | "importInvoices"
+  | "decideInvoice"
+  | "reserveAllocation";
 
 export type PermissionGroup =
   | "PUBLIC"
@@ -211,6 +224,7 @@ export type PermissionGroup =
   | "PROPOSER"
   | "PLANNER"
   | "SIGNER"
+  | "REVIEWER"
   | "BENEFICIARY"
   | "ADMIN";
 
@@ -257,6 +271,20 @@ export const OPERATION_PERMISSION: Record<OperationId, PermissionGroup> = {
   pause: "ADMIN",
   resume: "ADMIN",
   recordTransaction: "SIGNER",
+  // Server is authoritative for MAKER/OPERATOR/APPROVER; the UI role set has no MAKER, so
+  // maker writes map to the human-write group (ADMIN|OPERATOR) and review writes to SIGNER.
+  suppliers: "MEMBER",
+  createSupplier: "ADMIN",
+  payees: "MEMBER",
+  revisePayee: "ADMIN",
+  payeeChallenge: "REVIEWER",
+  verifyPayee: "REVIEWER",
+  uploadAttachment: "HUMAN",
+  invoices: "MEMBER",
+  createInvoice: "HUMAN",
+  importInvoices: "HUMAN",
+  decideInvoice: "SIGNER",
+  reserveAllocation: "HUMAN",
 };
 
 export function canRoleSatisfyPermission(
@@ -288,6 +316,8 @@ export function canRoleSatisfyPermission(
       return role === "OPERATOR" || (role === "AGENT" && Boolean(options?.hasActiveGrant ?? true));
     case "SIGNER":
       return role === "ADMIN" || role === "OPERATOR";
+    case "REVIEWER":
+      return role === "OPERATOR";
     case "BENEFICIARY":
       return (
         (role === "ADMIN" || role === "OPERATOR") &&
@@ -363,7 +393,7 @@ export function evaluateActionGuard(
     };
   }
 
-  if (ctx.simulatedState === "expired" || (options.requiresFreshQuote && options.quoteExpiresAt && Date.parse(options.quoteExpiresAt) < Date.parse("2026-12-18T12:00:00Z"))) {
+  if (ctx.simulatedState === "expired" || (options.requiresFreshQuote && options.quoteExpiresAt && Date.parse(options.quoteExpiresAt) <= Date.now())) {
     return {
       allowed: false,
       stateKey: "expired",
@@ -919,7 +949,38 @@ export interface WorkspaceState {
   toast: string | null;
   lastError: ApiError | null;
   lastObservedAt: string;
+  /** Result of the last API read. A failed or forbidden section must not look like an empty one. */
+  load: { status: "loading" | "ready" | "error"; failed: string[]; forbidden: string[] };
 }
+
+export const NOT_REPORTED = "Not reported by the service";
+
+/** The API status, except that completion is never shown before its receipt has been read. */
+export function shownStatus(bundle: Pick<IntentBundle, "intent" | "receipt">): string {
+  return bundle.intent.status === "COMPLETED" && !bundle.receipt ? "RECEIPT_PENDING" : bundle.intent.status;
+}
+
+/** Everything that belongs to a server session. Applied whenever that session ends. */
+const SIGNED_OUT = {
+  role: "PUBLIC" as Role,
+  sessionAuthenticated: false,
+  activeTreasuryId: "",
+  treasuries: [],
+  accounts: [],
+  balances: [],
+  policies: [],
+  delegations: [],
+  proposals: [],
+  quotes: [],
+  intents: [],
+  ledger: [],
+  audit: [],
+  lastSimulationDecision: null,
+  lastQuote: null,
+  lastCreatedIntentId: null,
+  activePreparation: null,
+  pendingGovernanceContext: null,
+};
 
 function makeTransition(
   subjectId: string,
@@ -1548,6 +1609,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
     toast: null,
     lastError: null,
     lastObservedAt: isTestnetEnv ? "" : "2026-12-18T12:00:00Z",
+    load: { status: isTestnetEnv ? "loading" : "ready", failed: [], forbidden: [] },
   };
 }
 
@@ -1632,6 +1694,8 @@ export interface TreasuryContextValue {
   evaluateTransferIntent: (intentId: string) => { guard: ActionGuardResult; decision?: Decision };
   prepareIntentOperation: (intentId: string, phase: Phase, approveDecision?: boolean) => ActionGuardResult;
   cancelTransferIntent: (intentId: string, reason: string) => ActionGuardResult;
+  /** D-079(c): sign `reserve` as the proposer. Resolves to the message to show. */
+  authorizeReserve: (intentId: string) => Promise<string>;
   toggleTreasuryPause: (pause: boolean) => ActionGuardResult;
   signPreparedOperation: () => void;
   rejectPreparedOperation: () => void;
@@ -1683,6 +1747,14 @@ export function useTreasury(): TreasuryContextValue {
 }
 
 const STORAGE_KEY = "orbitra.local.workspace.v1";
+
+const API_UNREACHABLE: ActionGuardResult = {
+  allowed: false,
+  stateKey: "error",
+  errorCode: "DEPENDENCY_UNAVAILABLE",
+  reason: "The Orbitra service could not be reached. You are not signed in.",
+  nextStep: "Check Service status, then reload this page and try again.",
+};
 
 export function TreasuryProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<WorkspaceState>(() => createInitialWorkspaceState());
@@ -1756,6 +1828,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             ...prev,
             sessionAuthenticated: false,
             activePreparation: null,
+            ...(prev.mode === "TESTNET" ? SIGNED_OUT : {}),
             toast: SCREEN_STATES.disconnected,
           }));
         },
@@ -1797,14 +1870,34 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const hydrateRun = useRef(0);
   const hydrateWorkspaceFromApi = useCallback(
     async (client: OrbitraSessionClient, treasuryHint?: string) => {
+      const run = ++hydrateRun.current;
+      const failed: string[] = [];
+      const forbidden: string[] = [];
+      /** Items, or null when the read failed; the section is then named on screen. */
+      const read = async <T,>(section: string, page: Promise<{ items: T[] }>): Promise<T[] | null> => {
+        try {
+          return (await page).items;
+        } catch (err) {
+          (err instanceof SessionError && err.status === 403 ? forbidden : failed).push(section);
+          return null;
+        }
+      };
       try {
-        const [routesPage, treasuriesPage] = await Promise.all([
-          client.listRoutes(undefined, 100).catch(() => ({ items: [] as RouteCapability[], next: "END" })),
-          client.listTreasuries(undefined, 100).catch(() => ({ items: [] as Treasury[], next: "END" })),
+        const [routes, liveTreasuries] = await Promise.all([
+          read("routes", client.listRoutes(undefined, 100)),
+          read("treasuries", client.listTreasuries(undefined, 100)),
         ]);
-        const liveTreasuries = treasuriesPage.items;
+        if (run !== hydrateRun.current) return;
+        if (!liveTreasuries) {
+          setState((prev) => ({
+            ...prev,
+            load: { status: prev.treasuries.length > 0 ? "ready" : "error", failed, forbidden },
+          }));
+          return;
+        }
         let selectedTreasuryId = "";
         if (treasuryHint && liveTreasuries.some((t) => t.id === treasuryHint)) {
           selectedTreasuryId = treasuryHint;
@@ -1815,41 +1908,36 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         if (!selectedTreasuryId) {
           setState((prev) => ({
             ...prev,
-            routesCatalog: routesPage.items.length > 0 ? routesPage.items : prev.routesCatalog,
+            routesCatalog: routes?.length ? routes : prev.routesCatalog,
             treasuries: liveTreasuries,
             lastObservedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+            load: { status: "ready", failed, forbidden },
           }));
           return;
         }
 
-        const [
-          accountsPage,
-          balancesPage,
-          policiesPage,
-          delegationsPage,
-          proposalsPage,
-          intentsPage,
-          ledgerPage,
-          auditPage,
-        ] = await Promise.all([
-          client.listAccounts(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as AccountBinding[], next: "END" })),
-          client.listBalances(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as Balance[], next: "END" })),
-          client.listPolicies(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as PolicyVersion[], next: "END" })),
-          client.listDelegations(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as Delegation[], next: "END" })),
-          client.listAgentProposals(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as AgentProposal[], next: "END" })),
-          client.listIntents(selectedTreasuryId, undefined, 25).catch(() => ({ items: [] as Intent[], next: "END" })),
-          client.listLedger(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as LedgerEntry[], next: "END" })),
-          client.listAuditEvents(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as AuditEvent[], next: "END" })),
+        const [accounts, balances, policies, delegations, proposals, intents, ledger, audit] = await Promise.all([
+          read("accounts", client.listAccounts(selectedTreasuryId, undefined, 100)),
+          read("balances", client.listBalances(selectedTreasuryId, undefined, 100)),
+          read("policies", client.listPolicies(selectedTreasuryId, undefined, 100)),
+          read("delegations", client.listDelegations(selectedTreasuryId, undefined, 100)),
+          read("agent proposals", client.listAgentProposals(selectedTreasuryId, undefined, 100)),
+          read("transfers", client.listIntents(selectedTreasuryId, undefined, 25)),
+          read("ledger", client.listLedger(selectedTreasuryId, undefined, 100)),
+          read("audit events", client.listAuditEvents(selectedTreasuryId, undefined, 100)),
         ]);
 
         const defaultPolicy =
-          policiesPage.items.find((p) => p.state === "ACTIVE") ?? policiesPage.items[0] ?? null;
+          policies?.find((p) => p.state === "ACTIVE") ?? policies?.[0] ?? null;
 
         const bundles: IntentBundle[] = await Promise.all(
-          intentsPage.items.map(async (intent) => {
+          (intents ?? []).map(async (intent) => {
             const [tlRes, rcptRes, recRes] = await Promise.all([
               client.fetchTimeline(intent.id).catch(() => ({ items: [] as Transition[], next: "END" })),
-              client.fetchReceipt(intent.id).catch(() => null),
+              client.fetchReceipt(intent.id).catch(() => {
+                if (!failed.includes("receipts")) failed.push("receipts");
+                return null;
+              }),
               client.getRecovery(intent.id).catch(() => ({
                 claims: [],
                 mayRetry: false,
@@ -1857,14 +1945,16 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
                 reason: "Recovery unavailable.",
               })),
             ]);
-            const pol = policiesPage.items.find((p) => p.id === intent.policyId) ?? defaultPolicy;
+            const pol = policies?.find((p) => p.id === intent.policyId) ?? defaultPolicy;
             const receipt =
               rcptRes && rcptRes.status === 200 && "actual" in rcptRes.body
                 ? rcptRes.body
                 : null;
             const route = pol?.rules.routes[0] ?? defaultTreasuryRoute(pol?.rules.asset ?? "");
             const asset = pol?.rules.asset ?? FIXTURE_IDS.usdcStellarAsset;
-            const beneficiary = pol?.rules.beneficiaries[0] ?? FIXTURE_IDS.sepoliaBeneficiary;
+            // The Intent record carries no amount or beneficiary. Only a receipt or an unambiguous policy can supply one.
+            const beneficiary =
+              receipt?.beneficiary ?? (pol?.rules.beneficiaries.length === 1 ? pol.rules.beneficiaries[0] : "");
             const action = pol?.rules.actions[0] ?? "REFERENCE_DEPOSIT";
             const totalRemaining = recRes.claims
               .reduce((acc, c) => acc + BigInt(c.remaining || "0"), BigInt(0))
@@ -1874,7 +1964,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               route,
               asset,
               destinationAsset: destAssetForRoute(route),
-              sourceGross: receipt?.actual ?? pol?.rules.perIntent ?? "0",
+              sourceGross: "",
               actualFee: receipt?.fee ?? "0",
               actualCredit: receipt?.actual ?? "0",
               claimRemaining: totalRemaining,
@@ -1888,23 +1978,38 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           })
         );
 
-        setState((prev) => ({
-          ...prev,
-          routesCatalog: routesPage.items.length > 0 ? routesPage.items : prev.routesCatalog,
-          activeTreasuryId: selectedTreasuryId,
-          treasuries: liveTreasuries,
-          accounts: accountsPage.items,
-          balances: balancesPage.items,
-          policies: policiesPage.items,
-          delegations: delegationsPage.items,
-          proposals: proposalsPage.items,
-          intents: bundles,
-          ledger: ledgerPage.items,
-          audit: auditPage.items,
-          lastObservedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
-        }));
+        if (run !== hydrateRun.current) return;
+        setState((prev) => {
+          // A failed section keeps its last known records, but never another treasury's.
+          const same = prev.activeTreasuryId === selectedTreasuryId;
+          return {
+            ...prev,
+            routesCatalog: routes?.length ? routes : prev.routesCatalog,
+            activeTreasuryId: selectedTreasuryId,
+            treasuries: liveTreasuries,
+            accounts: accounts ?? (same ? prev.accounts : []),
+            balances: balances ?? (same ? prev.balances : []),
+            policies: policies ?? (same ? prev.policies : []),
+            delegations: delegations ?? (same ? prev.delegations : []),
+            proposals: proposals ?? (same ? prev.proposals : []),
+            intents: intents
+              ? bundles.map((b) => {
+                  const quote = prev.quotes.find((q) => q.id === b.intent.quoteId);
+                  return quote
+                    ? { ...b, route: quote.route, asset: quote.asset, destinationAsset: quote.destinationAsset, sourceGross: quote.gross, beneficiary: quote.beneficiary, action: quote.action }
+                    : b;
+                })
+              : same ? prev.intents : [],
+            ledger: ledger ?? (same ? prev.ledger : []),
+            audit: audit ?? (same ? prev.audit : []),
+            lastObservedAt: failed.length ? prev.lastObservedAt : new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+            load: { status: "ready", failed, forbidden },
+          };
+        });
       } catch {
-        // Keep last state when backend snapshot fetch fails
+        if (run === hydrateRun.current) {
+          setState((prev) => ({ ...prev, load: { status: "error", failed, forbidden } }));
+        }
       }
     },
     []
@@ -2010,12 +2115,18 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           ledger: isLiveTestnet && !restored.identity ? [] : prev.ledger,
           audit: isLiveTestnet && !restored.identity ? [] : prev.audit,
           toast: restored.pending ? restored.message : prev.toast,
+          load: restored.identity ? prev.load : { status: "ready", failed: [], forbidden: [] },
         }));
         if (restored.identity) {
           await hydrateWorkspaceFromApi(client, restored.pending?.treasuryId);
         }
       } catch {
         // Preserve offline LOCAL workspace gracefully when API probe is unavailable
+      } finally {
+        // Still loading here means the API never answered or is not configured.
+        if (!cancelled) {
+          setState((prev) => (prev.load.status === "loading" ? { ...prev, load: { ...prev.load, status: "error" } } : prev));
+        }
       }
     })();
     return () => {
@@ -2246,7 +2357,12 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       lastError: null,
       lastObservedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
     }));
-  }, []);
+    const client = getSessionClient();
+    if (state.backendReachable && state.sessionAuthenticated && client) {
+      setState((prev) => ({ ...prev, load: { status: "loading", failed: [], forbidden: [] } }));
+      void hydrateWorkspaceFromApi(client, treasuryId);
+    }
+  }, [getSessionClient, hydrateWorkspaceFromApi, state.backendReachable, state.sessionAuthenticated]);
 
   const refreshObservations = useCallback(() => {
     const client = getSessionClient();
@@ -2278,6 +2394,10 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         nextStep: "Enter a valid Stellar StrKey or lowercase EVM address.",
       };
     }
+    // Fixture sign-in. On testnet only the API can establish a session.
+    if (state.mode === "TESTNET") {
+      return API_UNREACHABLE;
+    }
     setState((prev) => ({
       ...prev,
       walletConnected: true,
@@ -2289,7 +2409,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       toast: TOAST_COPY.recorded,
     }));
     return { allowed: true, reason: "Verified.", nextStep: "Proceed." };
-  }, []);
+  }, [state.mode]);
 
   const createTreasuryDraft = useCallback(
     (name: string, admins: string[], operators: string[]): ActionGuardResult => {
@@ -2729,7 +2849,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       if (!g.allowed) {
         return { guard: g };
       }
-      const policy = state.policies.find((p) => p.id === policyId);
+      const policy = state.policies.find(
+        (p) => p.id === policyId && p.treasuryId === state.activeTreasuryId
+      );
       if (!policy) {
         return {
           guard: {
@@ -2756,9 +2878,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }
       const client = getSessionClient();
       if (state.backendReachable && state.sessionAuthenticated && client) {
-        const account =
-          state.accounts.find((a) => a.treasuryId === state.activeTreasuryId && a.enabled) ??
-          state.accounts[0];
+        const account = state.accounts.find(
+          (a) => a.treasuryId === state.activeTreasuryId && a.enabled
+        );
         if (account) {
           void (async () => {
             try {
@@ -2813,7 +2935,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       if (!g.allowed) {
         return g;
       }
-      const pol = state.policies.find((p) => p.id === policyId);
+      const pol = state.policies.find(
+        (p) => p.id === policyId && p.treasuryId === state.activeTreasuryId
+      );
       const client = getSessionClient();
       if (state.backendReachable && state.sessionAuthenticated && client && pol) {
         void (async () => {
@@ -3197,8 +3321,8 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               asset: quote.asset,
               destinationAsset: quote.destinationAsset,
               sourceGross: quote.gross,
-              actualFee: quote.fee,
-              actualCredit: quote.minimum,
+              actualFee: "0",
+              actualCredit: "0",
               claimRemaining: "0",
               beneficiary: quote.beneficiary,
               action: quote.action,
@@ -3275,7 +3399,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       if (!g.allowed) {
         return { guard: g };
       }
-      const bundle = state.intents.find((i) => i.intent.id === intentId);
+      const bundle = state.intents.find(
+        (i) => i.intent.id === intentId && i.intent.treasuryId === state.activeTreasuryId
+      );
       if (!bundle) {
         return {
           guard: {
@@ -3316,7 +3442,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         })();
         return { guard: g };
       }
-      const policy = state.policies.find((p) => p.id === bundle.intent.policyId);
+      const policy = state.policies.find(
+        (p) => p.id === bundle.intent.policyId && p.treasuryId === state.activeTreasuryId
+      );
       const allowed = policy ? BigInt(bundle.sourceGross) <= BigInt(policy.rules.perIntent) : false;
       const nextStatus: IntentStatus = allowed ? "AWAITING_APPROVAL" : "DENIED";
       setState((prev) => ({
@@ -3355,9 +3483,42 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     [guard, state.intents, state.policies]
   );
 
+  const authorizeReserve = useCallback(
+    async (intentId: string): Promise<string> => {
+      const intent = state.intents.find((i) => i.intent.id === intentId)?.intent;
+      const contract = state.treasuries.find((t) => t.id === intent?.treasuryId)?.contract;
+      const client = getSessionClient();
+      if (!intent || !contract || !client || !state.backendReachable || !state.sessionAuthenticated) {
+        return "Sign in to the testnet workspace to sign this authorization.";
+      }
+      const scope = walletController?.getSnapshot().activeScope;
+      if (!walletController || scope?.ecosystem !== "stellar") {
+        return "Connect the proposer's Stellar wallet first.";
+      }
+      try {
+        const issued = await client.proposerAuthorization(intentId, { digest: intent.digest });
+        if (issued.signed) {
+          return "Already signed. A treasury operator can prepare the reservation.";
+        }
+        if (issued.proposer !== scope.address) {
+          return `Connect the proposer wallet ${issued.proposer} to sign.`;
+        }
+        await reserveSigningHash(issued.preimage, contract, intent.digest);
+        const { signature } = await walletController.signStellarAuthEntry(issued.preimage);
+        await client.proposerAuthorization(intentId, { digest: intent.digest, signature });
+        return `Signed. A treasury operator can prepare the reservation until ${issued.expiresAt}.`;
+      } catch (err) {
+        return err instanceof Error ? err.message : "The authorization was not signed.";
+      }
+    },
+    [getSessionClient, state.backendReachable, state.intents, state.sessionAuthenticated, state.treasuries, walletController]
+  );
+
   const prepareIntentOperation = useCallback(
     (intentId: string, phase: Phase, approveDecision = true): ActionGuardResult => {
-      const bundle = state.intents.find((i) => i.intent.id === intentId);
+      const bundle = state.intents.find(
+        (i) => i.intent.id === intentId && i.intent.treasuryId === state.activeTreasuryId
+      );
       const op: OperationId =
         phase === "APPROVE"
           ? "approve"
@@ -3444,7 +3605,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
 
   const cancelTransferIntent = useCallback(
     (intentId: string, reason: string): ActionGuardResult => {
-      const bundle = state.intents.find((i) => i.intent.id === intentId);
+      const bundle = state.intents.find(
+        (i) => i.intent.id === intentId && i.intent.treasuryId === state.activeTreasuryId
+      );
       const g = guard("cancel", {
         hasUnknownSubmission: bundle?.intent.status === "SUBMISSION_UNKNOWN",
       });
@@ -3515,7 +3678,6 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         const treasuryId = state.activeTreasuryId;
         const digest =
           state.policies.find((p) => p.treasuryId === treasuryId && p.state === "ACTIVE")?.digest ??
-          state.policies[0]?.digest ??
           FIXTURE_IDS.zeroHash;
         void (async () => {
           try {
@@ -3670,7 +3832,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
   const signOutSession = useCallback(() => {
     const client = getSessionClient();
     if (state.backendReachable && client) {
-      void client.logout().catch(() => {});
+      void client.logout().catch(() =>
+        setState((prev) => ({ ...prev, toast: "Sign out did not reach the service. Close this browser to end the session." }))
+      );
     }
     setState((prev) => ({
       ...prev,
@@ -3678,6 +3842,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       sessionAuthenticated: false,
       activePreparation: null,
       pendingGovernanceContext: null,
+      ...(prev.mode === "TESTNET" ? SIGNED_OUT : {}),
       discardedPreparationReason: null,
       toast: TOAST_COPY.disconnected,
     }));
@@ -3818,13 +3983,16 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           }
         }
       }
+      if (state.mode === "TESTNET") {
+        return { guard: API_UNREACHABLE };
+      }
       return {
         guard: { allowed: true, reason: "", nextStep: "" },
         challengeId: "local-challenge",
         payload: "Orbitra LOCAL SEP-10 challenge",
       };
     },
-    [getSessionClient, state.backendReachable]
+    [getSessionClient, state.backendReachable, state.mode]
   );
 
   const verifyWalletSession = useCallback(
@@ -4215,9 +4383,14 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
 
   const confirmPreparedWithWallet = useCallback(
     (_result: SubmitReferenceResult) => {
+      if (state.mode === "TESTNET") {
+        // Status comes from the API, which was just re-read. A signature or hash alone changes nothing on screen.
+        setState((prev) => ({ ...prev, activePreparation: null, pendingGovernanceContext: null, toast: TOAST_COPY.recorded }));
+        return;
+      }
       signPreparedOperation();
     },
-    [signPreparedOperation]
+    [signPreparedOperation, state.mode]
   );
 
   const refreshWorkspace = useCallback(
@@ -4289,6 +4462,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       evaluateTransferIntent,
       prepareIntentOperation,
       cancelTransferIntent,
+      authorizeReserve,
       toggleTreasuryPause,
       signPreparedOperation,
       rejectPreparedOperation,
@@ -4339,6 +4513,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       evaluateTransferIntent,
       prepareIntentOperation,
       cancelTransferIntent,
+      authorizeReserve,
       toggleTreasuryPause,
       signPreparedOperation,
       rejectPreparedOperation,
@@ -4362,3 +4537,932 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
 
   return createElement(TreasuryContext.Provider, { value }, children);
 }
+
+/* ------------------------------------------------------------------------------------------
+ * A82: supplier, payee, invoice and acceptance service contracts (B2B-04, B2B-05).
+ * Typed over spec/openapi.yaml operations suppliers, createSupplier, payees, revisePayee,
+ * payeeChallenge, verifyPayee, uploadAttachment, invoices, createInvoice, importInvoices,
+ * decideInvoice. Client checks are advisory fast-fail; the API remains authoritative.
+ * ------------------------------------------------------------------------------------------ */
+
+export type Supplier = components["schemas"]["Supplier"];
+export type Payee = components["schemas"]["Payee"];
+export type Invoice = components["schemas"]["Invoice"];
+export type InvoiceState = components["schemas"]["InvoiceState"];
+export type CreateInvoiceInput = components["schemas"]["CreateInvoiceInput"];
+export type ImportInvoicesInput = components["schemas"]["ImportInvoicesInput"];
+export type ImportResult = components["schemas"]["ImportResult"];
+export type DecideInvoiceInput = components["schemas"]["DecideInvoiceInput"];
+export type InvoiceDecision = DecideInvoiceInput["decision"];
+export type PayeeProof = components["schemas"]["Proof"];
+export type AttachmentFile = components["schemas"]["File"];
+
+export interface ScopedPage<T> {
+  items: T[];
+  next: string;
+  asOf?: string;
+}
+
+export interface InvoiceRuleResult {
+  allowed: boolean;
+  code?: components["schemas"]["ErrorCode"] | "WALLET_REFUSED" | "DUPLICATE_INVOICE" | "DIGEST_MISMATCH" | "ATTACHMENT_REQUIRED";
+  reason: string;
+  nextStep: string;
+}
+
+const RULE_OK: InvoiceRuleResult = { allowed: true, reason: "", nextStep: "" };
+
+function deny(
+  code: NonNullable<InvoiceRuleResult["code"]>,
+  reason: string,
+  nextStep: string,
+): InvoiceRuleResult {
+  return { allowed: false, code, reason, nextStep };
+}
+
+/** Canonical invoice number: NFKC, trimmed, single-spaced, upper-case (INV-1042 == " inv-1042 "). */
+export function normalizeInvoiceNumber(raw: string): string {
+  return raw.normalize("NFKC").trim().replace(/\s+/g, " ").toUpperCase();
+}
+
+export function invoiceDedupeKey(supplierId: string, invoiceNumber: string): string {
+  return `${supplierId}\u0000${normalizeInvoiceNumber(invoiceNumber)}`;
+}
+
+/** Local pre-flight for one payable. Rejects an unattached file and a digest that differs from the uploaded file. */
+export function validateInvoiceInput(
+  input: CreateInvoiceInput,
+  attachment: AttachmentFile | null,
+): InvoiceRuleResult {
+  if (!normalizeInvoiceNumber(input.invoiceNumber)) {
+    return deny("INVALID_REQUEST", "Invoice number is required.", "Enter the supplier invoice number.");
+  }
+  if (!attachment || !input.attachmentId || attachment.id !== input.attachmentId) {
+    return deny("ATTACHMENT_REQUIRED", "Attach the invoice file before creating the payable.", "Upload the private attachment, then retry.");
+  }
+  if (!isValidHash(input.attachmentDigest) || input.attachmentDigest !== attachment.digest) {
+    return deny("DIGEST_MISMATCH", "Attachment digest does not match the uploaded file.", "Re-upload the file and use the digest returned by Orbitra.");
+  }
+  if (!isPositiveCanonicalAmount(input.amount)) {
+    return deny("INVALID_AMOUNT", "Amount must be a positive canonical integer in smallest units.", "Remove leading zeros, signs and decimals.");
+  }
+  if (!/Z$/.test(input.dueAt) || parseTimestampMs(input.dueAt) === null) {
+    return deny("INVALID_REQUEST", "Due date must be a UTC timestamp ending in Z.", "Use YYYY-MM-DDTHH:MM:SSZ.");
+  }
+  return RULE_OK;
+}
+
+export interface ImportRowPlan {
+  index: number;
+  reason: string;
+  duplicateOf?: string;
+}
+
+/**
+ * Collapses UI, CSV and API submissions of the same normalized supplier+invoice number to one row.
+ * First occurrence wins; reasons mirror ImportResult.reason ("OK" or a rejection code).
+ */
+export function planImportRows(
+  rows: readonly CreateInvoiceInput[],
+  existing: readonly Invoice[],
+  attachments: ReadonlyMap<string, AttachmentFile>,
+): ImportRowPlan[] {
+  const seen = new Map<string, string>();
+  for (const inv of existing) seen.set(invoiceDedupeKey(inv.supplierId, inv.invoiceNumber), inv.id);
+  return rows.map((row, index) => {
+    const check = validateInvoiceInput(row, attachments.get(row.attachmentId) ?? null);
+    if (!check.allowed) return { index, reason: check.code ?? "INVALID_REQUEST" };
+    const key = invoiceDedupeKey(row.supplierId, row.invoiceNumber);
+    const prior = seen.get(key);
+    if (prior) return { index, reason: "DUPLICATE_INVOICE", duplicateOf: prior };
+    seen.set(key, `row:${index}`);
+    return { index, reason: "OK" };
+  });
+}
+
+/** Partial acceptance: accepted must be in (0, outstanding]; returns what remains payable. */
+export function remainingAfterAcceptance(
+  outstanding: string,
+  accepted: string,
+): { ok: true; remaining: string } | { ok: false; max: string; reason: string } {
+  if (!isPositiveCanonicalAmount(accepted) || !isCanonicalAmount(outstanding)) {
+    return { ok: false, max: outstanding, reason: "INVALID_AMOUNT" };
+  }
+  const o = BigInt(outstanding);
+  const a = BigInt(accepted);
+  if (a > o) return { ok: false, max: outstanding, reason: "OVER_ACCEPTANCE" };
+  return { ok: true, remaining: (o - a).toString() };
+}
+
+export function isInvoiceOverdue(invoice: Pick<Invoice, "dueAt" | "state">, nowMs: number): boolean {
+  const due = parseTimestampMs(invoice.dueAt);
+  return due !== null && nowMs > due && invoice.state !== "PAID" && invoice.state !== "CLOSED";
+}
+
+/** A payee is usable only if it is VERIFIED and no later version exists for its supplier. */
+export function payeeUsability(payee: Payee | undefined, all: readonly Payee[]): InvoiceRuleResult {
+  if (!payee) {
+    return deny("PAYEE_STALE", "No verified payee on file for this supplier.", "Propose a payee and have an independent operator verify it.");
+  }
+  const newer = all.some((p) => p.supplierId === payee.supplierId && p.version > payee.version);
+  if (payee.state !== "VERIFIED" || newer) {
+    return deny("PAYEE_STALE", "Payee details changed or are not verified.", "Verify the latest payee version before paying.");
+  }
+  return RULE_OK;
+}
+
+/** Latest-version payee that owns this beneficiary address, if any. */
+export function findPayeeForBeneficiary(payees: readonly Payee[], beneficiary: string): Payee | undefined {
+  const b = beneficiary.trim().toLowerCase();
+  return payees
+    .filter((p) => p.address.toLowerCase() === b)
+    .sort((x, y) => y.version - x.version)[0];
+}
+
+/** Independent-review and state rules for one invoice decision. */
+export function evaluateInvoiceDecision(args: {
+  invoice: Invoice;
+  decision: InvoiceDecision;
+  amount: string;
+  actorId: string | null;
+  supplier: Supplier | undefined;
+  payee: Payee | undefined;
+  payees: readonly Payee[];
+}): InvoiceRuleResult {
+  const { invoice, decision, amount, actorId, supplier, payee, payees } = args;
+  const s = invoice.state;
+  if (s === "PAID" || s === "CLOSED") {
+    return deny("STATE_CONFLICT", "Invoice is already settled.", "No further decision is possible.");
+  }
+  if (decision === "RESOLVE" && s !== "DISPUTED") {
+    return deny("STATE_CONFLICT", "Only a disputed invoice can be resolved.", "Open the dispute first.");
+  }
+  if (decision !== "ACCEPT") return RULE_OK;
+  if (s !== "FINANCE_ACCEPTANCE_PENDING" && s !== "PARTIAL") {
+    return deny("STATE_CONFLICT", "Invoice is not awaiting finance acceptance.", "Wait for verified receipt evidence.");
+  }
+  if (actorId && supplier && supplier.ownerId === actorId) {
+    return deny("DUTY_CONFLICT", "The supplier owner cannot accept this invoice.", "Ask an independent operator to review.");
+  }
+  const usable = payeeUsability(payee, payees);
+  if (!usable.allowed) return usable;
+  const r = remainingAfterAcceptance(invoice.outstanding, amount);
+  if (!r.ok) {
+    return deny(
+      "INVALID_AMOUNT",
+      r.reason === "OVER_ACCEPTANCE" ? `Accepted amount exceeds the outstanding ${r.max}.` : "Accepted amount must be positive.",
+      `Accept at most ${r.max} smallest units.`,
+    );
+  }
+  return RULE_OK;
+}
+
+/** Independent-review and challenge-expiry rules for payee verification. */
+export function evaluatePayeeVerification(args: {
+  payee: Payee;
+  supplier: Supplier | undefined;
+  actorId: string | null;
+  proof?: PayeeProof;
+  nowMs: number;
+}): InvoiceRuleResult {
+  const { payee, supplier, actorId, proof, nowMs } = args;
+  if (payee.state !== "PROPOSED") {
+    return deny("STATE_CONFLICT", "Only a proposed payee version can be verified.", "Propose a new payee version.");
+  }
+  if (actorId && supplier && supplier.ownerId === actorId) {
+    return deny("DUTY_CONFLICT", "The supplier owner cannot verify their own payee.", "Ask an independent operator to verify.");
+  }
+  const exp = proof ? parseTimestampMs(proof.expiresAt) : null;
+  if (proof && (exp === null || nowMs >= exp)) {
+    return deny("INVALID_PROOF", "The verification challenge expired.", "Request a new challenge.");
+  }
+  return RULE_OK;
+}
+
+const treasuryBase = (treasuryId: string) => `/api/v1/treasuries/${encodeURIComponent(treasuryId)}`;
+
+function newKey(): string {
+  return globalThis.crypto.randomUUID();
+}
+
+async function listPaged<T>(
+  c: OrbitraSessionClient,
+  path: string,
+  opts?: { cursor?: string; q?: string },
+): Promise<ScopedPage<T>> {
+  const qs = new URLSearchParams();
+  if (opts?.cursor) qs.set("cursor", opts.cursor);
+  if (opts?.q) qs.set("q", opts.q);
+  const suffix = qs.size ? `?${qs.toString()}` : "";
+  return (await c.requestJson<ScopedPage<T>>("GET", `${path}${suffix}`)).data;
+}
+
+async function listAll<T>(c: OrbitraSessionClient, path: string): Promise<T[]> {
+  const out: T[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < 50; i++) {
+    const page = await listPaged<T>(c, path, { cursor });
+    out.push(...page.items);
+    if (!page.next || page.next === "END") return out;
+    cursor = page.next;
+  }
+  return out;
+}
+
+export const supplierService = {
+  list: (c: OrbitraSessionClient, tid: string, o?: { cursor?: string; q?: string }) =>
+    listPaged<Supplier>(c, `${treasuryBase(tid)}/suppliers`, o),
+  create: async (c: OrbitraSessionClient, tid: string, body: components["schemas"]["CreateSupplierInput"], key = newKey()) =>
+    (await c.requestJson<Supplier>("POST", `${treasuryBase(tid)}/suppliers`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  payees: (c: OrbitraSessionClient, tid: string, supplierId: string, o?: { cursor?: string; q?: string }) =>
+    listPaged<Payee>(c, `${treasuryBase(tid)}/suppliers/${encodeURIComponent(supplierId)}/payees`, o),
+  revisePayee: async (c: OrbitraSessionClient, tid: string, supplierId: string, body: components["schemas"]["RevisePayeeInput"], key = newKey()) =>
+    (await c.requestJson<Payee>("POST", `${treasuryBase(tid)}/suppliers/${encodeURIComponent(supplierId)}/payees`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  challenge: async (c: OrbitraSessionClient, tid: string, payeeId: string, revision: number, key = newKey()) =>
+    (await c.requestJson<PayeeProof>("POST", `${treasuryBase(tid)}/payees/${encodeURIComponent(payeeId)}/challenge`, { body: { revision }, requiresCsrf: true, idempotencyKey: key })).data,
+  verify: async (c: OrbitraSessionClient, tid: string, payeeId: string, body: components["schemas"]["VerifyPayeeInput"], key = newKey()) =>
+    (await c.requestJson<Payee>("POST", `${treasuryBase(tid)}/payees/${encodeURIComponent(payeeId)}/verify`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+};
+
+/**
+ * Verify a payee. The signature comes from `sign`; a refusal or empty result sends nothing
+ * and leaves the payee PROPOSED (no state change, no retry of an ambiguous call).
+ */
+export async function verifyPayeeWithSignature(args: {
+  client: OrbitraSessionClient;
+  treasuryId: string;
+  payee: Payee;
+  supplier: Supplier | undefined;
+  actorId: string | null;
+  nowMs?: number;
+  sign: (challenge: string) => Promise<string>;
+}): Promise<{ result: InvoiceRuleResult; payee?: Payee }> {
+  const now = args.nowMs ?? Date.now();
+  const pre = evaluatePayeeVerification({ payee: args.payee, supplier: args.supplier, actorId: args.actorId, nowMs: now });
+  if (!pre.allowed) return { result: pre };
+  const proof = await supplierService.challenge(args.client, args.treasuryId, args.payee.id, args.payee.version);
+  const post = evaluatePayeeVerification({ payee: args.payee, supplier: args.supplier, actorId: args.actorId, proof, nowMs: now });
+  if (!post.allowed) return { result: post };
+  let signature = "";
+  try {
+    signature = (await args.sign(proof.challenge)).trim();
+  } catch {
+    signature = "";
+  }
+  if (!signature) {
+    return { result: deny("WALLET_REFUSED", "Signature was refused or not provided.", "The payee stays unverified. Obtain the signature and retry.") };
+  }
+  const payee = await supplierService.verify(args.client, args.treasuryId, args.payee.id, {
+    revision: args.payee.version,
+    nonce: proof.nonce,
+    signature,
+  });
+  return { result: RULE_OK, payee };
+}
+
+export const invoiceService = {
+  list: (c: OrbitraSessionClient, tid: string, o?: { cursor?: string; q?: string }) =>
+    listPaged<Invoice>(c, `${treasuryBase(tid)}/invoices`, o),
+  create: async (c: OrbitraSessionClient, tid: string, body: CreateInvoiceInput, key = newKey()) =>
+    (await c.requestJson<Invoice>("POST", `${treasuryBase(tid)}/invoices`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  import: async (c: OrbitraSessionClient, tid: string, body: ImportInvoicesInput, key = newKey()) =>
+    (await c.requestJson<ImportResult[]>("POST", `${treasuryBase(tid)}/invoices/import`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  decide: async (c: OrbitraSessionClient, tid: string, invoiceId: string, body: DecideInvoiceInput, key = newKey()) =>
+    (await c.requestJson<Invoice>("POST", `${treasuryBase(tid)}/invoices/${encodeURIComponent(invoiceId)}/decisions`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  /** Private PDF upload; the returned digest is the only digest a payable may bind. */
+  upload: async (c: OrbitraSessionClient, tid: string, bytes: Uint8Array, key = newKey()): Promise<AttachmentFile> => {
+    const csrf = c.getCsrfToken();
+    if (!csrf) {
+      throw new SessionError(401, { code: "SESSION_REQUIRED", message: "Missing X-Orbitra-CSRF token for session mutation.", nextStep: "Connect your wallet and verify authentication.", retryable: false, traceId: "00000000-0000-4000-8000-000000000000" });
+    }
+    const res = await fetch(`${window.location.origin}${treasuryBase(tid)}/attachments`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/pdf", "X-Orbitra-CSRF": csrf, "Idempotency-Key": key },
+      body: bytes as unknown as BodyInit,
+    });
+    const json = (await res.json().catch(() => ({}))) as Partial<ApiError> & Partial<AttachmentFile>;
+    if (!res.ok) {
+      throw new SessionError(res.status, {
+        code: json.code ?? "INTERNAL",
+        message: json.message ?? "Upload failed.",
+        nextStep: json.nextStep ?? "Retry the upload.",
+        retryable: json.retryable ?? res.status >= 500,
+        traceId: json.traceId ?? "00000000-0000-4000-8000-000000000000",
+      });
+    }
+    return json as AttachmentFile;
+  },
+};
+
+export function describeServiceError(e: unknown): ApiError {
+  if (e instanceof SessionError) {
+    return { code: e.code, message: e.message, nextStep: e.nextStep, retryable: e.retryable, traceId: e.traceId };
+  }
+  return { code: "INTERNAL", message: e instanceof Error ? e.message : "Unexpected error.", nextStep: "Retry or check /status.", retryable: false, traceId: "00000000-0000-4000-8000-000000000000" };
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Supplier payment allocation: createPlan -> bindPlan -> reserveAllocation (HELD), then a
+ * dispatch-check preview. The API is authoritative; nothing here marks settlement.
+ * ------------------------------------------------------------------------------------------ */
+
+export type Plan = components["schemas"]["Plan"];
+export type Leg = components["schemas"]["Leg"];
+export type CreatePlanInput = components["schemas"]["CreatePlanInput"];
+export type BindPlanInput = components["schemas"]["BindPlanInput"];
+export type ReserveAllocationInput = components["schemas"]["ReserveAllocationInput"];
+export type Allocation = components["schemas"]["Allocation"];
+export type RevisionAck = components["schemas"]["RevisionAck"];
+
+export const allocationService = {
+  createPlan: async (c: OrbitraSessionClient, tid: string, invoiceId: string, body: CreatePlanInput, key = newKey()) =>
+    (await c.requestJson<Plan>("POST", `${treasuryBase(tid)}/invoices/${encodeURIComponent(invoiceId)}/plans`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  bindPlan: async (c: OrbitraSessionClient, tid: string, planId: string, body: BindPlanInput, key = newKey()) =>
+    (await c.requestJson<RevisionAck>("POST", `${treasuryBase(tid)}/plans/${encodeURIComponent(planId)}/intents`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  reserve: async (c: OrbitraSessionClient, tid: string, invoiceId: string, body: ReserveAllocationInput, key = newKey()) =>
+    (await c.requestJson<Allocation>("POST", `${treasuryBase(tid)}/invoices/${encodeURIComponent(invoiceId)}/allocations`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  checkDispatchable: async (c: OrbitraSessionClient, tid: string, allocationId: string, key = newKey()) =>
+    (await c.requestJson<components["schemas"]["Ack"]>("POST", `${treasuryBase(tid)}/allocations/${encodeURIComponent(allocationId)}/dispatch-check`, { requiresCsrf: true, idempotencyKey: key })).data,
+};
+
+export type AllocateStage = "plan" | "bind" | "reserve";
+export type AllocateResult =
+  | { ok: true; plan: Plan; bound: RevisionAck; allocation: Allocation }
+  | { ok: false; stage: AllocateStage; error: ApiError; plan?: Plan; bound?: RevisionAck };
+
+/** plan -> bind -> reserve. Stops at the first failure; never retries a later stage after an earlier one failed. */
+export async function allocateInvoice(
+  c: OrbitraSessionClient,
+  tid: string,
+  a: { invoiceId: string; plan: CreatePlanInput; nonce: string; payeeId: string; legId: string; factId: string; amount: string; milestoneId?: string },
+): Promise<AllocateResult> {
+  let plan: Plan;
+  try {
+    plan = await allocationService.createPlan(c, tid, a.invoiceId, a.plan);
+  } catch (e) {
+    return { ok: false, stage: "plan", error: describeServiceError(e) };
+  }
+  let bound: RevisionAck;
+  try {
+    bound = await allocationService.bindPlan(c, tid, plan.id, { revision: plan.revision, digest: plan.digest, nonce: a.nonce });
+  } catch (e) {
+    return { ok: false, stage: "bind", error: describeServiceError(e), plan };
+  }
+  try {
+    const allocation = await allocationService.reserve(c, tid, a.invoiceId, { payeeId: a.payeeId, legId: a.legId, factId: a.factId, amount: a.amount, ...(a.milestoneId ? { milestoneId: a.milestoneId } : {}) });
+    return { ok: true, plan, bound, allocation };
+  } catch (e) {
+    return { ok: false, stage: "reserve", error: describeServiceError(e), plan, bound };
+  }
+}
+
+const DISPATCH_BLOCK_COPY: Partial<Record<string, { reason: string; nextStep: string }>> = {
+  PAYEE_STALE: { reason: "The payee changed or is no longer verified.", nextStep: "Verify the latest payee version, then check again." },
+  STATE_CONFLICT: { reason: "The allocation or invoice is not in a state that can dispatch.", nextStep: "Refresh the invoice and review the allocation state." },
+  SUBMISSION_UNKNOWN: { reason: "An earlier submission has no confirmed outcome.", nextStep: "Do not resend. Wait for reconciliation to establish the outcome." },
+  DUTY_CONFLICT: { reason: "You cannot release a payment you prepared or own.", nextStep: "Ask an independent operator to release it." },
+};
+
+export interface DispatchPreview {
+  dispatchable: boolean;
+  code?: string;
+  reason: string;
+  nextStep: string;
+}
+
+/** Preview only: an accepted check is permission to attempt dispatch, never evidence of payment. */
+export async function previewDispatch(c: OrbitraSessionClient, tid: string, allocationId: string): Promise<DispatchPreview> {
+  try {
+    const ack = await allocationService.checkDispatchable(c, tid, allocationId);
+    if (ack.accepted === true) {
+      return { dispatchable: true, reason: "Checks passed. Nothing has been sent yet.", nextStep: "Dispatch to submit; settlement is shown only after evidence arrives." };
+    }
+    return { dispatchable: false, reason: "The dispatch check did not accept this allocation.", nextStep: "Review the allocation before trying again." };
+  } catch (e) {
+    const err = describeServiceError(e);
+    const copy = DISPATCH_BLOCK_COPY[err.code];
+    return { dispatchable: false, code: err.code, reason: copy?.reason ?? err.message, nextStep: copy?.nextStep ?? err.nextStep };
+  }
+}
+
+export interface ReceiptLegRow {
+  legId: string;
+  beneficiary: string;
+  net: string;
+  state: ReceiptLeg["state"];
+  finality: ReceiptLeg["finality"];
+  /** Event reference, or null when none is recorded. */
+  eventRef: string | null;
+  evidenced: boolean;
+}
+
+/** Per-leg rows from Receipt.legs. Absent or empty legs yield no rows and `evidenced: false`; never "completed". */
+export function receiptLegsView(receipt: Pick<Receipt, "legs"> | null | undefined): { rows: ReceiptLegRow[]; evidenced: boolean; label: string } {
+  const legs = receipt?.legs ?? [];
+  if (legs.length === 0) return { rows: [], evidenced: false, label: "Not yet evidenced" };
+  const rows = legs.map((l) => ({
+    legId: l.legId,
+    beneficiary: l.beneficiary,
+    net: l.net,
+    state: l.state,
+    finality: l.finality,
+    eventRef: l.factId ?? null,
+    evidenced: l.state === "APPLIED" && l.finality === "FINAL" && !!l.factId,
+  }));
+  const all = rows.every((r) => r.evidenced);
+  return { rows, evidenced: all, label: all ? "Every leg applied with final evidence" : "Not yet evidenced for every leg" };
+}
+
+export interface SupplierDirectory {
+  suppliers: Supplier[];
+  payees: Payee[];
+  invoices: Invoice[];
+}
+
+/** Loads suppliers, payees and invoices for the active treasury through the typed services. */
+export function useSupplierDirectory() {
+  const { state, getSessionClient } = useTreasury();
+  const treasuryId = state.activeTreasuryId;
+  const [dir, setDir] = useState<SupplierDirectory>({ suppliers: [], payees: [], invoices: [] });
+  const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [error, setError] = useState<ApiError | null>(null);
+  const reload = useCallback(async () => {
+    const c = getSessionClient();
+    if (!c || !treasuryId || !state.sessionAuthenticated) {
+      setStatus("idle");
+      return;
+    }
+    setStatus("loading");
+    try {
+      const suppliers = await listAll<Supplier>(c, `${treasuryBase(treasuryId)}/suppliers`);
+      const [invoices, payeeLists] = await Promise.all([
+        listAll<Invoice>(c, `${treasuryBase(treasuryId)}/invoices`),
+        Promise.all(suppliers.map((s) => listAll<Payee>(c, `${treasuryBase(treasuryId)}/suppliers/${encodeURIComponent(s.id)}/payees`))),
+      ]);
+      setDir({ suppliers, invoices, payees: payeeLists.flat() });
+      setError(null);
+      setStatus("ready");
+    } catch (e) {
+      setError(describeServiceError(e));
+      setStatus("error");
+    }
+  }, [getSessionClient, treasuryId, state.sessionAuthenticated]);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+  return { ...dir, status, error, reload, treasuryId };
+}
+
+/* ---- A83 · SET-16 directional capability, SET-07 isolated claims ---- */
+
+/** Capability evidence older than this reads as UNKNOWN health, never OK. */
+export const CAPABILITY_MAX_AGE_MS = 15 * 60 * 1000;
+
+export interface DirectionalCapability {
+  route: RouteId;
+  direction: "OUTBOUND" | "INBOUND";
+  actions: Action[];
+  recovery: boolean;
+  evidenceAgeMs: number | null;
+  health: "OK" | "UNKNOWN";
+  usable: boolean;
+  reason: string;
+}
+
+/** Per-route view of what the UI may offer. Missing, unavailable, unverified or stale evidence is not usable. */
+export function directionalCapability(
+  route: RouteId,
+  cap: RouteCapability | undefined,
+  nowMs: number,
+): DirectionalCapability {
+  const meta = ROUTE_METADATA[route];
+  const outbound = meta.sourceNetwork === "stellar:testnet";
+  const checked = cap ? parseTimestampMs(cap.checkedAt) : null;
+  const age = checked === null ? null : nowMs - checked;
+  const fresh = age !== null && age >= 0 && age <= CAPABILITY_MAX_AGE_MS;
+  const verified = cap?.evidence === "LIVE_VERIFIED" || cap?.evidence === "DOC_VERIFIED";
+  // Inbound legs carry the transfer only: no destination action and no vault claim exists on them.
+  const actions = !cap ? [] : outbound ? [...cap.actions] : cap.actions.filter((a) => a === "TRANSFER");
+  const usable = Boolean(cap?.available) && verified && fresh;
+  return {
+    route,
+    direction: outbound ? "OUTBOUND" : "INBOUND",
+    actions,
+    recovery: outbound && meta.supportsVaultRecovery,
+    evidenceAgeMs: age,
+    health: fresh ? "OK" : "UNKNOWN",
+    usable,
+    reason: !cap
+      ? "No capability evidence for this route."
+      : !fresh
+        ? "Capability evidence is stale; health is unknown."
+        : !verified
+          ? "Route is not verified."
+          : !cap.available
+            ? cap.reason
+            : "Available.",
+  };
+}
+
+/** Same rejection the API applies: inbound action, ORBAX reverse, ORBLZ with USDC, stale or unverified route. */
+export function checkRouteRequest(input: {
+  route: string;
+  asset: string;
+  action: Action;
+  cap: RouteCapability | undefined;
+  nowMs: number;
+}): InvoiceRuleResult {
+  if (!(input.route in ROUTE_METADATA)) {
+    return deny("UNSUPPORTED_ROUTE", "Route is not supported.", "Pick a route from the capability list.");
+  }
+  const route = input.route as RouteId;
+  const meta = ROUTE_METADATA[route];
+  if (meta.symbol !== "USDC" && meta.sourceNetwork !== "stellar:testnet") {
+    return deny("UNSUPPORTED_ROUTE", `${meta.symbol} has no reverse direction.`, "Send it from Stellar only.");
+  }
+  if (!input.asset.toUpperCase().includes(meta.symbol)) {
+    return deny("UNSUPPORTED_ROUTE", `${meta.symbol} route cannot carry this asset.`, "Choose the route for this asset.");
+  }
+  const dc = directionalCapability(route, input.cap, input.nowMs);
+  if (!dc.actions.includes(input.action)) {
+    return deny("ROUTE_OPERATION_UNSUPPORTED", `${input.action} is not supported ${dc.direction.toLowerCase()} on this route.`, "Use a supported operation.");
+  }
+  return dc.usable ? RULE_OK : deny("DEPENDENCY_UNAVAILABLE", dc.reason, "Refresh route health and retry later.");
+}
+
+/** Message delivery alone is not transfer proof: a received amount and a destination transaction are both required. */
+export function isTransferProof(r: Pick<Receipt, "txId" | "messageId" | "actual"> | null): boolean {
+  return Boolean(r && r.txId && r.messageId && isPositiveCanonicalAmount(r.actual));
+}
+
+/** Sum of claim balances the caller's tenant may act on; other tenants and unfunded states never count. */
+export function effectiveClaim(claims: readonly RecoveryClaim[], orgId: string): bigint {
+  return claims
+    .filter((c) => c.orgId === orgId && c.state === "RECOVERABLE" && isCanonicalAmount(c.remaining))
+    .reduce((sum, c) => sum + BigInt(c.remaining), 0n);
+}
+
+/** A claim debit must be the tenant's own and never exceed the isolated remaining balance. */
+export function checkClaimDebit(claim: RecoveryClaim, orgId: string, amount: string): InvoiceRuleResult {
+  if (claim.orgId !== orgId) return deny("NOT_FOUND", "Claim not found.", "Load a claim of the active organization.");
+  if (!isPositiveCanonicalAmount(amount)) return deny("INVALID_AMOUNT", "Amount must be a positive integer.", "Enter the claim amount.");
+  if (BigInt(amount) > BigInt(claim.remaining)) {
+    return deny("INVALID_AMOUNT", "Amount exceeds the funded claim balance.", "Use the exact remaining claim.");
+  }
+  return RULE_OK;
+}
+
+/* ---- A85 · ledger, scoped audit and public verification from immutable snapshots ---- */
+
+export type VerifiedReceipt = components["schemas"]["VerifiedReceipt"];
+export type ReceiptLeg = components["schemas"]["ReceiptLeg"];
+export type ShareProjection = components["schemas"]["Projection"];
+
+/** A report older than this reads as stale; the export says so instead of passing as current. */
+export const SNAPSHOT_MAX_AGE_MS = 15 * 60 * 1000;
+
+const ZERO_HASH_RE = /^0x0{64}$/;
+
+/** EVD-02: one or more legs, each with beneficiary, event reference and finality. Returns every gap. */
+export function receiptCompleteness(r: Pick<VerifiedReceipt, "legs">): string[] {
+  if (!Array.isArray(r.legs) || r.legs.length === 0) return ["Receipt has no leg records."];
+  const gaps: string[] = [];
+  r.legs.forEach((leg, i) => {
+    const n = i + 1;
+    if (!leg.beneficiary) gaps.push(`Leg ${n}: beneficiary missing.`);
+    if (!leg.factId || ZERO_HASH_RE.test(leg.factId)) gaps.push(`Leg ${n}: event reference missing.`);
+    if (!leg.finality) gaps.push(`Leg ${n}: finality missing.`);
+    if (!isPositiveCanonicalAmount(String(leg.net))) gaps.push(`Leg ${n}: net amount invalid.`);
+  });
+  return gaps;
+}
+
+export type BundleVerdict = "COMPLETE" | "INCOMPLETE" | "CONFLICT" | "STALE";
+
+export interface BundleVerification {
+  verdict: BundleVerdict;
+  /** Completion is claimed only for COMPLETE with every leg FINAL. */
+  completed: boolean;
+  reasons: string[];
+}
+
+/**
+ * EVD-01: missing evidence, a conflicting ledger and a stale manifest are separate results.
+ * Precedence is CONFLICT > INCOMPLETE > STALE so a contradiction is never reported as mere age.
+ */
+export function verifyBundle(args: {
+  receipt: VerifiedReceipt;
+  ledger: readonly LedgerEntry[];
+  manifestDigest: string;
+  nowMs: number;
+  asOf: string;
+}): BundleVerification {
+  const { receipt, ledger, manifestDigest, nowMs, asOf } = args;
+  const reasons: string[] = [];
+  let verdict: BundleVerdict = "COMPLETE";
+  const rank: Record<BundleVerdict, number> = { COMPLETE: 0, STALE: 1, INCOMPLETE: 2, CONFLICT: 3 };
+  const raise = (v: BundleVerdict, why: string) => {
+    reasons.push(why);
+    if (rank[v] > rank[verdict]) verdict = v;
+  };
+
+  if (receipt.reconciliation === "CONFLICT") raise("CONFLICT", "Receipt reconciliation reports a conflict.");
+  if (receipt.reconciliation === "UNKNOWN") raise("INCOMPLETE", "Receipt reconciliation is unknown.");
+  for (const gap of receiptCompleteness(receipt)) raise("INCOMPLETE", gap);
+
+  const netSum = (receipt.legs ?? []).reduce((s, l) => (isCanonicalAmount(String(l.net)) ? s + BigInt(l.net) : s), 0n);
+  const ledgerFacts = new Set(ledger.map((e) => e.evidenceId));
+  for (const leg of receipt.legs ?? []) {
+    if (leg.factId && !ZERO_HASH_RE.test(leg.factId) && !ledgerFacts.has(leg.factId)) {
+      raise("INCOMPLETE", `Ledger has no posting for event ${leg.factId}.`);
+    }
+  }
+  if (ledger.length > 0 && ledgerFacts.size > 0) {
+    const credited = ledger
+      .filter((e) => (receipt.legs ?? []).some((l) => l.factId === e.evidenceId && l.asset === e.asset) && e.debit === "deposit")
+      .reduce((s, e) => s + BigInt(e.amount), 0n);
+    if (credited > 0n && credited !== netSum) {
+      raise("CONFLICT", `Ledger deposits ${credited} differ from receipt legs ${netSum}.`);
+    }
+  }
+
+  if (receipt.manifestDigest !== manifestDigest) raise("STALE", "Receipt manifest digest does not match the current manifest.");
+  const asOfMs = parseTimestampMs(asOf);
+  if (asOfMs === null || nowMs - asOfMs > SNAPSHOT_MAX_AGE_MS) raise("STALE", "Snapshot is older than the freshness limit.");
+
+  const allFinal = (receipt.legs ?? []).length > 0 && (receipt.legs ?? []).every((l) => l.finality === "FINAL");
+  return { verdict, completed: verdict === "COMPLETE" && allFinal, reasons };
+}
+
+export interface ExposureBreakdown {
+  observed: bigint;
+  reserved: bigint;
+  inFlight: bigint;
+  unresolved: bigint;
+  settled: bigint;
+  recovered: bigint;
+  uncommitted: bigint;
+}
+
+/** RISK-01: in-flight is already debited from observed, so it is shown but never deducted again. */
+export function exposureBreakdown(i: {
+  observed: bigint;
+  reserved: bigint;
+  inFlight: bigint;
+  unresolved: bigint;
+  settled: bigint;
+  recovered: bigint;
+}): ExposureBreakdown {
+  if (i.reserved > i.observed) throw new RangeError("Reserved exceeds observed balance.");
+  return { ...i, uncommitted: i.observed - i.reserved };
+}
+
+/** Net balance per asset and bucket from postings: credit adds, debit subtracts. Duplicate posting keys count once. */
+export function bucketBalances(entries: readonly LedgerEntry[]): Map<string, Map<string, bigint>> {
+  const out = new Map<string, Map<string, bigint>>();
+  const seen = new Set<string>();
+  for (const e of entries) {
+    if (seen.has(e.postingKey) || !isCanonicalAmount(e.amount)) continue;
+    seen.add(e.postingKey);
+    const m = out.get(e.asset) ?? new Map<string, bigint>();
+    const amt = BigInt(e.amount);
+    m.set(e.credit, (m.get(e.credit) ?? 0n) + amt);
+    m.set(e.debit, (m.get(e.debit) ?? 0n) - amt);
+    out.set(e.asset, m);
+  }
+  return out;
+}
+
+/** Ledger buckets to the RISK-01 view. Mapping is a UI convention: free=uncommitted, held=reserved, transit+bridge=in flight, claim=unresolved, deposit=settled, beneficiary=recovered. */
+export function exposureFromLedger(entries: readonly LedgerEntry[], asset: string): ExposureBreakdown {
+  const b = bucketBalances(entries).get(asset) ?? new Map<string, bigint>();
+  const pos = (k: string) => {
+    const v = b.get(k) ?? 0n;
+    return v > 0n ? v : 0n;
+  };
+  const free = pos("free") + pos("opening");
+  const held = pos("held");
+  return exposureBreakdown({
+    observed: free + held,
+    reserved: held,
+    inFlight: pos("transit") + pos("bridge"),
+    unresolved: pos("claim"),
+    settled: pos("deposit"),
+    recovered: pos("beneficiary"),
+  });
+}
+
+export interface JournalExport {
+  asOf: string;
+  stale: boolean;
+  /** An exported file proves nothing by itself; verification needs the API or the detached bundle. */
+  verifiedOffline: false;
+  assets: { asset: string; debits: string; credits: string; balanced: boolean; fees: string; postings: number }[];
+  duplicatePostingKeys: string[];
+  entries: LedgerEntry[];
+}
+
+/** B2B-15: per-asset debit and credit totals, with duplicate postings flagged rather than summed. */
+export function buildJournalExport(entries: readonly LedgerEntry[], asOf: string, nowMs: number): JournalExport {
+  const seen = new Set<string>();
+  const dupes: string[] = [];
+  const kept: LedgerEntry[] = [];
+  for (const e of entries) {
+    if (seen.has(e.postingKey)) {
+      dupes.push(e.postingKey);
+      continue;
+    }
+    seen.add(e.postingKey);
+    kept.push(e);
+  }
+  const by = new Map<string, { d: bigint; c: bigint; fees: bigint; n: number }>();
+  for (const e of kept) {
+    const row = by.get(e.asset) ?? { d: 0n, c: 0n, fees: 0n, n: 0 };
+    const amt = isCanonicalAmount(e.amount) ? BigInt(e.amount) : 0n;
+    row.d += amt;
+    row.c += amt;
+    if (e.debit === "fees") row.fees += amt;
+    row.n += 1;
+    by.set(e.asset, row);
+  }
+  const asOfMs = parseTimestampMs(asOf);
+  return {
+    asOf,
+    stale: asOfMs === null || nowMs - asOfMs > SNAPSHOT_MAX_AGE_MS,
+    verifiedOffline: false,
+    assets: [...by.entries()].map(([asset, r]) => ({
+      asset,
+      debits: r.d.toString(),
+      credits: r.c.toString(),
+      balanced: r.d === r.c && kept.filter((e) => e.asset === asset && !isCanonicalAmount(e.amount)).length === 0,
+      fees: r.fees.toString(),
+      postings: r.n,
+    })),
+    duplicatePostingKeys: dupes,
+    entries: kept,
+  };
+}
+
+/** Hex SHA-256 over a stable JSON rendering (sorted keys), so a snapshot can be compared later. */
+export async function snapshotDigest(payload: unknown): Promise<string> {
+  const canon = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(canon)
+      : v && typeof v === "object"
+        ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, canon(x)]))
+        : typeof v === "bigint"
+          ? v.toString()
+          : v;
+  const bytes = new TextEncoder().encode(JSON.stringify(canon(payload)));
+  const hash = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
+  return "0x" + Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Audit hash chain: each event's `previous` must equal the prior event's digest. Returns the first break index or -1. */
+export function auditChainBreak(events: readonly AuditEvent[]): number {
+  for (let i = 1; i < events.length; i++) {
+    if (events[i].previous !== events[i - 1].digest) return i;
+  }
+  return -1;
+}
+
+/** EVD-13: public view of a shared projection keeps only status, scope and, when consented, asset and amount. */
+export function redactSharedProjection(p: ShareProjection): Pick<ShareProjection, "status" | "scope" | "asset" | "amount" | "scale" | "verifiedAt"> {
+  const out: Pick<ShareProjection, "status" | "scope" | "asset" | "amount" | "scale" | "verifiedAt"> = { status: p.status, scope: p.scope };
+  if (p.amount !== undefined) {
+    out.amount = p.amount;
+    if (p.asset !== undefined) out.asset = p.asset;
+    if (p.scale !== undefined) out.scale = p.scale;
+  }
+  if (p.verifiedAt !== undefined) out.verifiedAt = p.verifiedAt;
+  return out;
+}
+
+export type PublicVerifyOutcome =
+  | { kind: "SHOWN"; projection: ReturnType<typeof redactSharedProjection> }
+  | { kind: "DENIED"; status: number }
+  | { kind: "OFFLINE" }
+  | { kind: "ERROR"; status: number };
+
+/** Unauthenticated read. A revoked, expired or unknown share reads as DENIED; a network failure never reads as verified. */
+export async function verifyPublicShare(
+  fetchFn: typeof fetch,
+  receiptId: string,
+  token: string,
+): Promise<PublicVerifyOutcome> {
+  let res: Response;
+  try {
+    res = await fetchFn(`/api/v1/public/receipts/${encodeURIComponent(receiptId)}/verify`, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+      credentials: "omit",
+      cache: "no-store",
+    });
+  } catch {
+    return { kind: "OFFLINE" };
+  }
+  if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 410) return { kind: "DENIED", status: res.status };
+  if (!res.ok) return { kind: "ERROR", status: res.status };
+  try {
+    return { kind: "SHOWN", projection: redactSharedProjection((await res.json()) as ShareProjection) };
+  } catch {
+    return { kind: "ERROR", status: res.status };
+  }
+}
+
+export const shareService = {
+  create: async (c: OrbitraSessionClient, tid: string, intentId: string, body: components["schemas"]["CreateShareInput"], key = newKey()) =>
+    (await c.requestJson<components["schemas"]["Share"]>("POST", `${treasuryBase(tid)}/intents/${encodeURIComponent(intentId)}/shares`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  revoke: async (c: OrbitraSessionClient, tid: string, receiptId: string, key = newKey()) =>
+    (await c.requestJson<components["schemas"]["RevisionAck"]>("DELETE", `${treasuryBase(tid)}/shares/${encodeURIComponent(receiptId)}`, { requiresCsrf: true, idempotencyKey: key })).data,
+};
+
+/* ---- B08 invoice controls and C04 enterprise imports. Only server replies are shown. ---- */
+
+type Schema = components["schemas"];
+
+/** A write is "definitely refused" only on a 4xx; anything else may have been applied. */
+export function isOutcomeUnknown(e: unknown): boolean {
+  return !(e instanceof SessionError && e.status >= 400 && e.status < 500);
+}
+
+const unresolvedKeys = new Map<string, string>();
+
+/** Same request after an unknown outcome reuses its idempotency key, so a resubmit cannot apply twice. */
+async function tradeCall<T>(c: OrbitraSessionClient, method: "GET" | "POST" | "PUT" | "DELETE", tid: string, path: string, body?: unknown): Promise<T> {
+  const url = `${treasuryBase(tid)}${path}`;
+  if (method === "GET") return (await c.requestJson<T>(method, url)).data;
+  const id = `${method} ${url} ${JSON.stringify(body ?? null)}`;
+  const key = unresolvedKeys.get(id) ?? newKey();
+  unresolvedKeys.set(id, key);
+  try {
+    const r = await c.requestJson<T>(method, url, { body, requiresCsrf: true, idempotencyKey: key });
+    unresolvedKeys.delete(id);
+    return r.data;
+  } catch (e) {
+    if (!isOutcomeUnknown(e)) unresolvedKeys.delete(id);
+    throw e;
+  }
+}
+
+/** UTC time ending in Z to epoch seconds. */
+export function epochSeconds(iso: string): number {
+  const ms = parseTimestampMs(iso.trim());
+  if (ms === null || !/Z$/.test(iso.trim())) throw new Error(`Time must be UTC ending in Z, for example 2026-12-31T00:00:00Z. Got "${iso}".`);
+  return Math.floor(ms / 1000);
+}
+
+/** One record per non-empty line, comma separated. Trailing optional cells may be absent. */
+export function parseLines(text: string, keys: readonly string[], optional = 0): Record<string, string>[] {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  if (!lines.length) throw new Error(`Enter at least one line: ${keys.join(",")}`);
+  return lines.map((line, i) => {
+    const cells = line.split(",").map((x) => x.trim());
+    if (cells.length > keys.length || cells.length < keys.length - optional || cells.some((x) => !x)) {
+      throw new Error(`Line ${i + 1} must be: ${keys.join(",")}`);
+    }
+    return Object.fromEntries(cells.map((v, k) => [keys[k], v]));
+  });
+}
+
+const seg = encodeURIComponent;
+
+export const tradeService = {
+  createOrder: (c: OrbitraSessionClient, t: string, b: Schema["OrderTermsInput"]) => tradeCall<Schema["OrderRevision"]>(c, "POST", t, "/orders", b),
+  order: (c: OrbitraSessionClient, t: string, id: string) => tradeCall<Schema["Order"]>(c, "GET", t, `/orders/${seg(id)}`),
+  reviseOrder: (c: OrbitraSessionClient, t: string, id: string, b: Schema["OrderTermsInput"]) => tradeCall<Schema["OrderRevision"]>(c, "POST", t, `/orders/${seg(id)}/revisions`, b),
+  decideOrder: (c: OrbitraSessionClient, t: string, id: string, b: Schema["OrderDecisionInput"]) => tradeCall<Schema["OrderDecision"]>(c, "POST", t, `/orders/${seg(id)}/decision`, b),
+  linkInvoice: (c: OrbitraSessionClient, t: string, id: string, b: Schema["OrderInvoiceInput"]) => tradeCall<Schema["OrderInvoiceLink"]>(c, "POST", t, `/orders/${seg(id)}/invoice`, b),
+  addDocument: (c: OrbitraSessionClient, t: string, id: string, b: Schema["OrderDocumentInput"]) => tradeCall<Schema["OrderDocument"]>(c, "POST", t, `/orders/${seg(id)}/documents`, b),
+  milestones: (c: OrbitraSessionClient, t: string, inv: string) => tradeCall<Schema["Milestones"]>(c, "GET", t, `/invoices/${seg(inv)}/milestones`),
+  setMilestones: (c: OrbitraSessionClient, t: string, inv: string, b: Schema["MilestonesInput"]) => tradeCall<Schema["MilestonesRevision"]>(c, "POST", t, `/invoices/${seg(inv)}/milestones`, b),
+  addVerdict: (c: OrbitraSessionClient, t: string, inv: string, m: string, b: Schema["MilestoneVerdictInput"]) => tradeCall<Schema["MilestoneVerdict"]>(c, "POST", t, `/invoices/${seg(inv)}/milestones/${seg(m)}/verdicts`, b),
+  addSource: (c: OrbitraSessionClient, t: string, b: Schema["MilestoneSourceInput"]) => tradeCall<Schema["CreatedRecord"]>(c, "POST", t, "/milestone-sources", b),
+  revokeSource: (c: OrbitraSessionClient, t: string, id: string) => tradeCall<Schema["MilestoneSourceRevocation"]>(c, "POST", t, `/milestone-sources/${seg(id)}/revoke`),
+  checkBatch: (c: OrbitraSessionClient, t: string, csv: string) => tradeCall<Schema["InvoiceBatchPreview"]>(c, "POST", t, "/invoice-batches/dry-run", { csv }),
+  importBatch: (c: OrbitraSessionClient, t: string, csv: string, digest: string) => tradeCall<Schema["InvoiceBatchResult"]>(c, "POST", t, "/invoice-batches", { csv, digest }),
+  rights: (c: OrbitraSessionClient, t: string, a: string) => tradeCall<Schema["AllocationRights"]>(c, "GET", t, `/allocations/${seg(a)}/rights`),
+  cancelAllocation: (c: OrbitraSessionClient, t: string, a: string) => tradeCall<Schema["AllocationCancellation"]>(c, "POST", t, `/allocations/${seg(a)}/cancel`),
+  dispute: (c: OrbitraSessionClient, t: string, a: string, reason: string) => tradeCall<Schema["PaymentDispute"]>(c, "POST", t, `/allocations/${seg(a)}/disputes`, { reason }),
+  resolveDispute: (c: OrbitraSessionClient, t: string, d: string, resolution: string) => tradeCall<Schema["PaymentDisputeResolution"]>(c, "POST", t, `/disputes/${seg(d)}/resolve`, { resolution }),
+  createRecurring: (c: OrbitraSessionClient, t: string, b: Schema["RecurringInput"]) => tradeCall<Schema["CreatedRecord"]>(c, "POST", t, "/recurring", b),
+  recurring: (c: OrbitraSessionClient, t: string, id: string) => tradeCall<Schema["RecurringSchedule"]>(c, "GET", t, `/recurring/${seg(id)}`),
+  runRecurring: (c: OrbitraSessionClient, t: string, id: string) => tradeCall<Schema["RecurringRun"]>(c, "POST", t, `/recurring/${seg(id)}/run`),
+  skipRecurring: (c: OrbitraSessionClient, t: string, id: string) => tradeCall<Schema["RecurringSkip"]>(c, "POST", t, `/recurring/${seg(id)}/skip`),
+  stopRecurring: (c: OrbitraSessionClient, t: string, id: string) => tradeCall<Schema["RecurringStop"]>(c, "POST", t, `/recurring/${seg(id)}/stop`),
+  createPayroll: (c: OrbitraSessionClient, t: string, b: { period: string; asset: string; rows: Schema["PayrollExport"]["rows"] }) => tradeCall<Schema["PayrollRun"]>(c, "POST", t, "/payroll-runs", b),
+  payrollSummary: (c: OrbitraSessionClient, t: string, r: string) => tradeCall<Schema["PayrollSummary"]>(c, "GET", t, `/payroll-runs/${seg(r)}/summary`),
+  payrollExport: (c: OrbitraSessionClient, t: string, r: string) => tradeCall<Schema["PayrollExport"]>(c, "GET", t, `/payroll-runs/${seg(r)}/export`),
+  payslip: (c: OrbitraSessionClient, t: string, r: string, e: string) => tradeCall<Schema["Payslip"]>(c, "GET", t, `/payroll-runs/${seg(r)}/payslips/${seg(e)}`),
+  setExportRight: (c: OrbitraSessionClient, t: string, user: string, allow: boolean) => tradeCall<Schema["PayrollRight"]>(c, allow ? "PUT" : "DELETE", t, `/payroll-rights/${seg(user)}`),
+  createErp: (c: OrbitraSessionClient, t: string, publicKey: string) => tradeCall<Schema["CreatedRecord"]>(c, "POST", t, "/erp-connections", { publicKey }),
+  erpImport: (c: OrbitraSessionClient, t: string, con: string, b: Schema["ErpImportInput"]) => tradeCall<Schema["ErpImportResult"]>(c, "POST", t, `/erp-connections/${seg(con)}/imports`, b),
+  erpEvent: (c: OrbitraSessionClient, t: string, con: string, b: Schema["ErpEventInput"]) => tradeCall<Schema["ErpObject"]>(c, "POST", t, `/erp-connections/${seg(con)}/events`, b),
+  erpObject: (c: OrbitraSessionClient, t: string, con: string, ext: string) => tradeCall<Schema["ErpObject"]>(c, "GET", t, `/erp-connections/${seg(con)}/objects/${seg(ext)}`),
+  registerWebhook: (c: OrbitraSessionClient, t: string, url: string) => tradeCall<Schema["WebhookEndpoint"]>(c, "POST", t, "/webhook-endpoints", { url }),
+  verifyWebhook: (c: OrbitraSessionClient, t: string, id: string, b: Schema["WebhookVerifyInput"]) => tradeCall<Schema["WebhookVerification"]>(c, "POST", t, `/webhook-endpoints/${seg(id)}/verify`, b),
+  disableWebhook: (c: OrbitraSessionClient, t: string, id: string) => tradeCall<Schema["WebhookDisabled"]>(c, "DELETE", t, `/webhook-endpoints/${seg(id)}`),
+  webhookDeliveries: (c: OrbitraSessionClient, t: string, id: string) => tradeCall<Schema["WebhookDeliveryList"]>(c, "GET", t, `/webhook-endpoints/${seg(id)}/deliveries`),
+};

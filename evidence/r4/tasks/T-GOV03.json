@@ -1,0 +1,45 @@
+{
+ "task": "T-GOV03",
+ "mode": "LOCAL",
+ "generation": 1,
+ "baseSha": "0147ca4",
+ "branch": "work/TE01/g1",
+ "authority": {
+  "lease": "LOCAL_ONLY per D-070/D-071 prompt; lease file not independently read"
+ },
+ "status": "local only, TRIAL pending, no live proof",
+ "liveProof": false,
+ "unavailable": [
+  "TRIAL gate",
+  "separate reproduction by peer E08",
+  "C2 CI on final candidate",
+  "live/testnet proof"
+ ],
+ "assertion": "Tighten cap after independent quorum immediately. Hold exceeding new ceiling becomes unusable. Existing funded claim retains beneficiary and balance.",
+ "initialGap": "Tightening reused queue/activate path with no way to free capacity of holds left unusable by the new version; dispatch already returned Version for old-version holds but held capacity stayed locked until deadline.",
+ "changedPaths": [
+  "contracts/stellar/treasury-policy/src/lib.rs",
+  "tests/e01/E01-B.rs"
+ ],
+ "design": "Tightening (rules_loosen=false) queues with not_before=T and activates immediately with admin quorum (T-GOV02 path); one admin alone fails Auth. New permissionless release_stale(digest) voids a HELD hold whose version != current or whose gross > current per_intent, freeing held capacity and grant reservation only. Funding approvals / used-funding records are separate keys and are untouched.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "33 pass, 0 fail"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS"
+  }
+ ],
+ "mutationChecks": [
+  "release guard removed: killed",
+  "over-ceiling clause removed: survives (equivalent: holds are version-bound, so a version change already makes them stale)",
+  "funding_used clear on hold digest: survives (mutation targeted wrong digest; funded claim is a different key, assertion covers it only by key separation)"
+ ],
+ "openItems": [
+  "Funded-claim beneficiary/balance on the vault side is E02-owned; this task asserts only that policy-side funding records survive.",
+  "No dedicated event for release_stale beyond existing Released."
+ ],
+ "supersededTests": "none"
+}

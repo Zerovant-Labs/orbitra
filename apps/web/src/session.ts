@@ -12,6 +12,7 @@ import { SCREEN_STATES } from "./client";
 
 export type Ack = components["schemas"]["Ack"];
 export type AccountBinding = components["schemas"]["AccountBinding"];
+export type Incident = components["schemas"]["Incident"];
 export type AgentProposal = components["schemas"]["AgentProposal"];
 export type ApprovalRequest = components["schemas"]["ApprovalRequest"];
 export type AuditEvent = components["schemas"]["AuditEvent"];
@@ -347,7 +348,7 @@ export class OrbitraSessionClient {
   }
 
   async requestJson<T>(
-    method: "GET" | "POST" | "DELETE",
+    method: "GET" | "POST" | "PUT" | "DELETE",
     apiPath: string,
     options?: {
       body?: unknown;
@@ -1035,6 +1036,19 @@ export class OrbitraSessionClient {
     return data;
   }
 
+  async proposerAuthorization(
+    intentId: string,
+    body: components["schemas"]["ProposerAuthorizationRequest"],
+    idempotencyKey?: string
+  ): Promise<components["schemas"]["ProposerAuthorization"]> {
+    const { data } = await this.requestJson<components["schemas"]["ProposerAuthorization"]>(
+      "POST",
+      `/api/v1/intents/${encodeURIComponent(intentId)}/proposer-authorization`,
+      { body, requiresCsrf: true, idempotencyKey }
+    );
+    return data;
+  }
+
   async submitPreparationTransaction(
     params: Submit & { idempotencyKey?: string }
   ): Promise<Ack> {
@@ -1133,6 +1147,18 @@ export class OrbitraSessionClient {
     const { data } = await this.requestJson<PageResult<AuditEvent>>(
       "GET",
       `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/audit-events${this.pageQuery(cursor, limit)}`
+    );
+    return data;
+  }
+
+  async listIncidents(
+    treasuryId: string,
+    cursor?: string,
+    limit?: number
+  ): Promise<PageResult<Incident>> {
+    const { data } = await this.requestJson<PageResult<Incident>>(
+      "GET",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/incidents${this.pageQuery(cursor, limit)}`
     );
     return data;
   }
@@ -1787,3 +1813,41 @@ export const SESSION_DEFAULT_NETWORKS = {
   stellar: STELLAR_TESTNET_NETWORK,
   evm: SEPOLIA_NETWORK,
 } as const;
+
+export type SigningResumePlan =
+  | { readonly action: "NONE"; readonly reason: string }
+  | { readonly action: "POLL"; readonly reason: string; readonly queueSubmit: false }
+  | { readonly action: "SIGN"; readonly reason: string; readonly queueSubmit: false }
+  | { readonly action: "BLOCK"; readonly code: "FORBIDDEN" | "STATE_CONFLICT"; readonly reason: string };
+
+/**
+ * Decides how to continue an interrupted signing, on this or another device, from server state only.
+ * A submitted or unknown attempt is polled by its original reference; it is never prepared or submitted again.
+ * A fresh signature needs the expected wallet and an unexpired approval.
+ */
+export function planSigningResume(input: {
+  readonly status: Status;
+  readonly activeWallet: string;
+  readonly expectedWallet: string;
+  readonly approvalExpiresAt: string | null;
+  readonly nowMs: number;
+}): SigningResumePlan {
+  const { status } = input;
+  if (DEFAULT_TERMINAL_STATUSES.has(status)) {
+    return { action: "NONE", reason: "Intent is final; nothing to resume." };
+  }
+  if (["SUBMISSION_UNKNOWN", "SUBMITTED", "FINALIZED", "PENDING", "DELAYED"].includes(status)) {
+    return { action: "POLL", queueSubmit: false, reason: "Source attempt exists. Observe the original transaction; do not sign again." };
+  }
+  if (status !== "PREPARED" && status !== "AUTHORIZED" && status !== "RESERVED") {
+    return { action: "NONE", reason: "No signing step is pending for this status." };
+  }
+  const expiry = input.approvalExpiresAt === null ? Number.NaN : Date.parse(input.approvalExpiresAt);
+  if (!Number.isFinite(expiry) || expiry <= input.nowMs) {
+    return { action: "BLOCK", code: "STATE_CONFLICT", reason: "Authorization is stale or expired. Request a new approval before signing." };
+  }
+  if (!input.expectedWallet || input.activeWallet.toLowerCase() !== input.expectedWallet.toLowerCase()) {
+    return { action: "BLOCK", code: "FORBIDDEN", reason: "Connected wallet is not the authorized signer for this intent." };
+  }
+  return { action: "SIGN", queueSubmit: false, reason: "Authorized signer connected; sign once." };
+}

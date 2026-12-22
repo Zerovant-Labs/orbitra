@@ -48,6 +48,8 @@ pub enum Permission {
     Signer,
     Beneficiary,
     Admin,
+    // Independent payee reviewer (R4 operator duty); a maker-only admin cannot self-verify.
+    Reviewer,
 }
 
 #[derive(Clone, Debug)]
@@ -142,6 +144,19 @@ impl ApiError {
         )
     }
 
+    /// `reserve` needs the proposer's signature and no current, valid one is stored.
+    pub fn proposer_authorization_missing(trace_id: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::PolicyDenied,
+            "Cannot reserve: the proposer has not signed the authorization for this transfer.",
+            "Have the proposer sign the reserve authorization, then prepare the reservation again.",
+            false,
+            trace_id.into(),
+            None,
+        )
+    }
+
     pub fn invalid_amount(trace_id: impl Into<String>) -> Self {
         Self::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -175,6 +190,30 @@ impl ApiError {
             true,
             trace_id.into(),
             Some(retry_after.max(1)),
+        )
+    }
+
+    pub fn payee_stale(trace_id: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            ErrorCode::PayeeStale,
+            "The payee details changed.",
+            "Refresh the supplier and verify the current payee.",
+            false,
+            trace_id.into(),
+            None,
+        )
+    }
+
+    pub fn duty_conflict(trace_id: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            ErrorCode::DutyConflict,
+            "A different person must review this change.",
+            "Ask an independent operator.",
+            false,
+            trace_id.into(),
+            None,
         )
     }
 
@@ -311,6 +350,7 @@ pub struct AuthState {
     clock_offset_secs: Arc<AtomicI64>,
     fixed_now_secs: Arc<AtomicU64>,
     auth_signing_secret: Arc<RwLock<Option<[u8; 32]>>>,
+    webhook_key: Arc<RwLock<Option<[u8; 32]>>>,
     store: Arc<RwLock<AuthStore>>,
 }
 
@@ -351,6 +391,12 @@ impl AuthState {
             clock_offset_secs: Arc::new(AtomicI64::new(0)),
             fixed_now_secs: Arc::new(AtomicU64::new(0)),
             auth_signing_secret: Arc::new(RwLock::new(None)),
+            // Absent or malformed leaves no key, and every webhook secret operation refuses.
+            webhook_key: Arc::new(RwLock::new(
+                std::env::var("ORBITRA_WEBHOOK_SECRET_KEY")
+                    .ok()
+                    .and_then(|raw| crate::b08::unhex::<32>(raw.trim())),
+            )),
             store: Arc::new(RwLock::new(AuthStore::default())),
         }
     }
@@ -384,6 +430,16 @@ impl AuthState {
             state.spec_digest = spec_digest;
         }
         Ok(state)
+    }
+
+    /// The key that seals webhook signing secrets at rest.
+    pub(crate) fn webhook_key(&self) -> Option<[u8; 32]> {
+        *self.webhook_key.read().expect("webhook key read lock")
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_webhook_key_for_test(&self, key: Option<[u8; 32]>) {
+        *self.webhook_key.write().expect("webhook key write lock") = key;
     }
 
     pub fn set_auth_signing_secret_for_test(&self, secret: [u8; 32]) {
@@ -933,6 +989,7 @@ pub fn role_permits(role: &Role, perm: Permission) -> bool {
         Permission::Signer => matches!(role, Role::Admin | Role::Operator),
         Permission::Beneficiary => matches!(role, Role::Admin | Role::Operator),
         Permission::Admin => matches!(role, Role::Admin),
+        Permission::Reviewer => matches!(role, Role::Operator),
     }
 }
 
@@ -1082,6 +1139,23 @@ pub async fn read_limited_body(req: Request, trace_id: &str) -> Result<Bytes, Ap
         }
     }
     to_bytes(req.into_body(), MAX_BODY_BYTES)
+        .await
+        .map_err(|_| ApiError::too_large(trace_id))
+}
+
+/// Like `read_limited_body` with a caller-chosen cap (attachment upload only).
+pub async fn read_body_up_to(req: Request, max: usize, trace_id: &str) -> Result<Bytes, ApiError> {
+    if let Some(cl) = req.headers().get(header::CONTENT_LENGTH) {
+        let cl_val = cl
+            .to_str()
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .ok_or_else(|| ApiError::invalid_request(trace_id))?;
+        if cl_val > max {
+            return Err(ApiError::too_large(trace_id));
+        }
+    }
+    to_bytes(req.into_body(), max)
         .await
         .map_err(|_| ApiError::too_large(trace_id))
 }

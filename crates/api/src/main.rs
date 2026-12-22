@@ -1,14 +1,31 @@
 pub mod auth;
 pub mod auth_r3;
+pub mod b01;
+pub mod b02;
+pub mod b03;
+pub mod b04;
+pub mod b05;
+pub mod b06;
+pub mod b07;
+pub mod b08;
+pub mod b09;
+pub mod c01;
+pub mod c02;
+pub mod c03;
+pub mod c04;
+pub mod c05;
+pub mod c06;
 pub mod health;
 pub mod identity_r3;
 pub mod intents;
 pub mod org_r3;
 pub mod pg;
 pub mod prep_r3;
+pub mod proposer_auth;
 pub mod rails;
 pub mod ratelimit;
 pub mod reports;
+pub mod suppliers;
 pub mod treasury;
 
 pub use treasury::{AppState, BackendState};
@@ -1557,6 +1574,21 @@ async fn approve_intent(
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
+async fn proposer_authorization(
+    State(state): State<AppState>,
+    Path(intent_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    match state.backend {
+        Some(ref backend) => {
+            proposer_auth::proposer_authorization(&state.auth, backend, &intent_id, req, &trace_id)
+                .await
+        }
+        None => Err(ApiError::dependency_unavailable(trace_id)),
+    }
+}
+
 async fn prepare_intent(
     State(state): State<AppState>,
     Path(intent_id): Path<String>,
@@ -2143,6 +2175,331 @@ async fn funding_prepare(
     prep_r3::prepare_funding(&state.auth, backend, &treasury_id, req, &trace_id).await
 }
 
+macro_rules! backend_or_503 {
+    ($state:expr, $trace:expr) => {
+        $state
+            .backend
+            .as_ref()
+            .ok_or_else(|| ApiError::dependency_unavailable(&$trace))?
+    };
+}
+
+async fn suppliers_list(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    headers: HeaderMap,
+    RawQuery(raw_query): RawQuery,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    let q = parse_page_query(raw_query.as_deref(), "suppliers", false, &trace_id)?;
+    let (items, more) = suppliers::list_suppliers(
+        &state.auth,
+        backend,
+        &treasury_id,
+        q.offset,
+        q.limit,
+        &headers,
+        &trace_id,
+    )
+    .await?;
+    let next = if more {
+        encode_page_cursor("suppliers", q.offset + q.limit)
+    } else {
+        "END".to_owned()
+    };
+    page_json_response(Json(items), &next, &trace_id).await
+}
+
+async fn suppliers_create(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::create_supplier(&state.auth, backend, &treasury_id, req, &trace_id).await
+}
+
+async fn invoices_list(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    headers: HeaderMap,
+    RawQuery(raw_query): RawQuery,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    let q = parse_page_query(raw_query.as_deref(), "invoices", false, &trace_id)?;
+    let (items, more) = suppliers::list_invoices(
+        &state.auth,
+        backend,
+        &treasury_id,
+        q.offset,
+        q.limit,
+        &headers,
+        &trace_id,
+    )
+    .await?;
+    let next = if more {
+        encode_page_cursor("invoices", q.offset + q.limit)
+    } else {
+        "END".to_owned()
+    };
+    page_json_response(Json(items), &next, &trace_id).await
+}
+
+async fn invoices_create(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::create_invoice(&state.auth, backend, &treasury_id, req, &trace_id).await
+}
+
+async fn invoices_import(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::import_invoices(&state.auth, backend, &treasury_id, req, &trace_id).await
+}
+
+async fn invoice_decide(
+    State(state): State<AppState>,
+    Path((treasury_id, invoice_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::decide_invoice(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &invoice_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn plan_create(
+    State(state): State<AppState>,
+    Path((treasury_id, invoice_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::create_plan_route(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &invoice_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn plan_bind(
+    State(state): State<AppState>,
+    Path((treasury_id, plan_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::bind_plan_route(&state.auth, backend, &treasury_id, &plan_id, req, &trace_id).await
+}
+
+async fn allocation_reserve(
+    State(state): State<AppState>,
+    Path((treasury_id, invoice_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::reserve_allocation_route(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &invoice_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn allocation_dispatch_check(
+    State(state): State<AppState>,
+    Path((treasury_id, allocation_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::check_allocation_route(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &allocation_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn payees_list(
+    State(state): State<AppState>,
+    Path((treasury_id, supplier_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    RawQuery(raw_query): RawQuery,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    let q = parse_page_query(raw_query.as_deref(), "payees", false, &trace_id)?;
+    suppliers::list_payees(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &supplier_id,
+        q.offset,
+        q.limit,
+        &headers,
+        &trace_id,
+    )
+    .await
+}
+
+async fn payees_revise(
+    State(state): State<AppState>,
+    Path((treasury_id, supplier_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::revise_payee(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &supplier_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn payee_challenge_endpoint(
+    State(state): State<AppState>,
+    Path((treasury_id, payee_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::payee_challenge(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &payee_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn payee_verify_endpoint(
+    State(state): State<AppState>,
+    Path((treasury_id, payee_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::verify_payee(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &payee_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn attachment_upload(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::upload_attachment(&state.auth, backend, &treasury_id, req, &trace_id).await
+}
+
+async fn attachment_download(
+    State(state): State<AppState>,
+    Path((treasury_id, attachment_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::download_attachment(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &attachment_id,
+        &headers,
+        &trace_id,
+    )
+    .await
+}
+
+async fn share_create(
+    State(state): State<AppState>,
+    Path((treasury_id, intent_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    reports::create_share(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &intent_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn share_revoke(
+    State(state): State<AppState>,
+    Path((treasury_id, receipt_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    reports::revoke_share(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &receipt_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn share_verify(
+    State(state): State<AppState>,
+    Path(receipt_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    reports::verify_share(&state.auth, backend, &receipt_id, req, &trace_id).await
+}
+
 async fn fallback_not_found(State(state): State<AuthState>) -> Response {
     let mut resp = ApiError::not_found(state.next_trace_id()).into_response();
     apply_private_headers(resp.headers_mut());
@@ -2254,6 +2611,72 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
             "/api/v1/treasuries/{treasuryId}/delegations/{delegationId}/revoke",
             post(revoke_delegation),
         )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/suppliers",
+            get(suppliers_list).post(suppliers_create),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/invoices",
+            get(invoices_list).post(invoices_create),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/invoices/import",
+            post(invoices_import),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/decisions",
+            post(invoice_decide),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/suppliers/{supplierId}/payees",
+            get(payees_list).post(payees_revise),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/payees/{payeeId}/challenge",
+            post(payee_challenge_endpoint),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/payees/{payeeId}/verify",
+            post(payee_verify_endpoint),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/allocations",
+            post(allocation_reserve),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/plans",
+            post(plan_create),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/plans/{planId}/intents",
+            post(plan_bind),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/allocations/{allocationId}/dispatch-check",
+            post(allocation_dispatch_check),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/attachments",
+            post(attachment_upload).layer(axum::extract::DefaultBodyLimit::max(
+                suppliers::MAX_ATTACHMENT_BYTES + 1024,
+            )),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/attachments/{attachmentId}",
+            get(attachment_download),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/intents/{intentId}/shares",
+            post(share_create),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/shares/{receiptId}",
+            axum::routing::delete(share_revoke),
+        )
+        .route(
+            "/api/v1/public/receipts/{receiptId}/verify",
+            post(share_verify),
+        )
         .route("/api/v1/quotes", post(create_quote))
         .route(
             "/api/v1/treasuries/{treasuryId}/intents",
@@ -2264,6 +2687,10 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .route("/api/v1/intents/{intentId}/evaluate", post(evaluate_intent))
         .route("/api/v1/intents/{intentId}/approvals", post(approve_intent))
         .route("/api/v1/intents/{intentId}/prepare", post(prepare_intent))
+        .route(
+            "/api/v1/intents/{intentId}/proposer-authorization",
+            post(proposer_authorization),
+        )
         .route("/api/v1/intents/{intentId}/submit", post(submit_intent))
         .route("/api/v1/intents/{intentId}/cancel", post(cancel_intent))
         .route("/api/v1/intents/{intentId}/receipt", get(receipt_get))
@@ -2301,10 +2728,36 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
             "/api/v1/treasuries/{treasuryId}/funding/prepare",
             post(funding_prepare),
         )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/members",
+            get(b02::list_members),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/members/{userId}",
+            axum::routing::put(b02::put_member).delete(b02::delete_member),
+        )
+        .merge(b01::router())
+        .merge(b02::router())
+        .merge(b03::routes())
+        .merge(b05::router().merge(b06::router()))
+        .merge(b07::routes())
+        .merge(b08::routes())
+        .merge(c01::routes())
+        .merge(c02::routes())
+        .merge(c04::routes())
+        .merge(c05::routes())
+        .merge(b09::routes())
+        .merge(c06::routes())
+        .merge(b04::routes())
+        .merge(c03::routes())
         .fallback(fallback_not_found)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             persist_after_mutation,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            b02::grant_gate,
         ))
         .with_state(state)
 }
@@ -2333,10 +2786,12 @@ async fn persist_after_mutation(
             | "/api/v1/auth/select-organization"
     ) || (path.starts_with("/api/v1/treasuries/")
         && path.ends_with("/accounts/challenge"));
-    let is_mutation = !matches!(
-        *request.method(),
-        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
-    );
+    // Public share verification only reads; it must not take the mutation gate or trigger a snapshot sync.
+    let is_mutation = !path.starts_with("/api/v1/public/")
+        && !matches!(
+            *request.method(),
+            axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+        );
     // Broadcast commits claim and outcome via direct PostgreSQL transactions (AUD-002),
     // independent of HTTP status class (202/422/502). Never snapshot-sync or roll it back.
     if is_broadcast_route || is_direct_pg_auth_route {
@@ -2368,9 +2823,16 @@ async fn persist_after_mutation(
                     if let Some(prev) = rollback_snapshot {
                         if let Ok(mut guard) = backend.store.write() {
                             *guard = prev;
+                            // A refused claim left from an earlier request must not fail the next one.
+                            guard.pending_claims.clear();
                         }
                     }
                     let trace_id = state.auth.next_trace_id();
+                    if let Some(refused) = suppliers::idem_error(&err, &trace_id) {
+                        let mut resp = refused.into_response();
+                        apply_private_headers(resp.headers_mut());
+                        return resp;
+                    }
                     let safe_stage = err.split(':').next().unwrap_or("sync_error");
                     eprintln!("orbitra-api persist_after_mutation failed path={path} trace_id={trace_id} stage={safe_stage}");
                     let mut resp = ApiError::dependency_unavailable(trace_id).into_response();
@@ -2727,6 +3189,20 @@ fn sync_auth_from_backend(auth: &AuthState, backend: &BackendState) -> (usize, u
     (s.orgs.len(), s.users.len(), s.treasuries.len())
 }
 
+/// Sends nothing until a database and the webhook secret key are configured.
+fn spawn_webhook_sender(auth: &AuthState, backend: &BackendState) {
+    if backend.pg.is_none() {
+        return;
+    }
+    let (auth, backend) = (auth.clone(), backend.clone());
+    tokio::spawn(async move {
+        loop {
+            c04::send_due(&c04::PublicNet, &auth, &backend).await;
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        }
+    });
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mode_raw = std::env::var("ORBITRA_MODE").unwrap_or_else(|_| "LOCAL".into());
@@ -2762,6 +3238,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             auth.set_ready(true);
+            spawn_webhook_sender(&auth, &backend);
             let app = router_with_backend(auth, Some(backend));
             axum::serve(listener, app).await?;
         }
@@ -2812,6 +3289,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 auth_treasuries
             );
             auth.set_ready(true);
+            spawn_webhook_sender(&auth, &backend);
             let app = router_with_backend(auth, Some(backend));
             axum::serve(listener, app).await?;
         }
@@ -3345,3 +3823,51 @@ mod e06_c_tests;
 #[cfg(test)]
 #[path = "../../../tests/e06/E06-D.rs"]
 mod e06_d_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/B07.rs"]
+mod b07_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/B03.rs"]
+mod b03_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/B08.rs"]
+mod e06_b08_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/C04.rs"]
+mod e06_c04_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/B09.rs"]
+mod e06_b09_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/C06.rs"]
+mod e06_c06_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/C01.rs"]
+mod e06_c01_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/C02.rs"]
+mod e06_c02_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/C05.rs"]
+mod e06_c05_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/B04.rs"]
+mod e06_b04_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/C03.rs"]
+mod e06_c03_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/REVfix.rs"]
+mod e06_revfix_tests;

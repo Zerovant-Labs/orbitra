@@ -1,0 +1,4 @@
+{"task":"A01","mode":"LOCAL","generation":1,"baseSha":"1f626d0","case":"REL-16","result":"PASS locally",
+"proven":"proof matrix binds build, code, schema, contract, manifest/config and proof digests; one appended byte in each fails its own component (reason BUILD/CODE/SCHEMA/CONTRACT/MANIFEST/PROOF_DIGEST_MISMATCH, action RELEASE_STOP) and withholds completion; release-check.sh runs verify before the TESTNET gate so release stops before any live action",
+"tests":["tests/lead/provenance.mjs (12 pass)","CLI tamper of config/local.json exit 1"],
+"limit":"matrix is regenerated per release candidate (node scripts/proof-matrix.mjs generate); any later code change reads as drift by design. No signature over the matrix; independent finality fetch with released SDK is an integration step not run."}

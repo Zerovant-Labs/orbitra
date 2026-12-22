@@ -1,0 +1,21 @@
+{
+ "case": "GOV-20",
+ "task": "T-GOV20",
+ "level": "local boundary only",
+ "status": "local only, TRIAL pending, no live proof",
+ "assertion": "Replay accepted state before code change. Compare immutable claims and authorization. Mismatched artifact or altered permission blocks change. Service old liabilities.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "40 pass, 0 fail"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-treasury-policy --all-targets",
+   "result": "0 warnings"
+  }
+ ]
+}

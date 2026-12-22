@@ -254,6 +254,8 @@ Captures from local fixture runs (`docs/assets/screenshots/MANIFEST.md`), separa
 
 ### Capability matrix
 
+This matrix covers the deployed release. R4 work is listed [above](#r4-additions-local-only).
+
 Legend: **Contract** = on-chain code in this repo; **API** = route in `crates/api`; **UI** = page in `apps/web`; **Live** = exercised on public testnet with recorded evidence; **Local** = covered by unit/integration tests.
 
 | Capability | Contract | API | UI | Live evidence |
@@ -268,9 +270,24 @@ Legend: **Contract** = on-chain code in this repo; **API** = route in `crates/ap
 | Inbound CCTP USDC funding (assisted) | Yes | Yes | Yes | `L02`; `L-R3-05` `PENDING` |
 | Outbound LayerZero OFT (`ORBLZ`) & Axelar ITS (`ORBAX`) | Yes | Yes | Yes | `L06`, `L07`; `L-R3-06`/`L-R3-07` `PENDING` |
 | Ledger, audit events, reports, PostgreSQL reconciliation | n/a | Yes (`38` forced-RLS tables) | Yes | `L08`; `L-R3-12` `PENDING` |
-| Webhook subscriptions | n/a | Excluded in H (`/capabilities` reports `webhooks: false`) | No | Not in scope |
+| Webhook subscriptions | n/a | R4: signed delivery, tested with a local double only (`/capabilities` still reports `webhooks: false`) | No | None (local only) |
 | Orbitra CLI | No | No | No | Not provided. Use SDKs, `examples/`, `stellar` CLI and `scripts/testnet/` |
 | Autonomous agent dispatch | No | No | No | Not supported |
+
+---
+
+## R4 additions (local only)
+
+R4 code is merged into the integration branch. It is **not released, not deployed, not run on testnet and not independently reviewed**. All results are local or fixture-based.
+
+- **Treasury controls:** governance, weekly and monthly limits and holds, risk sources, exposure, valuation and stress, evidence and access.
+- **Payments:** suppliers and payees, invoices, ERP and batch import, mandates and orders, mandated funding.
+- **Settlement:** inbound attribution, segregated settlement plans, route comparison, forecasts.
+- **Agents and integration:** scoped proposal tools, SDK API version `1.4.0` (TypeScript and Rust), stored webhook endpoints.
+
+Several parts are inert: nothing delivers webhooks, nothing observes inbound payments or plan legs, and corridor and protocol qualification are blocked. See the [R4 status table](docs/ROADMAP.md#r4-local-work-not-released-not-verified-on-testnet) and [Limitations](docs/LIMITATIONS.md#4-r4-local-work).
+
+**Upgrading:** migration `0029` erases webhook secrets stored in plaintext and disables those endpoints. Set `ORBITRA_WEBHOOK_SECRET_KEY` and register the endpoints again.
 
 ---
 
@@ -284,7 +301,7 @@ Legend: **Contract** = on-chain code in this repo; **API** = route in `crates/ap
 <img src="docs/assets/diagrams/security-boundaries.svg" alt="Authorization and trust boundaries for admins, operator, agent, beneficiary, indexer and providers." width="100%">
 </p>
 
-- **Authority is on-chain.** PostgreSQL (`38/38` forced-RLS tables across `migrations/0001..0006`) and the indexer never create spend permission or fabricate receipt.
+- **Authority is on-chain.** PostgreSQL (forced RLS; `38/38` tables in the deployed R3 schema, `migrations/0001..0006`, with later migrations local only) and the indexer never create spend permission or fabricate receipt.
 - **Humans authorize.** Agents propose; approvers sign the exact intent digest (`ORBITRA/INTENT/1`); the proposer cannot approve its own intent.
 - **Cryptographic wallet auth & replay protection:** SEP-10 Ed25519 XDR (`Keypair.verify` + `ed25519-dalek`), EIP-4361 SIWE (EIP-191 low-S), OS CSPRNG nonces, strict `TESTNET` `ORBITRA_ORIGIN`, nonce and digest tracking on Stellar and `usedNonce`/`usedDigest` on `OrbitraVault`.
 - **Trust assumptions:** Circle attesters, LayerZero and Axelar infrastructure, Stellar and Sepolia RPC providers.

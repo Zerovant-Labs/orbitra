@@ -1,0 +1,24 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "task": "REL19",
+  "case": "REL-19",
+  "result": "PASS (local only)",
+  "status": "local only, TRIAL pending, no live proof",
+  "tests": [
+    "rel_19_fixture_served_and_reset_is_deterministic",
+    "rel_19_live_hosts_credentials_wallet_signing_and_rpc_unreachable"
+  ],
+  "expected": "sandbox transport serves only local fixtures; live hosts, credentials, wallet, signing, RPC refused; reset deterministic",
+  "mutationCheck": "3 mutants killed (scheme guard, credential guard, sign-path guard)",
+  "commands": [
+    "cargo test -p orbitra-sdk --test e07_suite"
+  ],
+  "unavailable": [
+    "integrated API/live proof",
+    "separate peer reproduction (E01)",
+    "CI C2 gate on final candidate"
+  ],
+  "migration": "additive only; old readers unchanged",
+  "note": "SDK-level guard: it proves the SandboxTransport cannot reach the network, not that a caller cannot pick another Transport; no sandbox credential issuance (API side, E06)"
+}

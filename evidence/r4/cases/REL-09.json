@@ -1,0 +1,7 @@
+{
+  "case": "REL-09",
+  "status": "LOCAL_PARTIAL",
+  "note": "digest drift detection tested locally; deployed degradation and restore rehearsal not run",
+  "evidence": "evidence/r4/tasks/A02.json",
+  "live": false
+}

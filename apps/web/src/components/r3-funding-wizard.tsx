@@ -2,9 +2,16 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
-import { FIXTURE_IDS, useTreasury } from "../client";
+import { FIXTURE_IDS, checkRouteRequest, useTreasury } from "../client";
 import { resolveBroadcastOutcome, verifyPrepared } from "../wallet";
 import { STELLAR_TESTNET_PASSPHRASE } from "../wallet-controller";
+
+/** Stellar-outbound route that carries each fundable asset. */
+function outboundRouteFor(asset: string): string {
+  if (asset.includes("ORBAX")) return "its-stellar-sepolia-orbax-v1";
+  if (asset.includes("ORBLZ")) return "oft-stellar-sepolia-orblz-v1";
+  return "cctp-stellar-sepolia-usdc-v1";
+}
 
 const ORBAX_STELLAR_ASSET =
   "stellar:testnet/credit/ORBAX:CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4";
@@ -165,6 +172,22 @@ export function R3FundingWizard() {
     if (draft && (phase === "UNKNOWN" || phase === "BROADCASTING")) {
       setMessage("Previous submission status is unconfirmed. Re-check status instead of sending again.");
       return;
+    }
+
+    const routeId = outboundRouteFor(asset);
+    const catalog = state.routesCatalog;
+    if (catalog && catalog.length > 0) {
+      const gate = checkRouteRequest({
+        route: routeId,
+        asset,
+        action: "TRANSFER",
+        cap: catalog.find((c) => c.route === routeId),
+        nowMs: Date.now(),
+      });
+      if (!gate.allowed) {
+        setMessage(`${gate.reason} ${gate.nextStep}`);
+        return;
+      }
     }
 
     let stage: FundingPhase = "PREPARING";

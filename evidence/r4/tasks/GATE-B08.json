@@ -1,0 +1,36 @@
+{
+ "task": "GATE-B08",
+ "mode": "LOCAL",
+ "baseSha": "2dd2051",
+ "authority": "D-079",
+ "status": "PENDING: not a signed gate",
+ "decision": "L0 local reproduction only; no gate passed, no release or claim enabled",
+ "cases": {
+  "B2B-06": "live_pg B08 passes",
+  "B2B-07": "live_pg B08 passes",
+  "B2B-08": "live_pg B08 passes",
+  "B2B-09": "live_pg B08 passes",
+  "B2B-10": "live_pg B08 passes",
+  "B2B-13": "live_pg B08 passes",
+  "B2B-14": "live_pg B08 passes"
+ },
+ "open": [
+  "No supplier login: supplier signature is relayed by a buyer member"
+ ],
+ "commands": [
+  "bash scripts/test-db.sh (ORBITRA_SLOT=9 ORBITRA_RUN_LIVE_PG_TESTS=1): rc 0, PostgreSQL 17.12, 107/107 tables forced RLS, live_pg 59 api + 19 indexer passed",
+  "cargo test -p orbitra-api: 178 passed, 59 ignored (run separately above)",
+  "cargo test -p orbitra-treasury-policy: 84 passed"
+ ],
+ "unavailable": [
+  "independent reproduction by E01 on a distinct session (L0 did this run)",
+  "signed human review",
+  "C2 CI on the final candidate",
+  "live or testnet proof",
+  "web/UI screen checks",
+  "restore-check, verify-worker, clippy, mutation checks"
+ ],
+ "liveProof": false,
+ "record": "evidence/lead/r4/B08.md",
+ "rollback": "Keep the capability disabled; retain data, readers, holds and claims."
+}

@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { EMPTY_STATE_COPY, SCREEN_STATES, formatAtomicAmount, resolveAssetDisplay, useTreasury, type Balance } from "../../client";
+import { EMPTY_STATE_COPY, SCREEN_STATES, formatAtomicAmount, resolveAssetDisplay, shownStatus, useTreasury, type Balance } from "../../client";
 import { AppFrame, FeedbackBanner } from "../app-shell";
-import { Asset, Card, CardHead, Icon, Kv, Pill, Stat, StatusBadge, Table, ButtonLink } from "../primitives";
+import { Asset, StatusNotice, Card, CardHead, Icon, Kv, Pill, Stat, StatusBadge, Table, ButtonLink } from "../primitives";
 import { ChainStrip } from "../chain-strip";
 import { RawAmountCell } from "../../controls";
 
@@ -67,7 +67,7 @@ export function AppOverviewView() {
     ["RECOVERABLE", "SUBMISSION_UNKNOWN", "DELAYED", "RECONCILIATION_REQUIRED", "ACTION_FAILED"].includes(i.intent.status)
   );
   const recoverable = intents.filter((i) => i.intent.status === "RECOVERABLE");
-  const completed = intents.filter((i) => i.intent.status === "COMPLETED");
+  const completed = intents.filter((i) => shownStatus(i) === "COMPLETED");
   const isEmpty = state.simulatedState === "empty";
   const staleBalances = balances.some((b) => b.stale);
   const name = activeTreasury?.name ?? "No treasury selected";
@@ -87,6 +87,16 @@ export function AppOverviewView() {
         </>
       }
     >
+      {exceptions.some((i) => i.intent.status === "SUBMISSION_UNKNOWN") ? (
+        <StatusNotice kind="interrupted" nextStep="Open the intent to compare persisted evidence. Payment stays unresolved.">
+          A {state.mode === "LOCAL" ? "LOCAL fixture " : ""}submission has unknown outcome.
+        </StatusNotice>
+      ) : null}
+      {recoverable.length > 0 ? (
+        <StatusNotice kind="recovery" nextStep="Review eligible claims in Recovery.">
+          {recoverable.length} funded transfer{recoverable.length === 1 ? "" : "s"} with the action unexecuted.
+        </StatusNotice>
+      ) : null}
       <div className="grid g4">
         <Stat label="Assets tracked" value={String(isEmpty ? 0 : balances.length)} foot="Observed balances" icon="layers" />
         <Stat
@@ -220,7 +230,7 @@ export function AppOverviewView() {
                   …{item.intent.id.slice(-6)}
                 </Link>,
                 <span key="s" className="small">{item.summary}</span>,
-                <StatusBadge key="st" status={item.intent.status} />,
+                <StatusBadge key="st" status={shownStatus(item)} />,
               ])}
             />
           )}

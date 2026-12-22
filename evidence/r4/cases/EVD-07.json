@@ -1,0 +1,14 @@
+{
+ "case": "V-EVD-07",
+ "task": "T-EVD07",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "assertions": [
+  {
+   "text": "Pin rule revision at obligation creation. New rule does not rewrite acceptance. Later revocation opens review before further credit.",
+   "test": "evd_07",
+   "result": "pass"
+  }
+ ]
+}

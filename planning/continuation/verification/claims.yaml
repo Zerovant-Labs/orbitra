@@ -1,0 +1,2286 @@
+L01:
+  journey: J01
+  route: policy
+  environment: TESTNET
+  version: 563cc69461721fc04ed391f0e806f5b3ff4a2f8f
+  owner: E01
+  expected: See original case
+  observed: Verified live Soroban contract WASM hashes for TreasuryPolicy (3bfa1d...), RailCctp (9416fd...), RailLayerzero
+    (0b1794...), and RailAxelar (91751e...) match target/wasm32v1-none/release/*.wasm, paired with Sepolia contracts and
+    pin_wasm/upgrade/set_rails txs.
+  evidenceClass: historical_testnet
+  reference: evidence/lead/live/L01.json
+  method: Reproduce source and destination identities against original manifest
+  reviewer: independent human pending
+  limitation: Public testnet only; shared TreasuryPolicy governance controlled by single test admin key.
+L02:
+  journey: J06
+  route: inbound USDC
+  environment: TESTNET
+  version: 563cc69461721fc04ed391f0e806f5b3ff4a2f8f
+  owner: E03
+  expected: See original case
+  observed: Verified Circle CCTP V2 Sepolia->Stellar inbound funding burn (0x1996...) -> Stellar mint_and_forward (3667...)
+    and Fast Transfer burn (0x8802...) -> Stellar mint (4f3d...) into treasury.
+  evidenceClass: historical_testnet
+  reference: evidence/lead/live/L02.json
+  method: Reproduce source and destination identities against original manifest
+  reviewer: independent human pending
+  limitation: Inbound CCTP funding transfer route has no downstream reclaim fallback on destination failure.
+L03:
+  journey: J03
+  route: outbound USDC
+  environment: TESTNET
+  version: 563cc69461721fc04ed391f0e806f5b3ff4a2f8f
+  owner: E02
+  expected: See original case
+  observed: Verified outbound 1.0000000 USDC dispatch on Stellar (fb38...) -> Circle Iris attestation -> Sepolia OrbitraVault.receiveCctp
+    (0x700c...) -> ReferenceDeposit.execute (0x9165...) -> withdraw (0x32b5...) settling with COMPLETED status and zero
+    remaining reclaim.
+  evidenceClass: historical_testnet
+  reference: evidence/lead/live/L03.json
+  method: Reproduce source and destination identities against original manifest
+  reviewer: independent human pending
+  limitation: Testnet USDC only; Circle Iris sandbox attestation latency applies.
+L04:
+  journey: J04
+  route: outbound USDC
+  environment: TESTNET
+  version: 563cc69461721fc04ed391f0e806f5b3ff4a2f8f
+  owner: E02
+  expected: See original case
+  observed: Verified over-cap 2.0000000 USDC Stellar dispatch (dc64...) -> Sepolia receiveCctp (0xabd3...) -> ReferenceDeposit
+    cap rejection marking RECOVERABLE (0x9638...) -> single exact beneficiary OrbitraVault.reclaim (0x1139...).
+  evidenceClass: historical_testnet
+  reference: evidence/lead/live/L04.json
+  method: Reproduce source and destination identities against original manifest
+  reviewer: independent human pending
+  limitation: Recovery reclaim applies strictly to outbound CCTP REFERENCE_DEPOSIT via OrbitraVault after timelock eligibility.
+L05:
+  journey: J06
+  route: negative controls
+  environment: TESTNET
+  version: 563cc69461721fc04ed391f0e806f5b3ff4a2f8f
+  owner: E04
+  expected: See original case
+  observed: 'Verified L1 FAILED reverts on Sepolia (duplicate replay 0x65da... and non-endpoint spoof 0xe587...) plus live
+    read-only Soroban --send=no simulations at ledger 6317915 returning ContractError #6 (Amount dust), #7 (Budget below
+    minimum), and #8 (missing Approval) with zero broadcast.'
+  evidenceClass: historical_testnet
+  reference: evidence/lead/live/L05.json
+  method: Reproduce source and destination identities against original manifest
+  reviewer: independent human pending
+  limitation: Soroban checks executed read-only via --send=no against active Policy(4) without submitting paid failed Stellar
+    transactions.
+L06:
+  journey: J06
+  route: ORBLZ
+  environment: TESTNET
+  version: 563cc69461721fc04ed391f0e806f5b3ff4a2f8f
+  owner: E04
+  expected: See original case
+  observed: Verified LayerZero V2 OFT lock-and-mint transfer of 1000000 atomic (0.1000000 ORBLZ on SAC CBLUMD...) via TreasuryPolicy
+    and RailLayerzero (8b16...) delivered autonomously to Sepolia OrbitraTestOFT (0x4478..., 100000 atomic minted) with
+    DEFAULT_LZ_RECEIVE_GAS=800000.
+  evidenceClass: historical_testnet
+  reference: evidence/lead/live/L06.json
+  method: Reproduce source and destination identities against original manifest
+  reviewer: independent human pending
+  limitation: TRANSFER only; relies on LayerZero Testnet DVN and Executor availability.
+L07:
+  journey: J06
+  route: ORBAX
+  environment: TESTNET
+  version: 563cc69461721fc04ed391f0e806f5b3ff4a2f8f
+  owner: E05
+  expected: See original case
+  observed: Verified Axelar ITS burn-and-mint transfer of 1000000 atomic (1.000000 ORBAX) via TreasuryPolicy and RailAxelar
+    (a121...) relayed through two-hop Axelar Hub path to Sepolia ORBAX InterchainToken (0xbace...).
+  evidenceClass: historical_testnet
+  reference: evidence/lead/live/L07.json
+  method: Reproduce source and destination identities against original manifest
+  reviewer: independent human pending
+  limitation: TRANSFER only; relays via two-hop SendToHub path stellar-2026-q1-2 -> axelar -> ethereum-sepolia.
+L08:
+  journey: J05
+  route: service
+  environment: historical local plus testnet references
+  version: 563cc69461721fc04ed391f0e806f5b3ff4a2f8f
+  owner: E06
+  expected: See original case
+  observed: Verified PostgreSQL 17 restart persistence locally (live_pg_e06_d_lifecycle_and_restart_hydration) and on live
+    VPS orbitra_testnet (5 live intents L02/L03/L04/L06/L07, 12 confirmed chain txs, 5 receipts, 1 RECLAIMED claim, 10 ledger
+    postings, 5 chained audits), orbitra-indexer daemon --once, systemd orbitra-api restart reload, and Rust/TS SDK live
+    HTTPS parity.
+  evidenceClass: historical_testnet
+  reference: evidence/lead/live/L08.json
+  method: Reproduce source and destination identities against original manifest
+  reviewer: independent human pending
+  limitation: Public TESTNET environment only; live API mutation quickstart uses signed wallet session cookies while read-only
+    health/routes run unauthenticated.
+L-R3-01:
+  journey: J01
+  route: org
+  environment: TESTNET
+  version: unbound R3
+  owner: E06
+  expected: Organization registration, invitation, epoch and tenant isolation
+  observed: Self-service SEP-10 org `R3 Live` (`b3e2593b-545c-46b5-b208-4b0aacb5fad3`) registered via Varial (`GBQP5DB5...PIHP3C`,
+    HTTP `201`); invite/cross-org/epoch checks pending
+  evidenceClass: current_partial
+  reference: docs/hackathon/proof-index.md#fresh-r3-live-proofs-l-r3-01l-r3-13
+  method: Verify independent facts and manifest before accepting signed report
+  reviewer: independent human pending
+  limitation: Historical partial notes do not bind the present commit. Missing evidence/r3/index.json.
+L-R3-02:
+  journey: J01
+  route: policy
+  environment: TESTNET
+  version: unbound R3
+  owner: E01
+  expected: Create and verify treasury code, constructor and signers
+  observed: User-signed `CreateContractV2` tx `946e0b472431c65dcfd77404ab6b4d16e3ee22d598d6ac45357f76b730a3318b` -> `CDSJ2VM6UWA6DWE67OTHUX2TD4JILQRO7Q2V2CBGAYLS73JKYKVDUG2A`
+    (`orb_treasury` `60c03fe9-d356-4b7b-8454-60ce68134a59`); funding tx pending
+  evidenceClass: current_partial
+  reference: docs/hackathon/proof-index.md#fresh-r3-live-proofs-l-r3-01l-r3-13
+  method: Verify independent facts and manifest before accepting signed report
+  reviewer: independent human pending
+  limitation: Historical partial notes do not bind the present commit. Missing evidence/r3/index.json.
+L-R3-03:
+  journey: J02
+  route: policy
+  environment: TESTNET
+  version: unbound R3
+  owner: E01
+  expected: Policy, approval and role boundaries
+  observed: Not yet executed
+  evidenceClass: unknown
+  reference: docs/hackathon/proof-index.md#fresh-r3-live-proofs-l-r3-01l-r3-13
+  method: Verify independent facts and manifest before accepting signed report
+  reviewer: independent human pending
+  limitation: Historical partial notes do not bind the present commit. Missing evidence/r3/index.json.
+L-R3-04:
+  journey: J03
+  route: outbound USDC
+  environment: TESTNET
+  version: unbound R3
+  owner: E03
+  expected: CCTP outbound attestation, actual receipt and reference credit
+  observed: Not yet executed
+  evidenceClass: unknown
+  reference: docs/hackathon/proof-index.md#fresh-r3-live-proofs-l-r3-01l-r3-13
+  method: Verify independent facts and manifest before accepting signed report
+  reviewer: independent human pending
+  limitation: Historical partial notes do not bind the present commit. Missing evidence/r3/index.json.
+L-R3-05:
+  journey: J06
+  route: inbound USDC
+  environment: TESTNET
+  version: unbound R3
+  owner: E03
+  expected: CCTP assisted typed forwarding and measured treasury delta
+  observed: Not yet executed
+  evidenceClass: unknown
+  reference: docs/hackathon/proof-index.md#fresh-r3-live-proofs-l-r3-01l-r3-13
+  method: Verify independent facts and manifest before accepting signed report
+  reviewer: independent human pending
+  limitation: Historical partial notes do not bind the present commit. Missing evidence/r3/index.json.
+L-R3-06:
+  journey: J06
+  route: ORBLZ
+  environment: TESTNET
+  version: unbound R3
+  owner: E04
+  expected: OFT lock and mint GUID
+  observed: Not yet executed
+  evidenceClass: unknown
+  reference: docs/hackathon/proof-index.md#fresh-r3-live-proofs-l-r3-01l-r3-13
+  method: Verify independent facts and manifest before accepting signed report
+  reviewer: independent human pending
+  limitation: Historical partial notes do not bind the present commit. Missing evidence/r3/index.json.
+L-R3-07:
+  journey: J06
+  route: ORBAX
+  environment: TESTNET
+  version: unbound R3
+  owner: E05
+  expected: ITS authenticated token transfer
+  observed: Not yet executed
+  evidenceClass: unknown
+  reference: docs/hackathon/proof-index.md#fresh-r3-live-proofs-l-r3-01l-r3-13
+  method: Verify independent facts and manifest before accepting signed report
+  reviewer: independent human pending
+  limitation: Historical partial notes do not bind the present commit. Missing evidence/r3/index.json.
+L-R3-08:
+  journey: J04
+  route: outbound USDC
+  environment: TESTNET
+  version: unbound R3
+  owner: E02
+  expected: Capacity rejection plus separate funded timelock case and beneficiary claim
+  observed: '`2.0 USDC` source burn dispatched (`79380e93502d0e28f6e701b7946b46f3190e90a40b9b0523e5b2060612a3caf2`), Iris
+    V2 attestation complete (`0xd3026f4704508094009ade6119f76711d8ad9b85d2e9474da43de430d9346be2`); `OrbitraVault.receiveCctp`
+    and `86400s` timelock reclaim pending partner run'
+  evidenceClass: current_partial
+  reference: docs/hackathon/proof-index.md#fresh-r3-live-proofs-l-r3-01l-r3-13
+  method: Verify independent facts and manifest before accepting signed report
+  reviewer: independent human pending
+  limitation: Historical partial notes do not bind the present commit. Missing evidence/r3/index.json.
+L-R3-09:
+  journey: J01
+  route: wallet
+  environment: TESTNET
+  version: unbound R3
+  owner: E08
+  expected: Wallet matrix including wrong account, refusal and altered payload
+  observed: '`/app` wallet discovery via `@creit.tech/stellar-wallets-kit` `2.8.0` (Varial, xBull, Hana, Albedo, LOBSTR,
+    lazy-loaded Stellar WalletConnect QR) + EIP-6963 (narrowed `SE-R3-01`); 5-wallet live tx matrix pending'
+  evidenceClass: unknown
+  reference: docs/hackathon/proof-index.md#fresh-r3-live-proofs-l-r3-01l-r3-13
+  method: Verify independent facts and manifest before accepting signed report
+  reviewer: independent human pending
+  limitation: Historical partial notes do not bind the present commit. Missing evidence/r3/index.json.
+L-R3-10:
+  journey: J05
+  route: outbound USDC
+  environment: TESTNET
+  version: unbound R3
+  owner: E06
+  expected: Lost submission response without repeat
+  observed: Not yet executed
+  evidenceClass: unknown
+  reference: docs/hackathon/proof-index.md#fresh-r3-live-proofs-l-r3-01l-r3-13
+  method: Verify independent facts and manifest before accepting signed report
+  reviewer: independent human pending
+  limitation: Historical partial notes do not bind the present commit. Missing evidence/r3/index.json.
+L-R3-11:
+  journey: J09
+  route: agent
+  environment: TESTNET
+  version: unbound R3
+  owner: E07
+  expected: Scoped proposal and revoked, concurrent and excessive negatives
+  observed: Not yet executed
+  evidenceClass: unknown
+  reference: docs/hackathon/proof-index.md#fresh-r3-live-proofs-l-r3-01l-r3-13
+  method: Verify independent facts and manifest before accepting signed report
+  reviewer: independent human pending
+  limitation: Historical partial notes do not bind the present commit. Missing evidence/r3/index.json.
+L-R3-12:
+  journey: J10
+  route: service
+  environment: TESTNET
+  version: unbound R3
+  owner: E06
+  expected: PostgreSQL restart, restore, exports and SDK parity
+  observed: Not yet executed
+  evidenceClass: unknown
+  reference: docs/hackathon/proof-index.md#fresh-r3-live-proofs-l-r3-01l-r3-13
+  method: Verify independent facts and manifest before accepting signed report
+  reviewer: independent human pending
+  limitation: Historical partial notes do not bind the present commit. Missing evidence/r3/index.json.
+L-R3-13:
+  journey: J10
+  route: web
+  environment: TESTNET
+  version: unbound R3
+  owner: E08
+  expected: Clean-profile desktop, mobile, accessibility and documentation
+  observed: Not yet executed
+  evidenceClass: unknown
+  reference: docs/hackathon/proof-index.md#fresh-r3-live-proofs-l-r3-01l-r3-13
+  method: Verify independent facts and manifest before accepting signed report
+  reviewer: independent human pending
+  limitation: Historical partial notes do not bind the present commit. Missing evidence/r3/index.json.
+V-SET-01:
+  journey:
+  - J06
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E03
+  expected: Match one finalized burn nonce, forwarder mint and typed hook to one unused approved receiver. Unsolicited or
+    two matches quarantine the balance. Replay credits zero.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-01.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-02:
+  journey:
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Swap leg 0 and 1 or raise sponsor by one atom. Require a new digest and zero inherited signatures.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-02.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-03:
+  journey:
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Preview 1 and 5 nonzero distinct recipients. Reject 0, 6, duplicate destinations and wrong networks before signing.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-03.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-04:
+  journey:
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: On 101 atoms reserve 11 fixed, divide 90 by 6000/4000 to 54 and 36. Reject fixed above net or bps sum 9999.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-04.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-05:
+  journey:
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Hash positions 0 and 1 on the same plan. IDs differ, replay is stable and reordering invalidates both.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-05.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-06:
+  journey:
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Apply A/B and reject C. Retry C concurrently with reclaim. Only one transfer of 999 succeeds and A/B remain
+    immutable.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-06.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-07:
+  journey: &id010
+  - J04
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Two tenants share an asset and have different claims. A cannot fund B or load B by ID. Reject debit above the
+    actual isolated balance.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-07.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-08:
+  journey: &id003
+  - J02
+  - J03
+  - J06
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Show fee and simulated destination delta at 59s. At expiry require refresh. RPC timeout returns unavailable
+    and no signable envelope.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-08.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-09:
+  journey:
+  - J03
+  - J06
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E03
+  expected: On 10000 gross compare provider 8 and sponsor 2 against cap 50. Excess by one atom fails. Gas never deducted
+    from principal.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-09.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-10:
+  journey:
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Reserve sponsor allowance once. Exhausted sponsor blocks submission. Switching to self-pay drops the old approval
+    and releases the unused reservation once.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-10.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-11:
+  journey:
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Bind address, code hash, version and operation. Unregister before dispatch and block new work. Preserve the
+    old beneficiary claim.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-11.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-12:
+  journey:
+  - J06
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Require one human-approved protocol deployment with independently queried beneficiary share increase. Missing
+    authenticated market or unchanged credit fails qualification.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-12.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-13:
+  journey:
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Minimum 100 shares, observe 99, wrong owner, partial pull or residual allowance in separate trials. Roll action
+    back and preserve original claim.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-13.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-14:
+  journey:
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Edit beneficiary before signing, discard hold after evidence and collect fresh quorum. Reject amendment once
+    dispatch could have occurred.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-14.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-15:
+  journey: &id002
+  - J02
+  - J03
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Convert 10000000 Stellar atoms to 1000000 Sepolia atoms. Reject 10000001. Allocate 11 atoms at 50/50 as 6 and
+    5.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-15.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-16:
+  journey:
+  - J05
+  - J06
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E03
+  expected: Reject inbound action, ORBAX reverse, ORBLZ USDC and message-only proof in UI, API and SDK. Stale health is
+    unknown.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-16.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-17:
+  journey:
+  - J06
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E03
+  expected: Reconcile official deployment, asset, fees, fresh mint, delay and beneficiary recovery drill on one proposed
+    direction. Fail gate on missing result.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-17.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-SET-18:
+  journey:
+  - J06
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E04
+  expected: Produce separate OFT and ITS custody diagrams and failure traces. No-go if no authenticated isolated claim with
+    an exact one-time payout.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/SET-18.json
+  method: claim, token delta and ordered provider events
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-01:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Two of three named admins sign one config digest. One admin plus a payment-only approver fails. Same human twice
+    contributes once.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-01.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-02:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Queue loosened cap at T with 86400s delay. Deny T+86399, allow T+86400 after quorum unless vetoed. Mixed changes
+    count as loosening.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-02.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-03:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Tighten cap after independent quorum immediately. Hold exceeding new ceiling becomes unusable. Existing funded
+    claim retains beneficiary and balance.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-03.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-04:
+  journey: &id001
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Guardian pauses only. Reject payment, recipient change, self-grant and unpause, including through delegated
+    endpoints.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-04.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-05:
+  journey: *id001
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Pause CCTP only. Valid ORBLZ dispatch on its own policy remains possible. CCTP observation and beneficiary reclaim
+    remain available.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-05.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-06:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Pause the identified USDC asset across every applicable treasury route and keep other issuers usable. Deny ticker-only
+    selection.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-06.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-07:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Disable an adapter between funding and execute. Suppress new deposits and retry against it. Reclaim remains
+    reachable under original vault rules.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-07.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-08:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Rotate one key in 2 of 3, reject a resulting 1-key set. Removed signer cannot complete old approvals or reactivate
+    an expired proposal.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-08.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-09:
+  journey: *id002
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Change policy, signer set, quote bounds, recipient or rail code individually. Every stale authorization fails
+    at dispatch even after successful preview.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-09.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-10:
+  journey:
+  - J02
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Member of org A guessing org B object receives 404. A treasury viewer cannot inherit signer powers from organization
+    membership.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-10.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-11:
+  journey:
+  - J02
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Treasury 100, department 40, used 35. Reserve 5 once. Next atom fails department even with spare parent budget.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-11.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-12:
+  journey:
+  - J02
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Count dispatches in (now−86400,now] and active holds once. Exclude exact left boundary. Race a hold at midnight
+    against a prior-day spend.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-12.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-13:
+  journey:
+  - J02
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Use UTC Monday 00:00 and first-of-month 00:00 inclusive resets. Intersect daily, weekly and monthly limits across
+    leap day.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-13.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-14:
+  journey:
+  - J02
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Aliases map to one verified supplier identity. Two 60 payments exceed 100 aggregate. Missing identity blocks
+    beneficiary-dependent approval.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-14.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-15:
+  journey:
+  - J02
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Two delegates share parent 100. Reserve 60 then reject 41, including parallel proposals with individual caps
+    above 41.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-15.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-16:
+  journey:
+  - J02
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Require heightened quorum at cumulative 100. Split 60+40 triggers the same threshold as 100. Recheck immediately
+    before dispatch.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-16.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-17:
+  journey:
+  - J02
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Hold 100, capture 40, expire 60 once. Reject capture of 61 and duplicate release. Unknown dispatch prevents
+    expiry release.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-17.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-18:
+  journey:
+  - J02
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Exception names one soft rule and exact digest. Two disjoint reviewers before expiry consume once. Never override
+    asset ban, wrong payee or insufficient funds.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-18.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-19:
+  journey:
+  - J02
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Two issuers share a ticker. Keep independent balances, convert liabilities upward with approved fresh observations
+    only. Stale price blocks dependent spend.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-19.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-GOV-20:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Replay accepted state before code change. Compare immutable claims and authorization. Mismatched artifact or
+    altered permission blocks change.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/GOV-20.json
+  method: policy record, authorizations and counters
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-01:
+  journey:
+  - J03
+  - J04
+  - J05
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Fixture 100 observed, 20 held, 10 already debited in flight gives 80 uncommitted. Do not deduct in-flight again
+    or duplicate across accounts.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-01.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-02:
+  journey:
+  - J02
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: With 22000 outstanding and 30000 cap, deny 9000. Lost response retains usage until proven resolution.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-02.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-03:
+  journey:
+  - J02
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Two providers share a network. Aggregate unique intent exposure once per network. Duplicate receipt does not
+    reduce it twice.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-03.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-04:
+  journey:
+  - J02
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: One provider across routes has 99 of 100 consumed. Deny 2 and return provider ID, used, requested and limit.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-04.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-05:
+  journey:
+  - J02
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Two open invoices for one supplier share exposure. A disputed allocation cannot free room for a duplicate supplier
+    alias.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-05.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-06:
+  journey:
+  - J02
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Divide finalized exposure by valued total for same snapshot only. Zero total or unknown valuation yields unknown
+    and no dependent approval.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-06.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-07:
+  journey:
+  - J02
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Require two independent sources, age at most 60s and spread at most 50 bps of lower positive price. Fail stale,
+    correlated and divergent pairs.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-07.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-08:
+  journey:
+  - J02
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: At 100 bps deviation hold dependent proposals. Three consecutive 30s samples within 50 bps plus operator acknowledgement
+    allow reevaluation.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-08.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-09:
+  journey: *id003
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Reject missing trustline, insufficient room, disabled authorization or actual freeze. Show clawback capability
+    separately from active restrictions.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-09.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-10:
+  journey: &id015
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: L0
+  expected: Change network, executable hash or critical dependency individually. Quarantine signing, preserve prior evidence
+    and independently safe withdrawals.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-10.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-11:
+  journey: *id003
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Decode wallet payload against the frozen commitment. Change recipient, token, chain, fee, action or signer and
+    fail before prompt.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-11.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-12:
+  journey: &id005
+  - J02
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Deny 25001 on 25000 limit. Require rule key, observed amount, threshold, timestamp and safe correction. Unknown
+    has no invented measurement.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-12.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-13:
+  journey:
+  - J02
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Replay a signed allow on another actor or quote. Reject expired, revoked and untrusted issuers. A valid verdict
+    cannot override local denial.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-13.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-14:
+  journey: &id004
+  - J05
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Stop probes for 91 seconds. Health becomes unknown. Resumed probe must show finality lag and incident overlay
+    before readiness.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-14.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-15:
+  journey:
+  - J02
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Three consecutive failed probes trip breaker. Require 5 minutes quiet, three good probes and recorded admin
+    reset. Never suppress observation.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-15.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-16:
+  journey: *id004
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Unknown submission creates one operator case with owner, first_seen and next review. Repeated notification updates
+    chronology only.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-16.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-17:
+  journey:
+  - J02
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Delay all receipts and double gas while all open claims execute. Report per-asset liquid shortfall, excluding
+    unavailable balances.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-17.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-RISK-18:
+  journey: *id005
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Re-evaluate archived inputs against original config digest. Changed rules require distinct verdict, preserve
+    original reason and time.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/RISK-18.json
+  method: timestamped facts and decision trace
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-AGT-01:
+  journey: &id006
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Two treasury-scoped actors cannot share proposal identity. New delegate can propose only. Direct sign, approve
+    and admin actions fail.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/AGT-01.json
+  method: grant, signed proposal and policy audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-AGT-02:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Window cap 1000 with 990 committed leaves 10. Reject 11. Released unused holds restore room, unresolved dispatch
+    remains consumed.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/AGT-02.json
+  method: grant, signed proposal and policy audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-AGT-03:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Vary merchant alias, contract, chain and action separately. Reject unverified aliases and grants for the wrong
+    asset.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/AGT-03.json
+  method: grant, signed proposal and policy audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-AGT-04:
+  journey: &id007
+  - J02
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Revoke or expire after proposal. Reserve and dispatch refuse it, including exact expiry with valid earlier simulation.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/AGT-04.json
+  method: grant, signed proposal and policy audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-AGT-05:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Bind one order digest, maximum total debit and expiration. Consume once. Replay or a one-atom increase fails.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/AGT-05.json
+  method: grant, signed proposal and policy audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-AGT-06:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Bind allow/hold/block to actor, rule revision and exact intent. Substituted actor, unsigned response or missing
+    decision fails closed.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/AGT-06.json
+  method: grant, signed proposal and policy audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-AGT-07:
+  journey: *id006
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Manual and delegated proposals use identical policy verdicts and simulation. Denied agent cannot call preparation
+    or self-approve.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/AGT-07.json
+  method: grant, signed proposal and policy audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-AGT-08:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Human reserves last 20 of department limit. Agent for that department cannot consume the same amount concurrently.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/AGT-08.json
+  method: grant, signed proposal and policy audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-AGT-09:
+  journey: *id007
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Two independent transactions compete for the last unit. Exactly one commits. Retry of winner reuses hold, loser
+    receives budget denial.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/AGT-09.json
+  method: grant, signed proposal and policy audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-AGT-10:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Local dummy merchant requests wrong domain, replay or one above allowance. No-go on any uncontrolled signing,
+    cumulative bypass or real network use.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/AGT-10.json
+  method: grant, signed proposal and policy audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-AGT-11:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Read/propose tools deny prompt-requested secret reads and privileged mutations. Verify no signer, filesystem
+    or general URL capability.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/AGT-11.json
+  method: grant, signed proposal and policy audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-AGT-12:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Permit only preauthorized route freeze for named trigger and TTL. Reject arbitrary payout, unpause or changing
+    own mandate.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/AGT-12.json
+  method: grant, signed proposal and policy audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-AGT-13:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Accept next sequence in signed epoch only. Duplicate returns prior result. Gap, old epoch or changed destination
+    is rejected.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/AGT-13.json
+  method: grant, signed proposal and policy audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-AGT-14:
+  journey: *id006
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Trace actor through proposal, rule version, intervention, intent, destination event and finance decision. Auditor
+    cannot see credentials.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/AGT-14.json
+  method: grant, signed proposal and policy audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-B2B-01:
+  journey: &id008
+  - J03
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Register supplier and approved network-specific USDC destination. Inactive supplier or identical ticker on another
+    network cannot receive approval.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/B2B-01.json
+  method: approved obligation revision, finance decision and journal
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-B2B-02:
+  journey: *id008
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Rotate v1 to v2. Invalidate affected pending authorizations atomically and require independent verification
+    before revised submission.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/B2B-02.json
+  method: approved obligation revision, finance decision and journal
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-B2B-03:
+  journey: *id008
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Owner signs one-use scoped control challenge. Reject replay, wrong wallet and self-review. Record method, verifier
+    and observation date.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/B2B-03.json
+  method: approved obligation revision, finance decision and journal
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-B2B-04:
+  journey: &id009
+  - J03
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Create INV-1042 with canonical amount, asset, due date and private digest. Reject unattached file, altered digest
+    and cross-tenant download.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/B2B-04.json
+  method: approved obligation revision, finance decision and journal
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-B2B-05:
+  journey: *id009
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Race normalized INV-1042 via UI, import and API. One row. Hold next payment pending finance, then accept 60
+    of 100 and allow at most 40.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/B2B-05.json
+  method: approved obligation revision, finance decision and journal
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-B2B-06:
+  journey:
+  - J03
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Supplier signs exact order revision. Reject old acceptance after price, destination or delivery change. Explicit
+    rejection holds payment.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/B2B-06.json
+  method: approved obligation revision, finance decision and journal
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-B2B-07:
+  journey:
+  - J03
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Compare authenticated order, invoice and accepted delivery by supplier, lines, quantities and currency. Any
+    mismatch blocks release.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/B2B-07.json
+  method: approved obligation revision, finance decision and journal
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-B2B-08:
+  journey:
+  - J03
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Milestones 30+30+40 on 100. Refuse revision to 41 on last milestone. Preserve accepted installments on amendment.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/B2B-08.json
+  method: approved obligation revision, finance decision and journal
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-B2B-09:
+  journey:
+  - J03
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Require two eligible independent sources. Contradictory valid verdicts enter dispute even when count threshold
+    is met.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/B2B-09.json
+  method: approved obligation revision, finance decision and journal
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-B2B-10:
+  journey:
+  - J03
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Dry-run 3 CSV rows with invalid amount and duplicate. Return row numbers without writes. Change one valid row
+    and reject stale batch digest.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/B2B-10.json
+  method: approved obligation revision, finance decision and journal
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-B2B-11:
+  journey:
+  - J03
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Generate one proposal per period, skip next then stop. No automatic dispatch. Recheck supplier, funding and
+    quorum each period.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/B2B-11.json
+  method: approved obligation revision, finance decision and journal
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-B2B-12:
+  journey:
+  - J03
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Employee sees own payslip only. Administrator sees aggregate equal to sum of permitted rows. Reject another
+    employee ID and unauthorized export.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/B2B-12.json
+  method: approved obligation revision, finance decision and journal
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-B2B-13:
+  journey:
+  - J03
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Cancel before handoff releases proven unused capacity once. Dispute after dispatch holds finance acceptance
+    and preserves beneficiary rights.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/B2B-13.json
+  method: approved obligation revision, finance decision and journal
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-B2B-14:
+  journey:
+  - J03
+  - J08
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: For acceptance, evidence, execution and recovery, test one second before and exactly at each boundary. Deadlines
+    never extinguish funded rights.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/B2B-14.json
+  method: approved obligation revision, finance decision and journal
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-B2B-15:
+  journey:
+  - J03
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Export all pages for INV-1042 and balance debits against credits by asset and leg. Match gross, actual fees,
+    net, liability, disposition and both transaction references.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/B2B-15.json
+  method: approved obligation revision, finance decision and journal
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-B2B-16:
+  journey:
+  - J03
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Replay same signed ERP ID and identical body to obtain existing obligation. Reject conflicting payload and reconcile
+    out-of-order events.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/B2B-16.json
+  method: approved obligation revision, finance decision and journal
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-EVD-01:
+  journey: &id011
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Verify detached bundle on clean host. Missing event, conflicting ledger or stale manifest yields separate result
+    and no completion.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/EVD-01.json
+  method: verified bundle and access audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-EVD-02:
+  journey: *id010
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Every receipt includes one or more leg records. Remove even a single-leg beneficiary, event index or finality
+    reference to fail completeness.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/EVD-02.json
+  method: verified bundle and access audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-EVD-03:
+  journey: *id011
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Rebuild commitment from canonical fields. Reorder legs or change fee, policy or obligation to reject verification.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/EVD-03.json
+  method: verified bundle and access audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-EVD-04:
+  journey:
+  - J08
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Revoke source key at time T. Reject new verdicts after T and flag earlier contested evidence for human review
+    without deleting it.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/EVD-04.json
+  method: verified bundle and access audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-EVD-05:
+  journey:
+  - J08
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Two keys controlled by one operator contribute one vote. Require two independent eligible operators over the
+    same evidence digest.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/EVD-05.json
+  method: verified bundle and access audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-EVD-06:
+  journey:
+  - J08
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Same stable payment via two provider versions concurrently creates one consumption row. Conflicting amount triggers
+    dispute.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/EVD-06.json
+  method: verified bundle and access audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-EVD-07:
+  journey:
+  - J08
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Pin rule revision at obligation creation. New rule does not rewrite acceptance. Later revocation opens review
+    before further credit.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/EVD-07.json
+  method: verified bundle and access audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-EVD-08:
+  journey:
+  - J08
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Select status only. Verify disclosed signature and provenance while hidden values remain unverified. No private
+    field in payload or logs.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/EVD-08.json
+  method: verified bundle and access audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-EVD-09:
+  journey:
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Measure linkage by timing, amount and graph against a declared synthetic baseline. No privacy release on persistent
+    linkage or missing review.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/EVD-09.json
+  method: verified bundle and access audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-EVD-10:
+  journey:
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Test synthetic recipient, expiry, approved eligibility root and unique nullifier. No-go on reuse, substitution,
+    censorship ambiguity or unavailable review.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/EVD-10.json
+  method: verified bundle and access audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-EVD-11:
+  journey:
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Compare provider-signed and zkTLS fixture provenance against disputed delivery. Neither alone proves physical
+    delivery. No-go if dispute policy absent.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/EVD-11.json
+  method: verified bundle and access audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-EVD-12:
+  journey:
+  - J08
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Limit auditor to named objects and expiry. Revoke before second read, log refusal, disclose that existing copies
+    remain.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/EVD-12.json
+  method: verified bundle and access audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-EVD-13:
+  journey:
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Search shared bytes and metadata for invoice numbers, attachment hash, deterministic IDs, wallet and explorer
+    links. Revoke access and deny future reads.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/EVD-13.json
+  method: verified bundle and access audit
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-LIQ-01:
+  journey:
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Mandates bind each exact source and asset. Revoked contributor cannot participate even after a successful preview.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/LIQ-01.json
+  method: mandate, snapshot and balance deltas
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-LIQ-02:
+  journey:
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: For weights 1:2 and amount 10 allocate 3 and 7 using bounded remainders. If cap 6 on second, raise uncovered
+    1 before redistribution.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/LIQ-02.json
+  method: mandate, snapshot and balance deltas
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-LIQ-03:
+  journey:
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Refuse shortfall transfer to another contributor without explicit redistribution permission and sufficient leftover
+    capacity.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/LIQ-03.json
+  method: mandate, snapshot and balance deltas
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-LIQ-04:
+  journey:
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Return unused 3 to actual contributor in original asset with one refund event. Destination reclaim cannot satisfy
+    a source refund.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/LIQ-04.json
+  method: mandate, snapshot and balance deltas
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-LIQ-05:
+  journey:
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Threshold 100 by T. At T with 99, prevent dispatch and unwind eligible commitments once. Unknown submissions
+    stay held.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/LIQ-05.json
+  method: mandate, snapshot and balance deltas
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-LIQ-06:
+  journey:
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Cross floor once to create proposal. Repeated probes within 3600s produce none. Revalidate policy and pending
+    receipts.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/LIQ-06.json
+  method: mandate, snapshot and balance deltas
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-LIQ-07:
+  journey:
+  - J03
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Reproduce signed participant gross and net ledgers with zero per-asset residual. No-go if default loss allocation
+    or consent is ambiguous.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/LIQ-07.json
+  method: mandate, snapshot and balance deltas
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-LIQ-08:
+  journey:
+  - J03
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Compare both legs to signed minimums, deadlines and failure domains. No atomicity claim if either leg can commit
+    alone.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/LIQ-08.json
+  method: mandate, snapshot and balance deltas
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-LIQ-09:
+  journey:
+  - J02
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Forecast per asset from due invoices and unsettled allocations. Compare mean absolute error to unchanged-balance
+    baseline on held-out dates.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/LIQ-09.json
+  method: mandate, snapshot and balance deltas
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-LIQ-10:
+  journey:
+  - J06
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Compare only identical asset identity, direction, operation, finality and recovery class. Current dissimilar
+    rails return no comparable option.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/LIQ-10.json
+  method: mandate, snapshot and balance deltas
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-LIQ-11:
+  journey:
+  - J06
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Over 30 days show submitted, delivered, action-complete, delayed, unresolved and recovered counts with explicit
+    denominator. Pending never success.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/LIQ-11.json
+  method: mandate, snapshot and balance deltas
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-LIQ-12:
+  journey:
+  - J02
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Use later finalized outcomes for validation. Abstain under 30 comparable observations or without improvement
+    on baseline. No authorization input.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/LIQ-12.json
+  method: mandate, snapshot and balance deltas
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-01:
+  journey: &id012
+  - J04
+  - J05
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E08
+  expected: Wallet-free Lab switches roles, exercises named cases and resets seed. Assert no calls to signing providers
+    and no testnet totals.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-01.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-02:
+  journey: *id012
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E08
+  expected: Replay sanitized historical input against pinned versions. Alter revision and refuse parity. Label simulated,
+    historical and live separately.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-02.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-03:
+  journey: *id012
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E08
+  expected: Inject outage, delayed finality, stale quote, capacity failure and lost response. Timeouts cannot satisfy an
+    expected contract rejection.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-03.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-04:
+  journey: &id013
+  - J04
+  - J05
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: For every invariant run positive and one mutated negative. Link stable error and visible journal or receipt
+    consequence to each case.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-04.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-05:
+  journey: *id013
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Record PRNG seed and event sequence for shuffled duplicates, rounding and concurrent retries. Same seed reproduces
+    classification.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-05.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-06:
+  journey:
+  - J07
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E02
+  expected: Check 1–5 legs, bps bounds, fees and conservation over exhaustive small values plus maximum integers. Publish
+    range and exclusions.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-06.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-07:
+  journey:
+  - J02
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Compare Rust, contract, TypeScript and browser snapshots byte-for-byte on minimums, fee scale, thresholds and
+    denial reason.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-07.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-08:
+  journey:
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Replay previous deployed history on isolated fork, compare storage, auth decisions, balances and claim recovery.
+    Block unexplained change.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-08.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-09:
+  journey: &id016
+  - J05
+  - J09
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: L0
+  expected: Substitute WASM or config digest. Disable affected preparation, then restore verified dependency and rerun checks
+    before reset.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-09.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-10:
+  journey:
+  - J05
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E01
+  expected: Archive persistent entries and restart indexer. Restore claim references and prove original evidence still prevents
+    double consumption.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-10.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-11:
+  journey: &id014
+  - J05
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Delay and remove an EVM observation. Rewind to common ancestor, append adjustment, preserve audit history. Stellar
+    gap triggers rescan.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-11.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-12:
+  journey: *id014
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Terminate process before and after transaction persistence. Recover one outbox effect, one event and one posting
+    with no blind resubmission.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-12.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-13:
+  journey: *id004
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Rate-limit probes, time out provider and alert on stale evidence. Record incident resolution and next healthy
+    observation.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-13.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-14:
+  journey:
+  - J03
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E06
+  expected: Verify endpoint ownership. Block local/private targets and redirects. Reject replayed signatures. Rehearse full
+    30-day retry policy with accelerated clock.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-14.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-15:
+  journey:
+  - J06
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Run versioned Rust and TS proposal-to-receipt examples on clean host. Typed stale, denied and incomplete results
+    match API.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-15.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-16:
+  journey: *id015
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: L0
+  expected: Change build, schema, contract, manifest or proof digest individually. Stop release before any live action.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-16.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-17:
+  journey: *id016
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: L0
+  expected: Time pause, backup recovery, replay and reconciliation on isolated DB. Unknown transaction remains blocked and
+    beneficiary claim serviceable.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-17.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-18:
+  journey: *id011
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Offline verifies bundle integrity only. Remove finality, block RPC or substitute chain and refuse current finality.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-18.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-19:
+  journey:
+  - J06
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: E07
+  expected: Reset isolated developer fixtures. Verify production credentials, live RPC and wallet calls are unreachable.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-19.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.
+V-REL-20:
+  journey:
+  - J01
+  - J02
+  - J03
+  - J04
+  - J05
+  - J06
+  - J07
+  - J08
+  - J09
+  - J10
+  route: see case and spec/route-matrix.yaml where applicable
+  environment: LOCAL then authorized TESTNET where applicable
+  version: unreleased R4
+  owner: L0
+  expected: Every enabled claim has matching revision, assets, direction, authority, positive proof, exact negative and
+    recovery or explicit unsupported result.
+  observed: pending
+  evidenceClass: unknown
+  reference: evidence/r4/cases/REL-20.json
+  method: reproducible run log, independent state readback and receipt
+  reviewer: independent human pending
+  limitation: Planned evidence location only. No live inference.

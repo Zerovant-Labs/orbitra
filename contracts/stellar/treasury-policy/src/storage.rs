@@ -2,12 +2,13 @@ use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     contracterror, contractevent, contracttype, symbol_short,
     token::TokenClient,
-    Address, Bytes, BytesN, Env, IntoVal, InvokeError, Symbol, Val, Vec,
+    xdr::ToXdr,
+    Address, Bytes, BytesN, Env, IntoVal, InvokeError, Symbol, TryFromVal, Val, Vec,
 };
 
 pub const MAX_ADMINS: u32 = 8;
 pub const MAX_OPERATORS: u32 = 8;
-pub const MAX_RAILS: u32 = 4;
+pub const MAX_GUARDIANS: u32 = 4;
 pub const MAX_LIST_ENTRIES: u32 = 8;
 pub const MAX_ASSET_BYTES: u32 = 150;
 pub const MAX_BENEFICIARY_BYTES: u32 = 64;
@@ -49,6 +50,11 @@ pub const ACTION_TRANSFER: u32 = 0;
 pub const ACTION_REFERENCE_DEPOSIT: u32 = 1;
 
 const DOMAIN_INTENT: &[u8] = b"ORBITRA/INTENT/1\0";
+const DOMAIN_INTENT_V2: &[u8] = b"ORBITRA/INTENT/2\0";
+const DOMAIN_CFG: &[u8] = b"ORBITRA/CFG/1\0";
+const DOMAIN_STATE: &[u8] = b"ORBITRA/STATE/1\0";
+const DOMAIN_LEGS: &[u8] = b"ORBITRA/LEGS/1\0";
+pub const MAX_LEGS: u32 = 5;
 const DOMAIN_POLICY: &[u8] = b"ORBITRA/POLICY/1\0";
 
 #[contracterror]
@@ -71,6 +77,8 @@ pub enum ContractError {
     Provider = 14,
     Capacity = 15,
     Resource = 16,
+    Leg = 17,
+    Quote = 18,
 }
 
 #[contracttype]
@@ -90,6 +98,167 @@ pub struct Rules {
     pub minimum: i128,
     pub threshold: u32,
     pub approvers: Vec<Address>,
+}
+
+/// AUD-37: one optional rail contract per outbound route, so a rail can never move to another route
+/// by its position in a list.
+#[contracttype]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RailSlots {
+    pub cctp: Option<Address>,
+    pub oft: Option<Address>,
+    pub its: Option<Address>,
+}
+
+impl RailSlots {
+    /// The wired rail contracts, for the uniqueness and role-separation checks.
+    pub fn wired(&self, env: &Env) -> Vec<Address> {
+        let mut out = Vec::new(env);
+        for rail in [&self.cctp, &self.oft, &self.its].into_iter().flatten() {
+            out.push_back(rail.clone());
+        }
+        out
+    }
+}
+
+/// GOV-02: a queued policy version. Loosening waits `LOOSEN_DELAY_SECS`; tightening is immediate
+/// once the admin quorum signs. Any admin may veto, which blocks activation until cancelled.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PendingPolicy {
+    pub version: u32,
+    pub rules: Rules,
+    pub digest: BytesN<32>,
+    pub queued_at: u64,
+    pub not_before: u64,
+    pub loosening: bool,
+    pub vetoed: bool,
+}
+
+pub const LOOSEN_DELAY_SECS: u64 = 86_400;
+
+/// GOV-11/15: a shared budget pool. Members (department staff or sibling delegate agents) draw
+/// from one cap; the pool sits under the policy exposure ceiling (sum of caps <= exposure).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PoolDef {
+    pub id: BytesN<32>,
+    pub cap: i128,
+    pub members: Vec<Address>,
+}
+
+/// GOV-12: one dispatched spend inside the rolling 24h window.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RollEntry {
+    pub ts: u64,
+    pub amount: i128,
+}
+
+pub const ROLL_WINDOW_SECS: u64 = 86_400;
+pub const MAX_ROLL_ENTRIES: u32 = 128;
+
+/// Sum of dispatched spends in the window (now - 86400, now]; the exact left boundary is excluded.
+pub fn roll_sum(log: &Vec<RollEntry>, now: u64) -> Result<i128, ContractError> {
+    let mut sum: i128 = 0;
+    for e in log.iter() {
+        if e.ts <= now && e.ts.saturating_add(ROLL_WINDOW_SECS) > now {
+            sum = sum.checked_add(e.amount).ok_or(ContractError::Budget)?;
+        }
+    }
+    Ok(sum)
+}
+
+/// GOV-14: one verified supplier identity and every typed payee address (alias) that pays it.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PayeeGroup {
+    pub id: BytesN<32>,
+    pub aliases: Vec<Bytes>,
+}
+
+/// Limits added on top of the frozen `Rules`. Every change needs the admin quorum. An amount of 0
+/// switches that limit off.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Limits {
+    /// GOV-14: lifetime committed amount (held plus dispatched) allowed per payee group.
+    pub payee_cap: i128,
+    pub groups: Vec<PayeeGroup>,
+    /// GOV-16: once rolling 24h spend plus holds reaches this amount, `risk_quorum` approvals are
+    /// needed instead of the policy threshold.
+    pub risk_at: i128,
+    pub risk_quorum: u32,
+    /// GOV-13: calendar limits in UTC. Weeks start Monday 00:00, months on the 1st at 00:00.
+    pub weekly: i128,
+    pub monthly: i128,
+}
+
+/// GOV-18: a reviewed waiver of one soft rule for one intent digest.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RuleException {
+    pub rule: u32,
+    pub until: u64,
+    pub reviewers: Vec<Address>,
+}
+
+/// The only rules an exception may waive. Every other check is a hard ban.
+pub const SOFT_WEEKLY: u32 = 1;
+pub const SOFT_MONTHLY: u32 = 2;
+pub const SOFT_PAYEE_CAP: u32 = 3;
+pub const EXCEPTION_REVIEWERS: u32 = 2;
+
+/// UTC day index of the Monday that starts this day's week (day 0 was a Thursday).
+pub fn week_start_day(day: u64) -> u64 {
+    day.saturating_sub((day + 3) % 7)
+}
+
+/// UTC day index of the first day of this day's month (proleptic Gregorian, days since 1970-01-01).
+pub fn month_start_day(day: u64) -> u64 {
+    let z = day + 719_468; // days since 0000-03-01
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let month = (5 * doy + 2) / 153; // March = 0
+    let day_of_month = doy - (153 * month + 2) / 5; // 0-based
+    day.saturating_sub(day_of_month)
+}
+
+pub const MAX_PAYEE_GROUPS: u32 = 16;
+pub const MAX_PAYEE_ALIASES: u32 = 4;
+
+pub const MAX_POOLS: u32 = 8;
+pub const MAX_POOL_MEMBERS: u32 = 8;
+
+/// True unless `new` is provably no wider than `old` on every axis. Mixed changes count as
+/// loosening; anything not comparable (asset change) also fails closed to loosening.
+pub fn rules_loosen(old: &Rules, new: &Rules) -> bool {
+    fn superset<
+        T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>
+            + soroban_sdk::IntoVal<Env, soroban_sdk::Val>
+            + Clone
+            + PartialEq,
+    >(
+        old: &Vec<T>,
+        new: &Vec<T>,
+    ) -> bool {
+        new.iter().any(|x| !old.contains(&x))
+    }
+    new.asset != old.asset
+        || new.start < old.start
+        || new.end > old.end
+        || new.per_intent > old.per_intent
+        || new.daily > old.daily
+        || new.exposure > old.exposure
+        || new.fee_cap > old.fee_cap
+        || new.native_cap > old.native_cap
+        || new.minimum < old.minimum
+        || new.threshold < old.threshold
+        || superset(&old.routes, &new.routes)
+        || superset(&old.beneficiaries, &new.beneficiaries)
+        || superset(&old.actions, &new.actions)
+        || superset(&old.approvers, &new.approvers)
 }
 
 #[contracttype]
@@ -137,6 +306,48 @@ pub struct BoundIntent {
     pub deadline: u64,
 }
 
+/// One payee leg of an `ORBITRA/INTENT/2` intent (mirrors `orbitra_domain::IntentLeg`).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LegV2 {
+    pub position: u32,
+    pub payee_version_digest: BytesN<32>,
+    pub network: Bytes,
+    /// D-070 typed beneficiary: kind byte + payload (0x01 EVM 20 B, 0x02 Stellar 32 B).
+    pub beneficiary: Bytes,
+    /// 1 = fixed, 2 = bps.
+    pub allocation_kind: u32,
+    pub value: i128,
+    pub minimum: i128,
+    pub action: u32,
+    pub adapter_version_hash: BytesN<32>,
+}
+
+/// The v2 tail of `ORBITRA/INTENT/2`; the v1 body stays in `BoundIntent`.
+/// `source_scale`, `dest_scale`, `sponsor_bps`, `total_fee_bps` are range-checked to u8/u16.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IntentV2Tail {
+    pub policy_authority_epoch: u64,
+    pub route_config_revision: u64,
+    pub source_scale: u32,
+    pub dest_scale: u32,
+    pub vault_identity: BytesN<32>,
+    pub adapter_code_hash: BytesN<32>,
+    pub rule_snapshot: BytesN<32>,
+    pub obligation_commitment: BytesN<32>,
+    pub payee_version_digest: BytesN<32>,
+    pub quote_valid_until: u64,
+    pub max_quote_age: u64,
+    pub provider_fee_ceiling: i128,
+    pub requested_sponsor_fee: i128,
+    pub sponsor_ceiling: i128,
+    pub sponsor_bps: u32,
+    pub total_fee_bps: u32,
+    pub fee_payer_commitment: BytesN<32>,
+    pub legs: Vec<LegV2>,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ApprovalKey {
@@ -175,6 +386,23 @@ pub enum DataKey {
     Lifetime(Bytes),
     Funding(ApprovalKey),
     FundUsed(BytesN<32>),
+    RailsRev,
+    HoldRails(BytesN<32>),
+    Guardians,
+    RoutePause,
+    HoldV2(BytesN<32>),
+    CfgThreshold,
+    CfgSeq,
+    Pending,
+    PausedAssets,
+    AdminsVer,
+    Pools,
+    RollOn,
+    RollLog,
+    Limits,
+    HoldCharges(BytesN<32>),
+    Exception(BytesN<32>),
+    HoldCount,
 }
 
 #[contractevent(topics = ["orb1", "Initialized"])]
@@ -286,6 +514,13 @@ pub struct RailsUpdated {
     pub count: u32,
 }
 
+#[contractevent(topics = ["orb1", "RoutePauseChanged"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RoutePauseChanged {
+    pub route: u32,
+    pub paused: bool,
+}
+
 /// Abstracts Soroban host storage, ledger, auth, resource ceiling checks, and event emission
 /// so contract logic runs identically on-chain and inside hostless unit harnesses.
 pub trait PolicyBackend {
@@ -305,8 +540,8 @@ pub trait PolicyBackend {
     fn set_admins(&mut self, admins: &Vec<Address>) -> Result<(), ContractError>;
     fn get_operators(&self) -> Result<Vec<Address>, ContractError>;
     fn set_operators(&mut self, operators: &Vec<Address>) -> Result<(), ContractError>;
-    fn get_rails(&self) -> Result<Vec<Address>, ContractError>;
-    fn set_rails(&mut self, rails: &Vec<Address>) -> Result<(), ContractError>;
+    fn get_rails(&self) -> Result<RailSlots, ContractError>;
+    fn set_rails(&mut self, rails: &RailSlots) -> Result<(), ContractError>;
     fn get_epoch(&self) -> Result<BytesN<32>, ContractError>;
     fn set_epoch(&mut self, epoch: &BytesN<32>) -> Result<(), ContractError>;
     fn get_current_version(&self) -> Result<u32, ContractError>;
@@ -348,6 +583,144 @@ pub trait PolicyBackend {
     fn set_hold(&mut self, digest: &BytesN<32>, intent: &BoundIntent) -> Result<(), ContractError>;
     fn get_hold(&mut self, digest: &BytesN<32>) -> Result<Option<BoundIntent>, ContractError>;
     fn remove_hold(&mut self, digest: &BytesN<32>) -> Result<(), ContractError>;
+    /// Holds not yet dispatched or released; each will need a rolling-log slot.
+    fn hold_count(&self) -> Result<u32, ContractError> {
+        Ok(0)
+    }
+
+    // v2 tail bound to a hold. Defaults model a backend with no v2 support (legacy).
+    fn set_hold_v2(
+        &mut self,
+        _digest: &BytesN<32>,
+        _tail: &IntentV2Tail,
+    ) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+    fn get_hold_v2(&mut self, _digest: &BytesN<32>) -> Result<Option<IntentV2Tail>, ContractError> {
+        Ok(None)
+    }
+
+    // GOV-09: rail code is bound by revision. Defaults model a backend with no rail revisions (legacy).
+    fn rails_rev(&self) -> Result<u64, ContractError> {
+        Ok(0)
+    }
+    fn bump_rails_rev(&mut self) -> Result<(), ContractError> {
+        Err(ContractError::State) // mutators must be implemented: a silent no-op would hide GOV-09
+    }
+    fn get_hold_rails_rev(&mut self, _digest: &BytesN<32>) -> Result<Option<u64>, ContractError> {
+        Ok(None)
+    }
+    fn set_hold_rails_rev(&mut self, _digest: &BytesN<32>, _rev: u64) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+
+    // GOV-04/05: guardians may only pause one route. Defaults model a backend with no guardians and no route pauses (legacy).
+    fn get_guardians(&self) -> Result<Vec<Address>, ContractError> {
+        Ok(Vec::new(self.env()))
+    }
+    fn set_guardians(&mut self, _guardians: &Vec<Address>) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+    fn route_pause_mask(&self) -> Result<u32, ContractError> {
+        Ok(0)
+    }
+    fn set_route_pause_mask(&mut self, _mask: u32) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+    fn emit_route_pause_changed(&mut self, _route: u32, _paused: bool) {}
+
+    // GOV-12: rolling 24h spend log. Defaults model a backend with the window disabled.
+    fn rolling_on(&self) -> Result<bool, ContractError> {
+        Ok(false)
+    }
+    fn set_rolling_on(&mut self, _on: bool) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+    fn get_roll_log(&self) -> Result<Vec<RollEntry>, ContractError> {
+        Ok(Vec::new(self.env()))
+    }
+    fn set_roll_log(&mut self, _log: &Vec<RollEntry>) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+
+    // GOV-11/15: shared pools. Defaults model a backend with none.
+    fn get_pools(&self) -> Result<Vec<PoolDef>, ContractError> {
+        Ok(Vec::new(self.env()))
+    }
+    fn set_pools(&mut self, _pools: &Vec<PoolDef>) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+
+    // GOV-14: extra limits, and the pool and payee slots each hold was charged to. Defaults model a backend with none.
+    fn get_limits(&self) -> Result<Option<Limits>, ContractError> {
+        Ok(None)
+    }
+    fn set_limits(&mut self, _limits: &Limits) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+    fn get_hold_charges(&mut self, _digest: &BytesN<32>) -> Result<Vec<Bytes>, ContractError> {
+        Ok(Vec::new(self.env()))
+    }
+    fn set_hold_charges(
+        &mut self,
+        _digest: &BytesN<32>,
+        _slots: &Vec<Bytes>,
+    ) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+
+    // GOV-18: reviewed exceptions. Defaults model a backend with none.
+    fn get_exception(
+        &mut self,
+        _digest: &BytesN<32>,
+    ) -> Result<Option<RuleException>, ContractError> {
+        Ok(None)
+    }
+    fn set_exception(
+        &mut self,
+        _digest: &BytesN<32>,
+        _exception: &RuleException,
+    ) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+
+    // GOV-08: monotonic effective version of the admin set. Default models a legacy backend.
+    fn admins_version(&self) -> Result<u32, ContractError> {
+        Ok(0)
+    }
+    fn bump_admins_version(&mut self) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+
+    // GOV-06: per-asset pause by canonical identity. Defaults model a backend with none.
+    fn get_paused_assets(&self) -> Result<Vec<Bytes>, ContractError> {
+        Ok(Vec::new(self.env()))
+    }
+    fn set_paused_assets(&mut self, _assets: &Vec<Bytes>) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+
+    // GOV-02: queued policy. Defaults model a legacy backend with no queue.
+    fn get_pending(&self) -> Result<Option<PendingPolicy>, ContractError> {
+        Ok(None)
+    }
+    fn set_pending(&mut self, _pending: Option<&PendingPolicy>) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+
+    // GOV-01: admin quorum for critical config. Defaults model a legacy backend: threshold 1, no sequence.
+    fn cfg_threshold(&self) -> Result<u32, ContractError> {
+        Ok(1)
+    }
+    fn set_cfg_threshold(&mut self, _threshold: u32) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+    fn cfg_seq(&self) -> Result<u64, ContractError> {
+        Ok(0)
+    }
+    fn bump_cfg_seq(&mut self) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
 
     fn has_nonce(&mut self, nonce: &BytesN<32>) -> Result<bool, ContractError>;
     fn set_nonce(&mut self, nonce: &BytesN<32>, digest: &BytesN<32>) -> Result<(), ContractError>;
@@ -484,11 +857,11 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
         Ok(())
     }
 
-    fn get_rails(&self) -> Result<Vec<Address>, ContractError> {
+    fn get_rails(&self) -> Result<RailSlots, ContractError> {
         Ok(get_rails(self.env))
     }
 
-    fn set_rails(&mut self, rails: &Vec<Address>) -> Result<(), ContractError> {
+    fn set_rails(&mut self, rails: &RailSlots) -> Result<(), ContractError> {
         self.env.storage().instance().set(&DataKey::Rails, rails);
         Ok(())
     }
@@ -625,6 +998,11 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
 
     fn set_hold(&mut self, digest: &BytesN<32>, intent: &BoundIntent) -> Result<(), ContractError> {
         set_persistent(self.env, &DataKey::Hold(digest.clone()), intent);
+        let next = self.hold_count()?.saturating_add(1);
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::HoldCount, &next);
         Ok(())
     }
 
@@ -637,7 +1015,275 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             .storage()
             .persistent()
             .remove(&DataKey::Hold(digest.clone()));
+        // shortcut: holds from before an upgrade were never counted, so this undercounts until
+        // they clear (holds live under a day).
+        let next = self.hold_count()?.saturating_sub(1);
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::HoldCount, &next);
         Ok(())
+    }
+
+    fn set_hold_v2(
+        &mut self,
+        digest: &BytesN<32>,
+        tail: &IntentV2Tail,
+    ) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::HoldV2(digest.clone()), tail);
+        Ok(())
+    }
+
+    fn get_hold_v2(&mut self, digest: &BytesN<32>) -> Result<Option<IntentV2Tail>, ContractError> {
+        Ok(get_persistent::<IntentV2Tail>(
+            self.env,
+            &DataKey::HoldV2(digest.clone()),
+        ))
+    }
+
+    fn rails_rev(&self) -> Result<u64, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::RailsRev)
+            .unwrap_or(0))
+    }
+
+    fn bump_rails_rev(&mut self) -> Result<(), ContractError> {
+        let next = self
+            .rails_rev()?
+            .checked_add(1)
+            .ok_or(ContractError::State)?;
+        self.env.storage().instance().set(&DataKey::RailsRev, &next);
+        Ok(())
+    }
+
+    fn get_hold_rails_rev(&mut self, digest: &BytesN<32>) -> Result<Option<u64>, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .persistent()
+            .get(&DataKey::HoldRails(digest.clone())))
+    }
+
+    fn set_hold_rails_rev(&mut self, digest: &BytesN<32>, rev: u64) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::HoldRails(digest.clone()), &rev);
+        Ok(())
+    }
+
+    fn get_guardians(&self) -> Result<Vec<Address>, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::Guardians)
+            .unwrap_or_else(|| Vec::new(self.env)))
+    }
+
+    fn set_guardians(&mut self, guardians: &Vec<Address>) -> Result<(), ContractError> {
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::Guardians, guardians);
+        Ok(())
+    }
+
+    fn rolling_on(&self) -> Result<bool, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::RollOn)
+            .unwrap_or(true))
+    }
+
+    fn set_rolling_on(&mut self, on: bool) -> Result<(), ContractError> {
+        self.env.storage().instance().set(&DataKey::RollOn, &on);
+        Ok(())
+    }
+
+    fn get_roll_log(&self) -> Result<Vec<RollEntry>, ContractError> {
+        // Absent after an upgrade: seed it, so spend from the last 24h is not forgotten.
+        match self.env.storage().instance().get(&DataKey::RollLog) {
+            Some(log) => Ok(log),
+            None => crate::dispatch::seeded_roll_log(self),
+        }
+    }
+
+    fn set_roll_log(&mut self, log: &Vec<RollEntry>) -> Result<(), ContractError> {
+        self.env.storage().instance().set(&DataKey::RollLog, log);
+        Ok(())
+    }
+
+    fn hold_count(&self) -> Result<u32, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::HoldCount)
+            .unwrap_or(0))
+    }
+
+    fn get_pools(&self) -> Result<Vec<PoolDef>, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::Pools)
+            .unwrap_or_else(|| Vec::new(self.env)))
+    }
+
+    fn set_pools(&mut self, pools: &Vec<PoolDef>) -> Result<(), ContractError> {
+        self.env.storage().instance().set(&DataKey::Pools, pools);
+        Ok(())
+    }
+
+    fn get_limits(&self) -> Result<Option<Limits>, ContractError> {
+        Ok(self.env.storage().instance().get(&DataKey::Limits))
+    }
+
+    fn set_limits(&mut self, limits: &Limits) -> Result<(), ContractError> {
+        self.env.storage().instance().set(&DataKey::Limits, limits);
+        Ok(())
+    }
+
+    fn get_hold_charges(&mut self, digest: &BytesN<32>) -> Result<Vec<Bytes>, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .persistent()
+            .get(&DataKey::HoldCharges(digest.clone()))
+            .unwrap_or_else(|| Vec::new(self.env)))
+    }
+
+    fn set_hold_charges(
+        &mut self,
+        digest: &BytesN<32>,
+        slots: &Vec<Bytes>,
+    ) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::HoldCharges(digest.clone()), slots);
+        Ok(())
+    }
+
+    fn get_exception(
+        &mut self,
+        digest: &BytesN<32>,
+    ) -> Result<Option<RuleException>, ContractError> {
+        let key = DataKey::Exception(digest.clone());
+        Ok(self.env.storage().persistent().get(&key))
+    }
+
+    fn set_exception(
+        &mut self,
+        digest: &BytesN<32>,
+        exception: &RuleException,
+    ) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::Exception(digest.clone()), exception);
+        Ok(())
+    }
+
+    fn admins_version(&self) -> Result<u32, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::AdminsVer)
+            .unwrap_or(0))
+    }
+
+    fn bump_admins_version(&mut self) -> Result<(), ContractError> {
+        let next = self
+            .admins_version()?
+            .checked_add(1)
+            .ok_or(ContractError::State)?;
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::AdminsVer, &next);
+        Ok(())
+    }
+
+    fn get_paused_assets(&self) -> Result<Vec<Bytes>, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::PausedAssets)
+            .unwrap_or_else(|| Vec::new(self.env)))
+    }
+
+    fn set_paused_assets(&mut self, assets: &Vec<Bytes>) -> Result<(), ContractError> {
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::PausedAssets, assets);
+        Ok(())
+    }
+
+    fn get_pending(&self) -> Result<Option<PendingPolicy>, ContractError> {
+        Ok(self.env.storage().instance().get(&DataKey::Pending))
+    }
+
+    fn set_pending(&mut self, pending: Option<&PendingPolicy>) -> Result<(), ContractError> {
+        match pending {
+            Some(p) => self.env.storage().instance().set(&DataKey::Pending, p),
+            None => self.env.storage().instance().remove(&DataKey::Pending),
+        }
+        Ok(())
+    }
+
+    fn cfg_threshold(&self) -> Result<u32, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::CfgThreshold)
+            .unwrap_or(1))
+    }
+
+    fn set_cfg_threshold(&mut self, threshold: u32) -> Result<(), ContractError> {
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::CfgThreshold, &threshold);
+        Ok(())
+    }
+
+    fn cfg_seq(&self) -> Result<u64, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::CfgSeq)
+            .unwrap_or(0))
+    }
+
+    fn bump_cfg_seq(&mut self) -> Result<(), ContractError> {
+        let next = self.cfg_seq()?.checked_add(1).ok_or(ContractError::State)?;
+        self.env.storage().instance().set(&DataKey::CfgSeq, &next);
+        Ok(())
+    }
+
+    fn route_pause_mask(&self) -> Result<u32, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::RoutePause)
+            .unwrap_or(0))
+    }
+
+    fn set_route_pause_mask(&mut self, mask: u32) -> Result<(), ContractError> {
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::RoutePause, &mask);
+        Ok(())
+    }
+
+    fn emit_route_pause_changed(&mut self, route: u32, paused: bool) {
+        RoutePauseChanged { route, paused }.publish(self.env);
     }
 
     fn has_nonce(&mut self, nonce: &BytesN<32>) -> Result<bool, ContractError> {
@@ -792,27 +1438,28 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
         let treasury = self.current_contract_address();
         let mut args: Vec<Val> = Vec::new(self.env);
         let mut cctp_cleanup: Option<(Address, Address, u32)> = None;
-        let mut token_balance_check: Option<(Address, i128)> = None;
+        let token_balance_check: (Address, i128);
         let method_name = match intent.route {
             ROUTE_CCTP_OUT => {
-                cctp_cleanup = Some(prepare_cctp_burn_auth(self.env, &treasury, rail, intent)?);
+                let (token, provider, live_until, pre_bal) =
+                    prepare_cctp_burn_auth(self.env, &treasury, rail, intent)?;
+                token_balance_check = (token.clone(), pre_bal);
+                cctp_cleanup = Some((token, provider, live_until));
                 args.push_back(treasury.clone().into_val(self.env));
                 args.push_back(intent.clone().into_val(self.env));
                 "burn"
             }
             ROUTE_OFT_OUT => {
-                token_balance_check = Some(prepare_rail_token_transfer_auth(
-                    self.env, &treasury, rail, intent,
-                )?);
+                token_balance_check =
+                    prepare_rail_token_transfer_auth(self.env, &treasury, rail, intent)?;
                 args.push_back(treasury.clone().into_val(self.env));
                 args.push_back(intent.clone().into_val(self.env));
                 args.push_back(operator.clone().into_val(self.env));
                 "send_oft"
             }
             ROUTE_ITS_OUT => {
-                token_balance_check = Some(prepare_rail_token_transfer_auth(
-                    self.env, &treasury, rail, intent,
-                )?);
+                token_balance_check =
+                    prepare_rail_token_transfer_auth(self.env, &treasury, rail, intent)?;
                 args.push_back(treasury.clone().into_val(self.env));
                 args.push_back(intent.clone().into_val(self.env));
                 args.push_back(operator.clone().into_val(self.env));
@@ -827,17 +1474,15 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
         ) {
             Ok(Ok(_)) => {
                 if let Some((token, provider, live_until)) = cctp_cleanup {
-                    let _ =
-                        invoke_token_approve(self.env, &token, &treasury, &provider, 0, live_until);
+                    invoke_token_approve(self.env, &token, &treasury, &provider, 0, live_until)?;
                 }
-                if let Some((token, pre_bal)) = token_balance_check {
-                    let post_bal = TokenClient::new(self.env, &token).balance(&treasury);
-                    let expected = pre_bal
-                        .checked_sub(intent.gross)
-                        .ok_or(ContractError::Provider)?;
-                    if post_bal != expected {
-                        return Err(ContractError::Provider);
-                    }
+                let (token, pre_bal) = token_balance_check;
+                let post_bal = TokenClient::new(self.env, &token).balance(&treasury);
+                let expected = pre_bal
+                    .checked_sub(intent.gross)
+                    .ok_or(ContractError::Provider)?;
+                if post_bal != expected {
+                    return Err(ContractError::Provider);
                 }
                 Ok(())
             }
@@ -999,11 +1644,13 @@ pub fn get_operators(env: &Env) -> Vec<Address> {
         .unwrap_or_else(|| Vec::new(env))
 }
 
-pub fn get_rails(env: &Env) -> Vec<Address> {
+pub fn get_rails(env: &Env) -> RailSlots {
+    // A pre-upgrade `Vec<Address>` reads as unwired: dispatch fails closed, admin recovery still works.
     env.storage()
         .instance()
-        .get(&DataKey::Rails)
-        .unwrap_or_else(|| Vec::new(env))
+        .get::<_, Val>(&DataKey::Rails)
+        .and_then(|v| RailSlots::try_from_val(env, &v).ok())
+        .unwrap_or_default()
 }
 
 pub fn get_epoch(env: &Env) -> BytesN<32> {
@@ -1264,6 +1911,217 @@ pub fn compute_intent_digest(env: &Env, intent: &BoundIntent) -> Result<BytesN<3
     Ok(env.crypto().sha256(&buf).to_bytes())
 }
 
+fn push_amount_checked(buf: &mut Bytes, v: i128) -> Result<(), ContractError> {
+    if !(0..=MAX_ATOMIC_I128).contains(&v) {
+        return Err(ContractError::Amount);
+    }
+    buf.extend_from_array(&v.to_be_bytes());
+    Ok(())
+}
+
+pub fn typed_beneficiary_ok(b: &Bytes) -> bool {
+    match b.get(0) {
+        Some(1) => b.len() == 21,
+        Some(2) => b.len() == 33,
+        _ => false,
+    }
+}
+
+/// `ORBITRA/LEGS/1` digest; byte-identical to `orbitra_domain::legs_digest`.
+pub fn compute_legs_digest(env: &Env, legs: &Vec<LegV2>) -> Result<BytesN<32>, ContractError> {
+    let count = u8::try_from(legs.len()).map_err(|_| ContractError::Leg)?;
+    let mut buf = Bytes::new(env);
+    buf.extend_from_slice(DOMAIN_LEGS);
+    buf.push_back(count);
+    for l in legs.iter() {
+        let pos = u8::try_from(l.position).map_err(|_| ContractError::Leg)?;
+        let kind = u8::try_from(l.allocation_kind).map_err(|_| ContractError::Leg)?;
+        if !typed_beneficiary_ok(&l.beneficiary) {
+            return Err(ContractError::Leg);
+        }
+        buf.push_back(pos);
+        buf.extend_from_array(&l.payee_version_digest.to_array());
+        push_len_bytes(&mut buf, &l.network);
+        push_len_bytes(&mut buf, &l.beneficiary);
+        buf.push_back(kind);
+        push_amount_checked(&mut buf, l.value)?;
+        push_amount_checked(&mut buf, l.minimum)?;
+        buf.extend_from_array(&l.action.to_be_bytes());
+        buf.extend_from_array(&l.adapter_version_hash.to_array());
+    }
+    Ok(env.crypto().sha256(&buf).to_bytes())
+}
+
+/// `ORBITRA/INTENT/2` digest; byte-identical to `orbitra_domain::IntentV2::digest_v2`.
+/// Any altered v1 body field, fee, payee, leg, quote or route commitment changes it.
+/// GOV-01: digest an admin quorum signs. Domain-separated from intent digests and bound to
+/// epoch, network, contract, a per-contract sequence (replay) and the action payload hash.
+pub fn compute_cfg_digest(
+    env: &Env,
+    epoch: &BytesN<32>,
+    network_id: &BytesN<32>,
+    contract: &Address,
+    seq: u64,
+    action: u32,
+    payload_hash: &BytesN<32>,
+) -> BytesN<32> {
+    let mut buf = Bytes::new(env);
+    buf.extend_from_slice(DOMAIN_CFG);
+    buf.extend_from_array(&epoch.to_array());
+    buf.extend_from_array(&network_id.to_array());
+    push_address(&mut buf, contract);
+    buf.extend_from_array(&seq.to_be_bytes());
+    buf.extend_from_array(&action.to_be_bytes());
+    buf.extend_from_array(&payload_hash.to_array());
+    env.crypto().sha256(&buf).to_bytes()
+}
+
+pub fn compute_intent_digest_v2(
+    env: &Env,
+    intent: &BoundIntent,
+    tail: &IntentV2Tail,
+) -> Result<BytesN<32>, ContractError> {
+    // Same v1 field validation as the v1 digest (amount bounds, non-empty assets).
+    compute_intent_digest(env, intent)?;
+    let source_scale = u8::try_from(tail.source_scale).map_err(|_| ContractError::Amount)?;
+    let dest_scale = u8::try_from(tail.dest_scale).map_err(|_| ContractError::Amount)?;
+    let sponsor_bps = u16::try_from(tail.sponsor_bps).map_err(|_| ContractError::Fee)?;
+    let total_fee_bps = u16::try_from(tail.total_fee_bps).map_err(|_| ContractError::Fee)?;
+
+    let mut buf = Bytes::new(env);
+    buf.extend_from_slice(DOMAIN_INTENT_V2);
+    buf.extend_from_array(&intent.epoch.to_array());
+    buf.extend_from_array(&intent.org.to_array());
+    push_address(&mut buf, &intent.treasury);
+    buf.extend_from_array(&intent.network_hash.to_array());
+    buf.extend_from_array(&intent.version.to_be_bytes());
+    buf.extend_from_array(&intent.policy_hash.to_array());
+    push_address(&mut buf, &intent.proposer);
+    buf.extend_from_array(&intent.grant_id.to_array());
+    buf.extend_from_array(&intent.route.to_be_bytes());
+    buf.extend_from_array(&intent.chain_id.to_be_bytes());
+    push_len_bytes(&mut buf, &intent.source_asset);
+    push_len_bytes(&mut buf, &intent.destination_asset);
+    buf.extend_from_array(&intent.gross.to_be_bytes());
+    buf.extend_from_array(&intent.beneficiary.to_array());
+    buf.extend_from_array(&intent.action.to_be_bytes());
+    buf.extend_from_array(&intent.handler.to_array());
+    buf.extend_from_array(&intent.minimum.to_be_bytes());
+    buf.extend_from_array(&intent.fee_cap.to_be_bytes());
+    buf.extend_from_array(&intent.native_cap.to_be_bytes());
+    buf.extend_from_array(&intent.quote_hash.to_array());
+    buf.extend_from_array(&intent.nonce.to_array());
+    buf.extend_from_array(&intent.deadline.to_be_bytes());
+    buf.extend_from_array(&tail.policy_authority_epoch.to_be_bytes());
+    buf.extend_from_array(&tail.route_config_revision.to_be_bytes());
+    buf.push_back(source_scale);
+    buf.push_back(dest_scale);
+    buf.extend_from_array(&tail.vault_identity.to_array());
+    buf.extend_from_array(&tail.adapter_code_hash.to_array());
+    buf.extend_from_array(&tail.rule_snapshot.to_array());
+    buf.extend_from_array(&tail.obligation_commitment.to_array());
+    buf.extend_from_array(&tail.payee_version_digest.to_array());
+    buf.extend_from_array(&tail.quote_valid_until.to_be_bytes());
+    buf.extend_from_array(&tail.max_quote_age.to_be_bytes());
+    push_amount_checked(&mut buf, tail.provider_fee_ceiling)?;
+    push_amount_checked(&mut buf, tail.requested_sponsor_fee)?;
+    push_amount_checked(&mut buf, tail.sponsor_ceiling)?;
+    buf.extend_from_array(&sponsor_bps.to_be_bytes());
+    buf.extend_from_array(&total_fee_bps.to_be_bytes());
+    buf.extend_from_array(&tail.fee_payer_commitment.to_array());
+    buf.extend_from_array(&compute_legs_digest(env, &tail.legs)?.to_array());
+    Ok(env.crypto().sha256(&buf).to_bytes())
+}
+
+/// Mechanical v2 checks (mirror `IntentV2::deny_reason`): legs, fees, quote freshness, route revision.
+/// `rails_rev` is the current rail-set revision; `route_config_revision` must equal it.
+pub fn validate_tail(
+    intent: &BoundIntent,
+    tail: &IntentV2Tail,
+    now: u64,
+    rails_rev: u64,
+) -> Result<(), ContractError> {
+    if tail.route_config_revision != rails_rev {
+        return Err(ContractError::Route);
+    }
+    let zero = [0u8; 32];
+    let n = tail.legs.len();
+    // shortcut: rails pay intent.beneficiary alone, so only that payee may be charged; allow
+    // up to MAX_LEGS once a rail splits.
+    let mut paid = Bytes::from_array(tail.legs.env(), &[1u8]);
+    paid.extend_from_array(&intent.beneficiary.to_array());
+    if n != 1 || tail.legs.get(0).map(|l| l.beneficiary) != Some(paid) {
+        return Err(ContractError::Leg);
+    }
+    if tail.payee_version_digest.to_array() == zero {
+        return Err(ContractError::Leg);
+    }
+    let (mut bps_sum, mut fixed_sum) = (0i128, 0i128);
+    let mut any_bps = false;
+    for (i, l) in tail.legs.iter().enumerate() {
+        if l.position as usize != i || l.value <= 0 || l.value > MAX_ATOMIC_I128 {
+            return Err(ContractError::Leg);
+        }
+        if l.payee_version_digest.to_array() == zero || !typed_beneficiary_ok(&l.beneficiary) {
+            return Err(ContractError::Leg);
+        }
+        let acc = match l.allocation_kind {
+            1 => &mut fixed_sum,
+            2 => {
+                any_bps = true;
+                &mut bps_sum
+            }
+            _ => return Err(ContractError::Leg),
+        };
+        *acc = acc.checked_add(l.value).ok_or(ContractError::Leg)?;
+    }
+    if tail.legs.get(0).map(|l| l.payee_version_digest) != Some(tail.payee_version_digest.clone()) {
+        return Err(ContractError::Leg);
+    }
+    if any_bps && bps_sum != 10_000 {
+        return Err(ContractError::Leg);
+    }
+    // Quote freshness: issued = valid_until - max_quote_age; age must not exceed max_quote_age.
+    if now > tail.quote_valid_until || tail.max_quote_age == 0 {
+        return Err(ContractError::Quote);
+    }
+    match tail.quote_valid_until.checked_sub(tail.max_quote_age) {
+        Some(issued) if now.saturating_sub(issued) <= tail.max_quote_age => {}
+        _ => return Err(ContractError::Quote),
+    }
+    let fees = tail
+        .provider_fee_ceiling
+        .checked_add(tail.requested_sponsor_fee)
+        .ok_or(ContractError::Fee)?;
+    let fixed_total = fees.checked_add(fixed_sum).ok_or(ContractError::Fee)?;
+    if fixed_total > intent.gross {
+        return Err(ContractError::Fee);
+    }
+    if intent
+        .minimum
+        .checked_add(fees)
+        .is_none_or(|f| intent.gross < f)
+    {
+        return Err(ContractError::Amount);
+    }
+    if fees > intent.fee_cap || tail.requested_sponsor_fee > tail.sponsor_ceiling {
+        return Err(ContractError::Fee);
+    }
+    let bps_ok = |fee: i128, bps: u32| {
+        fee.checked_mul(10_000)
+            .zip(intent.gross.checked_mul(i128::from(bps)))
+            .is_some_and(|(a, c)| a <= c)
+    };
+    if tail.sponsor_bps > tail.total_fee_bps
+        || tail.total_fee_bps > 10_000
+        || !bps_ok(tail.requested_sponsor_fee, tail.sponsor_bps)
+        || !bps_ok(fees, tail.total_fee_bps)
+    {
+        return Err(ContractError::Fee);
+    }
+    Ok(())
+}
+
 trait BytesN32Ext {
     fn to_be_bytes_shim(&self) -> [u8; 32];
 }
@@ -1272,6 +2130,72 @@ impl BytesN32Ext for BytesN<32> {
     fn to_be_bytes_shim(&self) -> [u8; 32] {
         self.to_array()
     }
+}
+
+/// True when `route` (1..=4) has its pause bit set. Routes outside 1..=31 are never paused.
+pub const MAX_PAUSED_ASSETS: u32 = 16;
+
+/// GOV-20: commitment to everything an upgrade must not silently change: who may act (admins,
+/// operators, guardians, rails and their revision, quorum threshold, admin-set version) and which
+/// policy version and hash are active. A rehearsal records it; the upgrade recomputes and compares.
+pub fn compute_state_commitment<B: PolicyBackend>(
+    backend: &mut B,
+) -> Result<BytesN<32>, ContractError> {
+    let env = backend.env().clone();
+    let mut buf = Bytes::new(&env);
+    buf.extend_from_slice(DOMAIN_STATE);
+    for list in [
+        backend.get_admins()?,
+        backend.get_operators()?,
+        backend.get_guardians()?,
+    ] {
+        buf.extend_from_array(&list.len().to_be_bytes());
+        for a in list.iter() {
+            push_address(&mut buf, &a);
+        }
+    }
+    // The slot struct, not a list, so moving a rail to another route changes the commitment.
+    buf.append(&backend.get_rails()?.to_xdr(&env));
+    buf.extend_from_array(&backend.cfg_threshold()?.to_be_bytes());
+    buf.extend_from_array(&backend.admins_version()?.to_be_bytes());
+    buf.extend_from_array(&backend.rails_rev()?.to_be_bytes());
+    let current = backend.get_current_version()?;
+    buf.extend_from_array(&current.to_be_bytes());
+    if let Some(h) = backend.get_policy_hash(current)? {
+        buf.extend_from_array(&h.to_array());
+    }
+    Ok(env.crypto().sha256(&buf).to_bytes())
+}
+
+/// GOV-06: a canonical asset key is `<chain-namespace>:<ref>/<kind>/<id>` (issuer or contract).
+/// A bare ticker like `USDC` is not an identity and is refused.
+pub fn asset_key_is_canonical(asset: &Bytes) -> bool {
+    if asset.is_empty() || asset.len() > MAX_ASSET_BYTES {
+        return false;
+    }
+    let (mut colon, mut slashes) = (false, 0u32);
+    for b in asset.iter() {
+        if b == b':' {
+            colon = true;
+        } else if b == b'/' {
+            slashes += 1;
+        }
+    }
+    colon && slashes >= 2
+}
+
+pub fn asset_is_paused<B: PolicyBackend>(
+    backend: &B,
+    asset: &Bytes,
+) -> Result<bool, ContractError> {
+    Ok(backend.get_paused_assets()?.contains(asset))
+}
+
+pub fn route_is_paused<B: PolicyBackend>(backend: &B, route: u32) -> Result<bool, ContractError> {
+    if route == 0 || route > 31 {
+        return Ok(false);
+    }
+    Ok(backend.route_pause_mask()? & (1u32 << route) != 0)
 }
 
 pub fn validate_unique_set(
@@ -1581,6 +2505,314 @@ pub fn validate_intent_with_backend<B: PolicyBackend>(
     Ok(())
 }
 
+// shortcut: grant allowance lives at the Used(grant_id, u64::MAX) slot (a day no ledger reaches) to avoid a new DataKey; give it its own key at the next storage migration.
+const GRANT_SLOT_DAY: u64 = u64::MAX;
+
+fn grant_slot<B: PolicyBackend>(backend: &B, grant_id: &BytesN<32>) -> Bytes {
+    Bytes::from_array(backend.env(), &grant_id.to_array())
+}
+
+/// AGT-09: committed (held + dispatched) amount of a delegated grant; zero for operator/admin intents.
+pub fn grant_committed<B: PolicyBackend>(
+    backend: &mut B,
+    grant_id: &BytesN<32>,
+) -> Result<i128, ContractError> {
+    if is_zero_b32(grant_id) {
+        return Ok(0);
+    }
+    let slot = grant_slot(backend, grant_id);
+    backend.get_used(&slot, GRANT_SLOT_DAY)
+}
+
+pub fn set_grant_committed<B: PolicyBackend>(
+    backend: &mut B,
+    grant_id: &BytesN<32>,
+    value: i128,
+) -> Result<(), ContractError> {
+    if is_zero_b32(grant_id) {
+        return Ok(());
+    }
+    let slot = grant_slot(backend, grant_id);
+    backend.set_used(&slot, GRANT_SLOT_DAY, value)
+}
+
+/// Reserve-side check: committed + gross must stay within the signed cap, with checked math.
+pub fn grant_reserve_amount<B: PolicyBackend>(
+    backend: &mut B,
+    intent: &BoundIntent,
+) -> Result<Option<i128>, ContractError> {
+    if is_zero_b32(&intent.grant_id) {
+        return Ok(None);
+    }
+    let stored = backend
+        .get_grant(&intent.grant_id)?
+        .ok_or(ContractError::Approval)?;
+    let next = grant_committed(backend, &intent.grant_id)?
+        .checked_add(intent.gross)
+        .ok_or(ContractError::Budget)?;
+    if next > stored.grant.cap {
+        return Err(ContractError::Budget);
+    }
+    Ok(Some(next))
+}
+
+fn pool_slot<B: PolicyBackend>(backend: &B, id: &BytesN<32>) -> Bytes {
+    let mut b = Bytes::from_slice(backend.env(), b"POOL");
+    b.extend_from_array(&id.to_array());
+    b
+}
+
+pub fn pool_of<B: PolicyBackend>(
+    backend: &B,
+    who: &Address,
+) -> Result<Option<PoolDef>, ContractError> {
+    for p in backend.get_pools()?.iter() {
+        if p.members.contains(who) {
+            return Ok(Some(p));
+        }
+    }
+    Ok(None)
+}
+
+pub fn pool_committed<B: PolicyBackend>(
+    backend: &mut B,
+    id: &BytesN<32>,
+) -> Result<i128, ContractError> {
+    let slot = pool_slot(backend, id);
+    backend.get_used(&slot, GRANT_SLOT_DAY)
+}
+
+/// (cap, committed, remaining) for one pool.
+pub fn pool_status<B: PolicyBackend>(
+    backend: &mut B,
+    id: &BytesN<32>,
+) -> Result<(i128, i128, i128), ContractError> {
+    let pool = backend
+        .get_pools()?
+        .iter()
+        .find(|p| &p.id == id)
+        .ok_or(ContractError::State)?;
+    let committed = pool_committed(backend, id)?;
+    Ok((pool.cap, committed, pool.cap.saturating_sub(committed)))
+}
+
+/// Reserve side: the proposer's pool must have room for the gross. Returns that pool.
+pub fn pool_check<B: PolicyBackend>(
+    backend: &mut B,
+    intent: &BoundIntent,
+) -> Result<Option<BytesN<32>>, ContractError> {
+    let Some(pool) = pool_of(backend, &intent.proposer)? else {
+        return Ok(None);
+    };
+    let next = pool_committed(backend, &pool.id)?
+        .checked_add(intent.gross)
+        .ok_or(ContractError::Budget)?;
+    if next > pool.cap {
+        return Err(ContractError::Budget);
+    }
+    Ok(Some(pool.id))
+}
+
+pub fn payee_slot<B: PolicyBackend>(backend: &B, id: &BytesN<32>) -> Bytes {
+    let mut b = Bytes::from_slice(backend.env(), b"PAYEE");
+    b.extend_from_array(&id.to_array());
+    b
+}
+
+pub fn payee_committed<B: PolicyBackend>(
+    backend: &B,
+    id: &BytesN<32>,
+) -> Result<i128, ContractError> {
+    backend.peek_used(&payee_slot(backend, id), GRANT_SLOT_DAY)
+}
+
+/// GOV-14: the distinct payee groups an intent pays. Empty when the cap is off. A payee without a
+/// verified group is refused. `validate_tail` ties the one v2 leg to the header beneficiary.
+pub fn payee_groups<B: PolicyBackend>(
+    backend: &B,
+    intent: &BoundIntent,
+    tail: Option<&IntentV2Tail>,
+) -> Result<Vec<BytesN<32>>, ContractError> {
+    let env = backend.env();
+    let mut out = Vec::new(env);
+    let Some(limits) = backend.get_limits()?.filter(|l| l.payee_cap > 0) else {
+        return Ok(out);
+    };
+    let mut payees: Vec<Bytes> = Vec::new(env);
+    match tail {
+        Some(t) => payees.extend(t.legs.iter().map(|l| l.beneficiary)),
+        None => {
+            let mut typed = Bytes::from_array(env, &[1u8]);
+            typed.extend_from_array(&intent.beneficiary.to_array());
+            payees.push_back(typed);
+        }
+    }
+    for payee in payees.iter() {
+        let group = limits
+            .groups
+            .iter()
+            .find(|g| g.aliases.contains(&payee))
+            .ok_or(ContractError::Recipient)?;
+        if !out.contains(&group.id) {
+            out.push_back(group.id);
+        }
+    }
+    Ok(out)
+}
+
+/// Reserve side: every group must have room for the gross.
+pub fn payee_check<B: PolicyBackend>(
+    backend: &B,
+    groups: &Vec<BytesN<32>>,
+    gross: i128,
+) -> Result<(), ContractError> {
+    let cap = backend.get_limits()?.map_or(0, |l| l.payee_cap);
+    for id in groups.iter() {
+        let next = payee_committed(backend, &id)?
+            .checked_add(gross)
+            .ok_or(ContractError::Budget)?;
+        if next > cap {
+            return Err(ContractError::Budget);
+        }
+    }
+    Ok(())
+}
+
+/// Reserve side: add the gross to each pool and payee slot and remember them, so the release returns
+/// it to exactly the slots that were charged even if pools or groups change meanwhile.
+pub fn charge_hold<B: PolicyBackend>(
+    backend: &mut B,
+    digest: &BytesN<32>,
+    pool: Option<BytesN<32>>,
+    payees: &Vec<BytesN<32>>,
+    gross: i128,
+) -> Result<(), ContractError> {
+    let mut slots = Vec::new(backend.env());
+    if let Some(id) = pool {
+        slots.push_back(pool_slot(backend, &id));
+    }
+    for id in payees.iter() {
+        slots.push_back(payee_slot(backend, &id));
+    }
+    if slots.is_empty() {
+        return Ok(());
+    }
+    for slot in slots.iter() {
+        let next = backend
+            .get_used(&slot, GRANT_SLOT_DAY)?
+            .checked_add(gross)
+            .ok_or(ContractError::Budget)?;
+        backend.set_used(&slot, GRANT_SLOT_DAY, next)?;
+    }
+    backend.set_hold_charges(digest, &slots)
+}
+
+/// GOV-16: approvals needed when `cumulative` is committed in the rolling window.
+pub fn required_approvals<B: PolicyBackend>(
+    backend: &B,
+    base: u32,
+    cumulative: i128,
+) -> Result<u32, ContractError> {
+    Ok(match backend.get_limits()? {
+        Some(l) if l.risk_at > 0 && cumulative >= l.risk_at => base.max(l.risk_quorum),
+        _ => base,
+    })
+}
+
+/// GOV-13: `committed` is this payment plus every other hold. Holds end before the next midnight, so
+/// they always belong to the current week and month. Spend comes from the UTC-day counters, so a
+/// limit set mid-period counts what was already spent.
+pub fn calendar_check<B: PolicyBackend>(
+    backend: &B,
+    asset: &Bytes,
+    now: u64,
+    committed: i128,
+    rule: u32,
+) -> Result<(), ContractError> {
+    let Some(limits) = backend.get_limits()? else {
+        return Ok(());
+    };
+    let day = now / SECONDS_PER_DAY;
+    let (cap, start) = if rule == SOFT_WEEKLY {
+        (limits.weekly, week_start_day(day))
+    } else {
+        (limits.monthly, month_start_day(day))
+    };
+    if cap == 0 {
+        return Ok(());
+    }
+    let mut total = committed;
+    for d in start..=day {
+        total = total
+            .checked_add(backend.peek_used(asset, d)?)
+            .ok_or(ContractError::Budget)?;
+    }
+    if total > cap {
+        return Err(ContractError::Budget);
+    }
+    Ok(())
+}
+
+/// GOV-18: let a reviewed exception waive a `Budget` refusal of exactly one soft rule. Reviewers must
+/// still be admins and may not include the proposer. The digest dispatches at most once, which makes
+/// the exception single-use.
+pub fn or_exception<B: PolicyBackend>(
+    backend: &mut B,
+    check: Result<(), ContractError>,
+    digest: &BytesN<32>,
+    proposer: &Address,
+    rule: u32,
+) -> Result<(), ContractError> {
+    if check != Err(ContractError::Budget) {
+        return check;
+    }
+    let Some(e) = backend.get_exception(digest)? else {
+        return check;
+    };
+    let admins = backend.get_admins()?;
+    let valid = e
+        .reviewers
+        .iter()
+        .filter(|r| r != proposer && admins.contains(r))
+        .count() as u32;
+    if e.rule == rule && backend.ledger_timestamp() < e.until && valid >= EXCEPTION_REVIEWERS {
+        return Ok(());
+    }
+    check
+}
+
+/// Void/expire side: undo `charge_hold`. The caller has checked that the hold is still open.
+pub fn release_charges<B: PolicyBackend>(
+    backend: &mut B,
+    digest: &BytesN<32>,
+    gross: i128,
+) -> Result<(), ContractError> {
+    for slot in backend.get_hold_charges(digest)?.iter() {
+        let next = backend
+            .get_used(&slot, GRANT_SLOT_DAY)?
+            .checked_sub(gross)
+            .filter(|v| *v >= 0)
+            .ok_or(ContractError::State)?;
+        backend.set_used(&slot, GRANT_SLOT_DAY, next)?;
+    }
+    Ok(())
+}
+
+/// Void/expire side: give a held intent's gross back to its grant exactly once.
+pub fn grant_release<B: PolicyBackend>(
+    backend: &mut B,
+    intent: &BoundIntent,
+) -> Result<(), ContractError> {
+    if is_zero_b32(&intent.grant_id) {
+        return Ok(());
+    }
+    // shortcut: legacy holds never committed their gross, so clamp at 0 (a negative total would grant extra allowance); a legacy release can under-count another live hold, no deployed contract, drop at next storage migration.
+    let next = grant_committed(backend, &intent.grant_id)?
+        .saturating_sub(intent.gross)
+        .max(0);
+    set_grant_committed(backend, &intent.grant_id, next)
+}
+
 pub fn validate_proposer_and_grant_with_backend<B: PolicyBackend>(
     backend: &mut B,
     intent: &BoundIntent,
@@ -1608,7 +2840,8 @@ pub fn validate_proposer_and_grant_with_backend<B: PolicyBackend>(
     if grant.route != intent.route || grant.asset != intent.source_asset {
         return Err(ContractError::Route);
     }
-    if now > grant.until || intent.deadline > grant.until {
+    // AGT-04: the grant window is half-open, so the exact expiry second is already expired.
+    if now >= grant.until || intent.deadline > grant.until {
         return Err(ContractError::Expired);
     }
     if intent.gross > grant.cap {
@@ -1669,7 +2902,7 @@ fn prepare_cctp_burn_auth(
     treasury: &Address,
     rail: &Address,
     intent: &BoundIntent,
-) -> Result<(Address, Address, u32), ContractError> {
+) -> Result<(Address, Address, u32, i128), ContractError> {
     let provider = invoke_rail_view_address(env, rail, "provider")?;
     let token = invoke_rail_view_address(env, rail, "token")?;
     let raw_cfg = invoke_rail_view_bytes(env, rail, "config")?;
@@ -1712,6 +2945,8 @@ fn prepare_cctp_burn_auth(
     messenger_args.push_back(min_finality_threshold.into_val(env));
     messenger_args.push_back(orb1_hook.into_val(env));
 
+    // Read before authorizing: the authorization covers only the next contract call.
+    let pre_bal = TokenClient::new(env, &token).balance(treasury);
     env.authorize_as_current_contract(Vec::from_array(
         env,
         [InvokerContractAuthEntry::Contract(SubContractInvocation {
@@ -1724,7 +2959,7 @@ fn prepare_cctp_burn_auth(
         })],
     ));
 
-    Ok((token, provider, live_until))
+    Ok((token, provider, live_until, pre_bal))
 }
 
 fn prepare_rail_token_transfer_auth(

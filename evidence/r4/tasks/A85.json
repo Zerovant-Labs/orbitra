@@ -1,0 +1,42 @@
+{
+  "task": "A85",
+  "generation": 1,
+  "mode": "LOCAL",
+  "baseSha": "954f345",
+  "features": ["EVD-02", "RISK-01", "EVD-01", "EVD-13", "B2B-15"],
+  "initialGap": [
+    "no /verify/[receiptId] public route",
+    "ledger page showed raw postings only: no reserved/in-flight/unresolved/settled/recovered split, no balance check, no duplicate-posting handling",
+    "ledger and audit exports used the live state with no snapshot digest, no stale marker, no offline limitation",
+    "audit page did not check the hash chain",
+    "no web client for share create/revoke/public verify and no receipt completeness or bundle verdict logic"
+  ],
+  "changes": [
+    "client.ts A85 section: receiptCompleteness (EVD-02), verifyBundle with separate COMPLETE/INCOMPLETE/CONFLICT/STALE (EVD-01), exposureBreakdown/exposureFromLedger (RISK-01), buildJournalExport/bucketBalances (B2B-15), snapshotDigest, auditChainBreak, redactSharedProjection, verifyPublicShare, shareService",
+    "ledger.tsx: exposure stats, per-asset debit/credit balance lines, duplicate warning, stale notice, digest-bearing journal export",
+    "audit.tsx: chain-break and stale notices, digest-bearing export of filtered events, PublicVerifyView",
+    "app/verify/[receiptId]/page.tsx: noindex, no-referrer public page; token read from URL fragment"
+  ],
+  "commands": [
+    {"cmd": "pnpm --filter @orbitra/web typecheck", "result": "exit 0"},
+    {"cmd": "bash scripts/verify-worker.sh E08", "result": "exit 0: typecheck, next build, node tests 0 fail (includes 6 new A85 tests in tests/e08/E08-E.spec.ts)"}
+  ],
+  "unavailable": [
+    "browser render of /app/ledger, /app/audit, /verify/[receiptId] (no Playwright run recorded)",
+    "browser totals vs live API and journal (no running API; fixtures only)",
+    "peer E01 reproduction on a distinct session",
+    "integration.yaml SHA resolution for A83/A84 (absent)",
+    "separate C2 CI on final candidate",
+    "evidence/r4/cases/{EVD-01,EVD-02,EVD-13,RISK-01,B2B-15}.json integrated proof"
+  ],
+  "limitations": [
+    "LedgerEntry has no leg, gross, liability, disposition or transaction-reference field: the journal export balances per asset and groups by evidenceId only; per-leg gross/net/liability and both tx refs need an API journal export",
+    "Debit equals credit is true by construction of one posting per row; the check mainly catches invalid amounts and excludes duplicate posting keys",
+    "Bucket-to-exposure mapping in exposureFromLedger is a UI convention (free=uncommitted, held=reserved, transit+bridge=in flight, claim=unresolved, deposit=settled, beneficiary=recovered), not an API contract",
+    "verifyBundle is a client advisory over the receipt and loaded ledger; the verified-receipt endpoint is not yet called from the UI and no detached-bundle verifier exists here",
+    "Share create/revoke UI and consent flow not added (services only); the public page shows the API projection as returned, with only status/scope/consented amount/verifiedAt kept",
+    "Public verify endpoint success status text is unspecified in the spec; the page shows it verbatim and does not claim completion"
+  ],
+  "migrationImpact": "buildReportSnapshot kept for old callers; ledger/audit downloads now emit a different JSON shape (journal/snapshot with digest). Existing readers of the old Report shape must switch.",
+  "rollback": "Revert commit; no data affected"
+}

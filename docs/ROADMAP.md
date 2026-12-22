@@ -14,6 +14,27 @@ This roadmap separates what is shipped, what is in flight, and what is a hypothe
 
 Merged into `main` and deployed at `https://orbitra.zerovant-labs.tech`: SEP-10 Ed25519 XDR and SIWE auth verification, organization registration and single-use invitations, `/app` workspace wallet picker (`Varial` formerly Freighter, `xBull`, `Hana`, `Albedo`, `LOBSTR`, lazy-loaded Stellar WalletConnect QR + desktop EIP-6963 under narrowed `SE-R3-01`), backend Soroban relay, `CreateContractV2` isolated deploy builder, migrations `0003..0006` (`38/38` forced-RLS tables), and `scripts/verify-evidence-r3.mjs`. Partial R3 live executions (`L-R3-01` org `R3 Live`, `L-R3-02` `946e0b47...`, `L-R3-08` `79380e93...`) are archived locally while full `L-R3-01..L-R3-13` matrix runs await completion.
 
+## R4 local work (not released, not verified on testnet)
+
+Every row is verified locally or with fixtures only. None has live proof, independent reproduction, human review or a signed-in browser walkthrough. External verification and operator trials are deferred (decision D-072). Source: `evidence/r4/tasks/*.json`.
+
+| Area | App page | Not observed, blocked or missing |
+|---|---|---|
+| Governance | `/app/governance` | Changes are unsigned transactions, signed outside the app. Admin quorum, guardians, pauses and contract WASM read unknown. |
+| Limits and holds | `/app/limits` | Only intents prepared through the service are counted, so sums are lower bounds. Rolling, weekly and monthly flags read unknown. |
+| Risk | `/app/risk` | No live price provider or oracle. Source and key IDs are typed by hand. |
+| Exposure, valuation, stress | `/app/exposure` | No valuation list. |
+| Evidence and access | `/app/evidence` | Signing happens outside the app. The browser does not verify disclosed signatures. |
+| Suppliers, invoices, ERP import | `/app/suppliers`, `/app/invoices`, `/app/enterprise` | Attachments get structural checks only, no antivirus. |
+| Mandates and orders | `/app/mandates`, `/app/orders` | No list of mandates or orders. Freeze and mandate checks apply only when dispatch is prepared. |
+| Inbound attribution | `/app/inbound` | No chain observer: inbound payments stay held. |
+| Settlement plans | `/app/settlement` | No multi-leg contract and no leg observer: leg results never arrive. No list of plans. |
+| Routing | `/app/routing` | Outcome counts only. Delivery time is not measured. |
+| Qualifications | `/app/qualifications` | Blocked: no approved netting protocol (D-076) and no corridor evidence. No netting or atomic FX claim. |
+| Agent tools, funding, forecasts | `/app/agent-tools`, `/app/funding`, `/app/forecasts` | Proposals and forecasts are advisory. |
+| Webhooks | none | Signed delivery with 30-day retry and endpoint probe. Tested with a local double only; no external delivery proof. |
+| Incidents | `/app/incidents` | The server has no incident routes. |
+
 ## Candidate next steps (hypotheses)
 
 1. Recovery beyond the reference vault: a documented, tested pattern for customer-supplied destination actions.

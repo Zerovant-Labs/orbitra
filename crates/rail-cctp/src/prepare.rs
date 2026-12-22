@@ -10,6 +10,7 @@ use crate::message::{
     STANDARD_MIN_FINALITY_THRESHOLD, STELLAR_FORWARDER, STELLAR_MESSENGER, STELLAR_TESTNET_DOMAIN,
     STELLAR_USDC_ASSET_ID, STELLAR_USDC_SAC,
 };
+use crate::CircleRail;
 use orbitra_rail_common::{
     Action, BoundIntent, NetworkId, Outcome, Phase, Prepared, ProviderMessage, Quote, RouteId,
 };
@@ -282,6 +283,7 @@ pub fn prepare_funding(
     quote: &Quote,
     params: &PrepareFundingParams,
 ) -> Result<PreparedFundingBundle, CctpError> {
+    CircleRail::require_cctp_route(&quote.route)?;
     if quote.route != RouteId::CctpSepoliaStellarUsdcV1 {
         return Err(CctpError::UnsupportedRoute);
     }
@@ -457,11 +459,23 @@ pub fn prepare_funding(
     })
 }
 
+/// Public entry point: always goes through the once-guard. Callers that persist burn attempts
+/// (the API) should call `prepare_burn_once` with their recorded burns; with none recorded
+/// this is equivalent to a first prepare.
 pub fn prepare_burn(
     intent: &BoundIntent,
     cfg: &OutboundBurnConfig,
     now_unix: u64,
 ) -> Result<PreparedBurn, CctpError> {
+    prepare_burn_once(intent, cfg, now_unix, &[])
+}
+
+fn build_burn(
+    intent: &BoundIntent,
+    cfg: &OutboundBurnConfig,
+    now_unix: u64,
+) -> Result<PreparedBurn, CctpError> {
+    CircleRail::require_cctp_route(&RouteId::CctpStellarSepoliaUsdcV1)?;
     let expected_messenger =
         decode_stellar_strkey(STELLAR_MESSENGER, Some(StellarAddressKind::Contract))?;
     let supplied_messenger =
@@ -628,6 +642,99 @@ pub fn prepare_burn(
         min_finality_threshold: cfg.min_finality_threshold,
         prepared,
     })
+}
+
+/// Fee components in message units (6-decimal atoms), kept apart so each is reconciled once.
+/// Gas is paid in the native asset and never appears here, so it cannot reduce principal.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FeeComponents {
+    pub provider: u64,
+    pub sponsor: u64,
+}
+
+/// Checked total of the components. Fails above the signed cap, at or above gross, or on overflow.
+pub fn reconcile_fee_components(
+    gross: u64,
+    components: FeeComponents,
+    signed_cap: u64,
+) -> Result<u64, CctpError> {
+    let total = components
+        .provider
+        .checked_add(components.sponsor)
+        .ok_or(CctpError::AmountOverflow)?;
+    if total > signed_cap {
+        return Err(CctpError::FeeBelowRequired {
+            provided: signed_cap,
+            required: total,
+        });
+    }
+    if total >= gross {
+        return Err(CctpError::FeeExceedsGross { fee: total, gross });
+    }
+    Ok(total)
+}
+
+/// Quote is usable only strictly before its expiry.
+pub fn require_fresh_quote(now_unix: u64, expires_at_unix: u64) -> Result<(), CctpError> {
+    if now_unix >= expires_at_unix {
+        return Err(CctpError::StaleQuote);
+    }
+    Ok(())
+}
+
+/// After the burn no approval to the messenger may remain.
+pub fn require_allowance_cleared(residual: u64) -> Result<(), CctpError> {
+    if residual != 0 {
+        return Err(CctpError::InvalidProof("residual approval after burn"));
+    }
+    Ok(())
+}
+
+/// Actual burn delta: the observed balance drop must equal gross exactly. No drop means no burn.
+pub fn require_burn_delta(before: u64, after: u64, gross: u64) -> Result<(), CctpError> {
+    if before.checked_sub(after) != Some(gross) {
+        return Err(CctpError::InvalidProof("burn balance delta mismatch"));
+    }
+    Ok(())
+}
+
+/// One recorded burn attempt. `tx_hash: None` means the submit response was lost and the result is unknown.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RecordedBurn {
+    pub digest: [u8; 32],
+    pub tx_hash: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum BurnLookup {
+    NotSubmitted,
+    Original { tx_hash: String },
+    Unknown,
+}
+
+/// Lost-response lookup: the intent digest is the identity, so a retry finds the original burn.
+pub fn lookup_burn(digest: &[u8; 32], recorded: &[RecordedBurn]) -> BurnLookup {
+    match recorded.iter().find(|r| &r.digest == digest) {
+        None => BurnLookup::NotSubmitted,
+        Some(RecordedBurn {
+            tx_hash: Some(h), ..
+        }) => BurnLookup::Original { tx_hash: h.clone() },
+        Some(_) => BurnLookup::Unknown,
+    }
+}
+
+/// Prepare a burn only when none is recorded for the intent, never a second one.
+pub fn prepare_burn_once(
+    intent: &BoundIntent,
+    cfg: &OutboundBurnConfig,
+    now_unix: u64,
+    recorded: &[RecordedBurn],
+) -> Result<PreparedBurn, CctpError> {
+    let burn = build_burn(intent, cfg, now_unix)?;
+    match lookup_burn(&burn.digest, recorded) {
+        BurnLookup::NotSubmitted => Ok(burn),
+        _ => Err(CctpError::SecondBurn),
+    }
 }
 
 pub fn prepare_mint(

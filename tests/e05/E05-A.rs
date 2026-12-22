@@ -604,3 +604,226 @@ fn frozen_addresses_hub_payload_and_dedup_key_match_vectors() {
     assert_ne!(k1, k2);
     assert_ne!(k1, k3);
 }
+
+// F05: bound ITS observation (registered ORBAX token, epoch, ITS payload, minted token).
+mod f05_bound_observation {
+    use super::*;
+    use crate::observe::{
+        observe_its_bound, parse_axelar_gmp_fixture_json, AxelarGmpFixture, ItsBinding,
+        ItsDestinationReceivedEvent, ItsObservationContext, ItsObservationResult, ItsSourceEvent,
+    };
+    use crate::registration::ManagerVerificationReport;
+    use orbitra_rail_common::RailFact;
+
+    const MSG_ID: &str = "txhash-7-0";
+    const SEPOLIA_TOKEN: [u8; 20] = [0x5au8; 20];
+
+    fn hex32(b: &[u8; 32]) -> String {
+        hex_encode_prefixed(b)
+    }
+
+    fn report() -> ManagerVerificationReport {
+        ManagerVerificationReport {
+            token_id: sample_token_id(),
+            salt: derive_its_salt(&sample_epoch()),
+            stellar_token: [1u8; 32],
+            stellar_manager: [2u8; 32],
+            sepolia_token: SEPOLIA_TOKEN,
+            sepolia_manager: [3u8; 20],
+        }
+    }
+
+    fn ctx() -> ItsObservationContext {
+        ItsObservationContext {
+            org_id: "org-1".into(),
+            treasury_id: "trs-1".into(),
+            intent_id: "int-1".into(),
+            observed_at: "2026-12-17T00:10:00Z".into(),
+        }
+    }
+
+    fn src_for(token: [u8; 32], with_payload: bool) -> ItsSourceEvent {
+        let cmd = crate::observe::compute_command_id(AXELAR_STELLAR_CHAIN, MSG_ID);
+        let recipient = parse_evm_address_hex(SAMPLE_BENEFICIARY).unwrap();
+        let hub =
+            encode_its_hub_transfer_payload(&token, &[7u8; 32], &recipient, 100_000, &[]).unwrap();
+        ItsSourceEvent {
+            source_chain: AXELAR_STELLAR_CHAIN.into(),
+            destination_chain: AXELAR_SEPOLIA_CHAIN.into(),
+            message_id: MSG_ID.into(),
+            command_id: hex32(&cmd),
+            token_id: hex32(&token),
+            tx_hash: "0xsrc".into(),
+            height: "55".into(),
+            block_hash: "0xblk".into(),
+            payload_hash: hex32(&[0x77u8; 32]),
+            recipient: SAMPLE_BENEFICIARY.into(),
+            amount: "100000".into(),
+            fee: "817022".into(),
+            observed_at: "2026-12-17T00:09:00Z".into(),
+            hub_payload: with_payload.then_some(hub),
+        }
+    }
+
+    fn recv_for(token: [u8; 32]) -> ItsDestinationReceivedEvent {
+        let cmd = crate::observe::compute_command_id(AXELAR_STELLAR_CHAIN, MSG_ID);
+        ItsDestinationReceivedEvent {
+            command_id: hex32(&cmd),
+            token_id: hex32(&token),
+            network: NetworkId::Eip15511155111,
+            tx_hash: "0xdst".into(),
+            payload_hash: hex32(&[0x77u8; 32]),
+            recipient: SAMPLE_BENEFICIARY.into(),
+            amount_received: "100000".into(),
+            fee: "0".into(),
+            observed_at: "2026-12-17T00:09:40Z".into(),
+        }
+    }
+
+    fn gmp(src: &str, dst: &str, status: &str) -> AxelarGmpFixture {
+        let cmd = hex32(&crate::observe::compute_command_id(src, MSG_ID));
+        let json = format!(
+            r#"{{"sourceChain":"{src}","destinationChain":"{dst}","messageId":"{MSG_ID}","commandId":"{cmd}","payloadHash":"{}","status":"{status}"}}"#,
+            hex32(&[0x77u8; 32])
+        );
+        parse_axelar_gmp_fixture_json(&json).unwrap()
+    }
+
+    fn run(
+        src: &ItsSourceEvent,
+        g: &AxelarGmpFixture,
+        recv: Option<&ItsDestinationReceivedEvent>,
+        recv_token: Option<[u8; 20]>,
+        epoch: [u8; 32],
+    ) -> ItsObservationResult {
+        let rep = report();
+        observe_its_bound(
+            &ctx(),
+            src,
+            g,
+            recv,
+            recv_token,
+            &ItsBinding {
+                report: &rep,
+                epoch,
+            },
+        )
+        .unwrap()
+    }
+
+    fn assert_rejected(res: &ItsObservationResult, code: &str) {
+        assert_eq!(res.dispute_code, Some(code), "{code}");
+        assert!(res.disputed);
+        assert!(!res.facts.iter().any(|f| matches!(f, RailFact::Credit(_))));
+    }
+
+    fn ok_gmp(status: &str) -> AxelarGmpFixture {
+        gmp(AXELAR_STELLAR_CHAIN, AXELAR_SEPOLIA_CHAIN, status)
+    }
+
+    #[test]
+    fn f05_registered_token_manager_epoch_and_mint_are_accepted() {
+        let t = sample_token_id();
+        let res = run(
+            &src_for(t, true),
+            &ok_gmp("executed"),
+            Some(&recv_for(t)),
+            Some(SEPOLIA_TOKEN),
+            sample_epoch(),
+        );
+        assert!(!res.disputed);
+        assert!(res.facts.iter().any(|f| matches!(f, RailFact::Credit(_))));
+    }
+
+    #[test]
+    fn f05_usdc_or_any_unregistered_token_id_is_rejected() {
+        let usdc_like = [0x99u8; 32];
+        let res = run(
+            &src_for(usdc_like, true),
+            &ok_gmp("executed"),
+            Some(&recv_for(usdc_like)),
+            Some(SEPOLIA_TOKEN),
+            sample_epoch(),
+        );
+        assert_rejected(&res, "AXELAR_TOKEN_ID_MISMATCH");
+    }
+
+    #[test]
+    fn f05_stale_or_zero_epoch_is_rejected() {
+        let t = sample_token_id();
+        for epoch in [[0x43u8; 32], [0u8; 32]] {
+            let res = run(
+                &src_for(t, true),
+                &ok_gmp("executed"),
+                Some(&recv_for(t)),
+                Some(SEPOLIA_TOKEN),
+                epoch,
+            );
+            assert_rejected(&res, "AXELAR_STALE_EPOCH");
+        }
+    }
+
+    #[test]
+    fn f05_gmp_status_alone_is_not_an_its_transfer() {
+        let t = sample_token_id();
+        for status in ["approved", "executed"] {
+            let res = run(
+                &src_for(t, false),
+                &ok_gmp(status),
+                Some(&recv_for(t)),
+                Some(SEPOLIA_TOKEN),
+                sample_epoch(),
+            );
+            assert_rejected(&res, "AXELAR_MESSAGE_ONLY_PROOF");
+        }
+    }
+
+    #[test]
+    fn f05_wrong_or_missing_minted_token_is_rejected() {
+        let t = sample_token_id();
+        for tok in [Some([0x01u8; 20]), None] {
+            let res = run(
+                &src_for(t, true),
+                &ok_gmp("executed"),
+                Some(&recv_for(t)),
+                tok,
+                sample_epoch(),
+            );
+            assert_rejected(&res, "AXELAR_MINT_MISMATCH");
+        }
+    }
+
+    #[test]
+    fn f05_reverse_direction_is_rejected() {
+        let t = sample_token_id();
+        let mut src = src_for(t, true);
+        src.source_chain = AXELAR_SEPOLIA_CHAIN.into();
+        src.destination_chain = AXELAR_STELLAR_CHAIN.into();
+        let g = gmp(AXELAR_SEPOLIA_CHAIN, AXELAR_STELLAR_CHAIN, "executed");
+        let res = run(
+            &src,
+            &g,
+            Some(&recv_for(t)),
+            Some(SEPOLIA_TOKEN),
+            sample_epoch(),
+        );
+        assert_rejected(&res, "AXELAR_CHAIN_MISMATCH");
+    }
+
+    #[test]
+    fn f05_gmp_error_never_credits_or_opens_recovery() {
+        let t = sample_token_id();
+        let res = run(
+            &src_for(t, true),
+            &ok_gmp("error"),
+            None,
+            None,
+            sample_epoch(),
+        );
+        assert_rejected(&res, "AXELAR_GMP_ERROR");
+        assert!(res.facts.iter().all(|f| matches!(
+            f,
+            RailFact::Source(_) | RailFact::Message(..) | RailFact::Dispute(_)
+        )));
+    }
+}

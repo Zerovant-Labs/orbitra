@@ -1,0 +1,7 @@
+{"task":"A21","mode":"LOCAL","generation":1,"branch":"work/A21/g1","baseSha":"15aa42a",
+"change":"added ExposurePartition + AssetTotals::exposure + LedgerState::exposure (ledger.rs), reconcile::exposure_report (reconcile.rs), two RISK-01 tests (E02-A.rs). Checked per-asset journals, dedup/conflict-atomic posting and adjustment links already existed (F02); unchanged. Additive only: old readers untouched, no migration.",
+"initialGap":"no exposure partition API; uncommitted could not be derived without re-deducting in-flight",
+"commands":[{"cmd":"cargo test -p orbitra-settlement","result":"21 passed"},{"cmd":"cargo clippy -p orbitra-settlement --all-targets -- -D warnings","result":"clean"},{"cmd":"cargo fmt -p orbitra-settlement --check","result":"clean after fmt"},{"cmd":"bash scripts/verify-worker.sh E02","result":"exit 0 incl. forge 6 tests"}],
+"attemptedAndReverted":"making Free overdraw guard unconditional broke 5 existing tests (assisted funding fixtures); reverted, existing shortcut kept",
+"unavailable":["separate peer reproduction (E08)","C2 CI on final candidate","integrated proof"],
+"limitations":["prerequisite F02 lease/integration.yaml row not found in worktree; proceeded under D-070 local release","Free guarded only on assets with an Opening posting (pre-existing shortcut)"]}

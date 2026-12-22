@@ -1,0 +1,17 @@
+{
+ "case": "GOV-14",
+ "task": "T-GOV14",
+ "level": "local boundary only",
+ "status": "local only, TRIAL pending, no live proof",
+ "assertion": "Aliases map to one verified supplier identity. Two 60 payments exceed 100 aggregate. Missing identity blocks beneficiary-dependent approval.",
+ "tests": [
+  "gov_14_*",
+  "gov_11_release_of_an_uncharged_hold_does_not_free_the_pool"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "55 pass, 0 fail"
+  }
+ ]
+}

@@ -1,0 +1,7 @@
+{
+  "case": "REL-17",
+  "status": "LOCAL_PARTIAL",
+  "note": "isolated restore and unknown-submission restart tests pass; pause/escalation drill by an operator not run",
+  "evidence": "evidence/r4/tasks/A02.json",
+  "live": false
+}

@@ -1,0 +1,33 @@
+{
+ "task": "T-LIQ01",
+ "mode": "LOCAL",
+ "note": "local only, TRIAL pending, no live proof",
+ "lane": "E02",
+ "case": "LIQ-01",
+ "implementation": "authorize_mandate/allocate_weighted/recheck_plan in ledger.rs",
+ "reasonCodes": "SourceMismatch, AssetMismatch, Revoked after successful preview",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-settlement liq",
+   "result": "5 passed (whole crate 34 passed)"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-settlement --all-targets -- -D warnings",
+   "result": "clean"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E02",
+   "result": "passed incl. forge 6 tests"
+  }
+ ],
+ "test": "liq01_mandate_binds_source_asset_and_revocation_rechecked",
+ "mutationChecks": "removing capacity clamp -> 2 liq tests fail; removing revocation recheck -> 1 fails; reverted",
+ "sharedCommit": "LIQ01-05 code/tests are one shared change in ledger.rs/recovery.rs/E02-C.rs, landed in the T-LIQ01 commit; later commits add evidence only",
+ "migration": "additive new types/functions; old readers untouched; no migration",
+ "unavailable": [
+  "integrated proof (needs GATE-B06/C02 SHAs, on-chain mandate data)",
+  "separate reproduction/C2 CI",
+  "live"
+ ],
+ "designAssumptions": "mandate/pool types are local pure-Rust models; interfaces.md had no pool DTOs, field names are provisional"
+}

@@ -1,0 +1,38 @@
+{
+  "packet": "A68",
+  "lane": "E06",
+  "product_sha": "887af6268def1c58eaec636ed96181585fc09dd5",
+  "commands": [
+    {"cmd": "cargo test -p orbitra-api (patched scratch copy, see limitations)", "result": "83 passed, 0 failed, 12 ignored (PG)"},
+    {"cmd": "cargo test -p orbitra-api evd_13", "result": "1 passed"},
+    {"cmd": "bash scripts/test-db.sh (pins bumped 48->49 in scratch copy only)", "result": "PASS; 19 live_pg tests incl. live_pg_a68_share_lookup_exact_digest_expiry_revoke; migrations applied twice (0013 idempotent)"},
+    {"cmd": "bash scripts/verify-worker.sh E06 (scratch copy)", "result": "rc=0: db checks, restore-check, fmt, clippy, test all green"}
+  ],
+  "case": "EVD-13 -> evidence/r4/cases/EVD-13.json",
+  "migration": "0013_r4_shares.sql adds 1 table (orb_share) with FORCE RLS tenant policy, two exact-match share_public_* policies and SECURITY DEFINER orb_share_lookup(uuid,text,timestamptz). Table pin must become 49 in scripts/test-db.sh and scripts/restore-check.sh (outside exclusive diff, not edited). Additive; old readers unaffected. ensure_schema applies it on every start.",
+  "routes_added": [
+    "POST /api/v1/treasuries/{treasuryId}/intents/{intentId}/shares (operator only)",
+    "DELETE /api/v1/treasuries/{treasuryId}/shares/{receiptId} (operator only)",
+    "POST /api/v1/public/receipts/{receiptId}/verify (public, rate limited 60/min/client, no mutation gate or snapshot sync)"
+  ],
+  "superseded_tests_updated": [
+    "pg.rs migration_bundles_contain_all_48_tables_and_enum_roundtrips -> 49 tables"
+  ],
+  "decisions": [
+    "consent digest = sha256 of the exact GET /intents/{id}/receipt response body; changed receipt -> 409",
+    "share ttl must be future and <= 30 days; token = 32 random bytes hex, only its domain-separated digest is stored",
+    "all public failures (unknown, wrong token, expired, revoked, malformed id/token) return the same 404 NOT_FOUND",
+    "public-chain visibility disclosed in X-Orbitra-Disclosure response header; projection JSON stays within the OpenAPI Projection fields",
+    "amount is only shown for the two approved USDC assets (scale 7 / 6); otherwise showAmount=true is rejected"
+  ],
+  "limitations": [
+    "crates/api/src/rails.rs and crates/indexer/src/daemon.rs do not compile at integration/r4 HEAD (LayerZeroRpcConfig.sepolia_oft, AxelarRpcConfig.epoch/registration missing). rails.rs is owned by a parallel agent so it was NOT touched; all runs used a scratch copy outside the repo with a 3-line stub patch to rails.rs and daemon.rs. The committed tree alone will not build until that fix lands.",
+    "createShare/revokeShare tenant isolation is exercised via role gates and treasury-scoped SQL; no second operator org in the HTTP test",
+    "no UI/SDK wiring for the new routes (outside paths); OpenAPI additions already frozen in architecture/additions.openapi.yaml",
+    "access audit = orb_share.reads/last_read_at counters in PG; in-memory mode keeps no read counter; create/revoke append SHARE_CREATED/SHARE_REVOKED audit events"
+  ],
+  "unavailable": [
+    "separate-session peer reproduction (E01)",
+    "C2 CI on final candidate"
+  ]
+}

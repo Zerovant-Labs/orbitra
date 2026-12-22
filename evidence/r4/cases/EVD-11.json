@@ -1,0 +1,15 @@
+{
+ "case": "V-EVD-11",
+ "task": "T-EVD11",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "integratedProof": "not done: deferred: development stage, external verification pending",
+ "assertions": [
+  {
+   "text": "Provider-signed and zkTLS fixtures compared against disputed delivery. Neither alone proves physical delivery. No-go because the dispute policy is absent.",
+   "test": "tests/e06/EVD-11.json",
+   "result": "pass"
+  }
+ ]
+}

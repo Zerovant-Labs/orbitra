@@ -759,7 +759,26 @@ async fn send_http(
         stream.flush().expect("flush request");
 
         let mut raw = Vec::new();
-        stream.read_to_end(&mut raw).expect("read http response");
+        if let Err(e) = stream.read_to_end(&mut raw) {
+            // Server may RST after an early reject (413) with unread body; tolerate only once a full response arrived.
+            let complete = raw
+                .windows(4)
+                .position(|w| w == b"\r\n\r\n")
+                .is_some_and(|i| {
+                    let head = String::from_utf8_lossy(&raw[..i]).to_ascii_lowercase();
+                    head.lines()
+                        .find_map(|l| {
+                            l.strip_prefix("content-length:")?
+                                .trim()
+                                .parse::<usize>()
+                                .ok()
+                        })
+                        .is_some_and(|n| raw.len() >= i + 4 + n)
+                });
+            if !(e.kind() == std::io::ErrorKind::ConnectionReset && complete) {
+                panic!("read http response: {e:?}");
+            }
+        }
         parse_http_response(&raw)
     })
     .await
@@ -1909,4 +1928,736 @@ async fn t_020_auth_roles_csrf_org_isolation_and_all_48_h_routes() {
     )
     .await;
     assert_eq!(rec_tx.status, StatusCode::SERVICE_UNAVAILABLE, "API-51");
+}
+
+// ---- A63: suppliers, payee versions, destination control proof, private attachments (B2B-01..03) ----
+
+mod a63 {
+    use super::super::{
+        auth::{handle_challenge, handle_verify, sign_local_challenge, AuthState, CSRF_HEADER},
+        router_with_backend,
+        suppliers::{check_payee_approvable, set_supplier_status, supplier_store},
+        BackendState,
+    };
+    use axum::http::header;
+    use ed25519_dalek::{Signer, SigningKey};
+    use orbitra_rail_common::{Role, SupplierStatus, Treasury, User};
+    use serde_json::{json, Value};
+
+    const ORG: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
+    const ORG_X: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
+    const TRE: &str = "aaaaaaaa-aaaa-4aaa-8aaa-bbbbbbbbbbb1";
+    const U_ADMIN: &str = "aaaaaaaa-aaaa-4aaa-8aaa-cccccccccc01";
+    const U_OP: &str = "aaaaaaaa-aaaa-4aaa-8aaa-cccccccccc02";
+    const U_AUD: &str = "aaaaaaaa-aaaa-4aaa-8aaa-cccccccccc03";
+    const U_X: &str = "aaaaaaaa-aaaa-4aaa-8aaa-cccccccccc04";
+    const STELLAR_USDC: &str =
+        "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+    const SEPOLIA_USDC: &str = "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
+    const NOW: u64 = 1_797_595_200;
+    const ORIGIN: &str = "http://localhost:3000";
+
+    struct Sess {
+        cookie: String,
+        csrf: String,
+    }
+
+    fn g_addr(seed: u8) -> (SigningKey, String) {
+        let sk = SigningKey::from_bytes(&[seed; 32]);
+        let addr = stellar_strkey::ed25519::PublicKey(sk.verifying_key().to_bytes()).to_string();
+        (sk, addr)
+    }
+
+    async fn login(auth: &AuthState, org: &str, wallet: &str) -> Sess {
+        let mut h = axum::http::HeaderMap::new();
+        h.insert(header::ORIGIN, ORIGIN.parse().unwrap());
+        h.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+        let body = format!(r#"{{"orgId":"{org}","wallet":"{wallet}","kind":"SEP10"}}"#);
+        let r = handle_challenge(auth, &h, body.as_bytes(), "t")
+            .await
+            .expect("challenge");
+        let b = axum::body::to_bytes(r.into_body(), 16_384).await.unwrap();
+        let ch: orbitra_rail_common::Challenge = serde_json::from_slice(&b).unwrap();
+        let sig = sign_local_challenge(wallet, &ch.payload);
+        let vb = format!(r#"{{"challengeId":"{}","signature":"{sig}"}}"#, ch.id);
+        let v = handle_verify(auth, &h, vb.as_bytes(), "t")
+            .await
+            .expect("verify");
+        Sess {
+            cookie: v.headers()[header::SET_COOKIE]
+                .to_str()
+                .unwrap()
+                .split(';')
+                .next()
+                .unwrap()
+                .to_owned(),
+            csrf: v.headers()[CSRF_HEADER].to_str().unwrap().to_owned(),
+        }
+    }
+
+    struct Env {
+        base: String,
+        auth: AuthState,
+        c: reqwest::Client,
+        backend: BackendState,
+        admin: Sess,
+        op: Sess,
+        aud: Sess,
+        other: Sess,
+        n: std::cell::Cell<u32>,
+    }
+
+    impl Env {
+        async fn post(&self, s: &Sess, path: &str, body: Value) -> (u16, Value) {
+            let k = self.n.get() + 1;
+            self.n.set(k);
+            let r = self
+                .c
+                .post(format!("{}{path}", self.base))
+                .header("Origin", ORIGIN)
+                .header("Cookie", &s.cookie)
+                .header(CSRF_HEADER, &s.csrf)
+                .header(
+                    "idempotency-key",
+                    format!("33333333-3333-4333-8333-{k:012}"),
+                )
+                .header("Content-Type", "application/json")
+                .body(body.to_string())
+                .send()
+                .await
+                .unwrap();
+            let st = r.status().as_u16();
+            (st, r.json().await.unwrap_or(Value::Null))
+        }
+        async fn get(&self, s: &Sess, path: &str) -> (u16, Value) {
+            let r = self
+                .c
+                .get(format!("{}{path}", self.base))
+                .header("Cookie", &s.cookie)
+                .send()
+                .await
+                .unwrap();
+            let st = r.status().as_u16();
+            (st, r.json().await.unwrap_or(Value::Null))
+        }
+        async fn upload(&self, s: &Sess, ct: &str, body: Vec<u8>) -> (u16, Value) {
+            let k = self.n.get() + 1;
+            self.n.set(k);
+            let idem = format!("44444444-4444-4444-8444-{k:012}");
+            if body.len() > 1024 {
+                // Use HTTP/1.1 100-continue for large uploads so early 413 rejects close cleanly on Windows.
+                let addr: std::net::SocketAddr =
+                    self.base.trim_start_matches("http://").parse().unwrap();
+                let cookie = s.cookie.clone();
+                let csrf = s.csrf.clone();
+                let ct_owned = ct.to_owned();
+                let r = tokio::task::spawn_blocking(move || {
+                    use std::io::{Read, Write};
+                    let mut stream =
+                        std::net::TcpStream::connect(addr).expect("connect upload server");
+                    stream
+                        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                        .expect("set read timeout");
+                    let head = format!(
+                        "POST /api/v1/treasuries/{TRE}/attachments HTTP/1.1\r\n\
+                         Host: 127.0.0.1\r\n\
+                         Connection: close\r\n\
+                         Origin: {ORIGIN}\r\n\
+                         Cookie: {cookie}\r\n\
+                         {CSRF_HEADER}: {csrf}\r\n\
+                         Idempotency-Key: {idem}\r\n\
+                         Content-Type: {ct_owned}\r\n\
+                         Expect: 100-continue\r\n\
+                         Content-Length: {}\r\n\r\n",
+                        body.len()
+                    );
+                    stream
+                        .write_all(head.as_bytes())
+                        .expect("write upload head");
+                    stream.flush().expect("flush upload head");
+                    let mut first = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    loop {
+                        let n = stream.read(&mut chunk).expect("read continue or error");
+                        if n == 0 {
+                            return super::parse_http_response(&first);
+                        }
+                        first.extend_from_slice(&chunk[..n]);
+                        if let Some(pos) = first.windows(4).position(|w| w == b"\r\n\r\n") {
+                            if first.starts_with(b"HTTP/1.1 100") {
+                                let mut rest = first.split_off(pos + 4);
+                                stream.write_all(&body).expect("write upload body");
+                                stream.flush().expect("flush upload body");
+                                stream.read_to_end(&mut rest).expect("read upload response");
+                                return super::parse_http_response(&rest);
+                            }
+                            stream
+                                .read_to_end(&mut first)
+                                .expect("read early upload response");
+                            return super::parse_http_response(&first);
+                        }
+                    }
+                })
+                .await
+                .expect("spawn_blocking upload");
+                let st = r.status.as_u16();
+                return (st, serde_json::from_slice(&r.body).unwrap_or(Value::Null));
+            }
+            let r = self
+                .c
+                .post(format!("{}/api/v1/treasuries/{TRE}/attachments", self.base))
+                .header("Origin", ORIGIN)
+                .header("Cookie", &s.cookie)
+                .header(CSRF_HEADER, &s.csrf)
+                .header("idempotency-key", &idem)
+                .header("Content-Type", ct)
+                .body(body)
+                .send()
+                .await
+                .unwrap();
+            let st = r.status().as_u16();
+            (st, r.json().await.unwrap_or(Value::Null))
+        }
+    }
+
+    async fn env() -> Env {
+        env_with(None).await
+    }
+
+    async fn env_with(pg: Option<crate::pg::PgStore>) -> Env {
+        let (_, w_admin) = g_addr(1);
+        let (_, w_op) = g_addr(2);
+        let (_, w_aud) = g_addr(3);
+        let (_, w_x) = g_addr(4);
+        let auth = AuthState::empty(ORIGIN);
+        auth.set_fixed_now_secs(NOW);
+        auth.seed_org(ORG, "Org A");
+        auth.seed_org(ORG_X, "Org X");
+        for (id, org, w, role) in [
+            (U_ADMIN, ORG, &w_admin, Role::Admin),
+            (U_OP, ORG, &w_op, Role::Operator),
+            (U_AUD, ORG, &w_aud, Role::Auditor),
+            (U_X, ORG_X, &w_x, Role::Admin),
+        ] {
+            auth.seed_user(User {
+                id: id.into(),
+                org_id: org.into(),
+                wallet: w.clone(),
+                role,
+                enabled: true,
+            });
+        }
+        let mut backend = BackendState::empty();
+        if let Some(pg) = pg {
+            for (id, name) in [(ORG, "Org A"), (ORG_X, "Org X")] {
+                pg.bootstrap_org(&orbitra_rail_common::Organization {
+                    id: id.into(),
+                    name: name.into(),
+                    created_at: "2026-12-18T12:00:00Z".into(),
+                })
+                .await
+                .expect("bootstrap org");
+            }
+            // As in production, a user with a session already has a row.
+            for user in [ORG, ORG_X].iter().flat_map(|o| auth.list_org_users(o)) {
+                pg.bootstrap_user(&user).await.expect("bootstrap user");
+            }
+            backend.pg = Some(pg);
+        }
+        backend.seed_org(ORG, "Org A", "2026-12-18T12:00:00Z");
+        backend.seed_org(ORG_X, "Org X", "2026-12-18T12:00:00Z");
+        backend.seed_treasury(
+            Treasury {
+                id: TRE.into(),
+                org_id: ORG.into(),
+                name: "T".into(),
+                contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4".into(),
+                epoch: super::HASH_1.into(),
+                paused: false,
+                created_at: "2026-12-18T12:00:00Z".into(),
+            },
+            vec![],
+            vec![],
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = router_with_backend(auth.clone(), Some(backend.clone()));
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        Env {
+            base: format!("http://{addr}"),
+            auth: auth.clone(),
+            c: reqwest::Client::new(),
+            admin: login(&auth, ORG, &w_admin).await,
+            op: login(&auth, ORG, &w_op).await,
+            aud: login(&auth, ORG, &w_aud).await,
+            other: login(&auth, ORG_X, &w_x).await,
+            backend,
+            n: std::cell::Cell::new(0),
+        }
+    }
+
+    fn sup_path() -> String {
+        format!("/api/v1/treasuries/{TRE}/suppliers")
+    }
+
+    async fn new_supplier(e: &Env, name: &str, owner: &str) -> String {
+        let (st, v) = e
+            .post(
+                &e.admin,
+                &sup_path(),
+                json!({"name": name, "ownerId": owner}),
+            )
+            .await;
+        assert_eq!(st, 201, "{v}");
+        v["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn revise(
+        e: &Env,
+        sid: &str,
+        rev: u32,
+        net: &str,
+        asset: &str,
+        addr: &str,
+    ) -> (u16, Value) {
+        e.post(
+            &e.admin,
+            &format!("{}/{sid}/payees", sup_path()),
+            json!({"revision": rev, "network": net, "asset": asset, "address": addr}),
+        )
+        .await
+    }
+
+    async fn challenge(e: &Env, pid: &str, rev: u32) -> (u16, Value) {
+        e.post(
+            &e.op,
+            &format!("/api/v1/treasuries/{TRE}/payees/{pid}/challenge"),
+            json!({"revision": rev}),
+        )
+        .await
+    }
+
+    async fn verify(
+        e: &Env,
+        s: &Sess,
+        pid: &str,
+        rev: u32,
+        nonce: &str,
+        sig: &str,
+    ) -> (u16, Value) {
+        e.post(
+            s,
+            &format!("/api/v1/treasuries/{TRE}/payees/{pid}/verify"),
+            json!({"revision": rev, "nonce": nonce, "signature": sig}),
+        )
+        .await
+    }
+
+    /// Nonce is the `nonce:` line of the Stellar control payload.
+    fn nonce_of(payload_b64: &str) -> String {
+        let raw = String::from_utf8(crate::auth::base64_decode(payload_b64).unwrap()).unwrap();
+        let n = raw.lines().find_map(|l| l.strip_prefix("nonce:")).unwrap();
+        format!("0x{n}")
+    }
+
+    #[tokio::test]
+    async fn b2b_01_network_specific_verified_destinations() {
+        let e = env().await;
+        let sid = new_supplier(&e, "Acme Ltd", U_ADMIN).await;
+        // duplicate name conflicts; foreign owner rejected; auditor cannot create
+        assert_eq!(
+            e.post(
+                &e.admin,
+                &sup_path(),
+                json!({"name":"ACME ltd","ownerId":U_ADMIN})
+            )
+            .await
+            .0,
+            409
+        );
+        assert_eq!(
+            e.post(&e.admin, &sup_path(), json!({"name":"Z","ownerId":U_X}))
+                .await
+                .0,
+            400
+        );
+        assert_eq!(
+            e.post(&e.aud, &sup_path(), json!({"name":"Q","ownerId":U_ADMIN}))
+                .await
+                .0,
+            403
+        );
+        let (_, addr) = g_addr(10);
+        // identical ticker on the wrong network is not an approved destination
+        let (st, v) = revise(&e, &sid, 1, "stellar:testnet", SEPOLIA_USDC, &addr).await;
+        assert_eq!((st, v["code"].as_str()), (422, Some("UNSUPPORTED_ROUTE")));
+        let (st, v) = revise(
+            &e,
+            &sid,
+            1,
+            "eip155:11155111",
+            STELLAR_USDC,
+            "0x1212121212121212121212121212121212121212",
+        )
+        .await;
+        assert_eq!((st, v["code"].as_str()), (422, Some("UNSUPPORTED_ROUTE")));
+        // contract addresses cannot prove control
+        let (st, _) = revise(
+            &e,
+            &sid,
+            1,
+            "stellar:testnet",
+            STELLAR_USDC,
+            "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+        )
+        .await;
+        assert_eq!(st, 422);
+        let (st, p) = revise(&e, &sid, 1, "stellar:testnet", STELLAR_USDC, &addr).await;
+        assert_eq!(st, 201, "{p}");
+        let pid = p["id"].as_str().unwrap().to_owned();
+        assert_eq!(p["state"], "PROPOSED");
+        let store = supplier_store(&e.backend);
+        // unverified payee and PROPOSED supplier are not approvable
+        assert_eq!(
+            check_payee_approvable(&*store.lock().await, ORG, &pid, "t")
+                .unwrap_err()
+                .body
+                .code,
+            orbitra_rail_common::ErrorCode::PayeeStale
+        );
+        let (_, ch) = challenge(&e, &pid, 2).await;
+        let (sk, _) = g_addr(10);
+        let payload = ch["payload"].as_str().unwrap();
+        let sig = crate::auth::base64_encode(
+            &sk.sign(&crate::auth::base64_decode(payload).unwrap())
+                .to_bytes(),
+        );
+        let (st, v) = verify(&e, &e.op, &pid, 2, &nonce_of(payload), &sig).await;
+        assert_eq!(st, 200, "{v}");
+        assert_eq!(v["state"], "VERIFIED");
+        assert_eq!(v["verification"]["method"], "WALLET_SIGNATURE");
+        assert_eq!(v["verification"]["reviewerId"], U_OP);
+        assert!(v["verification"]["verifiedAt"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z'));
+        check_payee_approvable(&*store.lock().await, ORG, &pid, "t")
+            .expect("verified payee approvable");
+        // suspended supplier cannot receive approval even with a verified payee
+        set_supplier_status(&e.backend, ORG, &sid, SupplierStatus::Suspended, "t")
+            .await
+            .unwrap();
+        assert!(check_payee_approvable(&*store.lock().await, ORG, &pid, "t").is_err());
+        // listings are role gated and org scoped
+        let (st, l) = e.get(&e.aud, &sup_path()).await;
+        assert_eq!((st, l["items"].as_array().unwrap().len()), (200, 1));
+        assert_eq!(e.get(&e.other, &sup_path()).await.0, 404);
+        let (st, pl) = e.get(&e.op, &format!("{}/{sid}/payees", sup_path())).await;
+        assert_eq!(
+            (st, pl["items"][0]["verification"]["reviewerId"].as_str()),
+            (200, Some(U_OP))
+        );
+    }
+
+    #[tokio::test]
+    async fn b2b_02_rotation_supersedes_and_requires_independent_reverification() {
+        let e = env().await;
+        let sid = new_supplier(&e, "Rotate Inc", U_ADMIN).await;
+        let (_, a1) = g_addr(11);
+        let (_, p1) = revise(&e, &sid, 1, "stellar:testnet", STELLAR_USDC, &a1).await;
+        let p1 = p1["id"].as_str().unwrap().to_owned();
+        let (_, c1) = challenge(&e, &p1, 2).await;
+        let (sk1, _) = g_addr(11);
+        let pl1 = c1["payload"].as_str().unwrap().to_owned();
+        let sig1 = crate::auth::base64_encode(
+            &sk1.sign(&crate::auth::base64_decode(&pl1).unwrap())
+                .to_bytes(),
+        );
+        assert_eq!(
+            verify(&e, &e.op, &p1, 2, &nonce_of(&pl1), &sig1).await.0,
+            200
+        );
+        // stale revision is rejected, then rotation to v2 succeeds
+        let (_, a2) = g_addr(12);
+        let (st, v) = revise(&e, &sid, 1, "stellar:testnet", STELLAR_USDC, &a2).await;
+        assert_eq!((st, v["code"].as_str()), (409, Some("PAYEE_STALE")));
+        let (st, p2) = revise(&e, &sid, 2, "stellar:testnet", STELLAR_USDC, &a2).await;
+        assert_eq!(st, 201);
+        assert_eq!(p2["version"], 2);
+        let p2 = p2["id"].as_str().unwrap().to_owned();
+        // v1 is superseded in the same commit: no longer approvable, challenge on it is stale
+        let store = supplier_store(&e.backend);
+        assert!(check_payee_approvable(&*store.lock().await, ORG, &p1, "t").is_err());
+        let (st, v) = challenge(&e, &p1, 3).await;
+        assert_eq!((st, v["code"].as_str()), (409, Some("PAYEE_STALE")));
+        // v2 still needs independent verification; old revision cannot be used
+        assert!(check_payee_approvable(&*store.lock().await, ORG, &p2, "t").is_err());
+        let (st, v) = challenge(&e, &p2, 2).await;
+        assert_eq!((st, v["code"].as_str()), (409, Some("PAYEE_STALE")));
+        let (_, c2) = challenge(&e, &p2, 3).await;
+        let pl2 = c2["payload"].as_str().unwrap().to_owned();
+        let (sk2, _) = g_addr(12);
+        let sig2 = crate::auth::base64_encode(
+            &sk2.sign(&crate::auth::base64_decode(&pl2).unwrap())
+                .to_bytes(),
+        );
+        // the maker (admin) cannot verify: operator-only
+        assert_eq!(
+            verify(&e, &e.admin, &p2, 3, &nonce_of(&pl2), &sig2).await.0,
+            403
+        );
+        assert_eq!(
+            verify(&e, &e.op, &p2, 3, &nonce_of(&pl2), &sig2).await.0,
+            200
+        );
+        check_payee_approvable(&*store.lock().await, ORG, &p2, "t").expect("v2 approvable");
+        assert!(check_payee_approvable(&*store.lock().await, ORG, &p1, "t").is_err());
+    }
+
+    #[tokio::test]
+    async fn b2b_03_one_use_scoped_control_proof() {
+        let e = env().await;
+        // supplier owned by the operator: operator review is self-review
+        let own = new_supplier(&e, "Self Owned", U_OP).await;
+        let (sk, addr) = g_addr(13);
+        let (_, p) = revise(&e, &own, 1, "stellar:testnet", STELLAR_USDC, &addr).await;
+        let pid = p["id"].as_str().unwrap().to_owned();
+        let (st, v) = challenge(&e, &pid, 2).await;
+        assert_eq!((st, v["code"].as_str()), (403, Some("DUTY_CONFLICT")));
+
+        let sid = new_supplier(&e, "Proof Co", U_ADMIN).await;
+        let (_, p) = revise(&e, &sid, 1, "stellar:testnet", STELLAR_USDC, &addr).await;
+        let pid = p["id"].as_str().unwrap().to_owned();
+        let (_, c) = challenge(&e, &pid, 2).await;
+        let payload = c["payload"].as_str().unwrap().to_owned();
+        let nonce = nonce_of(&payload);
+        let msg = crate::auth::base64_decode(&payload).unwrap();
+        // wrong wallet signature
+        let (other_sk, _) = g_addr(99);
+        let bad = crate::auth::base64_encode(&other_sk.sign(&msg).to_bytes());
+        let (st, v) = verify(&e, &e.op, &pid, 2, &nonce, &bad).await;
+        assert_eq!((st, v["code"].as_str()), (422, Some("INVALID_PROOF")));
+        // unknown nonce
+        let sig = crate::auth::base64_encode(&sk.sign(&msg).to_bytes());
+        let zero = format!("0x{}", "0".repeat(64));
+        assert_eq!(
+            verify(&e, &e.op, &pid, 2, &zero, &sig).await.1["code"],
+            "INVALID_PROOF"
+        );
+        // the owner of the destination signs: accepted once
+        let (st, v) = verify(&e, &e.op, &pid, 2, &nonce, &sig).await;
+        assert_eq!(st, 200, "{v}");
+        // replay of the consumed proof fails and changes nothing
+        let (st, _) = verify(&e, &e.op, &pid, 2, &nonce, &sig).await;
+        assert_eq!(st, 409);
+        // a v1 proof cannot be replayed against the rotated payee
+        let (_, p2) = revise(&e, &sid, 2, "stellar:testnet", STELLAR_USDC, &g_addr(14).1).await;
+        let p2 = p2["id"].as_str().unwrap().to_owned();
+        let (_, c2) = challenge(&e, &p2, 3).await;
+        assert_ne!(c2["payload"], payload);
+        let (st, v) = verify(&e, &e.op, &p2, 3, &nonce, &sig).await;
+        assert_eq!((st, v["code"].as_str()), (422, Some("INVALID_PROOF")));
+        // expired challenge
+        let pl = c2["payload"].as_str().unwrap().to_owned();
+        let n2 = nonce_of(&pl);
+        let (sk14, _) = g_addr(14);
+        let s14 = crate::auth::base64_encode(
+            &sk14
+                .sign(&crate::auth::base64_decode(&pl).unwrap())
+                .to_bytes(),
+        );
+        e.auth.advance_time_secs(301);
+        assert_eq!(
+            verify(&e, &e.op, &p2, 3, &n2, &s14).await.1["code"],
+            "INVALID_PROOF"
+        );
+    }
+
+    fn pdf() -> Vec<u8> {
+        b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n".to_vec()
+    }
+
+    #[tokio::test]
+    async fn attachments_are_private_checked_and_org_scoped() {
+        let e = env().await;
+        let (st, f) = e.upload(&e.admin, "application/pdf", pdf()).await;
+        assert_eq!(st, 201, "{f}");
+        let id = f["id"].as_str().unwrap().to_owned();
+        let digest = f["digest"].as_str().unwrap().to_owned();
+        assert!(digest.starts_with("0x") && digest.len() == 66);
+        // content addressed: same bytes return the same file
+        let (st, f2) = e.upload(&e.admin, "application/pdf", pdf()).await;
+        assert_eq!((st, f2["id"].as_str()), (200, Some(id.as_str())));
+        // rejects: wrong type, not a PDF, active content, over 5 MiB, wrong role
+        assert_eq!(e.upload(&e.admin, "text/plain", pdf()).await.0, 400);
+        assert_eq!(
+            e.upload(&e.admin, "application/pdf", b"hello".to_vec())
+                .await
+                .0,
+            400
+        );
+        let mut js = pdf();
+        js.splice(9..9, b"/JavaScript ".iter().copied());
+        assert_eq!(e.upload(&e.admin, "application/pdf", js).await.0, 400);
+        let mut big = pdf();
+        big.resize(5 * 1024 * 1024 + 1, b' ');
+        assert_eq!(e.upload(&e.admin, "application/pdf", big).await.0, 413);
+        assert_eq!(e.upload(&e.aud, "application/pdf", pdf()).await.0, 403);
+        let path = format!("/api/v1/treasuries/{TRE}/attachments/{id}");
+        // operator downloads as attachment, never inline
+        let r =
+            e.c.get(format!("{}{path}", e.base))
+                .header("Cookie", &e.op.cookie)
+                .send()
+                .await
+                .unwrap();
+        assert_eq!(r.status().as_u16(), 200);
+        assert!(r.headers()["content-disposition"]
+            .to_str()
+            .unwrap()
+            .starts_with("attachment;"));
+        assert_eq!(r.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(r.bytes().await.unwrap().to_vec(), pdf());
+        // auditor and another organization cannot download
+        let r =
+            e.c.get(format!("{}{path}", e.base))
+                .header("Cookie", &e.aud.cookie)
+                .send()
+                .await
+                .unwrap();
+        assert_eq!(r.status().as_u16(), 403);
+        let r =
+            e.c.get(format!("{}{path}", e.base))
+                .header("Cookie", &e.other.cookie)
+                .send()
+                .await
+                .unwrap();
+        assert_eq!(r.status().as_u16(), 404);
+        let missing = "aaaaaaaa-aaaa-4aaa-8aaa-eeeeeeeeeeee";
+        let r =
+            e.c.get(format!(
+                "{}/api/v1/treasuries/{TRE}/attachments/{missing}",
+                e.base
+            ))
+            .header("Cookie", &e.op.cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 404);
+    }
+
+    #[tokio::test]
+    async fn pg_persistence_survives_restart_and_enforces_rls() {
+        let Some(bin) = super::find_host_pg17_bin() else {
+            eprintln!("UNAVAILABLE: no host PostgreSQL 17 binaries");
+            return;
+        };
+        let db = super::TestPgDb::start_host(bin);
+        let super::PgBackend::Host { port, .. } = &db.backend else {
+            unreachable!()
+        };
+        let url = format!("postgres://postgres@127.0.0.1:{port}/postgres");
+        let pg = crate::pg::PgStore::connect(&url).await.expect("connect");
+        pg.ensure_schema()
+            .await
+            .expect("ensure_schema applies 0001..0009");
+        pg.ensure_schema()
+            .await
+            .expect("ensure_schema is idempotent");
+        assert_eq!(
+            db.exec_psql("SELECT count(*) FROM pg_class WHERE relname IN ('orb_supplier','orb_payee','orb_payee_challenge','orb_file') AND relrowsecurity AND relforcerowsecurity;").unwrap(),
+            "4"
+        );
+
+        let e = env_with(Some(pg.clone())).await;
+        let sid = new_supplier(&e, "Durable Co", U_ADMIN).await;
+        let (sk, addr) = g_addr(21);
+        let (_, p) = revise(&e, &sid, 1, "stellar:testnet", STELLAR_USDC, &addr).await;
+        let pid = p["id"].as_str().unwrap().to_owned();
+        let (_, c) = challenge(&e, &pid, 2).await;
+        let pl = c["payload"].as_str().unwrap().to_owned();
+        let sig = crate::auth::base64_encode(
+            &sk.sign(&crate::auth::base64_decode(&pl).unwrap())
+                .to_bytes(),
+        );
+        assert_eq!(
+            verify(&e, &e.op, &pid, 2, &nonce_of(&pl), &sig).await.0,
+            200
+        );
+        let (_, f) = e.upload(&e.admin, "application/pdf", pdf()).await;
+        let fid = f["id"].as_str().unwrap().to_owned();
+        // rotation persists the superseded row before the new proposal
+        let (_, a2) = g_addr(22);
+        assert_eq!(
+            revise(&e, &sid, 2, "stellar:testnet", STELLAR_USDC, &a2)
+                .await
+                .0,
+            201
+        );
+
+        // "restart": fresh process state over the same database
+        let e2 = env_with(Some(pg)).await;
+        let (st, l) = e2.get(&e2.aud, &sup_path()).await;
+        assert_eq!((st, l["items"][0]["revision"].as_u64()), (200, Some(3)));
+        let (_, pl2) = e2
+            .get(&e2.op, &format!("{}/{sid}/payees", sup_path()))
+            .await;
+        let states: Vec<&str> = pl2["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["state"].as_str().unwrap())
+            .collect();
+        assert_eq!(states, ["SUPERSEDED", "PROPOSED"]);
+        assert_eq!(pl2["items"][0]["verification"]["reviewerId"], U_OP);
+        let r =
+            e2.c.get(format!(
+                "{}/api/v1/treasuries/{TRE}/attachments/{fid}",
+                e2.base
+            ))
+            .header("Cookie", &e2.op.cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.bytes().await.unwrap().to_vec(), pdf());
+        // consumed challenge stays consumed after restart
+        assert_eq!(
+            verify(&e2, &e2.op, &pid, 3, &nonce_of(&pl), &sig).await.0,
+            409
+        );
+
+        // database-level guards: one VERIFIED per supplier/network/asset, tenant isolation, no DELETE
+        let dup = db.exec_psql(&format!(
+            "INSERT INTO orb_payee (id,org_id,treasury_id,supplier_id,version,network,asset,address,state,created_by,proof_digest,reviewer,verification_method,verified_at) \
+             SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-ddddddddddd1',org_id,treasury_id,supplier_id,9,network,asset,address,'VERIFIED',created_by,'0x{}',created_by,'WALLET_SIGNATURE',now() FROM orb_payee WHERE id='{p}' ;",
+            "1".repeat(64), p = pid
+        ));
+        assert!(
+            dup.is_ok(),
+            "superseded row does not block a new VERIFIED: {dup:?}"
+        );
+        let dup2 = db.exec_psql(&format!(
+            "INSERT INTO orb_payee (id,org_id,treasury_id,supplier_id,version,network,asset,address,state,created_by,proof_digest,reviewer,verification_method,verified_at) \
+             SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-ddddddddddd2',org_id,treasury_id,supplier_id,10,network,asset,address,'VERIFIED',created_by,'0x{}',created_by,'WALLET_SIGNATURE',now() FROM orb_payee WHERE id='{p}' ;",
+            "2".repeat(64), p = pid
+        ));
+        assert!(
+            dup2.is_err(),
+            "second VERIFIED payee for same supplier/network/asset must fail"
+        );
+        let leak = db.exec_psql(&format!(
+            "BEGIN; SET LOCAL ROLE orbitra_runtime; SELECT set_config('orbitra.org','{ORG_X}',true); \
+             SELECT (SELECT count(*) FROM orb_supplier)||','||(SELECT count(*) FROM orb_payee)||','||(SELECT count(*) FROM orb_file); COMMIT;"
+        )).unwrap();
+        assert!(
+            leak.ends_with("0,0,0"),
+            "other tenant must see nothing: {leak}"
+        );
+        let del =
+            db.exec_psql("BEGIN; SET LOCAL ROLE orbitra_runtime; DELETE FROM orb_payee; COMMIT;");
+        assert!(del.is_err(), "runtime role has no DELETE on payees");
+        db.verify_cleaned_up();
+    }
 }

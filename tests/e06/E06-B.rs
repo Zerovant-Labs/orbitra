@@ -789,7 +789,28 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
     );
     assert_eq!(op_reclaim.status, StatusCode::FORBIDDEN);
 
-    // Reclaim BEFORE 24h timelock (as authorized admin) -> 409 STATE_CONFLICT
+    // R4: admin is not the claim beneficiary -> 403; then bind the claim to the admin wallet.
+    let admin_not_ben = authed_post!(
+        addr,
+        &admin_a,
+        &format!("/api/v1/intents/{}/reclaim", intent.id),
+        "00000000-0000-4000-8000-100000000098",
+        Confirm {
+            digest: intent.digest.clone(),
+        }
+    );
+    assert_eq!(admin_not_ben.status, StatusCode::FORBIDDEN);
+    backend
+        .store
+        .write()
+        .unwrap()
+        .intents
+        .get_mut(&intent.id)
+        .unwrap()
+        .recovery_claims[0]
+        .beneficiary = WALLET_ADMIN_A.to_owned();
+
+    // Reclaim BEFORE 24h timelock (as the claim beneficiary) -> 409 STATE_CONFLICT
     let early_reclaim = authed_post!(
         addr,
         &admin_a,
@@ -827,7 +848,7 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
         addr,
         "GET",
         &format!("/api/v1/intents/{}/recovery", intent.id),
-        &[("Cookie", &op_a.cookie)],
+        &[("Cookie", &admin_a.cookie)],
         None,
     )
     .await;
@@ -858,7 +879,7 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
     );
     let reclaim_prep = parse_json!(reclaim_r, Prepared);
     assert_eq!(reclaim_prep.phase, Phase::Reclaim);
-    assert_eq!(reclaim_prep.signer, EVM_BENEFICIARY);
+    assert_eq!(reclaim_prep.signer, WALLET_ADMIN_A);
     backend
         .observe_preparation_finalized(&auth, &reclaim_prep.id, auth.now_secs())
         .expect("finalize reclaim");
@@ -1218,5 +1239,609 @@ async fn t_022_cancellation_releases_hold_audit_chain_continuity_and_quote_expir
     for ev in &audits {
         assert_eq!(ev.previous, prev, "audit chain broken at {}", ev.kind);
         prev = ev.digest.clone();
+    }
+}
+
+// ---- A64: payable obligations, cross-channel dedupe, versioned allocations (B2B-04, B2B-05) ----
+
+mod a64 {
+    use super::super::{
+        auth::{handle_challenge, handle_verify, sign_local_challenge, AuthState, CSRF_HEADER},
+        router_with_backend,
+        suppliers::{
+            check_allocation_dispatchable, mark_finance_pending, reserve_allocation,
+            set_supplier_status, supplier_store,
+        },
+        BackendState,
+    };
+    use axum::http::header;
+    use ed25519_dalek::{Signer, SigningKey};
+    use orbitra_rail_common::{Role, SupplierStatus, Treasury, User};
+    use serde_json::{json, Value};
+
+    const ORG: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
+    const ORG_X: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
+    const TRE: &str = "aaaaaaaa-aaaa-4aaa-8aaa-bbbbbbbbbbb1";
+    const U_ADMIN: &str = "aaaaaaaa-aaaa-4aaa-8aaa-cccccccccc01";
+    const U_OP: &str = "aaaaaaaa-aaaa-4aaa-8aaa-cccccccccc02";
+    const U_AUD: &str = "aaaaaaaa-aaaa-4aaa-8aaa-cccccccccc03";
+    const U_X: &str = "aaaaaaaa-aaaa-4aaa-8aaa-cccccccccc04";
+    const STELLAR_USDC: &str =
+        "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+    const NOW: u64 = 1_797_595_200;
+    const ORIGIN: &str = "http://localhost:3000";
+    const DUE: &str = "2027-01-15T00:00:00Z";
+    const LEG: &str = "0x1111111111111111111111111111111111111111111111111111111111111111";
+    const F1: &str = "0x2222222222222222222222222222222222222222222222222222222222222222";
+    const F2: &str = "0x3333333333333333333333333333333333333333333333333333333333333333";
+    const F3: &str = "0x4444444444444444444444444444444444444444444444444444444444444444";
+
+    struct Sess {
+        cookie: String,
+        csrf: String,
+    }
+
+    fn g_addr(seed: u8) -> (SigningKey, String) {
+        let sk = SigningKey::from_bytes(&[seed; 32]);
+        let addr = stellar_strkey::ed25519::PublicKey(sk.verifying_key().to_bytes()).to_string();
+        (sk, addr)
+    }
+
+    async fn login(auth: &AuthState, org: &str, wallet: &str) -> Sess {
+        let mut h = axum::http::HeaderMap::new();
+        h.insert(header::ORIGIN, ORIGIN.parse().unwrap());
+        h.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+        let body = format!(r#"{{"orgId":"{org}","wallet":"{wallet}","kind":"SEP10"}}"#);
+        let r = handle_challenge(auth, &h, body.as_bytes(), "t")
+            .await
+            .expect("challenge");
+        let b = axum::body::to_bytes(r.into_body(), 16_384).await.unwrap();
+        let ch: orbitra_rail_common::Challenge = serde_json::from_slice(&b).unwrap();
+        let sig = sign_local_challenge(wallet, &ch.payload);
+        let vb = format!(r#"{{"challengeId":"{}","signature":"{sig}"}}"#, ch.id);
+        let v = handle_verify(auth, &h, vb.as_bytes(), "t")
+            .await
+            .expect("verify");
+        Sess {
+            cookie: v.headers()[header::SET_COOKIE]
+                .to_str()
+                .unwrap()
+                .split(';')
+                .next()
+                .unwrap()
+                .to_owned(),
+            csrf: v.headers()[CSRF_HEADER].to_str().unwrap().to_owned(),
+        }
+    }
+
+    struct Env {
+        base: String,
+        auth: AuthState,
+        c: reqwest::Client,
+        backend: BackendState,
+        admin: Sess,
+        op: Sess,
+        aud: Sess,
+        other: Sess,
+        n: std::sync::atomic::AtomicU32,
+    }
+
+    impl Env {
+        async fn post(&self, s: &Sess, path: &str, body: Value) -> (u16, Value) {
+            let k = self.n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            let r = self
+                .c
+                .post(format!("{}{path}", self.base))
+                .header("Origin", ORIGIN)
+                .header("Cookie", &s.cookie)
+                .header(CSRF_HEADER, &s.csrf)
+                .header(
+                    "idempotency-key",
+                    format!("55555555-5555-4555-8555-{k:012}"),
+                )
+                .header("Content-Type", "application/json")
+                .body(body.to_string())
+                .send()
+                .await
+                .unwrap();
+            let st = r.status().as_u16();
+            (st, r.json().await.unwrap_or(Value::Null))
+        }
+        async fn get(&self, s: &Sess, path: &str) -> (u16, Value) {
+            let r = self
+                .c
+                .get(format!("{}{path}", self.base))
+                .header("Cookie", &s.cookie)
+                .send()
+                .await
+                .unwrap();
+            let st = r.status().as_u16();
+            (st, r.json().await.unwrap_or(Value::Null))
+        }
+        async fn upload(&self, body: Vec<u8>) -> Value {
+            let k = self.n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            let r = self
+                .c
+                .post(format!("{}/api/v1/treasuries/{TRE}/attachments", self.base))
+                .header("Origin", ORIGIN)
+                .header("Cookie", &self.admin.cookie)
+                .header(CSRF_HEADER, &self.admin.csrf)
+                .header(
+                    "idempotency-key",
+                    format!("66666666-6666-4666-8666-{k:012}"),
+                )
+                .header("Content-Type", "application/pdf")
+                .body(body)
+                .send()
+                .await
+                .unwrap();
+            assert!(r.status().is_success());
+            r.json().await.unwrap()
+        }
+    }
+
+    async fn env() -> Env {
+        let (_, w_admin) = g_addr(1);
+        let (_, w_op) = g_addr(2);
+        let (_, w_aud) = g_addr(3);
+        let (_, w_x) = g_addr(4);
+        let auth = AuthState::empty(ORIGIN);
+        auth.set_fixed_now_secs(NOW);
+        auth.seed_org(ORG, "Org A");
+        auth.seed_org(ORG_X, "Org X");
+        for (id, org, w, role) in [
+            (U_ADMIN, ORG, &w_admin, Role::Admin),
+            (U_OP, ORG, &w_op, Role::Operator),
+            (U_AUD, ORG, &w_aud, Role::Auditor),
+            (U_X, ORG_X, &w_x, Role::Admin),
+        ] {
+            auth.seed_user(User {
+                id: id.into(),
+                org_id: org.into(),
+                wallet: w.clone(),
+                role,
+                enabled: true,
+            });
+        }
+        let backend = BackendState::empty();
+        backend.seed_org(ORG, "Org A", "2026-12-18T12:00:00Z");
+        backend.seed_org(ORG_X, "Org X", "2026-12-18T12:00:00Z");
+        backend.seed_treasury(
+            Treasury {
+                id: TRE.into(),
+                org_id: ORG.into(),
+                name: "T".into(),
+                contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4".into(),
+                epoch: LEG.into(),
+                paused: false,
+                created_at: "2026-12-18T12:00:00Z".into(),
+            },
+            vec![],
+            vec![],
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = router_with_backend(auth.clone(), Some(backend.clone()));
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        Env {
+            base: format!("http://{addr}"),
+            auth: auth.clone(),
+            c: reqwest::Client::new(),
+            admin: login(&auth, ORG, &w_admin).await,
+            op: login(&auth, ORG, &w_op).await,
+            aud: login(&auth, ORG, &w_aud).await,
+            other: login(&auth, ORG_X, &w_x).await,
+            backend,
+            n: std::sync::atomic::AtomicU32::new(0),
+        }
+    }
+
+    fn pdf(tag: u8) -> Vec<u8> {
+        format!("%PDF-1.4\n1 0 obj<<>>endobj\n% {tag}\ntrailer<<>>\n%%EOF\n").into_bytes()
+    }
+
+    fn inv_path() -> String {
+        format!("/api/v1/treasuries/{TRE}/invoices")
+    }
+
+    async fn supplier(e: &Env, name: &str) -> String {
+        let (st, v) = e
+            .post(
+                &e.admin,
+                &format!("/api/v1/treasuries/{TRE}/suppliers"),
+                json!({"name": name, "ownerId": U_ADMIN}),
+            )
+            .await;
+        assert_eq!(st, 201, "{v}");
+        v["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Payee proposed, challenged and verified by the independent operator.
+    async fn verified_payee(e: &Env, sid: &str, seed: u8, revision: u32) -> String {
+        let (sk, addr) = g_addr(seed);
+        let (st, p) = e
+            .post(
+                &e.admin,
+                &format!("/api/v1/treasuries/{TRE}/suppliers/{sid}/payees"),
+                json!({"revision": revision, "network": "stellar:testnet", "asset": STELLAR_USDC, "address": addr}),
+            )
+            .await;
+        assert_eq!(st, 201, "{p}");
+        let pid = p["id"].as_str().unwrap().to_owned();
+        let (st, c) = e
+            .post(
+                &e.op,
+                &format!("/api/v1/treasuries/{TRE}/payees/{pid}/challenge"),
+                json!({"revision": revision + 1}),
+            )
+            .await;
+        assert_eq!(st, 200, "{c}");
+        let payload = c["payload"].as_str().unwrap();
+        let raw = String::from_utf8(crate::auth::base64_decode(payload).unwrap()).unwrap();
+        let nonce = format!(
+            "0x{}",
+            raw.lines().find_map(|l| l.strip_prefix("nonce:")).unwrap()
+        );
+        let sig = crate::auth::base64_encode(
+            &sk.sign(&crate::auth::base64_decode(payload).unwrap())
+                .to_bytes(),
+        );
+        let (st, v) = e
+            .post(
+                &e.op,
+                &format!("/api/v1/treasuries/{TRE}/payees/{pid}/verify"),
+                json!({"revision": revision + 1, "nonce": nonce, "signature": sig}),
+            )
+            .await;
+        assert_eq!(st, 200, "{v}");
+        pid
+    }
+
+    fn row(sid: &str, number: &str, amount: &str, att: &Value) -> Value {
+        json!({
+            "supplierId": sid, "invoiceNumber": number, "asset": STELLAR_USDC, "scale": 7,
+            "amount": amount, "dueAt": DUE,
+            "attachmentId": att["id"], "attachmentDigest": att["digest"],
+        })
+    }
+
+    #[tokio::test]
+    async fn b2b_04_payable_binds_invoice_amount_asset_due_date_and_private_digest() {
+        let e = env().await;
+        let sid = supplier(&e, "Acme Ltd").await;
+        let att = e.upload(pdf(1)).await;
+        let (st, v) = e
+            .post(
+                &e.admin,
+                &inv_path(),
+                row(&sid, "INV-1042", "1000000000", &att),
+            )
+            .await;
+        assert_eq!(st, 201, "{v}");
+        assert_eq!(
+            (
+                v["state"].as_str(),
+                v["outstanding"].as_str(),
+                v["scale"].as_u64(),
+                v["dueAt"].as_str(),
+                v["revision"].as_u64()
+            ),
+            (
+                Some("OPEN"),
+                Some("1000000000"),
+                Some(7),
+                Some(DUE),
+                Some(1)
+            )
+        );
+        // unattached file: id that was never uploaded, and an attachment id from another shape
+        let mut bad = row(&sid, "INV-1043", "5", &att);
+        bad["attachmentId"] = json!("aaaaaaaa-aaaa-4aaa-8aaa-eeeeeeeeeeee");
+        assert_eq!(e.post(&e.admin, &inv_path(), bad).await.0, 404);
+        let mut bad = row(&sid, "INV-1043", "5", &att);
+        bad["attachmentId"] = json!("not-a-uuid");
+        assert_eq!(e.post(&e.admin, &inv_path(), bad).await.0, 404);
+        // altered digest
+        let mut bad = row(&sid, "INV-1043", "5", &att);
+        bad["attachmentDigest"] = json!(format!("0x{}", "ab".repeat(32)));
+        assert_eq!(e.post(&e.admin, &inv_path(), bad).await.0, 400);
+        // asset/scale/amount/date validation
+        let mut bad = row(&sid, "INV-1043", "5", &att);
+        bad["scale"] = json!(6);
+        assert_eq!(e.post(&e.admin, &inv_path(), bad).await.0, 400);
+        for amount in ["0", "007", "-1", "1.5", ""] {
+            let (st, v) = e
+                .post(&e.admin, &inv_path(), row(&sid, "INV-1043", amount, &att))
+                .await;
+            assert_eq!(
+                (st, v["code"].as_str()),
+                (422, Some("INVALID_AMOUNT")),
+                "{amount}"
+            );
+        }
+        let mut bad = row(&sid, "INV-1043", "5", &att);
+        bad["dueAt"] = json!("tomorrow");
+        assert_eq!(e.post(&e.admin, &inv_path(), bad).await.0, 400);
+        let mut bad = row(&sid, "INV-1043", "5", &att);
+        bad["asset"] = json!("eip155:11155111/erc20/0xdeadbeef");
+        assert_eq!(e.post(&e.admin, &inv_path(), bad).await.0, 422);
+        // roles and tenants
+        assert_eq!(
+            e.post(&e.aud, &inv_path(), row(&sid, "INV-9", "5", &att))
+                .await
+                .0,
+            403
+        );
+        assert_eq!(
+            e.post(&e.other, &inv_path(), row(&sid, "INV-9", "5", &att))
+                .await
+                .0,
+            404
+        );
+        assert_eq!(e.get(&e.other, &inv_path()).await.0, 404);
+        assert_eq!(
+            e.get(&e.aud, &inv_path()).await.1["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        // attachment stays private to the organization
+        let dl = format!(
+            "{}/api/v1/treasuries/{TRE}/attachments/{}",
+            e.base,
+            att["id"].as_str().unwrap()
+        );
+        let r =
+            e.c.get(&dl)
+                .header("Cookie", &e.other.cookie)
+                .send()
+                .await
+                .unwrap();
+        assert_eq!(r.status().as_u16(), 404);
+        let r =
+            e.c.get(&dl)
+                .header("Cookie", &e.op.cookie)
+                .send()
+                .await
+                .unwrap();
+        assert_eq!(r.status().as_u16(), 200);
+        // suspended supplier cannot receive a new payable
+        set_supplier_status(&e.backend, ORG, &sid, SupplierStatus::Suspended, "t")
+            .await
+            .unwrap();
+        assert_eq!(
+            e.post(&e.admin, &inv_path(), row(&sid, "INV-2000", "5", &att))
+                .await
+                .0,
+            409
+        );
+    }
+
+    #[tokio::test]
+    async fn plan_create_and_bind_hold_one_allocation_per_leg() {
+        let e = env().await;
+        let sid = supplier(&e, "Acme Ltd").await;
+        let att = e.upload(pdf(3)).await;
+        let (_, inv) = e
+            .post(&e.admin, &inv_path(), row(&sid, "INV-5000", "100", &att))
+            .await;
+        let (iid, rev) = (
+            inv["id"].as_str().unwrap().to_owned(),
+            inv["revision"].clone(),
+        );
+        let pid = verified_payee(&e, &sid, 10, 1).await;
+        let addr = g_addr(10).1;
+        let plans = format!("/api/v1/treasuries/{TRE}/invoices/{iid}/plans");
+        let leg = |p: u32, k: &str, v: Value| json!({"position": p, "beneficiary": addr, "payeeVersionId": pid, "minimum": "1", k: v});
+        let body = |legs: Value| {
+            json!({"revision": rev, "quoteId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9",
+                "policyId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8", "legs": legs,
+                "deadline": "2099-01-01T00:00:00Z"})
+        };
+        // bps must sum to 10000; fixed cannot exceed the amount owed
+        let (st, v) = e
+            .post(&e.admin, &plans, body(json!([leg(0, "bps", json!(9999))])))
+            .await;
+        assert_eq!(
+            (st, v["code"].as_str()),
+            (422, Some("INVALID_REQUEST")),
+            "{v}"
+        );
+        let (st, _) = e
+            .post(
+                &e.admin,
+                &plans,
+                body(json!([leg(0, "fixed", json!("101"))])),
+            )
+            .await;
+        assert_eq!(st, 422);
+        let legs = json!([leg(0, "bps", json!(6000)), leg(1, "bps", json!(4000))]);
+        let (st, plan) = e.post(&e.admin, &plans, body(legs)).await;
+        assert_eq!((st, plan["state"].as_str()), (201, Some("DRAFT")), "{plan}");
+        let bind = format!(
+            "/api/v1/treasuries/{TRE}/plans/{}/intents",
+            plan["id"].as_str().unwrap()
+        );
+        let h = |d: &str| format!("0x{}", d.repeat(64));
+        let (st, _) = e
+            .post(
+                &e.admin,
+                &bind,
+                json!({"revision": rev, "digest": h("1"), "nonce": h("2")}),
+            )
+            .await;
+        assert_eq!(st, 409, "digest must match the plan");
+        let ok = json!({"revision": rev, "digest": plan["digest"], "nonce": h("2")});
+        let (st, v) = e.post(&e.admin, &bind, ok.clone()).await;
+        assert_eq!(st, 201, "{v}");
+        assert_eq!(
+            e.get(&e.admin, &inv_path()).await.1["items"][0]["state"],
+            "RESERVED"
+        );
+        assert_eq!(
+            e.post(&e.admin, &bind, ok).await.0,
+            409,
+            "a locked plan cannot bind twice"
+        );
+    }
+
+    #[tokio::test]
+    async fn b2b_05_one_obligation_across_ui_csv_api_and_partial_allocations() {
+        let e = env().await;
+        let sid = supplier(&e, "Acme Ltd").await;
+        let att = e.upload(pdf(2)).await;
+        let imp = format!("{}/import", inv_path());
+        // UI, CSV import and API race the same normalized INV-1042
+        let ip = inv_path();
+        let (a, b, c) = tokio::join!(
+            e.post(&e.admin, &ip, row(&sid, "INV-1042", "100", &att)),
+            e.post(&e.op, &ip, row(&sid, "inv 1042", "100", &att)),
+            e.post(
+                &e.admin,
+                &imp,
+                json!({"dryRun": false, "rows": [row(&sid, "INV1042", "100", &att)]})
+            ),
+        );
+        let (_, l) = e.get(&e.admin, &inv_path()).await;
+        assert_eq!(l["items"].as_array().unwrap().len(), 1, "{l}");
+        let created = [a.0, b.0].iter().filter(|s| **s == 201).count()
+            + (c.1[0]["reason"] == "CREATED") as usize;
+        assert_eq!(created, 1, "{a:?} {b:?} {c:?}");
+        let id = l["items"][0]["id"].as_str().unwrap().to_owned();
+        // same payable with a different amount is a conflict, not a second row
+        let (st, v) = e
+            .post(&e.admin, &inv_path(), row(&sid, "Inv-1042", "101", &att))
+            .await;
+        assert_eq!((st, v["code"].as_str()), (409, Some("STATE_CONFLICT")));
+        // dry run writes nothing; in-file duplicates collapse
+        let (st, r) = e
+            .post(
+                &e.admin,
+                &imp,
+                json!({"dryRun": true, "rows": [row(&sid, "INV-7", "9", &att), row(&sid, "inv7", "9", &att), row(&sid, "INV-1042", "100", &att)]}),
+            )
+            .await;
+        assert_eq!(st, 200);
+        assert_eq!(
+            [
+                r[0]["reason"].as_str(),
+                r[1]["reason"].as_str(),
+                r[2]["reason"].as_str()
+            ],
+            [Some("WOULD_CREATE"), Some("DUPLICATE"), Some("DUPLICATE")]
+        );
+        assert_eq!(r[2]["obligationId"], id);
+        assert_eq!(
+            e.get(&e.admin, &inv_path()).await.1["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            e.post(&e.admin, &imp, json!({"dryRun": false, "rows": []}))
+                .await
+                .0,
+            400
+        );
+
+        // allocations: hold, block, accept 60 of 100, allow at most 40
+        let pid = verified_payee(&e, &sid, 10, 1).await;
+        let a1 = reserve_allocation(
+            &e.auth, &e.backend, ORG, &id, &pid, LEG, F1, 60, U_ADMIN, None, "t",
+        )
+        .await
+        .expect("first hold");
+        let again = reserve_allocation(
+            &e.auth, &e.backend, ORG, &id, &pid, LEG, F1, 60, U_ADMIN, None, "t",
+        )
+        .await
+        .expect("replay is the same allocation");
+        assert_eq!(a1.id, again.id);
+        let err = reserve_allocation(
+            &e.auth, &e.backend, ORG, &id, &pid, LEG, F2, 40, U_ADMIN, None, "t",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.body.code,
+            orbitra_rail_common::ErrorCode::AcceptancePending
+        );
+        mark_finance_pending(&e.backend, ORG, &id, "t")
+            .await
+            .unwrap();
+        let (_, inv) = e.get(&e.admin, &inv_path()).await;
+        assert_eq!(inv["items"][0]["state"], "FINANCE_ACCEPTANCE_PENDING");
+        let err = reserve_allocation(
+            &e.auth, &e.backend, ORG, &id, &pid, LEG, F2, 40, U_ADMIN, None, "t",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.body.code,
+            orbitra_rail_common::ErrorCode::AcceptancePending
+        );
+        let dec = format!("{}/{id}/decisions", inv_path());
+        let accept = |rev: u32, amount: &str, fact: &str| json!({"revision": rev, "decision": "ACCEPT", "factId": fact, "legId": LEG, "amount": amount, "reason": "received"});
+        let rev = inv["items"][0]["revision"].as_u64().unwrap() as u32;
+        // only the independent operator decides; stale revision, unknown fact and over-acceptance fail
+        assert_eq!(e.post(&e.admin, &dec, accept(rev, "60", F1)).await.0, 403);
+        assert_eq!(e.post(&e.op, &dec, accept(rev - 1, "60", F1)).await.0, 409);
+        assert_eq!(e.post(&e.op, &dec, accept(rev, "60", F3)).await.0, 409);
+        assert_eq!(e.post(&e.op, &dec, accept(rev, "61", F1)).await.0, 422);
+        assert_eq!(e.post(&e.op, &dec, accept(rev, "0", F1)).await.0, 422);
+        // a fact that resolves to no receipt cannot bound the amount: refused, never capped by the allocation
+        assert_eq!(e.post(&e.op, &dec, accept(rev, "60", F1)).await.0, 409);
+        // no dispatch exists for the leg, so finance may dispute (releasing the hold) and resolve
+        let ctl = |rev: u64, d: &str| json!({"revision": rev, "decision": d, "factId": F1, "legId": LEG, "amount": "0", "reason": "check"});
+        let (st, v) = e.post(&e.op, &dec, ctl(rev as u64, "DISPUTE")).await;
+        assert_eq!((st, v["state"].as_str()), (200, Some("DISPUTED")), "{v}");
+        let (st, v) = e
+            .post(&e.op, &dec, ctl(v["revision"].as_u64().unwrap(), "RESOLVE"))
+            .await;
+        assert_eq!((st, v["state"].as_str()), (200, Some("OPEN")), "{v}");
+        let err = reserve_allocation(
+            &e.auth, &e.backend, ORG, &id, &pid, LEG, F2, 101, U_ADMIN, None, "t",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.body.code, orbitra_rail_common::ErrorCode::InvalidAmount);
+        let a2 = reserve_allocation(
+            &e.auth, &e.backend, ORG, &id, &pid, LEG, F2, 40, U_ADMIN, None, "t",
+        )
+        .await
+        .expect("at most 40");
+        check_allocation_dispatchable(&e.backend, ORG, &a2.id, "t")
+            .await
+            .expect("fresh payee");
+        // destination change after approval: the held allocation is stale at dispatch
+        verified_payee(&e, &sid, 11, 2).await;
+        let err = check_allocation_dispatchable(&e.backend, ORG, &a2.id, "t")
+            .await
+            .unwrap_err();
+        assert_eq!(err.body.code, orbitra_rail_common::ErrorCode::PayeeStale);
+        // a changed destination also blocks new allocations on the old payee version
+        let (_, l) = e.get(&e.admin, &inv_path()).await;
+        assert_eq!(l["items"][0]["state"], "RESERVED");
+        let (st, v) = e
+            .post(
+                &e.op,
+                &dec,
+                json!({"revision": l["items"][0]["revision"], "decision": "CLOSE", "factId": F1, "legId": LEG, "amount": "0", "reason": "withdrawn"}),
+            )
+            .await;
+        assert_eq!((st, v["state"].as_str()), (200, Some("CLOSED")));
+        assert_eq!(
+            check_allocation_dispatchable(&e.backend, ORG, &a2.id, "t")
+                .await
+                .unwrap_err()
+                .status
+                .as_u16(),
+            409
+        );
+        let _ = supplier_store(&e.backend);
     }
 }

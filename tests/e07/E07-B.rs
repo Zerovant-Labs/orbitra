@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use orbitra_agent::grants::{
-    authorize_proposal, derive_grant_id, AuditLog, AuthorizeProposalRequest, ProposalAction,
+    authorize_proposal, compare_verdicts, derive_grant_id, trace_actor, AuditLog,
+    AuthorizeProposalRequest, ProposalAction, TraceStage,
 };
 use orbitra_agent::{Planner, PlannerSnapshot};
 use orbitra_rail_common::{
@@ -839,4 +840,347 @@ fn t_027_api_integration_planner_grant_create_intent_and_poll_receipt() {
     assert_eq!(polled.poll_count, 2);
     assert!(matches!(polled.receipt, Some(ReceiptOutcome::Finalized(_))));
     assert!(log.verify_chain());
+}
+
+const OTHER_DELEGATION_ID: &str = "00000000-0000-4000-8000-000000000002";
+const OTHER_AGENT_ID: &str = "00000000-0000-4000-8000-000000000011";
+
+#[test]
+fn agt_01_actor_scoped_identity_and_new_delegate_is_proposal_only() {
+    let (req, snap, quote, proposal) = base_bundle();
+    let (agent, admin, operator) = base_users();
+
+    // Second actor, same treasury and quote: distinct delegation and user => distinct identity.
+    let mut snap2 = snap.clone();
+    snap2.delegation.id = OTHER_DELEGATION_ID.to_owned();
+    snap2.delegation.user_id = OTHER_AGENT_ID.to_owned();
+    let mut agent2 = agent.clone();
+    agent2.id = OTHER_AGENT_ID.to_owned();
+    snap2.agent = Some(agent2);
+    let mut req2 = req.clone();
+    req2.delegation_id = OTHER_DELEGATION_ID.to_owned();
+    let proposal2 = Planner::propose(req2, snap2, quote.clone()).expect("second actor proposal");
+    assert_ne!(proposal.id, proposal2.id);
+    assert_ne!(proposal.snapshot, proposal2.snapshot);
+    assert_ne!(
+        derive_grant_id(ORG_ID, DELEGATION_ID).unwrap(),
+        derive_grant_id(ORG_ID, OTHER_DELEGATION_ID).unwrap()
+    );
+
+    // New delegate may propose (create/evaluate) and nothing else.
+    let mut log = AuditLog::new();
+    for ok in [ProposalAction::CreateIntent, ProposalAction::Evaluate] {
+        authorize_proposal(
+            auth_req(ok, agent.clone(), &snap, &proposal, &quote),
+            &mut log,
+        )
+        .expect("delegate may propose");
+    }
+    for bad in [
+        ProposalAction::Approve,
+        ProposalAction::Prepare,
+        ProposalAction::Submit,
+        ProposalAction::Sign,
+        ProposalAction::Admin,
+    ] {
+        let err = authorize_proposal(
+            auth_req(bad, agent.clone(), &snap, &proposal, &quote),
+            &mut log,
+        )
+        .expect_err("delegate must be proposal-only");
+        assert_eq!(err.code, ErrorCode::Forbidden, "{bad:?}");
+    }
+    // Signing is never delegated, even to humans; admin actions need ADMIN.
+    for human in [admin.clone(), operator.clone()] {
+        let err = authorize_proposal(
+            auth_req(ProposalAction::Sign, human, &snap, &proposal, &quote),
+            &mut log,
+        )
+        .expect_err("sign never authorized here");
+        assert_eq!(err.code, ErrorCode::Forbidden);
+    }
+    let err = authorize_proposal(
+        auth_req(ProposalAction::Admin, operator, &snap, &proposal, &quote),
+        &mut log,
+    )
+    .expect_err("operator is not admin");
+    assert_eq!(err.code, ErrorCode::Forbidden);
+    authorize_proposal(
+        auth_req(ProposalAction::Admin, admin, &snap, &proposal, &quote),
+        &mut log,
+    )
+    .expect("enabled admin may administer");
+    assert!(log.verify_chain());
+}
+
+#[test]
+fn a71_admin_action_denies_agent_and_disabled_admin_allows_enabled_admin() {
+    let (_req, snap, quote, proposal) = base_bundle();
+    let (agent, admin, _operator) = base_users();
+    let mut disabled = admin.clone();
+    disabled.enabled = false;
+    // An agent carrying every other admin attribute is still denied: role is the gate.
+    let mut agent_admin = admin.clone();
+    agent_admin.role = Role::Agent;
+    let mut log = AuditLog::new();
+    for (who, label) in [
+        (agent, "agent"),
+        (agent_admin, "agent with admin attributes"),
+        (disabled, "disabled admin"),
+    ] {
+        let err = authorize_proposal(
+            auth_req(ProposalAction::Admin, who, &snap, &proposal, &quote),
+            &mut log,
+        )
+        .expect_err(label);
+        assert_eq!(err.code, ErrorCode::Forbidden, "{label}");
+    }
+    authorize_proposal(
+        auth_req(ProposalAction::Admin, admin, &snap, &proposal, &quote),
+        &mut log,
+    )
+    .expect("enabled admin");
+}
+
+#[test]
+fn agt_07_manual_and_delegated_verdicts_are_identical_and_denied_agent_cannot_prepare() {
+    let (req, snap, quote, proposal) = base_bundle();
+
+    let ok = compare_verdicts(&req, &snap, &quote);
+    assert!(ok.identical());
+    assert!(ok.delegated.is_ok());
+
+    // revoked, expired, over-limit: same denial code and message on both paths.
+    let mut revoked = snap.clone();
+    revoked.delegation.revoked = true;
+    let mut expired = snap.clone();
+    expired.now = "2026-12-18T12:10:00Z".to_owned();
+    let mut over_cap = snap.clone();
+    over_cap.delegation.cap = "5000000".to_owned();
+    let mut over_quote = quote.clone();
+    over_quote.gross = "20000000".to_owned();
+    let cases = [
+        (&revoked, &quote),
+        (&expired, &quote),
+        (&over_cap, &quote),
+        (&snap, &over_quote),
+    ];
+    for (i, (s, q)) in cases.iter().enumerate() {
+        let v = compare_verdicts(&req, s, q);
+        assert!(v.delegated.is_err(), "case {i} must be denied");
+        assert!(v.identical(), "case {i} verdicts diverge: {v:?}");
+    }
+    // Agent-only identity defects stay visible only on the delegated path.
+    let mut disabled = snap.clone();
+    disabled.agent.as_mut().unwrap().enabled = false;
+    assert!(!compare_verdicts(&req, &disabled, &quote).identical());
+
+    // Denied agent: no preparation, no self-approval, and each denial is audited.
+    let (agent, _, _) = base_users();
+    let mut log = AuditLog::new();
+    for a in [ProposalAction::Prepare, ProposalAction::Approve] {
+        let err = authorize_proposal(
+            auth_req(a, agent.clone(), &revoked, &proposal, &quote),
+            &mut log,
+        )
+        .expect_err("denied agent");
+        assert_eq!(err.code, ErrorCode::Forbidden);
+    }
+    assert_eq!(log.events().len(), 2);
+}
+
+#[test]
+fn agt_14_actor_trace_spans_proposal_intervention_intent_destination_finance() {
+    let (_req, snap, quote, proposal) = base_bundle();
+    let (agent, admin, _) = base_users();
+    let mut log = AuditLog::new();
+
+    authorize_proposal(
+        auth_req(
+            ProposalAction::CreateIntent,
+            agent,
+            &snap,
+            &proposal,
+            &quote,
+        ),
+        &mut log,
+    )
+    .expect("proposal");
+    authorize_proposal(
+        auth_req(ProposalAction::Approve, admin, &snap, &proposal, &quote),
+        &mut log,
+    )
+    .expect("human approval");
+
+    let partial = trace_actor(&log, TREASURY_ID, AGENT_WALLET, &snap.policy).unwrap();
+    assert_eq!(partial.rule_version, 1);
+    assert_eq!(partial.rule_digest, HASH_ONE);
+    assert_eq!(
+        partial.missing,
+        vec![
+            TraceStage::Intent,
+            TraceStage::DestinationEvent,
+            TraceStage::FinanceDecision
+        ]
+    );
+
+    for (actor, kind, ts) in [
+        (OPERATOR_WALLET, "intent.created", "2026-12-18T12:01:00Z"),
+        (
+            "destination-observer",
+            "destination.received",
+            "2026-12-18T12:05:00Z",
+        ),
+        (
+            ADMIN_WALLET,
+            "finance.decision.approved",
+            "2026-12-18T12:06:00Z",
+        ),
+    ] {
+        log.append(ORG_ID, TREASURY_ID, actor, kind, HASH_ONE, TRACE_ID, ts);
+    }
+    let full = trace_actor(&log, TREASURY_ID, AGENT_WALLET, &snap.policy).unwrap();
+    assert!(full.missing.is_empty());
+    assert_eq!(full.steps.len(), 5);
+    assert_eq!(full.steps[0].stage, TraceStage::Proposal);
+    assert_eq!(full.steps[1].stage, TraceStage::Intervention);
+    // Output carries ids and digests only.
+    let dump = format!("{full:?}").to_lowercase();
+    assert!(!dump.contains("secret") && !dump.contains("private") && !dump.contains("token"));
+
+    // Other treasury sees nothing; tampered chain is refused.
+    let other = trace_actor(
+        &log,
+        "00000000-0000-4000-8000-0000000000aa",
+        AGENT_WALLET,
+        &snap.policy,
+    )
+    .unwrap();
+    assert!(other.steps.is_empty());
+    let mut events = log.events().to_vec();
+    events[0].kind = "agent.grant.authorized.approve".to_owned();
+    assert!(AuditLog::from_existing(events).is_err());
+}
+
+#[test]
+fn risk_12_holds_carry_rule_observation_threshold_age_and_next_step() {
+    use orbitra_agent::{evaluate_verdict, VerdictOutcome};
+    let (req, mut snap, mut quote, _) = base_bundle();
+    snap.policy.rules.per_intent = "25000".to_owned();
+    quote.gross = "25001".to_owned();
+    let v = evaluate_verdict(&req, &snap, &quote);
+    assert_eq!(v.outcome, VerdictOutcome::Hold);
+    let h = v
+        .holds
+        .iter()
+        .find(|h| h.rule == "policy.per_intent")
+        .expect("per-intent hold");
+    assert_eq!(h.observed.as_deref(), Some("25001"));
+    assert_eq!(h.threshold.as_deref(), Some("25000"));
+    assert_eq!(h.observed_at.as_deref(), Some(snap.now.as_str()));
+    assert_eq!(h.evidence_age_secs, Some(0));
+    assert!(h.next_step.contains("25000"));
+    // exactly at the limit is not a hold for this rule
+    quote.gross = "25000".to_owned();
+    assert!(evaluate_verdict(&req, &snap, &quote)
+        .holds
+        .iter()
+        .all(|h| h.rule != "policy.per_intent"));
+
+    // stale evidence reports measured age against the 60s threshold
+    let (req, mut snap, quote, _) = base_bundle();
+    snap.now = "2026-12-18T12:01:30Z".to_owned();
+    let v = evaluate_verdict(&req, &snap, &quote);
+    let h = v
+        .holds
+        .iter()
+        .find(|h| h.rule == "evidence.source_age")
+        .expect("age hold");
+    assert_eq!(
+        (h.observed.as_deref(), h.threshold.as_deref()),
+        (Some("90"), Some("60"))
+    );
+    assert_eq!(h.evidence_age_secs, Some(90));
+
+    // unknown measurement is never invented
+    let (req, snap, mut quote, _) = base_bundle();
+    quote.fee_cap = "not-a-number".to_owned();
+    let v = evaluate_verdict(&req, &snap, &quote);
+    let h = v
+        .holds
+        .iter()
+        .find(|h| h.rule == "policy.fee_cap")
+        .expect("unknown hold");
+    assert_eq!(h.observed, None);
+    assert_eq!(h.threshold.as_deref(), Some("100000"));
+
+    // clean bundle allows; planner-only refusals still surface as a hold
+    let (req, snap, quote, _) = base_bundle();
+    let v = evaluate_verdict(&req, &snap, &quote);
+    assert_eq!(v.outcome, VerdictOutcome::Allow);
+    let mut bad = req.clone();
+    bad.target = "0".to_owned();
+    let v = evaluate_verdict(&bad, &snap, &quote);
+    assert!(v
+        .holds
+        .iter()
+        .any(|h| h.rule.starts_with("planner.") && h.observed.is_none()));
+}
+
+#[test]
+fn risk_12_sdk_decodes_the_exact_agent_wire_verdict() {
+    use orbitra_agent::evaluate_verdict;
+    let (req, mut snap, mut quote, _) = base_bundle();
+    snap.policy.rules.per_intent = "25000".to_owned();
+    quote.gross = "25001".to_owned();
+    quote.fee_cap = "bad".to_owned();
+    let v = evaluate_verdict(&req, &snap, &quote);
+    let d = orbitra_sdk::json::decode_verdict(&v.to_json()).expect("decode");
+    assert!(!d.allowed);
+    assert_eq!(d.config_digest, v.config_digest);
+    assert_eq!(d.holds.len(), v.holds.len());
+    for (a, b) in d.holds.iter().zip(&v.holds) {
+        assert_eq!(
+            (&a.rule, &a.observed, &a.threshold),
+            (&b.rule, &b.observed, &b.threshold)
+        );
+        assert_eq!(a.evidence_age_secs.map(u64::from), b.evidence_age_secs);
+    }
+    // contradictory outcome and unknown schema are rejected
+    let tampered = v.to_json().replace("\"HOLD\"", "\"ALLOW\"");
+    assert!(orbitra_sdk::json::decode_verdict(&tampered).is_err());
+    let future = v.to_json().replacen("\"schema\":1", "\"schema\":2", 1);
+    assert!(orbitra_sdk::json::decode_verdict(&future).is_err());
+}
+
+#[test]
+fn risk_18_replay_uses_original_config_and_changed_rules_make_a_distinct_verdict() {
+    use orbitra_agent::{ArchivedVerdict, VerdictOutcome};
+    let (req, snap, quote, _) = base_bundle();
+    let archived = ArchivedVerdict::archive(req, snap.clone(), quote);
+    assert_eq!(archived.verdict.outcome, VerdictOutcome::Allow);
+    assert_eq!(
+        archived.replay(),
+        archived.verdict,
+        "replay is deterministic"
+    );
+
+    // same policy: original returned, no new verdict
+    assert_eq!(archived.reevaluate(snap.policy.clone()), archived.verdict);
+
+    // tightened rule: distinct digest, original reason and time preserved, no stale allow
+    let mut tighter = snap.policy.clone();
+    tighter.rules.per_intent = "5000000".to_owned();
+    let changed = archived.reevaluate(tighter);
+    assert_eq!(changed.outcome, VerdictOutcome::Hold);
+    assert_ne!(changed.config_digest, archived.verdict.config_digest);
+    assert!(changed.holds.iter().any(|h| h.rule == "policy.per_intent"
+        && h.threshold.as_deref() == Some("5000000")
+        && h.observed.as_deref() == Some("10000000")));
+    let orig = changed.supersedes.as_deref().expect("supersedes original");
+    assert_eq!(orig, &archived.verdict);
+    assert_eq!(orig.outcome, VerdictOutcome::Allow);
+    assert_eq!(orig.evaluated_at, archived.verdict.evaluated_at);
+    // archive itself is untouched and still replays to the original
+    assert_eq!(archived.replay(), archived.verdict);
 }

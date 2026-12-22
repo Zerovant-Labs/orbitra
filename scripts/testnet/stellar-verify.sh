@@ -29,6 +29,11 @@ CCTP_WASM="target/wasm32v1-none/release/orbitra_soroban_cctp.wasm"
   exit 1
 }
 
+# The raw build exceeds the network's 131072 byte contract limit.
+stellar contract optimize --wasm "$WASM_PATH" --wasm-out "${WASM_PATH%.wasm}.optimized.wasm"
+WASM_PATH="${WASM_PATH%.wasm}.optimized.wasm"
+(( $(wc -c < "$WASM_PATH") <= 131072 )) || { echo "FAIL: $WASM_PATH exceeds 131072 bytes" >&2; exit 1; }
+
 ADMIN_ADDR="$(stellar keys address "$STELLAR_ADMIN_IDENTITY" | tr -d '\r')"
 OP_ADDR="$(stellar keys address "$STELLAR_OPERATOR_IDENTITY" | tr -d '\r')"
 OUTSIDER_ADDR="$(stellar keys address "$STELLAR_OUTSIDER_IDENTITY" | tr -d '\r')"
@@ -38,12 +43,12 @@ echo "== 1. Upload WASM and deploy TreasuryPolicy on Stellar Testnet =="
 POLICY_WASM_HASH="$(stellar contract upload --wasm "$WASM_PATH" --source "$STELLAR_ADMIN_IDENTITY" --rpc-url "$RPC_URL" --network-passphrase "$PASSPHRASE" | tail -n 1 | tr -d '\r')"
 echo "Uploaded treasury-policy WASM: $POLICY_WASM_HASH"
 
-# Use deterministic placeholder rail contract equal to zero-auth CCTP test contract or configured rail ID
-RAIL_CONTRACT_ID="${ORBITRA_STELLAR_CCTP_CONTRACT:-}"
-if [[ -z "$RAIL_CONTRACT_ID" ]]; then
-  CCTP_MESSENGER="CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP"
-  RAIL_CONTRACT_ID="$(stellar contract deploy --wasm "$CCTP_WASM" --source "$STELLAR_ADMIN_IDENTITY" --rpc-url "$RPC_URL" --network-passphrase "$PASSPHRASE" | tail -n 1 | tr -d '\r')"
-  echo "Deployed rail-cctp helper contract (configure messenger=$CCTP_MESSENGER separately): $RAIL_CONTRACT_ID"
+# The constructor needs one rail, and a rail binds to an existing treasury. Without a configured
+# rail, the CCTP slot gets a reserved contract address with nothing deployed, so no dispatch can run.
+CCTP_SLOT="${ORBITRA_STELLAR_CCTP_CONTRACT:-}"
+if [[ -z "$CCTP_SLOT" ]]; then
+  CCTP_SLOT="$(stellar contract id wasm --salt "$(openssl rand -hex 32)" --source-account "$STELLAR_ADMIN_IDENTITY" --rpc-url "$RPC_URL" --network-passphrase "$PASSPHRASE" | tr -d '\r')"
+  echo "CCTP slot reserved, not deployed: $CCTP_SLOT"
 fi
 
 CONTRACT_ID="$(stellar contract deploy \
@@ -55,7 +60,7 @@ CONTRACT_ID="$(stellar contract deploy \
   --admins "[\"$ADMIN_ADDR\"]" \
   --operators "[\"$OP_ADDR\"]" \
   --epoch "\"$EPOCH_HEX\"" \
-  --rails "[\"$RAIL_CONTRACT_ID\"]" | tail -n 1 | tr -d '\r')"
+  --rails "{\"cctp\":\"$CCTP_SLOT\",\"oft\":null,\"its\":null}" | tail -n 1 | tr -d '\r')"
 echo "Deployed TreasuryPolicy contract: $CONTRACT_ID"
 
 echo "== 2. Pin active WASM, upgrade to second hash, and rollback on L1 =="
@@ -86,6 +91,6 @@ if [[ $FAIL_RC -eq 0 ]]; then
   echo "FAIL: unauthorized set_pause unexpectedly succeeded" >&2
   exit 1
 fi
-echo "PASS: unauthorized set_pause rejected on L1 (rc=$FAIL_RC)"
+echo "PASS: unauthorized set_pause rejected at simulation, no L1 transaction (rc=$FAIL_RC)"
 
 echo "Record emitted L1 transaction hashes in ORBITRA testnet evidence before unblocking G2-G4."

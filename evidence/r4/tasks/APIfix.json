@@ -1,0 +1,16 @@
+{
+  "task": "APIfix",
+  "scope": "review findings A63-A66 (suppliers, obligations, recovery)",
+  "migration": "0014_r4_review_fixes.sql (index only, no new tables; pin stays 48)",
+  "fixes": [
+    "HIGH accept without resolvable receipt facts -> STATE_CONFLICT",
+    "HIGH dispute/close refuse release of a dispatched, delivered (no claim liability) held leg",
+    "MED reserve_allocation requires payee asset == invoice asset on an approved network pair (app-enforced; no DB trigger)",
+    "MED pg upserts: invoice revision CAS, allocation state guard, rows_affected checked",
+    "LOW recovery_view suppresses retry for any non-APPLIED preparation with a tx_hash",
+    "LOW orb_payee_proof_once scoped by org_id",
+    "LOW local payee proof only in LOCAL mode on loopback origin"
+  ],
+  "tests": "cargo test -p orbitra-api: 82 passed, 11 ignored; clippy -D warnings clean; fmt clean; verify-worker.sh E06 rc=0 (live PG 18 passed, 48/48 tables)",
+  "mutation_checks": "5 mutations each fail a review_* or recovery test, then restored"
+}

@@ -1,0 +1,16 @@
+{
+ "case": "RISK-17",
+ "task": "T-RISK17",
+ "level": "local unit only",
+ "status": "local only, TRIAL pending, no live proof",
+ "assertion": "Delay all receipts and double gas while all open claims execute. Report per-asset liquid shortfall, excluding unavailable balances.",
+ "tests": [
+  "risk_17_*"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-domain",
+   "result": "27 pass, 0 fail"
+  }
+ ]
+}

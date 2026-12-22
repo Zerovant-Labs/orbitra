@@ -338,6 +338,33 @@ export function AlertBox({
   );
 }
 
+const STATUS_NOTICE: Record<"stale" | "interrupted" | "recovery" | "denied", { title: string; tone: "warn" | "error" | ""; role: "status" | "alert" }> = {
+  stale: { title: "Data may be stale", tone: "warn", role: "status" },
+  interrupted: { title: "Checking the original transaction", tone: "warn", role: "status" },
+  recovery: { title: "Recovery in progress", tone: "", role: "status" },
+  denied: { title: "Access denied", tone: "error", role: "alert" },
+};
+
+/** Shared stale / interrupted / recovery / denied feedback. Interrupted always states resend is disabled. */
+export function StatusNotice({
+  kind,
+  children,
+  nextStep,
+}: {
+  kind: keyof typeof STATUS_NOTICE;
+  children?: ReactNode;
+  nextStep?: ReactNode;
+}) {
+  const c = STATUS_NOTICE[kind];
+  return (
+    <AlertBox title={c.title} tone={c.tone} role={c.role}>
+      {children}
+      {kind === "interrupted" ? " Resend, release and replacement are disabled until the original is resolved." : null}
+      {nextStep ? <> {nextStep}</> : null}
+    </AlertBox>
+  );
+}
+
 /* ------------------------------ coins / chains ------------------------------ */
 
 const COIN_GLYPH: Record<string, string> = {

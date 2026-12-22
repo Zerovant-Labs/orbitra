@@ -5,7 +5,7 @@
   - orb1
   - Initialized
   data: epoch:B32
-  trigger: __constructor(admins:Vec<Address>,operators:Vec<Address>,epoch:B32,rails:Vec<Address>)
+  trigger: __constructor(admins:Vec<Address>,operators:Vec<Address>,epoch:B32,rails:RailSlots{cctp,oft,its:Option<Address>})
 - owner: E01
   event: Activated
   version: 1

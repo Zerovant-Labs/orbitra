@@ -1,0 +1,174 @@
+G0:
+  label: G0-R4
+  requires: Owner signs frozen planning digest, amendment, authority boundaries and evidence blockers
+  status: pending
+  signer: founder
+  record: evidence/lead/r4/G0.json
+G1:
+  label: G1-R4
+  requires: Two isolated checkouts reproduce baseline, tools, scope and CI fixtures
+  status: pending
+  signer: founder
+  record: evidence/lead/r4/G1.json
+G2:
+  label: G2-R4
+  requires: Accepted boundary cases, no open signing or custody defect, operator preflight
+  status: pending
+  signer: human release reviewer and L0
+  record: evidence/lead/r4/G2.json
+G3:
+  label: G3-R4
+  requires: One integrated J03, J04 and J05 with real CCTP evidence
+  status: pending
+  signer: human release reviewer and L0
+  record: evidence/lead/r4/G3.json
+G4:
+  label: G4-R4
+  requires: Transfer proofs for ORBLZ and ORBAX with fresh peer and token readbacks
+  status: pending
+  signer: human release reviewer and L0
+  record: evidence/lead/r4/G4.json
+G5:
+  label: G5-R4
+  requires: All Stage A journeys, SDK, browser, rollback and service integration
+  status: pending
+  signer: human release reviewer and L0
+  record: evidence/lead/r4/G5.json
+G6:
+  label: G6-R4
+  requires: Independent review, release digest, C2 batch, no open mandatory claims
+  status: pending
+  signer: human release reviewer and L0
+  record: evidence/lead/r4/G6.json
+G7:
+  label: G7-R4
+  requires: Human authorizes exact tested revision for public testnet publication
+  status: pending
+  signer: founder
+  record: evidence/lead/r4/G7.json
+G8:
+  label: G8-R4
+  requires: Contingency only, changed checks and affected evidence repeated
+  status: pending
+  signer: founder
+  record: evidence/lead/r4/G8.json
+POST-G7:
+  label: POST-G7
+  requires: Five operator trials and zero false completions
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/trials.md
+B01:
+  label: B01
+  requires: All B01 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/B01.md
+B02:
+  label: B02
+  requires: All B02 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/B02.md
+B03:
+  label: B03
+  requires: All B03 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/B03.md
+B04:
+  label: B04
+  requires: All B04 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/B04.md
+B05:
+  label: B05
+  requires: All B05 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/B05.md
+B06:
+  label: B06
+  requires: All B06 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/B06.md
+B07:
+  label: B07
+  requires: All B07 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/B07.md
+B08:
+  label: B08
+  requires: All B08 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/B08.md
+B09:
+  label: B09
+  requires: All B09 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/B09.md
+C01:
+  label: C01
+  requires: All C01 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/C01.md
+C02:
+  label: C02
+  requires: All C02 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/C02.md
+C03:
+  label: C03
+  requires: All C03 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/C03.md
+C04:
+  label: C04
+  requires: All C04 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/C04.md
+C05:
+  label: C05
+  requires: All C05 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/C05.md
+C06:
+  label: C06
+  requires: All C06 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/C06.md
+R01:
+  label: R01
+  requires: All R01 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/R01.md
+R02:
+  label: R02
+  requires: All R02 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/R02.md
+R03:
+  label: R03
+  requires: All R03 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/R03.md
+R04:
+  label: R04
+  requires: All R04 packets and their independent acceptance cases, operator approval for any external action
+  status: pending
+  signer: owner and independent reviewer
+  record: evidence/lead/r4/R04.md

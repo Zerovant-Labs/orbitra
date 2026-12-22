@@ -1,0 +1,15 @@
+{
+ "task": "T-SET17",
+ "mode": "LOCAL",
+ "status": "BLOCKED / GATE FAILS CLOSED",
+ "note": "local only, TRIAL pending, no live proof",
+ "lane": "E03",
+ "case": "SET-17",
+ "implemented": ["crates/rail-cctp/src/observe.rs: corridor_gate(CorridorEvidence) fails on any missing or false of 7 results"],
+ "commands": [
+  {"cmd": "cargo test -p orbitra-rail-cctp set17", "result": "1 passed"},
+  {"cmd": "bash scripts/verify-worker.sh E03", "result": "PASS"}
+ ],
+ "reason": "official support, deployment, fees, fresh mint, delay and recovery drills need live network and prerequisites GATE-B06 and T-SET12 (T-SET12 is BLOCKED/NO-GO). No corridor evidence exists, so the gate returns CORRIDOR_OFFICIAL_SUPPORT.",
+ "unavailable": ["live corridor drills", "GATE-B06", "T-SET12", "separate reproduction and C2 CI"]
+}

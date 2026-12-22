@@ -1,0 +1,107 @@
+{
+  "task": "F02",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "bf5b769",
+  "candidateSha": "96080b71d9adf8a31cfe2fca0e14b39dfc8dba9c",
+  "branch": "work/F02/g1",
+  "authority": {
+    "lease": "F02 g1 LOCAL_ONLY, owner chat direction 'continue now', control commit 757777d",
+    "release": "G0-R4 LOCAL_ONLY"
+  },
+  "changedPaths": [
+    "crates/settlement/src/lib.rs",
+    "crates/settlement/src/recovery.rs",
+    "tests/e02/E02-C.rs",
+    "evidence/r4/tasks/F02.json",
+    "evidence/r4/cases/SET-07.json",
+    "evidence/r4/cases/EVD-02.json",
+    "planning/continuation/execution/checkpoints/F02/g1.md"
+  ],
+  "initialGap": "claim timelock rule duplicated (recovery::eligible checked_add vs two inline saturating_add checks in lib.rs); no receipt-to-leg projection in settlement; no cross-tenant negative test; post() accepts a debit above the isolated balance",
+  "implemented": [
+    "recovery::timelock_unlocks_at / timelock_elapsed single rule used by eligible() and both reducer sites (86399 locked, 86400 open)",
+    "project_receipt_legs + receipt_legs_complete: one-or-more ReceiptLeg per observed receipt, error when event id or beneficiary missing, finality Unknown fails completeness"
+  ],
+  "commands": [
+    {
+      "cmd": "cargo test --locked --offline -p orbitra-settlement e02_c_tests -- --include-ignored",
+      "result": "6 pass, 1 FAIL: set_07_post_rejects_debit_above_isolated_balance (open gap, ignored by default)"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E02",
+      "result": "exit 0: fmt, clippy, 14 settlement tests (1 ignored), forge 6 tests tests/e02/*.t.sol pass"
+    }
+  ],
+  "namedCases": {
+    "CAPACITY": "E02-B.t.sol testTwoUsdcOverCapacityRejectedThenReclaimed (existing, passes)",
+    "86399/86400": "testTimeoutEffectiveStateAndCompetingReclaimVsExecute plus new Rust t_claim_timelock_boundary_86399_locked_86400_open",
+    "wrong wallet": "testOneUsdcDepositAndWithdraw OTHER prank Orbitra(1) (existing)",
+    "competing execute and reclaim": "testTimeoutEffectiveStateAndCompetingReclaimVsExecute (existing)",
+    "generic revert": "NOT separately proven: only typed Orbitra(15) catch observed; a non-typed revert case is open",
+    "one balance delta": "not newly asserted; vault unchanged, v1 bytecode untouched"
+  },
+  "unavailable": [
+    "Docker",
+    "Stellar CLI",
+    "separate-session reproduction",
+    "peer E08 review"
+  ],
+  "exceptionsNeededFromL0": [
+    "crates/settlement/src/ledger.rs: post-time overdraw guard for SET-07 (outside packet)",
+    "crates/settlement/Cargo.toml: sha3 to derive keccak256 leg id per interfaces.md (outside packet)"
+  ],
+  "migrationImpact": "additive: new pub fns only; eligible() output unchanged; old readers unaffected; no storage or contract change",
+  "openItems": [
+    "SET-07 closure needs ledger.rs guard; ignored test set_07_post_rejects_debit_above_isolated_balance is the reproducer",
+    "leg id uses SHA-256 scoped hash not keccak256 (marked shortcut in code)",
+    "ReceiptLeg wire has no separate event-index field; event identity folded into leg id",
+    "generic non-typed revert Solidity case"
+  ],
+  "followUp": {
+    "candidateSha": "cd79917",
+    "exceptions": [
+      "crates/settlement/src/ledger.rs",
+      "crates/settlement/Cargo.toml",
+      "Cargo.lock (settlement gains sha3 workspace dep already in lockfile)"
+    ],
+    "closed": [
+      "SET-07 post-time overdraw guard (LedgerError::Overdraw, atomic over whole batch, same predicate as verify_conservation: opening<0 && free<0)",
+      "SET-07 duplicate identical event inert, conflicting repeat atomic, one balance delta",
+      "leg id keccak256(ORBITRA/LEG/1 || plan digest || u8 position)",
+      "generic non-typed revert (code != 15) forces reconciliation, no recovery"
+    ],
+    "commands": [
+      {
+        "cmd": "cargo test --locked --offline -p orbitra-settlement",
+        "result": "18 passed"
+      },
+      {
+        "cmd": "bash scripts/verify-worker.sh E02",
+        "result": "exit 0, 18 settlement + forge tests pass"
+      },
+      {
+        "cmd": "cargo check --locked --offline --workspace --all-targets",
+        "result": "exit 0"
+      },
+      {
+        "cmd": "mutation: guard disabled",
+        "result": "set_07_overdebit_never_reaches_the_conservation_check and set_07_post_rejects_debit_above_isolated_balance fail; guard restored"
+      }
+    ],
+    "remaining": [
+      "assets with no Opening posting are untracked by the guard (shortcut comment in ledger.rs)",
+      "plan digest is a SHA-256 commitment over event id and intent id because IntentAggregateState has no plan digest field",
+      "old test set_07_overdebit_is_caught_by_conservation_check_today replaced by stronger set_07_overdebit_never_reaches_the_conservation_check",
+      "contract-level generic revert (Solidity/Soroban) not newly proven; reducer-level covered",
+      "peer E08 review, Docker, Stellar CLI unavailable"
+    ]
+  },
+  "reviewFixes": [
+    {
+      "utc": "2026-12-21T10:44:35Z",
+      "finding": "independent review of 41b4351",
+      "fix": "See SET-07.json and EVD-02.json reviewFixes. verify-worker.sh E02 exit 0 (19 settlement tests, 6 forge); cargo check --workspace --all-targets exit 0."
+    }
+  ]
+}

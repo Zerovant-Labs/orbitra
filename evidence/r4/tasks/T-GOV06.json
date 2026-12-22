@@ -1,0 +1,52 @@
+{
+ "task": "T-GOV06",
+ "mode": "LOCAL",
+ "generation": 1,
+ "baseSha": "46bd6e8",
+ "branch": "work/TE01/g1",
+ "authority": {
+  "lease": "LOCAL_ONLY per D-070/D-071 prompt; lease file not independently read"
+ },
+ "status": "local only, TRIAL pending, no live proof",
+ "liveProof": false,
+ "unavailable": [
+  "TRIAL gate",
+  "separate reproduction by peer E08",
+  "C2 CI on final candidate",
+  "live/testnet proof"
+ ],
+ "assertion": "Pause the identified USDC asset across every applicable treasury route and keep other issuers usable. Deny ticker-only selection.",
+ "initialGap": "Only global pause and route-bitmask pause existed; no way to stop one asset across routes.",
+ "changedPaths": [
+  "contracts/stellar/treasury-policy/src/dispatch.rs",
+  "contracts/stellar/treasury-policy/src/lib.rs",
+  "contracts/stellar/treasury-policy/src/storage.rs",
+  "tests/e01/E01-B.rs"
+ ],
+ "design": "Instance key PausedAssets (Vec<Bytes>, max 16) holds canonical asset keys. pause_asset by admin or guardian, unpause_asset admin only, ticker-only keys refused (must be ns:ref/kind/id, ContractError::Evidence). asset_is_paused checked in approve, reserve, dispatch and delegate (ContractError::Paused). PolicyBackend defaults keep legacy backends working; no data migration (key absent = none paused).",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "34 pass, 0 fail"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-treasury-policy --all-targets",
+   "result": "0 warnings"
+  }
+ ],
+ "mutationChecks": [
+  "dispatch asset check removed: killed",
+  "canonical check removed: killed",
+  "paused check matches any paused asset: killed",
+  "unpause auth removed: killed"
+ ],
+ "openItems": [
+  "Asset pause is not applied to approve_funding (digest only, no asset in the call).",
+  "No contract event for asset pause."
+ ],
+ "supersededTests": "none"
+}

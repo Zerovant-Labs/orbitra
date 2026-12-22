@@ -1,0 +1,46 @@
+{
+  "task": "F07",
+  "generation": 1,
+  "mode": "LOCAL",
+  "branch": "work/CLOSE/g1",
+  "baseSha": "3e15fea",
+  "codeSha": "b10b454",
+  "status": "local only, external verification pending",
+  "liveProof": false,
+  "gateWaiver": "start gates waived for local work (D-072, D-079); waiver is not evidence",
+  "commands": [
+    {
+      "cmd": "bash scripts/verify-worker.sh E07",
+      "result": "exit 0: cargo agent 12, sdk 16 unit + 49 e07 + 1 spec_parity, cli 2 passed; sdk node tests 21 pass 0 fail"
+    },
+    {
+      "cmd": "cargo clippy -p orbitra-sdk --all-targets -- -D warnings",
+      "result": "exit 0"
+    },
+    {
+      "cmd": "cargo fmt --all --check",
+      "result": "exit 0"
+    },
+    {
+      "cmd": "pnpm --filter @orbitra/sdk typecheck",
+      "result": "exit 0"
+    },
+    {
+      "cmd": "python scripts/validate-spec.py",
+      "result": "exit 0: ops H=196 P=3, routes=4"
+    },
+    {
+      "cmd": "python planning/continuation/validate.py",
+      "result": "exit 1: sealed digest mismatch planning/operations/configuration.yaml (changed by 3b0db49 [DOCS]); not repaired here"
+    }
+  ],
+  "initialGap": "typed clients exist; no REL-07 cross-runtime preview vector harness found",
+  "open": [
+    "separate peer reproduction",
+    "C2 CI on the final candidate",
+    "live/testnet proof",
+    "REL-07: byte-for-byte comparison of contract, Rust, TypeScript and browser preview snapshots is not implemented",
+    "unavailable-simulation and altered-signer F00 vectors not cross-checked as a set"
+  ],
+  "rollback": "no F07 code change"
+}

@@ -32,6 +32,16 @@ pub struct QuoteFixtureParams {
     pub expires_at: String,
 }
 
+/// Longest age of a health probe that may still count; older or absent probes are Unknown.
+pub const CCTP_HEALTH_MAX_AGE_SECS: u64 = 300;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RouteHealth {
+    Healthy,
+    Unhealthy,
+    Unknown,
+}
+
 pub struct CircleRail;
 
 impl CircleRail {
@@ -64,7 +74,35 @@ impl CircleRail {
         ]
     }
 
+    /// Stale, absent or future-dated probes are Unknown, never Healthy.
+    pub fn route_health(probe: Option<(bool, u64)>, now_secs: u64) -> RouteHealth {
+        match probe {
+            Some((ok, at)) if at <= now_secs && now_secs - at <= CCTP_HEALTH_MAX_AGE_SECS => {
+                if ok {
+                    RouteHealth::Healthy
+                } else {
+                    RouteHealth::Unhealthy
+                }
+            }
+            _ => RouteHealth::Unknown,
+        }
+    }
+
+    /// Directional capability is usable only when declared available and currently Healthy.
+    pub fn usable(cap: &RouteCapability, health: RouteHealth) -> bool {
+        cap.available && health == RouteHealth::Healthy
+    }
+
+    /// Only the two CCTP routes exist; LayerZero, Axelar and any other route is unsupported.
+    pub fn require_cctp_route(route: &RouteId) -> Result<(), CctpError> {
+        match route {
+            RouteId::CctpStellarSepoliaUsdcV1 | RouteId::CctpSepoliaStellarUsdcV1 => Ok(()),
+            _ => Err(CctpError::UnsupportedRoute),
+        }
+    }
+
     pub fn validate_quote_request(req: &QuoteRequest) -> Result<i128, CctpError> {
+        Self::require_cctp_route(&req.route)?;
         let gross = parse_canonical_amount(&req.gross)?;
         match req.route {
             RouteId::CctpStellarSepoliaUsdcV1 => {

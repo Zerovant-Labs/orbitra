@@ -1,0 +1,44 @@
+{
+ "task": "T-GOV07",
+ "mode": "LOCAL",
+ "generation": 1,
+ "baseSha": "1e1d93d",
+ "branch": "work/TE01/g1",
+ "authority": {
+  "lease": "LOCAL_ONLY per D-070/D-071 prompt; lease file not independently read"
+ },
+ "status": "local only, TRIAL pending, no live proof",
+ "liveProof": false,
+ "unavailable": [
+  "TRIAL gate",
+  "separate reproduction by peer E08",
+  "C2 CI on final candidate",
+  "live/testnet proof"
+ ],
+ "assertion": "Disable an adapter between funding and execute. Suppress new deposits and retry against it. Reclaim remains reachable under original vault rules.",
+ "initialGap": "Route pause (GOV-05) already blocks approve/reserve/dispatch, but no test proved the sequence funding -> disable -> retry/new deposit -> recovery, or that void stays reachable under pause.",
+ "changedPaths": [
+  "tests/e01/E01-B.rs"
+ ],
+ "design": "No contract change: the existing guardian/admin route pause is the adapter-disable control. New test funds, holds, pauses the route, shows dispatch (retry) and new approve/reserve return Paused, then proves admin void still releases the held capacity and the funding record survives.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "35 pass, 0 fail"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS (re-run on final HEAD: orbitra-domain 21, orbitra-treasury-policy 48 tests)"
+  }
+ ],
+ "mutationChecks": [
+  "pause gating added to void: killed",
+  "route pause removed from dispatch: killed"
+ ],
+ "openItems": [
+  "approve_funding has no route/asset in its call (digest only), so a deposit approval is not suppressed by a route pause at the policy contract; the vault deposit entrypoint (E02) must enforce it.",
+  "Vault-side reclaim 'under original vault rules' is E02-owned and not exercised here.",
+  "Rail-address replacement (set_rails) separately voids holds via rails_rev (GOV-09)."
+ ],
+ "supersededTests": "none"
+}

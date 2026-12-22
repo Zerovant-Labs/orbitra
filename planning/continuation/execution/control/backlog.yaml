@@ -1,0 +1,3021 @@
+H0:
+  stage: A
+  priority: 1
+  owner: L0
+  reviewer: E01
+  gate: G1
+  status: review
+  blocker: null
+  dependencySHAs: {}
+  risk: C2
+  hours: 4
+  features: []
+  next: Local evidence in evidence/r4/tasks/H0.json; awaiting E01 reproduction
+F00:
+  stage: A
+  priority: 2
+  owner: L0
+  reviewer: E01
+  gate: G1
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features: []
+  next: Verify prerequisites for F00 before claiming execution/tasks/F00.md
+F01:
+  stage: A
+  priority: 3
+  owner: E01
+  reviewer: E08
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-09
+  - SET-15
+  next: Verify prerequisites for F01 before claiming execution/tasks/F01.md
+F02:
+  stage: A
+  priority: 4
+  owner: E02
+  reviewer: E08
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-07
+  - EVD-02
+  next: Verify prerequisites for F02 before claiming execution/tasks/F02.md
+F03:
+  stage: A
+  priority: 5
+  owner: E03
+  reviewer: E08
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-16
+  - REL-12
+  next: Verify prerequisites for F03 before claiming execution/tasks/F03.md
+F04:
+  stage: A
+  priority: 6
+  owner: E04
+  reviewer: E08
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 4
+  features:
+  - SET-16
+  next: Verify prerequisites for F04 before claiming execution/tasks/F04.md
+F05:
+  stage: A
+  priority: 7
+  owner: E05
+  reviewer: E08
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 4
+  features:
+  - SET-16
+  next: Verify prerequisites for F05 before claiming execution/tasks/F05.md
+F06:
+  stage: A
+  priority: 8
+  owner: E06
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 4
+  features:
+  - GOV-09
+  - REL-12
+  next: Verify prerequisites for F06 before claiming execution/tasks/F06.md
+F07:
+  stage: A
+  priority: 9
+  owner: E07
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 5
+  features:
+  - REL-07
+  next: Verify prerequisites for F07 before claiming execution/tasks/F07.md
+F08:
+  stage: A
+  priority: 10
+  owner: E08
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-04
+  - SET-07
+  next: Verify prerequisites for F08 before claiming execution/tasks/F08.md
+A11:
+  stage: A
+  priority: 11
+  owner: E01
+  reviewer: E08
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-04
+  - GOV-05
+  next: Verify prerequisites for A11 before claiming execution/tasks/A11.md
+A12:
+  stage: A
+  priority: 12
+  owner: E01
+  reviewer: E08
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-04
+  - AGT-09
+  - SET-09
+  next: Verify prerequisites for A12 before claiming execution/tasks/A12.md
+A13:
+  stage: A
+  priority: 13
+  owner: E01
+  reviewer: E08
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - REL-10
+  next: Verify prerequisites for A13 before claiming execution/tasks/A13.md
+A21:
+  stage: A
+  priority: 14
+  owner: E02
+  reviewer: E08
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - RISK-01
+  next: Verify prerequisites for A21 before claiming execution/tasks/A21.md
+A22:
+  stage: A
+  priority: 15
+  owner: E02
+  reviewer: E08
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - REL-04
+  - REL-05
+  next: Verify prerequisites for A22 before claiming execution/tasks/A22.md
+A31:
+  stage: A
+  priority: 16
+  owner: E03
+  reviewer: E08
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-09
+  next: Verify prerequisites for A31 before claiming execution/tasks/A31.md
+A61:
+  stage: A
+  priority: 17
+  owner: E06
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - REL-11
+  - REL-12
+  next: Verify prerequisites for A61 before claiming execution/tasks/A61.md
+A62:
+  stage: A
+  priority: 18
+  owner: E06
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-08
+  - RISK-09
+  - RISK-11
+  - SET-09
+  - GOV-09
+  next: Verify prerequisites for A62 before claiming execution/tasks/A62.md
+A63:
+  stage: A
+  priority: 19
+  owner: E06
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-01
+  - B2B-02
+  - B2B-03
+  next: Verify prerequisites for A63 before claiming execution/tasks/A63.md
+A64:
+  stage: A
+  priority: 20
+  owner: E06
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-04
+  - B2B-05
+  - GOV-09
+  next: Verify prerequisites for A64 before claiming execution/tasks/A64.md
+A65:
+  stage: A
+  priority: 21
+  owner: E06
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - REL-12
+  - SET-07
+  - EVD-02
+  next: Verify prerequisites for A65 before claiming execution/tasks/A65.md
+A66:
+  stage: A
+  priority: 22
+  owner: E06
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-15
+  - SET-07
+  - RISK-01
+  - B2B-05
+  next: Verify prerequisites for A66 before claiming execution/tasks/A66.md
+A67:
+  stage: A
+  priority: 23
+  owner: E06
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - RISK-14
+  - RISK-16
+  - REL-13
+  next: Verify prerequisites for A67 before claiming execution/tasks/A67.md
+A68:
+  stage: A
+  priority: 24
+  owner: E06
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - EVD-13
+  next: Verify prerequisites for A68 before claiming execution/tasks/A68.md
+A71:
+  stage: A
+  priority: 25
+  owner: E07
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-01
+  - AGT-07
+  - AGT-14
+  next: Verify prerequisites for A71 before claiming execution/tasks/A71.md
+A72:
+  stage: A
+  priority: 26
+  owner: E07
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - EVD-01
+  - EVD-03
+  - REL-18
+  next: Verify prerequisites for A72 before claiming execution/tasks/A72.md
+A73:
+  stage: A
+  priority: 27
+  owner: E07
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - RISK-12
+  - RISK-18
+  next: Verify prerequisites for A73 before claiming execution/tasks/A73.md
+A81:
+  stage: A
+  priority: 28
+  owner: E08
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - REL-01
+  - REL-02
+  - REL-03
+  next: Verify prerequisites for A81 before claiming execution/tasks/A81.md
+A82:
+  stage: A
+  priority: 29
+  owner: E08
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-04
+  - B2B-05
+  next: Verify prerequisites for A82 before claiming execution/tasks/A82.md
+A83:
+  stage: A
+  priority: 30
+  owner: E08
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-16
+  - SET-07
+  next: Verify prerequisites for A83 before claiming execution/tasks/A83.md
+A84:
+  stage: A
+  priority: 31
+  owner: E08
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - REL-20
+  next: Verify prerequisites for A84 before claiming execution/tasks/A84.md
+A85:
+  stage: A
+  priority: 32
+  owner: E08
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - EVD-02
+  - RISK-01
+  - EVD-01
+  - EVD-13
+  - B2B-15
+  next: Verify prerequisites for A85 before claiming execution/tasks/A85.md
+A01:
+  stage: A
+  priority: 33
+  owner: L0
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - REL-16
+  - RISK-10
+  - EVD-01
+  next: Verify prerequisites for A01 before claiming execution/tasks/A01.md
+A02:
+  stage: A
+  priority: 34
+  owner: L0
+  reviewer: E01
+  gate: G2
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - REL-09
+  - REL-17
+  next: Verify prerequisites for A02 before claiming execution/tasks/A02.md
+I01:
+  stage: A
+  priority: 35
+  owner: E06
+  reviewer: E01
+  gate: G3
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 8
+  features:
+  - REL-12
+  - AGT-07
+  - SET-07
+  - B2B-05
+  - B2B-15
+  - EVD-02
+  next: Verify prerequisites for I01 before claiming execution/tasks/I01.md
+I02:
+  stage: A
+  priority: 36
+  owner: E08
+  reviewer: E01
+  gate: G5
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 8
+  features:
+  - SET-07
+  - SET-08
+  - SET-09
+  - SET-15
+  - SET-16
+  - GOV-04
+  - GOV-05
+  - GOV-09
+  - RISK-01
+  - RISK-09
+  - RISK-10
+  - RISK-11
+  - RISK-12
+  - RISK-14
+  - RISK-16
+  - RISK-18
+  - AGT-01
+  - AGT-04
+  - AGT-07
+  - AGT-09
+  - AGT-14
+  - B2B-01
+  - B2B-02
+  - B2B-03
+  - B2B-04
+  - B2B-05
+  - B2B-15
+  - EVD-01
+  - EVD-02
+  - EVD-03
+  - EVD-13
+  - REL-01
+  - REL-02
+  - REL-03
+  - REL-04
+  - REL-05
+  - REL-07
+  - REL-09
+  - REL-10
+  - REL-11
+  - REL-12
+  - REL-13
+  - REL-16
+  - REL-17
+  - REL-18
+  - REL-20
+  next: Verify prerequisites for I02 before claiming execution/tasks/I02.md
+I03:
+  stage: A
+  priority: 37
+  owner: L0
+  reviewer: E01
+  gate: G6
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - REL-20
+  - SET-07
+  - SET-08
+  - SET-09
+  - SET-15
+  - SET-16
+  - GOV-04
+  - GOV-05
+  - GOV-09
+  - RISK-01
+  - RISK-09
+  - RISK-10
+  - RISK-11
+  - RISK-12
+  - RISK-14
+  - RISK-16
+  - RISK-18
+  - AGT-01
+  - AGT-04
+  - AGT-07
+  - AGT-09
+  - AGT-14
+  - B2B-01
+  - B2B-02
+  - B2B-03
+  - B2B-04
+  - B2B-05
+  - B2B-15
+  - EVD-01
+  - EVD-02
+  - EVD-03
+  - EVD-13
+  - REL-01
+  - REL-02
+  - REL-03
+  - REL-04
+  - REL-05
+  - REL-07
+  - REL-09
+  - REL-10
+  - REL-11
+  - REL-12
+  - REL-13
+  - REL-16
+  - REL-17
+  - REL-18
+  next: Verify prerequisites for I03 before claiming execution/tasks/I03.md
+T-GOV01:
+  stage: B
+  priority: 38
+  owner: E01
+  reviewer: E08
+  gate: B01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-01
+  next: Verify prerequisites for T-GOV01 before claiming execution/tasks/T-GOV01.md
+T-GOV02:
+  stage: B
+  priority: 39
+  owner: E01
+  reviewer: E08
+  gate: B01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-02
+  next: Verify prerequisites for T-GOV02 before claiming execution/tasks/T-GOV02.md
+T-GOV03:
+  stage: B
+  priority: 40
+  owner: E01
+  reviewer: E08
+  gate: B01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-03
+  next: Verify prerequisites for T-GOV03 before claiming execution/tasks/T-GOV03.md
+T-GOV06:
+  stage: B
+  priority: 41
+  owner: E01
+  reviewer: E08
+  gate: B01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-06
+  next: Verify prerequisites for T-GOV06 before claiming execution/tasks/T-GOV06.md
+T-GOV07:
+  stage: B
+  priority: 42
+  owner: E01
+  reviewer: E08
+  gate: B01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-07
+  next: Verify prerequisites for T-GOV07 before claiming execution/tasks/T-GOV07.md
+T-GOV08:
+  stage: B
+  priority: 43
+  owner: E01
+  reviewer: E08
+  gate: B01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-08
+  next: Verify prerequisites for T-GOV08 before claiming execution/tasks/T-GOV08.md
+T-GOV20:
+  stage: B
+  priority: 44
+  owner: E01
+  reviewer: E08
+  gate: B01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-20
+  next: Verify prerequisites for T-GOV20 before claiming execution/tasks/T-GOV20.md
+T-REL08:
+  stage: B
+  priority: 45
+  owner: E01
+  reviewer: E08
+  gate: B01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - REL-08
+  next: Verify prerequisites for T-REL08 before claiming execution/tasks/T-REL08.md
+T-GOV10:
+  stage: B
+  priority: 46
+  owner: E06
+  reviewer: E01
+  gate: B02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-10
+  next: Verify prerequisites for T-GOV10 before claiming execution/tasks/T-GOV10.md
+T-GOV11:
+  stage: B
+  priority: 47
+  owner: E01
+  reviewer: E08
+  gate: B02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-11
+  next: Verify prerequisites for T-GOV11 before claiming execution/tasks/T-GOV11.md
+T-GOV12:
+  stage: B
+  priority: 48
+  owner: E01
+  reviewer: E08
+  gate: B02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-12
+  next: Verify prerequisites for T-GOV12 before claiming execution/tasks/T-GOV12.md
+T-GOV14:
+  stage: B
+  priority: 49
+  owner: E01
+  reviewer: E08
+  gate: B02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-14
+  next: Verify prerequisites for T-GOV14 before claiming execution/tasks/T-GOV14.md
+T-GOV15:
+  stage: B
+  priority: 50
+  owner: E01
+  reviewer: E08
+  gate: B02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-15
+  next: Verify prerequisites for T-GOV15 before claiming execution/tasks/T-GOV15.md
+T-GOV16:
+  stage: B
+  priority: 51
+  owner: E01
+  reviewer: E08
+  gate: B02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-16
+  next: Verify prerequisites for T-GOV16 before claiming execution/tasks/T-GOV16.md
+T-GOV17:
+  stage: B
+  priority: 52
+  owner: E01
+  reviewer: E08
+  gate: B02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-17
+  next: Verify prerequisites for T-GOV17 before claiming execution/tasks/T-GOV17.md
+T-GOV18:
+  stage: B
+  priority: 53
+  owner: E01
+  reviewer: E08
+  gate: B02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-18
+  next: Verify prerequisites for T-GOV18 before claiming execution/tasks/T-GOV18.md
+T-RISK02:
+  stage: B
+  priority: 54
+  owner: E06
+  reviewer: E01
+  gate: B03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - RISK-02
+  next: Verify prerequisites for T-RISK02 before claiming execution/tasks/T-RISK02.md
+T-RISK03:
+  stage: B
+  priority: 55
+  owner: E06
+  reviewer: E01
+  gate: B03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - RISK-03
+  next: Verify prerequisites for T-RISK03 before claiming execution/tasks/T-RISK03.md
+T-RISK04:
+  stage: B
+  priority: 56
+  owner: E06
+  reviewer: E01
+  gate: B03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - RISK-04
+  next: Verify prerequisites for T-RISK04 before claiming execution/tasks/T-RISK04.md
+T-RISK05:
+  stage: B
+  priority: 57
+  owner: E06
+  reviewer: E01
+  gate: B03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - RISK-05
+  next: Verify prerequisites for T-RISK05 before claiming execution/tasks/T-RISK05.md
+T-RISK07:
+  stage: B
+  priority: 58
+  owner: E06
+  reviewer: E01
+  gate: B03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - RISK-07
+  next: Verify prerequisites for T-RISK07 before claiming execution/tasks/T-RISK07.md
+T-RISK08:
+  stage: B
+  priority: 59
+  owner: E06
+  reviewer: E01
+  gate: B03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - RISK-08
+  next: Verify prerequisites for T-RISK08 before claiming execution/tasks/T-RISK08.md
+T-RISK13:
+  stage: B
+  priority: 60
+  owner: E06
+  reviewer: E01
+  gate: B03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - RISK-13
+  next: Verify prerequisites for T-RISK13 before claiming execution/tasks/T-RISK13.md
+T-RISK15:
+  stage: B
+  priority: 61
+  owner: E06
+  reviewer: E01
+  gate: B03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - RISK-15
+  next: Verify prerequisites for T-RISK15 before claiming execution/tasks/T-RISK15.md
+T-AGT02:
+  stage: B
+  priority: 62
+  owner: E07
+  reviewer: E01
+  gate: B04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-02
+  next: Verify prerequisites for T-AGT02 before claiming execution/tasks/T-AGT02.md
+T-AGT03:
+  stage: B
+  priority: 63
+  owner: E07
+  reviewer: E01
+  gate: B04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-03
+  next: Verify prerequisites for T-AGT03 before claiming execution/tasks/T-AGT03.md
+T-AGT05:
+  stage: B
+  priority: 64
+  owner: E07
+  reviewer: E01
+  gate: B04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-05
+  next: Verify prerequisites for T-AGT05 before claiming execution/tasks/T-AGT05.md
+T-AGT06:
+  stage: B
+  priority: 65
+  owner: E07
+  reviewer: E01
+  gate: B04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-06
+  next: Verify prerequisites for T-AGT06 before claiming execution/tasks/T-AGT06.md
+T-AGT08:
+  stage: B
+  priority: 66
+  owner: E07
+  reviewer: E01
+  gate: B04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-08
+  next: Verify prerequisites for T-AGT08 before claiming execution/tasks/T-AGT08.md
+T-AGT12:
+  stage: B
+  priority: 67
+  owner: E07
+  reviewer: E01
+  gate: B04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-12
+  next: Verify prerequisites for T-AGT12 before claiming execution/tasks/T-AGT12.md
+T-AGT13:
+  stage: B
+  priority: 68
+  owner: E07
+  reviewer: E01
+  gate: B04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-13
+  next: Verify prerequisites for T-AGT13 before claiming execution/tasks/T-AGT13.md
+T-SET01:
+  stage: B
+  priority: 69
+  owner: E03
+  reviewer: E08
+  gate: B05
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-01
+  next: Verify prerequisites for T-SET01 before claiming execution/tasks/T-SET01.md
+T-SET02:
+  stage: B
+  priority: 70
+  owner: E02
+  reviewer: E08
+  gate: B06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-02
+  next: Verify prerequisites for T-SET02 before claiming execution/tasks/T-SET02.md
+T-SET03:
+  stage: B
+  priority: 71
+  owner: E02
+  reviewer: E08
+  gate: B06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-03
+  next: Verify prerequisites for T-SET03 before claiming execution/tasks/T-SET03.md
+T-SET04:
+  stage: B
+  priority: 72
+  owner: E02
+  reviewer: E08
+  gate: B06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-04
+  next: Verify prerequisites for T-SET04 before claiming execution/tasks/T-SET04.md
+T-SET05:
+  stage: B
+  priority: 73
+  owner: E02
+  reviewer: E08
+  gate: B06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-05
+  next: Verify prerequisites for T-SET05 before claiming execution/tasks/T-SET05.md
+T-SET06:
+  stage: B
+  priority: 74
+  owner: E02
+  reviewer: E08
+  gate: B06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-06
+  next: Verify prerequisites for T-SET06 before claiming execution/tasks/T-SET06.md
+T-SET10:
+  stage: B
+  priority: 75
+  owner: E02
+  reviewer: E08
+  gate: B06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-10
+  next: Verify prerequisites for T-SET10 before claiming execution/tasks/T-SET10.md
+T-SET11:
+  stage: B
+  priority: 76
+  owner: E02
+  reviewer: E08
+  gate: B06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-11
+  next: Verify prerequisites for T-SET11 before claiming execution/tasks/T-SET11.md
+T-SET13:
+  stage: B
+  priority: 77
+  owner: E02
+  reviewer: E08
+  gate: B06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-13
+  next: Verify prerequisites for T-SET13 before claiming execution/tasks/T-SET13.md
+T-SET14:
+  stage: B
+  priority: 78
+  owner: E02
+  reviewer: E08
+  gate: B06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-14
+  next: Verify prerequisites for T-SET14 before claiming execution/tasks/T-SET14.md
+T-REL06:
+  stage: B
+  priority: 79
+  owner: E02
+  reviewer: E08
+  gate: B06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - REL-06
+  next: Verify prerequisites for T-REL06 before claiming execution/tasks/T-REL06.md
+T-EVD04:
+  stage: B
+  priority: 80
+  owner: E06
+  reviewer: E01
+  gate: B07
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - EVD-04
+  next: Verify prerequisites for T-EVD04 before claiming execution/tasks/T-EVD04.md
+T-EVD05:
+  stage: B
+  priority: 81
+  owner: E06
+  reviewer: E01
+  gate: B07
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - EVD-05
+  next: Verify prerequisites for T-EVD05 before claiming execution/tasks/T-EVD05.md
+T-EVD06:
+  stage: B
+  priority: 82
+  owner: E06
+  reviewer: E01
+  gate: B07
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - EVD-06
+  next: Verify prerequisites for T-EVD06 before claiming execution/tasks/T-EVD06.md
+T-EVD07:
+  stage: B
+  priority: 83
+  owner: E06
+  reviewer: E01
+  gate: B07
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - EVD-07
+  next: Verify prerequisites for T-EVD07 before claiming execution/tasks/T-EVD07.md
+T-EVD08:
+  stage: B
+  priority: 84
+  owner: E06
+  reviewer: E01
+  gate: B07
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - EVD-08
+  next: Verify prerequisites for T-EVD08 before claiming execution/tasks/T-EVD08.md
+T-EVD12:
+  stage: B
+  priority: 85
+  owner: E06
+  reviewer: E01
+  gate: B07
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - EVD-12
+  next: Verify prerequisites for T-EVD12 before claiming execution/tasks/T-EVD12.md
+T-B2B06:
+  stage: B
+  priority: 86
+  owner: E06
+  reviewer: E01
+  gate: B08
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-06
+  next: Verify prerequisites for T-B2B06 before claiming execution/tasks/T-B2B06.md
+T-B2B07:
+  stage: B
+  priority: 87
+  owner: E06
+  reviewer: E01
+  gate: B08
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-07
+  next: Verify prerequisites for T-B2B07 before claiming execution/tasks/T-B2B07.md
+T-B2B08:
+  stage: B
+  priority: 88
+  owner: E06
+  reviewer: E01
+  gate: B08
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-08
+  next: Verify prerequisites for T-B2B08 before claiming execution/tasks/T-B2B08.md
+T-B2B09:
+  stage: B
+  priority: 89
+  owner: E06
+  reviewer: E01
+  gate: B08
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-09
+  next: Verify prerequisites for T-B2B09 before claiming execution/tasks/T-B2B09.md
+T-B2B10:
+  stage: B
+  priority: 90
+  owner: E06
+  reviewer: E01
+  gate: B08
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-10
+  next: Verify prerequisites for T-B2B10 before claiming execution/tasks/T-B2B10.md
+T-B2B13:
+  stage: B
+  priority: 91
+  owner: E06
+  reviewer: E01
+  gate: B08
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-13
+  next: Verify prerequisites for T-B2B13 before claiming execution/tasks/T-B2B13.md
+T-B2B14:
+  stage: B
+  priority: 92
+  owner: E06
+  reviewer: E01
+  gate: B08
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-14
+  next: Verify prerequisites for T-B2B14 before claiming execution/tasks/T-B2B14.md
+T-LIQ10:
+  stage: B
+  priority: 93
+  owner: E07
+  reviewer: E01
+  gate: B09
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-10
+  next: Verify prerequisites for T-LIQ10 before claiming execution/tasks/T-LIQ10.md
+T-LIQ11:
+  stage: B
+  priority: 94
+  owner: E07
+  reviewer: E01
+  gate: B09
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-11
+  next: Verify prerequisites for T-LIQ11 before claiming execution/tasks/T-LIQ11.md
+T-REL15:
+  stage: B
+  priority: 95
+  owner: E07
+  reviewer: E01
+  gate: B09
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - REL-15
+  next: Verify prerequisites for T-REL15 before claiming execution/tasks/T-REL15.md
+T-REL19:
+  stage: B
+  priority: 96
+  owner: E07
+  reviewer: E01
+  gate: B09
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - REL-19
+  next: Verify prerequisites for T-REL19 before claiming execution/tasks/T-REL19.md
+T-SET12:
+  stage: C
+  priority: 97
+  owner: E02
+  reviewer: E08
+  gate: C01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-12
+  next: Verify prerequisites for T-SET12 before claiming execution/tasks/T-SET12.md
+T-SET17:
+  stage: C
+  priority: 98
+  owner: E03
+  reviewer: E08
+  gate: C01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-17
+  next: Verify prerequisites for T-SET17 before claiming execution/tasks/T-SET17.md
+T-GOV13:
+  stage: C
+  priority: 99
+  owner: E01
+  reviewer: E08
+  gate: C02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-13
+  next: Verify prerequisites for T-GOV13 before claiming execution/tasks/T-GOV13.md
+T-GOV19:
+  stage: C
+  priority: 100
+  owner: E01
+  reviewer: E08
+  gate: C02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-19
+  next: Verify prerequisites for T-GOV19 before claiming execution/tasks/T-GOV19.md
+T-RISK06:
+  stage: C
+  priority: 101
+  owner: E01
+  reviewer: E08
+  gate: C02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - RISK-06
+  next: Verify prerequisites for T-RISK06 before claiming execution/tasks/T-RISK06.md
+T-RISK17:
+  stage: C
+  priority: 102
+  owner: E01
+  reviewer: E08
+  gate: C02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - RISK-17
+  next: Verify prerequisites for T-RISK17 before claiming execution/tasks/T-RISK17.md
+T-AGT11:
+  stage: C
+  priority: 103
+  owner: E07
+  reviewer: E01
+  gate: C03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-11
+  next: Verify prerequisites for T-AGT11 before claiming execution/tasks/T-AGT11.md
+T-B2B11:
+  stage: C
+  priority: 104
+  owner: E06
+  reviewer: E01
+  gate: C04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-11
+  next: Verify prerequisites for T-B2B11 before claiming execution/tasks/T-B2B11.md
+T-B2B12:
+  stage: C
+  priority: 105
+  owner: E06
+  reviewer: E01
+  gate: C04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-12
+  next: Verify prerequisites for T-B2B12 before claiming execution/tasks/T-B2B12.md
+T-B2B16:
+  stage: C
+  priority: 106
+  owner: E06
+  reviewer: E01
+  gate: C04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-16
+  next: Verify prerequisites for T-B2B16 before claiming execution/tasks/T-B2B16.md
+T-REL14:
+  stage: C
+  priority: 107
+  owner: E06
+  reviewer: E01
+  gate: C04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - REL-14
+  next: Verify prerequisites for T-REL14 before claiming execution/tasks/T-REL14.md
+T-LIQ01:
+  stage: C
+  priority: 108
+  owner: E02
+  reviewer: E08
+  gate: C05
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-01
+  next: Verify prerequisites for T-LIQ01 before claiming execution/tasks/T-LIQ01.md
+T-LIQ02:
+  stage: C
+  priority: 109
+  owner: E02
+  reviewer: E08
+  gate: C05
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-02
+  next: Verify prerequisites for T-LIQ02 before claiming execution/tasks/T-LIQ02.md
+T-LIQ03:
+  stage: C
+  priority: 110
+  owner: E02
+  reviewer: E08
+  gate: C05
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-03
+  next: Verify prerequisites for T-LIQ03 before claiming execution/tasks/T-LIQ03.md
+T-LIQ04:
+  stage: C
+  priority: 111
+  owner: E02
+  reviewer: E08
+  gate: C05
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-04
+  next: Verify prerequisites for T-LIQ04 before claiming execution/tasks/T-LIQ04.md
+T-LIQ05:
+  stage: C
+  priority: 112
+  owner: E02
+  reviewer: E08
+  gate: C05
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-05
+  next: Verify prerequisites for T-LIQ05 before claiming execution/tasks/T-LIQ05.md
+T-LIQ06:
+  stage: C
+  priority: 113
+  owner: E07
+  reviewer: E01
+  gate: C05
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-06
+  next: Verify prerequisites for T-LIQ06 before claiming execution/tasks/T-LIQ06.md
+T-LIQ09:
+  stage: C
+  priority: 114
+  owner: E07
+  reviewer: E01
+  gate: C06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-09
+  next: Verify prerequisites for T-LIQ09 before claiming execution/tasks/T-LIQ09.md
+T-LIQ12:
+  stage: C
+  priority: 115
+  owner: E07
+  reviewer: E01
+  gate: C06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-12
+  next: Verify prerequisites for T-LIQ12 before claiming execution/tasks/T-LIQ12.md
+T-SET18:
+  stage: R
+  priority: 116
+  owner: E04
+  reviewer: E08
+  gate: R01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-18
+  next: Verify prerequisites for T-SET18 before claiming execution/tasks/T-SET18.md
+T-ITS18:
+  stage: R
+  priority: 117
+  owner: E05
+  reviewer: E08
+  gate: R01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-18
+  next: Verify prerequisites for T-ITS18 before claiming execution/tasks/T-ITS18.md
+T-AGT10:
+  stage: R
+  priority: 118
+  owner: E07
+  reviewer: E01
+  gate: R02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-10
+  next: Verify prerequisites for T-AGT10 before claiming execution/tasks/T-AGT10.md
+T-EVD09:
+  stage: R
+  priority: 119
+  owner: E06
+  reviewer: E01
+  gate: R03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - EVD-09
+  next: Verify prerequisites for T-EVD09 before claiming execution/tasks/T-EVD09.md
+T-EVD10:
+  stage: R
+  priority: 120
+  owner: E02
+  reviewer: E08
+  gate: R03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - EVD-10
+  next: Verify prerequisites for T-EVD10 before claiming execution/tasks/T-EVD10.md
+T-EVD11:
+  stage: R
+  priority: 121
+  owner: E06
+  reviewer: E01
+  gate: R03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - EVD-11
+  next: Verify prerequisites for T-EVD11 before claiming execution/tasks/T-EVD11.md
+T-LIQ07:
+  stage: R
+  priority: 122
+  owner: E02
+  reviewer: E08
+  gate: R04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-07
+  next: Verify prerequisites for T-LIQ07 before claiming execution/tasks/T-LIQ07.md
+T-LIQ08:
+  stage: R
+  priority: 123
+  owner: E02
+  reviewer: E08
+  gate: R04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-08
+  next: Verify prerequisites for T-LIQ08 before claiming execution/tasks/T-LIQ08.md
+TRIAL:
+  stage: A
+  priority: 124
+  owner: L0
+  reviewer: E01
+  gate: POST-G7
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 4
+  features:
+  - REL-20
+  next: Verify prerequisites for TRIAL before claiming execution/tasks/TRIAL.md
+B01-service:
+  stage: B
+  priority: 125
+  owner: E06
+  reviewer: E01
+  gate: B01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-01
+  - GOV-02
+  - GOV-03
+  - GOV-06
+  - GOV-07
+  - GOV-08
+  - GOV-20
+  - REL-08
+  next: Verify prerequisites for B01-service before claiming execution/tasks/B01-service.md
+B01-SDK:
+  stage: B
+  priority: 126
+  owner: E07
+  reviewer: E01
+  gate: B01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-01
+  - GOV-02
+  - GOV-03
+  - GOV-06
+  - GOV-07
+  - GOV-08
+  - GOV-20
+  - REL-08
+  next: Verify prerequisites for B01-SDK before claiming execution/tasks/B01-SDK.md
+B01-screen:
+  stage: B
+  priority: 127
+  owner: E08
+  reviewer: E01
+  gate: B01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-01
+  - GOV-02
+  - GOV-03
+  - GOV-06
+  - GOV-07
+  - GOV-08
+  - GOV-20
+  - REL-08
+  next: Verify prerequisites for B01-screen before claiming execution/tasks/B01-screen.md
+GATE-B01:
+  stage: B
+  priority: 128
+  owner: L0
+  reviewer: E01
+  gate: B01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - GOV-01
+  - GOV-02
+  - GOV-03
+  - GOV-06
+  - GOV-07
+  - GOV-08
+  - GOV-20
+  - REL-08
+  next: Verify prerequisites for GATE-B01 before claiming execution/tasks/GATE-B01.md
+B02-service:
+  stage: B
+  priority: 129
+  owner: E06
+  reviewer: E01
+  gate: B02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-10
+  - GOV-11
+  - GOV-12
+  - GOV-14
+  - GOV-15
+  - GOV-16
+  - GOV-17
+  - GOV-18
+  next: Verify prerequisites for B02-service before claiming execution/tasks/B02-service.md
+B02-SDK:
+  stage: B
+  priority: 130
+  owner: E07
+  reviewer: E01
+  gate: B02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-10
+  - GOV-11
+  - GOV-12
+  - GOV-14
+  - GOV-15
+  - GOV-16
+  - GOV-17
+  - GOV-18
+  next: Verify prerequisites for B02-SDK before claiming execution/tasks/B02-SDK.md
+B02-screen:
+  stage: B
+  priority: 131
+  owner: E08
+  reviewer: E01
+  gate: B02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-10
+  - GOV-11
+  - GOV-12
+  - GOV-14
+  - GOV-15
+  - GOV-16
+  - GOV-17
+  - GOV-18
+  next: Verify prerequisites for B02-screen before claiming execution/tasks/B02-screen.md
+GATE-B02:
+  stage: B
+  priority: 132
+  owner: L0
+  reviewer: E01
+  gate: B02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - GOV-10
+  - GOV-11
+  - GOV-12
+  - GOV-14
+  - GOV-15
+  - GOV-16
+  - GOV-17
+  - GOV-18
+  next: Verify prerequisites for GATE-B02 before claiming execution/tasks/GATE-B02.md
+B03-service:
+  stage: B
+  priority: 133
+  owner: E06
+  reviewer: E01
+  gate: B03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - RISK-02
+  - RISK-03
+  - RISK-04
+  - RISK-05
+  - RISK-07
+  - RISK-08
+  - RISK-13
+  - RISK-15
+  next: Verify prerequisites for B03-service before claiming execution/tasks/B03-service.md
+B03-SDK:
+  stage: B
+  priority: 134
+  owner: E07
+  reviewer: E01
+  gate: B03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - RISK-02
+  - RISK-03
+  - RISK-04
+  - RISK-05
+  - RISK-07
+  - RISK-08
+  - RISK-13
+  - RISK-15
+  next: Verify prerequisites for B03-SDK before claiming execution/tasks/B03-SDK.md
+B03-screen:
+  stage: B
+  priority: 135
+  owner: E08
+  reviewer: E01
+  gate: B03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - RISK-02
+  - RISK-03
+  - RISK-04
+  - RISK-05
+  - RISK-07
+  - RISK-08
+  - RISK-13
+  - RISK-15
+  next: Verify prerequisites for B03-screen before claiming execution/tasks/B03-screen.md
+GATE-B03:
+  stage: B
+  priority: 136
+  owner: L0
+  reviewer: E01
+  gate: B03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - RISK-02
+  - RISK-03
+  - RISK-04
+  - RISK-05
+  - RISK-07
+  - RISK-08
+  - RISK-13
+  - RISK-15
+  next: Verify prerequisites for GATE-B03 before claiming execution/tasks/GATE-B03.md
+B04-service:
+  stage: B
+  priority: 137
+  owner: E06
+  reviewer: E01
+  gate: B04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-02
+  - AGT-03
+  - AGT-05
+  - AGT-06
+  - AGT-08
+  - AGT-12
+  - AGT-13
+  next: Verify prerequisites for B04-service before claiming execution/tasks/B04-service.md
+B04-SDK:
+  stage: B
+  priority: 138
+  owner: E07
+  reviewer: E01
+  gate: B04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-02
+  - AGT-03
+  - AGT-05
+  - AGT-06
+  - AGT-08
+  - AGT-12
+  - AGT-13
+  next: Verify prerequisites for B04-SDK before claiming execution/tasks/B04-SDK.md
+B04-screen:
+  stage: B
+  priority: 139
+  owner: E08
+  reviewer: E01
+  gate: B04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-02
+  - AGT-03
+  - AGT-05
+  - AGT-06
+  - AGT-08
+  - AGT-12
+  - AGT-13
+  next: Verify prerequisites for B04-screen before claiming execution/tasks/B04-screen.md
+GATE-B04:
+  stage: B
+  priority: 140
+  owner: L0
+  reviewer: E01
+  gate: B04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - AGT-02
+  - AGT-03
+  - AGT-05
+  - AGT-06
+  - AGT-08
+  - AGT-12
+  - AGT-13
+  next: Verify prerequisites for GATE-B04 before claiming execution/tasks/GATE-B04.md
+B05-service:
+  stage: B
+  priority: 141
+  owner: E06
+  reviewer: E01
+  gate: B05
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-01
+  next: Verify prerequisites for B05-service before claiming execution/tasks/B05-service.md
+B05-SDK:
+  stage: B
+  priority: 142
+  owner: E07
+  reviewer: E01
+  gate: B05
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-01
+  next: Verify prerequisites for B05-SDK before claiming execution/tasks/B05-SDK.md
+B05-screen:
+  stage: B
+  priority: 143
+  owner: E08
+  reviewer: E01
+  gate: B05
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-01
+  next: Verify prerequisites for B05-screen before claiming execution/tasks/B05-screen.md
+GATE-B05:
+  stage: B
+  priority: 144
+  owner: L0
+  reviewer: E01
+  gate: B05
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - SET-01
+  next: Verify prerequisites for GATE-B05 before claiming execution/tasks/GATE-B05.md
+B06-service:
+  stage: B
+  priority: 145
+  owner: E06
+  reviewer: E01
+  gate: B06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-02
+  - SET-03
+  - SET-04
+  - SET-05
+  - SET-06
+  - SET-10
+  - SET-11
+  - SET-13
+  - SET-14
+  - REL-06
+  next: Verify prerequisites for B06-service before claiming execution/tasks/B06-service.md
+B06-SDK:
+  stage: B
+  priority: 146
+  owner: E07
+  reviewer: E01
+  gate: B06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-02
+  - SET-03
+  - SET-04
+  - SET-05
+  - SET-06
+  - SET-10
+  - SET-11
+  - SET-13
+  - SET-14
+  - REL-06
+  next: Verify prerequisites for B06-SDK before claiming execution/tasks/B06-SDK.md
+B06-screen:
+  stage: B
+  priority: 147
+  owner: E08
+  reviewer: E01
+  gate: B06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-02
+  - SET-03
+  - SET-04
+  - SET-05
+  - SET-06
+  - SET-10
+  - SET-11
+  - SET-13
+  - SET-14
+  - REL-06
+  next: Verify prerequisites for B06-screen before claiming execution/tasks/B06-screen.md
+GATE-B06:
+  stage: B
+  priority: 148
+  owner: L0
+  reviewer: E01
+  gate: B06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - SET-02
+  - SET-03
+  - SET-04
+  - SET-05
+  - SET-06
+  - SET-10
+  - SET-11
+  - SET-13
+  - SET-14
+  - REL-06
+  next: Verify prerequisites for GATE-B06 before claiming execution/tasks/GATE-B06.md
+B07-service:
+  stage: B
+  priority: 149
+  owner: E06
+  reviewer: E01
+  gate: B07
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - EVD-04
+  - EVD-05
+  - EVD-06
+  - EVD-07
+  - EVD-08
+  - EVD-12
+  next: Verify prerequisites for B07-service before claiming execution/tasks/B07-service.md
+B07-SDK:
+  stage: B
+  priority: 150
+  owner: E07
+  reviewer: E01
+  gate: B07
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - EVD-04
+  - EVD-05
+  - EVD-06
+  - EVD-07
+  - EVD-08
+  - EVD-12
+  next: Verify prerequisites for B07-SDK before claiming execution/tasks/B07-SDK.md
+B07-screen:
+  stage: B
+  priority: 151
+  owner: E08
+  reviewer: E01
+  gate: B07
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - EVD-04
+  - EVD-05
+  - EVD-06
+  - EVD-07
+  - EVD-08
+  - EVD-12
+  next: Verify prerequisites for B07-screen before claiming execution/tasks/B07-screen.md
+GATE-B07:
+  stage: B
+  priority: 152
+  owner: L0
+  reviewer: E01
+  gate: B07
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - EVD-04
+  - EVD-05
+  - EVD-06
+  - EVD-07
+  - EVD-08
+  - EVD-12
+  next: Verify prerequisites for GATE-B07 before claiming execution/tasks/GATE-B07.md
+B08-service:
+  stage: B
+  priority: 153
+  owner: E06
+  reviewer: E01
+  gate: B08
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-06
+  - B2B-07
+  - B2B-08
+  - B2B-09
+  - B2B-10
+  - B2B-13
+  - B2B-14
+  next: Verify prerequisites for B08-service before claiming execution/tasks/B08-service.md
+B08-SDK:
+  stage: B
+  priority: 154
+  owner: E07
+  reviewer: E01
+  gate: B08
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-06
+  - B2B-07
+  - B2B-08
+  - B2B-09
+  - B2B-10
+  - B2B-13
+  - B2B-14
+  next: Verify prerequisites for B08-SDK before claiming execution/tasks/B08-SDK.md
+B08-screen:
+  stage: B
+  priority: 155
+  owner: E08
+  reviewer: E01
+  gate: B08
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-06
+  - B2B-07
+  - B2B-08
+  - B2B-09
+  - B2B-10
+  - B2B-13
+  - B2B-14
+  next: Verify prerequisites for B08-screen before claiming execution/tasks/B08-screen.md
+GATE-B08:
+  stage: B
+  priority: 156
+  owner: L0
+  reviewer: E01
+  gate: B08
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - B2B-06
+  - B2B-07
+  - B2B-08
+  - B2B-09
+  - B2B-10
+  - B2B-13
+  - B2B-14
+  next: Verify prerequisites for GATE-B08 before claiming execution/tasks/GATE-B08.md
+B09-service:
+  stage: B
+  priority: 157
+  owner: E06
+  reviewer: E01
+  gate: B09
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-10
+  - LIQ-11
+  - REL-15
+  - REL-19
+  next: Verify prerequisites for B09-service before claiming execution/tasks/B09-service.md
+B09-SDK:
+  stage: B
+  priority: 158
+  owner: E07
+  reviewer: E01
+  gate: B09
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-10
+  - LIQ-11
+  - REL-15
+  - REL-19
+  next: Verify prerequisites for B09-SDK before claiming execution/tasks/B09-SDK.md
+B09-screen:
+  stage: B
+  priority: 159
+  owner: E08
+  reviewer: E01
+  gate: B09
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-10
+  - LIQ-11
+  - REL-15
+  - REL-19
+  next: Verify prerequisites for B09-screen before claiming execution/tasks/B09-screen.md
+GATE-B09:
+  stage: B
+  priority: 160
+  owner: L0
+  reviewer: E01
+  gate: B09
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - LIQ-10
+  - LIQ-11
+  - REL-15
+  - REL-19
+  next: Verify prerequisites for GATE-B09 before claiming execution/tasks/GATE-B09.md
+C01-service:
+  stage: C
+  priority: 161
+  owner: E06
+  reviewer: E01
+  gate: C01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-12
+  - SET-17
+  next: Verify prerequisites for C01-service before claiming execution/tasks/C01-service.md
+C01-SDK:
+  stage: C
+  priority: 162
+  owner: E07
+  reviewer: E01
+  gate: C01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-12
+  - SET-17
+  next: Verify prerequisites for C01-SDK before claiming execution/tasks/C01-SDK.md
+C01-screen:
+  stage: C
+  priority: 163
+  owner: E08
+  reviewer: E01
+  gate: C01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - SET-12
+  - SET-17
+  next: Verify prerequisites for C01-screen before claiming execution/tasks/C01-screen.md
+GATE-C01:
+  stage: C
+  priority: 164
+  owner: L0
+  reviewer: E01
+  gate: C01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - SET-12
+  - SET-17
+  next: Verify prerequisites for GATE-C01 before claiming execution/tasks/GATE-C01.md
+C02-service:
+  stage: C
+  priority: 165
+  owner: E06
+  reviewer: E01
+  gate: C02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-13
+  - GOV-19
+  - RISK-06
+  - RISK-17
+  next: Verify prerequisites for C02-service before claiming execution/tasks/C02-service.md
+C02-SDK:
+  stage: C
+  priority: 166
+  owner: E07
+  reviewer: E01
+  gate: C02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-13
+  - GOV-19
+  - RISK-06
+  - RISK-17
+  next: Verify prerequisites for C02-SDK before claiming execution/tasks/C02-SDK.md
+C02-screen:
+  stage: C
+  priority: 167
+  owner: E08
+  reviewer: E01
+  gate: C02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - GOV-13
+  - GOV-19
+  - RISK-06
+  - RISK-17
+  next: Verify prerequisites for C02-screen before claiming execution/tasks/C02-screen.md
+GATE-C02:
+  stage: C
+  priority: 168
+  owner: L0
+  reviewer: E01
+  gate: C02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - GOV-13
+  - GOV-19
+  - RISK-06
+  - RISK-17
+  next: Verify prerequisites for GATE-C02 before claiming execution/tasks/GATE-C02.md
+C03-service:
+  stage: C
+  priority: 169
+  owner: E06
+  reviewer: E01
+  gate: C03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-11
+  next: Verify prerequisites for C03-service before claiming execution/tasks/C03-service.md
+C03-SDK:
+  stage: C
+  priority: 170
+  owner: E07
+  reviewer: E01
+  gate: C03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-11
+  next: Verify prerequisites for C03-SDK before claiming execution/tasks/C03-SDK.md
+C03-screen:
+  stage: C
+  priority: 171
+  owner: E08
+  reviewer: E01
+  gate: C03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - AGT-11
+  next: Verify prerequisites for C03-screen before claiming execution/tasks/C03-screen.md
+GATE-C03:
+  stage: C
+  priority: 172
+  owner: L0
+  reviewer: E01
+  gate: C03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - AGT-11
+  next: Verify prerequisites for GATE-C03 before claiming execution/tasks/GATE-C03.md
+C04-service:
+  stage: C
+  priority: 173
+  owner: E06
+  reviewer: E01
+  gate: C04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-11
+  - B2B-12
+  - B2B-16
+  - REL-14
+  next: Verify prerequisites for C04-service before claiming execution/tasks/C04-service.md
+C04-SDK:
+  stage: C
+  priority: 174
+  owner: E07
+  reviewer: E01
+  gate: C04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-11
+  - B2B-12
+  - B2B-16
+  - REL-14
+  next: Verify prerequisites for C04-SDK before claiming execution/tasks/C04-SDK.md
+C04-screen:
+  stage: C
+  priority: 175
+  owner: E08
+  reviewer: E01
+  gate: C04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - B2B-11
+  - B2B-12
+  - B2B-16
+  - REL-14
+  next: Verify prerequisites for C04-screen before claiming execution/tasks/C04-screen.md
+GATE-C04:
+  stage: C
+  priority: 176
+  owner: L0
+  reviewer: E01
+  gate: C04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - B2B-11
+  - B2B-12
+  - B2B-16
+  - REL-14
+  next: Verify prerequisites for GATE-C04 before claiming execution/tasks/GATE-C04.md
+C05-service:
+  stage: C
+  priority: 177
+  owner: E06
+  reviewer: E01
+  gate: C05
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-01
+  - LIQ-02
+  - LIQ-03
+  - LIQ-04
+  - LIQ-05
+  - LIQ-06
+  next: Verify prerequisites for C05-service before claiming execution/tasks/C05-service.md
+C05-SDK:
+  stage: C
+  priority: 178
+  owner: E07
+  reviewer: E01
+  gate: C05
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-01
+  - LIQ-02
+  - LIQ-03
+  - LIQ-04
+  - LIQ-05
+  - LIQ-06
+  next: Verify prerequisites for C05-SDK before claiming execution/tasks/C05-SDK.md
+C05-screen:
+  stage: C
+  priority: 179
+  owner: E08
+  reviewer: E01
+  gate: C05
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-01
+  - LIQ-02
+  - LIQ-03
+  - LIQ-04
+  - LIQ-05
+  - LIQ-06
+  next: Verify prerequisites for C05-screen before claiming execution/tasks/C05-screen.md
+GATE-C05:
+  stage: C
+  priority: 180
+  owner: L0
+  reviewer: E01
+  gate: C05
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - LIQ-01
+  - LIQ-02
+  - LIQ-03
+  - LIQ-04
+  - LIQ-05
+  - LIQ-06
+  next: Verify prerequisites for GATE-C05 before claiming execution/tasks/GATE-C05.md
+C06-service:
+  stage: C
+  priority: 181
+  owner: E06
+  reviewer: E01
+  gate: C06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-09
+  - LIQ-12
+  next: Verify prerequisites for C06-service before claiming execution/tasks/C06-service.md
+C06-SDK:
+  stage: C
+  priority: 182
+  owner: E07
+  reviewer: E01
+  gate: C06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-09
+  - LIQ-12
+  next: Verify prerequisites for C06-SDK before claiming execution/tasks/C06-SDK.md
+C06-screen:
+  stage: C
+  priority: 183
+  owner: E08
+  reviewer: E01
+  gate: C06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 6
+  features:
+  - LIQ-09
+  - LIQ-12
+  next: Verify prerequisites for C06-screen before claiming execution/tasks/C06-screen.md
+GATE-C06:
+  stage: C
+  priority: 184
+  owner: L0
+  reviewer: E01
+  gate: C06
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - LIQ-09
+  - LIQ-12
+  next: Verify prerequisites for GATE-C06 before claiming execution/tasks/GATE-C06.md
+GATE-R01:
+  stage: R
+  priority: 185
+  owner: L0
+  reviewer: E01
+  gate: R01
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - SET-18
+  next: Verify prerequisites for GATE-R01 before claiming execution/tasks/GATE-R01.md
+GATE-R02:
+  stage: R
+  priority: 186
+  owner: L0
+  reviewer: E01
+  gate: R02
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - AGT-10
+  next: Verify prerequisites for GATE-R02 before claiming execution/tasks/GATE-R02.md
+GATE-R03:
+  stage: R
+  priority: 187
+  owner: L0
+  reviewer: E01
+  gate: R03
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - EVD-09
+  - EVD-10
+  - EVD-11
+  next: Verify prerequisites for GATE-R03 before claiming execution/tasks/GATE-R03.md
+GATE-R04:
+  stage: R
+  priority: 188
+  owner: L0
+  reviewer: E01
+  gate: R04
+  status: backlog
+  blocker: dependencies
+  dependencySHAs: {}
+  risk: C2
+  hours: 3
+  features:
+  - LIQ-07
+  - LIQ-08
+  next: Verify prerequisites for GATE-R04 before claiming execution/tasks/GATE-R04.md

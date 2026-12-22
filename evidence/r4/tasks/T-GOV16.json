@@ -1,0 +1,33 @@
+{
+ "task": "T-GOV16",
+ "mode": "LOCAL",
+ "branch": "work/E01b/g1",
+ "status": "local only, TRIAL pending, no live proof",
+ "deferred": "development stage, external verification pending",
+ "liveProof": false,
+ "unavailable": [
+  "TRIAL gate",
+  "separate reproduction by peer E08",
+  "C2 CI on final candidate",
+  "live/testnet proof"
+ ],
+ "assertion": "Require heightened quorum at cumulative 100. Split 60+40 triggers the same threshold as 100. Recheck immediately before dispatch.",
+ "design": "Limits.risk_at and risk_quorum. At reserve, rolling 24h spend plus every hold plus this gross at or above risk_at needs risk_quorum approvals. Dispatch rechecks with actual window spend plus this gross. Requires the rolling window, which cannot be switched off while the tier is set.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "64 pass, 0 fail"
+  }
+ ],
+ "mutationChecks": [
+  "risk tier ignored: killed",
+  "boundary exclusive: killed",
+  "holds not counted: killed",
+  "dispatch recheck skipped: killed",
+  "window can be disabled: killed"
+ ],
+ "openItems": [
+  "Cumulative amount is per treasury, not per supplier (stricter).",
+  "A held payment with too few approvals for the recheck must be voided and approved again under a new nonce."
+ ]
+}

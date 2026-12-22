@@ -1,0 +1,43 @@
+{
+ "mode": "LOCAL",
+ "generation": 1,
+ "migration": "0026_r4_b09_c06.sql adds append-only orb_forecast (88 to 89 tables); old readers unchanged",
+ "status": "local only; no live proof; TRIAL pending (D-072 waiver)",
+ "commands": [
+  "cargo fmt --all",
+  "cargo clippy -p orbitra-api --all-targets -- -D warnings",
+  "cargo test -p orbitra-api (165 passed, 31 ignored)",
+  "ORBITRA_SLOT=7 scripts/test-db.sh (31 live_pg passed, 89/89 tables)",
+  "scripts/restore-check.sh (pass)",
+  "ORBITRA_SLOT=7 scripts/verify-worker.sh E06 (pass)"
+ ],
+ "unavailable": [
+  "live/testnet proof",
+  "separate peer reproduction (E01)",
+  "CI C2 gate on final candidate",
+  "mutation check",
+  "before-change gap reproduction beyond the absent routes"
+ ],
+ "task": "C06-service",
+ "cases": [
+  "LIQ-09",
+  "LIQ-12"
+ ],
+ "tests": [
+  "live_pg_c06_forecasts_from_server_facts_and_abstains_on_weak_evidence"
+ ],
+ "routes": [
+  "POST /api/v1/treasuries/{id}/forecasts",
+  "GET /api/v1/treasuries/{id}/forecasts?asset=&horizonDays="
+ ],
+ "reasonCodes": [
+  "STATE_CONFLICT: no fresh observation, amount out of range, or already recorded today",
+  "verdict ABSTAIN hides every predicted value"
+ ],
+ "open": [
+  "no inbound allocation source, so that model term is zero",
+  "outcome = first observation per account within one day after horizon",
+  "test outcomes are synthetic; no accuracy claim",
+  "routes are not in spec/ OpenAPI"
+ ]
+}

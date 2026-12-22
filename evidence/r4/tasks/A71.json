@@ -1,0 +1,13 @@
+{
+  "mode": "LOCAL", "packet": "A71", "lane": "E07", "generation": 1, "baseSha": "15aa42a", "branch": "work/A71/g1",
+  "changed": ["crates/agent/src/grants.rs", "crates/sdk/src/lib.rs", "tests/e07/E07-B.rs", "evidence/r4/cases/AGT-01.json", "evidence/r4/cases/AGT-07.json", "evidence/r4/cases/AGT-14.json"],
+  "summary": "ProposalAction gains Sign (always denied) and Admin (enabled human ADMIN only). compare_verdicts runs the canonical Planner::evaluate_plan for delegated and manual (agent None) paths. trace_actor builds actor history from the verified audit chain with missing-stage reporting.",
+  "commands": [
+    {"cmd": "cargo test -p orbitra-sdk --test e07_suite", "result": "PASS 9/9 (3 new)"},
+    {"cmd": "cargo test -p orbitra-sdk --lib", "result": "PASS after fixing stale count assertion 51->90 (failed identically on base 15aa42a: left 90 right 51)"},
+    {"cmd": "bash scripts/verify-worker.sh E07", "result": "fmt, clippy, cargo test PASS; node step FAILED: tsc not found, node_modules not installed (no network install allowed)"}
+  ],
+  "mutations": ["removing manual agent=None makes AGT-07 fail (killed). Admin agent-guard mutation is NOT killed: the Role::Admin check alone already denies agents, so the guard is redundant."],
+  "unavailable": ["pnpm typecheck/test for @orbitra/generated-types and @orbitra/sdk (deps missing)", "integrated proof with live API/ledger", "peer E01 review"],
+  "limitations": ["packages/sdk/src/index.ts and crates/sdk submit surface unchanged: agent crate exposes no submit/prepare path, SDK human submit remains for human callers.", "ActorTrace links events by shared traceId and audit kind prefixes (intent., destination., finance.); producers of those events are other packets.", "No credentials exist in audit fields; test only checks Debug output for secret-like words.", "Migration: new enum variants only; old readers and ProposalAction callers unaffected (only grants.rs and E07-B use it)."]
+}

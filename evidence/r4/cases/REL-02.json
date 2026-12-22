@@ -1,0 +1,12 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "014ada5",
+  "branch": "work/A81/g1",
+  "case": "REL-02",
+  "result": "PASS (local sim)",
+  "test": "tests/e08/E08-B.spec.ts 'A81 settlement lab and replay'",
+  "expected": "Replay of sanitized fixture-derived record on pinned spec/route/policy; altered revision refused",
+  "actual": "replayHistorical: MATCH 995000 when pinned; REFUSED REVISION_MISMATCH when policyVersion altered; liveOutput always null",
+  "note": "Local simulation only; no browser rendering run, no live network."
+}

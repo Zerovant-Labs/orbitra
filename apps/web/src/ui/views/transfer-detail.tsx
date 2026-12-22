@@ -6,11 +6,15 @@ import {
   SCREEN_STATES,
   formatAtomicAmount,
   getRouteMeta,
+  receiptLegsView,
   resolveAssetDisplay,
   useTreasury,
   type ActionGuardResult,
   type NetworkId,
+  NOT_REPORTED,
+  shownStatus,
 } from "../../client";
+import { DEFAULT_TERMINAL_STATUSES, planSigningResume } from "../../session";
 import { AppFrame } from "../app-shell";
 import {
   AlertBox,
@@ -70,7 +74,9 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
   const [cancelReason, setCancelReason] = useState("Superseded prior to dispatch");
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
 
-  const bundle = state.intents.find((i) => i.intent.id === intentId);
+  const bundle = state.intents.find(
+    (i) => i.intent.id === intentId && i.intent.treasuryId === state.activeTreasuryId,
+  );
   const title = "Transfer details";
   const description = "Follow source finality, receipt and destination action separately.";
   const back = (
@@ -101,6 +107,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
   }
 
   const isUnknown = bundle.intent.status === "SUBMISSION_UNKNOWN";
+  const isFinal = DEFAULT_TERMINAL_STATUSES.has(bundle.intent.status);
   const routeMeta = getRouteMeta(bundle.route);
   const assetDisplay = resolveAssetDisplay(bundle.asset, bundle.route);
   const nextPhase = bundle.intent.status === "AUTHORIZED" ? "RESERVE" : "DISPATCH";
@@ -111,6 +118,15 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
   const expectedDispatchNetwork: NetworkId =
     bundle.route === "cctp-sepolia-stellar-usdc-v1" ? "eip155:11155111" : "stellar:testnet";
 
+  const resume = planSigningResume({
+    status: bundle.intent.status,
+    activeWallet: state.activeAddress,
+    expectedWallet:
+      state.accounts.find((a) => a.network === expectedPrepNetwork && a.treasuryId === state.activeTreasuryId)?.address ??
+      "",
+    approvalExpiresAt: bundle.intent.deadline,
+    nowMs: Date.now(),
+  });
   const prepGuard = guard("prepare", { expectedNetwork: expectedPrepNetwork, hasUnknownSubmission: isUnknown });
   const submitGuard = guard("submit", { expectedNetwork: expectedDispatchNetwork, hasUnknownSubmission: isUnknown });
   const cancelGuard = guard("cancel", { hasUnknownSubmission: isUnknown });
@@ -135,14 +151,24 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
           />
         ) : null}
 
+        {resume.action === "BLOCK" ? (
+          <AlertBox title="Signing blocked" desc={resume.reason} tone="warn" />
+        ) : resume.action === "POLL" ? (
+          <AlertBox title="Resuming from server state" desc={resume.reason} />
+        ) : null}
+
         <div className="app-headerline" style={{ marginBottom: 0 }}>
-          <Badge status={bundle.intent.status} />
+          <Badge status={shownStatus(bundle)} />
           <span className="mono">{bundle.intent.id}</span>
         </div>
 
         <Card labelledBy="td-amount-h">
           <CardHead title="Amount" id="td-amount-h" />
-          <RawAmount amount={bundle.sourceGross} decimals={assetDisplay.decimals} symbol={assetDisplay.symbol} />
+          {bundle.sourceGross ? (
+            <RawAmount amount={bundle.sourceGross} decimals={assetDisplay.decimals} symbol={assetDisplay.symbol} />
+          ) : (
+            <p className="small">{NOT_REPORTED}</p>
+          )}
           <div style={{ marginTop: 12 }}>
             <Kv label="Actual fee">
               <span className="num">
@@ -235,6 +261,19 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
               ) : (
                 <p className="small">{SCREEN_STATES.partial}</p>
               )}
+              {bundle.receipt ? (() => {
+                const v = receiptLegsView(bundle.receipt);
+                return (
+                  <div>
+                    <p className="small">{v.label}</p>
+                    {v.rows.map((r) => (
+                      <p key={r.legId} className="small num">
+                        Leg <code>{r.legId}</code> · {r.state} · finality {r.finality} · event {r.eventRef ? <code>{r.eventRef}</code> : "no event reference yet"}
+                      </p>
+                    ))}
+                  </div>
+                );
+              })() : null}
             </Card>
           </div>
 
@@ -250,7 +289,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
             <Card labelledBy="td-action-h">
               <CardHead title="Action" id="td-action-h" />
               <Kv label="Action"><code>{bundle.action}</code></Kv>
-              <Kv label="Beneficiary"><code>{bundle.beneficiary}</code></Kv>
+              <Kv label="Beneficiary"><code>{bundle.beneficiary || NOT_REPORTED}</code></Kv>
             </Card>
 
             <Card>
@@ -262,7 +301,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                 <button
                   type="button"
                   className="btn primary"
-                  disabled={!prepGuard.allowed || isUnknown}
+                  disabled={!prepGuard.allowed || isUnknown || isFinal}
                   onClick={() => setFeedback(prepareIntentOperation(bundle.intent.id, nextPhase))}
                 >
                   Prepare transaction
@@ -270,7 +309,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                 <button
                   type="button"
                   className="btn"
-                  disabled={!submitGuard.allowed || isUnknown}
+                  disabled={!submitGuard.allowed || isUnknown || isFinal}
                   onClick={() => setFeedback(prepareIntentOperation(bundle.intent.id, "DISPATCH"))}
                 >
                   Submit reference
@@ -278,7 +317,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                 <button
                   type="button"
                   className="btn danger"
-                  disabled={!cancelGuard.allowed || isUnknown}
+                  disabled={!cancelGuard.allowed || isUnknown || isFinal}
                   onClick={() => setFeedback(cancelTransferIntent(bundle.intent.id, cancelReason))}
                 >
                   Cancel intent

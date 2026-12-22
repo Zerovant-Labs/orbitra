@@ -1,0 +1,41 @@
+{
+  "packet": "I01",
+  "lane": "E06",
+  "base_sha": "a321907c6ae2296f006a29069544a23f9fc9bb88",
+  "scope_note": "L0 granted crates/api/src/rails.rs for this item only; prep_r3.rs was not touched. work/I01/g1 was fast-forwarded from 46efc48 to integration/r4 a321907 first (the snapshot_pre_burn_balance API landed in CCTPrpc after the branch point).",
+  "commands": [
+    {"cmd": "cargo test -p orbitra-api", "result": "84 passed, 0 failed, 12 ignored (PG)"},
+    {"cmd": "bash scripts/verify-worker.sh E06", "result": "rc=0: fmt, clippy, rail-common 1, api 84, indexer 22 tests"},
+    {"cmd": "ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh", "result": "rc=0: 49/49 tables, forced RLS, migrations 0001..0015, 7 indexer live_pg tests incl. live_pg_a61_rel12_kill_before_and_after_persist_gives_one_effect"},
+    {"cmd": "mutation check: disable the new atomic burn-once guard, run e06_d_full_rest_lifecycle 3x", "result": "failed 3/3 at the concurrent-dispatch assertion, so the test detects the race; guard restored"}
+  ],
+  "changes": [
+    "intents.rs prepare_intent: Dispatch on CCTP outbound re-checks under the same write lock that pushes the attempt (rails::burn_already_recorded); a prior hashless attempt -> SUBMISSION_UNKNOWN, a known one -> STATE_CONFLICT. Previously the check read a stale snapshot, so two concurrent prepares both passed.",
+    "intents.rs prepare_intent: Dispatch calls suppliers::check_dispatch_for_leg before any payload exists.",
+    "rails.rs: snapshot_pre_burn (shared LiveCircleRail per Soroban URL) + burn_already_recorded.",
+    "intents.rs: live CCTP outbound Dispatch calls rails::snapshot_pre_burn(prep_id, treasury contract) after payload verification; failure -> DEPENDENCY_UNAVAILABLE (fail closed).",
+    "suppliers.rs/main.rs: reserve_allocation reachable as POST /treasuries/{t}/invoices/{i}/allocations (maker, HumanWrite); check_allocation_dispatchable reachable as POST /treasuries/{t}/allocations/{a}/dispatch-check (Signer, treasury-scoped, never cached)."
+  ],
+  "tests_added": [
+    "E06-D a66::i01_allocation_routes_hold_a_payment_and_recheck_payee_and_hold_at_dispatch (HTTP: roles, tenant, 422 over-allocation, idempotent replay, PAYEE_STALE after destination change)",
+    "E06-D e06_d_full_rest_lifecycle...: now multi_thread; released bound allocation blocks Dispatch prepare with 409 and no attempt; two concurrent Dispatch prepares -> exactly one 200, one 409, one persisted Dispatch attempt"
+  ],
+  "superseded_tests_updated": ["none; lifecycle test only gained steps and a multi_thread flavor"],
+  "migration": "No migration, no new tables; pin stays 49. No old reader changed. Rollback: stop routing the two routes; data, holds and claims are untouched.",
+  "decisions": [
+    "supplier payment is bound to an intent through allocation.leg_id == intent digest (single-leg). fact_id stays the settlement fact id used by release_held; no bound allocation means no check",
+    "snapshot is keyed by preparation id, taken at Dispatch prepare (the API never broadcasts; the client signs and submits)"
+  ],
+  "limitations": [
+    "CCTP pre-burn snapshot does NOT yet let live observations leave Pending: (1) crates/indexer/src/daemon.rs builds a fresh LiveCircleRail per observation and the snapshot lives in the API process's rail instance, (2) observe_live reads the snapshot by ChainTransaction id, which is derived from tx hash at submit and unknown at prepare, so the preparation-id key never matches. Needs indexer + rail-cctp change (shared/persisted snapshot keyed by intent or preparation). Not done, outside paths.",
+    "A balance snapshot taken at prepare can be invalidated by any other treasury outflow before the burn; the observation would then fail closed with CCTP_BURN_DELTA_MISMATCH.",
+    "The two new routes are not in spec/openapi.yaml, the SDK or the web app (outside paths, SHA256SUMS spec digest untouched). L0 must add them.",
+    "createPlan/bindPlan (spec) remain unrouted; wire Leg lacks fixed/bps, so allocations cannot yet be created from a plan. Multi-leg and EVD-02 per-leg receipt completeness not changed here.",
+    "J01-J05 as full journeys with real contracts were not run; only the local in-process API, local PG and the named unit/HTTP cases above. No live calls."
+  ],
+  "unavailable": [
+    "separate-session peer reproduction (E01)",
+    "C2 CI on final candidate",
+    "E03 verify-worker (rail code not touched)"
+  ]
+}

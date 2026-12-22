@@ -1,0 +1,10 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "case": "AGT-12",
+  "result": "PASS (local sim)",
+  "test": "agt_12_named_freeze_within_ttl_only,agt_12_payout_unpause_and_self_grant_rejected",
+  "expected": "only preauthorized route freeze for named trigger and TTL; payout, unpause, own-mandate change rejected",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; no live proof."
+}

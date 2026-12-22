@@ -1,10 +1,11 @@
 use core::fmt;
 
 use crate::command::{
-    decode_its_hub_transfer_payload, hex_encode_prefixed, keccak256, parse_canonical_amount,
-    parse_evm_address, parse_hex32, sha256, AxelarError, AXELAR_SEPOLIA_CHAIN,
-    AXELAR_STELLAR_CHAIN, ORBAX_RUNTIME_ASSET_ID, STELLAR_NATIVE_ASSET_ID,
+    checked_derive_its_salt, decode_its_hub_transfer_payload, hex_encode_prefixed, keccak256,
+    parse_canonical_amount, parse_evm_address, parse_hex32, sha256, AxelarError,
+    AXELAR_SEPOLIA_CHAIN, AXELAR_STELLAR_CHAIN, ORBAX_RUNTIME_ASSET_ID, STELLAR_NATIVE_ASSET_ID,
 };
+use crate::registration::ManagerVerificationReport;
 use orbitra_rail_common::{
     Amount, ChainTransaction, Incident, Metadata, NetworkId, Outcome, ProviderMessage, RailFact,
     Receipt, RouteId, Time, B32,
@@ -412,11 +413,86 @@ fn check_its_binding(
     Ok((cmd_id, token_id))
 }
 
+/// Registered ORBAX identity an observation must match (F05).
+pub struct ItsBinding<'a> {
+    pub report: &'a ManagerVerificationReport,
+    pub epoch: B32,
+}
+
+/// Unbound legacy observation: checks internal consistency only, not which token was registered.
+/// Test-only; production uses [`observe_its_bound`] or [`observe_its_unproven`].
+#[cfg(test)]
 pub fn observe_its(
     ctx: &ItsObservationContext,
     src: &ItsSourceEvent,
     gmp: &AxelarGmpFixture,
     recv_opt: Option<&ItsDestinationReceivedEvent>,
+) -> Result<ItsObservationResult, ObserveAxelarError> {
+    observe_its_inner(ctx, src, gmp, recv_opt, Ok(()))
+}
+
+/// No chain-proven destination credit: an executed claim is downgraded to pending (UNKNOWN),
+/// so it can never emit a Credit.
+pub fn observe_its_unproven(
+    ctx: &ItsObservationContext,
+    src: &ItsSourceEvent,
+    gmp: &AxelarGmpFixture,
+) -> Result<ItsObservationResult, ObserveAxelarError> {
+    let mut g = gmp.clone();
+    if matches!(
+        g.status,
+        AxelarGmpStatus::Executed | AxelarGmpStatus::ExpressExecuted
+    ) {
+        g.status = AxelarGmpStatus::Approved;
+    }
+    observe_its_inner(ctx, src, &g, None, Ok(()))
+}
+
+fn check_registered_binding(
+    src: &ItsSourceEvent,
+    recv_opt: Option<&ItsDestinationReceivedEvent>,
+    recv_token: Option<[u8; 20]>,
+    binding: &ItsBinding<'_>,
+) -> Result<(), &'static str> {
+    if checked_derive_its_salt(&binding.epoch).map_err(|_| "AXELAR_STALE_EPOCH")?
+        != binding.report.salt
+    {
+        return Err("AXELAR_STALE_EPOCH");
+    }
+    if parse_hex32(&src.token_id).map_err(|_| "AXELAR_INVALID_TOKEN_ID")? != binding.report.token_id
+    {
+        return Err("AXELAR_TOKEN_ID_MISMATCH");
+    }
+    // A GMP status alone proves a message, not an ITS transfer: require the hub transfer payload.
+    if src.hub_payload.is_none() {
+        return Err("AXELAR_MESSAGE_ONLY_PROOF");
+    }
+    if recv_opt.is_some() && recv_token != Some(binding.report.sepolia_token) {
+        return Err("AXELAR_MINT_MISMATCH");
+    }
+    Ok(())
+}
+
+/// Like [`observe_its`], but also requires the registered ORBAX token id, current epoch, ITS
+/// transfer payload and (when received) the registered Sepolia token as the minted asset.
+pub fn observe_its_bound(
+    ctx: &ItsObservationContext,
+    src: &ItsSourceEvent,
+    gmp: &AxelarGmpFixture,
+    recv_opt: Option<&ItsDestinationReceivedEvent>,
+    recv_token: Option<[u8; 20]>,
+    binding: &ItsBinding<'_>,
+) -> Result<ItsObservationResult, ObserveAxelarError> {
+    let extra = check_registered_binding(src, recv_opt, recv_token, binding);
+    observe_its_inner(ctx, src, gmp, recv_opt, extra)
+}
+
+fn observe_its_inner(
+    ctx: &ItsObservationContext,
+    src: &ItsSourceEvent,
+    gmp: &AxelarGmpFixture,
+    recv_opt: Option<&ItsDestinationReceivedEvent>,
+    extra: Result<(), &'static str>,
 ) -> Result<ItsObservationResult, ObserveAxelarError> {
     let command_id = parse_hex32(&src.command_id)?;
     let token_id = parse_hex32(&src.token_id)?;
@@ -429,6 +505,7 @@ pub fn observe_its(
 
     let dispute_code = match check_its_binding(src, gmp, recv_opt) {
         Err(code) => Some(code),
+        Ok(_) if extra.is_err() => extra.err(),
         Ok(_) => match gmp.status {
             AxelarGmpStatus::SourceGatewayCalled | AxelarGmpStatus::Approved => None,
             AxelarGmpStatus::Executed | AxelarGmpStatus::ExpressExecuted if recv_opt.is_some() => {

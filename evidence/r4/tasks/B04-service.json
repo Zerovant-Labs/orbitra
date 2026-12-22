@@ -1,0 +1,45 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "status": "deferred: development stage, external verification pending",
+  "result": "PASS (local only)",
+  "commands": [
+    "cargo fmt --all -- --check",
+    "cargo clippy -p orbitra-api --all-targets -- -D warnings",
+    "bash scripts/test-db.sh (94/94 tables, 32 api live_pg)",
+    "bash scripts/restore-check.sh",
+    "bash scripts/verify-worker.sh E06"
+  ],
+  "migration": "0024_r4_b04_c03.sql (shared, D-075), 6 new tables, no existing table changed; rollback = unroute modules and remove dispatch gate, rows kept",
+  "unavailable": [
+    "independent peer reproduction (E01)",
+    "C2 CI on final candidate",
+    "live proof",
+    "mutation check"
+  ],
+  "task": "B04-service",
+  "initial": "T-AGT02..13 rules existed only as pure functions in crates/agent; no service stored or enforced them",
+  "tests": [
+    "live_pg_b04_allowance_scope_binding_decision_and_gate",
+    "live_pg_b04_department_defense_and_machine_sequence"
+  ],
+  "cases": {
+    "AGT-02": "cap 1000, held 990, remaining 10; 11 refused ALLOWANCE; release restores 10; dispatched hold consumed past window until intent COMPLETED",
+    "AGT-03": "unknown, unverified, recipient variant, asset, network, action: 422 OUT_OF_SCOPE",
+    "AGT-05": "ceiling one atom short: 422 DEBIT_CEILING; reuse: 409 ORDER_CONSUMED; expiry enforced at dispatch",
+    "AGT-06": "missing 422 NO_ALLOW_DECISION; forged BAD_SIGNATURE; actor or intent swap DECISION_MISMATCH; replay 409 DECISION_STALE",
+    "AGT-08": "human on instance A and agent on B race for last 20: exactly one wins",
+    "AGT-12": "payout, unpause, own-mandate change, other route or trigger, expired grant: 422 DEFENSE_REFUSED; freeze yields ROUTE_FROZEN",
+    "AGT-13": "BAD_SIGNATURE, OLD_EPOCH, DESTINATION_CHANGED, SEQUENCE_GAP, SEQUENCE_REUSED; duplicate returns prior order"
+  },
+  "deviations": [
+    "diff adds b04.rs gate call in intents.rs, orbitra-agent dependency, tests/e06/B04.rs (D-078) and test helpers in B03.rs/B07.rs; migration 0024 not 0017",
+    "AGT-06 and AGT-13 use ed25519 signatures, replacing the T-packet keyed-hash stand-ins"
+  ],
+  "limits": [
+    "freeze and mandate gate apply at intent DISPATCH preparation only",
+    "department budget is a lifetime pool and binds humans only when they take a hold",
+    "a dispatched hold on a failed intent stays consumed",
+    "HTTP prepare test patches bound grant and beneficiary in memory: pg.rs reconstruct_bound_intent drops both for reloaded intents (pre-existing)"
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "packet": "B04-screen",
+  "lane": "E08",
+  "base_sha": "0ae4f6b074801fedcbf46f5f8057eb2ca6fa7692",
+  "commands": [
+    {
+      "cmd": "bash scripts/verify-worker.sh E08",
+      "result": "rc=0 (typecheck, production build, web tests including tests/e08/SCRNc.spec.ts)"
+    }
+  ],
+  "route_added": "/app/mandates",
+  "migration": "None. New screen only; old readers unaffected.",
+  "limitations": [
+    "No list route for mandates, departments or orders: ids are entered by hand.",
+    "Decision and machine signatures are pasted; the browser does not sign."
+  ],
+  "unavailable": [
+    "Named cases (AGT-02, AGT-03, AGT-05, AGT-06, AGT-08, AGT-12, AGT-13) not replayed through the screen against a live service",
+    "browser walkthrough",
+    "separate-session peer reproduction",
+    "C2 CI on final candidate"
+  ],
+  "start_gate": "waived for local work (D-072)"
+}

@@ -1,0 +1,29 @@
+{
+ "task": "T-RISK06",
+ "mode": "LOCAL",
+ "branch": "work/E01b/g1",
+ "status": "local only, TRIAL pending, no live proof",
+ "deferred": "development stage, external verification pending",
+ "liveProof": false,
+ "unavailable": [
+  "TRIAL gate",
+  "separate reproduction by peer E08",
+  "C2 CI on final candidate",
+  "live/testnet proof"
+ ],
+ "assertion": "Divide finalized exposure by valued total for same snapshot only. Zero total or unknown valuation yields unknown and no dependent approval.",
+ "enforcement": "off-chain domain logic only; not called by a handler yet and not enforced by the policy contract",
+ "design": "concentration_bps returns None for unknown; concentration_allows refuses None.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-domain",
+   "result": "27 pass, 0 fail"
+  }
+ ],
+ "mutationChecks": [
+  "missing value skipped: killed",
+  "mixed snapshot counted: killed",
+  "unknown allows: killed"
+ ],
+ "openItems": []
+}

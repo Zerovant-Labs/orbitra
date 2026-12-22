@@ -24,6 +24,7 @@ pub const SECONDS_PER_DAY: u64 = 86_400;
 pub enum IntentError {
     InvalidRequest(&'static str),
     InvalidAmount(&'static str),
+    AmountUnrepresentable(&'static str),
     PolicyDenied(&'static str),
     UnsupportedRoute(&'static str),
 }
@@ -33,6 +34,7 @@ impl IntentError {
         match self {
             Self::InvalidRequest(_) => ErrorCode::InvalidRequest,
             Self::InvalidAmount(_) => ErrorCode::InvalidAmount,
+            Self::AmountUnrepresentable(_) => ErrorCode::AmountUnrepresentable,
             Self::PolicyDenied(_) => ErrorCode::PolicyDenied,
             Self::UnsupportedRoute(_) => ErrorCode::UnsupportedRoute,
         }
@@ -42,6 +44,7 @@ impl IntentError {
         match self {
             Self::InvalidRequest(_) => "INVALID_REQUEST",
             Self::InvalidAmount(_) => "INVALID_AMOUNT",
+            Self::AmountUnrepresentable(_) => "AMOUNT_UNREPRESENTABLE",
             Self::PolicyDenied(_) => "POLICY_DENIED",
             Self::UnsupportedRoute(_) => "UNSUPPORTED_ROUTE",
         }
@@ -51,6 +54,7 @@ impl IntentError {
         match self {
             Self::InvalidRequest(msg)
             | Self::InvalidAmount(msg)
+            | Self::AmountUnrepresentable(msg)
             | Self::PolicyDenied(msg)
             | Self::UnsupportedRoute(msg) => msg,
         }
@@ -61,6 +65,7 @@ impl From<MoneyError> for IntentError {
     fn from(err: MoneyError) -> Self {
         match err {
             MoneyError::InvalidAmount(msg) => Self::InvalidAmount(msg),
+            MoneyError::AmountUnrepresentable(msg) => Self::AmountUnrepresentable(msg),
             MoneyError::PolicyDenied(msg) => Self::PolicyDenied(msg),
             MoneyError::UnsupportedRoute(msg) => Self::UnsupportedRoute(msg),
         }
@@ -1335,4 +1340,771 @@ pub fn quote_hash(quote: &Quote) -> Result<B32, IntentError> {
     hasher.update(DOMAIN_QUOTE);
     hasher.update(canonical.as_bytes());
     Ok(hasher.finalize())
+}
+
+const DOMAIN_INTENT_V2: &[u8] = b"ORBITRA/INTENT/2\0";
+const DOMAIN_LEGS: &[u8] = b"ORBITRA/LEGS/1\0";
+/// Maximum number of payee legs; positions are `0..count` with no holes.
+pub const MAX_LEGS: usize = 5;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AllocationKind {
+    Fixed = 1,
+    Bps = 2,
+}
+
+/// One payee leg of an `ORBITRA/INTENT/2` intent.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IntentLeg {
+    pub position: u8,
+    pub payee_version_digest: B32,
+    pub network: String,
+    /// D-070 typed beneficiary: kind byte + raw payload (0x01 EVM 20 B, 0x02 Stellar 32 B).
+    pub beneficiary: Vec<u8>,
+    pub allocation_kind: AllocationKind,
+    pub value: i128,
+    pub minimum: i128,
+    pub action: u32,
+    pub adapter_version_hash: B32,
+}
+
+/// `ORBITRA/INTENT/2`: the v1 body plus bound authority, fee, quote and leg commitments.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IntentV2 {
+    pub base: BoundIntent,
+    pub policy_authority_epoch: u64,
+    pub route_config_revision: u64,
+    pub source_scale: u8,
+    pub dest_scale: u8,
+    pub vault_identity: B32,
+    pub adapter_code_hash: B32,
+    pub rule_snapshot: B32,
+    pub obligation_commitment: B32,
+    pub payee_version_digest: B32,
+    pub quote_valid_until: u64,
+    pub max_quote_age: u64,
+    pub provider_fee_ceiling: i128,
+    pub requested_sponsor_fee: i128,
+    pub sponsor_ceiling: i128,
+    pub sponsor_bps: u16,
+    pub total_fee_bps: u16,
+    pub fee_payer_commitment: B32,
+    pub legs: Vec<IntentLeg>,
+}
+
+/// D-070: accepts only kind 0x01 with 20 payload bytes or kind 0x02 with 32 payload bytes.
+pub fn typed_beneficiary(raw: &[u8]) -> Result<&[u8], IntentError> {
+    match raw.split_first() {
+        Some((1, p)) if p.len() == 20 => Ok(raw),
+        Some((2, p)) if p.len() == 32 => Ok(raw),
+        _ => Err(IntentError::InvalidRequest("invalid typed beneficiary")),
+    }
+}
+
+fn put_len(buf: &mut Vec<u8>, bytes: &[u8]) -> Result<(), IntentError> {
+    let len = u32::try_from(bytes.len())
+        .map_err(|_| IntentError::InvalidRequest("byte field exceeds u32 length"))?;
+    buf.extend_from_slice(&len.to_be_bytes());
+    buf.extend_from_slice(bytes);
+    Ok(())
+}
+
+fn put_amount(buf: &mut Vec<u8>, v: i128) -> Result<(), IntentError> {
+    buf.extend_from_slice(&Amount::from_i128(v)?.as_i128().to_be_bytes());
+    Ok(())
+}
+
+/// Ordered `ORBITRA/LEGS/1` digest. Does not check position order (golden fixtures pin the
+/// digest of an unordered set); use [`IntentV2::signable_digest`] or [`IntentV2::deny_reason`].
+pub fn legs_digest(legs: &[IntentLeg]) -> Result<B32, IntentError> {
+    let count =
+        u8::try_from(legs.len()).map_err(|_| IntentError::InvalidRequest("too many legs"))?;
+    let mut b = DOMAIN_LEGS.to_vec();
+    b.push(count);
+    for l in legs {
+        b.push(l.position);
+        b.extend_from_slice(&l.payee_version_digest);
+        put_len(&mut b, l.network.as_bytes())?;
+        put_len(&mut b, typed_beneficiary(&l.beneficiary)?)?;
+        b.push(l.allocation_kind as u8);
+        put_amount(&mut b, l.value)?;
+        put_amount(&mut b, l.minimum)?;
+        b.extend_from_slice(&l.action.to_be_bytes());
+        b.extend_from_slice(&l.adapter_version_hash);
+    }
+    Ok(sha256(&b))
+}
+
+impl IntentV2 {
+    /// Exact signed bytes: v2 domain, unchanged v1 body, then the v2 tail.
+    pub fn preimage(&self) -> Result<Vec<u8>, IntentError> {
+        let i = &self.base;
+        i.digest()?; // same v1 validation (StrKeys, route, action, amount bounds)
+        let mut b = DOMAIN_INTENT_V2.to_vec();
+        b.extend_from_slice(&i.epoch);
+        b.extend_from_slice(&i.org);
+        put_len(&mut b, i.treasury.as_bytes())?;
+        b.extend_from_slice(&i.network_hash);
+        b.extend_from_slice(&i.version.to_be_bytes());
+        b.extend_from_slice(&i.policy_hash);
+        put_len(&mut b, i.proposer.as_bytes())?;
+        b.extend_from_slice(&i.grant_id);
+        b.extend_from_slice(&i.route.to_be_bytes());
+        b.extend_from_slice(&i.chain_id.to_be_bytes());
+        put_len(&mut b, i.source_asset.as_bytes())?;
+        put_len(&mut b, i.destination_asset.as_bytes())?;
+        put_amount(&mut b, i.gross)?;
+        b.extend_from_slice(&i.beneficiary);
+        b.extend_from_slice(&i.action.to_be_bytes());
+        b.extend_from_slice(&i.handler);
+        put_amount(&mut b, i.minimum)?;
+        put_amount(&mut b, i.fee_cap)?;
+        put_amount(&mut b, i.native_cap)?;
+        b.extend_from_slice(&i.quote_hash);
+        b.extend_from_slice(&i.nonce);
+        b.extend_from_slice(&i.deadline.to_be_bytes());
+        b.extend_from_slice(&self.policy_authority_epoch.to_be_bytes());
+        b.extend_from_slice(&self.route_config_revision.to_be_bytes());
+        b.push(self.source_scale);
+        b.push(self.dest_scale);
+        b.extend_from_slice(&self.vault_identity);
+        b.extend_from_slice(&self.adapter_code_hash);
+        b.extend_from_slice(&self.rule_snapshot);
+        b.extend_from_slice(&self.obligation_commitment);
+        b.extend_from_slice(&self.payee_version_digest);
+        b.extend_from_slice(&self.quote_valid_until.to_be_bytes());
+        b.extend_from_slice(&self.max_quote_age.to_be_bytes());
+        put_amount(&mut b, self.provider_fee_ceiling)?;
+        put_amount(&mut b, self.requested_sponsor_fee)?;
+        put_amount(&mut b, self.sponsor_ceiling)?;
+        b.extend_from_slice(&self.sponsor_bps.to_be_bytes());
+        b.extend_from_slice(&self.total_fee_bps.to_be_bytes());
+        b.extend_from_slice(&self.fee_payer_commitment);
+        b.extend_from_slice(&legs_digest(&self.legs)?);
+        Ok(b)
+    }
+
+    /// `ORBITRA/INTENT/2` digest. Any altered bound field, fee, payee or route changes it.
+    pub fn digest_v2(&self) -> Result<B32, IntentError> {
+        Ok(sha256(&self.preimage()?))
+    }
+
+    /// The policy contract accepts one leg paying `0x01 || base.beneficiary`: rails pay that
+    /// address alone. The encoding keeps `MAX_LEGS` for when a rail splits.
+    fn pays_only_beneficiary(&self) -> bool {
+        matches!(&self.legs[..], [l] if l.beneficiary.split_first()
+            == Some((&1, &self.base.beneficiary[..])))
+    }
+
+    /// Digest for signing: like [`Self::digest_v2`] but rejects legs the contract refuses,
+    /// so one leg set has exactly one signable encoding.
+    pub fn signable_digest(&self) -> Result<B32, IntentError> {
+        if self
+            .legs
+            .iter()
+            .enumerate()
+            .any(|(i, l)| usize::from(l.position) != i)
+        {
+            return Err(IntentError::InvalidRequest(
+                "legs not in canonical position order",
+            ));
+        }
+        if !self.pays_only_beneficiary() {
+            return Err(IntentError::InvalidRequest(
+                "need one leg paying the intent beneficiary",
+            ));
+        }
+        self.digest_v2()
+    }
+
+    /// Mechanical pre-dispatch denial: the reference serializer's checks, then the contract's
+    /// single-leg rule.
+    pub fn deny_reason(
+        &self,
+        now: u64,
+        asset_dest_scale: u8,
+        expected_network_hash: &B32,
+    ) -> Option<&'static str> {
+        self.reference_deny_reason(now, asset_dest_scale, expected_network_hash)
+            .or_else(|| (!self.pays_only_beneficiary()).then_some("INVALID_REQUEST"))
+    }
+
+    /// Encoding-level checks in the order of the reference serializer (golden vectors).
+    fn reference_deny_reason(
+        &self,
+        now: u64,
+        asset_dest_scale: u8,
+        expected_network_hash: &B32,
+    ) -> Option<&'static str> {
+        let floor = self
+            .base
+            .minimum
+            .checked_add(self.provider_fee_ceiling)
+            .and_then(|v| v.checked_add(self.requested_sponsor_fee));
+        if floor.is_none_or(|f| self.base.gross < f) {
+            return Some("INVALID_AMOUNT");
+        }
+        if self.dest_scale != asset_dest_scale {
+            return Some("AMOUNT_UNREPRESENTABLE");
+        }
+        if self.base.deadline <= now {
+            return Some("STALE_QUOTE");
+        }
+        let n = self.legs.len();
+        if n == 0
+            || n > MAX_LEGS
+            || self
+                .legs
+                .iter()
+                .enumerate()
+                .any(|(i, l)| usize::from(l.position) != i)
+        {
+            return Some("INVALID_REQUEST");
+        }
+        if &self.base.network_hash != expected_network_hash {
+            return Some("INVALID_REQUEST");
+        }
+        self.quote_leg_fee_deny(now)
+    }
+
+    /// Quote freshness, leg and fee consistency. Distinct reasons, checked after the legacy ones.
+    fn quote_leg_fee_deny(&self, now: u64) -> Option<&'static str> {
+        // Quote was issued at `quote_valid_until - max_quote_age`; its age is `now - issued`.
+        if now > self.quote_valid_until {
+            return Some("STALE_QUOTE");
+        }
+        match self.quote_valid_until.checked_sub(self.max_quote_age) {
+            Some(issued)
+                if self.max_quote_age > 0 && now.saturating_sub(issued) <= self.max_quote_age => {}
+            _ => return Some("QUOTE_AGE_EXCEEDED"),
+        }
+        let b = &self.base;
+        let (mut bps_sum, mut fixed_sum) = (0i128, 0i128);
+        for l in &self.legs {
+            if l.value <= 0 {
+                return Some("ZERO_LEG_VALUE");
+            }
+            match (l.network.split(':').next(), l.beneficiary.first()) {
+                (Some("stellar"), Some(2)) | (Some("eip155"), Some(1)) => {}
+                _ => return Some("BENEFICIARY_NETWORK_MISMATCH"),
+            }
+            if l.payee_version_digest == [0; 32] {
+                return Some("PAYEE_DIGEST_MISMATCH");
+            }
+            let acc = if l.allocation_kind == AllocationKind::Bps {
+                &mut bps_sum
+            } else {
+                &mut fixed_sum
+            };
+            match acc.checked_add(l.value) {
+                Some(v) => *acc = v,
+                None => return Some("LEG_SUM_OVERFLOW"),
+            }
+        }
+        if self.payee_version_digest == [0; 32]
+            || (self.legs.len() == 1
+                && self.legs[0].payee_version_digest != self.payee_version_digest)
+        {
+            return Some("PAYEE_DIGEST_MISMATCH");
+        }
+        let any_bps = self
+            .legs
+            .iter()
+            .any(|l| l.allocation_kind == AllocationKind::Bps);
+        if any_bps && bps_sum != 10_000 {
+            return Some("LEG_BPS_SUM");
+        }
+        let provider_plus_sponsor = self
+            .provider_fee_ceiling
+            .checked_add(self.requested_sponsor_fee);
+        let fixed_fees = provider_plus_sponsor.and_then(|f| f.checked_add(fixed_sum));
+        if fixed_fees.is_none_or(|t| t > b.gross) {
+            return Some("LEG_FIXED_EXCEEDS_GROSS");
+        }
+        if provider_plus_sponsor.is_none_or(|f| f > b.fee_cap)
+            || self.requested_sponsor_fee > self.sponsor_ceiling
+        {
+            return Some("FEE_CEILING_EXCEEDED");
+        }
+        let bps_ok = |fee: i128, bps: u16| {
+            fee.checked_mul(10_000)
+                .zip(b.gross.checked_mul(i128::from(bps)))
+                .is_some_and(|(a, c)| a <= c)
+        };
+        if self.sponsor_bps > self.total_fee_bps
+            || self.total_fee_bps > 10_000
+            || !bps_ok(self.requested_sponsor_fee, self.sponsor_bps)
+            || !provider_plus_sponsor.is_some_and(|f| bps_ok(f, self.total_fee_bps))
+        {
+            return Some("FEE_BPS_EXCEEDED");
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod v2_tests {
+    //! Golden vectors from spec/fixtures/intent-v2/golden.json. The crate has no JSON dependency,
+    //! so a minimal parser (no string escapes, no floats) reads the fixture.
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[derive(Clone, Debug)]
+    enum J {
+        S(String),
+        N(i128),
+        Null,
+        A(Vec<J>),
+        O(BTreeMap<String, J>),
+    }
+
+    fn parse(s: &mut &[u8]) -> J {
+        let ws = |s: &mut &[u8]| {
+            while s.first().is_some_and(|c| c.is_ascii_whitespace()) {
+                *s = &s[1..];
+            }
+        };
+        ws(s);
+        let c = s[0];
+        let j = match c {
+            b'"' => {
+                let end = s[1..].iter().position(|&c| c == b'"').unwrap();
+                let v = std::str::from_utf8(&s[1..=end]).unwrap().to_owned();
+                assert!(!v.contains('\\'), "escapes unsupported");
+                *s = &s[end + 2..];
+                J::S(v)
+            }
+            b'{' | b'[' => {
+                *s = &s[1..];
+                let (mut arr, mut obj) = (vec![], BTreeMap::new());
+                loop {
+                    ws(s);
+                    if s[0] == b'}' || s[0] == b']' {
+                        *s = &s[1..];
+                        break;
+                    }
+                    if s[0] == b',' {
+                        *s = &s[1..];
+                        continue;
+                    }
+                    if c == b'{' {
+                        let J::S(k) = parse(s) else { panic!("key") };
+                        ws(s);
+                        assert_eq!(s[0], b':');
+                        *s = &s[1..];
+                        obj.insert(k, parse(s));
+                    } else {
+                        arr.push(parse(s));
+                    }
+                }
+                if c == b'{' {
+                    J::O(obj)
+                } else {
+                    J::A(arr)
+                }
+            }
+            b'n' => {
+                *s = &s[4..];
+                J::Null
+            }
+            b't' => {
+                *s = &s[4..];
+                J::N(1)
+            }
+            b'f' => {
+                *s = &s[5..];
+                J::N(0)
+            }
+            _ => {
+                let end = s
+                    .iter()
+                    .position(|c| !(c.is_ascii_digit() || *c == b'-'))
+                    .unwrap();
+                let v = std::str::from_utf8(&s[..end]).unwrap().parse().unwrap();
+                *s = &s[end..];
+                J::N(v)
+            }
+        };
+        j
+    }
+
+    impl J {
+        fn get(&self, k: &str) -> &J {
+            match self {
+                J::O(m) => m.get(k).unwrap_or_else(|| panic!("missing {k}")),
+                _ => panic!("not object"),
+            }
+        }
+        fn s(&self) -> &str {
+            match self {
+                J::S(v) => v,
+                _ => panic!("not string"),
+            }
+        }
+        fn n(&self) -> i128 {
+            match self {
+                J::N(v) => *v,
+                J::S(v) => v.parse().unwrap(),
+                _ => panic!("not number"),
+            }
+        }
+        fn a(&self) -> &[J] {
+            match self {
+                J::A(v) => v,
+                _ => panic!("not array"),
+            }
+        }
+    }
+
+    fn hex(s: &str) -> Vec<u8> {
+        let s = s.strip_prefix("0x").unwrap_or(s);
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    }
+    fn b32(s: &str) -> B32 {
+        hex(s).try_into().unwrap()
+    }
+    fn hexs(b: &[u8]) -> String {
+        b.iter().map(|x| format!("{x:02x}")).collect()
+    }
+
+    fn intent(i: &J) -> IntentV2 {
+        let org = i.get("org").s().replace('-', "");
+        let leg = |l: &J| IntentLeg {
+            position: l.get("position").n() as u8,
+            payee_version_digest: b32(l.get("payeeVersionDigest").s()),
+            network: l.get("network").s().to_owned(),
+            beneficiary: hex(l.get("beneficiary").s()),
+            allocation_kind: if l.get("allocationKind").s() == "bps" {
+                AllocationKind::Bps
+            } else {
+                AllocationKind::Fixed
+            },
+            value: l.get("value").n(),
+            minimum: l.get("minimum").n(),
+            action: l.get("action").n() as u32,
+            adapter_version_hash: b32(l.get("adapterVersionHash").s()),
+        };
+        IntentV2 {
+            base: BoundIntent {
+                epoch: b32(i.get("epoch").s()),
+                org: hex(&org).try_into().unwrap(),
+                treasury: i.get("treasury").s().to_owned(),
+                network_hash: b32(i.get("networkHash").s()),
+                version: i.get("version").n() as u32,
+                policy_hash: b32(i.get("policyHash").s()),
+                proposer: i.get("proposer").s().to_owned(),
+                grant_id: b32(i.get("grantId").s()),
+                route: i.get("route").n() as u32,
+                chain_id: i.get("chainId").n() as u64,
+                source_asset: i.get("sourceAsset").s().to_owned(),
+                destination_asset: i.get("destinationAsset").s().to_owned(),
+                gross: i.get("gross").n(),
+                beneficiary: hex(i.get("beneficiary").s()).try_into().unwrap(),
+                action: i.get("action").n() as u32,
+                handler: hex(i.get("handler").s()).try_into().unwrap(),
+                minimum: i.get("minimum").n(),
+                fee_cap: i.get("feeCap").n(),
+                native_cap: i.get("nativeCap").n(),
+                quote_hash: b32(i.get("quoteHash").s()),
+                nonce: b32(i.get("nonce").s()),
+                deadline: i.get("deadline").n() as u64,
+            },
+            policy_authority_epoch: i.get("policyAuthorityEpoch").n() as u64,
+            route_config_revision: i.get("routeConfigRevision").n() as u64,
+            source_scale: i.get("sourceScale").n() as u8,
+            dest_scale: i.get("destScale").n() as u8,
+            vault_identity: b32(i.get("vaultIdentity").s()),
+            adapter_code_hash: b32(i.get("adapterCodeHash").s()),
+            rule_snapshot: b32(i.get("ruleSnapshot").s()),
+            obligation_commitment: b32(i.get("obligationCommitment").s()),
+            payee_version_digest: b32(i.get("payeeVersionDigest").s()),
+            quote_valid_until: i.get("quoteValidUntil").n() as u64,
+            max_quote_age: i.get("maxQuoteAge").n() as u64,
+            provider_fee_ceiling: i.get("providerFeeCeiling").n(),
+            requested_sponsor_fee: i.get("requestedSponsorFee").n(),
+            sponsor_ceiling: i.get("sponsorCeiling").n(),
+            sponsor_bps: i.get("sponsorBps").n() as u16,
+            total_fee_bps: i.get("totalFeeBps").n() as u16,
+            fee_payer_commitment: b32(i.get("feePayerCommitment").s()),
+            legs: i.get("legs").a().iter().map(leg).collect(),
+        }
+    }
+
+    fn golden() -> J {
+        parse(&mut include_str!("../../../spec/fixtures/intent-v2/golden.json").as_bytes())
+    }
+
+    #[test]
+    fn golden_vectors_match_preimage_digest_and_deny_reason() {
+        let g = golden();
+        let ctx = g.get("context");
+        let (now, scale, net) = (
+            ctx.get("now").n() as u64,
+            ctx.get("assetDestScale").n() as u8,
+            b32(ctx.get("expectedNetworkHash").s()),
+        );
+        let cases = g.get("cases").a();
+        assert_eq!(cases.len(), 8);
+        for c in cases {
+            let id = c.get("id").s();
+            let v2 = intent(c.get("intent"));
+            assert_eq!(
+                hexs(&v2.preimage().unwrap()),
+                c.get("preimageHex").s().trim_start_matches("0x"),
+                "{id} preimage"
+            );
+            assert_eq!(
+                format_hex32(&v2.digest_v2().unwrap()),
+                c.get("digest").s(),
+                "{id} digest"
+            );
+            let want = match c.get("denyReason") {
+                J::Null => None,
+                J::S(s) => Some(s.as_str()),
+                _ => panic!(),
+            };
+            assert_eq!(
+                v2.reference_deny_reason(now, scale, &net),
+                want,
+                "{id} deny"
+            );
+            if let J::S(v1) = c.get_opt("v1Digest") {
+                // v1 stays byte-identical and differs from v2.
+                assert_eq!(format_hex32(&v2.base.digest().unwrap()), *v1, "{id} v1");
+                assert_ne!(v1.as_str(), c.get("digest").s());
+            }
+        }
+    }
+
+    impl J {
+        fn get_opt(&self, k: &str) -> &J {
+            match self {
+                J::O(m) => m.get(k).unwrap_or(&J::Null),
+                _ => &J::Null,
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_typed_beneficiaries_are_rejected() {
+        for bad in golden().get("invalidTypedBeneficiaries").a() {
+            assert!(
+                typed_beneficiary(&hex(bad.get("hex").s())).is_err(),
+                "{}",
+                bad.get("id").s()
+            );
+        }
+        let mut leg = intent(golden().get("cases").a()[0].get("intent"))
+            .legs
+            .remove(0);
+        leg.beneficiary = hex("0x02aa");
+        assert!(legs_digest(&[leg]).is_err());
+    }
+
+    #[test]
+    fn altered_fee_payee_route_or_leg_changes_digest() {
+        let base = intent(golden().get("cases").a()[0].get("intent"));
+        let d0 = base.digest_v2().unwrap();
+        let mut muts: Vec<IntentV2> = vec![];
+        let mut m = base.clone();
+        m.provider_fee_ceiling += 1;
+        muts.push(m);
+        let mut m = base.clone();
+        m.payee_version_digest[0] ^= 1;
+        muts.push(m);
+        let mut m = base.clone();
+        m.base.route ^= 1;
+        muts.push(m);
+        let mut m = base.clone();
+        m.route_config_revision += 1;
+        muts.push(m);
+        let mut m = base.clone();
+        m.legs[0].value += 1;
+        muts.push(m);
+        let mut m = base.clone();
+        m.legs.swap(0, 1);
+        muts.push(m);
+        for m in muts {
+            assert_ne!(m.digest_v2().ok(), Some(d0));
+        }
+    }
+
+    #[test]
+    fn quote_leg_and_fee_denials_have_distinct_reasons_at_boundaries() {
+        let base = intent(golden().get("cases").a()[0].get("intent"));
+        let net = base.base.network_hash;
+        let now = base.quote_valid_until - 10;
+        let deny = |m: &IntentV2| m.reference_deny_reason(now, 6, &net);
+        assert_eq!(deny(&base), None);
+        // quote expiry boundary: now == valid_until ok, +1 stale (deadline moved out of the way)
+        let mut m = base.clone();
+        m.base.deadline = u64::MAX;
+        assert_eq!(m.reference_deny_reason(m.quote_valid_until, 6, &net), None);
+        assert_eq!(
+            m.reference_deny_reason(m.quote_valid_until + 1, 6, &net),
+            Some("STALE_QUOTE")
+        );
+        for (name, want, f) in [
+            (
+                "age zero",
+                "QUOTE_AGE_EXCEEDED",
+                Box::new(|m: &mut IntentV2| m.max_quote_age = 0) as Box<dyn Fn(&mut IntentV2)>,
+            ),
+            (
+                "age > valid_until",
+                "QUOTE_AGE_EXCEEDED",
+                Box::new(|m| m.max_quote_age = m.quote_valid_until + 1),
+            ),
+            (
+                "bps under",
+                "LEG_BPS_SUM",
+                Box::new(|m| m.legs[0].value -= 1),
+            ),
+            (
+                "bps over",
+                "LEG_BPS_SUM",
+                Box::new(|m| m.legs[0].value += 1),
+            ),
+            (
+                "zero leg",
+                "ZERO_LEG_VALUE",
+                Box::new(|m| m.legs[2].value = 0),
+            ),
+            (
+                "negative leg",
+                "ZERO_LEG_VALUE",
+                Box::new(|m| m.legs[2].value = -1),
+            ),
+            (
+                "evm kind on stellar net",
+                "BENEFICIARY_NETWORK_MISMATCH",
+                Box::new(|m| m.legs[1].beneficiary = vec![1; 21]),
+            ),
+            (
+                "unknown net",
+                "BENEFICIARY_NETWORK_MISMATCH",
+                Box::new(|m| m.legs[1].network = "solana:x".into()),
+            ),
+            (
+                "zero leg payee",
+                "PAYEE_DIGEST_MISMATCH",
+                Box::new(|m| m.legs[0].payee_version_digest = [0; 32]),
+            ),
+            (
+                "zero top payee",
+                "PAYEE_DIGEST_MISMATCH",
+                Box::new(|m| m.payee_version_digest = [0; 32]),
+            ),
+            (
+                "single leg payee differs",
+                "PAYEE_DIGEST_MISMATCH",
+                Box::new(|m| {
+                    m.legs.truncate(1);
+                    m.legs[0].value = 10_000;
+                }),
+            ),
+            (
+                "fixed over gross",
+                "LEG_FIXED_EXCEEDS_GROSS",
+                Box::new(|m| {
+                    for l in &mut m.legs {
+                        l.allocation_kind = AllocationKind::Fixed;
+                    }
+                    m.legs[0].value = m.base.gross;
+                }),
+            ),
+            (
+                "sponsor over ceiling",
+                "FEE_CEILING_EXCEEDED",
+                Box::new(|m| m.sponsor_ceiling -= 1),
+            ),
+            (
+                "fees over fee_cap",
+                "FEE_CEILING_EXCEEDED",
+                Box::new(|m| m.base.fee_cap -= 1),
+            ),
+            (
+                "sponsor bps > total",
+                "FEE_BPS_EXCEEDED",
+                Box::new(|m| m.sponsor_bps = m.total_fee_bps + 1),
+            ),
+            (
+                "total bps too low",
+                "FEE_BPS_EXCEEDED",
+                Box::new(|m| m.total_fee_bps = 9),
+            ),
+            (
+                "total bps > 10000",
+                "FEE_BPS_EXCEEDED",
+                Box::new(|m| m.total_fee_bps = 10_001),
+            ),
+        ] {
+            let mut m = base.clone();
+            f(&mut m);
+            assert_eq!(deny(&m), Some(want), "{name}");
+        }
+    }
+
+    #[test]
+    fn signable_digest_rejects_unordered_legs() {
+        let g = golden();
+        let cases = g.get("cases").a();
+        let mut ok = intent(cases[0].get("intent"));
+        assert!(ok.signable_digest().is_err(), "multi-leg");
+        ok.legs.truncate(1);
+        assert!(ok.signable_digest().is_err(), "other payee");
+        ok.legs[0].beneficiary = [&[1u8][..], &ok.base.beneficiary].concat();
+        ok.legs[0].payee_version_digest = ok.payee_version_digest;
+        ok.legs[0].network = "eip155:11155111".into();
+        ok.legs[0].value = 10_000;
+        assert_eq!(ok.signable_digest().unwrap(), ok.digest_v2().unwrap());
+        let (now, net) = (ok.quote_valid_until, ok.base.network_hash);
+        ok.base.deadline = now + 1;
+        assert_eq!(ok.deny_reason(now, ok.dest_scale, &net), None);
+        ok.legs.push(ok.legs[0].clone());
+        ok.legs[1].position = 1;
+        ok.legs[0].value = 5_000;
+        ok.legs[1].value = 5_000;
+        assert_eq!(ok.reference_deny_reason(now, ok.dest_scale, &net), None);
+        assert_eq!(
+            ok.deny_reason(now, ok.dest_scale, &net),
+            Some("INVALID_REQUEST")
+        );
+        let bad = intent(
+            cases
+                .iter()
+                .find(|c| c.get("id").s() == "altered-leg-order")
+                .unwrap()
+                .get("intent"),
+        );
+        assert!(bad.signable_digest().is_err());
+    }
+
+    #[test]
+    fn dust_overflow_and_holes_are_rejected() {
+        let base = intent(golden().get("cases").a()[0].get("intent"));
+        let mut m = base.clone();
+        m.provider_fee_ceiling = -1;
+        assert!(m.digest_v2().is_err());
+        let mut m = base.clone();
+        m.requested_sponsor_fee = MAX_ATOMIC_I128 + 1;
+        assert!(m.digest_v2().is_err());
+        let mut m = base.clone();
+        m.legs[2].position = 4; // hole at 2..4
+        assert_eq!(
+            m.reference_deny_reason(0, 6, &base.base.network_hash),
+            Some("INVALID_REQUEST")
+        );
+        let mut m = base.clone();
+        m.base.gross = i128::MAX;
+        m.base.minimum = i128::MAX;
+        m.provider_fee_ceiling = 1;
+        assert_eq!(
+            m.reference_deny_reason(0, 6, &base.base.network_hash),
+            Some("INVALID_AMOUNT")
+        );
+    }
 }

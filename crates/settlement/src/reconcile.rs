@@ -413,3 +413,15 @@ fn resolve_expected_amount(
 
     bucket_total
 }
+
+/// RISK-01: per-(org, treasury, asset) exposure for every journal key; each amount counted once.
+pub fn exposure_report(
+    ledger: &crate::ledger::LedgerState,
+) -> Result<BTreeMap<(Id, Id, AssetId), crate::ledger::ExposurePartition>, crate::ledger::LedgerError>
+{
+    ledger
+        .all_totals()
+        .iter()
+        .map(|(k, t)| Ok((k.clone(), t.exposure(&k.2)?)))
+        .collect()
+}

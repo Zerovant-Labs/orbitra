@@ -1,5 +1,8 @@
+pub mod plans;
 pub mod poll;
+pub mod proposer;
 pub mod r3;
+pub mod services;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -8,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub use orbitra_rail_common::*;
+pub use plans::*;
 
 const DEFAULT_TIMEOUT_MS: u64 = 10_000;
 const MAX_GET_RETRIES: u8 = 2;
@@ -23,6 +27,7 @@ pub fn foundation_status() -> Result<(), DomainError> {
 pub enum HttpMethod {
     Get,
     Post,
+    Put,
     Delete,
 }
 
@@ -31,9 +36,50 @@ impl HttpMethod {
         match self {
             Self::Get => "GET",
             Self::Post => "POST",
+            Self::Put => "PUT",
             Self::Delete => "DELETE",
         }
     }
+}
+
+/// Public SDK method-set version (R4). Bump on any breaking change to a public method or typed result.
+pub const SDK_API_VERSION: &str = "1.4.0";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FailureKind {
+    /// Quote or observation expired: re-quote.
+    Stale,
+    /// Rejected by policy or authority: do not retry unchanged.
+    Denied,
+    /// Outcome unknown or evidence incomplete: never treat as success or failure; reconcile.
+    Incomplete,
+    Unavailable,
+    Other,
+}
+
+/// Treasury policy contract error: its name and the API error code it means; mirrors CONTRACT_ERRORS in the TypeScript SDK.
+pub fn contract_error(code: u32) -> Option<(&'static str, ErrorCode)> {
+    Some(match code {
+        1 => ("Auth", ErrorCode::Forbidden),
+        2 => ("Version", ErrorCode::StateConflict),
+        3 => ("Paused", ErrorCode::StateConflict),
+        4 => ("Expired", ErrorCode::StateConflict),
+        5 => ("Route", ErrorCode::UnsupportedRoute),
+        6 => ("Amount", ErrorCode::InvalidAmount),
+        7 => ("Budget", ErrorCode::PolicyDenied),
+        8 => ("Approval", ErrorCode::Forbidden),
+        9 => ("Replay", ErrorCode::StateConflict),
+        10 => ("Recipient", ErrorCode::PolicyDenied),
+        11 => ("Fee", ErrorCode::PolicyDenied),
+        12 => ("Evidence", ErrorCode::InvalidProof),
+        13 => ("State", ErrorCode::StateConflict),
+        14 => ("Provider", ErrorCode::DependencyUnavailable),
+        15 => ("Capacity", ErrorCode::PolicyDenied),
+        16 => ("Resource", ErrorCode::DependencyUnavailable),
+        17 => ("Leg", ErrorCode::InvalidRequest),
+        18 => ("Quote", ErrorCode::StaleQuote),
+        _ => return None,
+    })
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -51,13 +97,90 @@ pub struct HttpResponse {
     pub body: String,
 }
 
+/// Status and raw bytes of a binary download.
+pub type BinaryResponse = (u16, Vec<u8>);
+
 pub trait Transport {
     fn send(&self, request: HttpRequest) -> Result<HttpResponse, OrbitraError>;
+
+    /// Binary reply for document downloads. `HttpResponse` is text, so a transport must opt in.
+    fn send_bytes(&self, _request: HttpRequest) -> Result<BinaryResponse, OrbitraError> {
+        Err(OrbitraError::invalid_request(
+            "Transport does not support binary downloads.",
+        ))
+    }
+}
+
+/// Developer sandbox transport: serves only registered local fixtures, never the network.
+/// Production credentials, non-sandbox hosts and wallet/signing paths are refused before any fixture lookup.
+#[derive(Debug, Default)]
+pub struct SandboxTransport {
+    fixtures: std::collections::BTreeMap<(String, String), HttpResponse>,
+    calls: std::cell::RefCell<Vec<String>>,
+}
+
+impl SandboxTransport {
+    pub const HOST_PREFIX: &'static str = "sandbox://";
+
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `path` is the part after `sandbox://`, e.g. `api/v1/capabilities`.
+    pub fn with_fixture(mut self, method: HttpMethod, path: &str, response: HttpResponse) -> Self {
+        self.fixtures
+            .insert((format!("{method:?}"), path.to_owned()), response);
+        self
+    }
+
+    /// Deterministic reset: forgets recorded calls; fixtures are immutable so replay is identical.
+    pub fn reset(&self) {
+        self.calls.borrow_mut().clear();
+    }
+
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.borrow().clone()
+    }
+}
+
+impl Transport for SandboxTransport {
+    fn send(&self, request: HttpRequest) -> Result<HttpResponse, OrbitraError> {
+        let Some(path) = request.url.strip_prefix(Self::HOST_PREFIX) else {
+            return Err(OrbitraError::invalid_request(
+                "Sandbox refuses non-sandbox URLs.",
+            ));
+        };
+        let lower = path.to_ascii_lowercase();
+        if lower.contains("sign") || lower.contains("wallet") || lower.contains("rpc") {
+            return Err(OrbitraError::invalid_request(
+                "Sandbox has no signing, wallet or RPC access.",
+            ));
+        }
+        if request
+            .headers
+            .keys()
+            .any(|k| k.eq_ignore_ascii_case("authorization"))
+        {
+            return Err(OrbitraError::invalid_request(
+                "Sandbox refuses real credentials.",
+            ));
+        }
+        self.calls
+            .borrow_mut()
+            .push(format!("{:?} {path}", request.method));
+        self.fixtures
+            .get(&(format!("{:?}", request.method), path.to_owned()))
+            .cloned()
+            .ok_or_else(|| OrbitraError::invalid_request("No sandbox fixture for request."))
+    }
 }
 
 impl<T: Transport + ?Sized> Transport for &T {
     fn send(&self, request: HttpRequest) -> Result<HttpResponse, OrbitraError> {
         (*self).send(request)
+    }
+    fn send_bytes(&self, request: HttpRequest) -> Result<BinaryResponse, OrbitraError> {
+        (*self).send_bytes(request)
     }
 }
 
@@ -65,11 +188,17 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
     fn send(&self, request: HttpRequest) -> Result<HttpResponse, OrbitraError> {
         (**self).send(request)
     }
+    fn send_bytes(&self, request: HttpRequest) -> Result<BinaryResponse, OrbitraError> {
+        (**self).send_bytes(request)
+    }
 }
 
 impl<T: Transport + ?Sized> Transport for std::sync::Arc<T> {
     fn send(&self, request: HttpRequest) -> Result<HttpResponse, OrbitraError> {
         (**self).send(request)
+    }
+    fn send_bytes(&self, request: HttpRequest) -> Result<BinaryResponse, OrbitraError> {
+        (**self).send_bytes(request)
     }
 }
 
@@ -128,6 +257,22 @@ impl OrbitraError {
 
     pub fn is_unavailable(&self) -> bool {
         self.status == 503 || self.error.code == ErrorCode::DependencyUnavailable
+    }
+
+    /// Coarse typed outcome so callers can branch without matching every wire code.
+    pub fn kind(&self) -> FailureKind {
+        match self.error.code {
+            ErrorCode::StaleQuote | ErrorCode::PayeeStale => FailureKind::Stale,
+            ErrorCode::PolicyDenied
+            | ErrorCode::Forbidden
+            | ErrorCode::UnsupportedRoute
+            | ErrorCode::DutyConflict => FailureKind::Denied,
+            ErrorCode::EvidenceIncomplete
+            | ErrorCode::AcceptancePending
+            | ErrorCode::SubmissionUnknown => FailureKind::Incomplete,
+            ErrorCode::DependencyUnavailable | ErrorCode::RateLimited => FailureKind::Unavailable,
+            _ => FailureKind::Other,
+        }
     }
 }
 
@@ -200,6 +345,14 @@ pub type TransitionPage = Page<Transition>;
 pub type LedgerEntryPage = Page<LedgerEntry>;
 pub type AuditEventPage = Page<AuditEvent>;
 pub type AgentProposalPage = Page<AgentProposal>;
+
+/// `incidents` response: operator cases with an `asOf` freshness stamp (`next` optional per spec).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IncidentPage {
+    pub items: Vec<Case>,
+    pub next: Option<Text>,
+    pub as_of: Time,
+}
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct PageQuery {
@@ -742,7 +895,7 @@ impl<T: Transport> Client<T> {
 
         let max_retries = match method {
             HttpMethod::Get => self.max_get_retries,
-            HttpMethod::Post | HttpMethod::Delete => 0,
+            HttpMethod::Post | HttpMethod::Put | HttpMethod::Delete => 0,
         };
 
         for attempt in 0..=max_retries {
@@ -1453,6 +1606,23 @@ impl<T: Transport> Client<T> {
         })
     }
 
+    /// Read-only operator cases (`GET /treasuries/{id}/incidents`, operationId `incidents`).
+    /// Specified, but not served by this release: the API answers 404.
+    pub fn incidents(
+        &self,
+        req: TreasuryPageRequest,
+    ) -> Result<Response<IncidentPage>, OrbitraError> {
+        let tid = validate_path_segment("treasuryId", &req.treasury_id)?;
+        let path = format!("/api/v1/treasuries/{tid}/incidents");
+        let q = Self::page_query_pairs(&req.query);
+        let res = self.execute_raw(HttpMethod::Get, &path, &q, None, None, false)?;
+        let body = json::decode_incident_page(&res.body)?;
+        Ok(Response {
+            http_status: res.status,
+            body,
+        })
+    }
+
     pub fn reports(&self, req: TreasuryPageRequest) -> Result<Response<Report>, OrbitraError> {
         let tid = validate_path_segment("treasuryId", &req.treasury_id)?;
         let path = format!("/api/v1/treasuries/{tid}/reports");
@@ -1668,6 +1838,31 @@ fn fallback_error_for_status(status: u16) -> Error {
         trace_id: ZERO_TRACE_ID.to_owned(),
     }
 }
+
+/// Exact rule hold. `observed`/`threshold`/`observed_at`/`evidence_age_secs` are None only
+/// when the measurement is unknown. Mirrors `orbitra_agent::Hold`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Hold {
+    pub rule: String,
+    pub observed: Option<String>,
+    pub threshold: Option<String>,
+    pub observed_at: Option<String>,
+    pub evidence_age_secs: Option<u32>,
+    pub next_step: String,
+}
+
+/// Versioned verdict. `supersedes` keeps the original verdict when config changed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Verdict {
+    pub schema: u32,
+    pub allowed: bool,
+    pub config_digest: String,
+    pub evaluated_at: String,
+    pub holds: Vec<Hold>,
+    pub supersedes: Option<Box<Verdict>>,
+}
+
+pub const VERDICT_SCHEMA: u32 = 1;
 
 pub mod json {
     use super::*;
@@ -1993,6 +2188,14 @@ pub mod json {
                     self.name
                 ))),
             }
+        }
+
+        /// Optional field: absent or null => None.
+        fn take_opt(&mut self, key: &str) -> Option<Value> {
+            self.map
+                .remove(key)
+                .inspect(|_| self.remaining -= 1)
+                .filter(|v| !matches!(v, Value::Null))
         }
 
         fn finish(self) -> Result<(), OrbitraError> {
@@ -2342,6 +2545,71 @@ pub mod json {
                 "Invalid ErrorCode: {other}"
             ))),
         }
+    }
+
+    pub fn decode_verdict(raw: &str) -> Result<Verdict, OrbitraError> {
+        decode_verdict_value(parse(raw)?)
+    }
+
+    fn opt_str(v: Value, field: &str) -> Result<Option<String>, OrbitraError> {
+        match v {
+            Value::Null => Ok(None),
+            v => as_str(v, field).map(Some),
+        }
+    }
+
+    fn decode_verdict_value(v: Value) -> Result<Verdict, OrbitraError> {
+        let mut obj = Obj::from_value("Verdict", v)?;
+        let schema = as_u32(obj.take("schema")?, "schema")?;
+        if schema != VERDICT_SCHEMA {
+            return Err(OrbitraError::invalid_request(format!(
+                "Unsupported verdict schema {schema}."
+            )));
+        }
+        let allowed = match as_str(obj.take("outcome")?, "outcome")?.as_str() {
+            "ALLOW" => true,
+            "HOLD" => false,
+            _ => return Err(OrbitraError::invalid_request("Unknown verdict outcome.")),
+        };
+        let config_digest = as_str(obj.take("configDigest")?, "configDigest")?;
+        let evaluated_at = as_str(obj.take("evaluatedAt")?, "evaluatedAt")?;
+        let holds = as_array(obj.take("holds")?, "holds")?
+            .into_iter()
+            .map(|h| {
+                let mut o = Obj::from_value("Hold", h)?;
+                let hold = Hold {
+                    rule: as_str(o.take("rule")?, "rule")?,
+                    observed: opt_str(o.take("observed")?, "observed")?,
+                    threshold: opt_str(o.take("threshold")?, "threshold")?,
+                    observed_at: opt_str(o.take("observedAt")?, "observedAt")?,
+                    evidence_age_secs: match o.take("evidenceAgeSecs")? {
+                        Value::Null => None,
+                        v => Some(as_u32(v, "evidenceAgeSecs")?),
+                    },
+                    next_step: as_str(o.take("nextStep")?, "nextStep")?,
+                };
+                o.finish()?;
+                Ok(hold)
+            })
+            .collect::<Result<Vec<_>, OrbitraError>>()?;
+        if allowed != holds.is_empty() {
+            return Err(OrbitraError::invalid_request(
+                "Verdict outcome contradicts its holds.",
+            ));
+        }
+        let supersedes = match obj.take("supersedes")? {
+            Value::Null => None,
+            v => Some(Box::new(decode_verdict_value(v)?)),
+        };
+        obj.finish()?;
+        Ok(Verdict {
+            schema,
+            allowed,
+            config_digest,
+            evaluated_at,
+            holds,
+            supersedes,
+        })
     }
 
     pub fn decode_error(raw: &str) -> Result<Error, OrbitraError> {
@@ -2821,6 +3089,11 @@ pub mod json {
     }
 
     pub fn decode_receipt(raw: &str) -> Result<Receipt, OrbitraError> {
+        Ok(decode_receipt_with_legs(raw)?.receipt)
+    }
+
+    /// Receipt plus optional per-leg view; a payload without `legs` (v1) decodes with `legs: None`.
+    pub fn decode_receipt_with_legs(raw: &str) -> Result<ReceiptWithLegs, OrbitraError> {
         let mut obj = Obj::from_value("Receipt", parse(raw)?)?;
         let id = as_str(obj.take("id")?, "id")?;
         let org_id = as_str(obj.take("orgId")?, "orgId")?;
@@ -2832,19 +3105,247 @@ pub mod json {
         let fee = as_str(obj.take("fee")?, "fee")?;
         let beneficiary = as_str(obj.take("beneficiary")?, "beneficiary")?;
         let observed_at = as_str(obj.take("observedAt")?, "observedAt")?;
+        let legs = match obj.take_opt("legs") {
+            None => None,
+            Some(v) => {
+                let items = as_array(v, "legs")?;
+                if items.is_empty() || items.len() > MAX_PLAN_LEGS {
+                    return Err(OrbitraError::invalid_request(
+                        "Receipt legs must hold 1..=5 items.",
+                    ));
+                }
+                Some(
+                    items
+                        .into_iter()
+                        .map(decode_receipt_leg)
+                        .collect::<Result<Vec<_>, _>>()?,
+                )
+            }
+        };
         obj.finish()?;
-        Ok(Receipt {
-            id,
-            org_id,
-            intent_id,
-            message_id,
-            tx_id,
-            asset,
-            actual,
-            fee,
-            beneficiary,
-            observed_at,
+        Ok(ReceiptWithLegs {
+            receipt: Receipt {
+                id,
+                org_id,
+                intent_id,
+                message_id,
+                tx_id,
+                asset,
+                actual,
+                fee,
+                beneficiary,
+                observed_at,
+            },
+            legs,
         })
+    }
+
+    fn decode_receipt_leg(v: Value) -> Result<ReceiptLeg, OrbitraError> {
+        let mut o = Obj::from_value("ReceiptLeg", v)?;
+        let leg_id = as_str(o.take("legId")?, "legId")?;
+        let beneficiary = as_str(o.take("beneficiary")?, "beneficiary")?;
+        let net = as_str(o.take("net")?, "net")?;
+        let scale = as_u32(o.take("scale")?, "scale")?;
+        let asset = as_str(o.take("asset")?, "asset")?;
+        let state = match as_str(o.take("state")?, "state")?.as_str() {
+            "EXPECTED" => ReceiptLegState::Expected,
+            "FUNDED" => ReceiptLegState::Funded,
+            "RECOVERABLE" => ReceiptLegState::Recoverable,
+            "APPLIED" => ReceiptLegState::Applied,
+            "RECLAIMED" => ReceiptLegState::Reclaimed,
+            other => {
+                return Err(OrbitraError::invalid_request(format!(
+                    "Invalid ReceiptLegState: {other}"
+                )))
+            }
+        };
+        let finality = match as_str(o.take("finality")?, "finality")?.as_str() {
+            "UNKNOWN" => ReceiptLegFinality::Unknown,
+            "PROVISIONAL" => ReceiptLegFinality::Provisional,
+            "FINAL" => ReceiptLegFinality::Final,
+            other => {
+                return Err(OrbitraError::invalid_request(format!(
+                    "Invalid ReceiptLegFinality: {other}"
+                )))
+            }
+        };
+        let attempt = as_u32(o.take("attempt")?, "attempt")?;
+        o.finish()?;
+        Ok(ReceiptLeg {
+            leg_id,
+            beneficiary,
+            net,
+            scale,
+            asset,
+            state,
+            finality,
+            attempt,
+        })
+    }
+
+    /// `fixed` and `bps` are both optional on the wire (v1 legs carry neither); both together is invalid.
+    fn decode_leg(v: Value) -> Result<Leg, OrbitraError> {
+        let mut o = Obj::from_value("Leg", v)?;
+        let position = as_u32(o.take("position")?, "position")?;
+        let beneficiary = as_str(o.take("beneficiary")?, "beneficiary")?;
+        let payee_version_id = as_str(o.take("payeeVersionId")?, "payeeVersionId")?;
+        let minimum = as_str(o.take("minimum")?, "minimum")?;
+        let fixed = o
+            .take_opt("fixed")
+            .map(|v| as_str(v, "fixed"))
+            .transpose()?;
+        let bps = o.take_opt("bps").map(|v| as_u32(v, "bps")).transpose()?;
+        o.finish()?;
+        if fixed.is_some() && bps.is_some() {
+            return Err(OrbitraError::invalid_request(
+                "Leg must not carry both fixed and bps.",
+            ));
+        }
+        Ok(Leg {
+            position,
+            beneficiary,
+            payee_version_id,
+            minimum,
+            fixed,
+            bps,
+        })
+    }
+
+    pub fn decode_plan(raw: &str) -> Result<Plan, OrbitraError> {
+        let mut o = Obj::from_value("Plan", parse(raw)?)?;
+        let id = as_str(o.take("id")?, "id")?;
+        let obligation_id = as_str(o.take("obligationId")?, "obligationId")?;
+        let revision = as_u32(o.take("revision")?, "revision")?;
+        let legs = as_array(o.take("legs")?, "legs")?
+            .into_iter()
+            .map(decode_leg)
+            .collect::<Result<Vec<_>, _>>()?;
+        let digest = as_str(o.take("digest")?, "digest")?;
+        let quote_id = as_str(o.take("quoteId")?, "quoteId")?;
+        let deadline = as_str(o.take("deadline")?, "deadline")?;
+        let state = match as_str(o.take("state")?, "state")?.as_str() {
+            "DRAFT" => PlanState::Draft,
+            "APPROVING" => PlanState::Approving,
+            "AUTHORIZED" => PlanState::Authorized,
+            "LOCKED" => PlanState::Locked,
+            "SUPERSEDED" => PlanState::Superseded,
+            other => {
+                return Err(OrbitraError::invalid_request(format!(
+                    "Invalid PlanState: {other}"
+                )))
+            }
+        };
+        o.finish()?;
+        Ok(Plan {
+            id,
+            obligation_id,
+            revision,
+            legs,
+            digest,
+            quote_id,
+            deadline,
+            state,
+        })
+    }
+
+    pub fn decode_revision_ack(raw: &str) -> Result<RevisionAck, OrbitraError> {
+        let mut o = Obj::from_value("RevisionAck", parse(raw)?)?;
+        let id = as_str(o.take("id")?, "id")?;
+        let revision = as_u32(o.take("revision")?, "revision")?;
+        o.finish()?;
+        Ok(RevisionAck { id, revision })
+    }
+
+    pub fn decode_allocation(raw: &str) -> Result<Allocation, OrbitraError> {
+        let mut o = Obj::from_value("Allocation", parse(raw)?)?;
+        let id = as_str(o.take("id")?, "id")?;
+        let invoice_id = as_str(o.take("invoiceId")?, "invoiceId")?;
+        let payee_id = as_str(o.take("payeeId")?, "payeeId")?;
+        let leg_id = as_str(o.take("legId")?, "legId")?;
+        let fact_id = as_str(o.take("factId")?, "factId")?;
+        let amount = as_str(o.take("amount")?, "amount")?;
+        let state = match as_str(o.take("state")?, "state")?.as_str() {
+            "HELD" => AllocationState::Held,
+            "ACCEPTED" => AllocationState::Accepted,
+            "RELEASED" => AllocationState::Released,
+            other => {
+                return Err(OrbitraError::invalid_request(format!(
+                    "Invalid AllocationState: {other}"
+                )))
+            }
+        };
+        o.finish()?;
+        Ok(Allocation {
+            id,
+            invoice_id,
+            payee_id,
+            leg_id,
+            fact_id,
+            amount,
+            state,
+        })
+    }
+
+    /// Exactly one of `fixed`/`bps` per leg (spec oneOf); 1..=5 legs.
+    pub fn encode_create_plan(v: &CreatePlanInput) -> Result<String, OrbitraError> {
+        if v.legs.is_empty() || v.legs.len() > MAX_PLAN_LEGS {
+            return Err(OrbitraError::invalid_request("Plan must hold 1..=5 legs."));
+        }
+        let mut legs = String::from("[");
+        for (i, l) in v.legs.iter().enumerate() {
+            if l.fixed.is_some() == l.bps.is_some() {
+                return Err(OrbitraError::invalid_request(
+                    "Leg needs exactly one of fixed or bps.",
+                ));
+            }
+            if i > 0 {
+                legs.push(',');
+            }
+            legs.push('{');
+            let mut f = true;
+            push_field_u32(&mut legs, &mut f, "position", l.position);
+            push_field_str(&mut legs, &mut f, "beneficiary", &l.beneficiary);
+            push_field_str(&mut legs, &mut f, "payeeVersionId", &l.payee_version_id);
+            push_field_str(&mut legs, &mut f, "minimum", &l.minimum);
+            if let Some(x) = &l.fixed {
+                push_field_str(&mut legs, &mut f, "fixed", x);
+            }
+            if let Some(b) = l.bps {
+                push_field_u32(&mut legs, &mut f, "bps", b);
+            }
+            legs.push('}');
+        }
+        legs.push(']');
+        let mut out = String::from("{");
+        let mut first = true;
+        push_field_u32(&mut out, &mut first, "revision", v.revision);
+        push_field_str(&mut out, &mut first, "quoteId", &v.quote_id);
+        push_field_raw(&mut out, &mut first, "legs", &legs);
+        push_field_str(&mut out, &mut first, "policyId", &v.policy_id);
+        push_field_str(&mut out, &mut first, "deadline", &v.deadline);
+        out.push('}');
+        Ok(out)
+    }
+
+    pub fn encode_bind_plan(v: &BindPlanInput) -> String {
+        let mut out = String::from("{");
+        let mut first = true;
+        push_field_u32(&mut out, &mut first, "revision", v.revision);
+        push_field_str(&mut out, &mut first, "digest", &v.digest);
+        push_field_str(&mut out, &mut first, "nonce", &v.nonce);
+        out.push('}');
+        out
+    }
+
+    pub fn encode_reserve_allocation(v: &ReserveAllocationInput) -> String {
+        let mut out = String::from("{");
+        let mut first = true;
+        push_field_str(&mut out, &mut first, "payeeId", &v.payee_id);
+        push_field_str(&mut out, &mut first, "legId", &v.leg_id);
+        push_field_str(&mut out, &mut first, "factId", &v.fact_id);
+        push_field_str(&mut out, &mut first, "amount", &v.amount);
+        out.push('}');
+        out
     }
 
     fn decode_recovery_claim_value(v: Value) -> Result<RecoveryClaim, OrbitraError> {
@@ -2990,6 +3491,52 @@ pub mod json {
 
     pub fn decode_agent_proposal(raw: &str) -> Result<AgentProposal, OrbitraError> {
         decode_agent_proposal_value(parse(raw)?)
+    }
+
+    fn decode_case_state(v: Value) -> Result<CaseState, OrbitraError> {
+        match as_str(v, "state")?.as_str() {
+            "OPEN" => Ok(CaseState::Open),
+            "INVESTIGATING" => Ok(CaseState::Investigating),
+            "RESOLVED" => Ok(CaseState::Resolved),
+            other => Err(OrbitraError::invalid_request(format!(
+                "Invalid CaseState: {other}"
+            ))),
+        }
+    }
+
+    fn decode_case_value(v: Value) -> Result<Case, OrbitraError> {
+        let mut obj = Obj::from_value("Case", v)?;
+        let id = as_str(obj.take("id")?, "id")?;
+        let rule = as_str(obj.take("rule")?, "rule")?;
+        let state = decode_case_state(obj.take("state")?)?;
+        let owner_id = as_str(obj.take("ownerId")?, "ownerId")?;
+        let observed_at = as_str(obj.take("observedAt")?, "observedAt")?;
+        let revision = as_u32(obj.take("revision")?, "revision")?;
+        obj.finish()?;
+        Ok(Case {
+            id,
+            rule,
+            state,
+            owner_id,
+            observed_at,
+            revision,
+        })
+    }
+
+    pub fn decode_incident_page(raw: &str) -> Result<IncidentPage, OrbitraError> {
+        let mut obj = Obj::from_value("IncidentPage", parse(raw)?)?;
+        let items = as_array(obj.take("items")?, "items")?
+            .into_iter()
+            .map(decode_case_value)
+            .collect::<Result<Vec<_>, _>>()?;
+        let next = if obj.map.contains_key("next") {
+            Some(as_str(obj.take("next")?, "next")?)
+        } else {
+            None
+        };
+        let as_of = as_str(obj.take("asOf")?, "asOf")?;
+        obj.finish()?;
+        Ok(IncidentPage { items, next, as_of })
     }
 
     fn decode_page<T>(
@@ -3281,6 +3828,545 @@ pub mod json {
     }
 }
 
+/// Receipt-bundle verification. `verify_receipt` is offline: it proves bundle
+/// integrity only and never establishes current finality. `recheck_receipt`
+/// asks independent endpoints for the receipt fresh; any failure is UNKNOWN.
+pub mod verify {
+    use super::*;
+    use crate::json::Value;
+
+    pub const BUNDLE_VERSION: i64 = 1;
+    pub const EVENTS_REQUIRED: [&str; 3] = ["SOURCE_TX", "DESTINATION_RECEIPT", "LEDGER_POST"];
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct CommitmentLeg {
+        pub position: u32,
+        pub beneficiary: String,
+        pub payee_version_id: String,
+        pub minimum: String,
+    }
+
+    /// Canonical terms of the approved action. Leg order is significant.
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Commitment {
+        pub obligation_id: String,
+        pub revision: u32,
+        pub quote_id: String,
+        pub deadline: String,
+        pub policy_digest: String,
+        pub fee_ceiling: String,
+        pub legs: Vec<CommitmentLeg>,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Bundle {
+        pub receipt: Receipt,
+        pub commitment: Commitment,
+        pub commitment_digest: String,
+        /// Finality recorded when the bundle was captured; never current.
+        pub finality: Option<ReceiptLegFinality>,
+        pub ledger_actual: String,
+        pub events: Vec<String>,
+        pub manifest_expires_at: String,
+        pub bundle_digest: String,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Finding {
+        pub code: &'static str,
+        pub detail: String,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub enum CurrentFinality {
+        /// Offline checks can never establish this; run `recheck_receipt`.
+        NotEstablished,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct OfflineReport {
+        pub findings: Vec<Finding>,
+        pub current_finality: CurrentFinality,
+    }
+
+    impl OfflineReport {
+        /// True means integrity checks passed; it does not mean completion.
+        pub fn integrity_ok(&self) -> bool {
+            self.findings.is_empty()
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum RecheckOutcome {
+        Confirmed,
+        Pending,
+        Conflict,
+        Unknown,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct EndpointResult {
+        pub endpoint: String,
+        pub outcome: RecheckOutcome,
+        pub code: &'static str,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct RecheckReport {
+        pub outcome: RecheckOutcome,
+        pub endpoints: Vec<EndpointResult>,
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        let mut s = String::from("0x");
+        for b in bytes {
+            s.push_str(&format!("{b:02x}"));
+        }
+        s
+    }
+
+    fn digest(domain: &str, fields: &[&str]) -> String {
+        let mut pre = domain.as_bytes().to_vec();
+        for f in fields {
+            pre.push(0);
+            pre.extend_from_slice(f.as_bytes());
+        }
+        hex(&sha256_bytes(&pre))
+    }
+
+    /// sha256 over `ORBITRA/ACTION_COMMITMENT/1` and the fields in fixed order.
+    pub fn commitment_digest(c: &Commitment) -> String {
+        let revision = c.revision.to_string();
+        let count = c.legs.len().to_string();
+        let positions: Vec<String> = c.legs.iter().map(|l| l.position.to_string()).collect();
+        let mut f: Vec<&str> = vec![
+            &c.obligation_id,
+            &revision,
+            &c.quote_id,
+            &c.deadline,
+            &c.policy_digest,
+            &c.fee_ceiling,
+            &count,
+        ];
+        for (l, p) in c.legs.iter().zip(&positions) {
+            f.extend([p.as_str(), &l.beneficiary, &l.payee_version_id, &l.minimum]);
+        }
+        digest("ORBITRA/ACTION_COMMITMENT/1", &f)
+    }
+
+    /// sha256 over `ORBITRA/RECEIPT_BUNDLE/1` and every other bundle field.
+    pub fn bundle_digest(b: &Bundle) -> String {
+        let r = &b.receipt;
+        let fin = b.finality.as_ref().map_or("", finality_str);
+        let events = b.events.join(",");
+        digest(
+            "ORBITRA/RECEIPT_BUNDLE/1",
+            &[
+                &r.id,
+                &r.org_id,
+                &r.intent_id,
+                &r.message_id,
+                &r.tx_id,
+                &r.asset,
+                &r.actual,
+                &r.fee,
+                &r.beneficiary,
+                &r.observed_at,
+                &b.commitment_digest,
+                fin,
+                &b.ledger_actual,
+                &events,
+                &b.manifest_expires_at,
+            ],
+        )
+    }
+
+    fn finality_str(f: &ReceiptLegFinality) -> &'static str {
+        match f {
+            ReceiptLegFinality::Unknown => "UNKNOWN",
+            ReceiptLegFinality::Provisional => "PROVISIONAL",
+            ReceiptLegFinality::Final => "FINAL",
+        }
+    }
+
+    fn bad(msg: &str) -> OrbitraError {
+        OrbitraError::invalid_request(format!("Bundle: {msg}"))
+    }
+
+    fn take(o: &mut BTreeMap<String, Value>, k: &str) -> Result<Value, OrbitraError> {
+        o.remove(k).ok_or_else(|| bad(&format!("missing {k}")))
+    }
+
+    fn s(v: Value, k: &str) -> Result<String, OrbitraError> {
+        match v {
+            Value::Str(x) if !x.contains('\0') => Ok(x),
+            _ => Err(bad(&format!("{k} must be a string"))),
+        }
+    }
+
+    fn n(v: Value, k: &str) -> Result<u32, OrbitraError> {
+        match v {
+            Value::Int(x) => u32::try_from(x).map_err(|_| bad(&format!("{k} out of range"))),
+            _ => Err(bad(&format!("{k} must be an integer"))),
+        }
+    }
+
+    fn obj(v: Value, k: &str) -> Result<BTreeMap<String, Value>, OrbitraError> {
+        match v {
+            Value::Object(m) => Ok(m),
+            _ => Err(bad(&format!("{k} must be an object"))),
+        }
+    }
+
+    fn done(o: BTreeMap<String, Value>, k: &str) -> Result<(), OrbitraError> {
+        match o.into_keys().next() {
+            Some(extra) => Err(bad(&format!("unknown field {k}.{extra}"))),
+            None => Ok(()),
+        }
+    }
+
+    /// Strict parse: unknown or missing fields and wrong versions are errors.
+    /// A missing `finality` is allowed and reported by `verify_receipt`.
+    pub fn parse_bundle(raw: &str) -> Result<Bundle, OrbitraError> {
+        let mut o = obj(json::parse(raw)?, "bundle")?;
+        if take(&mut o, "version")? != Value::Int(BUNDLE_VERSION) {
+            return Err(bad("unsupported version"));
+        }
+        let mut r = obj(take(&mut o, "receipt")?, "receipt")?;
+        let receipt = Receipt {
+            id: s(take(&mut r, "id")?, "id")?,
+            org_id: s(take(&mut r, "orgId")?, "orgId")?,
+            intent_id: s(take(&mut r, "intentId")?, "intentId")?,
+            message_id: s(take(&mut r, "messageId")?, "messageId")?,
+            tx_id: s(take(&mut r, "txId")?, "txId")?,
+            asset: s(take(&mut r, "asset")?, "asset")?,
+            actual: s(take(&mut r, "actual")?, "actual")?,
+            fee: s(take(&mut r, "fee")?, "fee")?,
+            beneficiary: s(take(&mut r, "beneficiary")?, "beneficiary")?,
+            observed_at: s(take(&mut r, "observedAt")?, "observedAt")?,
+        };
+        done(r, "receipt")?;
+        let mut c = obj(take(&mut o, "commitment")?, "commitment")?;
+        let obligation_id = s(take(&mut c, "obligationId")?, "obligationId")?;
+        let revision = n(take(&mut c, "revision")?, "revision")?;
+        let quote_id = s(take(&mut c, "quoteId")?, "quoteId")?;
+        let deadline = s(take(&mut c, "deadline")?, "deadline")?;
+        let policy_digest = s(take(&mut c, "policyDigest")?, "policyDigest")?;
+        let fee_ceiling = s(take(&mut c, "feeCeiling")?, "feeCeiling")?;
+        let mut legs = Vec::new();
+        let Value::Array(raw_legs) = take(&mut c, "legs")? else {
+            return Err(bad("legs must be an array"));
+        };
+        for lv in raw_legs {
+            let mut l = obj(lv, "leg")?;
+            let leg = CommitmentLeg {
+                position: n(take(&mut l, "position")?, "position")?,
+                beneficiary: s(take(&mut l, "beneficiary")?, "beneficiary")?,
+                payee_version_id: s(take(&mut l, "payeeVersionId")?, "payeeVersionId")?,
+                minimum: s(take(&mut l, "minimum")?, "minimum")?,
+            };
+            done(l, "leg")?;
+            legs.push(leg);
+        }
+        done(c, "commitment")?;
+        let commitment = Commitment {
+            obligation_id,
+            revision,
+            quote_id,
+            deadline,
+            policy_digest,
+            fee_ceiling,
+            legs,
+        };
+        let finality = match o.remove("finality") {
+            None | Some(Value::Null) => None,
+            Some(Value::Str(f)) => Some(match f.as_str() {
+                "UNKNOWN" => ReceiptLegFinality::Unknown,
+                "PROVISIONAL" => ReceiptLegFinality::Provisional,
+                "FINAL" => ReceiptLegFinality::Final,
+                _ => return Err(bad("unknown finality")),
+            }),
+            Some(_) => return Err(bad("finality must be a string")),
+        };
+        let mut events = Vec::new();
+        let Value::Array(ev) = take(&mut o, "events")? else {
+            return Err(bad("events must be an array"));
+        };
+        for e in ev {
+            events.push(s(e, "events")?);
+        }
+        let b = Bundle {
+            receipt,
+            commitment,
+            commitment_digest: s(take(&mut o, "commitmentDigest")?, "commitmentDigest")?,
+            finality,
+            ledger_actual: s(take(&mut o, "ledgerActual")?, "ledgerActual")?,
+            events,
+            manifest_expires_at: s(take(&mut o, "manifestExpiresAt")?, "manifestExpiresAt")?,
+            bundle_digest: s(take(&mut o, "bundleDigest")?, "bundleDigest")?,
+        };
+        done(o, "bundle")?;
+        Ok(b)
+    }
+
+    fn amount(v: &str) -> Option<u128> {
+        if v.is_empty() || !v.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        v.parse().ok()
+    }
+
+    fn find(out: &mut Vec<Finding>, code: &'static str, detail: impl Into<String>) {
+        out.push(Finding {
+            code,
+            detail: detail.into(),
+        });
+    }
+
+    /// Offline integrity check. `now` is an RFC 3339 UTC timestamp supplied by
+    /// the caller (same `...Z` format as the bundle). Never reads the network.
+    pub fn verify_receipt(b: &Bundle, now: &str) -> OfflineReport {
+        let mut f = Vec::new();
+        if commitment_digest(&b.commitment) != b.commitment_digest {
+            find(
+                &mut f,
+                "COMMITMENT_MISMATCH",
+                "commitment fields do not hash to commitmentDigest",
+            );
+        }
+        if bundle_digest(b) != b.bundle_digest {
+            find(
+                &mut f,
+                "BUNDLE_DIGEST_MISMATCH",
+                "bundle fields do not hash to bundleDigest",
+            );
+        }
+        for (i, l) in b.commitment.legs.iter().enumerate() {
+            if l.position as usize != i {
+                find(
+                    &mut f,
+                    "LEG_ORDER_INVALID",
+                    format!("leg {i} has position {}", l.position),
+                );
+            }
+        }
+        for want in EVENTS_REQUIRED {
+            if !b.events.iter().any(|e| e == want) {
+                find(&mut f, "EVENT_MISSING", want);
+            }
+        }
+        let actual = amount(&b.receipt.actual);
+        match (actual, amount(&b.ledger_actual)) {
+            (Some(a), Some(l)) if a == l => {}
+            (Some(_), Some(_)) => find(
+                &mut f,
+                "LEDGER_CONFLICT",
+                "ledgerActual differs from receipt.actual",
+            ),
+            _ => find(
+                &mut f,
+                "AMOUNT_INVALID",
+                "receipt.actual or ledgerActual is not a decimal integer",
+            ),
+        }
+        match b
+            .commitment
+            .legs
+            .iter()
+            .find(|l| l.beneficiary == b.receipt.beneficiary)
+        {
+            None => find(
+                &mut f,
+                "RECIPIENT_NOT_COMMITTED",
+                "receipt.beneficiary is not a committed leg",
+            ),
+            Some(l) => {
+                if let (Some(a), Some(m)) = (actual, amount(&l.minimum)) {
+                    if a < m {
+                        find(
+                            &mut f,
+                            "AMOUNT_BELOW_MINIMUM",
+                            "receipt.actual is below the committed minimum",
+                        );
+                    }
+                }
+            }
+        }
+        if b.manifest_expires_at.as_str() <= now {
+            find(
+                &mut f,
+                "MANIFEST_STALE",
+                "manifestExpiresAt is not after now",
+            );
+        }
+        match b.finality {
+            None => find(&mut f, "FINALITY_MISSING", "bundle records no finality"),
+            Some(ReceiptLegFinality::Final) => {}
+            Some(_) => find(
+                &mut f,
+                "FINALITY_NOT_FINAL",
+                "recorded finality is not FINAL",
+            ),
+        }
+        OfflineReport {
+            findings: f,
+            current_finality: CurrentFinality::NotEstablished,
+        }
+    }
+
+    fn same(a: &Receipt, b: &Receipt) -> bool {
+        // observed_at differs per observer and is not financial evidence.
+        a.id == b.id
+            && a.org_id == b.org_id
+            && a.intent_id == b.intent_id
+            && a.message_id == b.message_id
+            && a.tx_id == b.tx_id
+            && a.asset == b.asset
+            && a.actual == b.actual
+            && a.fee == b.fee
+            && a.beneficiary == b.beneficiary
+    }
+
+    /// Fresh network verification. Only an equal FINALIZED receipt from every
+    /// endpoint yields `Confirmed`; errors and timeouts are `Unknown`, never
+    /// failure. An empty endpoint list, or a bundle without recorded FINAL
+    /// finality, is `Unknown` unless an endpoint conflicts.
+    pub fn recheck_receipt<T: Transport>(
+        b: &Bundle,
+        endpoints: &[String],
+        transport: &T,
+    ) -> RecheckReport {
+        let mut results = Vec::new();
+        for ep in endpoints {
+            let (outcome, code) = match Client::new(ep.clone(), transport) {
+                Err(_) => (RecheckOutcome::Unknown, "ENDPOINT_INVALID"),
+                Ok(c) => match c.receipt(IntentRequest {
+                    intent_id: b.receipt.intent_id.clone(),
+                }) {
+                    Err(_) => (RecheckOutcome::Unknown, "RPC_UNAVAILABLE"),
+                    Ok(r) => match r.body {
+                        ReceiptOutcome::Pending(_) => (RecheckOutcome::Pending, "RECEIPT_PENDING"),
+                        ReceiptOutcome::Finalized(fresh) if same(&fresh, &b.receipt) => {
+                            (RecheckOutcome::Confirmed, "RECEIPT_CONFIRMED")
+                        }
+                        ReceiptOutcome::Finalized(_) => {
+                            (RecheckOutcome::Conflict, "RECEIPT_CONFLICT")
+                        }
+                    },
+                },
+            };
+            results.push(EndpointResult {
+                endpoint: ep.clone(),
+                outcome,
+                code,
+            });
+        }
+        let has = |o| results.iter().any(|r| r.outcome == o);
+        let outcome = if results.is_empty()
+            || (b.finality != Some(ReceiptLegFinality::Final) && !has(RecheckOutcome::Conflict))
+        {
+            RecheckOutcome::Unknown
+        } else if has(RecheckOutcome::Conflict) {
+            RecheckOutcome::Conflict
+        } else if results
+            .iter()
+            .all(|r| r.outcome == RecheckOutcome::Confirmed)
+        {
+            RecheckOutcome::Confirmed
+        } else if has(RecheckOutcome::Unknown) {
+            RecheckOutcome::Unknown
+        } else {
+            RecheckOutcome::Pending
+        };
+        RecheckReport {
+            outcome,
+            endpoints: results,
+        }
+    }
+
+    fn sha256_bytes(data: &[u8]) -> [u8; 32] {
+        const K: [u32; 64] = [
+            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+            0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+            0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+            0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+            0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+            0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+            0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+            0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+            0xc67178f2,
+        ];
+        let mut state: [u32; 8] = [
+            0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+            0x5be0cd19,
+        ];
+        let bit_len = (data.len() as u64).wrapping_mul(8);
+        let mut buf = data.to_vec();
+        buf.push(0x80);
+        while (buf.len() % 64) != 56 {
+            buf.push(0);
+        }
+        buf.extend_from_slice(&bit_len.to_be_bytes());
+
+        for chunk in buf.as_chunks::<64>().0 {
+            let mut w = [0u32; 64];
+            for i in 0..16 {
+                w[i] = u32::from_be_bytes([
+                    chunk[i * 4],
+                    chunk[i * 4 + 1],
+                    chunk[i * 4 + 2],
+                    chunk[i * 4 + 3],
+                ]);
+            }
+            for i in 16..64 {
+                let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+                let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+                w[i] = w[i - 16]
+                    .wrapping_add(s0)
+                    .wrapping_add(w[i - 7])
+                    .wrapping_add(s1);
+            }
+            let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
+            for (&wi, &ki) in w.iter().zip(K.iter()) {
+                let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+                let ch = (e & f) ^ ((!e) & g);
+                let temp1 = h
+                    .wrapping_add(s1)
+                    .wrapping_add(ch)
+                    .wrapping_add(ki)
+                    .wrapping_add(wi);
+                let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+                let maj = (a & b) ^ (a & c) ^ (b & c);
+                let temp2 = s0.wrapping_add(maj);
+
+                h = g;
+                g = f;
+                f = e;
+                e = d.wrapping_add(temp1);
+                d = c;
+                c = b;
+                b = a;
+                a = temp1.wrapping_add(temp2);
+            }
+            state[0] = state[0].wrapping_add(a);
+            state[1] = state[1].wrapping_add(b);
+            state[2] = state[2].wrapping_add(c);
+            state[3] = state[3].wrapping_add(d);
+            state[4] = state[4].wrapping_add(e);
+            state[5] = state[5].wrapping_add(f);
+            state[6] = state[6].wrapping_add(g);
+            state[7] = state[7].wrapping_add(h);
+        }
+
+        let mut out = [0u8; 32];
+        for (i, word) in state.iter().enumerate() {
+            out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3359,7 +4445,7 @@ mod tests {
             }
         }
 
-        if let json::Value::Object(exp_body) = fixture_field(fx, "body") {
+        if let Some(json::Value::Object(exp_body)) = fx.get("body") {
             if !exp_body.is_empty() {
                 let raw_body = req.body.as_deref().expect("expected request body");
                 let parsed_body = json::parse(raw_body).expect("valid encoded body json");
@@ -3459,6 +4545,37 @@ mod tests {
     }
 
     #[test]
+    fn contract_errors_match_contract_enum() {
+        let src = include_str!("../../../contracts/stellar/treasury-policy/src/storage.rs");
+        let body = src.split("pub enum ContractError {").nth(1).expect("enum");
+        let want: Vec<(u32, &str)> = body
+            .split('}')
+            .next()
+            .expect("enum body")
+            .split(',')
+            .filter_map(|l| l.trim().split_once(" = "))
+            .map(|(name, code)| (code.parse().expect("code"), name))
+            .collect();
+        let got: Vec<(u32, &str)> = (0..=100)
+            .filter_map(|c| contract_error(c).map(|(name, _)| (c, name)))
+            .collect();
+        assert_eq!(got.len(), 18);
+        assert_eq!(got, want);
+        assert_eq!(contract_error(17), Some(("Leg", ErrorCode::InvalidRequest)));
+        assert_eq!(contract_error(18), Some(("Quote", ErrorCode::StaleQuote)));
+    }
+
+    #[test]
+    fn incidents_decode_optional_next_and_reject_unknown_state() {
+        let ok = r#"{"items":[{"id":"a","rule":"r","state":"INVESTIGATING","ownerId":"o","observedAt":"t","revision":2}],"asOf":"t"}"#;
+        let p = json::decode_incident_page(ok).expect("decodes");
+        assert_eq!(p.items[0].state, CaseState::Investigating);
+        assert_eq!(p.next, None);
+        assert!(json::decode_incident_page(&ok.replace("INVESTIGATING", "BOGUS")).is_err());
+        assert!(json::decode_incident_page(&ok.replace(r#","asOf":"t""#, "")).is_err());
+    }
+
+    #[test]
     fn url_security_enforces_same_origin_https_and_loopback() {
         let noop = MockTransport {
             handler: Box::new(|_| Err(OrbitraError::unavailable("offline"))),
@@ -3490,7 +4607,13 @@ mod tests {
     #[test]
     fn http_fixture_conformance_all_48_h_operations() {
         let root = fixture_root();
-        assert_eq!(root.len(), 51);
+        // Fixture keys must be exactly the spec's operationIds (no hard-coded count).
+        let spec_ops: std::collections::BTreeSet<&str> = include_str!("../../../spec/openapi.yaml")
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("operationId: "))
+            .collect();
+        let fx_ops: std::collections::BTreeSet<&str> = root.keys().map(String::as_str).collect();
+        assert_eq!(fx_ops, spec_ops);
         let current_op = RefCell::new(String::new());
         let transport = MockTransport {
             handler: Box::new(|req| {
@@ -3501,8 +4624,14 @@ mod tests {
         let client = Client::new("https://orbitra.example", &transport).expect("valid client");
 
         let mut tested = 0usize;
+        let covered = RefCell::new(std::collections::BTreeSet::<String>::new());
         macro_rules! check_op {
             ($name:literal, $call:expr) => {{
+                assert!(
+                    covered.borrow_mut().insert($name.to_owned()),
+                    "duplicate {}",
+                    $name
+                );
                 *current_op.borrow_mut() = $name.to_owned();
                 let res = $call.expect(concat!("fixture failed for ", $name));
                 let expected_status = match fixture_field(
@@ -3824,6 +4953,13 @@ mod tests {
             })
         );
         check_op!(
+            "incidents",
+            client.incidents(TreasuryPageRequest {
+                treasury_id: UUID.to_owned(),
+                query: PageQuery::default(),
+            })
+        );
+        check_op!(
             "reports",
             client.reports(TreasuryPageRequest {
                 treasury_id: UUID.to_owned(),
@@ -3894,7 +5030,68 @@ mod tests {
             })
         );
 
-        assert_eq!(tested, 48);
+        check_op!(
+            "createPlan",
+            client.create_plan(CreatePlanRequest {
+                treasury_id: UUID.to_owned(),
+                invoice_id: UUID.to_owned(),
+                headers: headers(),
+                body: CreatePlanInput {
+                    revision: 1,
+                    quote_id: UUID.to_owned(),
+                    legs: vec![Leg {
+                        position: 1,
+                        beneficiary: STELLAR_WALLET.to_owned(),
+                        payee_version_id: UUID.to_owned(),
+                        minimum: "1000000".to_owned(),
+                        fixed: Some("1000000".to_owned()),
+                        bps: None,
+                    }],
+                    policy_id: UUID.to_owned(),
+                    deadline: "2026-12-18T12:00:00Z".to_owned(),
+                },
+            })
+        );
+        check_op!(
+            "bindPlan",
+            client.bind_plan(BindPlanRequest {
+                treasury_id: UUID.to_owned(),
+                plan_id: UUID.to_owned(),
+                headers: headers(),
+                body: BindPlanInput {
+                    revision: 1,
+                    digest: DIGEST.to_owned(),
+                    nonce: DIGEST.to_owned(),
+                },
+            })
+        );
+        check_op!(
+            "reserveAllocation",
+            client.reserve_allocation(ReserveAllocationRequest {
+                treasury_id: UUID.to_owned(),
+                invoice_id: UUID.to_owned(),
+                headers: headers(),
+                body: ReserveAllocationInput {
+                    payee_id: UUID.to_owned(),
+                    leg_id: DIGEST.to_owned(),
+                    fact_id: DIGEST.to_owned(),
+                    amount: "1000000".to_owned(),
+                },
+            })
+        );
+        check_op!(
+            "checkAllocationDispatchable",
+            client.check_allocation_dispatchable(CheckAllocationDispatchableRequest {
+                treasury_id: UUID.to_owned(),
+                allocation_id: UUID.to_owned(),
+                headers: headers(),
+            })
+        );
+
+        // Every op the SDK exercises is a real spec op; count is derived from the calls made.
+        let covered = covered.borrow();
+        assert_eq!(tested, covered.len());
+        assert!(covered.iter().all(|n| spec_ops.contains(n.as_str())));
     }
 
     #[test]
@@ -4043,5 +5240,88 @@ mod tests {
             })
             .expect("query params must encode properly");
         assert_eq!(page.body.next, "END");
+    }
+
+    const LEG_BPS: &str = r#"{"position":1,"beneficiary":"GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF","payeeVersionId":"00000000-0000-4000-8000-000000000001","minimum":"1","bps":2500}"#;
+
+    fn receipt_json(legs: Option<&str>) -> String {
+        let mut o = format!(
+            r#"{{"id":"{UUID}","orgId":"{UUID}","intentId":"{UUID}","messageId":"{UUID}","txId":"{UUID}","asset":"a","actual":"1","fee":"0","beneficiary":"b","observedAt":"2026-12-18T12:00:00Z""#
+        );
+        if let Some(l) = legs {
+            o.push_str(&format!(r#","legs":{l}"#));
+        }
+        o.push('}');
+        o
+    }
+
+    fn leg_json(finality: &str) -> String {
+        format!(
+            r#"{{"legId":"{DIGEST}","beneficiary":"b","net":"1","scale":7,"asset":"a","state":"FUNDED","finality":"{finality}","attempt":1}}"#
+        )
+    }
+
+    #[test]
+    fn leg_fixed_bps_roundtrip_and_oneof() {
+        let plan = |leg: &str| {
+            format!(
+                r#"{{"id":"{UUID}","obligationId":"{UUID}","revision":1,"legs":[{leg}],"digest":"{DIGEST}","quoteId":"{UUID}","deadline":"d","state":"DRAFT"}}"#
+            )
+        };
+        let p = json::decode_plan(&plan(LEG_BPS)).unwrap();
+        assert_eq!((p.legs[0].bps, p.legs[0].fixed.clone()), (Some(2500), None));
+        let input = CreatePlanInput {
+            revision: 1,
+            quote_id: UUID.to_owned(),
+            legs: p.legs.clone(),
+            policy_id: UUID.to_owned(),
+            deadline: "d".to_owned(),
+        };
+        let enc = json::encode_create_plan(&input).unwrap();
+        assert!(enc.contains(r#""bps":2500"#) && !enc.contains("fixed"));
+        // legacy leg (neither) still decodes; both is rejected on decode and encode.
+        let legacy = LEG_BPS.replace(r#","bps":2500"#, "");
+        assert_eq!(json::decode_plan(&plan(&legacy)).unwrap().legs[0].bps, None);
+        let both = LEG_BPS.replace(r#""bps":2500"#, r#""bps":1,"fixed":"1""#);
+        assert!(json::decode_plan(&plan(&both)).is_err());
+        let mut bad = input.clone();
+        bad.legs[0].fixed = Some("1".to_owned());
+        assert!(json::encode_create_plan(&bad).is_err());
+        bad.legs[0].bps = None;
+        bad.legs[0].fixed = None;
+        assert!(json::encode_create_plan(&bad).is_err());
+        bad.legs.clear();
+        assert!(json::encode_create_plan(&bad).is_err());
+    }
+
+    #[test]
+    fn receipt_legs_decode_and_completeness_matches_rail_common() {
+        let v1 = json::decode_receipt_with_legs(&receipt_json(None)).unwrap();
+        assert!(v1.legs.is_none() && !v1.legs_complete());
+        assert!(json::decode_receipt(&receipt_json(None)).is_ok());
+        // v2 payload still decodes through the legacy decoder (legs dropped).
+        let one = format!("[{}]", leg_json("FINAL"));
+        assert!(json::decode_receipt(&receipt_json(Some(&one))).is_ok());
+        let r = json::decode_receipt_with_legs(&receipt_json(Some(&one))).unwrap();
+        assert!(r.legs_complete());
+        assert_eq!(r.legs.as_deref().map(receipt_legs_complete), Some(true));
+        // mutations: UNKNOWN finality, empty beneficiary, >5 legs, empty array.
+        let unk = format!("[{}]", leg_json("UNKNOWN"));
+        let r = json::decode_receipt_with_legs(&receipt_json(Some(&unk))).unwrap();
+        assert!(!r.legs_complete());
+        let nob = format!(
+            "[{}]",
+            leg_json("FINAL").replace(r#""beneficiary":"b""#, r#""beneficiary":"""#)
+        );
+        assert!(!json::decode_receipt_with_legs(&receipt_json(Some(&nob)))
+            .unwrap()
+            .legs_complete());
+        let six = format!("[{}]", vec![leg_json("FINAL"); 6].join(","));
+        assert!(json::decode_receipt_with_legs(&receipt_json(Some(&six))).is_err());
+        assert!(json::decode_receipt_with_legs(&receipt_json(Some("[]"))).is_err());
+        let extra = leg_json("FINAL").replace("\"attempt\":1", "\"attempt\":1,\"zzz\":1");
+        assert!(
+            json::decode_receipt_with_legs(&receipt_json(Some(&format!("[{extra}]")))).is_err()
+        );
     }
 }

@@ -35,7 +35,7 @@
   next: PAUSED
   actor: ADMIN
   evidence: pause event
-  budget: block dispatch
+  budget: treasury-wide pause blocks new approvals, holds and dispatch; policy version unchanged
   label: New transfers paused
   event: orbitra.policy.paused.v1
   terminal: false
@@ -50,7 +50,7 @@
   next: ACTIVE
   actor: ADMIN
   evidence: resume event within window
-  budget: revalidate all
+  budget: treasury-wide unpause; every dispatch revalidates
   label: Policy resumed
   event: orbitra.policy.active.v1
   terminal: false
@@ -66,7 +66,7 @@
   next: REVOKED
   actor: ADMIN
   evidence: revoke or supersede event
-  budget: void unspent approvals
+  budget: revoke flags the version so its approvals are unusable; holds stay counted until void or expiry
   label: Policy revoked
   event: orbitra.policy.revoked.v1
   terminal: true
@@ -549,6 +549,309 @@
   budget: debit claim
   label: Claim applied
   event: orbitra.recovery.spent.v1
+  terminal: true
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-037
+  machine: supplier
+  prior:
+  - NONE
+  next: PROPOSED
+  actor: MEMBER
+  evidence: maker submitted payee network address and one-use control proof request
+  budget: none
+  label: Payee proposed
+  event: orbitra.supplier.proposed.v2
+  terminal: false
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-038
+  machine: supplier
+  prior:
+  - PROPOSED
+  next: VERIFIED
+  actor: OPERATOR
+  evidence: independent operator verified one-use proof of network address control
+  budget: none
+  label: Payee verified
+  event: orbitra.supplier.verified.v2
+  terminal: false
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-039
+  machine: supplier
+  prior:
+  - VERIFIED
+  next: SUPERSEDED
+  actor: ADMIN
+  evidence: authorized maker change creating a new immutable payee version
+  budget: invalidate unsubmitted approvals
+  label: Payee superseded
+  event: orbitra.supplier.superseded.v2
+  terminal: true
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-040
+  machine: supplier
+  prior:
+  - VERIFIED
+  next: SUSPENDED
+  actor: ADMIN
+  evidence: investigator hold event
+  budget: invalidate unsubmitted approvals
+  label: Payee suspended
+  event: orbitra.supplier.suspended.v2
+  terminal: true
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-041
+  machine: obligation
+  prior:
+  - NONE
+  next: OPEN
+  actor: MEMBER
+  evidence: maker recorded invoice obligation with face amount
+  budget: none
+  label: Invoice open
+  event: orbitra.obligation.open.v2
+  terminal: false
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-042
+  machine: obligation
+  prior:
+  - OPEN
+  - PARTIAL
+  next: RESERVED
+  actor: MEMBER
+  evidence: maker request, dedupe key and allowed remaining amount within plan
+  budget: hold remaining capacity
+  label: Obligation reserved
+  event: orbitra.obligation.reserved.v2
+  terminal: false
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-043
+  machine: obligation
+  prior:
+  - RESERVED
+  next: OPEN
+  actor: CLOCK
+  evidence: confirmed unused cancellation or expiry with no accepted credit
+  budget: release only unused capacity
+  label: Reservation released
+  event: orbitra.obligation.open.v2
+  terminal: false
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-044
+  machine: obligation
+  prior:
+  - RESERVED
+  next: PARTIAL
+  actor: CLOCK
+  evidence: confirmed unused cancellation or expiry with prior accepted credit
+  budget: release only unused capacity
+  label: Reservation released
+  event: orbitra.obligation.partial.v2
+  terminal: false
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-045
+  machine: obligation
+  prior:
+  - RESERVED
+  next: IN_FLIGHT
+  actor: OPERATOR
+  evidence: operator authorization and source finality evidence
+  budget: retain hold
+  label: Payment in flight
+  event: orbitra.obligation.in_flight.v2
+  terminal: false
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-046
+  machine: obligation
+  prior:
+  - IN_FLIGHT
+  next: FINANCE_ACCEPTANCE_PENDING
+  actor: ENGINE
+  evidence: proven eligible beneficiary outcome and matched verified net amount
+  budget: freeze further payments on invoice
+  label: Awaiting finance acceptance
+  event: orbitra.obligation.finance_acceptance_pending.v2
+  terminal: false
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-047
+  machine: obligation
+  prior:
+  - FINANCE_ACCEPTANCE_PENDING
+  next: PARTIAL
+  actor: REVIEW
+  evidence: independent finance operator accepted verified net and exact evidence revision with remainder due
+  budget: reduce due by accepted net once
+  label: Invoice partly paid
+  event: orbitra.obligation.partial.v2
+  terminal: false
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-048
+  machine: obligation
+  prior:
+  - FINANCE_ACCEPTANCE_PENDING
+  next: PAID
+  actor: REVIEW
+  evidence: independent finance operator accepted verified net and exact evidence revision with zero due
+  budget: reduce due by accepted net once
+  label: Invoice paid
+  event: orbitra.obligation.paid.v2
+  terminal: false
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-049
+  machine: obligation
+  prior:
+  - FINANCE_ACCEPTANCE_PENDING
+  next: DISPUTED
+  actor: REVIEW
+  evidence: finance rejection or contradictory fact
+  budget: hold invoice
+  label: Invoice disputed
+  event: orbitra.obligation.disputed.v2
+  terminal: false
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-050
+  machine: obligation
+  prior:
+  - DISPUTED
+  next: FINANCE_ACCEPTANCE_PENDING
+  actor: REVIEW
+  evidence: distinct investigator resolution with authoritative evidence
+  budget: require new review
+  label: Awaiting finance acceptance
+  event: orbitra.obligation.finance_acceptance_pending.v2
+  terminal: false
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-051
+  machine: obligation
+  prior:
+  - PAID
+  next: CLOSED
+  actor: REVIEW
+  evidence: independent finance operator confirmed zero due and all legs reconciled
+  budget: none
+  label: Invoice closed
+  event: orbitra.obligation.closed.v2
+  terminal: true
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-052
+  machine: plan
+  prior:
+  - NONE
+  next: DRAFT
+  actor: MEMBER
+  evidence: maker drafted ordered legs
+  budget: none
+  label: Plan drafted
+  event: orbitra.plan.draft.v2
+  terminal: false
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-053
+  machine: plan
+  prior:
+  - DRAFT
+  next: APPROVING
+  actor: MEMBER
+  evidence: maker froze ordered terms
+  budget: none
+  label: Plan awaiting approvals
+  event: orbitra.plan.approving.v2
+  terminal: false
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-054
+  machine: plan
+  prior:
+  - APPROVING
+  next: AUTHORIZED
+  actor: ADMIN
+  evidence: distinct signers met approval threshold bound to frozen terms
+  budget: none
+  label: Plan authorized
+  event: orbitra.plan.authorized.v2
+  terminal: false
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-055
+  machine: plan
+  prior:
+  - AUTHORIZED
+  next: LOCKED
+  actor: ENGINE
+  evidence: source reservation succeeded and possible submission began
+  budget: retain hold
+  label: Plan locked
+  event: orbitra.plan.locked.v2
+  terminal: true
+  error: STATE_CONFLICT
+  retry: Replay identical evidence only. Retry action with new attempt after final rejection.
+  atomic: Append Transition and audit, update revision and ledger effects, enqueue outbox in one transaction
+  dedup: tenant + subject + transition + evidenceId
+- id: TR-056
+  machine: plan
+  prior:
+  - DRAFT
+  - APPROVING
+  - AUTHORIZED
+  next: SUPERSEDED
+  actor: MEMBER
+  evidence: pre-dispatch amendment superseding the plan and voiding old signatures
+  budget: release unused hold
+  label: Plan superseded
+  event: orbitra.plan.superseded.v2
   terminal: true
   error: STATE_CONFLICT
   retry: Replay identical evidence only. Retry action with new attempt after final rejection.

@@ -693,3 +693,246 @@ fn pure_rust_crypto_and_frozen_strkey_vectors() {
     assert!(parse_evm_address(SEPOLIA_EXECUTOR).is_ok());
     assert!(parse_evm_address(SEPOLIA_LZ_LABS_DVN).is_ok());
 }
+
+mod f04_final_credit_tests {
+    use super::*;
+    use crate::observe::{
+        observe_oft_strict, parse_lz_scan_fixture_json, verify_oft_final_credit,
+        LzDestinationReceiveEvent, LzFinalEvidence, LzObservationContext, LzScanFixture,
+        LzSourceSendEvent,
+    };
+    use crate::packet::{validate_orblz_request, ValidatedOftWiring};
+    use orbitra_rail_common::RailFact;
+
+    const ASSET: &str = ORBLZ_DESTINATION_ASSET_ID;
+    const AMOUNT_SD: u64 = 500_000;
+
+    struct Case {
+        packet: Vec<u8>,
+        wiring: ValidatedOftWiring,
+        send: LzSourceSendEvent,
+        scan: LzScanFixture,
+        recv: LzDestinationReceiveEvent,
+    }
+
+    fn case() -> Case {
+        let cfg = sample_route_config();
+        let wiring = cfg.validate().unwrap();
+        let fee = OftMessagingFee {
+            native_fee: DEFAULT_STELLAR_QUOTE_STROOPS,
+            zro_fee: 0,
+        };
+        let packet = validate_and_build_packet(
+            &cfg,
+            &sample_send_param(5_000_000),
+            &fee,
+            DEFAULT_STELLAR_QUOTE_STROOPS,
+            2_187_525,
+            7,
+            true,
+        )
+        .unwrap();
+        let guid = hex_encode_prefixed(&parse_guid(&packet).unwrap().guid);
+        let phash = format!("0x{}", "22".repeat(32));
+        let to = sample_beneficiary_str().to_owned();
+        let scan = parse_lz_scan_fixture_json(&format!(
+            r#"{{"guid":"{guid}","pathway":{{"srcEid":40600,"dstEid":40161}},"status":{{"name":"DELIVERED"}},"source":{{"tx":{{"txHash":"0xsrc"}}}},"destination":{{"tx":{{"txHash":"0xdst"}}}}}}"#
+        ))
+        .unwrap();
+        Case {
+            packet,
+            wiring,
+            send: LzSourceSendEvent {
+                guid: guid.clone(),
+                src_eid: STELLAR_TESTNET_EID,
+                dst_eid: SEPOLIA_EID,
+                tx_hash: "0xsrc".into(),
+                height: "42".into(),
+                block_hash: "0xblk".into(),
+                payload_hash: phash.clone(),
+                recipient: to.clone(),
+                amount_sd: AMOUNT_SD,
+                fee: "100".into(),
+                observed_at: "2026-12-17T00:00:00Z".into(),
+            },
+            scan,
+            recv: LzDestinationReceiveEvent {
+                guid,
+                src_eid: STELLAR_TESTNET_EID,
+                dst_eid: SEPOLIA_EID,
+                network: NetworkId::Eip15511155111,
+                tx_hash: "0xdst".into(),
+                payload_hash: phash,
+                recipient: to,
+                amount_received_ld: AMOUNT_SD.to_string(),
+                fee: "0".into(),
+                observed_at: "2026-12-17T00:00:05Z".into(),
+            },
+        }
+    }
+
+    fn ev<'a>(c: &'a Case, asset: &'a str, transfer_amount: &'a String) -> LzFinalEvidence<'a> {
+        LzFinalEvidence {
+            packet: &c.packet,
+            wiring: &c.wiring,
+            asset,
+            transfer_amount,
+        }
+    }
+
+    fn verdict(c: &Case, asset: &str, transferred: &str) -> Result<[u8; 32], &'static str> {
+        verify_oft_final_credit(
+            &c.send,
+            &c.scan,
+            &c.recv,
+            &ev(c, asset, &transferred.to_owned()),
+        )
+    }
+
+    #[test]
+    fn f04_matching_guid_peer_amount_and_transfer_credits() {
+        let c = case();
+        assert!(verdict(&c, ASSET, "500000").is_ok());
+        let ctx = LzObservationContext {
+            org_id: "o".into(),
+            treasury_id: "t".into(),
+            intent_id: "i".into(),
+            observed_at: "2026-12-17T00:00:10Z".into(),
+        };
+        let amount = "500000".to_owned();
+        let res = observe_oft_strict(
+            &ctx,
+            &c.send,
+            &c.scan,
+            Some(&c.recv),
+            Some(&ev(&c, ASSET, &amount)),
+        )
+        .unwrap();
+        assert!(!res.disputed && res.facts.iter().any(|f| matches!(f, RailFact::Credit(_))));
+    }
+
+    #[test]
+    fn f04_rejects_peer_compose_reverse_usdc_transfer_dust_and_missing_evidence() {
+        let c = case();
+        // wrong peer: wiring for a different Sepolia peer
+        let other = OftRouteConfig::default_frozen_for_peers(
+            &sample_stellar_peer(),
+            "0x5555555555555555555555555555555555555555",
+        )
+        .validate()
+        .unwrap();
+        let mut bad_peer = case();
+        bad_peer.wiring = other;
+        assert_eq!(verdict(&bad_peer, ASSET, "500000"), Err("LZ_PEER_MISMATCH"));
+        // compose payload appended to the packet
+        let mut compose = case();
+        compose.packet.push(0xAA);
+        assert_eq!(
+            verdict(&compose, ASSET, "500000"),
+            Err("LZ_COMPOSE_UNSUPPORTED")
+        );
+        // reverse direction: eids swapped in the packet
+        let mut rev = case();
+        rev.packet[9..13].copy_from_slice(&SEPOLIA_EID.to_be_bytes());
+        rev.packet[45..49].copy_from_slice(&STELLAR_TESTNET_EID.to_be_bytes());
+        assert_eq!(verdict(&rev, ASSET, "500000"), Err("LZ_REVERSE_DIRECTION"));
+        // USDC or any non-ORBLZ destination token
+        assert_eq!(
+            verdict(&c, "runtime:USDC:OFT", "500000"),
+            Err("LZ_ASSET_UNSUPPORTED")
+        );
+        // token transfer must equal the packet amount: short, none, over
+        for transferred in ["499999", "0", "500001"] {
+            assert_eq!(verdict(&c, ASSET, transferred), Err("LZ_TRANSFER_MISMATCH"));
+        }
+        // GUID in the packet differs from the sent GUID
+        let mut guid = case();
+        guid.send.guid = format!("0x{}", "33".repeat(32));
+        guid.scan.guid = guid.send.guid.clone();
+        guid.recv.guid = guid.send.guid.clone();
+        assert_eq!(verdict(&guid, ASSET, "500000"), Err("LZ_GUID_MISMATCH"));
+        // packet amount differs from the sent and credited amount
+        let mut amt = case();
+        amt.send.amount_sd = AMOUNT_SD - 1;
+        amt.recv.amount_received_ld = (AMOUNT_SD - 1).to_string();
+        assert_eq!(verdict(&amt, ASSET, "499999"), Err("LZ_AMOUNT_MISMATCH"));
+        // packet beneficiary differs from the credited recipient
+        let mut who = case();
+        who.send.recipient = "0x000000000000000000000000000000000000dead".into();
+        who.recv.recipient = who.send.recipient.clone();
+        assert_eq!(verdict(&who, ASSET, "500000"), Err("LZ_AMOUNT_MISMATCH"));
+        // zero amount is dust-like: rejected
+        let mut dust = case();
+        dust.send.amount_sd = 0;
+        assert_eq!(verdict(&dust, ASSET, "0"), Err("LZ_AMOUNT_MISMATCH"));
+        // delivered with no final evidence never credits
+        let ctx = LzObservationContext {
+            org_id: "o".into(),
+            treasury_id: "t".into(),
+            intent_id: "i".into(),
+            observed_at: "2026-12-17T00:00:10Z".into(),
+        };
+        let res = observe_oft_strict(&ctx, &c.send, &c.scan, Some(&c.recv), None).unwrap();
+        assert_eq!(res.dispute_code, Some("LZ_MISSING_FINAL_EVIDENCE"));
+        assert!(!res.facts.iter().any(|f| matches!(f, RailFact::Credit(_))));
+        // a failed strict check produces a dispute and no credit
+        let amount = "1".to_owned();
+        let res = observe_oft_strict(
+            &ctx,
+            &c.send,
+            &c.scan,
+            Some(&c.recv),
+            Some(&ev(&c, ASSET, &amount)),
+        )
+        .unwrap();
+        assert_eq!(res.dispute_code, Some("LZ_TRANSFER_MISMATCH"));
+        assert!(!res.facts.iter().any(|f| matches!(f, RailFact::Credit(_))));
+    }
+
+    #[test]
+    fn f04_orblz_request_is_directed_transfer_of_orblz_only() {
+        let ok = validate_orblz_request(
+            STELLAR_TESTNET_EID,
+            SEPOLIA_EID,
+            ORBLZ_SOURCE_ASSET_ID,
+            "TRANSFER",
+        );
+        assert_eq!(ok, Ok(()));
+        assert!(matches!(
+            validate_orblz_request(
+                SEPOLIA_EID,
+                STELLAR_TESTNET_EID,
+                ORBLZ_SOURCE_ASSET_ID,
+                "TRANSFER"
+            ),
+            Err(LayerZeroError::EidSwap { .. })
+        ));
+        assert_eq!(
+            validate_orblz_request(
+                STELLAR_TESTNET_EID,
+                SEPOLIA_EID,
+                "runtime:USDC:SAC",
+                "TRANSFER"
+            ),
+            Err(LayerZeroError::UnsupportedAsset)
+        );
+        assert_eq!(
+            validate_orblz_request(
+                STELLAR_TESTNET_EID,
+                SEPOLIA_EID,
+                "runtime:ORBAX:ITS",
+                "TRANSFER"
+            ),
+            Err(LayerZeroError::UnsupportedAsset)
+        );
+        assert_eq!(
+            validate_orblz_request(
+                STELLAR_TESTNET_EID,
+                SEPOLIA_EID,
+                ORBLZ_SOURCE_ASSET_ID,
+                "TRANSFER_AND_ACTION"
+            ),
+            Err(LayerZeroError::UnsupportedAction)
+        );
+    }
+}

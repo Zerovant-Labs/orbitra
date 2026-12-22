@@ -160,3 +160,111 @@
   source: approved manifest or local profile
   visibility: server
   rotation: approved revision
+- name: ORBITRA_WEBHOOK_SECRET_KEY
+  type: secret
+  required: optional
+  default: unset refuses webhook secret operations
+  owner: operator
+  validation: 64 hex characters, API only
+  source: secret environment variable
+  visibility: server
+  rotation: only with re-registration of every webhook endpoint
+- name: ORBITRA_VAULT_EVM
+  type: evm-address
+  required: testnet
+  default: unset never credits a CCTP mint
+  owner: operator
+  validation: nonzero, indexer
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_REFERENCE_DEPOSIT_EVM
+  type: evm-address
+  required: testnet
+  default: unset never credits a CCTP mint
+  owner: operator
+  validation: nonzero, indexer
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_LZ_SEPOLIA_OFT
+  type: evm-address
+  required: testnet
+  default: unset
+  owner: operator
+  validation: nonzero, indexer
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_AXELAR_TOKEN_ID
+  type: hex32
+  required: optional
+  default: unset
+  owner: operator
+  validation: nonzero, required with the registration set
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_AXELAR_EPOCH
+  type: hex32
+  required: optional
+  default: zero
+  owner: operator
+  validation: 32 bytes hex
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_AXELAR_SALT
+  type: hex32
+  required: optional
+  default: unset
+  owner: operator
+  validation: all five registration values or none
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_AXELAR_STELLAR_TOKEN
+  type: hex32
+  required: optional
+  default: unset
+  owner: operator
+  validation: all five registration values or none
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_AXELAR_STELLAR_MANAGER
+  type: hex32
+  required: optional
+  default: unset
+  owner: operator
+  validation: all five registration values or none
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_AXELAR_SEPOLIA_TOKEN
+  type: evm-address
+  required: optional
+  default: unset
+  owner: operator
+  validation: all five registration values or none
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_AXELAR_SEPOLIA_MANAGER
+  type: evm-address
+  required: optional
+  default: unset
+  owner: operator
+  validation: all five registration values or none
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
+- name: ORBITRA_MAX_SOROBAN_FEE_STROOPS
+  type: u32
+  required: optional
+  default: '50000000'
+  owner: operator
+  validation: whole number of stroops; anything else refuses every Soroban prepare
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision

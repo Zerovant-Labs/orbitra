@@ -4,9 +4,13 @@ use orbitra_rail_common::{
 };
 
 use crate::message::{
-    hex_encode_prefixed, parse_canonical_amount, sha256, SEPOLIA_DOMAIN, SEPOLIA_NATIVE_ASSET_ID,
-    SEPOLIA_USDC_ASSET_ID, STANDARD_MIN_FINALITY_THRESHOLD, STELLAR_NATIVE_ASSET_ID,
-    STELLAR_TESTNET_DOMAIN, STELLAR_USDC_ASSET_ID,
+    hex_encode_prefixed, message_to_stellar_units, parse_canonical_amount, sha256, CctpError,
+    SEPOLIA_DOMAIN, SEPOLIA_NATIVE_ASSET_ID, SEPOLIA_USDC_ASSET_ID,
+    STANDARD_MIN_FINALITY_THRESHOLD, STELLAR_NATIVE_ASSET_ID, STELLAR_TESTNET_DOMAIN,
+    STELLAR_USDC_ASSET_ID,
+};
+use crate::prepare::{
+    reconcile_fee_components, require_allowance_cleared, require_burn_delta, FeeComponents,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,8 +29,13 @@ pub struct CircleObservationContext {
     pub incident_id: String,
     pub expected_beneficiary: String,
     pub expected_burned_amount: String,
+    pub expected_forwarder: String,
     pub max_fee: String,
     pub observed_at: String,
+    /// Source-token balance (before, after) the burn, in that token's own units. `Some` is enforced as exact gross; `None` means unobserved.
+    pub burn_balance: Option<(u64, u64)>,
+    /// Allowance still granted to the messenger after the burn. `Some(n)` must be 0; `None` means unobserved.
+    pub residual_allowance: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +58,7 @@ pub struct ReceiveMessageLog {
     pub amount_received: String,
     pub fee_executed: String,
     pub finality_threshold: u32,
+    pub forwarder: String,
     pub outcome: Outcome,
 }
 
@@ -121,6 +131,25 @@ pub fn parse_attestation_fixture_json(input: &str) -> Result<AttestationReceipt,
     })
 }
 
+/// Bind an attestation to the exact message bytes: hash and nonce must both match.
+pub fn bind_attestation_to_message(
+    att: &AttestationReceipt,
+    raw: &[u8],
+) -> Result<crate::message::CctpV2Message, crate::message::CctpError> {
+    use crate::message::{decode_v2, CctpError};
+    if att.status != "complete" {
+        return Err(CctpError::InvalidProof("attestation not complete"));
+    }
+    if sha256(raw) != att.message_hash {
+        return Err(CctpError::InvalidProof("attestation message hash mismatch"));
+    }
+    let msg = decode_v2(raw)?;
+    if msg.nonce != att.nonce {
+        return Err(CctpError::InvalidProof("attestation nonce mismatch"));
+    }
+    Ok(msg)
+}
+
 pub fn extract_attestation_metadata(att: &AttestationReceipt) -> Metadata {
     Metadata::CircleV2 {
         nonce: att.nonce,
@@ -189,6 +218,9 @@ fn check_observation(
     if recv.beneficiary != ctx.expected_beneficiary {
         return (Outcome::Failed, Some("CCTP_BENEFICIARY_MISMATCH"), None);
     }
+    if recv.forwarder.is_empty() || !recv.forwarder.eq_ignore_ascii_case(&ctx.expected_forwarder) {
+        return (Outcome::Failed, Some("CCTP_FORWARDER_MISMATCH"), None);
+    }
     if recv.finality_threshold < STANDARD_MIN_FINALITY_THRESHOLD {
         return (Outcome::Failed, Some("CCTP_FINALITY_TOO_LOW"), None);
     }
@@ -198,6 +230,50 @@ fn check_observation(
     ) {
         (Ok(a), Ok(b)) if a == b => {}
         _ => return (Outcome::Failed, Some("CCTP_AMOUNT_MISMATCH"), None),
+    }
+    if let Ok(gross) = parse_canonical_amount(&recv.burned_amount) {
+        let gross = u64::try_from(gross).unwrap_or(u64::MAX);
+        if let Some((before, after)) = ctx.burn_balance {
+            // Balances are in source-token units: Stellar USDC has 7 decimals, the message 6.
+            let burned = if exp_src == STELLAR_TESTNET_DOMAIN {
+                message_to_stellar_units(gross)
+                    .ok()
+                    .and_then(|g| u64::try_from(g).ok())
+            } else {
+                Some(gross)
+            };
+            if !burned.is_some_and(|g| require_burn_delta(before, after, g).is_ok()) {
+                return (Outcome::Failed, Some("CCTP_BURN_DELTA_MISMATCH"), None);
+            }
+        }
+        if let Some(residual) = ctx.residual_allowance {
+            if require_allowance_cleared(residual).is_err() {
+                return (Outcome::Failed, Some("CCTP_RESIDUAL_ALLOWANCE"), None);
+            }
+        }
+        // Fee components reconciled with checked math against the signed cap and gross.
+        let fee = parse_canonical_amount(&recv.fee_executed)
+            .ok()
+            .and_then(|f| u64::try_from(f).ok());
+        let cap = parse_canonical_amount(&ctx.max_fee)
+            .ok()
+            .and_then(|f| u64::try_from(f).ok());
+        match (fee, cap) {
+            (Some(provider), Some(cap)) => {
+                let comps = FeeComponents {
+                    provider,
+                    sponsor: 0,
+                };
+                match reconcile_fee_components(gross, comps, cap) {
+                    Err(CctpError::FeeBelowRequired { .. }) => {
+                        return (Outcome::Failed, Some("CCTP_FEE_EXCEEDED"), None)
+                    }
+                    Err(_) => return (Outcome::Failed, Some("CCTP_AMOUNT_MISMATCH"), None),
+                    Ok(_) => {}
+                }
+            }
+            _ => return (Outcome::Failed, Some("CCTP_AMOUNT_MISMATCH"), None),
+        }
     }
     match reconcile_fee_and_credit(
         ctx.route.clone(),
@@ -323,8 +399,11 @@ mod tests {
             incident_id: "inc-1".into(),
             expected_beneficiary: "dest-acct".into(),
             expected_burned_amount: "10000000".into(),
+            expected_forwarder: "0xfwd".into(),
             max_fee: "50000".into(),
             observed_at: "2026-01-01T00:00:00Z".into(),
+            burn_balance: None,
+            residual_allowance: None,
         }
     }
 
@@ -354,6 +433,7 @@ mod tests {
             amount_received: "9950000".into(),
             fee_executed: "50000".into(),
             finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
+            forwarder: "0xfwd".into(),
             outcome,
         }
     }
@@ -449,4 +529,102 @@ mod tests {
             matches!(&out_ben.facts[2], RailFact::Dispute(i) if i.code == "CCTP_BENEFICIARY_MISMATCH")
         );
     }
+}
+
+/// Pre-registered inbound receiver for one approved plan (SET-01).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboundRegistration {
+    pub plan_digest: [u8; 32],
+    pub receiver: String,
+    pub forwarder: String,
+    pub source_domain: u32,
+    pub nonce: [u8; 32],
+    pub min_net: i128,
+    pub max_net: i128,
+    pub used: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InboundAttribution {
+    Credit {
+        index: usize,
+        net: i128,
+    },
+    /// Nonce already consumed: credits zero.
+    Replay,
+    Quarantine(&'static str),
+}
+
+/// Attribute a finalized forwarder mint to exactly one unused registration, from chain events only.
+/// `receiver_delta` is the measured token delta on the receiver. Unsolicited, ambiguous or
+/// mismatched mints quarantine; nothing is swept.
+pub fn attribute_inbound_mint(
+    regs: &[InboundRegistration],
+    recv: &ReceiveMessageLog,
+    hook_plan_digest: [u8; 32],
+    receiver_delta: i128,
+) -> InboundAttribution {
+    if recv.outcome != Outcome::Confirmed {
+        return InboundAttribution::Quarantine("INBOUND_NOT_FINAL");
+    }
+    let hits: Vec<usize> = (0..regs.len())
+        .filter(|&i| regs[i].nonce == recv.nonce && regs[i].source_domain == recv.source_domain)
+        .collect();
+    let i = match hits.as_slice() {
+        [] => return InboundAttribution::Quarantine("INBOUND_UNSOLICITED"),
+        [i] => *i,
+        _ => return InboundAttribution::Quarantine("INBOUND_AMBIGUOUS"),
+    };
+    let r = &regs[i];
+    if r.used {
+        return InboundAttribution::Replay;
+    }
+    if r.forwarder != recv.forwarder
+        || r.receiver != recv.beneficiary
+        || r.plan_digest != hook_plan_digest
+    {
+        return InboundAttribution::Quarantine("INBOUND_MISMATCH");
+    }
+    let minted = match recv.amount_received.parse::<i128>() {
+        Ok(v) => v,
+        Err(_) => return InboundAttribution::Quarantine("INBOUND_AMOUNT"),
+    };
+    if minted != receiver_delta || minted < r.min_net || minted > r.max_net {
+        return InboundAttribution::Quarantine("INBOUND_AMOUNT");
+    }
+    InboundAttribution::Credit {
+        index: i,
+        net: minted,
+    }
+}
+
+/// Evidence for one proposed USDC corridor (SET-17). Every field is a recorded result, not a default.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CorridorEvidence {
+    pub official_support: Option<bool>,
+    pub deployment_verified: Option<bool>,
+    pub asset_verified: Option<bool>,
+    pub fees_reconciled: Option<bool>,
+    pub fresh_mint_receipt: Option<bool>,
+    pub delay_drill: Option<bool>,
+    pub beneficiary_recovery_drill: Option<bool>,
+}
+
+/// Returns the first missing or failed check; `Ok` only if all seven passed. Missing result fails the gate.
+pub fn corridor_gate(e: &CorridorEvidence) -> Result<(), &'static str> {
+    let checks = [
+        ("CORRIDOR_OFFICIAL_SUPPORT", e.official_support),
+        ("CORRIDOR_DEPLOYMENT", e.deployment_verified),
+        ("CORRIDOR_ASSET", e.asset_verified),
+        ("CORRIDOR_FEES", e.fees_reconciled),
+        ("CORRIDOR_FRESH_MINT", e.fresh_mint_receipt),
+        ("CORRIDOR_DELAY_DRILL", e.delay_drill),
+        ("CORRIDOR_RECOVERY_DRILL", e.beneficiary_recovery_drill),
+    ];
+    for (code, v) in checks {
+        if v != Some(true) {
+            return Err(code);
+        }
+    }
+    Ok(())
 }

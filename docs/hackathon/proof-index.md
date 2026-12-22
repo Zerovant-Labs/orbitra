@@ -67,6 +67,19 @@ All records observed `2026-12-18T17:00:30Z`, `result: PASSED`, `commit: 563cc694
 - `approve(minimum=50000 < rules.minimum=100000)` -> `HostError: Error(Contract, #7)` (Budget)
 - `reserve(gross=40000000 unapproved)` -> `HostError: Error(Contract, #8)` (Approval)
 
+## Revision-Specific Proof Matrix (`REL-20`)
+
+One row per enabled route. Every proof below is `HISTORICAL R2.1` (commit `563cc69461721fc04ed391f0e806f5b3ff4a2f8f`). No row has a current-revision proof: the R3 re-proofs are `PENDING`, and this page makes no claim that the current build matches R2.1 bytecode.
+
+| Route | Revision / proof status | Assets | Direction | Authority | Positive proof | Negative proof | Recovery |
+|---|---|---|---|---|---|---|---|
+| `cctp-stellar-sepolia-usdc-v1` | `R2.1` historical; current `PENDING` | USDC (7 decimals Stellar, 6 Sepolia) | Stellar -> Sepolia | Soroban `TreasuryPolicy` approval, reservation and dispatch | [L03](../../evidence/lead/live/L03.json) `COMPLETED` | [L05](../../evidence/lead/live/L05.json): Soroban `--send=no` simulations rejected dust (`#6`), minimum (`#7`) and unapproved reserve (`#8`); duplicate `receiveCctp` reverted on Sepolia | Supported for `REFERENCE_DEPOSIT` only: [L04](../../evidence/lead/live/L04.json) `RECLAIMED` |
+| `cctp-sepolia-stellar-usdc-v1` | `R2.1` historical; current `PENDING` | USDC | Sepolia -> Stellar | Sepolia EOA signature (assisted funding); no Stellar policy enforcement | [L02](../../evidence/lead/live/L02.json) | None recorded | Unsupported |
+| `oft-stellar-sepolia-orblz-v1` | `R2.1` historical; current `PENDING` | `ORBLZ` test token | Stellar -> Sepolia only | Soroban `TreasuryPolicy` dispatch | [L06](../../evidence/lead/live/L06.json) | [L05](../../evidence/lead/live/L05.json): non-endpoint `lzReceive` reverted on Sepolia | Unsupported |
+| `its-stellar-sepolia-orbax-v1` | `R2.1` historical; current `PENDING` | `ORBAX` test token | Stellar -> Sepolia only | Soroban `TreasuryPolicy` dispatch | [L07](../../evidence/lead/live/L07.json) | None recorded | Unsupported |
+
+"None recorded" means no expected-failure proof exists for that route, not that none was attempted. A capability shown as enabled in the app needs all of these columns filled for the revision it runs, or an explicit `Unsupported` result.
+
 ## Fresh R3 Live Proofs (`L-R3-01`..`L-R3-13`)
 
 Overall status: **`PENDING`**. Partial live runs recorded locally under untracked `evidence/r3/` on `https://orbitra.zerovant-labs.tech` (`2026-12-20`) are listed below; the complete `13/13` matrix awaits final partner execution and timelock elapsed verification.

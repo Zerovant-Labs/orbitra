@@ -1,0 +1,10 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "case": "LIQ-11",
+  "result": "PASS (local sim)",
+  "test": "liq_11_counts_denominator_and_pending_never_success,liq_11_rows_outside_30_day_window_excluded",
+  "expected": "30-day submitted/delivered/action-complete/delayed/unresolved/recovered counts with explicit denominator; pending never success",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; no live proof."
+}

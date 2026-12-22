@@ -2,6 +2,8 @@
 
 Use `@orbitra/sdk` in TypeScript and `orbitra_sdk::Client` in Rust with OpenAPI-generated types.
 
+The R4 SDKs report API version `1.4.0` (`SDK_API_VERSION`). They add governance, limits, risk, evidence, invoice, mandate, inbound, settlement plan, routing, agent tool, funding and forecast operations. They are private workspace packages, tested only against local fixtures.
+
 ## Prerequisites
 
 - Same-origin HTTPS base URL (except localhost) and `timeoutMs: 10000`.
@@ -25,6 +27,8 @@ try {
 ## Expected result
 
 GET requests retry at most twice with jitter respecting `Retry-After`. Writes never auto-retry.
+
+Incident methods are `incidents`, `assignIncident` and `resolveIncident` in TypeScript. They follow `spec/openapi.yaml`, but the server has no incident routes yet, so calls fail with `NOT_FOUND`.
 
 ## Failure path
 

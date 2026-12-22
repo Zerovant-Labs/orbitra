@@ -1,0 +1,30 @@
+{
+  "task": "F05",
+  "mode": "LOCAL",
+  "generation": 1,
+  "lane": "E05",
+  "baseSha": "bf5b76936b34546865ce1ce725c29d3f1c3491eb",
+  "productSha": "cadb497860a157a63c360fa8b1cee24980b57782",
+  "branch": "work/F05/g1",
+  "changedPaths": ["crates/rail-axelar/src/observe.rs", "tests/e05/E05-A.rs", "evidence/r4/tasks/F05.json", "planning/continuation/execution/checkpoints/F05/g1.md"],
+  "authority": {"lease": "F05 g1 LOCAL_ONLY (control d3e4962)", "exceptions": []},
+  "initialGap": "Baseline verify-worker E05 passes (15 rail-axelar tests). observe_its checks internal consistency only: src/hub/recv token ids must agree with each other but are never compared with the registered ORBAX token id, epoch or minted Sepolia token; hub_payload None (GMP status alone) is accepted; rpc.rs always passes hub_payload None. A USDC-like token id consistent across events would be accepted.",
+  "change": "Added observe_its_bound + ItsBinding{report, epoch} in observe.rs. Legacy observe_its kept unchanged in behaviour (delegates to shared inner fn) so rpc.rs and old tests still compile. Bound variant disputes with AXELAR_STALE_EPOCH, AXELAR_TOKEN_ID_MISMATCH, AXELAR_MESSAGE_ONLY_PROOF, AXELAR_MINT_MISMATCH after the existing chain/command/payload/amount checks. Reverse direction fails existing AXELAR_CHAIN_MISMATCH. Error status gives AXELAR_GMP_ERROR with no credit or recovery fact.",
+  "registrationRs": "No change needed: verify_manager already enforces token id, salt/epoch, NativeInterchainToken manager type, trusted chains, ORBAX symbol/decimals and zero extra minters.",
+  "commands": [
+    {"cmd": "env -u ORBITRA_ORIGIN bash scripts/verify-worker.sh E05", "baseline": "exit 0, 15 rail-axelar + 4 soroban-axelar", "after": "exit 0, 22 rail-axelar + 4 soroban-axelar"},
+    {"cmd": "cargo check --locked --offline --workspace --all-targets", "result": "exit 0"},
+    {"cmd": "cargo test --locked --offline -p orbitra-rail-axelar f05_", "result": "7 passed"}
+  ],
+  "mutationChecks": ["salt compare inverted -> 3+ tests fail", "token id compare inverted -> tests fail", "hub_payload requirement removed -> f05_gmp_status_alone fails", "mint check removed -> f05_wrong_or_missing_minted_token fails", "extra result ignored -> 3 tests fail"],
+  "reasonCodes": ["AXELAR_STALE_EPOCH", "AXELAR_TOKEN_ID_MISMATCH", "AXELAR_MESSAGE_ONLY_PROOF", "AXELAR_MINT_MISMATCH", "AXELAR_CHAIN_MISMATCH", "AXELAR_GMP_ERROR"],
+  "limits": [
+    "NOT enforced on the production observation path: crates/rail-axelar/src/rpc.rs (outside packet) still calls legacy observe_its with hub_payload None and does not supply the Sepolia minted token address (ItsDestinationReceivedEvent has no token address field). Follow-up: extend F05 write list to rpc.rs and E05-B.rs, or new E05 packet, to call observe_its_bound with the verified ManagerVerificationReport, current epoch, hub payload and recv token.",
+    "SET-16 (API/UI/SDK rejection of inbound action, ORBAX reverse, ORBLZ USDC and message-only proof, evidence age and health) lives in crates/api (E06) and apps/web, packages/sdk (E08/E07): OPEN, only rail-side rejection reasons added here.",
+    "Minted token comes from a caller-supplied value; nothing here reads the Sepolia receive log.",
+    "Recovery: rail exposes no recovery operation and Error status never credits; recovery capability flags live outside this packet."
+  ],
+  "unavailable": ["live Axelar evidence", "Docker daemon", "Stellar CLI", "peer E08 reproduction on a distinct session"],
+  "migrationImpact": "Additive: new fn and struct, new dispute codes. observe_its signature and behaviour unchanged. Roll back by not calling observe_its_bound.",
+  "env": "ORBITRA_ORIGIN unset for verify (slot exports 3006; unrelated api tests hard-code 3000)"
+}

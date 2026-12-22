@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { EMPTY_STATE_COPY, FIXTURE_IDS, TOAST_COPY, buildReportSnapshot, useTreasury } from "../../client";
+import { EMPTY_STATE_COPY, FIXTURE_IDS, TOAST_COPY, buildJournalExport, exposureFromLedger, snapshotDigest, useTreasury } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { Asset, Button, Card, Empty, Icon, Stat, Table, Toolbar, ToolbarSpacer, Pill } from "../primitives";
 
@@ -41,15 +41,16 @@ export function LedgerView() {
   const [picked, setPicked] = useState<string | null>(null);
   const active = picked && assets.includes(picked) ? picked : assets[0] ?? null;
   const shown = active ? entries.filter((e) => e.asset === active) : [];
+  const journal = buildJournalExport(entries, state.lastObservedAt, Date.now());
+  const exposure = active ? exposureFromLedger(entries, active) : null;
   const exportButton = (
     <Button
       variant="primary"
       disabled={!reportGuard.allowed}
-      onClick={() =>
-        downloadJsonSnapshot("orbitra-ledger-report.json", buildReportSnapshot(state), () =>
-          setToast(TOAST_COPY.downloaded)
-        )
-      }
+      onClick={async () => {
+        const digest = await snapshotDigest(journal);
+        downloadJsonSnapshot("orbitra-ledger-report.json", { ...journal, digest }, () => setToast(TOAST_COPY.downloaded));
+      }}
     >
       <Icon name="download" size={15} /> Download report
     </Button>
@@ -94,6 +95,17 @@ export function LedgerView() {
           />
         </div>
 
+        {exposure ? (
+          <div className="grid g3" aria-label="Exposure for the selected asset">
+            <Stat label="Uncommitted" value={exposure.uncommitted.toString()} foot="Observed minus reserved. In-flight is not deducted again." icon="ledger" />
+            <Stat label="Reserved" value={exposure.reserved.toString()} foot="Held for approved intents" icon="ledger" />
+            <Stat label="In flight" value={exposure.inFlight.toString()} foot="Already debited, not yet received" icon="ledger" />
+            <Stat label="Unresolved" value={exposure.unresolved.toString()} foot="Funded claims awaiting action" icon="ledger" />
+            <Stat label="Settled" value={exposure.settled.toString()} foot="Delivered and applied" icon="ledger" />
+            <Stat label="Recovered" value={exposure.recovered.toString()} foot="Returned to a beneficiary" icon="ledger" />
+          </div>
+        ) : null}
+
         <Card className="flush table-card" aria-labelledby="led-entries-h">
           <div className="card-heading">
             <h3 id="led-entries-h">Entries</h3>
@@ -117,12 +129,24 @@ export function LedgerView() {
 
         <Card aria-labelledby="led-disc-h">
           <div className="card-heading"><h3 id="led-disc-h">Discrepancies</h3></div>
-          <p className="small">This view does not compute discrepancies. Compare these postings with chain evidence before relying on them.</p>
+          {journal.duplicatePostingKeys.length > 0 ? (
+            <p className="small" role="alert">Duplicate posting keys were excluded from totals: {journal.duplicatePostingKeys.length}.</p>
+          ) : null}
+          {journal.assets.map((a) => (
+            <p key={a.asset} className="small num" title={a.asset}>
+              {shortAsset(a.asset)}: debits {a.debits}, credits {a.credits}, {a.balanced ? "balanced" : "NOT balanced"}.
+            </p>
+          ))}
+          <p className="small">Totals come from the loaded postings only. Compare them with chain evidence before relying on them.</p>
         </Card>
 
         <Card aria-labelledby="led-exp-h">
           <div className="card-heading"><h3 id="led-exp-h">Export</h3></div>
           <p className="small">Download a private report for this treasury. Store it securely.</p>
+          {journal.stale ? (
+            <p className="small" role="status">This snapshot is older than 15 minutes or has no observation time. The export is marked stale.</p>
+          ) : null}
+          <p className="small">The file is a snapshot with a digest. It is not verified offline; verify it against the service.</p>
           <div className="flex wraprow" style={{ marginTop: 15 }}>{exportButton}</div>
         </Card>
       </div>

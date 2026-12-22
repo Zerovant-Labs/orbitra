@@ -1,10 +1,10 @@
 use crate::auth::{format_utc_rfc3339, format_uuid_v4, hex_prefixed, sha256};
 use crate::treasury::{
     action_code, derive_scoped_hash, network_str, parse_canonical_amount, parse_hex32,
-    parse_rfc3339_utc_seconds, parse_uuid_bytes, route_code, AccountRow, AuditRow, BackendConfig,
-    BackendState, BackendStore, BalanceObsRow, DelegationRow, GovernanceAction, IntentAggregate,
+    parse_rfc3339_utc_seconds, route_code, AccountRow, AuditRow, BackendState, BackendStore,
+    BalanceObsRow, DelegationRow, GovernanceAction, IdemClaim, IntentAggregate,
     IssuedLinkChallenge, LedgerRow, PolicyRow, PreparationRecord, ProposalRow, QuoteRow,
-    TreasuryRow, DEFAULT_EPOCH_HEX, SECONDS_PER_DAY, SEPOLIA_CHAIN_ID, ZERO_HASH,
+    TreasuryRow, SECONDS_PER_DAY,
 };
 use orbitra_rail_common::{
     AccountBinding, Action, AgentProposal, Approval, ApprovalState, AttemptState, AuditEvent,
@@ -25,6 +25,28 @@ const MIGRATION_0004_SQL: &str = include_str!("../../../migrations/0004_r3_prepa
 const MIGRATION_0005_SQL: &str = include_str!("../../../migrations/0005_r3_observations.sql");
 const MIGRATION_0006_SQL: &str = include_str!("../../../migrations/0006_r3_durable_actions.sql");
 const MIGRATION_0007_SQL: &str = include_str!("../../../migrations/0007_r3_treasury_roles.sql");
+const MIGRATION_0008_SQL: &str = include_str!("../../../migrations/0008_r4_evidence.sql");
+const MIGRATION_0009_SQL: &str = include_str!("../../../migrations/0009_r4_suppliers.sql");
+const MIGRATION_0010_SQL: &str = include_str!("../../../migrations/0010_r4_obligations.sql");
+const MIGRATION_0011_SQL: &str = include_str!("../../../migrations/0011_r4_acceptance.sql");
+const MIGRATION_0012_SQL: &str = include_str!("../../../migrations/0012_r4_incidents.sql");
+const MIGRATION_0013_SQL: &str = include_str!("../../../migrations/0013_r4_shares.sql");
+const MIGRATION_0014_SQL: &str = include_str!("../../../migrations/0014_r4_review_fixes.sql");
+const MIGRATION_0016_SQL: &str = include_str!("../../../migrations/0016_r4_burn_snapshot.sql");
+const MIGRATION_0017_SQL: &str = include_str!("../../../migrations/0017_r4_treasury_members.sql");
+const MIGRATION_0018_SQL: &str =
+    include_str!("../../../migrations/0018_r4_payment_consumption.sql");
+const MIGRATION_0019_SQL: &str = include_str!("../../../migrations/0019_r4_alloc_legs.sql");
+const MIGRATION_0021_SQL: &str = include_str!("../../../migrations/0021_r4_b01_b02.sql");
+const MIGRATION_0022_SQL: &str = include_str!("../../../migrations/0022_r4_b03_b07.sql");
+const MIGRATION_0023_SQL: &str = include_str!("../../../migrations/0023_r4_b08_c04.sql");
+const MIGRATION_0024_SQL: &str = include_str!("../../../migrations/0024_r4_b04_c03.sql");
+const MIGRATION_0025_SQL: &str = include_str!("../../../migrations/0025_r4_b05_b06.sql");
+const MIGRATION_0026_SQL: &str = include_str!("../../../migrations/0026_r4_b09_c06.sql");
+const MIGRATION_0027_SQL: &str = include_str!("../../../migrations/0027_r4_c01_c02_c05.sql");
+const MIGRATION_0028_SQL: &str = include_str!("../../../migrations/0028_intent_binding.sql");
+const MIGRATION_0029_SQL: &str = include_str!("../../../migrations/0029_secrets_assisted.sql");
+const MIGRATION_0032_SQL: &str = include_str!("../../../migrations/0032_r4_proposer_auth.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -218,12 +240,26 @@ pub struct BroadcastClaimRow {
 
 #[derive(Clone, Debug)]
 pub enum BroadcastClaimOutcome {
-    Claimed { treasury_id: Option<String> },
-    IdemReplay { http_status: u16, body_json: String },
+    Claimed {
+        treasury_id: Option<String>,
+    },
+    IdemReplay {
+        http_status: u16,
+        body_json: String,
+    },
     IdemConflict,
     NotFound,
     Conflict,
     Forbidden,
+    /// The dispatch route was frozen after the preparation was issued.
+    Frozen,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaymentOutcome {
+    Consumed,
+    Duplicate,
+    Disputed,
 }
 
 #[derive(Clone, Debug)]
@@ -367,6 +403,481 @@ impl PgStore {
         })
     }
 
+    /// Upsert the latest probe for a route (newest observation wins).
+    pub async fn record_route_probe(
+        &self,
+        org_id: &str,
+        probe: &crate::health::ProbeObs,
+    ) -> Result<(), String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("probe begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        sqlx::query(
+            "INSERT INTO orb_route_probe (org_id, route_id, observed_at, outcome, finality_lag_secs) \
+             VALUES ($1::uuid, $2, to_timestamp($3::double precision), $4, $5) \
+             ON CONFLICT (org_id, route_id) DO UPDATE SET observed_at = EXCLUDED.observed_at, \
+               outcome = EXCLUDED.outcome, finality_lag_secs = EXCLUDED.finality_lag_secs \
+             WHERE orb_route_probe.observed_at <= EXCLUDED.observed_at",
+        )
+        .bind(org_id)
+        .bind(&probe.route_id)
+        .bind(probe.observed_at_secs as f64)
+        .bind(probe.outcome.as_db())
+        .bind(i64::try_from(probe.finality_lag_secs).unwrap_or(i64::MAX))
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("record route probe: {e}"))?;
+        tx.commit().await.map_err(|e| format!("probe commit: {e}"))
+    }
+
+    pub async fn route_health(
+        &self,
+        org_id: &str,
+        route_id: &str,
+        now_secs: u64,
+    ) -> Result<crate::health::RouteHealth, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("route health begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let row = sqlx::query(
+            "SELECT EXTRACT(EPOCH FROM observed_at)::bigint AS at, outcome, finality_lag_secs \
+             FROM orb_route_probe WHERE org_id = $1::uuid AND route_id = $2",
+        )
+        .bind(org_id)
+        .bind(route_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| format!("route probe query: {e}"))?;
+        let open: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*)::bigint FROM orb_incident WHERE org_id = $1::uuid AND NOT closed",
+        )
+        .bind(org_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| format!("open incident count: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("route health commit: {e}"))?;
+        let probe = row.map(|r| crate::health::ProbeObs {
+            route_id: route_id.to_owned(),
+            observed_at_secs: u64::try_from(r.get::<i64, _>("at")).unwrap_or(0),
+            outcome: crate::health::ProbeOutcome::from_db(&r.get::<String, _>("outcome")),
+            finality_lag_secs: u64::try_from(r.get::<i64, _>("finality_lag_secs")).unwrap_or(0),
+        });
+        Ok(crate::health::route_health(
+            probe.as_ref(),
+            usize::try_from(open).unwrap_or(0),
+            now_secs,
+        ))
+    }
+
+    /// One case per subject. A repeat notification bumps chronology only; `escalate` is true at most
+    /// once per escalation interval.
+    pub async fn notify_operator_case(
+        &self,
+        org_id: &str,
+        treasury_id: &str,
+        subject_key: &str,
+        reason: &str,
+        owner: &str,
+        now_secs: u64,
+    ) -> Result<crate::health::CaseNotice, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("case begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let id = format_uuid_v4(
+            &sha256(format!("orb_operator_case|{org_id}|{subject_key}").as_bytes())[..16],
+        );
+        let row = sqlx::query(
+            "INSERT INTO orb_operator_case (id, org_id, treasury_id, subject_key, reason, owner, \
+               first_seen, last_seen, next_review) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, to_timestamp($7::double precision), \
+               to_timestamp($7::double precision), to_timestamp(($7 + $8)::double precision)) \
+             ON CONFLICT (org_id, subject_key) DO UPDATE SET \
+               last_seen = GREATEST(orb_operator_case.last_seen, EXCLUDED.last_seen), \
+               notify_count = orb_operator_case.notify_count + 1 \
+             RETURNING id::text AS id, notify_count, (xmax = 0) AS created, \
+               EXTRACT(EPOCH FROM last_escalated_at)::bigint AS esc, status",
+        )
+        .bind(&id)
+        .bind(org_id)
+        .bind(treasury_id)
+        .bind(subject_key)
+        .bind(reason)
+        .bind(owner)
+        .bind(now_secs as i64)
+        .bind(crate::health::CASE_REVIEW_SECS as i64)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| format!("notify operator case: {e}"))?;
+        let last_esc: Option<i64> = row.get("esc");
+        let open = row.get::<String, _>("status") == "OPEN";
+        let escalate = open
+            && crate::health::should_escalate(
+                last_esc.and_then(|v| u64::try_from(v).ok()),
+                now_secs,
+            );
+        if escalate {
+            sqlx::query(
+                "UPDATE orb_operator_case SET last_escalated_at = to_timestamp($2::double precision) \
+                 WHERE id = $1::uuid",
+            )
+            .bind(row.get::<String, _>("id"))
+            .bind(now_secs as f64)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("case escalate: {e}"))?;
+        }
+        tx.commit().await.map_err(|e| format!("case commit: {e}"))?;
+        Ok(crate::health::CaseNotice {
+            case_id: row.get("id"),
+            created: row.get("created"),
+            notify_count: u32::try_from(row.get::<i32, _>("notify_count")).unwrap_or(u32::MAX),
+            escalate,
+        })
+    }
+
+    /// Audited resolution of an operator case. Returns false when already resolved or absent.
+    pub async fn resolve_operator_case(
+        &self,
+        org_id: &str,
+        case_id: &str,
+        actor: &str,
+        note: &str,
+        now_secs: u64,
+    ) -> Result<bool, String> {
+        self.resolve_row(true, org_id, case_id, actor, note, now_secs)
+            .await
+    }
+
+    /// Audited incident reset; the incident row and its evidence stay, only `closed` and resolution change.
+    pub async fn resolve_incident(
+        &self,
+        org_id: &str,
+        incident_id: &str,
+        actor: &str,
+        note: &str,
+        now_secs: u64,
+    ) -> Result<bool, String> {
+        self.resolve_row(false, org_id, incident_id, actor, note, now_secs)
+            .await
+    }
+
+    async fn resolve_row(
+        &self,
+        is_case: bool,
+        org_id: &str,
+        id: &str,
+        actor: &str,
+        note: &str,
+        now_secs: u64,
+    ) -> Result<bool, String> {
+        if note.trim().is_empty() || actor.trim().is_empty() {
+            return Err("resolution requires actor and note".to_owned());
+        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("resolve begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let sql = if is_case {
+            "UPDATE orb_operator_case SET status = 'RESOLVED', resolved_at = to_timestamp($3::double precision), \
+             resolution = $4, resolved_by = $5 WHERE org_id = $1::uuid AND id = $2::uuid AND status = 'OPEN'"
+        } else {
+            "UPDATE orb_incident SET closed = true, resolved_at = to_timestamp($3::double precision), \
+             resolution = $4, resolved_by = $5 WHERE org_id = $1::uuid AND id = $2::uuid AND NOT closed"
+        };
+        let n = sqlx::query(sql)
+            .bind(org_id)
+            .bind(id)
+            .bind(now_secs as f64)
+            .bind(note)
+            .bind(actor)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("resolve row: {e}"))?
+            .rows_affected();
+        tx.commit()
+            .await
+            .map_err(|e| format!("resolve commit: {e}"))?;
+        Ok(n == 1)
+    }
+
+    /// EVD-06: consume one stable external payment id exactly once, whatever the provider version.
+    /// The primary key serialises concurrent callers. A repeat with the same amount is a duplicate;
+    /// a different amount marks the row DISPUTED (first amount kept) and consumes nothing new.
+    pub async fn consume_payment(
+        &self,
+        org_id: &str,
+        stable_payment_id: &str,
+        asset: &str,
+        amount: &str,
+        provider_version: &str,
+        claim: Option<&IdemClaim>,
+    ) -> Result<PaymentOutcome, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("consume begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        if let Some(claim) = claim {
+            claim_idem(&mut tx, claim).await?;
+        }
+        let inserted = sqlx::query(
+            "INSERT INTO orb_payment_consumption (org_id, stable_payment_id, asset, amount, first_provider_version, state) \
+             VALUES ($1::uuid, $2, $3, $4::numeric, $5, 'CONSUMED') ON CONFLICT (org_id, stable_payment_id) DO NOTHING",
+        )
+        .bind(org_id)
+        .bind(stable_payment_id)
+        .bind(asset)
+        .bind(amount)
+        .bind(provider_version)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("consume insert: {e}"))?
+        .rows_affected();
+        let outcome = if inserted == 1 {
+            PaymentOutcome::Consumed
+        } else {
+            // Lock the winner row; the amount comparison and the dispute flip are one statement.
+            let (same_asset, same_amount): (bool, bool) = sqlx::query_as(
+                "SELECT asset = $3, amount = $4::numeric FROM orb_payment_consumption \
+                 WHERE org_id = $1::uuid AND stable_payment_id = $2 FOR UPDATE",
+            )
+            .bind(org_id)
+            .bind(stable_payment_id)
+            .bind(asset)
+            .bind(amount)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| format!("consume read: {e}"))?;
+            if same_asset && same_amount {
+                PaymentOutcome::Duplicate
+            } else {
+                sqlx::query(
+                    "UPDATE orb_payment_consumption SET state = 'DISPUTED', conflicting_amount = COALESCE(conflicting_amount, $3::numeric) \
+                     WHERE org_id = $1::uuid AND stable_payment_id = $2",
+                )
+                .bind(org_id)
+                .bind(stable_payment_id)
+                .bind(amount)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("consume dispute: {e}"))?;
+                PaymentOutcome::Disputed
+            }
+        };
+        tx.commit()
+            .await
+            .map_err(|e| format!("consume commit: {e}"))?;
+        Ok(outcome)
+    }
+
+    /// GOV-10: grant (or re-grant) a read-only treasury narrowing. Org-scoped by RLS.
+    pub async fn upsert_treasury_member(
+        &self,
+        org_id: &str,
+        treasury_id: &str,
+        user_id: &str,
+        granted_by: &str,
+    ) -> Result<(), String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("member begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        sqlx::query(
+            "INSERT INTO orb_treasury_member (org_id, treasury_id, user_id, role, granted_by) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, 'AUDITOR', $4::uuid) \
+             ON CONFLICT (org_id, treasury_id, user_id) DO UPDATE SET revoked_at = NULL, granted_by = EXCLUDED.granted_by",
+        )
+        .bind(org_id)
+        .bind(treasury_id)
+        .bind(user_id)
+        .bind(granted_by)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("upsert member: {e}"))?;
+        tx.commit().await.map_err(|e| format!("member commit: {e}"))
+    }
+
+    /// GOV-10: revoke a narrowing. Returns false when none was active. Row stays as evidence.
+    pub async fn revoke_treasury_member(
+        &self,
+        org_id: &str,
+        treasury_id: &str,
+        user_id: &str,
+    ) -> Result<bool, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("member begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let n = sqlx::query(
+            "UPDATE orb_treasury_member SET revoked_at = now() \
+             WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND user_id = $3::uuid AND revoked_at IS NULL",
+        )
+        .bind(org_id)
+        .bind(treasury_id)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("revoke member: {e}"))?
+        .rows_affected();
+        tx.commit()
+            .await
+            .map_err(|e| format!("member commit: {e}"))?;
+        Ok(n == 1)
+    }
+
+    /// GOV-10: active narrowings of one org as (treasury_id, user_id).
+    pub async fn list_treasury_members(
+        &self,
+        org_id: &str,
+    ) -> Result<Vec<(String, String)>, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("member begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT treasury_id::text, user_id::text FROM orb_treasury_member \
+             WHERE org_id = $1::uuid AND revoked_at IS NULL ORDER BY treasury_id, user_id",
+        )
+        .bind(org_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| format!("list members: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("member commit: {e}"))?;
+        Ok(rows)
+    }
+
+    /// Persist one operator-approved share. The token itself is never stored, only its digest.
+    pub async fn insert_share(
+        &self,
+        r: &crate::reports::ShareRec,
+        claim: Option<&IdemClaim>,
+    ) -> Result<(), String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("share begin: {e}"))?;
+        normalize_tx(&mut tx, &r.org_id).await?;
+        if let Some(claim) = claim {
+            claim_idem(&mut tx, claim).await?;
+        }
+        sqlx::query(
+            "INSERT INTO orb_share (receipt_id, org_id, treasury_id, intent_id, token_digest, actor_id, \
+               consent_id, projection, created_at, expires_at) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6::uuid, $7::uuid, $8::jsonb, \
+               to_timestamp($9::double precision), to_timestamp($10::double precision))",
+        )
+        .bind(&r.receipt_id)
+        .bind(&r.org_id)
+        .bind(&r.treasury_id)
+        .bind(&r.intent_id)
+        .bind(&r.token_digest)
+        .bind(&r.actor_id)
+        .bind(&r.consent_id)
+        .bind(r.projection.to_string())
+        .bind(r.created_at_secs as f64)
+        .bind(r.expires_at_secs as f64)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("insert share: {e}"))?;
+        tx.commit().await.map_err(|e| format!("share commit: {e}"))
+    }
+
+    /// Revoke a share in this treasury. Repeats keep the first revocation. False when no such share.
+    pub async fn revoke_share(
+        &self,
+        org_id: &str,
+        treasury_id: &str,
+        receipt_id: &str,
+        actor_id: &str,
+        now_secs: u64,
+        claim: Option<&IdemClaim>,
+    ) -> Result<bool, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("revoke begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        if let Some(claim) = claim {
+            claim_idem(&mut tx, claim).await?;
+        }
+        let n = sqlx::query(
+            "UPDATE orb_share SET revoked_at = COALESCE(revoked_at, to_timestamp($4::double precision)), \
+               revoked_by = COALESCE(revoked_by, $5::uuid) \
+             WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND receipt_id = $3::uuid",
+        )
+        .bind(org_id)
+        .bind(treasury_id)
+        .bind(receipt_id)
+        .bind(now_secs as f64)
+        .bind(actor_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("revoke share: {e}"))?
+        .rows_affected();
+        // Nothing revoked: roll the key back too, so a repeat gets the same answer.
+        if n == 1 {
+            tx.commit()
+                .await
+                .map_err(|e| format!("revoke commit: {e}"))?;
+        }
+        Ok(n == 1)
+    }
+
+    /// Public lookup: projection text for the exact unexpired, unrevoked receipt id + token digest.
+    pub async fn lookup_share(
+        &self,
+        receipt_id: &str,
+        token_digest: &str,
+        now_secs: u64,
+    ) -> Result<Option<String>, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("lookup begin: {e}"))?;
+        sqlx::query("SET LOCAL ROLE orbitra_runtime")
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("lookup role: {e}"))?;
+        let out: Option<String> = sqlx::query_scalar(
+            "SELECT orb_share_lookup($1::uuid, $2, to_timestamp($3::double precision))",
+        )
+        .bind(receipt_id)
+        .bind(token_digest)
+        .bind(now_secs as f64)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| format!("lookup share: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("lookup commit: {e}"))?;
+        Ok(out)
+    }
+
     pub async fn ensure_schema(&self) -> Result<(), String> {
         let mut conn = self
             .pool
@@ -461,6 +972,213 @@ impl PgStore {
                     .await
                     .map_err(|e| format!("apply 0007_r3_treasury_roles.sql failed: {e}"))?;
             }
+            let has_inbox_evidence: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns \
+                 WHERE table_schema = 'public' AND table_name = 'orb_inbox' AND column_name = 'evidence_digest')",
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| format!("schema check 0008 failed: {e}"))?;
+            if !has_inbox_evidence {
+                sqlx::raw_sql(MIGRATION_0008_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0008_r4_evidence.sql failed: {e}"))?;
+            }
+            let has_suppliers: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_supplier')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0009 failed: {e}"))?;
+            if has_suppliers.is_none() {
+                sqlx::raw_sql(MIGRATION_0009_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0009_r4_suppliers.sql failed: {e}"))?;
+            }
+            let has_invoices: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_invoice')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0010 failed: {e}"))?;
+            if has_invoices.is_none() {
+                sqlx::raw_sql(MIGRATION_0010_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0010_r4_obligations.sql failed: {e}"))?;
+            }
+            let has_decisions: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_finance_decision')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0011 failed: {e}"))?;
+            if has_decisions.is_none() {
+                sqlx::raw_sql(MIGRATION_0011_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0011_r4_acceptance.sql failed: {e}"))?;
+            }
+            let has_probes: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_route_probe')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0012 failed: {e}"))?;
+            if has_probes.is_none() {
+                sqlx::raw_sql(MIGRATION_0012_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0012_r4_incidents.sql failed: {e}"))?;
+            }
+            // 0013 and 0014 are idempotent (IF NOT EXISTS / DROP+CREATE / OR REPLACE), so they run each start.
+            sqlx::raw_sql(MIGRATION_0013_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0013_r4_shares.sql failed: {e}"))?;
+            // 0014 is idempotent (DROP/CREATE IF [NOT] EXISTS), so it simply runs each start.
+            sqlx::raw_sql(MIGRATION_0014_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0014_r4_review_fixes.sql failed: {e}"))?;
+            // 0016 is idempotent (IF NOT EXISTS / DROP+CREATE POLICY), so it runs each start.
+            sqlx::raw_sql(MIGRATION_0016_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0016_r4_burn_snapshot.sql failed: {e}"))?;
+            // 0017 is idempotent (IF NOT EXISTS / DROP+CREATE POLICY), so it runs each start.
+            sqlx::raw_sql(MIGRATION_0017_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0017_r4_treasury_members.sql failed: {e}"))?;
+            // 0018 is idempotent (IF NOT EXISTS / DROP+CREATE POLICY), so it runs each start.
+            sqlx::raw_sql(MIGRATION_0018_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0018_r4_payment_consumption.sql failed: {e}"))?;
+            // 0019 is idempotent (DROP/CREATE IF [NOT] EXISTS, OR REPLACE), so it runs each start.
+            sqlx::raw_sql(MIGRATION_0019_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0019_r4_alloc_legs.sql failed: {e}"))?;
+            // Applied once: DROP POLICY would deadlock with a serving instance.
+            let applied: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_governance_proposal')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0021 failed: {e}"))?;
+            if applied.is_none() {
+                sqlx::raw_sql(MIGRATION_0021_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0021_r4_b01_b02.sql failed: {e}"))?;
+            }
+            // Applied once: its DROP TRIGGER / DROP POLICY would deadlock with a serving instance.
+            let applied: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_risk_decision')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0022 failed: {e}"))?;
+            if applied.is_none() {
+                sqlx::raw_sql(MIGRATION_0022_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0022_r4_b03_b07.sql failed: {e}"))?;
+            }
+            // 0023 is one transaction, so its last table marks it applied. Re-running its policy
+            // and grant statements on every start would deadlock against live traffic.
+            let has_deliveries: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_webhook_delivery')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0023 failed: {e}"))?;
+            if has_deliveries.is_none() {
+                sqlx::raw_sql(MIGRATION_0023_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0023_r4_b08_c04.sql failed: {e}"))?;
+            }
+            let has_tool_proposals: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_tool_proposal')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0024 failed: {e}"))?;
+            if has_tool_proposals.is_none() {
+                sqlx::raw_sql(MIGRATION_0024_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0024_r4_b04_c03.sql failed: {e}"))?;
+            }
+            // Applied once: DROP POLICY would deadlock with a serving instance.
+            let applied: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_settlement_adapter')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0025 failed: {e}"))?;
+            if applied.is_none() {
+                sqlx::raw_sql(MIGRATION_0025_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0025_r4_b05_b06.sql failed: {e}"))?;
+            }
+            let has_forecasts: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_forecast')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0026 failed: {e}"))?;
+            if has_forecasts.is_none() {
+                sqlx::raw_sql(MIGRATION_0026_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0026_r4_b09_c06.sql failed: {e}"))?;
+            }
+            let has_pools: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_funding_pool')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0027 failed: {e}"))?;
+            if has_pools.is_none() {
+                sqlx::raw_sql(MIGRATION_0027_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0027_r4_c01_c02_c05.sql failed: {e}"))?;
+            }
+            // 0028 adds both columns in one transaction, so one of them stands for both.
+            let has_binding: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orb_intent' AND column_name = 'bound')",
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| format!("schema check 0028 failed: {e}"))?;
+            if !has_binding {
+                sqlx::raw_sql(MIGRATION_0028_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0028_intent_binding.sql failed: {e}"))?;
+            }
+            // 0029 is one transaction, so its column stands for all of it.
+            let has_assisted: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orb_intent' AND column_name = 'assisted_funding')",
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| format!("schema check 0029 failed: {e}"))?;
+            if !has_assisted {
+                sqlx::raw_sql(MIGRATION_0029_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0029_secrets_assisted.sql failed: {e}"))?;
+            }
+            let has_proposer_auth: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orb_intent' AND column_name = 'proposer_auth')",
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| format!("schema check 0032 failed: {e}"))?;
+            if !has_proposer_auth {
+                sqlx::raw_sql(MIGRATION_0032_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0032_r4_proposer_auth.sql failed: {e}"))?;
+            }
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
                 .execute(&mut *conn)
@@ -485,6 +1203,438 @@ impl PgStore {
             .execute(&mut *conn)
             .await;
         res
+    }
+
+    /// Persist one supplier operation atomically (A63). Rows upsert only lifecycle columns on conflict.
+    pub async fn persist_supplier_delta(
+        &self,
+        org_id: &str,
+        d: &crate::suppliers::Delta,
+    ) -> Result<(), String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("supplier begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        if let Some(claim) = &d.claim {
+            claim_idem(&mut tx, claim).await?;
+        }
+        if let Some(b) = &d.batch {
+            sqlx::query(
+                "INSERT INTO orb_invoice_batch (id, org_id, treasury_id, digest, results, created_by, \
+                 created_at) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb, $6::uuid, $7) \
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(&b.id)
+            .bind(org_id)
+            .bind(&b.treasury_id)
+            .bind(&b.digest)
+            .bind(&b.results)
+            .bind(&b.created_by)
+            .bind(b.created_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("invoice batch insert: {e}"))?;
+        }
+        for s in &d.suppliers {
+            let x = &s.supplier;
+            sqlx::query(
+                "INSERT INTO orb_supplier (id, org_id, treasury_id, name, owner_id, created_by, status, revision) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6::uuid, $7, $8) \
+                 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, revision = EXCLUDED.revision",
+            )
+            .bind(&x.id)
+            .bind(org_id)
+            .bind(&x.treasury_id)
+            .bind(&x.name)
+            .bind(&x.owner_id)
+            .bind(&s.created_by)
+            .bind(enum_to_db_str(&x.status)?)
+            .bind(x.revision as i32)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("supplier upsert: {e}"))?;
+        }
+        // Superseded rows first so the one-VERIFIED partial unique index never sees two at once.
+        let mut payees: Vec<&crate::suppliers::PayeeRec> = d.payees.iter().collect();
+        payees.sort_by_key(|p| p.payee.state != orbitra_rail_common::PayeeState::Superseded);
+        for p in payees {
+            let x = &p.payee;
+            sqlx::query(
+                "INSERT INTO orb_payee (id, org_id, treasury_id, supplier_id, version, network, asset, address, state, \
+                   created_by, proof_digest, reviewer, verification_method, verified_at) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9, $10::uuid, $11, $12::uuid, $13, $14::timestamptz) \
+                 ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, proof_digest = EXCLUDED.proof_digest, \
+                   reviewer = EXCLUDED.reviewer, verification_method = EXCLUDED.verification_method, verified_at = EXCLUDED.verified_at",
+            )
+            .bind(&x.id)
+            .bind(org_id)
+            .bind(&p.treasury_id)
+            .bind(&x.supplier_id)
+            .bind(x.version as i32)
+            .bind(enum_to_db_str(&x.network)?)
+            .bind(&x.asset)
+            .bind(&x.address)
+            .bind(enum_to_db_str(&x.state)?)
+            .bind(&p.created_by)
+            .bind(&p.proof_digest)
+            .bind(&p.reviewer)
+            .bind(&p.method)
+            .bind(&p.verified_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("payee upsert: {e}"))?;
+        }
+        for c in &d.challenges {
+            sqlx::query(
+                "INSERT INTO orb_payee_challenge (id, org_id, payee_id, revision, nonce, address, payload, issued_by, expires_at, consumed_at) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8::uuid, to_timestamp($9), \
+                   CASE WHEN $10::bigint IS NULL THEN NULL ELSE to_timestamp($10::bigint) END) \
+                 ON CONFLICT (id) DO UPDATE SET consumed_at = EXCLUDED.consumed_at",
+            )
+            .bind(&c.id)
+            .bind(org_id)
+            .bind(&c.payee_id)
+            .bind(c.revision as i32)
+            .bind(&c.nonce)
+            .bind(&c.address)
+            .bind(format!("{}\n{}", c.request_id, c.payload_b64))
+            .bind(&c.issued_by)
+            .bind(c.expires_at as f64)
+            .bind(c.consumed_at.map(|v| v as i64))
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("payee challenge upsert: {e}"))?;
+        }
+        for (f, bytes) in &d.files {
+            sqlx::query(
+                "INSERT INTO orb_file (id, org_id, treasury_id, storage_key, digest, owner_id, bytes, scan_state, content, created_at) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::uuid, $7, 'STATIC_CHECKED', $8, $9::timestamptz)",
+            )
+            .bind(&f.id)
+            .bind(org_id)
+            .bind(&f.treasury_id)
+            .bind(&f.storage_key)
+            .bind(&f.digest)
+            .bind(&f.owner_id)
+            .bind(f.bytes as i64)
+            .bind(bytes)
+            .bind(&f.created_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("file insert: {e}"))?;
+        }
+        for i in &d.invoices {
+            let x = &i.invoice;
+            let done = sqlx::query(
+                "INSERT INTO orb_invoice (id, org_id, treasury_id, supplier_id, invoice_number, dedupe_key, asset, scale, amount, \
+                   outstanding, due_at, attachment_id, attachment_digest, state, revision, created_by) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9::numeric, $10::numeric, $11::timestamptz, \
+                   $12::uuid, $13, $14, $15, $16::uuid) \
+                 ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, outstanding = EXCLUDED.outstanding, revision = EXCLUDED.revision \
+                   WHERE orb_invoice.revision = EXCLUDED.revision - 1",
+            )
+            .bind(&x.id)
+            .bind(org_id)
+            .bind(&i.treasury_id)
+            .bind(&x.supplier_id)
+            .bind(&x.invoice_number)
+            .bind(&i.dedupe_key)
+            .bind(&x.asset)
+            .bind(x.scale as i32)
+            .bind(&x.amount)
+            .bind(&x.outstanding)
+            .bind(&x.due_at)
+            .bind(&i.attachment_id)
+            .bind(&i.attachment_digest)
+            .bind(enum_to_db_str(&x.state)?)
+            .bind(x.revision as i32)
+            .bind(&i.created_by)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("invoice upsert: {e}"))?;
+            // Compare-and-swap lost: a stale cache must not regress the stored revision.
+            if done.rows_affected() != 1 {
+                return Err("invoice upsert: stale revision".to_owned());
+            }
+        }
+        // Released/accepted rows first so the one-HELD-per-leg index never sees two at once.
+        let mut allocs: Vec<&crate::suppliers::AllocRec> = d.allocations.iter().collect();
+        allocs.sort_by_key(|a| a.state == crate::suppliers::AllocState::Held);
+        for a in allocs {
+            let done = sqlx::query(
+                "INSERT INTO orb_allocation (id, org_id, treasury_id, invoice_id, payee_id, fact_id, leg_id, amount, accepted_amount, state, created_by) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6, $7, $8::numeric, $9::numeric, $10, $11::uuid) \
+                 ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, accepted_amount = EXCLUDED.accepted_amount \
+                   WHERE orb_allocation.state = 'HELD' OR orb_allocation.state = EXCLUDED.state",
+            )
+            .bind(&a.id)
+            .bind(org_id)
+            .bind(&a.treasury_id)
+            .bind(&a.invoice_id)
+            .bind(&a.payee_id)
+            .bind(&a.fact_id)
+            .bind(&a.leg_id)
+            .bind(a.amount.to_string())
+            .bind(a.accepted.map(|v| v.to_string()))
+            .bind(a.state.as_str())
+            .bind(&a.created_by)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("allocation upsert: {e}"))?;
+            if done.rows_affected() != 1 {
+                return Err("allocation upsert: stale state".to_owned());
+            }
+        }
+        for x in &d.decisions {
+            sqlx::query(
+                "INSERT INTO orb_finance_decision (id, org_id, treasury_id, invoice_id, leg_id, fact_id, actor_id, decision, amount, reason, prior_revision) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7::uuid, $8, $9::numeric, $10, $11)",
+            )
+            .bind(&x.id)
+            .bind(org_id)
+            .bind(&x.treasury_id)
+            .bind(&x.invoice_id)
+            .bind(&x.leg_id)
+            .bind(&x.fact_id)
+            .bind(&x.actor_id)
+            .bind(x.decision)
+            .bind(x.amount.to_string())
+            .bind(&x.reason)
+            .bind(x.prior_revision as i32)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("finance decision insert: {e}"))?;
+        }
+        tx.commit()
+            .await
+            .map_err(|e| format!("supplier commit: {e}"))
+    }
+
+    /// Load one organization's supplier state (file bodies stay in the database).
+    pub async fn load_supplier_state(
+        &self,
+        org_id: &str,
+    ) -> Result<crate::suppliers::Delta, String> {
+        use crate::suppliers::{ChallengeRec, Delta, FileRec, PayeeRec, SupplierRec};
+        use orbitra_rail_common::{Payee, Supplier};
+        use sqlx::Row;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("supplier load begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let mut d = Delta::default();
+        for r in sqlx::query(
+            "SELECT id::text, treasury_id::text, name, owner_id::text, created_by::text, status, revision FROM orb_supplier ORDER BY row_no",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| format!("supplier load: {e}"))?
+        {
+            d.suppliers.push(SupplierRec {
+                supplier: Supplier {
+                    id: r.get(0),
+                    treasury_id: r.get(1),
+                    name: r.get(2),
+                    owner_id: r.get(3),
+                    status: enum_from_db_str(&r.get::<String, _>(5))?,
+                    revision: r.get::<i32, _>(6) as u32,
+                },
+                org_id: org_id.to_owned(),
+                created_by: r.get(4),
+            });
+        }
+        for r in sqlx::query(
+            "SELECT id::text, treasury_id::text, supplier_id::text, version, network, asset, address, state, created_by::text, \
+             proof_digest, reviewer::text, verification_method, \
+             to_char(verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM orb_payee ORDER BY row_no",
+        )
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|e| format!("payee load: {e}"))?
+        {
+            d.payees.push(PayeeRec {
+                payee: Payee {
+                    id: r.get(0),
+                    supplier_id: r.get(2),
+                    version: r.get::<i32, _>(3) as u32,
+                    network: enum_from_db_str(&r.get::<String, _>(4))?,
+                    asset: r.get(5),
+                    address: r.get(6),
+                    state: enum_from_db_str(&r.get::<String, _>(7))?,
+                },
+                org_id: org_id.to_owned(),
+                treasury_id: r.get(1),
+                created_by: r.get(8),
+                proof_digest: r.get(9),
+                reviewer: r.get(10),
+                method: r.get(11),
+                verified_at: r.get(12),
+            });
+        }
+        for r in sqlx::query(
+            "SELECT id::text, payee_id::text, revision, nonce, address, payload, issued_by::text, \
+             extract(epoch FROM expires_at)::bigint, extract(epoch FROM consumed_at)::bigint FROM orb_payee_challenge",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| format!("payee challenge load: {e}"))?
+        {
+            let combined: String = r.get(5);
+            let (request_id, payload_b64) = combined.split_once('\n').unwrap_or(("", &combined));
+            d.challenges.push(ChallengeRec {
+                id: r.get(0),
+                org_id: org_id.to_owned(),
+                payee_id: r.get(1),
+                revision: r.get::<i32, _>(2) as u32,
+                nonce: r.get(3),
+                address: r.get(4),
+                payload_b64: payload_b64.to_owned(),
+                request_id: request_id.to_owned(),
+                issued_by: r.get(6),
+                expires_at: r.get::<i64, _>(7) as u64,
+                consumed_at: r.get::<Option<i64>, _>(8).map(|v| v as u64),
+            });
+        }
+        let mut files = Vec::new();
+        for r in sqlx::query(
+            "SELECT id::text, treasury_id::text, storage_key, digest, owner_id::text, bytes, \
+             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM orb_file ORDER BY created_at",
+        )
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|e| format!("file load: {e}"))?
+        {
+            files.push(FileRec {
+                id: r.get(0),
+                org_id: org_id.to_owned(),
+                treasury_id: r.get(1),
+                storage_key: r.get(2),
+                digest: r.get(3),
+                owner_id: r.get(4),
+                bytes: r.get::<i64, _>(5) as usize,
+                created_at: r.get(6),
+                content: None,
+            });
+        }
+        for r in sqlx::query(
+            "SELECT id::text, treasury_id::text, supplier_id::text, invoice_number, dedupe_key, asset, scale, amount::text, \
+             outstanding::text, to_char(due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), attachment_id::text, \
+             attachment_digest, state, revision, created_by::text FROM orb_invoice ORDER BY row_no",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| format!("invoice load: {e}"))?
+        {
+            d.invoices.push(crate::suppliers::InvoiceRec {
+                invoice: orbitra_rail_common::Invoice {
+                    id: r.get(0),
+                    supplier_id: r.get(2),
+                    invoice_number: r.get(3),
+                    asset: r.get(5),
+                    scale: r.get::<i32, _>(6) as u32,
+                    amount: r.get(7),
+                    due_at: r.get(9),
+                    outstanding: r.get(8),
+                    state: enum_from_db_str(&r.get::<String, _>(12))?,
+                    revision: r.get::<i32, _>(13) as u32,
+                },
+                org_id: org_id.to_owned(),
+                treasury_id: r.get(1),
+                dedupe_key: r.get(4),
+                attachment_id: r.get(10),
+                attachment_digest: r.get(11),
+                created_by: r.get(14),
+                seq: d.invoices.len() as u64,
+            });
+        }
+        for r in sqlx::query(
+            "SELECT id::text, treasury_id::text, invoice_id::text, payee_id::text, fact_id, leg_id, amount::text, \
+             accepted_amount::text, state, created_by::text FROM orb_allocation ORDER BY row_no",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| format!("allocation load: {e}"))?
+        {
+            let num = |v: String| v.parse::<u128>().map_err(|e| format!("allocation amount: {e}"));
+            d.allocations.push(crate::suppliers::AllocRec {
+                id: r.get(0),
+                org_id: org_id.to_owned(),
+                treasury_id: r.get(1),
+                invoice_id: r.get(2),
+                payee_id: r.get(3),
+                fact_id: r.get(4),
+                leg_id: r.get(5),
+                amount: num(r.get(6))?,
+                accepted: r.get::<Option<String>, _>(7).map(num).transpose()?,
+                state: crate::suppliers::AllocState::from_db(&r.get::<String, _>(8))?,
+                created_by: r.get(9),
+            });
+        }
+        for r in sqlx::query(
+            "SELECT id::text, treasury_id::text, invoice_id::text, leg_id, fact_id, actor_id::text, decision, amount::text, \
+             reason, prior_revision FROM orb_finance_decision ORDER BY row_no",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| format!("decision load: {e}"))?
+        {
+            d.decisions.push(crate::suppliers::DecisionRec {
+                id: r.get(0),
+                org_id: org_id.to_owned(),
+                treasury_id: r.get(1),
+                invoice_id: r.get(2),
+                leg_id: r.get(3),
+                fact_id: r.get(4),
+                actor_id: r.get(5),
+                decision: match r.get::<String, _>(6).as_str() {
+                    "ACCEPT" => "ACCEPT",
+                    "DISPUTE" => "DISPUTE",
+                    "RESOLVE" => "RESOLVE",
+                    "CLOSE" => "CLOSE",
+                    o => return Err(format!("decision kind '{o}'")),
+                },
+                amount: r
+                    .get::<String, _>(7)
+                    .parse::<u128>()
+                    .map_err(|e| format!("decision amount: {e}"))?,
+                reason: r.get(8),
+                prior_revision: r.get::<i32, _>(9) as u32,
+            });
+        }
+        tx.commit()
+            .await
+            .map_err(|e| format!("supplier load commit: {e}"))?;
+        // File metadata only: bodies are read on demand, so they do not travel through Delta.
+        d.files = Vec::new();
+        for f in files {
+            d.files.push((f, Vec::new()));
+        }
+        Ok(d)
+    }
+
+    pub async fn load_file_content(
+        &self,
+        org_id: &str,
+        file_id: &str,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("file begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let out: Option<Vec<u8>> =
+            sqlx::query_scalar("SELECT content FROM orb_file WHERE id = $1::uuid")
+                .bind(file_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|e| format!("file load: {e}"))?;
+        tx.commit().await.map_err(|e| format!("file commit: {e}"))?;
+        Ok(out)
     }
 
     pub async fn bootstrap_org(&self, org: &Organization) -> Result<(), String> {
@@ -936,6 +2086,9 @@ impl PgStore {
     }
 
     pub async fn sync_from_backend(&self, backend: &BackendState) -> Result<(), String> {
+        // One sync at a time, so a snapshot never misses the re-chaining of the one before it.
+        static SYNC: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _sync = SYNC.lock().await;
         let (orgs, users, snapshot_by_org) = {
             let guard = backend
                 .store
@@ -957,12 +2110,32 @@ impl PgStore {
             self.bootstrap_user(user).await?;
         }
         for (org_id, snap) in snapshot_by_org {
-            self.sync_org_snapshot(&org_id, &snap).await?;
+            let rechained = self.sync_org_snapshot(&org_id, &snap).await?;
+            let mut s = backend
+                .store
+                .write()
+                .map_err(|_| "backend write lock poisoned".to_owned())?;
+            s.pending_claims
+                .retain(|c| !snap.claims.iter().any(|done| done.claim == c.claim));
+            for (old, event) in rechained {
+                let head = (event.org_id.clone(), event.treasury_id.clone());
+                if s.audit_heads.get(&head) == Some(&old) {
+                    s.audit_heads.insert(head, event.digest.clone());
+                }
+                if let Some(row) = s.audit.iter_mut().find(|r| r.event.digest == old) {
+                    row.event = event;
+                }
+            }
         }
         Ok(())
     }
 
-    async fn sync_org_snapshot(&self, org_id: &str, snap: &OrgSnapshot) -> Result<(), String> {
+    /// Returns the audit events that had to be re-chained, each with its in-memory digest.
+    async fn sync_org_snapshot(
+        &self,
+        org_id: &str,
+        snap: &OrgSnapshot,
+    ) -> Result<Vec<(String, AuditEvent)>, String> {
         let known_applied_prep_ids: Vec<String> = snap
             .preparations
             .iter()
@@ -976,6 +2149,10 @@ impl PgStore {
             .await
             .map_err(|e| format!("begin sync tx: {e}"))?;
         normalize_tx(&mut tx, org_id).await?;
+        // First, so a key that was already applied aborts before any effect is written.
+        for claim in &snap.claims {
+            claim_idem(&mut tx, claim).await?;
+        }
 
         for row in &snap.treasuries {
             let t = &row.treasury;
@@ -1096,8 +2273,8 @@ impl PgStore {
             let d = &row.delegation;
             let route = enum_to_db_str(&d.route)?;
             sqlx::query(
-                "INSERT INTO orb_delegation (id, org_id, treasury_id, user_id, route, asset, cap, expires_at, revoked) \
-                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7::numeric(38,0), $8::timestamptz, $9) \
+                "INSERT INTO orb_delegation (id, org_id, treasury_id, user_id, route, asset, cap, expires_at, revoked, grant_id) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7::numeric(38,0), $8::timestamptz, $9, $11) \
                  ON CONFLICT (id) DO UPDATE SET revoked = (orb_delegation.revoked OR EXCLUDED.revoked) \
                  WHERE orb_delegation.org_id = EXCLUDED.org_id \
                    AND NOT EXISTS ( \
@@ -1119,6 +2296,7 @@ impl PgStore {
             .bind(&d.expires_at)
             .bind(d.revoked)
             .bind(&known_applied_prep_ids)
+            .bind(&row.grant_id)
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("upsert orb_delegation {}: {e}", d.id))?;
@@ -1159,9 +2337,9 @@ impl PgStore {
             let i = &agg.intent;
             let status = enum_to_db_str(&i.status)?;
             sqlx::query(
-                "INSERT INTO orb_intent (id, org_id, treasury_id, quote_id, policy_id, proposer_id, nonce, digest, deadline, status, revision) \
-                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7, $8, $9::timestamptz, $10, $11) \
-                 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, revision = EXCLUDED.revision \
+                "INSERT INTO orb_intent (id, org_id, treasury_id, quote_id, policy_id, proposer_id, nonce, digest, deadline, status, revision, bound, assisted_funding, proposer_auth) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7, $8, $9::timestamptz, $10, $11, $13, $14, $15) \
+                 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, revision = EXCLUDED.revision, proposer_auth = COALESCE(EXCLUDED.proposer_auth, orb_intent.proposer_auth) \
                  WHERE orb_intent.org_id = EXCLUDED.org_id \
                    AND (EXCLUDED.revision > orb_intent.revision \
                         OR (EXCLUDED.revision = orb_intent.revision \
@@ -1186,6 +2364,18 @@ impl PgStore {
             .bind(&status)
             .bind(i32::try_from(i.revision).unwrap_or(0))
             .bind(&known_applied_prep_ids)
+            .bind(
+                serde_json::to_string(&agg.bound)
+                    .map_err(|e| format!("encode intent binding {}: {e}", i.id))?,
+            )
+            .bind(agg.assisted_funding)
+            .bind(
+                agg.proposer_auth
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()
+                    .map_err(|e| format!("encode proposer authorization {}: {e}", i.id))?,
+            )
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("upsert orb_intent {}: {e}", i.id))?;
@@ -1437,6 +2627,38 @@ impl PgStore {
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("insert orb_ledger_entry {}: {e}", le.id))?;
+            // Same posting key must carry the same body; a different body aborts the whole unit.
+            let body_hash = crate::treasury::derive_scoped_hash(
+                b"ORBITRA/POSTBODY/1",
+                &[&le.treasury_id, &le.asset, &debit, &credit, &le.amount],
+            );
+            let posting_key = ensure_hex32_str(&le.posting_key, b"POSTING_KEY");
+            sqlx::query(
+                "INSERT INTO orb_posting_guard (org_id, posting_key, body_hash, entry_id) \
+                 VALUES ($1::uuid, $2, $3, $4::uuid) ON CONFLICT (org_id, posting_key) DO NOTHING",
+            )
+            .bind(&le.org_id)
+            .bind(&posting_key)
+            .bind(&body_hash)
+            .bind(&le.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("insert orb_posting_guard {}: {e}", le.id))?;
+            let kept: String = sqlx::query_scalar(
+                "SELECT body_hash FROM orb_posting_guard WHERE org_id = $1::uuid AND posting_key = $2",
+            )
+            .bind(&le.org_id)
+            .bind(&posting_key)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| format!("read orb_posting_guard {}: {e}", le.id))?;
+            if kept != body_hash {
+                return Err(format!(
+                    "{} {}",
+                    crate::treasury::LEDGER_IDEMPOTENCY_CONFLICT,
+                    le.id
+                ));
+            }
         }
 
         let synced_treasury_ids: BTreeSet<&str> = snap
@@ -1444,29 +2666,71 @@ impl PgStore {
             .iter()
             .map(|t| t.treasury.id.as_str())
             .collect();
-        for row in &snap.audit {
-            let ae = &row.event;
-            if !synced_treasury_ids.contains(ae.treasury_id.as_str()) {
-                continue;
-            }
-            sqlx::query(
-                "INSERT INTO orb_audit_event (id, org_id, treasury_id, actor, kind, evidence_id, previous, digest, trace_id, occurred_at) \
-                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9::uuid, $10::timestamptz) \
-                 ON CONFLICT (id) DO NOTHING",
+        let mut rechained = Vec::new();
+        let audited: BTreeSet<&str> = snap
+            .audit
+            .iter()
+            .map(|r| r.event.treasury_id.as_str())
+            .filter(|t| synced_treasury_ids.contains(t))
+            .collect();
+        for treasury_id in audited {
+            // The indexer's audit lock: the stored head cannot move until this transaction ends.
+            sqlx::query("SET LOCAL lock_timeout = '5s'")
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("audit lock timeout: {e}"))?;
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))")
+                .bind(org_id)
+                .bind(treasury_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("lock audit head: {e}"))?;
+            let stored: Vec<(String, String)> = sqlx::query_as(
+                "SELECT previous, digest FROM orb_audit_event \
+                 WHERE org_id = $1::uuid AND treasury_id = $2::uuid ORDER BY row_no",
             )
-            .bind(&ae.id)
-            .bind(&ae.org_id)
-            .bind(&ae.treasury_id)
-            .bind(&ae.actor)
-            .bind(&ae.kind)
-            .bind(ensure_hex32_str(&ae.evidence_id, b"AUDIT_EVIDENCE"))
-            .bind(ensure_hex32_str(&ae.previous, b"AUDIT_PREV"))
-            .bind(ensure_hex32_str(&ae.digest, b"AUDIT_DIGEST"))
-            .bind(&ae.trace_id)
-            .bind(&ae.occurred_at)
-            .execute(&mut *tx)
+            .bind(org_id)
+            .bind(treasury_id)
+            .fetch_all(&mut *tx)
             .await
-            .map_err(|e| format!("insert orb_audit_event {}: {e}", ae.id))?;
+            .map_err(|e| format!("read audit chain: {e}"))?;
+            let linked: BTreeSet<&str> = stored.iter().map(|r| r.0.as_str()).collect();
+            let known: BTreeSet<&str> = stored.iter().map(|r| r.1.as_str()).collect();
+            let mut head = stored
+                .iter()
+                .rev()
+                .find(|r| !linked.contains(r.1.as_str()))
+                .map_or_else(|| crate::treasury::ZERO_HASH.to_owned(), |r| r.1.clone());
+            for row in &snap.audit {
+                if row.event.treasury_id != treasury_id || known.contains(row.event.digest.as_str())
+                {
+                    continue;
+                }
+                let mut ae = row.event.clone();
+                if ae.previous != head {
+                    ae.previous = head.clone();
+                    crate::treasury::seal_audit(&mut ae, row.row_no);
+                    rechained.push((row.event.digest.clone(), ae.clone()));
+                }
+                head = ae.digest.clone();
+                sqlx::query(
+                    "INSERT INTO orb_audit_event (id, org_id, treasury_id, actor, kind, evidence_id, previous, digest, trace_id, occurred_at) \
+                     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9::uuid, $10::timestamptz)",
+                )
+                .bind(&ae.id)
+                .bind(&ae.org_id)
+                .bind(&ae.treasury_id)
+                .bind(&ae.actor)
+                .bind(&ae.kind)
+                .bind(ensure_hex32_str(&ae.evidence_id, b"AUDIT_EVIDENCE"))
+                .bind(ensure_hex32_str(&ae.previous, b"AUDIT_PREV"))
+                .bind(ensure_hex32_str(&ae.digest, b"AUDIT_DIGEST"))
+                .bind(&ae.trace_id)
+                .bind(&ae.occurred_at)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("insert orb_audit_event {}: {e}", ae.id))?;
+            }
         }
 
         for prep in &snap.preparations {
@@ -1684,13 +2948,12 @@ impl PgStore {
         if pg_has_unseen_applied {
             crate::treasury::invalidate_org_refresh_cache(org_id);
         }
-        Ok(())
+        Ok(rechained)
     }
 
     async fn load_org_projection_tx(
         tx: &mut Transaction<'_, Postgres>,
         org_id: &str,
-        cfg: &BackendConfig,
         loaded: &mut BackendStore,
     ) -> Result<usize, String> {
         let mut count = 0usize;
@@ -1836,7 +3099,7 @@ impl PgStore {
 
         let delegations = sqlx::query(
             "SELECT id::text, org_id::text, treasury_id::text, user_id::text, route, asset, cap::text, \
-             to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, revoked, row_no \
+             to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, revoked, grant_id, row_no \
              FROM orb_delegation WHERE org_id = $1::uuid ORDER BY row_no ASC",
         )
         .bind(org_id)
@@ -1864,7 +3127,8 @@ impl PgStore {
                 DelegationRow {
                     row_no,
                     delegation: d,
-                    grant_id: derive_scoped_hash(b"GRANT", &[&id]),
+                    // No stored grant: matches no bound intent.
+                    grant_id: r.get::<Option<String>, _>("grant_id").unwrap_or_default(),
                 },
             );
             count += 1;
@@ -1914,7 +3178,7 @@ impl PgStore {
                 id.clone(),
                 QuoteRow {
                     row_no,
-                    quote_hash: derive_scoped_hash(b"QUOTE", &[&id, &q.snapshot]),
+                    quote_hash: crate::intents::compute_quote_hash(&q),
                     quote: q,
                     account_network,
                 },
@@ -1924,7 +3188,7 @@ impl PgStore {
 
         let intents = sqlx::query(
             "SELECT id::text, org_id::text, treasury_id::text, quote_id::text, policy_id::text, proposer_id::text, nonce, digest, \
-             to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS deadline, status, revision, row_no \
+             to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS deadline, status, revision, bound, assisted_funding, proposer_auth, row_no \
              FROM orb_intent WHERE org_id = $1::uuid ORDER BY row_no ASC",
         )
         .bind(org_id)
@@ -1949,14 +3213,22 @@ impl PgStore {
                 status,
                 revision: u32::try_from(r.get::<i32, _>("revision")).unwrap_or(0),
             };
-            let bound = reconstruct_bound_intent(&intent, loaded, cfg);
+            // Only the stored binding that reproduces the approved digest carries authority.
+            let bound = r
+                .get::<Option<String>, _>("bound")
+                .and_then(|j| serde_json::from_str::<BoundIntent>(&j).ok())
+                .filter(|b| crate::intents::compute_intent_digest(b) == intent.digest)
+                .unwrap_or_else(|| unbound_intent(&intent, loaded));
             loaded.intents.insert(
                 id,
                 IntentAggregate {
                     row_no,
                     intent,
                     bound,
-                    assisted_funding: false,
+                    // Unknown means not assisted: dispatch then needs a held reservation.
+                    assisted_funding: r
+                        .get::<Option<bool>, _>("assisted_funding")
+                        .unwrap_or(false),
                     transitions: Vec::new(),
                     approvals: BTreeMap::new(),
                     reservation: None,
@@ -1969,6 +3241,10 @@ impl PgStore {
                     funded_at_secs: None,
                     action_failed: false,
                     last_action_attempt: 0,
+                    // An unreadable value is no authorization: the proposer signs again.
+                    proposer_auth: r
+                        .get::<Option<String>, _>("proposer_auth")
+                        .and_then(|j| serde_json::from_str(&j).ok()),
                 },
             );
             count += 1;
@@ -2703,8 +3979,7 @@ impl PgStore {
             );
         }
 
-        let merged =
-            Self::load_org_projection_tx(&mut tx, org_id, &backend.config, &mut org_buf).await?;
+        let merged = Self::load_org_projection_tx(&mut tx, org_id, &mut org_buf).await?;
         tx.commit()
             .await
             .map_err(|e| format!("commit refresh tx: {e}"))?;
@@ -2905,8 +4180,7 @@ impl PgStore {
                 .await
                 .map_err(|e| format!("begin hydrate tx: {e}"))?;
             normalize_tx(&mut tx, &org_id).await?;
-            let _ = Self::load_org_projection_tx(&mut tx, &org_id, &backend.config, &mut loaded)
-                .await?;
+            let _ = Self::load_org_projection_tx(&mut tx, &org_id, &mut loaded).await?;
             tx.commit()
                 .await
                 .map_err(|e| format!("commit hydrate tx: {e}"))?;
@@ -3167,6 +4441,25 @@ impl PgStore {
             return Ok(BroadcastClaimOutcome::Conflict);
         }
 
+        // The freeze may postdate the preparation, so it is checked again before anything is sent.
+        let frozen: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM orb_preparation p \
+             JOIN orb_intent i ON i.org_id = p.org_id AND i.id = p.subject_id \
+             JOIN orb_quote q ON q.org_id = i.org_id AND q.id = i.quote_id \
+             JOIN orb_defense_freeze f ON f.org_id = i.org_id AND f.treasury_id = i.treasury_id AND f.route = q.route \
+             WHERE p.org_id = $1::uuid AND p.id = $2::uuid AND p.phase = 'DISPATCH' AND f.expires_at > $3)",
+        )
+        .bind(org_id)
+        .bind(prep_id)
+        .bind(now_secs as i64)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| format!("check route freeze: {e}"))?;
+        if frozen {
+            let _ = tx.rollback().await;
+            return Ok(BroadcastClaimOutcome::Frozen);
+        }
+
         let inserted = sqlx::query(
             "INSERT INTO orb_broadcast_lease \
              (id, org_id, preparation_id, signer_user_id, network, tx_hash, signed_xdr_sha256, state, leased_at, lease_expires_at, updated_at) \
@@ -3372,6 +4665,7 @@ struct OrgSnapshot {
     invitations: Vec<crate::treasury::InvitationRecord>,
     broadcast_leases: Vec<crate::treasury::BroadcastLeaseRecord>,
     outbox_subjects: Vec<(String, String, String)>,
+    claims: Vec<IdemClaim>,
 }
 
 impl OrgSnapshot {
@@ -3507,99 +4801,93 @@ impl OrgSnapshot {
             invitations,
             broadcast_leases,
             outbox_subjects,
+            claims: store
+                .pending_claims
+                .iter()
+                .filter(|c| c.org_id == org_id)
+                .cloned()
+                .collect(),
         }
     }
 }
 
-fn reconstruct_bound_intent(
-    intent: &Intent,
-    store: &BackendStore,
-    config: &BackendConfig,
-) -> BoundIntent {
-    let t_row = store.treasuries.get(&intent.treasury_id);
-    let q_row = store.quotes.get(&intent.quote_id);
-    let p_row = store.policies.get(&intent.policy_id);
-    let proposer_wallet = store
-        .users
-        .get(&intent.proposer_id)
-        .map(|u| u.wallet.clone())
-        .unwrap_or_default();
+/// Stable prefixes of the errors a taken idempotency key produces.
+pub(crate) const IDEM_APPLIED: &str = "IDEMPOTENCY_APPLIED";
+pub(crate) const IDEM_MISMATCH: &str = "IDEMPOTENCY_MISMATCH";
 
-    let epoch_hex = t_row
-        .map(|t| t.treasury.epoch.as_str())
-        .unwrap_or(DEFAULT_EPOCH_HEX);
-    let network_tag = q_row
-        .map(|q| network_str(&q.account_network))
-        .unwrap_or("stellar:testnet");
-
-    let network_hash = if network_tag == "stellar:testnet" {
-        crate::rails::stellar_testnet_passphrase_hash()
-    } else {
-        parse_hex32(&derive_scoped_hash(b"ORBITRA/NET/1", &[network_tag])).unwrap_or([0u8; 32])
-    };
-    let deadline_secs = crate::treasury::parse_rfc3339_utc_seconds(&intent.deadline).unwrap_or(0);
-
-    BoundIntent {
-        epoch: parse_hex32(epoch_hex).unwrap_or([0u8; 32]),
-        org: parse_uuid_bytes(&intent.org_id).unwrap_or([0u8; 16]),
-        treasury: t_row
-            .map(|t| t.treasury.contract.clone())
-            .unwrap_or_default(),
-        network_hash,
-        version: p_row.map(|p| p.policy.version).unwrap_or(1),
-        policy_hash: p_row
-            .and_then(|p| parse_hex32(&p.policy.digest))
-            .unwrap_or([0u8; 32]),
-        proposer: proposer_wallet,
-        grant_id: parse_hex32(ZERO_HASH).unwrap_or([0u8; 32]),
-        route: q_row.map(|q| route_code(&q.quote.route)).unwrap_or(1),
-        chain_id: SEPOLIA_CHAIN_ID,
-        source_asset: q_row.map(|q| q.quote.asset.clone()).unwrap_or_default(),
-        destination_asset: q_row
-            .map(|q| q.quote.destination_asset.clone())
-            .unwrap_or_default(),
-        gross: q_row
-            .and_then(|q| parse_canonical_amount(&q.quote.gross).ok())
-            .and_then(|v| i128::try_from(v).ok())
-            .unwrap_or(0),
-        beneficiary: q_row
-            .and_then(|q| parse_evm_addr20(&q.quote.beneficiary))
-            .unwrap_or([0u8; 20]),
-        action: q_row.map(|q| action_code(&q.quote.action)).unwrap_or(1),
-        handler: parse_evm_addr20(&config.reference_deposit_evm).unwrap_or([0u8; 20]),
-        minimum: q_row
-            .and_then(|q| parse_canonical_amount(&q.quote.minimum).ok())
-            .and_then(|v| i128::try_from(v).ok())
-            .unwrap_or(0),
-        fee_cap: q_row
-            .and_then(|q| parse_canonical_amount(&q.quote.fee_cap).ok())
-            .and_then(|v| i128::try_from(v).ok())
-            .unwrap_or(0),
-        native_cap: q_row
-            .and_then(|q| parse_canonical_amount(&q.quote.native_cap).ok())
-            .and_then(|v| i128::try_from(v).ok())
-            .unwrap_or(0),
-        quote_hash: q_row
-            .and_then(|q| parse_hex32(&q.quote_hash))
-            .unwrap_or([0u8; 32]),
-        nonce: parse_hex32(&intent.nonce).unwrap_or([0u8; 32]),
-        deadline: deadline_secs,
+/// Claim the key inside the caller's transaction, so it commits or rolls back with the effect and no
+/// other process can apply it again.
+pub(crate) async fn claim_idem(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    c: &IdemClaim,
+) -> Result<(), String> {
+    let failed = |e: sqlx::Error| format!("claim orb_idempotency: {e}");
+    sqlx::query(
+        "INSERT INTO orb_idempotency (id, org_id, user_id, operation, key, body_hash, result_id, expires_at) \
+         VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3, $4::uuid, $5, $6::uuid, $7::timestamptz) \
+         ON CONFLICT (org_id, user_id, operation, key) DO NOTHING",
+    )
+    .bind(&c.org_id)
+    .bind(&c.user_id)
+    .bind(&c.op)
+    .bind(&c.key)
+    .bind(&c.body_hash)
+    .bind(&c.claim)
+    .bind(crate::auth::format_utc_rfc3339(c.expires_at))
+    .execute(&mut **tx)
+    .await
+    .map_err(failed)?;
+    let (claim, body_hash): (String, String) = sqlx::query_as(
+        "SELECT result_id::text, body_hash FROM orb_idempotency \
+         WHERE org_id = $1::uuid AND user_id = $2::uuid AND operation = $3 AND key = $4::uuid",
+    )
+    .bind(&c.org_id)
+    .bind(&c.user_id)
+    .bind(&c.op)
+    .bind(&c.key)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(failed)?;
+    if body_hash != c.body_hash {
+        return Err(IDEM_MISMATCH.to_owned());
     }
+    if claim != c.claim {
+        return Err(IDEM_APPLIED.to_owned());
+    }
+    Ok(())
 }
 
-fn parse_evm_addr20(addr: &str) -> Option<[u8; 20]> {
-    let raw = addr.strip_prefix("0x")?;
-    if raw.len() != 40 {
-        return None;
+/// Stand-in for a row with no usable binding. Every authority field is zero, so approval and
+/// preparation fail closed. Amount, assets and route come from the quote so limits still count it.
+fn unbound_intent(intent: &Intent, store: &BackendStore) -> BoundIntent {
+    let q = store.quotes.get(&intent.quote_id).map(|r| &r.quote);
+    BoundIntent {
+        epoch: [0; 32],
+        org: [0; 16],
+        treasury: String::new(),
+        network_hash: [0; 32],
+        version: 0,
+        policy_hash: [0; 32],
+        proposer: String::new(),
+        grant_id: [0; 32],
+        route: q.map(|q| route_code(&q.route)).unwrap_or(0),
+        chain_id: 0,
+        source_asset: q.map(|q| q.asset.clone()).unwrap_or_default(),
+        destination_asset: q.map(|q| q.destination_asset.clone()).unwrap_or_default(),
+        gross: q
+            .and_then(|q| parse_canonical_amount(&q.gross).ok())
+            .and_then(|v| i128::try_from(v).ok())
+            .unwrap_or(0),
+        beneficiary: [0; 20],
+        action: q.map(|q| action_code(&q.action)).unwrap_or(0),
+        handler: [0; 20],
+        minimum: 0,
+        fee_cap: 0,
+        native_cap: 0,
+        quote_hash: [0; 32],
+        nonce: [0; 32],
+        deadline: 0,
     }
-    let bytes = raw.as_bytes();
-    let mut out = [0u8; 20];
-    for (idx, chunk) in bytes.as_chunks::<2>().0.iter().enumerate() {
-        let hi = (chunk[0] as char).to_digit(16)? as u8;
-        let lo = (chunk[1] as char).to_digit(16)? as u8;
-        out[idx] = (hi << 4) | lo;
-    }
-    Some(out)
 }
 
 pub fn audit_chain_head(store: &BackendStore, org_id: &str, treasury_id: &str) -> Option<String> {
@@ -3618,6 +4906,27 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0005_SQL,
         MIGRATION_0006_SQL,
         MIGRATION_0007_SQL,
+        MIGRATION_0008_SQL,
+        MIGRATION_0009_SQL,
+        MIGRATION_0010_SQL,
+        MIGRATION_0011_SQL,
+        MIGRATION_0012_SQL,
+        MIGRATION_0013_SQL,
+        MIGRATION_0014_SQL,
+        MIGRATION_0016_SQL,
+        MIGRATION_0017_SQL,
+        MIGRATION_0018_SQL,
+        MIGRATION_0019_SQL,
+        MIGRATION_0021_SQL,
+        MIGRATION_0022_SQL,
+        MIGRATION_0023_SQL,
+        MIGRATION_0024_SQL,
+        MIGRATION_0025_SQL,
+        MIGRATION_0026_SQL,
+        MIGRATION_0027_SQL,
+        MIGRATION_0028_SQL,
+        MIGRATION_0029_SQL,
+        MIGRATION_0032_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
@@ -3636,8 +4945,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migration_bundles_contain_all_38_tables_and_enum_roundtrips() {
-        assert_eq!(distinct_table_count_in_migrations(), 38);
+    fn migration_bundles_contain_all_107_tables_and_enum_roundtrips() {
+        assert_eq!(distinct_table_count_in_migrations(), 107);
         let status_s = enum_to_db_str(&Status::AwaitingApproval).expect("status encode");
         assert_eq!(status_s, "AWAITING_APPROVAL");
         assert_eq!(
@@ -3650,6 +4959,253 @@ mod tests {
             enum_from_db_str::<NetworkId>("eip155:11155111").expect("network decode"),
             NetworkId::Eip15511155111
         );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_a64_obligations_round_trip_and_database_guards() {
+        use crate::suppliers::{
+            AllocRec, AllocState, Delta, FileRec, InvoiceRec, PayeeRec, SupplierRec,
+        };
+        use orbitra_rail_common::{
+            Invoice, InvoiceState, Organization, Payee, PayeeState, Supplier, SupplierStatus,
+        };
+        let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
+            .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
+        let pg = PgStore::connect(&db_url).await.expect("connect pg");
+        pg.ensure_schema().await.expect("apply migrations");
+        let org = "00000000-0000-4000-8000-0000000a6401";
+        let other = "00000000-0000-4000-8000-0000000a6402";
+        let id = |n: u32| format!("00000000-0000-4000-8000-0000000a64{n:02}");
+        for (o, name) in [(org, "A64 A"), (other, "A64 B")] {
+            pg.bootstrap_org(&Organization {
+                id: o.into(),
+                name: name.into(),
+                created_at: "2026-12-18T12:00:00Z".into(),
+            })
+            .await
+            .expect("org");
+        }
+        let h = |c: char| format!("0x{}", c.to_string().repeat(64));
+        let user = id(10);
+        let delta = Delta {
+            suppliers: vec![SupplierRec {
+                supplier: Supplier {
+                    id: id(11),
+                    treasury_id: id(12),
+                    name: "Acme".into(),
+                    owner_id: user.clone(),
+                    status: SupplierStatus::Verified,
+                    revision: 2,
+                },
+                org_id: org.into(),
+                created_by: user.clone(),
+            }],
+            payees: vec![PayeeRec {
+                payee: Payee {
+                    id: id(13),
+                    supplier_id: id(11),
+                    version: 1,
+                    network: orbitra_rail_common::NetworkId::StellarTestnet,
+                    asset: "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".into(),
+                    address: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF".into(),
+                    state: PayeeState::Verified,
+                },
+                org_id: org.into(),
+                treasury_id: id(12),
+                created_by: user.clone(),
+                proof_digest: Some(h('a')),
+                reviewer: Some(user.clone()),
+                method: Some("WALLET_SIGNATURE".into()),
+                verified_at: Some("2026-12-18T12:00:00Z".into()),
+            }],
+            files: vec![(
+                FileRec {
+                    id: id(14),
+                    org_id: org.into(),
+                    treasury_id: id(12),
+                    storage_key: "b".repeat(64),
+                    digest: h('c'),
+                    owner_id: user.clone(),
+                    bytes: 4,
+                    created_at: "2026-12-18T12:00:00Z".into(),
+                    content: None,
+                },
+                b"%PDF".to_vec(),
+            )],
+            invoices: vec![InvoiceRec {
+                invoice: Invoice {
+                    id: id(15),
+                    supplier_id: id(11),
+                    invoice_number: "INV-1042".into(),
+                    asset: "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".into(),
+                    scale: 7,
+                    amount: "100".into(),
+                    due_at: "2027-01-15T00:00:00Z".into(),
+                    outstanding: "100".into(),
+                    state: InvoiceState::Open,
+                    revision: 1,
+                },
+                org_id: org.into(),
+                treasury_id: id(12),
+                dedupe_key: "inv1042".into(),
+                attachment_id: id(14),
+                attachment_digest: h('c'),
+                created_by: user.clone(),
+                seq: 0,
+            }],
+            ..Delta::default()
+        };
+        pg.persist_supplier_delta(org, &delta)
+            .await
+            .expect("persist");
+        let alloc = |n: u32, fact: char, state: AllocState| AllocRec {
+            id: id(n),
+            org_id: org.into(),
+            treasury_id: id(12),
+            invoice_id: id(15),
+            payee_id: id(13),
+            fact_id: h(fact),
+            leg_id: h('d'),
+            amount: 60,
+            accepted: (state == AllocState::Accepted).then_some(60),
+            state,
+            created_by: user.clone(),
+        };
+        let mut inv = delta.invoices[0].clone();
+        inv.invoice.state = InvoiceState::Reserved;
+        inv.invoice.revision = 2;
+        pg.persist_supplier_delta(
+            org,
+            &Delta {
+                invoices: vec![inv],
+                allocations: vec![alloc(16, 'e', AllocState::Held)],
+                ..Delta::default()
+            },
+        )
+        .await
+        .expect("reserve");
+        // database guard: a second HELD allocation for the same leg is rejected
+        assert!(pg
+            .persist_supplier_delta(
+                org,
+                &Delta {
+                    allocations: vec![alloc(17, 'f', AllocState::Held)],
+                    ..Delta::default()
+                },
+            )
+            .await
+            .is_err());
+        // another leg may be held beside it, but never beyond what is owed (60 + 41 > 100)
+        for (n, amount, ok) in [(22, 41, false), (22, 40, true)] {
+            let mut leg2 = alloc(n, '1', AllocState::Held);
+            leg2.leg_id = h('2');
+            leg2.amount = amount;
+            let res = pg
+                .persist_supplier_delta(
+                    org,
+                    &Delta {
+                        allocations: vec![leg2.clone()],
+                        ..Delta::default()
+                    },
+                )
+                .await;
+            assert_eq!(res.is_ok(), ok, "second leg of {amount}: {res:?}");
+            if ok {
+                leg2.state = AllocState::Released;
+                pg.persist_supplier_delta(
+                    org,
+                    &Delta {
+                        allocations: vec![leg2],
+                        ..Delta::default()
+                    },
+                )
+                .await
+                .expect("release the second leg");
+            }
+        }
+        // accepting the hold lets a new one in within one transaction
+        pg.persist_supplier_delta(
+            org,
+            &Delta {
+                allocations: vec![
+                    alloc(17, 'f', AllocState::Held),
+                    alloc(16, 'e', AllocState::Accepted),
+                ],
+                ..Delta::default()
+            },
+        )
+        .await
+        .expect("accept then hold");
+        let d = pg.load_supplier_state(org).await.expect("load");
+        assert_eq!(d.invoices.len(), 1);
+        assert_eq!(d.invoices[0].invoice.state, InvoiceState::Reserved);
+        assert_eq!(d.invoices[0].invoice.amount, "100");
+        assert_eq!(d.invoices[0].invoice.due_at, "2027-01-15T00:00:00Z");
+        assert_eq!(d.allocations.len(), 3);
+        let acc = d.allocations.iter().find(|a| a.id == id(16)).unwrap();
+        assert_eq!((acc.state, acc.accepted), (AllocState::Accepted, Some(60)));
+        // a duplicate normalized number for the same supplier is rejected; other tenants see nothing
+        let mut dup = delta.invoices[0].clone();
+        dup.invoice.id = id(18);
+        assert!(pg
+            .persist_supplier_delta(
+                org,
+                &Delta {
+                    invoices: vec![dup],
+                    ..Delta::default()
+                },
+            )
+            .await
+            .is_err());
+        let none = pg.load_supplier_state(other).await.expect("other tenant");
+        assert!(none.invoices.is_empty() && none.allocations.is_empty());
+        // A66: finance decisions are append only, one per invoice revision, and tenant isolated
+        let dec =
+            |n: u32, kind: &'static str, amount: u128, rev: u32| crate::suppliers::DecisionRec {
+                id: id(n),
+                org_id: org.into(),
+                treasury_id: id(12),
+                invoice_id: id(15),
+                leg_id: h('d'),
+                fact_id: h('e'),
+                actor_id: user.clone(),
+                decision: kind,
+                amount,
+                reason: "per receipt".into(),
+                prior_revision: rev,
+            };
+        pg.persist_supplier_delta(
+            org,
+            &Delta {
+                decisions: vec![dec(20, "ACCEPT", 60, 2)],
+                ..Delta::default()
+            },
+        )
+        .await
+        .expect("decision");
+        assert!(pg
+            .persist_supplier_delta(
+                org,
+                &Delta {
+                    decisions: vec![dec(21, "ACCEPT", 40, 2)],
+                    ..Delta::default()
+                },
+            )
+            .await
+            .is_err());
+        let d = pg.load_supplier_state(org).await.expect("load decisions");
+        assert_eq!(d.decisions.len(), 1);
+        assert_eq!(
+            (d.decisions[0].decision, d.decisions[0].amount),
+            ("ACCEPT", 60)
+        );
+        assert!(pg
+            .load_supplier_state(other)
+            .await
+            .unwrap()
+            .decisions
+            .is_empty());
     }
 
     #[tokio::test]
@@ -3707,7 +5263,7 @@ mod tests {
                 org_id: org_a.to_owned(),
                 name: "Alpha Treasury".to_owned(),
                 contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM".to_owned(),
-                epoch: DEFAULT_EPOCH_HEX.to_owned(),
+                epoch: crate::treasury::DEFAULT_EPOCH_HEX.to_owned(),
                 paused: false,
                 created_at: "2026-12-17T00:00:00Z".to_owned(),
             },
@@ -3848,7 +5404,7 @@ mod tests {
                 status: Status::Recoverable,
                 revision: 2,
             };
-            let bound = reconstruct_bound_intent(&intent, &s, &backend.config);
+            let bound = unbound_intent(&intent, &s);
             s.intents.insert(
                 int_a.to_owned(),
                 IntentAggregate {
@@ -3972,6 +5528,16 @@ mod tests {
                     funded_at_secs: Some(1_797_465_780),
                     action_failed: true,
                     last_action_attempt: 1,
+                    proposer_auth: Some(crate::proposer_auth::ProposerAuth {
+                        digest: "0x66".to_owned(),
+                        contract: "C".to_owned(),
+                        operator: "G1".to_owned(),
+                        proposer: "G2".to_owned(),
+                        nonce: -7,
+                        expiration_ledger: 42,
+                        expires_at_secs: 43,
+                        signature: Some("c2ln".to_owned()),
+                    }),
                 },
             );
             s.preparations.insert(
@@ -4042,6 +5608,9 @@ mod tests {
             .expect("rls b->a"));
 
         // Drop in-memory state and recover completely from PostgreSQL
+        let proposer_auth = backend.store.read().unwrap().intents[int_a]
+            .proposer_auth
+            .clone();
         drop(backend);
         let mut recovered = BackendState::empty();
         recovered
@@ -4060,6 +5629,9 @@ mod tests {
         assert_eq!(guard.proposals.len(), 1);
         assert_eq!(guard.proposals[0].proposal.id, prop_a);
         let rec_agg = &guard.intents[int_a];
+        // D-079(c): a signed proposer authorization survives a restart unchanged.
+        assert!(proposer_auth.is_some());
+        assert_eq!(rec_agg.proposer_auth, proposer_auth);
         assert_eq!(rec_agg.attempts.len(), 1);
         assert_eq!(rec_agg.chain_txs.len(), 2);
         assert_eq!(rec_agg.provider_message.as_ref().unwrap().id, msg_a);

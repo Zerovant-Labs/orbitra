@@ -1,0 +1,6 @@
+epoch: 1
+authority: L0
+scope: LOCAL_ONLY
+leases: []
+heartbeatMinutes: 15
+expiryMinutes: 45

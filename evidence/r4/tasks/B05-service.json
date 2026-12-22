@@ -1,0 +1,61 @@
+{
+ "task": [
+  "B05-service",
+  "B06-service"
+ ],
+ "mode": "LOCAL",
+ "note": "local only, TRIAL pending, no live proof; deferred: development stage, external verification pending",
+ "implementation": [
+  "crates/api/src/b05.rs",
+  "crates/api/src/b06.rs",
+  "migrations/0025_r4_b05_b06.sql (6 tables, 88->94)"
+ ],
+ "tests": [
+  "tests/e06/B05.rs",
+  "tests/e06/B06.rs"
+ ],
+ "cases": {
+  "SET-01": "live_pg_b05_set01_one_credit_replay_zero_quarantine_sticky",
+  "SET-02,06,10,11,14": "live_pg_b06_segregated_legs",
+  "SET-03,04,05": "set_04_05_allocation_ids_and_bad_input",
+  "SET-13": "live_pg_b06_action_outcome",
+  "REL-06": "allocation reused from orbitra-settlement (rel06_exhaustive_conservation_and_bounds); not re-proved here"
+ },
+ "commands": [
+  {
+   "cmd": "cargo fmt --all",
+   "result": "clean"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-api --all-targets -- -D warnings",
+   "result": "clean"
+  },
+  {
+   "cmd": "cargo test -p orbitra-api",
+   "result": "pass"
+  },
+  {
+   "cmd": "bash scripts/test-db.sh",
+   "result": "94/94 tables, 50 live_pg passed"
+  },
+  {
+   "cmd": "bash scripts/restore-check.sh",
+   "result": "pass, 94/94"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E06",
+   "result": "exit 0"
+  }
+ ],
+ "outsidePacketPaths": [
+  "crates/api/Cargo.toml and Cargo.lock: path dependency on orbitra-settlement",
+  "contracts/stellar/rail-cctp/src/attribution.rs compiled into the API by #[path], unchanged"
+ ],
+ "notDone": [
+  "no chain observer: b05::observe and b06::observe_leg have no caller outside tests, so inbound stays held and leg results never arrive",
+  "new routes are not in spec/openapi.yaml or the SDKs",
+  "no multi-leg contract: dispatch lock prepares no transaction",
+  "retry/reclaim slot and dispatch lock are one-way",
+  "separate reproduction and independent C2 review"
+ ]
+}

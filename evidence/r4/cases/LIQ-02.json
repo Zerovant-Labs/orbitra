@@ -1,0 +1,8 @@
+{
+ "case": "LIQ-02",
+ "task": "T-LIQ02",
+ "test": "liq02_weighted_remainder_and_cap",
+ "result": "pass local",
+ "local_only": true,
+ "live": false
+}

@@ -1,25 +1,35 @@
 use crate::message::{
-    hex_encode_prefixed, parse_evm_address, sha256, SEPOLIA_DOMAIN, SEPOLIA_MESSENGER,
-    SEPOLIA_NATIVE_ASSET_ID, SEPOLIA_TRANSMITTER, SEPOLIA_USDC_ASSET_ID,
+    decode_stellar_strkey, hex_encode_prefixed, message_to_stellar_units, parse_evm_address,
+    sha256, validate_message_route, validate_outbound_message, CctpV2Message,
+    OutboundMessageContext, SEPOLIA_DOMAIN, SEPOLIA_MESSENGER, SEPOLIA_NATIVE_ASSET_ID,
+    SEPOLIA_TRANSMITTER, SEPOLIA_USDC_ASSET_ID, SEPOLIA_USDC_ERC20,
     STANDARD_MIN_FINALITY_THRESHOLD, STELLAR_MESSENGER, STELLAR_NATIVE_ASSET_ID,
     STELLAR_TESTNET_DOMAIN, STELLAR_USDC_ASSET_ID, STELLAR_USDC_SAC,
 };
 use crate::observe::{
-    extract_attestation_metadata, observe_circle, parse_attestation_fixture_json,
-    AttestationReceipt, CircleObservationContext, ReceiveMessageLog,
+    bind_attestation_to_message, extract_attestation_metadata, observe_circle,
+    parse_attestation_fixture_json, AttestationReceipt, CircleObservationContext,
+    ReceiveMessageLog,
 };
 use crate::prepare::{
-    prepare_burn, prepare_funding, prepare_mint, MintTarget, OutboundBurnConfig,
-    PrepareFundingParams, PrepareMintParams,
+    prepare_burn_once, prepare_funding, prepare_mint, MintTarget, OutboundBurnConfig,
+    PrepareFundingParams, PrepareMintParams, RecordedBurn,
 };
-use crate::{CircleRail, QuoteFixtureParams};
+use crate::{CircleRail, QuoteFixtureParams, CCTP_HEALTH_MAX_AGE_SECS};
 use orbitra_rail_common::{
-    Action, BoundIntent, ChainTransaction, DomainError, EvidenceLevel, FundingV1, MintV1,
-    NetworkId, Outcome, Prepared, ProviderMessage, Quote, QuoteRequest, RailFact, RailV1,
-    RouteCapability, RouteId,
+    evm_block_finalized, insert_destination_tx, Action, BoundIntent, ChainTransaction, DomainError,
+    EvidenceLevel, FundingV1, Incident, MintV1, NetworkId, Outcome, Prepared, ProviderMessage,
+    Quote, QuoteRequest, RailFact, RailV1, RouteCapability, RouteId,
 };
 use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use stellar_xdr::curr::{
+    AccountId, ContractId, Hash, HostFunction, Int128Parts, InvokeContractArgs,
+    InvokeHostFunctionOp, Limits, Memo, MuxedAccount, Operation, OperationBody, Preconditions,
+    PublicKey, ReadXdr, ScAddress, ScSymbol, ScVal, SequenceNumber, Transaction,
+    TransactionEnvelope, TransactionExt, TransactionV1Envelope, Uint256, WriteXdr,
+};
 
 pub const DEFAULT_IRIS_SANDBOX_URL: &str = "https://iris-api-sandbox.circle.com";
 pub const DEFAULT_SOROBAN_TESTNET_RPC: &str = "https://soroban-testnet.stellar.org";
@@ -72,10 +82,38 @@ impl Default for CctpRpcConfig {
     }
 }
 
+type Probe = Option<(Vec<RouteCapability>, u64)>;
+
+/// Durable pre-burn evidence for one source tx. `Contested`: another outflow from the same burner
+/// may fall between the snapshot and the burn, so the balance delta proves nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PreBurn {
+    Snapshot { burner: String, balance: u64 },
+    Contested,
+}
+
+/// The burn the stored intent authorised. Amounts are 7-decimal Stellar units.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExpectedBurn {
+    pub treasury: [u8; 32],
+    pub digest: [u8; 32],
+    pub beneficiary: [u8; 20],
+    pub gross: i128,
+}
+
 #[derive(Clone, Debug)]
 pub struct LiveCircleRail {
     cfg: CctpRpcConfig,
     http: reqwest::Client,
+    /// Burns this process knows about, keyed by intent digest. The submitter records them.
+    burns: Arc<Mutex<Vec<RecordedBurn>>>,
+    /// Last capability probe and when it ran.
+    probe: Arc<Mutex<Probe>>,
+    /// Pre-burn evidence per source tx id, loaded from the durable store by the observer (Soroban RPC
+    /// has no historical reads). Absent = unobserved (Pending); `Contested` = UNKNOWN, never credit.
+    pre_burn: Arc<Mutex<Vec<(String, PreBurn)>>>,
+    /// Stored intent terms per source tx id. Absent = nothing to compare with, so never credit.
+    expected: Arc<Mutex<Vec<(String, ExpectedBurn)>>>,
 }
 
 impl LiveCircleRail {
@@ -85,7 +123,71 @@ impl LiveCircleRail {
             .user_agent("orbitra-rail-cctp/0.1.0")
             .build()
             .map_err(|e| format!("reqwest client build: {e}"))?;
-        Ok(Self { cfg, http })
+        Ok(Self {
+            cfg,
+            http,
+            burns: Arc::default(),
+            probe: Arc::default(),
+            pre_burn: Arc::default(),
+            expected: Arc::default(),
+        })
+    }
+
+    /// Record a burn attempt before/after submit. `tx_hash: None` marks a lost submit response:
+    /// any later prepare for the same intent digest is refused (`SecondBurn`).
+    pub fn record_burn(&self, digest: [u8; 32], tx_hash: Option<String>) {
+        let mut g = self.burns.lock().unwrap_or_else(|e| e.into_inner());
+        match g.iter_mut().find(|r| r.digest == digest) {
+            Some(r) => {
+                if r.tx_hash.is_none() {
+                    r.tx_hash = tx_hash;
+                }
+            }
+            None => g.push(RecordedBurn { digest, tx_hash }),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed_probe(&self, available: bool, at: u64) {
+        let mut caps = CircleRail::capabilities_fixture();
+        for c in &mut caps {
+            c.available = available;
+        }
+        *self.probe.lock().unwrap() = Some((caps, at));
+    }
+
+    /// Fail closed unless the route is a CCTP route, declared available and probed Healthy recently.
+    fn gate_route(&self, route: &RouteId, now: u64) -> Result<(), DomainError> {
+        CircleRail::require_cctp_route(route).map_err(|_| DomainError::Unavailable)?;
+        let g = self.probe.lock().unwrap_or_else(|e| e.into_inner());
+        let Some((caps, at)) = g.as_ref() else {
+            return Err(DomainError::Unavailable);
+        };
+        let cap = caps
+            .iter()
+            .find(|c| &c.route == route)
+            .ok_or(DomainError::Unavailable)?;
+        let health = CircleRail::route_health(Some((cap.available, *at)), now);
+        if CircleRail::usable(cap, health) {
+            Ok(())
+        } else {
+            Err(DomainError::Unavailable)
+        }
+    }
+
+    async fn ensure_route_usable(&self, route: &RouteId) -> Result<(), DomainError> {
+        let now = now_unix_secs();
+        let stale = {
+            let g = self.probe.lock().unwrap_or_else(|e| e.into_inner());
+            g.as_ref()
+                .is_none_or(|(_, at)| now.saturating_sub(*at) > CCTP_HEALTH_MAX_AGE_SECS)
+        };
+        if stale {
+            self.fetch_capabilities_live()
+                .await
+                .map_err(|_| DomainError::Unavailable)?;
+        }
+        self.gate_route(route, now)
     }
 
     async fn send_with_retry<F, Fut>(&self, mut make_req: F) -> Result<String, String>
@@ -179,6 +281,98 @@ impl LiveCircleRail {
             == Some("healthy"))
     }
 
+    /// Read `burner`'s token balance and the current ledger sequence. The caller persists both,
+    /// keyed by preparation id, before anything is signed.
+    pub async fn read_pre_burn(&self, burner: &str) -> Result<(u64, u64), String> {
+        let balance = self
+            .soroban_u64("balance", vec![ScVal::Address(sc_address(burner)?)])
+            .await?;
+        let payload = json!({"jsonrpc":"2.0","id":1,"method":"getLatestLedger"});
+        let url = self.cfg.soroban_rpc_url.clone();
+        let body = self
+            .send_with_retry(|| self.http.post(&url).json(&payload).send())
+            .await?;
+        let v: Value = serde_json::from_str(&body).map_err(|e| format!("soroban JSON: {e}"))?;
+        let ledger = v
+            .pointer("/result/sequence")
+            .and_then(Value::as_u64)
+            .ok_or("getLatestLedger missing sequence")?;
+        Ok((balance, ledger))
+    }
+
+    /// Feed persisted pre-burn evidence for `tx_id` (the observer reads it from the store).
+    pub fn load_pre_burn(&self, tx_id: &str, evidence: PreBurn) {
+        let mut g = self.pre_burn.lock().unwrap_or_else(|e| e.into_inner());
+        g.retain(|(id, _)| id != tx_id);
+        g.push((tx_id.to_owned(), evidence));
+    }
+
+    /// Bind `tx_id` to the stored intent; without it an outbound burn stays pending.
+    pub fn expect_burn(&self, tx_id: &str, burn: ExpectedBurn) {
+        let mut g = self.expected.lock().unwrap_or_else(|e| e.into_inner());
+        g.retain(|(id, _)| id != tx_id);
+        g.push((tx_id.to_owned(), burn));
+    }
+
+    /// `None`: the intent or the pinned vault is unknown. `Some(false)`: the signed message is
+    /// not the burn that intent authorised.
+    fn matches_expected_burn(&self, tx_id: &str, msg: &CctpV2Message) -> Option<bool> {
+        let expected = {
+            let g = self.expected.lock().unwrap_or_else(|e| e.into_inner());
+            g.iter().find(|(id, _)| id == tx_id)?.1.clone()
+        };
+        if self.cfg.vault_address == [0u8; 20] || self.cfg.reference_deposit_address == [0u8; 20] {
+            return None;
+        }
+        let ctx = OutboundMessageContext {
+            expected_treasury: expected.treasury,
+            expected_vault: self.cfg.vault_address,
+            expected_reference_deposit: Some(self.cfg.reference_deposit_address),
+            require_attested: true,
+        };
+        Some(validate_outbound_message(msg, &ctx).is_ok_and(|hook| {
+            hook.digest == expected.digest
+                && hook.beneficiary == expected.beneficiary
+                && message_to_stellar_units(msg.body.amount) == Ok(expected.gross)
+        }))
+    }
+
+    /// Simulate a read-only call on the USDC SAC and decode an i128 result into u64.
+    async fn soroban_u64(&self, func: &str, args: Vec<ScVal>) -> Result<u64, String> {
+        let contract =
+            decode_stellar_strkey(STELLAR_USDC_SAC, None).map_err(|e| format!("{e:?}"))?;
+        let envelope = simulate_envelope(contract, func, args)?;
+        let payload = json!({"jsonrpc":"2.0","id":1,"method":"simulateTransaction","params":{"transaction": envelope}});
+        let url = self.cfg.soroban_rpc_url.clone();
+        let body = self
+            .send_with_retry(|| self.http.post(&url).json(&payload).send())
+            .await?;
+        parse_simulated_u64(&body)
+    }
+
+    /// (balance before/after burn, allowance left to the messenger). Any unreadable part => None.
+    async fn read_burn_evidence(&self, tx_id: &str) -> Option<((u64, u64), u64)> {
+        let (burner, before) = {
+            let g = self.pre_burn.lock().unwrap_or_else(|e| e.into_inner());
+            match g
+                .iter()
+                .find(|(id, _)| id == tx_id)
+                .map(|(_, e)| e.clone())?
+            {
+                PreBurn::Snapshot { burner, balance } => (burner, balance),
+                PreBurn::Contested => return None,
+            }
+        };
+        let from = ScVal::Address(sc_address(&burner).ok()?);
+        let after = self.soroban_u64("balance", vec![from.clone()]).await.ok()?;
+        let spender = ScVal::Address(sc_address(STELLAR_MESSENGER).ok()?);
+        let residual = self
+            .soroban_u64("allowance", vec![from, spender])
+            .await
+            .ok()?;
+        Some(((before, after), residual))
+    }
+
     pub async fn check_sepolia_chain_id(&self) -> Result<bool, String> {
         if self.cfg.sepolia_rpc_url.trim().is_empty() {
             return Ok(false);
@@ -219,7 +413,7 @@ impl LiveCircleRail {
             )
         };
         let checked_at = format_now_rfc3339();
-        Ok(vec![
+        let caps = vec![
             RouteCapability {
                 route: RouteId::CctpStellarSepoliaUsdcV1,
                 source: NetworkId::StellarTestnet,
@@ -244,10 +438,17 @@ impl LiveCircleRail {
                 reason,
                 checked_at,
             },
-        ])
+        ];
+        *self.probe.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((caps.clone(), now_unix_secs()));
+        Ok(caps)
     }
 
     pub async fn quote_live(&self, req: &QuoteRequest) -> Result<Quote, String> {
+        CircleRail::require_cctp_route(&req.route).map_err(|e| format!("{e:?}"))?;
+        self.ensure_route_usable(&req.route)
+            .await
+            .map_err(|_| "route not usable (unavailable or unhealthy)".to_owned())?;
         let (src, dst) = match req.route {
             RouteId::CctpStellarSepoliaUsdcV1 => (STELLAR_TESTNET_DOMAIN, SEPOLIA_DOMAIN),
             RouteId::CctpSepoliaStellarUsdcV1 => (SEPOLIA_DOMAIN, STELLAR_TESTNET_DOMAIN),
@@ -285,22 +486,22 @@ impl LiveCircleRail {
             .map_err(|e| format!("cctp quote error: {e:?}"))
     }
 
-    fn build_sepolia_logs_payload(
-        &self,
-        from_block: &str,
-        nonce_hex: &str,
-        force_default_transmitter: bool,
-    ) -> Value {
-        let mut filter = json!({
+    /// Configured MessageTransmitter, else the verified one from spec/route-matrix.yaml.
+    fn sepolia_transmitter(&self) -> String {
+        if self.cfg.message_transmitter_address == [0u8; 20] {
+            SEPOLIA_TRANSMITTER.to_owned()
+        } else {
+            hex_encode_prefixed(&self.cfg.message_transmitter_address)
+        }
+    }
+
+    fn build_sepolia_logs_payload(&self, from_block: &str, nonce_hex: &str) -> Value {
+        let filter = json!({
+            "address": self.sepolia_transmitter(),
             "fromBlock": from_block,
             "toBlock": "latest",
             "topics": [CCTP_V2_MESSAGE_RECEIVED_TOPIC, Value::Null, nonce_hex]
         });
-        if self.cfg.message_transmitter_address != [0u8; 20] {
-            filter["address"] = json!(hex_encode_prefixed(&self.cfg.message_transmitter_address));
-        } else if force_default_transmitter {
-            filter["address"] = json!(SEPOLIA_TRANSMITTER);
-        }
         json!({
             "jsonrpc": "2.0",
             "id": 1,
@@ -334,19 +535,29 @@ impl LiveCircleRail {
             .map_err(|e| format!("invalid sepolia blockNumber hex: {e}"))
     }
 
+    async fn sepolia_block(&self, tag: &str) -> Result<(u64, String), String> {
+        let payload =
+            json!({"jsonrpc":"2.0","id":1,"method":"eth_getBlockByNumber","params":[tag, false]});
+        let url = self.cfg.sepolia_rpc_url.clone();
+        let body = self
+            .send_with_retry(|| self.http.post(&url).json(&payload).send())
+            .await?;
+        let v: Value = serde_json::from_str(&body).map_err(|e| format!("sepolia JSON: {e}"))?;
+        block_ref(&v["result"], "number", "hash").ok_or_else(|| format!("sepolia block {tag}"))
+    }
+
+    /// The finalized mint for this message with its block, or `None` while it is not proven.
     async fn query_sepolia_receive_log(
         &self,
         src_domain: u32,
         dst_domain: u32,
         att: &AttestationReceipt,
-        _fallback_burned_amount: &str,
-        fallback_beneficiary: &str,
-    ) -> Result<Option<ReceiveMessageLog>, String> {
+    ) -> Result<Option<(ReceiveMessageLog, u64, String)>, String> {
         if self.cfg.sepolia_rpc_url.trim().is_empty() {
             return Ok(None);
         }
         let nonce_hex = hex_encode_prefixed(&att.nonce);
-        let logs_payload = self.build_sepolia_logs_payload("0x0", &nonce_hex, false);
+        let logs_payload = self.build_sepolia_logs_payload("0x0", &nonce_hex);
         let logs_body = self
             .send_with_retry(|| {
                 self.http
@@ -362,7 +573,7 @@ impl LiveCircleRail {
                 for span in [40_000u64, 5_000u64, 500u64] {
                     let bounded_from = format!("0x{:x}", tip.saturating_sub(span));
                     let bounded_payload =
-                        self.build_sepolia_logs_payload(&bounded_from, &nonce_hex, true);
+                        self.build_sepolia_logs_payload(&bounded_from, &nonce_hex);
                     let bounded_body = self
                         .send_with_retry(|| {
                             self.http
@@ -382,7 +593,15 @@ impl LiveCircleRail {
         let Some(logs) = logs_val.get("result").and_then(Value::as_array) else {
             return Ok(None);
         };
-        let Some(first_log) = logs.first() else {
+        // The filter is only a request: check the emitter and topics of what came back.
+        let transmitter = self.sepolia_transmitter();
+        let mut received = logs.iter().filter(|l| {
+            is_event(l, &transmitter, CCTP_V2_MESSAGE_RECEIVED_TOPIC)
+                && l.pointer("/topics/2")
+                    .and_then(Value::as_str)
+                    .is_some_and(|n| n.eq_ignore_ascii_case(&nonce_hex))
+        });
+        let (Some(first_log), None) = (received.next(), received.next()) else {
             return Ok(None);
         };
         let dst_tx_hash = first_log
@@ -410,67 +629,70 @@ impl LiveCircleRail {
         let Some(rcpt) = rcpt_val.get("result").filter(|v| !v.is_null()) else {
             return Ok(None);
         };
-        let status_hex = rcpt.get("status").and_then(Value::as_str).unwrap_or("0x0");
-        let outcome = if status_hex.eq_ignore_ascii_case("0x1") {
-            Outcome::Confirmed
-        } else {
-            Outcome::Failed
-        };
-
-        let mut received_opt: Option<u128> = None;
-        let mut fee_opt: Option<u128> = None;
-        let mut observed_beneficiary = fallback_beneficiary.to_owned();
-
-        if let Some(rcpt_logs) = rcpt.get("logs").and_then(Value::as_array) {
-            for entry in rcpt_logs {
-                let Some(topics) = entry.get("topics").and_then(Value::as_array) else {
-                    continue;
-                };
-                let matches_mint = topics
-                    .first()
-                    .and_then(Value::as_str)
-                    .is_some_and(|t| t.eq_ignore_ascii_case(CCTP_V2_MINT_AND_WITHDRAW_TOPIC));
-                if !matches_mint {
-                    continue;
-                }
-                if let Some(recipient_topic) = topics.get(1).and_then(Value::as_str) {
-                    if let Some(addr) = parse_topic_evm_address(recipient_topic) {
-                        observed_beneficiary = addr;
-                    }
-                }
-                if let Some(data_hex) = entry.get("data").and_then(Value::as_str) {
-                    if let Some((amt, fee)) = parse_two_u256_words(data_hex) {
-                        received_opt = Some(amt);
-                        fee_opt = Some(fee);
-                    }
-                }
-                break;
-            }
+        if rcpt.get("status").and_then(Value::as_str) != Some("0x1") {
+            return Ok(None);
+        }
+        let (height, block_hash) = block_ref(rcpt, "blockNumber", "blockHash")
+            .ok_or("destination receipt missing block reference")?;
+        let (finalized_head, _) = self.sepolia_block("finalized").await?;
+        let (_, canonical) = self.sepolia_block(&format!("0x{height:x}")).await?;
+        if !evm_block_finalized(height, &block_hash, finalized_head, &canonical) {
+            return Ok(None);
         }
 
-        let (burned_amount, amount_received, fee_executed) = match (received_opt, fee_opt) {
-            (Some(rec), Some(fee)) => {
-                let total = rec.checked_add(fee).ok_or("mint+fee overflow")?;
-                (total.to_string(), rec.to_string(), fee.to_string())
-            }
-            _ => {
-                return Err("destination receipt missing MintAndWithdraw amount and fee".to_owned());
-            }
-        };
+        // Caller of receiveMessage is indexed topic[1] of the MessageReceived log.
+        let observed_caller = first_log
+            .pointer("/topics/1")
+            .and_then(Value::as_str)
+            .map(str::to_ascii_lowercase)
+            .ok_or_else(|| "MessageReceived log missing caller topic".to_owned())?;
 
-        Ok(Some(ReceiveMessageLog {
-            tx_id: format!("cctp-dst-{dst_tx_hash}"),
-            tx_hash: dst_tx_hash,
-            source_domain: src_domain,
-            destination_domain: dst_domain,
-            nonce: att.nonce,
-            beneficiary: observed_beneficiary,
-            burned_amount,
-            amount_received,
-            fee_executed,
-            finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
-            outcome,
-        }))
+        // Exactly one USDC mint by the pinned TokenMessenger; two in one tx cannot be told apart.
+        let mut mints = rcpt
+            .get("logs")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|l| {
+                is_event(l, SEPOLIA_MESSENGER, CCTP_V2_MINT_AND_WITHDRAW_TOPIC)
+                    && l.pointer("/topics/2")
+                        .and_then(Value::as_str)
+                        .and_then(parse_topic_evm_address)
+                        .is_some_and(|t| t == SEPOLIA_USDC_ERC20)
+            });
+        let (Some(mint), None) = (mints.next(), mints.next()) else {
+            return Err("destination receipt has no single TokenMessenger mint".to_owned());
+        };
+        let beneficiary = mint
+            .pointer("/topics/1")
+            .and_then(Value::as_str)
+            .and_then(parse_topic_evm_address)
+            .ok_or("MintAndWithdraw missing recipient")?;
+        let (received, fee) = mint
+            .get("data")
+            .and_then(Value::as_str)
+            .and_then(parse_two_u256_words)
+            .ok_or("MintAndWithdraw missing amount and fee")?;
+        let burned = received.checked_add(fee).ok_or("mint+fee overflow")?;
+
+        Ok(Some((
+            ReceiveMessageLog {
+                tx_id: dst_tx_hash.clone(),
+                tx_hash: dst_tx_hash,
+                source_domain: src_domain,
+                destination_domain: dst_domain,
+                nonce: att.nonce,
+                beneficiary,
+                burned_amount: burned.to_string(),
+                amount_received: received.to_string(),
+                fee_executed: fee.to_string(),
+                finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
+                forwarder: observed_caller,
+                outcome: Outcome::Confirmed,
+            },
+            height,
+            block_hash,
+        )))
     }
 
     pub async fn observe_live(&self, tx: &ChainTransaction) -> Result<Vec<RailFact>, String> {
@@ -500,83 +722,106 @@ impl LiveCircleRail {
         let body = self.send_with_retry(|| self.http.get(&url).send()).await?;
         let att = parse_attestation_fixture_json(&body)?;
         let expected_nonce = hex_encode_prefixed(&att.nonce);
-        let iris_fields = parse_iris_message_body(&body)?;
-        let expected_beneficiary = iris_fields.mint_recipient.unwrap_or_else(|| {
-            if self.cfg.vault_address == [0u8; 20] {
-                String::new()
-            } else {
-                hex_encode_prefixed(&self.cfg.vault_address)
-            }
-        });
-        let burned_amount = iris_fields
-            .amount
-            .ok_or("Iris message missing decoded burned amount")?;
+        // Bind the attestation to the exact message bytes before any receipt is trusted.
+        let (raw_msg, _) = extract_iris_bytes_for_nonce(&body, &expected_nonce)
+            .ok_or("Iris message bytes missing or attestation shorter than 65 bytes")?;
+        let bound = bind_attestation_to_message(&att, &raw_msg).map_err(|e| format!("{e:?}"))?;
+        validate_message_route(&route, &bound).map_err(|e| format!("{e:?}"))?;
+        let facts = |outcome| {
+            vec![
+                RailFact::Source(ChainTransaction {
+                    network: src_network.clone(),
+                    result: Outcome::Confirmed,
+                    fee_asset: fee_asset.to_owned(),
+                    ..tx.clone()
+                }),
+                RailFact::Message(
+                    ProviderMessage {
+                        id: format!("cctp-msg-{expected_nonce}"),
+                        org_id: tx.org_id.clone(),
+                        intent_id: tx.id.clone(),
+                        route: route.clone(),
+                        source_tx_id: tx.id.clone(),
+                        message_key: expected_nonce.clone(),
+                        payload_hash: hex_encode_prefixed(&att.message_hash),
+                        outcome,
+                    },
+                    extract_attestation_metadata(&att),
+                ),
+            ]
+        };
 
-        if let Some(recv) = if src_domain == STELLAR_TESTNET_DOMAIN {
-            self.query_sepolia_receive_log(
-                src_domain,
-                dst_domain,
-                &att,
-                &burned_amount,
-                &expected_beneficiary,
-            )
-            .await?
+        // Inbound Sepolia -> Stellar destination events live on Soroban RPC, never in Sepolia
+        // logs, so that direction stays pending here.
+        let bound_to_intent = if src_domain == STELLAR_TESTNET_DOMAIN {
+            self.matches_expected_burn(&tx.id, &bound)
         } else {
-            // Inbound Sepolia -> Stellar destination events live on Soroban RPC,
-            // never in Ethereum Sepolia logs. Keep Pending until verified on Soroban.
             None
-        } {
-            if expected_beneficiary.is_empty() {
-                return Err("missing expected CCTP beneficiary address".to_owned());
-            }
-            let ctx = CircleObservationContext {
+        };
+        if bound_to_intent == Some(false) {
+            let mut f = facts(Outcome::Failed);
+            f.push(RailFact::Dispute(Incident {
+                id: format!("cctp-inc-{}", tx.id),
                 org_id: tx.org_id.clone(),
                 treasury_id: tx.org_id.clone(),
-                intent_id: tx.id.clone(),
-                route,
-                source_tx_id: tx.id.clone(),
-                source_tx_hash: tx.tx_hash.clone(),
-                source_height: tx.height.clone(),
-                source_block_hash: tx.block_hash.clone(),
-                source_fee: tx.fee.clone(),
-                message_id: format!("cctp-msg-{expected_nonce}"),
-                receipt_id: format!("cctp-rcpt-{}", tx.id),
-                incident_id: format!("cctp-inc-{}", tx.id),
-                expected_beneficiary,
-                expected_burned_amount: burned_amount,
-                max_fee: iris_fields.max_fee.unwrap_or_else(|| "0".to_owned()),
-                observed_at: tx.observed_at.clone(),
-            };
-            return Ok(observe_circle(&ctx, &att, &recv).facts);
+                code: "CCTP_INTENT_MISMATCH".to_owned(),
+                evidence_id: tx.tx_hash.clone(),
+                opened_at: tx.observed_at.clone(),
+                closed: false,
+            }));
+            return Ok(f);
         }
 
-        Ok(vec![
-            RailFact::Source(ChainTransaction {
-                id: tx.id.clone(),
-                org_id: tx.org_id.clone(),
-                network: src_network,
-                tx_hash: tx.tx_hash.clone(),
-                height: tx.height.clone(),
-                block_hash: tx.block_hash.clone(),
-                result: Outcome::Confirmed,
-                fee_asset: fee_asset.to_owned(),
-                fee: tx.fee.clone(),
-                observed_at: tx.observed_at.clone(),
-            }),
-            RailFact::Message(
-                ProviderMessage {
-                    id: format!("cctp-msg-{expected_nonce}"),
+        if let (Some(true), Some((recv, height, block_hash))) = (
+            bound_to_intent,
+            if bound_to_intent == Some(true) {
+                self.query_sepolia_receive_log(src_domain, dst_domain, &att)
+                    .await?
+            } else {
+                None
+            },
+        ) {
+            // Unreadable burn evidence must never pass: fall through to the Pending facts below.
+            if let Some((burn_balance, residual)) = self.read_burn_evidence(&tx.id).await {
+                let ctx = CircleObservationContext {
                     org_id: tx.org_id.clone(),
+                    treasury_id: tx.org_id.clone(),
                     intent_id: tx.id.clone(),
                     route,
                     source_tx_id: tx.id.clone(),
-                    message_key: expected_nonce,
-                    payload_hash: hex_encode_prefixed(&att.message_hash),
-                    outcome: Outcome::Pending,
-                },
-                extract_attestation_metadata(&att),
-            ),
-        ])
+                    source_tx_hash: tx.tx_hash.clone(),
+                    source_height: tx.height.clone(),
+                    source_block_hash: tx.block_hash.clone(),
+                    source_fee: tx.fee.clone(),
+                    message_id: format!("cctp-msg-{expected_nonce}"),
+                    receipt_id: format!("cctp-rcpt-{}", tx.id),
+                    incident_id: format!("cctp-inc-{}", tx.id),
+                    expected_beneficiary: hex_encode_prefixed(&self.cfg.vault_address),
+                    expected_burned_amount: bound.body.amount.to_string(),
+                    // The signed destinationCaller is the vault, whoever relayed the transaction.
+                    expected_forwarder: hex_encode_prefixed(&bound.destination_caller),
+                    max_fee: bound.body.max_fee.to_string(),
+                    observed_at: tx.observed_at.clone(),
+                    burn_balance: Some(burn_balance),
+                    residual_allowance: Some(residual),
+                };
+                let mut facts = observe_circle(&ctx, &att, &recv).facts;
+                insert_destination_tx(&mut facts, tx, &recv.tx_hash, height, &block_hash);
+                return Ok(facts);
+            }
+        }
+
+        let contested = self
+            .pre_burn
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|(id, e)| id == &tx.id && *e == PreBurn::Contested);
+        Ok(facts(if contested {
+            Outcome::Unknown
+        } else {
+            Outcome::Pending
+        }))
     }
 }
 
@@ -597,6 +842,8 @@ impl RailV1 for LiveCircleRail {
         if self.cfg.vault_address == [0u8; 20] || self.cfg.reference_deposit_address == [0u8; 20] {
             return Err(DomainError::Unavailable);
         }
+        self.ensure_route_usable(&RouteId::CctpStellarSepoliaUsdcV1)
+            .await?;
         let now = now_unix_secs();
         let preparation_id = derive_uuid_from_parts(
             "cctp:prepare",
@@ -621,7 +868,8 @@ impl RailV1 for LiveCircleRail {
             reference_deposit: self.cfg.reference_deposit_address,
             expires_at: format_unix_rfc3339(now + 120),
         };
-        prepare_burn(&intent, &cfg, now)
+        let recorded = self.burns.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        prepare_burn_once(&intent, &cfg, now, &recorded)
             .map(|b| b.prepared)
             .map_err(|_| DomainError::Unavailable)
     }
@@ -638,6 +886,7 @@ impl FundingV1 for LiveCircleRail {
         if self.cfg.epoch == [0u8; 32] {
             return Err(DomainError::Unavailable);
         }
+        self.ensure_route_usable(&quote.route).await?;
         let org = parse_uuid_bytes(&quote.org_id).map_err(|_| DomainError::Unavailable)?;
         let snapshot_bytes =
             parse_hex32_bytes(&quote.snapshot).map_err(|_| DomainError::Unavailable)?;
@@ -746,6 +995,61 @@ impl MintV1 for LiveCircleRail {
     }
 }
 
+fn sc_address(strkey: &str) -> Result<ScAddress, String> {
+    let b = decode_stellar_strkey(strkey, None).map_err(|e| format!("{e:?}"))?;
+    Ok(match strkey.as_bytes()[0] {
+        b'G' => ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(b)))),
+        _ => ScAddress::Contract(ContractId(Hash(b))),
+    })
+}
+
+/// Unsigned single-op invoke envelope; simulateTransaction needs no signature or real sequence.
+fn simulate_envelope(contract: [u8; 32], func: &str, args: Vec<ScVal>) -> Result<String, String> {
+    let e = |x: stellar_xdr::curr::Error| format!("xdr: {x}");
+    let op = Operation {
+        source_account: None,
+        body: OperationBody::InvokeHostFunction(InvokeHostFunctionOp {
+            host_function: HostFunction::InvokeContract(InvokeContractArgs {
+                contract_address: ScAddress::Contract(ContractId(Hash(contract))),
+                function_name: ScSymbol(func.try_into().map_err(e)?),
+                args: args.try_into().map_err(e)?,
+            }),
+            auth: Default::default(),
+        }),
+    };
+    let tx = Transaction {
+        source_account: MuxedAccount::Ed25519(Uint256([0u8; 32])),
+        fee: 100,
+        seq_num: SequenceNumber(0),
+        cond: Preconditions::None,
+        memo: Memo::None,
+        operations: vec![op].try_into().map_err(e)?,
+        ext: TransactionExt::V0,
+    };
+    TransactionEnvelope::Tx(TransactionV1Envelope {
+        tx,
+        signatures: Default::default(),
+    })
+    .to_xdr_base64(Limits::none())
+    .map_err(e)
+}
+
+fn parse_simulated_u64(body: &str) -> Result<u64, String> {
+    let v: Value = serde_json::from_str(body).map_err(|e| format!("soroban JSON: {e}"))?;
+    let r = v.get("result").ok_or("simulate: no result")?;
+    if r.get("error").is_some() {
+        return Err("simulate: error result".to_owned());
+    }
+    let xdr = r
+        .pointer("/results/0/xdr")
+        .and_then(Value::as_str)
+        .ok_or("simulate: no result xdr")?;
+    match ScVal::from_xdr_base64(xdr, Limits::none()).map_err(|e| format!("xdr: {e}"))? {
+        ScVal::I128(Int128Parts { hi: 0, lo }) => Ok(lo),
+        _ => Err("simulate: result is not a non-negative u64 i128".to_owned()),
+    }
+}
+
 fn decode_hex_bytes(raw: &str) -> Result<Vec<u8>, String> {
     let hex = raw
         .strip_prefix("0x")
@@ -803,17 +1107,6 @@ fn derive_uuid_from_parts(domain: &str, parts: &[&[u8]], now: u64) -> String {
     )
 }
 
-fn value_as_canonical_string(val: Option<&Value>) -> Option<String> {
-    let v = val?;
-    if let Some(s) = v.as_str() {
-        return Some(s.to_owned());
-    }
-    if let Some(u) = v.as_u64() {
-        return Some(u.to_string());
-    }
-    None
-}
-
 fn parse_topic_evm_address(topic_hex: &str) -> Option<String> {
     let raw = decode_hex_bytes(topic_hex).ok()?;
     if raw.len() != 32 {
@@ -832,34 +1125,22 @@ fn parse_two_u256_words(data_hex: &str) -> Option<(u128, u128)> {
     Some((a, b))
 }
 
-struct IrisMessageFields {
-    amount: Option<String>,
-    max_fee: Option<String>,
-    mint_recipient: Option<String>,
+/// `log` was emitted by `emitter` with `topic0`.
+fn is_event(log: &Value, emitter: &str, topic0: &str) -> bool {
+    let is = |ptr: &str, want: &str| {
+        log.pointer(ptr)
+            .and_then(Value::as_str)
+            .is_some_and(|v| v.eq_ignore_ascii_case(want))
+    };
+    is("/address", emitter) && is("/topics/0", topic0)
 }
 
-fn parse_iris_message_body(body: &str) -> Result<IrisMessageFields, String> {
-    let v: Value = serde_json::from_str(body).map_err(|e| format!("invalid Iris JSON: {e}"))?;
-    let entry = v
-        .get("messages")
-        .and_then(Value::as_array)
-        .and_then(|arr| arr.first())
-        .unwrap_or(&v);
-    let decoded_body = entry
-        .get("decodedMessage")
-        .and_then(|d| d.get("decodedMessageBody"))
-        .or_else(|| entry.get("decodedMessageBody"));
-    let amount = decoded_body.and_then(|b| value_as_canonical_string(b.get("amount")));
-    let max_fee = decoded_body.and_then(|b| value_as_canonical_string(b.get("maxFee")));
-    let mint_recipient = decoded_body
-        .and_then(|b| b.get("mintRecipient"))
-        .and_then(Value::as_str)
-        .and_then(|raw| parse_topic_evm_address(raw).or_else(|| Some(raw.to_owned())));
-    Ok(IrisMessageFields {
-        amount,
-        max_fee,
-        mint_recipient,
-    })
+fn block_ref(v: &Value, number: &str, hash: &str) -> Option<(u64, String)> {
+    let n = v.get(number)?.as_str()?.strip_prefix("0x")?;
+    Some((
+        u64::from_str_radix(n, 16).ok()?,
+        v.get(hash)?.as_str()?.to_owned(),
+    ))
 }
 
 fn extract_iris_bytes_for_nonce(body: &str, message_key: &str) -> Option<(Vec<u8>, Vec<u8>)> {
@@ -947,6 +1228,113 @@ mod tests {
         format!("http://{addr}")
     }
 
+    const VAULT: [u8; 20] = [0xcd; 20];
+    const REFERENCE: [u8; 20] = [0xab; 20];
+    const TREASURY: [u8; 32] = [0x33; 32];
+    const DIGEST: [u8; 32] = [0x77; 32];
+    const BENEFICIARY: [u8; 20] = [0x66; 20];
+    const TX_ID: &str = "00000000-0000-4000-8000-000000000010";
+
+    /// Genuine treasury burn: 2.5 USDC, vault as recipient and destinationCaller, ORB1 hook.
+    fn burn_message(nonce: u128) -> crate::message::CctpV2Message {
+        use crate::message::{
+            evm_to_bytes32, sepolia_messenger_b32, stellar_messenger_b32, stellar_usdc_sac_b32,
+            BurnBody, CctpV2Message, Orb1Hook,
+        };
+        let mut n = [0u8; 32];
+        n[16..].copy_from_slice(&nonce.to_be_bytes());
+        let hook = Orb1Hook {
+            digest: DIGEST,
+            beneficiary: BENEFICIARY,
+            reference_deposit: REFERENCE,
+            minimum: 2_490_000,
+        };
+        let body = BurnBody {
+            version: 1,
+            burn_token: stellar_usdc_sac_b32().unwrap(),
+            mint_recipient: evm_to_bytes32(VAULT),
+            amount: 2_500_000,
+            message_sender: TREASURY,
+            max_fee: 5_000,
+            fee_executed: 2_500,
+            expiration_block: 0,
+            hook_data: hook.encode().unwrap().to_vec(),
+        };
+        CctpV2Message {
+            version: 1,
+            source_domain: STELLAR_TESTNET_DOMAIN,
+            destination_domain: SEPOLIA_DOMAIN,
+            nonce: n,
+            sender: stellar_messenger_b32().unwrap(),
+            recipient: sepolia_messenger_b32().unwrap(),
+            destination_caller: evm_to_bytes32(VAULT),
+            min_finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
+            finality_threshold_executed: STANDARD_MIN_FINALITY_THRESHOLD,
+            message_body: body.encode().unwrap(),
+            body,
+        }
+    }
+
+    /// Real v2 burn message plus a 65-byte attestation so observe_live binding runs on true bytes.
+    fn iris_message(nonce: u128) -> (String, String) {
+        encoded(&burn_message(nonce))
+    }
+
+    fn encoded(msg: &crate::message::CctpV2Message) -> (String, String) {
+        (
+            hex_encode_prefixed(&crate::message::encode_v2(msg).unwrap()),
+            format!("0x{}", "ab".repeat(65)),
+        )
+    }
+
+    #[tokio::test]
+    async fn f03_observe_live_rejects_event_nonce_not_bound_to_message_bytes() {
+        let (msg, att) = iris_message(88);
+        // eventNonce says 99 but the signed message bytes carry nonce 88.
+        let body = serde_json::json!({
+            "messages": [{
+                "status": "complete",
+                "eventNonce": format!("0x{:064x}", 99u128),
+                "message": msg,
+                "attestation": att,
+                "decodedMessage": {"decodedMessageBody": {
+                    "amount": "2500000", "maxFee": "5000",
+                    "mintRecipient": format!("0x{}", "00".repeat(12) + &"cd".repeat(20))
+                }}
+            }]
+        })
+        .to_string();
+        let iris_url = spawn_mock_http(vec![http_json(
+            "200 OK",
+            "Content-Type: application/json\r\n",
+            &body,
+        )])
+        .await;
+        let rail = LiveCircleRail::new(CctpRpcConfig {
+            iris_base_url: iris_url,
+            vault_address: [0xcd; 20],
+            retry_delays: vec![Duration::from_millis(5)],
+            ..CctpRpcConfig::default()
+        })
+        .unwrap();
+        let err = rail
+            .observe_live(&ChainTransaction {
+                id: "00000000-0000-4000-8000-000000000010".to_owned(),
+                org_id: "00000000-0000-4000-8000-000000000001".to_owned(),
+                network: NetworkId::StellarTestnet,
+                tx_hash: format!("0x{}", "1".repeat(64)),
+                height: "100".to_owned(),
+                block_hash: format!("0x{}", "2".repeat(64)),
+                result: Outcome::Confirmed,
+                fee_asset: STELLAR_NATIVE_ASSET_ID.to_owned(),
+                fee: "1000".to_owned(),
+                observed_at: "2026-12-17T00:00:00Z".to_owned(),
+            })
+            .await
+            .unwrap_err();
+        assert!(err.contains("InvalidProof"), "{err}");
+    }
+
     #[tokio::test]
     async fn live_circle_rail_retries_on_429_quotes_and_checks_capabilities() {
         let iris = spawn_mock_http(vec![
@@ -961,19 +1349,38 @@ mod tests {
                 "Content-Type: application/json\r\n",
                 "[{\"minimumFee\":1000}]",
             ),
+            http_json(
+                "200 OK",
+                "Content-Type: application/json\r\n",
+                "[{\"minimumFee\":1000}]",
+            ),
         ])
         .await;
-        let soroban = spawn_mock_http(vec![http_json(
-            "200 OK",
-            "Content-Type: application/json\r\n",
-            "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"healthy\"}}",
-        )])
+        let soroban = spawn_mock_http(vec![
+            http_json(
+                "200 OK",
+                "Content-Type: application/json\r\n",
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"healthy\"}}",
+            ),
+            http_json(
+                "200 OK",
+                "Content-Type: application/json\r\n",
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"healthy\"}}",
+            ),
+        ])
         .await;
-        let sepolia = spawn_mock_http(vec![http_json(
-            "200 OK",
-            "Content-Type: application/json\r\n",
-            "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0xaa36a7\"}",
-        )])
+        let sepolia = spawn_mock_http(vec![
+            http_json(
+                "200 OK",
+                "Content-Type: application/json\r\n",
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0xaa36a7\"}",
+            ),
+            http_json(
+                "200 OK",
+                "Content-Type: application/json\r\n",
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0xaa36a7\"}",
+            ),
+        ])
         .await;
 
         let rail = LiveCircleRail::new(CctpRpcConfig {
@@ -1008,7 +1415,7 @@ mod tests {
     #[tokio::test]
     async fn live_circle_rail_observe_pending_when_sepolia_log_absent_and_fails_on_missing_amount()
     {
-        let vault = [0xab; 20];
+        let vault = VAULT;
         let nonce = format!("0x{:064x}", 77u128);
         let iris_missing_amount = serde_json::json!({
             "messages": [{
@@ -1019,12 +1426,13 @@ mod tests {
             }]
         })
         .to_string();
+        let (msg77, att77) = iris_message(77);
         let iris_with_amount = serde_json::json!({
             "messages": [{
                 "status": "complete",
                 "eventNonce": nonce,
-                "message": "0x00000001",
-                "attestation": "0xaabbccdd",
+                "message": msg77,
+                "attestation": att77,
                 "decodedMessage": {
                     "decodedMessageBody": {
                         "amount": "2500000",
@@ -1066,11 +1474,13 @@ mod tests {
             iris_base_url: iris_url,
             sepolia_rpc_url: sepolia_url,
             vault_address: vault,
+            reference_deposit_address: REFERENCE,
             retry_delays: vec![Duration::from_millis(5)],
             ..CctpRpcConfig::default()
         })
         .unwrap();
 
+        rail.expect_burn(TX_ID, genuine().expected.unwrap());
         let tx = ChainTransaction {
             id: "00000000-0000-4000-8000-000000000010".to_owned(),
             org_id: "00000000-0000-4000-8000-000000000001".to_owned(),
@@ -1100,104 +1510,182 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn live_circle_rail_observe_confirmed_from_sepolia_logs_and_rejects_unconfigured_mint() {
-        let vault = [0xcd; 20];
-        let vault_hex: String = vault.iter().map(|b| format!("{b:02x}")).collect();
-        let nonce = format!("0x{:064x}", 88u128);
-        let dst_tx = format!("0x{}", "9".repeat(64));
-        let iris_body = serde_json::json!({
-            "messages": [{
-                "status": "complete",
-                "eventNonce": nonce,
-                "message": "0x00000001",
-                "attestation": "0xdeadbeef",
-                "decodedMessage": {
-                    "decodedMessageBody": {
-                        "amount": "2500000",
-                        "maxFee": "5000",
-                        "mintRecipient": format!("0x000000000000000000000000{vault_hex}")
-                    }
-                }
-            }]
+    fn sim(n: u128) -> String {
+        let xdr = ScVal::I128(Int128Parts {
+            hi: 0,
+            lo: n as u64,
         })
-        .to_string();
-        let logs_resp = serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "result": [{
-                "transactionHash": dst_tx,
-                "topics": [
-                    CCTP_V2_MESSAGE_RECEIVED_TOPIC,
-                    format!("0x000000000000000000000000{}", "1".repeat(40)),
-                    nonce,
-                    format!("0x{:064x}", 2000u128)
-                ],
-                "data": "0x"
-            }]
-        })
-        .to_string();
-        let mint_data = format!("0x{:064x}{:064x}", 2_497_500u128, 2_500u128);
-        let receipt_resp = serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "result": {
-                "status": "0x1",
-                "logs": [
-                    {
-                        "topics": [
-                            CCTP_V2_MINT_AND_WITHDRAW_TOPIC,
-                            format!("0x000000000000000000000000{vault_hex}"),
-                            format!("0x000000000000000000000000{}", "2".repeat(40))
-                        ],
-                        "data": mint_data
-                    }
-                ]
-            }
-        })
-        .to_string();
+        .to_xdr_base64(Limits::none())
+        .unwrap();
+        let body = json!({"jsonrpc":"2.0","id":1,"result":{"results":[{"xdr": xdr}]}}).to_string();
+        http_json("200 OK", "Content-Type: application/json\r\n", &body)
+    }
 
-        let iris_url = spawn_mock_http(vec![http_json(
-            "200 OK",
-            "Content-Type: application/json\r\n",
-            &iris_body,
-        )])
-        .await;
-        let sepolia_url = spawn_mock_http(vec![
-            http_json("200 OK", "Content-Type: application/json\r\n", &logs_resp),
+    fn is_credit(f: &[RailFact]) -> bool {
+        f.iter().any(|f| matches!(f, RailFact::Credit(_)))
+    }
+
+    fn message_outcome(f: &[RailFact]) -> Outcome {
+        f.iter()
+            .find_map(|f| match f {
+                RailFact::Message(m, _) => Some(m.outcome.clone()),
+                _ => None,
+            })
+            .expect("message fact")
+    }
+
+    /// What Sepolia reports for the mint; defaults describe a genuine, finalized one.
+    #[derive(Clone)]
+    struct Mint {
+        msg: crate::message::CctpV2Message,
+        transmitter: String,
+        messenger: String,
+        finalized: u64,
+        canonical: String,
+        expected: Option<ExpectedBurn>,
+        vault: [u8; 20],
+    }
+
+    fn genuine() -> Mint {
+        Mint {
+            msg: burn_message(88),
+            transmitter: SEPOLIA_TRANSMITTER.to_owned(),
+            messenger: SEPOLIA_MESSENGER.to_owned(),
+            finalized: 0x20,
+            canonical: format!("0x{}", "ee".repeat(32)),
+            expected: Some(ExpectedBurn {
+                treasury: TREASURY,
+                digest: DIGEST,
+                beneficiary: BENEFICIARY,
+                gross: 25_000_000,
+            }),
+            vault: VAULT,
+        }
+    }
+
+    /// Sepolia mint is confirmed; `snapshot` is the recorded pre-burn balance (7-decimal Stellar
+    /// units), `soroban` the mock RPC replies.
+    async fn observe_confirmed(snapshot: Option<u64>, soroban: Vec<String>) -> Vec<RailFact> {
+        let ev = snapshot.map(|balance| PreBurn::Snapshot {
+            burner: STELLAR_MESSENGER.to_owned(),
+            balance,
+        });
+        observe_with(ev, soroban).await
+    }
+
+    async fn observe_with(snapshot: Option<PreBurn>, soroban: Vec<String>) -> Vec<RailFact> {
+        observe_mint(genuine(), snapshot, soroban)
+            .await
+            .expect("observation should succeed")
+    }
+
+    /// `mint` seen by an observer whose burn evidence is good: 50 -> 25 USDC-7dp, allowance cleared.
+    async fn observe_good_burn(mint: Mint) -> Result<Vec<RailFact>, DomainError> {
+        let ev = PreBurn::Snapshot {
+            burner: STELLAR_MESSENGER.to_owned(),
+            balance: 50_000_000,
+        };
+        observe_mint(mint, Some(ev), vec![sim(25_000_000), sim(0)]).await
+    }
+
+    async fn observe_mint(
+        mint: Mint,
+        snapshot: Option<PreBurn>,
+        soroban: Vec<String>,
+    ) -> Result<Vec<RailFact>, DomainError> {
+        let ok = |v: &Value| {
             http_json(
                 "200 OK",
                 "Content-Type: application/json\r\n",
-                &receipt_resp,
-            ),
-        ])
-        .await;
-
+                &v.to_string(),
+            )
+        };
+        let topic = |a: &str| format!("0x{}{}", "00".repeat(12), a.trim_start_matches("0x"));
+        let vault_topic = topic(&hex_encode_prefixed(&VAULT));
+        let nonce = format!("0x{:064x}", 88u128);
+        let dst_tx = format!("0x{}", "9".repeat(64));
+        let (msg88, att88) = encoded(&mint.msg);
+        let iris_body = json!({"messages": [{
+            "status": "complete",
+            "eventNonce": nonce,
+            "message": msg88,
+            "attestation": att88
+        }]});
+        let received = json!({
+            "address": mint.transmitter,
+            "transactionHash": dst_tx,
+            "topics": [
+                CCTP_V2_MESSAGE_RECEIVED_TOPIC,
+                vault_topic,
+                nonce,
+                format!("0x{:064x}", 2000u128)
+            ],
+            "data": "0x"
+        });
+        let logs_resp = json!({"jsonrpc": "2.0", "id": 1, "result": [received]});
+        let receipt_resp = json!({"jsonrpc": "2.0", "id": 1, "result": {
+            "status": "0x1",
+            "blockNumber": "0x10",
+            "blockHash": format!("0x{}", "ee".repeat(32)),
+            "logs": [received, {
+                "address": mint.messenger,
+                "topics": [
+                    CCTP_V2_MINT_AND_WITHDRAW_TOPIC,
+                    vault_topic,
+                    topic(SEPOLIA_USDC_ERC20)
+                ],
+                "data": format!("0x{:064x}{:064x}", 2_497_500u128, 2_500u128)
+            }]
+        }});
+        let block = |n: u64, h: &str| json!({"jsonrpc": "2.0", "id": 1, "result": {"number": format!("0x{n:x}"), "hash": h}});
         let rail = LiveCircleRail::new(CctpRpcConfig {
-            iris_base_url: iris_url,
-            sepolia_rpc_url: sepolia_url,
-            vault_address: vault,
+            iris_base_url: spawn_mock_http(vec![ok(&iris_body)]).await,
+            sepolia_rpc_url: spawn_mock_http(vec![
+                ok(&logs_resp),
+                ok(&receipt_resp),
+                ok(&block(mint.finalized, &format!("0x{}", "aa".repeat(32)))),
+                ok(&block(0x10, &mint.canonical)),
+            ])
+            .await,
+            soroban_rpc_url: spawn_mock_http(soroban).await,
+            vault_address: mint.vault,
+            reference_deposit_address: REFERENCE,
             retry_delays: vec![Duration::from_millis(5)],
             ..CctpRpcConfig::default()
         })
         .unwrap();
+        if let Some(ev) = snapshot {
+            rail.load_pre_burn(TX_ID, ev);
+        }
+        if let Some(e) = mint.expected {
+            rail.expect_burn(TX_ID, e);
+        }
+        rail.observe(ChainTransaction {
+            id: TX_ID.to_owned(),
+            org_id: "00000000-0000-4000-8000-000000000001".to_owned(),
+            network: NetworkId::StellarTestnet,
+            tx_hash: format!("0x{}", "3".repeat(64)),
+            height: "101".to_owned(),
+            block_hash: format!("0x{}", "4".repeat(64)),
+            result: Outcome::Confirmed,
+            fee_asset: STELLAR_NATIVE_ASSET_ID.to_owned(),
+            fee: "1000".to_owned(),
+            observed_at: "2026-12-17T00:00:00Z".to_owned(),
+        })
+        .await
+    }
 
-        let facts = rail
-            .observe(ChainTransaction {
-                id: "00000000-0000-4000-8000-000000000010".to_owned(),
-                org_id: "00000000-0000-4000-8000-000000000001".to_owned(),
-                network: NetworkId::StellarTestnet,
-                tx_hash: format!("0x{}", "3".repeat(64)),
-                height: "101".to_owned(),
-                block_hash: format!("0x{}", "4".repeat(64)),
-                result: Outcome::Confirmed,
-                fee_asset: STELLAR_NATIVE_ASSET_ID.to_owned(),
-                fee: "1000".to_owned(),
-                observed_at: "2026-12-17T00:00:00Z".to_owned(),
-            })
-            .await
-            .expect("confirmed observation should succeed");
+    fn dispute(f: &[RailFact]) -> Option<&str> {
+        f.iter().find_map(|f| match f {
+            RailFact::Dispute(i) => Some(i.code.as_str()),
+            _ => None,
+        })
+    }
 
+    #[tokio::test]
+    async fn live_circle_rail_observe_confirmed_from_sepolia_logs_and_rejects_unconfigured_mint() {
+        // gross 2.5 USDC in 7-decimal Stellar units, allowance cleared, relayed through the vault.
+        let facts = observe_confirmed(Some(50_000_000), vec![sim(25_000_000), sim(0)]).await;
         assert!(facts.iter().any(|f| matches!(
             f,
             RailFact::Credit(rcpt) if rcpt.actual == "2497500" && rcpt.fee == "2500"
@@ -1210,7 +1698,7 @@ mod tests {
             intent_id: "00000000-0000-4000-8000-000000000002".to_owned(),
             route: RouteId::CctpStellarSepoliaUsdcV1,
             source_tx_id: "tx-1".to_owned(),
-            message_key: nonce,
+            message_key: format!("0x{:064x}", 88u128),
             payload_hash: format!("0x{}", "5".repeat(64)),
             outcome: Outcome::Confirmed,
         };
@@ -1218,5 +1706,118 @@ mod tests {
             unconfigured.prepare_mint(dummy_msg).await,
             Err(DomainError::Unavailable)
         ));
+    }
+
+    #[tokio::test]
+    async fn burn_evidence_unreadable_stays_pending_never_credits() {
+        // no snapshot, stale/absent read (RPC error), garbage xdr: each must not complete.
+        let err = http_json(
+            "200 OK",
+            "",
+            r#"{"jsonrpc":"2.0","id":1,"result":{"error":"boom"}}"#,
+        );
+        assert!(!is_credit(
+            &observe_confirmed(None, vec![sim(25_000_000), sim(0)]).await
+        ));
+        let f = observe_confirmed(Some(50_000_000), vec![err.clone(), err]).await;
+        assert!(!is_credit(&f));
+        assert_eq!(message_outcome(&f), Outcome::Pending);
+        let bad = http_json(
+            "200 OK",
+            "",
+            r#"{"jsonrpc":"2.0","id":1,"result":{"results":[{"xdr":"AAAA"}]}}"#,
+        );
+        let f = observe_confirmed(Some(50_000_000), vec![bad.clone(), bad]).await;
+        assert_eq!(message_outcome(&f), Outcome::Pending);
+        // allowance read missing after a good balance read.
+        let f = observe_confirmed(Some(50_000_000), vec![sim(25_000_000)]).await;
+        assert_eq!(message_outcome(&f), Outcome::Pending);
+    }
+
+    #[tokio::test]
+    async fn burn_evidence_rejects_residual_allowance_and_wrong_delta() {
+        let f = observe_confirmed(Some(50_000_000), vec![sim(25_000_000), sim(1)]).await;
+        assert!(!is_credit(&f));
+        assert_eq!(message_outcome(&f), Outcome::Failed);
+        // balance did not drop by gross (stale after-read equal to before).
+        let f = observe_confirmed(Some(50_000_000), vec![sim(50_000_000), sim(0)]).await;
+        assert!(!is_credit(&f));
+        assert_eq!(message_outcome(&f), Outcome::Failed);
+    }
+
+    #[tokio::test]
+    async fn contested_pre_burn_is_unknown_never_credit() {
+        // Matching delta would pass, but an intervening outflow makes the delta meaningless.
+        let f = observe_with(Some(PreBurn::Contested), vec![sim(25_000_000), sim(0)]).await;
+        assert!(!is_credit(&f));
+        assert_eq!(message_outcome(&f), Outcome::Unknown);
+    }
+
+    #[tokio::test]
+    async fn foreign_emitters_and_unfinalized_mints_never_credit() {
+        let f = observe_good_burn(genuine()).await.unwrap();
+        assert!(is_credit(&f), "{f:?}");
+        // The destination transaction is reported as observed, with its real hash and block.
+        assert!(f.iter().any(|f| matches!(f, RailFact::Source(t)
+            if t.network == NetworkId::Eip15511155111
+                && t.tx_hash == format!("0x{}", "9".repeat(64))
+                && t.height == "16"
+                && t.block_hash == format!("0x{}", "ee".repeat(32)))));
+        assert!(f.iter().any(|f| matches!(f, RailFact::Credit(r)
+            if r.tx_id == format!("0x{}", "9".repeat(64)))));
+
+        let foreign = format!("0x{}", "bad0".repeat(10));
+        type Change = fn(&mut Mint, &str);
+        let cases: [(&str, Change); 4] = [
+            ("transmitter", |m, x| m.transmitter = x.to_owned()),
+            ("messenger", |m, x| m.messenger = x.to_owned()),
+            ("not finalized", |m, _| m.finalized = 0x0f),
+            ("reorged", |m, _| {
+                m.canonical = format!("0x{}", "dd".repeat(32))
+            }),
+        ];
+        for (name, change) in cases {
+            let mut m = genuine();
+            change(&mut m, &foreign);
+            // Unproven, not refuted: an error (retried) or a pending message, never a dispute.
+            if let Ok(f) = observe_good_burn(m).await {
+                assert!(!is_credit(&f), "{name}: {f:?}");
+                assert_eq!(dispute(&f), None, "{name}");
+                assert_eq!(message_outcome(&f), Outcome::Pending, "{name}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn burn_not_matching_the_stored_intent_is_disputed() {
+        type Change = fn(&mut Mint);
+        let cases: [(&str, Change); 6] = [
+            ("digest", |m| m.expected.as_mut().unwrap().digest = [1; 32]),
+            ("beneficiary", |m| {
+                m.expected.as_mut().unwrap().beneficiary = [1; 20]
+            }),
+            ("gross", |m| m.expected.as_mut().unwrap().gross = 2_500_000),
+            ("treasury", |m| {
+                m.expected.as_mut().unwrap().treasury = [1; 32]
+            }),
+            ("caller", |m| m.msg.destination_caller = [0; 32]),
+            ("recipient", |m| m.vault = [1; 20]),
+        ];
+        for (name, change) in cases {
+            let mut m = genuine();
+            change(&mut m);
+            let f = observe_good_burn(m).await.unwrap();
+            assert!(!is_credit(&f), "{name}");
+            assert_eq!(dispute(&f), Some("CCTP_INTENT_MISMATCH"), "{name}");
+        }
+        // Without the intent or the pinned vault nothing can be compared: pending, not credited.
+        for change in [(|m| m.expected = None) as Change, |m| m.vault = [0; 20]] {
+            let mut m = genuine();
+            change(&mut m);
+            let f = observe_good_burn(m).await.unwrap();
+            assert!(!is_credit(&f));
+            assert_eq!(dispute(&f), None);
+            assert_eq!(message_outcome(&f), Outcome::Pending);
+        }
     }
 }

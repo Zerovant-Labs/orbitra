@@ -1,0 +1,325 @@
+{
+ "lane": "E06",
+ "mode": "LOCAL",
+ "status": "LOCAL_ONLY_VERIFICATION_PENDING",
+ "liveProof": false,
+ "note": "local only, external verification pending; gate start-dependencies waived by D-072, not verified; no operator, peer or live check happened",
+ "initialResult": "rules existed in b08.rs/c04.rs as tested pure code; no handler called them and nothing was stored",
+ "task": "B08-service",
+ "changedPaths": [
+  "crates/api/src/b08.rs",
+  "crates/api/src/suppliers.rs",
+  "crates/api/src/main.rs",
+  "crates/api/src/pg.rs",
+  "migrations/0023_r4_b08_c04.sql",
+  "tests/e06/B08.rs",
+  "scripts/test-db.sh",
+  "scripts/restore-check.sh",
+  "evidence/r4/tasks/B08-service.json"
+ ],
+ "suppliersHooks": [
+  "lock_state, preview_row, create_rows (CSV rows use the same place_row as createInvoice), release_allocation: new pub(crate) entry points",
+  "decide_invoice ACCEPT calls b08::gate_accept",
+  "reserve_allocation and bind_plan_route call b08::gate_reserve",
+  "check_allocation_dispatchable, check_dispatch_for_leg and the dispatch-check route call b08::gate_dispatch",
+  "reserveAllocation accepts optional milestoneId, recorded before the allocation"
+ ],
+ "routeConventions": "Every POST needs session, origin, CSRF and idempotency-key. All need Postgres (503 DEPENDENCY_UNAVAILABLE otherwise). Error envelope unchanged: 400 INVALID_REQUEST, 403 FORBIDDEN (also a narrowed member on any mutation) or DUTY_CONFLICT, 404 NOT_FOUND (also foreign ids), 409 STATE_CONFLICT, 422 INVALID_AMOUNT/INVALID_PROOF. Times are UTC epoch seconds, amounts decimal strings, signatures 128 hex, digests 0x+64 hex.",
+ "routes": [
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/orders",
+   "role": "ADMIN|OPERATOR",
+   "request": "{supplierId,payeeId,currency,lines:[{sku,quantity,unitPrice}],deliverBy,acceptBy,evidenceBy,executeBy}",
+   "response": "201 {id,revision,termsDigest,destination}",
+   "errors": [
+    400,
+    404,
+    409
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/treasuries/{treasuryId}/orders/{orderId}",
+   "role": "ADMIN|OPERATOR|AUDITOR",
+   "request": null,
+   "response": "200 {id,supplierId,payeeId,invoiceId,revision,currency,destination,lines,termsDigest,supplierGate,matched,mismatches:[{field,sku,order,invoice,delivery}],deliverBy,acceptBy,evidenceBy,executeBy,open:{acceptance,evidence,execution}}",
+   "errors": [
+    404
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/orders/{orderId}/revisions",
+   "role": "ADMIN|OPERATOR",
+   "request": "{supplierId,payeeId,currency,lines:[{sku,quantity,unitPrice}],deliverBy,acceptBy,evidenceBy,executeBy} + expectedRevision",
+   "response": "201 {id,revision,termsDigest,destination}",
+   "errors": [
+    400,
+    404,
+    409
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/orders/{orderId}/decision",
+   "role": "ADMIN|OPERATOR",
+   "request": "{termsDigest,verdict:ACCEPT|REJECT,signedAt,signature by the payee key}",
+   "response": "200 {id,revision,verdict}",
+   "errors": [
+    404,
+    409,
+    422
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/orders/{orderId}/invoice",
+   "role": "ADMIN|OPERATOR",
+   "request": "{invoiceId}",
+   "response": "200 {id,invoiceId}",
+   "errors": [
+    404,
+    409
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/orders/{orderId}/documents",
+   "role": "ADMIN|OPERATOR",
+   "request": "{kind:INVOICE|DELIVERY,supplierId,currency,lines,signature}; INVOICE signed by payee key, DELIVERY by the caller wallet, not the order creator",
+   "response": "201 {orderId,kind,revision,digest}",
+   "errors": [
+    403,
+    404,
+    422
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/milestones",
+   "role": "ADMIN|OPERATOR",
+   "request": "{expectedRevision (0 creates),items:[{id,amount,threshold?}]}",
+   "response": "200 {invoiceId,revision}",
+   "errors": [
+    404,
+    409,
+    422
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/milestones",
+   "role": "ADMIN|OPERATOR|AUDITOR",
+   "request": null,
+   "response": "200 {invoiceId,revision,items:[{id,amount,threshold,accepted,held,evidence}],remainder,due}",
+   "errors": [
+    404
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/milestones/{milestoneId}/verdicts",
+   "role": "ADMIN|OPERATOR",
+   "request": "{evidenceId,revision,source,keyId,pass,signedAt,signature}",
+   "response": "201 {milestoneId,evidence:PENDING|SATISFIED|NOT_MET|DISPUTE|UNDER_REVIEW}",
+   "errors": [
+    404,
+    409,
+    422
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/milestone-sources",
+   "role": "ADMIN",
+   "request": "{source,keyId,operator,correlationGroup?,publicKey,validFrom}",
+   "response": "201 {id}",
+   "errors": [
+    400,
+    409
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/milestone-sources/{sourceId}/revoke",
+   "role": "ADMIN",
+   "request": null,
+   "response": "200 {id,revokedAt}",
+   "errors": [
+    404
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/invoice-batches/dry-run",
+   "role": "ADMIN|OPERATOR",
+   "request": "{csv}",
+   "response": "200 {digest,rows:[{row,reason}]}",
+   "errors": [
+    400
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/invoice-batches",
+   "role": "ADMIN|OPERATOR",
+   "request": "{csv,digest}",
+   "response": "201 {digest,rows:[{row,reason,invoiceId}]}; 200 replay",
+   "errors": [
+    400,
+    404,
+    409
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/treasuries/{treasuryId}/allocations/{allocationId}/rights",
+   "role": "ADMIN|OPERATOR|AUDITOR",
+   "request": null,
+   "response": "200 {allocationId,state,stage,explanation,beneficiaryRight,fundedAt,openDisputeId}",
+   "errors": [
+    404
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/allocations/{allocationId}/cancel",
+   "role": "ADMIN|OPERATOR",
+   "request": null,
+   "response": "200 {allocationId,state,explanation}",
+   "errors": [
+    404,
+    409
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/allocations/{allocationId}/disputes",
+   "role": "ADMIN|OPERATOR",
+   "request": "{reason}",
+   "response": "201 {id,allocationId,stage,explanation}",
+   "errors": [
+    404,
+    409
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/disputes/{disputeId}/resolve",
+   "role": "OPERATOR not the opener",
+   "request": "{resolution}",
+   "response": "200 {id,state}",
+   "errors": [
+    403,
+    404,
+    409
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/allocations (existing)",
+   "role": "ADMIN|OPERATOR",
+   "request": "adds optional milestoneId",
+   "response": "unchanged",
+   "errors": [
+    409
+   ]
+  }
+ ],
+ "tables": [
+  "orb_order",
+  "orb_order_revision",
+  "orb_trade_document",
+  "orb_milestone_plan",
+  "orb_milestone_source",
+  "orb_milestone_verdict",
+  "orb_allocation_milestone",
+  "orb_payment_dispute",
+  "orb_invoice_batch"
+ ],
+ "paymentDependencies": [
+  "linked order: current revision accepted by the supplier, payee equals the accepted destination, three-way match passes; reserve and dispatch also need now < executeBy",
+  "milestone plan: every payment names a milestone, within its unpaid amount, with SATISFIED evidence when conditional",
+  "open dispute on any allocation of the invoice holds reserve, dispatch and finance acceptance",
+  "an invoice without order, plan, dispute or ERP link behaves as before"
+ ],
+ "cases": {
+  "B2B-06": "proven: live_pg_b08_orders_acceptance_match_and_deadlines_gate_payment",
+  "B2B-07": "proven: same test",
+  "B2B-08": "proven: live_pg_b08_milestones_and_evidence_gate_each_installment",
+  "B2B-09": "proven: same test",
+  "B2B-10": "proven: live_pg_b08_csv_batch_is_approved_by_digest_and_created_once",
+  "B2B-13": "proven locally with in-memory signing state: live_pg_b08_cancel_needs_proof_and_a_dispute_holds",
+  "B2B-14": "proven for acceptance, evidence, execution and recovery boundaries in the three tests above"
+ },
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-api live_pg_b08 -- --ignored --test-threads=1",
+   "result": "pass (within test-db.sh)"
+  },
+  {
+   "cmd": "cargo fmt --check",
+   "result": "pass"
+  },
+  {
+   "cmd": "cargo check --workspace --tests",
+   "result": "pass"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-api --all-targets -- -D warnings",
+   "result": "pass"
+  },
+  {
+   "cmd": "cargo test -p orbitra-api -- --test-threads=1",
+   "result": "pass: 165 passed, 0 failed, 29 ignored"
+  },
+  {
+   "cmd": "ORBITRA_PG_PORT=15499 ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh",
+   "result": "pass: 88/88 forced RLS tables, 47 live_pg tests (29 api, 18 indexer), migrations 0001..0023, PostgreSQL 17.12 host"
+  },
+  {
+   "cmd": "ORBITRA_PG_PORT=15499 bash scripts/restore-check.sh",
+   "result": "pass: 88/88 tables matched"
+  },
+  {
+   "cmd": "ORBITRA_PG_PORT=15499 bash scripts/verify-worker.sh E06",
+   "result": "pass"
+  },
+  {
+   "cmd": "mutation check: match ignored",
+   "result": "fails under mutation: live_pg_b08_orders; restored (run before integration/r4 was merged)"
+  },
+  {
+   "cmd": "mutation check: execution deadline ignored",
+   "result": "fails under mutation: live_pg_b08_orders; restored (run before integration/r4 was merged)"
+  },
+  {
+   "cmd": "mutation check: open dispute ignored",
+   "result": "fails under mutation: live_pg_b08_cancel; restored (run before integration/r4 was merged)"
+  },
+  {
+   "cmd": "mutation check: release without proof",
+   "result": "fails under mutation: live_pg_b08_cancel; restored (run before integration/r4 was merged)"
+  },
+  {
+   "cmd": "mutation check: evidence gate ignored",
+   "result": "fails under mutation: live_pg_b08_milestones; restored (run before integration/r4 was merged)"
+  },
+  {
+   "cmd": "mutation check: stale batch digest accepted",
+   "result": "fails under mutation: live_pg_b08_csv; restored (run before integration/r4 was merged)"
+  }
+ ],
+ "migrationImpact": "0023 adds 19 tables, changes none; applied once (guarded on its last table), so old readers are unaffected. Rollback: stop routing the modules, keep the rows.",
+ "limits": [
+  "the supplier's signature is relayed by a buyer member; there is no supplier login",
+  "the database re-check before releasing a reservation (dispatch preparation or attempt) has no test with stored intent rows",
+  "pre-existing: invoice decisions DISPUTE and CLOSE release holds through release_held, which does not count a dispatch preparation as a handoff",
+  "capacity rejection is not stored, so reclaim is reported only from fundedAt + 86400",
+  "a crash between creating CSV invoices and recording the batch makes the retry return a stale digest; a new dry run shows the rows as DUPLICATE",
+  "no list routes for orders, disputes or sources; spec, SDK and UI follow later",
+  "independent reproduction, peer review and live proof pending"
+ ],
+ "integrationBase": "75388df (B01B02 and B03B07 included); all commands except mutation checks ran on the merged tree"
+}

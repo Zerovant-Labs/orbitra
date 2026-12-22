@@ -1265,3 +1265,172 @@ describe("E08-C (ORB-REQ-031 / INV-031 / T-031) - Wallet, Session, Confirm & Liv
     assert.equal(wallet.decodeBase64Utf8(siweSample), null);
   });
 });
+
+const svc = await import("../../apps/web/src/client.ts");
+
+describe("E08-C A82 (B2B-04 / B2B-05) - supplier, invoice, verification and approval contracts", () => {
+  const H1 = `0x${"1".repeat(64)}`;
+  const H2 = `0x${"2".repeat(64)}`;
+  const S1 = "00000000-0000-4000-8000-0000000000a1";
+  const base = {
+    supplierId: S1,
+    invoiceNumber: "INV-1042",
+    asset: "stellar:testnet/credit/USDC:G",
+    scale: 7,
+    amount: "100",
+    dueAt: "2026-12-31T00:00:00Z",
+    attachmentId: "00000000-0000-4000-8000-0000000000f1",
+    attachmentDigest: H1,
+  };
+  const file = { id: base.attachmentId, digest: H1 };
+  const inv = (over: Record<string, unknown> = {}) => ({
+    id: "i1", supplierId: S1, invoiceNumber: "INV-1042", asset: base.asset, scale: 7, amount: "100",
+    dueAt: base.dueAt, outstanding: "100", state: "FINANCE_ACCEPTANCE_PENDING", revision: 1, ...over,
+  }) as never;
+  const payee = (over: Record<string, unknown> = {}) => ({
+    id: "p1", supplierId: S1, version: 1, network: "stellar:testnet", asset: base.asset, address: "GA", state: "VERIFIED", ...over,
+  }) as never;
+  const supplier = { id: S1, treasuryId: "t", name: "S", ownerId: "owner", status: "VERIFIED", revision: 1 } as never;
+
+  it("B2B-04 creates a payable only with matching attachment and digest", () => {
+    assert.equal(svc.validateInvoiceInput(base, file).allowed, true);
+    assert.equal(svc.validateInvoiceInput({ ...base, attachmentId: "", attachmentDigest: "" }, null).code, "ATTACHMENT_REQUIRED");
+    assert.equal(svc.validateInvoiceInput({ ...base, attachmentDigest: H2 }, file).code, "DIGEST_MISMATCH");
+    assert.equal(svc.validateInvoiceInput({ ...base, amount: "01" }, file).code, "INVALID_AMOUNT");
+  });
+
+  it("B2B-05 UI, CSV and API submissions of normalized INV-1042 collapse to one row", () => {
+    const files = new Map([[file.id, file]]);
+    const rows = [base, { ...base, invoiceNumber: " inv-1042 " }, { ...base, invoiceNumber: "INV-1042" }];
+    assert.deepEqual(svc.planImportRows(rows, [], files).map((p) => p.reason), ["OK", "DUPLICATE_INVOICE", "DUPLICATE_INVOICE"]);
+    assert.equal(svc.planImportRows([base], [inv()], files)[0].reason, "DUPLICATE_INVOICE");
+  });
+
+  it("B2B-05 accepts 60 of 100 and allows at most 40", () => {
+    assert.deepEqual(svc.remainingAfterAcceptance("100", "60"), { ok: true, remaining: "40" });
+    const over = svc.remainingAfterAcceptance("40", "41");
+    assert.equal(over.ok, false);
+    assert.equal(svc.remainingAfterAcceptance("40", "40").ok, true);
+    assert.equal(svc.remainingAfterAcceptance("40", "0").ok, false);
+  });
+
+  it("requires independent review and a current verified payee", () => {
+    const args = { invoice: inv(), decision: "ACCEPT" as const, amount: "60", actorId: "reviewer", supplier, payee: payee(), payees: [payee()] };
+    assert.equal(svc.evaluateInvoiceDecision(args).allowed, true);
+    assert.equal(svc.evaluateInvoiceDecision({ ...args, actorId: "owner" }).code, "DUTY_CONFLICT");
+    assert.equal(svc.evaluateInvoiceDecision({ ...args, payee: payee({ state: "PROPOSED" }) }).code, "PAYEE_STALE");
+    const v2 = payee({ id: "p2", version: 2, state: "PROPOSED" });
+    assert.equal(svc.evaluateInvoiceDecision({ ...args, payees: [payee(), v2] }).code, "PAYEE_STALE");
+    assert.equal(svc.evaluateInvoiceDecision({ ...args, amount: "101" }).code, "INVALID_AMOUNT");
+    assert.equal(svc.evaluateInvoiceDecision({ ...args, invoice: inv({ state: "PAID" }) }).code, "STATE_CONFLICT");
+  });
+
+  it("flags stale payee beneficiary and overdue invoices", () => {
+    const p1 = payee();
+    const p2 = payee({ id: "p2", version: 2, state: "PROPOSED" });
+    const found = svc.findPayeeForBeneficiary([p1, p2], "ga");
+    assert.equal(found.version, 2);
+    assert.equal(svc.payeeUsability(found, [p1, p2]).allowed, false);
+    assert.equal(svc.isInvoiceOverdue(inv(), Date.parse("2027-01-01T00:00:00Z")), true);
+    assert.equal(svc.isInvoiceOverdue(inv({ state: "PAID" }), Date.parse("2027-01-01T00:00:00Z")), false);
+  });
+
+  it("payee verification: duty conflict, expired challenge, wallet refusal sends nothing", async () => {
+    const p = payee({ state: "PROPOSED" });
+    const now = Date.parse("2026-12-20T00:00:00Z");
+    assert.equal(svc.evaluatePayeeVerification({ payee: p, supplier, actorId: "owner", nowMs: now }).code, "DUTY_CONFLICT");
+    const expired = { nonce: H1, challenge: "c", expiresAt: "2026-12-19T00:00:00Z" };
+    assert.equal(svc.evaluatePayeeVerification({ payee: p, supplier, actorId: "r", proof: expired, nowMs: now }).code, "INVALID_PROOF");
+
+    const calls: string[] = [];
+    const fakeClient = {
+      requestJson: async (_m: string, path: string) => {
+        calls.push(path);
+        return { status: 200, data: { nonce: H1, challenge: "c", expiresAt: "2026-12-21T00:00:00Z" }, headers: new Headers() };
+      },
+    } as never;
+    const out = await svc.verifyPayeeWithSignature({
+      client: fakeClient, treasuryId: "t", payee: p, supplier, actorId: "r", nowMs: now,
+      sign: async () => { throw new Error("user rejected"); },
+    });
+    assert.equal(out.result.code, "WALLET_REFUSED");
+    assert.equal(calls.length, 1);
+    assert.match(calls[0], /\/challenge$/);
+  });
+
+  it("registers operation permissions and keeps reads open to members", () => {
+    for (const op of ["suppliers", "payees", "invoices"] as const) assert.equal(svc.OPERATION_PERMISSION[op], "MEMBER");
+    assert.equal(svc.OPERATION_PERMISSION.decideInvoice, "SIGNER");
+  });
+});
+
+describe("E08-C A83 (SET-16 / SET-07) - directions, isolated claims, interrupted signing", () => {
+  const NOW = Date.parse("2026-12-22T12:00:00Z");
+  const cap = (route: string, over: Record<string, unknown> = {}) => ({
+    route, source: "stellar:testnet", destination: "eip155:11155111", asset: "a", destinationAsset: "b",
+    actions: ["TRANSFER", "REFERENCE_DEPOSIT"], evidence: "LIVE_VERIFIED", available: true, reason: "ok",
+    checkedAt: "2026-12-22T11:55:00Z", ...over,
+  }) as never;
+  const OUT = "cctp-stellar-sepolia-usdc-v1";
+  const IN = "cctp-sepolia-stellar-usdc-v1";
+  const USDC = "stellar:testnet/credit/USDC:G";
+
+  it("SET-16 outbound is usable with action and recovery; inbound drops the action and recovery", () => {
+    const o = svc.directionalCapability(OUT, cap(OUT), NOW);
+    assert.equal(o.usable, true);
+    assert.equal(o.recovery, true);
+    assert.deepEqual(o.actions, ["TRANSFER", "REFERENCE_DEPOSIT"]);
+    const i = svc.directionalCapability(IN, cap(IN), NOW);
+    assert.deepEqual(i.actions, ["TRANSFER"]);
+    assert.equal(i.recovery, false);
+    assert.equal(svc.checkRouteRequest({ route: IN, asset: USDC, action: "REFERENCE_DEPOSIT", cap: cap(IN), nowMs: NOW }).code, "ROUTE_OPERATION_UNSUPPORTED");
+  });
+
+  it("SET-16 rejects ORBLZ with USDC, unknown routes, and treats stale or unverified evidence as unusable", () => {
+    const L = "oft-stellar-sepolia-orblz-v1";
+    assert.equal(svc.checkRouteRequest({ route: L, asset: USDC, action: "TRANSFER", cap: cap(L), nowMs: NOW }).code, "UNSUPPORTED_ROUTE");
+    assert.equal(svc.checkRouteRequest({ route: "nope", asset: USDC, action: "TRANSFER", cap: undefined, nowMs: NOW }).code, "UNSUPPORTED_ROUTE");
+    const stale = svc.directionalCapability(OUT, cap(OUT, { checkedAt: "2026-12-22T11:00:00Z" }), NOW);
+    assert.equal(stale.health, "UNKNOWN");
+    assert.equal(stale.usable, false);
+    assert.equal(svc.directionalCapability(OUT, cap(OUT, { evidence: "UNVERIFIED" }), NOW).usable, false);
+    assert.equal(svc.checkRouteRequest({ route: OUT, asset: USDC, action: "TRANSFER", cap: cap(OUT, { checkedAt: "bad" }), nowMs: NOW }).code, "DEPENDENCY_UNAVAILABLE");
+    assert.equal(svc.checkRouteRequest({ route: OUT, asset: USDC, action: "TRANSFER", cap: cap(OUT), nowMs: NOW }).allowed, true);
+  });
+
+  it("SET-16 message-only delivery is not transfer proof", () => {
+    assert.equal(svc.isTransferProof({ txId: "t", messageId: "m", actual: "5" }), true);
+    assert.equal(svc.isTransferProof({ txId: "", messageId: "m", actual: "5" }), false);
+    assert.equal(svc.isTransferProof({ txId: "t", messageId: "m", actual: "0" }), false);
+    assert.equal(svc.isTransferProof(null), false);
+  });
+
+  it("SET-07 two tenants on one asset keep separate claims; debit above balance is rejected", () => {
+    const claim = (orgId: string, remaining: string, state = "RECOVERABLE") =>
+      ({ id: orgId + remaining, orgId, receiptId: "r", beneficiary: "0x", asset: USDC, funded: "100", remaining, state }) as never;
+    const claims = [claim("A", "40"), claim("B", "70"), claim("A", "5", "SPENT")];
+    assert.equal(svc.effectiveClaim(claims, "A"), 40n);
+    assert.equal(svc.effectiveClaim(claims, "B"), 70n);
+    assert.equal(svc.checkClaimDebit(claim("B", "70"), "A", "1").code, "NOT_FOUND");
+    assert.equal(svc.checkClaimDebit(claim("A", "40"), "A", "41").code, "INVALID_AMOUNT");
+    assert.equal(svc.checkClaimDebit(claim("A", "40"), "A", "40").allowed, true);
+  });
+
+  it("interrupted signing resumes from server state without a queued duplicate", () => {
+    const base = { activeWallet: "GA", expectedWallet: "GA", approvalExpiresAt: "2026-12-22T13:00:00Z", nowMs: NOW };
+    const unknown = session.planSigningResume({ ...base, status: "SUBMISSION_UNKNOWN", activeWallet: "GZ" });
+    assert.equal(unknown.action, "POLL");
+    assert.equal((unknown as { queueSubmit: boolean }).queueSubmit, false);
+    assert.equal(session.planSigningResume({ ...base, status: "COMPLETED" }).action, "NONE");
+    assert.equal(session.planSigningResume({ ...base, status: "PREPARED" }).action, "SIGN");
+  });
+
+  it("blocks the wrong wallet and stale authorization before a new signature", () => {
+    const base = { status: "PREPARED" as const, activeWallet: "GA", expectedWallet: "GA", approvalExpiresAt: "2026-12-22T13:00:00Z", nowMs: NOW };
+    const wrong = session.planSigningResume({ ...base, activeWallet: "GB" });
+    assert.equal(wrong.action === "BLOCK" && wrong.code, "FORBIDDEN");
+    const stale = session.planSigningResume({ ...base, approvalExpiresAt: "2026-12-22T11:00:00Z" });
+    assert.equal(stale.action === "BLOCK" && stale.code, "STATE_CONFLICT");
+    assert.equal(session.planSigningResume({ ...base, approvalExpiresAt: null }).action, "BLOCK");
+  });
+});

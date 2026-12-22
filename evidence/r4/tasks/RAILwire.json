@@ -1,0 +1,5 @@
+{"task":"RAILwire","mode":"LOCAL","branch":"work/RAILwire/g1",
+"changedPaths":["crates/api/src/rails.rs","evidence/r4/tasks/RAILwire.json"],
+"done":["prepare_burn_once wired with burns derived from persisted ExecutionAttempt rows (Prepared/SubmissionUnknown => tx None => SUBMISSION_UNKNOWN 409; Submitted/Finalized => 409 state conflict; FailedSource frees intent)","LZ sepolia_oft and Axelar registration/epoch passed from ApiRailConfig (env ORBITRA_AXELAR_EPOCH/SALT/STELLAR_TOKEN/STELLAR_MANAGER/SEPOLIA_TOKEN/SEPOLIA_MANAGER)"],
+"notDone":["burn_balance/residual_allowance on CircleObservationContext: only constructed in crates/rail-cctp/src/rpc.rs:645 (None,None), outside allowed paths","intents.rs prepare snapshot/push not atomic: concurrent prepares can both pass the guard"],
+"mutationCheck":"recorded_burns replaced by empty => testnet_routes_and_live_quote_and_burn_preparation_work_end_to_end fails"}

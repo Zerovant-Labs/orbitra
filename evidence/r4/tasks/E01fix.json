@@ -1,0 +1,15 @@
+{
+  "task": "E01fix",
+  "mode": "LOCAL",
+  "branch": "work/E01fix/g1",
+  "fixes": [
+    "IntentV2::deny_reason: STALE_QUOTE when now>quote_valid_until; QUOTE_AGE_EXCEEDED when max_quote_age is 0, exceeds valid_until, or age>max",
+    "deny_reason legs/fees: LEG_BPS_SUM, ZERO_LEG_VALUE, BENEFICIARY_NETWORK_MISMATCH, PAYEE_DIGEST_MISMATCH, LEG_SUM_OVERFLOW, LEG_FIXED_EXCEEDS_GROSS, FEE_CEILING_EXCEEDED, FEE_BPS_EXCEEDED; table test with 17 boundary/over/under mutations",
+    "IntentV2::signable_digest rejects unordered legs; legs_digest/digest_v2 unchanged because golden altered-leg-order pins a digest for unordered legs (spec/ not in write scope)",
+    "PolicyBackend mutator defaults (set_guardians, set_route_pause_mask, bump_rails_rev, set_hold_rails_rev) now Err(State); tests/e01/E01-C.rs IsolatedBackend implements real guardian/route-mask/rails-rev state so GOV-04/05/09 tests are no longer vacuous"
+  ],
+  "openGaps": [
+    "v2 on-chain digest NOT implemented: contracts/stellar/treasury-policy dispatch.rs still uses v1 compute_intent_digest. IntentV2 binding is domain-level only. F01/A11/A12 records corrected. Needs separate on-chain interface task.",
+    "New deny semantics (fee bps vs gross, payee digest relation, network prefix to beneficiary kind) are inferred from golden fixture; spec owner should confirm"
+  ]
+}

@@ -1,0 +1,41 @@
+{
+ "task": "GATE-B06",
+ "mode": "LOCAL",
+ "baseSha": "2dd2051",
+ "authority": "D-079",
+ "status": "PENDING: not a signed gate",
+ "decision": "L0 local reproduction only; no gate passed, no release or claim enabled",
+ "cases": {
+  "SET-02": "live_pg B06 and allocation tests pass",
+  "SET-03": "live_pg B06 and allocation tests pass",
+  "SET-04": "live_pg B06 and allocation tests pass",
+  "SET-05": "live_pg B06 and allocation tests pass",
+  "SET-06": "live_pg B06 and allocation tests pass",
+  "SET-10": "live_pg B06 and allocation tests pass",
+  "SET-11": "live_pg B06 and allocation tests pass",
+  "SET-13": "live_pg B06 and allocation tests pass",
+  "SET-14": "live_pg B06 and allocation tests pass",
+  "REL-06": "cargo test -p orbitra-settlement -- rel06: 1 passed; not a formal proof"
+ },
+ "open": [
+  "Chain observer deferred by D-079(e): on-chain leg state is unobserved",
+  "REL-06 does not cover fee math or ranges above 40 exhaustively"
+ ],
+ "commands": [
+  "bash scripts/test-db.sh (ORBITRA_SLOT=9 ORBITRA_RUN_LIVE_PG_TESTS=1): rc 0, PostgreSQL 17.12, 107/107 tables forced RLS, live_pg 59 api + 19 indexer passed",
+  "cargo test -p orbitra-api: 178 passed, 59 ignored (run separately above)",
+  "cargo test -p orbitra-treasury-policy: 84 passed",
+  "cargo test -p orbitra-settlement -- rel06: 1 passed"
+ ],
+ "unavailable": [
+  "independent reproduction by E01 on a distinct session (L0 did this run)",
+  "signed human review",
+  "C2 CI on the final candidate",
+  "live or testnet proof",
+  "web/UI screen checks",
+  "restore-check, verify-worker, clippy, mutation checks"
+ ],
+ "liveProof": false,
+ "record": "evidence/lead/r4/B06.md",
+ "rollback": "Keep the capability disabled; retain data, readers, holds and claims."
+}

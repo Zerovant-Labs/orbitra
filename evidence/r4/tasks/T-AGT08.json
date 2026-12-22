@@ -1,0 +1,24 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "task": "AGT08",
+  "case": "AGT-08",
+  "result": "PASS (local only)",
+  "status": "local only, TRIAL pending, no live proof",
+  "tests": [
+    "agt_08_human_reserves_last_20_agent_cannot_take_same_amount",
+    "agt_08_agent_first_leaves_human_only_remainder_and_release_restores"
+  ],
+  "expected": "human and agent draw from one department pool; human last-20 reserve blocks agent",
+  "mutationCheck": "1 mutant killed (per-limit instead of remaining check)",
+  "commands": [
+    "cargo test -p orbitra-sdk --test e07_suite"
+  ],
+  "unavailable": [
+    "integrated API/live proof",
+    "separate peer reproduction (E01)",
+    "CI C2 gate on final candidate"
+  ],
+  "migration": "additive only; old readers unchanged",
+  "note": "in-memory model; DB-level concurrency (row lock/CAS) belongs to E06 and is not proven here"
+}

@@ -1,0 +1,45 @@
+{
+ "task": "T-REL08",
+ "mode": "LOCAL",
+ "generation": 1,
+ "baseSha": "064a7bc",
+ "branch": "work/TE01/g1",
+ "authority": {
+  "lease": "LOCAL_ONLY per D-070/D-071 prompt; lease file not independently read"
+ },
+ "status": "local only, TRIAL pending, no live proof",
+ "liveProof": false,
+ "unavailable": [
+  "replay of previously DEPLOYED history on a real isolated fork (no deployed history or fork tooling used; local sim only)",
+  "real wasm swap: sim records update_contract_wasm only"
+ ],
+ "assertion": "Replay previous deployed history on isolated fork, compare storage, auth decisions, balances and claim recovery. Block unexplained change.",
+ "initialGap": "No rehearsal harness: nothing compared storage, events, authorization decisions or balances across an upgrade.",
+ "changedPaths": [
+  "tests/e01/E01-B.rs"
+ ],
+ "design": "Test-side harness only (no on-chain change). rehearsal_history builds an accepted history on the in-memory sim backend (quorum policy, pinned wasm, funding approval, one dispatched intent, one held intent). rehearsal_snapshot captures instance state, balances and every persistent entry; unexplained_changes allows only active_wasm, prev_wasm, wasm_updates, cfg_seq and events_len to differ. Checks: exactly one new Upgraded event; a fixed set of unauthorized-actor probes returns identical results before and after; funding record and held hold still recover (void) with balances intact. A simulated faulty upgrade that widens admins and drops a hold is reported as unexplained.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "42 pass, 0 fail"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-treasury-policy --all-targets",
+   "result": "0 warnings"
+  }
+ ],
+ "mutationChecks": [
+  "upgrade body also sets route pause mask: killed",
+  "upgrade body emits a second event: killed"
+ ],
+ "openItems": [
+  "Snapshot comparison runs in tests; there is no CLI that a release operator can run against an exported ledger.",
+  "Balances compared are the policy contract's held/used/lifetime counters; vault token balances are E02."
+ ],
+ "supersededTests": "none"
+}

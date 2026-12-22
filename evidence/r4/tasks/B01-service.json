@@ -1,0 +1,124 @@
+{
+  "generation": 1,
+  "mode": "LOCAL",
+  "status": "local only, external verification pending",
+  "commands": [
+    {
+      "cmd": "cargo fmt --check",
+      "result": "exit 0"
+    },
+    {
+      "cmd": "cargo check --workspace --tests",
+      "result": "exit 0"
+    },
+    {
+      "cmd": "cargo clippy -p orbitra-api --all-targets -- -D warnings",
+      "result": "exit 0"
+    },
+    {
+      "cmd": "cargo test -p orbitra-api -- --test-threads=1",
+      "result": "exit 0: 163 passed, 0 failed, 16 ignored"
+    },
+    {
+      "cmd": "RUST_TEST_THREADS=1 ORBITRA_PG_PORT=25611 ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh",
+      "result": "exit 0: 53/53 tables with forced RLS, 16 api + 8 indexer live_pg passed"
+    },
+    {
+      "cmd": "ORBITRA_PG_PORT=25613 bash scripts/restore-check.sh",
+      "result": "exit 0: 53/53 tables matched"
+    },
+    {
+      "cmd": "ORBITRA_PG_PORT=25614 bash scripts/verify-worker.sh E06",
+      "result": "exit 0"
+    }
+  ],
+  "gateWaiver": "start gates waived for local work (D-072); no prerequisite SHA resolved in integration.yaml",
+  "rollback": "Revert the commit. orb_governance_proposal is additive and can stay.",
+  "task": "B01-service",
+  "changes": [
+    "crates/api/src/b01.rs: governance view, unsigned governance transactions, append-only proposal record",
+    "migrations/0021_r4_b01_b02.sql: orb_governance_proposal, forced RLS, SELECT/INSERT only",
+    "table counts 52 to 53 in scripts and the pg.rs count test; no other existing test changed"
+  ],
+  "factShape": "{status: OBSERVED|UNKNOWN, value, ledger, observedAt, reason, lastObserved}; reason in NO_OBSERVER|NO_OBSERVATION|PARTIAL_OBSERVATION|LEDGER_NOT_RECORDED|STALE|INDEXER_NOT_RUNNING|INDEXER_GAP|INDEXER_STALE",
+  "proposalShape": "Proposal {id, treasuryId, action, params, effect, network, contract, function, signer, unsigned, digest, expectedTxHash, quorum{configAction,payloadHash,requiredWhen}|null, createdBy, createdAt, expiresAt, grantsAuthority:false, result{status: CONFIRMED|FAILED|UNKNOWN, reason, ledger, observedAt}}",
+  "auth": "session cookie; reads: HumanRead (narrowed members may read); POST: Admin + CSRF + Origin + Idempotency-Key, narrowed members 403",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/treasuries/{treasuryId}/governance",
+      "role": "HumanRead",
+      "response": "200 {treasuryId, contract, authority:CONTRACT, asOf, indexer{finalizedLedger,updatedAt,fault}, admins, operators, adminsVersion, adminQuorum, guardians, treasuryPaused, routePauses[{route,paused}], assetPauses, activePolicy, pendingPolicy, contractWasm (all fact), latestQueueProposal: Proposal|null}",
+      "errors": [
+        "401 unauthenticated",
+        "404 unknown or other-org treasury/object",
+        "400 invalid id",
+        "503 dependency unavailable"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/treasuries/{treasuryId}/governance/proposals?before={proposalId}",
+      "role": "HumanRead",
+      "response": "200 {items: Proposal[] (newest first, max 100), next: id|null}; includes limit proposals",
+      "errors": [
+        "401 unauthenticated",
+        "404 unknown or other-org treasury/object",
+        "400 invalid id",
+        "503 dependency unavailable"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/treasuries/{treasuryId}/governance/proposals/{proposalId}",
+      "role": "HumanRead",
+      "response": "200 Proposal",
+      "errors": [
+        "401 unauthenticated",
+        "404 unknown or other-org treasury/object",
+        "400 invalid id",
+        "503 dependency unavailable"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/treasuries/{treasuryId}/governance/proposals",
+      "role": "Admin",
+      "request": "{action, ...}: QUEUE_POLICY{policyId}, ACTIVATE_PENDING{policyId}, VETO_PENDING{}, CANCEL_PENDING{}, CFG_APPROVE{proposalId,cfgSeq,until}, SET_THRESHOLD{threshold 1..8}, SET_GUARDIANS{guardians 0..4}, ROTATE_ADMINS{admins 2..8}, SET_RAILS{rails 1..4}, UPGRADE_BOUND{wasmHash,rehearsedState}, ROLLBACK{previousWasmHash}, PAUSE_ROUTE|UNPAUSE_ROUTE{route}, PAUSE_ASSET|UNPAUSE_ASSET{asset}",
+      "response": "201 Proposal",
+      "errors": [
+        "400 invalid request",
+        "401",
+        "403 role, narrowed member or CSRF",
+        "404",
+        "409 idempotency key reused with another body",
+        "422 invalid amount",
+        "503 database or RPC unavailable",
+        "409 draft policy required, or proposal has no quorum"
+      ]
+    }
+  ],
+  "cases": {
+    "GOV-01": "service: CFG_APPROVE digest derived from the recorded proposal; quorum counting is the contract's",
+    "GOV-02": "service: loosening forecast incl. mixed change; pending diff/activation/veto UNKNOWN",
+    "GOV-03": "prepare only; contract behaviour",
+    "GOV-06": "ticker refused, asset pause prepared; pause state UNKNOWN",
+    "GOV-07": "SET_RAILS prepared; rail state UNKNOWN",
+    "GOV-08": "1-key and duplicate sets refused; rotation unobserved",
+    "GOV-20": "prepare only; artifact review binding not checked",
+    "REL-08": "blocked: no historical upgrade replay here"
+  },
+  "mutationChecks": [
+    "admin minimum 2 to 1: live_pg_b01 failed",
+    "body-hash comparison disabled: live_pg_b01 failed",
+    "lower threshold not loosening: gov_02 failed (first run missed it; assertion added)",
+    "stale guard disabled: a_fact_is_current failed"
+  ],
+  "gaps": [
+    "No observer: admin quorum, admin set version, guardians, pending policy, route and asset pauses, contract wasm",
+    "admins/operators come from CREATE_TREASURY only, so they go STALE",
+    "The indexer does not watch proposal transaction hashes: in production result stays UNKNOWN until it does; tests insert the chain row",
+    "Testnet preparation (Soroban RPC) not exercised; argument XDR not compared byte for byte with the contract",
+    "cfgSeq is supplied by the caller: no observer"
+  ]
+}

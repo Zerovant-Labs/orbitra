@@ -10,8 +10,17 @@ Public deployment requires signed manifest checksums, separate secret mounts (`0
 ## Worked example
 
 1. Verify immutable artifact checksums with `scripts/provenance.sh`.
-2. Deploy PostgreSQL 17 with forced RLS across all 34 tables.
+2. Deploy PostgreSQL 17 with forced RLS on every tenant table.
 3. Enforce strict CSP (`default-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`) and `no-store` on private API routes.
+
+## Upgrading to R4 (not yet performed on any deployment)
+
+1. Back up the database.
+2. Set `ORBITRA_WEBHOOK_SECRET_KEY` for the API (`openssl rand -hex 32`) and keep it with the other secrets.
+3. Apply migrations in order through `0029`. `0029` erases plaintext webhook secrets and disables those endpoints.
+4. Register the disabled webhook endpoints again.
+
+New indexer variables are listed in `planning/operations/configuration.yaml`.
 
 ## Expected result
 

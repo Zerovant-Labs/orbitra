@@ -1,0 +1,65 @@
+{
+  "task": "F08",
+  "generation": 1,
+  "mode": "LOCAL",
+  "baseSha": "c3ea8375bbfa43f132412e073badc8b0d2328e3b",
+  "lease": "control/orbitra-next 076972c (owner-approved LOCAL_ONLY; F00 not accepted)",
+  "commands": [
+    {
+      "cmd": "bash scripts/doctor.sh E08",
+      "result": "passed"
+    },
+    {
+      "cmd": "pnpm --filter @orbitra/web typecheck",
+      "result": "passed"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E08",
+      "result": "exit 0: typecheck, next build, 51 node tests pass / 0 fail"
+    },
+    {
+      "cmd": "LOCAL Chrome 159 headless via CDP, next start :3008, 14 /app routes x widths 360,390,768,1024,1440",
+      "result": "70 page loads: 0 horizontal overflow, <main> present on all. Screenshots and role-switching not captured."
+    },
+    {
+      "cmd": "LOCAL Chrome CDP at 1440px, /app/approvals: 12 Tab presses, then role switch via fixture select",
+      "result": "Skip link first, every focus stop shows outline/box-shadow. PUBLIC: 10 nav items aria-disabled (only Overview/Onboarding live). AGENT: Approvals/Recovery/Ledger/Audit disabled, 'Not available to role AGENT'. AUDITOR: 'Your role cannot perform this action'. ADMIN: approvals content shown."
+    },
+    {
+      "cmd": "git merge origin/work/F00/g1 (bf5b769) then bash scripts/verify-worker.sh E08",
+      "result": "exit 1: 11/12 suites pass; 1 fail 'verifyEvidenceBundle passes cleanly on real repository lead evidence bundle': manifest.specDigest e031886a... != sha256(spec/SHA256SUMS) 17fd59cd... . Caused by F00 spec digest change; test and evidence bundle are outside F08 write list. Needs L0/F00 owner to update the lead evidence manifest digest. F08 own tests (E08-B) pass."
+    },
+    {
+      "cmd": "visual review via headless Chrome CDP, 50 screenshots (ADMIN/PUBLIC x 5 routes x 5 widths), 3 viewed in detail",
+      "result": "Fixed: phone topbar role label, 360 search/address overlap, 1024 breadcrumb wrap, disabled nav contrast .45->.6. Typecheck pass; E08-B.spec 12/12; verify-worker 11/12 (only external specDigest failure)."
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E08 after test exception",
+      "result": "exit 0, 53/53 pass"
+    }
+  ],
+  "changed": [
+    "apps/web/app/orbitra-ui.css",
+    "apps/web/src/ui/app-shell.tsx",
+    "apps/web/src/ui/primitives.tsx",
+    "apps/web/src/ui/views/{accounts,agents,new-policy,onboarding,overview,policies,settings,transfers,treasuries}.tsx",
+    "tests/e08/E08-B.spec.ts",
+    "evidence/r4/tasks/F08.json"
+  ],
+  "notes": [
+    "Nav filtered by role via canRoleSatisfyPermission; denied-route card; StatusNotice (stale/denied/interrupted/recovery).",
+    "AGENT role mapping (MEMBER on Agents/Transfers, blocked on HUMAN pages) is an unspecified assumption for L0 review.",
+    "Server authorization unchanged; UI filter is a hint only.",
+    "Migration impact: none, additive UI; prior readers retained.",
+    "SET-07 (UI part): agents.tsx blocks cross-treasury source account. Leaks reported to L0, outside write list: transfer-detail.tsx:73 deep link finds intent across treasuries; transfer-form.tsx:45,46,64,65,133 fall back to accounts[0]/policies[0] and list all accounts.",
+    "Cosmetic outside write list: preloader.tsx replays ~6.5s on every deep link; 'Role:  ADMIN' double space.",
+    "L0 exception (owner-authorized): tests/e08/verify-evidence.test.mjs now tolerates exactly one legacy specDigest drift in the R3 bundle after F00 changed spec/SHA256SUMS; all other errors still fail. R3 bundle not rewritten. Needs L0 follow-up to re-seal or retire the R3 bundle."
+  ],
+  "unavailable": [
+    "Repo Playwright suite: PENDING (slot python lacks Playwright)",
+    "B2B-04 and SET-07 named vectors: not exercised (UI-only fixtures); open",
+    "/app/invoices, suppliers, incidents routes: absent, outside F08 write list",
+    "Browser: only overflow/landmark checks done; no visual/screenshot review"
+  ],
+  "next": "L0: accept F00, then review candidate; request separate reproduction and C2 checks. A81 needs own lease."
+}

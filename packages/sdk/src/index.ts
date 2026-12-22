@@ -987,6 +987,19 @@ export class Orbitra {
     );
   }
 
+  proposerAuthorization(params: RequestFor<"proposerAuthorization">): Promise<ResponseFor<"proposerAuthorization">> {
+    return this.#execute<"proposerAuthorization">(
+      {
+        op: "proposerAuthorization",
+        method: "POST",
+        pathTemplate: "/api/v1/intents/{intentId}/proposer-authorization",
+        hasBody: true,
+        requiresCsrf: true,
+      },
+      params as GenericParams,
+    );
+  }
+
   submit(params: RequestFor<"submit">): Promise<ResponseFor<"submit">> {
     return this.#execute<"submit">(
       {
@@ -1091,6 +1104,48 @@ export class Orbitra {
     );
   }
 
+  /** Specified, but not served by this release: the API answers 404. */
+  incidents(params: RequestFor<"incidents">): Promise<ResponseFor<"incidents">> {
+    return this.#execute<"incidents">(
+      {
+        op: "incidents",
+        method: "GET",
+        pathTemplate: "/api/v1/treasuries/{treasuryId}/incidents",
+        hasBody: false,
+        requiresCsrf: false,
+      },
+      params as GenericParams,
+    );
+  }
+
+  /** Specified, but not served by this release: the API answers 404. */
+  assignIncident(params: RequestFor<"assignIncident">): Promise<ResponseFor<"assignIncident">> {
+    return this.#execute<"assignIncident">(
+      {
+        op: "assignIncident",
+        method: "POST",
+        pathTemplate: "/api/v1/treasuries/{treasuryId}/incidents",
+        hasBody: true,
+        requiresCsrf: true,
+      },
+      params as GenericParams,
+    );
+  }
+
+  /** Specified, but not served by this release: the API answers 404. */
+  resolveIncident(params: RequestFor<"resolveIncident">): Promise<ResponseFor<"resolveIncident">> {
+    return this.#execute<"resolveIncident">(
+      {
+        op: "resolveIncident",
+        method: "POST",
+        pathTemplate: "/api/v1/treasuries/{treasuryId}/incidents/{incidentId}/resolve",
+        hasBody: true,
+        requiresCsrf: true,
+      },
+      params as GenericParams,
+    );
+  }
+
   reports(params: RequestFor<"reports">): Promise<ResponseFor<"reports">> {
     return this.#execute<"reports">(
       {
@@ -1181,6 +1236,58 @@ export class Orbitra {
       params as GenericParams,
     );
   }
+
+  createPlan(params: RequestFor<"createPlan">): Promise<ResponseFor<"createPlan">> {
+    return this.#execute<"createPlan">(
+      {
+        op: "createPlan",
+        method: "POST",
+        pathTemplate: "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/plans",
+        hasBody: true,
+        requiresCsrf: true,
+      },
+      params as GenericParams,
+    );
+  }
+
+  bindPlan(params: RequestFor<"bindPlan">): Promise<ResponseFor<"bindPlan">> {
+    return this.#execute<"bindPlan">(
+      {
+        op: "bindPlan",
+        method: "POST",
+        pathTemplate: "/api/v1/treasuries/{treasuryId}/plans/{planId}/intents",
+        hasBody: true,
+        requiresCsrf: true,
+      },
+      params as GenericParams,
+    );
+  }
+
+  reserveAllocation(params: RequestFor<"reserveAllocation">): Promise<ResponseFor<"reserveAllocation">> {
+    return this.#execute<"reserveAllocation">(
+      {
+        op: "reserveAllocation",
+        method: "POST",
+        pathTemplate: "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/allocations",
+        hasBody: true,
+        requiresCsrf: true,
+      },
+      params as GenericParams,
+    );
+  }
+
+  checkAllocationDispatchable(params: RequestFor<"checkAllocationDispatchable">): Promise<ResponseFor<"checkAllocationDispatchable">> {
+    return this.#execute<"checkAllocationDispatchable">(
+      {
+        op: "checkAllocationDispatchable",
+        method: "POST",
+        pathTemplate: "/api/v1/treasuries/{treasuryId}/allocations/{allocationId}/dispatch-check",
+        hasBody: false,
+        requiresCsrf: true,
+      },
+      params as GenericParams,
+    );
+  }
 }
 
 export const POLL_FAST_INTERVAL_MS = 5_000;
@@ -1191,6 +1298,20 @@ export const POLL_MAX_DURATION_MS = 1_800_000;
 export type Intent = components["schemas"]["Intent"];
 export type Transition = components["schemas"]["Transition"];
 export type Receipt = components["schemas"]["Receipt"];
+export type ReceiptLeg = components["schemas"]["ReceiptLeg"];
+export type Leg = components["schemas"]["Leg"];
+export type Plan = components["schemas"]["Plan"];
+export type Allocation = components["schemas"]["Allocation"];
+
+/** Mirrors crates/rail-common `receipt_legs_complete`; a receipt without `legs` (v1) is never complete. */
+export function receiptLegsComplete(legs: readonly ReceiptLeg[] | undefined): boolean {
+  return (
+    legs !== undefined &&
+    legs.length >= 1 &&
+    legs.length <= 5 &&
+    legs.every((l) => l.legId !== "" && l.beneficiary !== "" && l.finality !== "UNKNOWN")
+  );
+}
 export type Ack = components["schemas"]["Ack"];
 export type Status = components["schemas"]["Status"];
 
@@ -1785,3 +1906,368 @@ export class IdempotencyGuard {
     return result;
   }
 }
+
+export const VERDICT_SCHEMA = 1;
+
+/** Exact rule hold; null fields mean the measurement is unknown, never a default. */
+export interface Hold {
+  rule: string;
+  observed: string | null;
+  threshold: string | null;
+  observedAt: string | null;
+  evidenceAgeSecs: number | null;
+  nextStep: string;
+}
+
+export interface Verdict {
+  schema: typeof VERDICT_SCHEMA;
+  outcome: "ALLOW" | "HOLD";
+  configDigest: string;
+  evaluatedAt: string;
+  holds: Hold[];
+  /** Original verdict kept unmodified when a changed config produced this one. */
+  supersedes: Verdict | null;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const strOrNull = (v: unknown, f: string): string | null => {
+  if (v === null) return null;
+  if (typeof v !== "string") throw new TypeError(`Expected string or null for ${f}.`);
+  return v;
+};
+
+export function parseVerdict(raw: unknown): Verdict {
+  if (!isObj(raw)) throw new TypeError("Expected verdict object.");
+  if (raw.schema !== VERDICT_SCHEMA) {
+    throw new TypeError(`Unsupported verdict schema ${String(raw.schema)}.`);
+  }
+  if (raw.outcome !== "ALLOW" && raw.outcome !== "HOLD") {
+    throw new TypeError("Unknown verdict outcome.");
+  }
+  if (typeof raw.configDigest !== "string" || typeof raw.evaluatedAt !== "string") {
+    throw new TypeError("Verdict requires configDigest and evaluatedAt.");
+  }
+  if (!Array.isArray(raw.holds)) throw new TypeError("Verdict requires holds.");
+  const holds = raw.holds.map((h: unknown): Hold => {
+    if (!isObj(h) || typeof h.rule !== "string" || typeof h.nextStep !== "string") {
+      throw new TypeError("Invalid hold.");
+    }
+    const age = h.evidenceAgeSecs;
+    if (age !== null && !(typeof age === "number" && Number.isInteger(age) && age >= 0)) {
+      throw new TypeError("Invalid evidenceAgeSecs.");
+    }
+    return {
+      rule: h.rule,
+      observed: strOrNull(h.observed, "observed"),
+      threshold: strOrNull(h.threshold, "threshold"),
+      observedAt: strOrNull(h.observedAt, "observedAt"),
+      evidenceAgeSecs: age as number | null,
+      nextStep: h.nextStep,
+    };
+  });
+  if ((raw.outcome === "ALLOW") !== (holds.length === 0)) {
+    throw new TypeError("Verdict outcome contradicts its holds.");
+  }
+  return {
+    schema: VERDICT_SCHEMA,
+    outcome: raw.outcome,
+    configDigest: raw.configDigest,
+    evaluatedAt: raw.evaluatedAt,
+    holds,
+    supersedes: raw.supersedes === null ? null : parseVerdict(raw.supersedes),
+  };
+}
+
+// ---- Receipt bundle verification (mirrors crates/sdk `verify`) ----------------------------
+// verifyReceipt is offline: integrity only, never current finality.
+// recheckReceipt asks independent endpoints fresh; failures are UNKNOWN, never failure.
+
+export interface BundleLeg {
+  position: number;
+  beneficiary: string;
+  payeeVersionId: string;
+  minimum: string;
+}
+
+export interface BundleCommitment {
+  obligationId: string;
+  revision: number;
+  quoteId: string;
+  deadline: string;
+  policyDigest: string;
+  feeCeiling: string;
+  legs: BundleLeg[];
+}
+
+export interface ReceiptBundle {
+  version: 1;
+  receipt: Receipt;
+  commitment: BundleCommitment;
+  commitmentDigest: string;
+  finality?: "UNKNOWN" | "PROVISIONAL" | "FINAL";
+  ledgerActual: string;
+  events: string[];
+  manifestExpiresAt: string;
+  bundleDigest: string;
+}
+
+export interface VerifyFinding {
+  code: string;
+  detail: string;
+}
+
+export interface OfflineReport {
+  integrityOk: boolean;
+  findings: VerifyFinding[];
+  currentFinality: "NOT_ESTABLISHED";
+}
+
+export type RecheckOutcome = "CONFIRMED" | "PENDING" | "CONFLICT" | "UNKNOWN";
+
+export interface RecheckReport {
+  outcome: RecheckOutcome;
+  endpoints: { endpoint: string; outcome: RecheckOutcome; code: string }[];
+}
+
+export const REQUIRED_BUNDLE_EVENTS = ["SOURCE_TX", "DESTINATION_RECEIPT", "LEDGER_POST"] as const;
+
+function sha256Hex(domain: string, fields: readonly string[]): string {
+  const bytes = sha256Bytes(new TextEncoder().encode([domain, ...fields].join("\0")));
+  return `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+export function commitmentDigest(c: BundleCommitment): string {
+  const f = [c.obligationId, String(c.revision), c.quoteId, c.deadline, c.policyDigest, c.feeCeiling, String(c.legs.length)];
+  for (const l of c.legs) {
+    f.push(String(l.position), l.beneficiary, l.payeeVersionId, l.minimum);
+  }
+  return sha256Hex("ORBITRA/ACTION_COMMITMENT/1", f);
+}
+
+export function bundleDigest(b: ReceiptBundle): string {
+  const r = b.receipt;
+  return sha256Hex("ORBITRA/RECEIPT_BUNDLE/1", [
+    r.id, r.orgId, r.intentId, r.messageId, r.txId, r.asset, r.actual, r.fee, r.beneficiary, r.observedAt,
+    b.commitmentDigest, b.finality ?? "", b.ledgerActual, b.events.join(","), b.manifestExpiresAt,
+  ]);
+}
+
+function bundleError(message: string): OrbitraError {
+  return new OrbitraError(400, {
+    code: "INVALID_REQUEST",
+    message: `Bundle: ${message}`,
+    nextStep: "Edit the request.",
+    retryable: false,
+    traceId: ZERO_TRACE_ID,
+  });
+}
+
+function onlyKeys(o: unknown, keys: readonly string[], what: string): Record<string, unknown> {
+  if (o === null || typeof o !== "object" || Array.isArray(o)) throw bundleError(`${what} must be an object`);
+  const rec = o as Record<string, unknown>;
+  for (const k of Object.keys(rec)) if (!keys.includes(k)) throw bundleError(`unknown field ${what}.${k}`);
+  return rec;
+}
+
+function str(v: unknown, what: string): string {
+  if (typeof v !== "string" || v.includes("\0")) throw bundleError(`${what} must be a string`);
+  return v;
+}
+
+function uint(v: unknown, what: string): number {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 0xffff_ffff) throw bundleError(`${what} out of range`);
+  return v;
+}
+
+/** Strict parse: unknown or missing fields and wrong versions throw. Missing `finality` is allowed. */
+export function parseReceiptBundle(input: string | unknown): ReceiptBundle {
+  const raw = typeof input === "string" ? (JSON.parse(input) as unknown) : input;
+  const o = onlyKeys(raw, ["version", "receipt", "commitment", "commitmentDigest", "finality", "ledgerActual", "events", "manifestExpiresAt", "bundleDigest"], "bundle");
+  if (o.version !== 1) throw bundleError("unsupported version");
+  const rk = ["id", "orgId", "intentId", "messageId", "txId", "asset", "actual", "fee", "beneficiary", "observedAt"] as const;
+  const rr = onlyKeys(o.receipt, rk, "receipt");
+  const receipt = Object.fromEntries(rk.map((k) => [k, str(rr[k], k)])) as unknown as Receipt;
+  const ck = ["obligationId", "revision", "quoteId", "deadline", "policyDigest", "feeCeiling", "legs"] as const;
+  const cr = onlyKeys(o.commitment, ck, "commitment");
+  if (!Array.isArray(cr.legs)) throw bundleError("legs must be an array");
+  const legs = cr.legs.map((lv): BundleLeg => {
+    const l = onlyKeys(lv, ["position", "beneficiary", "payeeVersionId", "minimum"], "leg");
+    return {
+      position: uint(l.position, "position"),
+      beneficiary: str(l.beneficiary, "beneficiary"),
+      payeeVersionId: str(l.payeeVersionId, "payeeVersionId"),
+      minimum: str(l.minimum, "minimum"),
+    };
+  });
+  let finality: ReceiptBundle["finality"];
+  if (o.finality !== undefined && o.finality !== null) {
+    if (o.finality !== "UNKNOWN" && o.finality !== "PROVISIONAL" && o.finality !== "FINAL") throw bundleError("unknown finality");
+    finality = o.finality;
+  }
+  if (!Array.isArray(o.events)) throw bundleError("events must be an array");
+  const bundle: ReceiptBundle = {
+    version: 1,
+    receipt,
+    commitment: {
+      obligationId: str(cr.obligationId, "obligationId"),
+      revision: uint(cr.revision, "revision"),
+      quoteId: str(cr.quoteId, "quoteId"),
+      deadline: str(cr.deadline, "deadline"),
+      policyDigest: str(cr.policyDigest, "policyDigest"),
+      feeCeiling: str(cr.feeCeiling, "feeCeiling"),
+      legs,
+    },
+    commitmentDigest: str(o.commitmentDigest, "commitmentDigest"),
+    ledgerActual: str(o.ledgerActual, "ledgerActual"),
+    events: o.events.map((e) => str(e, "events")),
+    manifestExpiresAt: str(o.manifestExpiresAt, "manifestExpiresAt"),
+    bundleDigest: str(o.bundleDigest, "bundleDigest"),
+  };
+  if (finality !== undefined) bundle.finality = finality;
+  return bundle;
+}
+
+function amountOf(v: string): bigint | null {
+  return /^[0-9]+$/.test(v) ? BigInt(v) : null;
+}
+
+/** Offline integrity check; `now` is an RFC 3339 UTC string in the bundle's `...Z` format. Never uses the network. */
+export function verifyReceipt(b: ReceiptBundle, now: string): OfflineReport {
+  const findings: VerifyFinding[] = [];
+  const add = (code: string, detail: string) => findings.push({ code, detail });
+  if (commitmentDigest(b.commitment) !== b.commitmentDigest) add("COMMITMENT_MISMATCH", "commitment fields do not hash to commitmentDigest");
+  if (bundleDigest(b) !== b.bundleDigest) add("BUNDLE_DIGEST_MISMATCH", "bundle fields do not hash to bundleDigest");
+  b.commitment.legs.forEach((l, i) => {
+    if (l.position !== i) add("LEG_ORDER_INVALID", `leg ${i} has position ${l.position}`);
+  });
+  for (const want of REQUIRED_BUNDLE_EVENTS) if (!b.events.includes(want)) add("EVENT_MISSING", want);
+  const actual = amountOf(b.receipt.actual);
+  const ledger = amountOf(b.ledgerActual);
+  if (actual === null || ledger === null) add("AMOUNT_INVALID", "receipt.actual or ledgerActual is not a decimal integer");
+  else if (actual !== ledger) add("LEDGER_CONFLICT", "ledgerActual differs from receipt.actual");
+  const leg = b.commitment.legs.find((l) => l.beneficiary === b.receipt.beneficiary);
+  if (!leg) add("RECIPIENT_NOT_COMMITTED", "receipt.beneficiary is not a committed leg");
+  else {
+    const min = amountOf(leg.minimum);
+    if (actual !== null && min !== null && actual < min) add("AMOUNT_BELOW_MINIMUM", "receipt.actual is below the committed minimum");
+  }
+  if (b.manifestExpiresAt <= now) add("MANIFEST_STALE", "manifestExpiresAt is not after now");
+  if (b.finality === undefined) add("FINALITY_MISSING", "bundle records no finality");
+  else if (b.finality !== "FINAL") add("FINALITY_NOT_FINAL", "recorded finality is not FINAL");
+  return { integrityOk: findings.length === 0, findings, currentFinality: "NOT_ESTABLISHED" };
+}
+
+export interface RecheckOptions {
+  fetch?: typeof globalThis.fetch;
+  timeoutMs?: number;
+}
+
+/** Fresh verification. Only an equal finalized receipt from every endpoint confirms; errors and timeouts are UNKNOWN. */
+export async function recheckReceipt(b: ReceiptBundle, endpoints: readonly string[], opts: RecheckOptions = {}): Promise<RecheckReport> {
+  const doFetch = opts.fetch ?? globalThis.fetch;
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const keys = ["id", "orgId", "intentId", "messageId", "txId", "asset", "actual", "fee", "beneficiary"] as const;
+  const results: RecheckReport["endpoints"] = [];
+  for (const endpoint of endpoints) {
+    let outcome: RecheckOutcome = "UNKNOWN";
+    let code = "RPC_UNAVAILABLE";
+    try {
+      const url = new URL(`/api/v1/intents/${encodeURIComponent(b.receipt.intentId)}/receipt`, endpoint);
+      const res = await doFetch(url, { method: "GET", signal: AbortSignal.timeout(timeoutMs), headers: { accept: "application/json" } });
+      if (res.status === 202) {
+        outcome = "PENDING";
+        code = "RECEIPT_PENDING";
+      } else if (res.status === 200) {
+        const fresh = (await res.json()) as Record<string, unknown>;
+        const equal = keys.every((k) => fresh[k] === b.receipt[k]);
+        outcome = equal ? "CONFIRMED" : "CONFLICT";
+        code = equal ? "RECEIPT_CONFIRMED" : "RECEIPT_CONFLICT";
+      }
+    } catch {
+      // timeout, DNS, TLS or bad JSON: stays UNKNOWN
+    }
+    results.push({ endpoint, outcome, code });
+  }
+  const has = (o: RecheckOutcome) => results.some((r) => r.outcome === o);
+  let outcome: RecheckOutcome;
+  if (has("CONFLICT")) outcome = "CONFLICT";
+  else if (results.length === 0 || b.finality !== "FINAL") outcome = "UNKNOWN";
+  else if (results.every((r) => r.outcome === "CONFIRMED")) outcome = "CONFIRMED";
+  else if (has("UNKNOWN")) outcome = "UNKNOWN";
+  else outcome = "PENDING";
+  return { outcome, endpoints: results };
+}
+
+/** Pre-submit allowance guard (AGT-02). Mirrors orbitra_agent::allowance::enforce; atomic-unit strings. */
+export function remainingAllowance(cap: string, consumed: string): string {
+  const c = BigInt(cap);
+  const u = BigInt(consumed);
+  return (u >= c ? 0n : c - u).toString();
+}
+
+export function assertWithinAllowance(remaining: string, amount: string): void {
+  const a = BigInt(amount);
+  if (a <= 0n || a > BigInt(remaining)) {
+    throw new Error(`Agent allowance exceeded: requested ${amount}, remaining ${remaining}.`);
+  }
+}
+
+/** Public SDK method-set version (R4); mirrors SDK_API_VERSION in orbitra-sdk. */
+export const SDK_API_VERSION = "1.4.0";
+
+export type FailureKind = "stale" | "denied" | "incomplete" | "unavailable" | "other";
+
+/** Typed failure classification; mirrors OrbitraError::kind() in the Rust SDK. */
+export function failureKind(code: string): FailureKind {
+  switch (code) {
+    case "STALE_QUOTE":
+    case "PAYEE_STALE":
+      return "stale";
+    case "POLICY_DENIED":
+    case "FORBIDDEN":
+    case "UNSUPPORTED_ROUTE":
+    case "DUTY_CONFLICT":
+      return "denied";
+    case "EVIDENCE_INCOMPLETE":
+    case "ACCEPTANCE_PENDING":
+    case "SUBMISSION_UNKNOWN":
+      return "incomplete";
+    case "DEPENDENCY_UNAVAILABLE":
+    case "RATE_LIMITED":
+      return "unavailable";
+    default:
+      return "other";
+  }
+}
+
+/** Treasury policy contract error codes and the API error code each one means; mirrors contract_error() in the Rust SDK. */
+export const CONTRACT_ERRORS: Readonly<Record<number, { readonly name: string; readonly code: ErrorCode } | undefined>> = {
+  1: { name: "Auth", code: "FORBIDDEN" },
+  2: { name: "Version", code: "STATE_CONFLICT" },
+  3: { name: "Paused", code: "STATE_CONFLICT" },
+  4: { name: "Expired", code: "STATE_CONFLICT" },
+  5: { name: "Route", code: "UNSUPPORTED_ROUTE" },
+  6: { name: "Amount", code: "INVALID_AMOUNT" },
+  7: { name: "Budget", code: "POLICY_DENIED" },
+  8: { name: "Approval", code: "FORBIDDEN" },
+  9: { name: "Replay", code: "STATE_CONFLICT" },
+  10: { name: "Recipient", code: "POLICY_DENIED" },
+  11: { name: "Fee", code: "POLICY_DENIED" },
+  12: { name: "Evidence", code: "INVALID_PROOF" },
+  13: { name: "State", code: "STATE_CONFLICT" },
+  14: { name: "Provider", code: "DEPENDENCY_UNAVAILABLE" },
+  15: { name: "Capacity", code: "POLICY_DENIED" },
+  16: { name: "Resource", code: "DEPENDENCY_UNAVAILABLE" },
+  17: { name: "Leg", code: "INVALID_REQUEST" },
+  18: { name: "Quote", code: "STALE_QUOTE" },
+};
+
+/** Sandbox URL guard (REL-19): only sandbox:// is reachable; signing, wallet, RPC and credentialed requests are refused. */
+export function assertSandboxRequest(url: string, headers: Record<string, string> = {}): void {
+  if (!url.startsWith("sandbox://")) throw new Error("Sandbox refuses non-sandbox URLs.");
+  if (/sign|wallet|rpc/i.test(url.slice("sandbox://".length))) throw new Error("Sandbox has no signing, wallet or RPC access.");
+  if (Object.keys(headers).some((k) => k.toLowerCase() === "authorization")) throw new Error("Sandbox refuses real credentials.");
+}
+
+export { reserveSigningHash } from "./reserve.ts";

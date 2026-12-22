@@ -1,0 +1,11 @@
+{
+  "assertion": "missing trustline, unauthorized, active freeze, insufficient room each rejected; freeze/clawback capability reported separately and never blocks",
+  "tests": [
+    "tests/e06/E06-C.rs a62::risk09_destination_flags_distinguish_capability_from_active_restriction"
+  ],
+  "wired": "NOT wired to a live read: check_destination_asset is a pure evaluator; no Horizon/issuer-flag fetch exists in the allowed diff",
+  "task": "A62",
+  "case": "RISK-09",
+  "result": "pass (local unit only)",
+  "integratedProof": "not run: no live or testnet transaction authorized"
+}

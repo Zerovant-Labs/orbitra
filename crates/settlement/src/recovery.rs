@@ -4,6 +4,17 @@ use crate::{
 };
 use orbitra_rail_common::{ClaimState, Status};
 
+/// Single source of the claim timelock rule: unlocked at `funded_at + 86_400`, inclusive (86399 locked, 86400 open).
+pub fn timelock_unlocks_at(funded_at: u64) -> Result<u64, ReduceError> {
+    funded_at
+        .checked_add(RECOVERY_TIMEOUT_SECONDS)
+        .ok_or(ReduceError::InvalidInput("timelock timestamp overflow"))
+}
+
+pub fn timelock_elapsed(funded_at: u64, now_unix_secs: u64) -> bool {
+    matches!(timelock_unlocks_at(funded_at), Ok(at) if now_unix_secs >= at)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryEligibility {
     pub status: Status,
@@ -20,11 +31,7 @@ pub fn eligible(
 ) -> Result<RecoveryEligibility, ReduceError> {
     let status = project_status(state);
     let timelock_unlocks_at = match state.funded_at {
-        Some(funded_at) => Some(
-            funded_at
-                .checked_add(RECOVERY_TIMEOUT_SECONDS)
-                .ok_or(ReduceError::InvalidInput("timelock timestamp overflow"))?,
-        ),
+        Some(funded_at) => Some(timelock_unlocks_at(funded_at)?),
         None => None,
     };
     let seconds_remaining = match timelock_unlocks_at {
@@ -117,8 +124,9 @@ pub fn eligible(
         });
     }
 
-    let timelock_elapsed =
-        matches!(timelock_unlocks_at, Some(unlocks_at) if now_unix_secs >= unlocks_at);
+    let unlocked = state
+        .funded_at
+        .is_some_and(|funded_at| timelock_elapsed(funded_at, now_unix_secs));
 
     let action_recoverable = state.action == ActionState::ActionFailed
         || (state.action != ActionState::ActionPending
@@ -128,7 +136,7 @@ pub fn eligible(
             ));
 
     let retry_eligible = !state.spend_suppressed && action_recoverable;
-    let reclaim_eligible = timelock_elapsed || state.recovery == Some(ClaimState::Recoverable);
+    let reclaim_eligible = unlocked || state.recovery == Some(ClaimState::Recoverable);
 
     let reason = match (retry_eligible, reclaim_eligible) {
         (true, true) => "RETRY_OR_RECLAIM_ELIGIBLE",
@@ -279,4 +287,123 @@ pub fn resolve_competing_recovery_attempt(
     }
 
     Ok(())
+}
+
+// ---- Pool refunds and threshold unwind (T-LIQ04, T-LIQ05) ----
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RefundKind {
+    /// Unused source funds returned to the contributor in the original asset.
+    Source,
+    /// Destination-side claim reclaim; never satisfies a source refund.
+    DestinationReclaim,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RefundEvent {
+    pub contributor: String,
+    pub asset: String,
+    pub amount: u128,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RefundError {
+    DestinationReclaimIsNotSourceRefund,
+    NotAContributor(String),
+    UsedExceedsAllocated(String),
+    AlreadyRefunded(String),
+}
+
+/// Refund `allocated - used` per actual contributor, once each. Zero unused emits no event.
+pub fn refund_unused(
+    plan: &crate::ledger::PoolPlan,
+    used: &std::collections::BTreeMap<String, u128>,
+    kind: RefundKind,
+    already_refunded: &mut std::collections::BTreeSet<String>,
+) -> Result<Vec<RefundEvent>, RefundError> {
+    if kind != RefundKind::Source {
+        return Err(RefundError::DestinationReclaimIsNotSourceRefund);
+    }
+    if let Some(c) = used
+        .keys()
+        .find(|c| !plan.allocations.iter().any(|a| &a.0 == *c))
+    {
+        return Err(RefundError::NotAContributor(c.clone()));
+    }
+    let mut out = Vec::new();
+    for (c, alloc) in &plan.allocations {
+        let u = used.get(c).copied().unwrap_or(0);
+        if u > *alloc {
+            return Err(RefundError::UsedExceedsAllocated(c.clone()));
+        }
+        if already_refunded.contains(c) {
+            return Err(RefundError::AlreadyRefunded(c.clone()));
+        }
+    }
+    for (c, alloc) in &plan.allocations {
+        let unused = alloc - used.get(c).copied().unwrap_or(0);
+        already_refunded.insert(c.clone());
+        if unused > 0 {
+            out.push(RefundEvent {
+                contributor: c.clone(),
+                asset: plan.asset.clone(),
+                amount: unused,
+            });
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CommitmentState {
+    Committed,
+    /// Submission outcome ambiguous: never unwound, never replayed.
+    SubmissionUnknown,
+    Unwound,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FundingDecision {
+    Pending,
+    Dispatch,
+    /// Threshold missed at deadline: dispatch prevented.
+    Blocked,
+}
+
+/// Evaluate funding threshold at `now`. Only confirmed commitments can trigger dispatch. While an
+/// unknown submission could still complete the threshold, the decision stays pending. Unwinds Committed commitments exactly once on miss;
+/// Unknown and already-Unwound entries are untouched, so repeat calls are no-ops.
+pub fn evaluate_funding(
+    asset: &str,
+    commitments: &mut [(String, u128, CommitmentState)],
+    threshold: u128,
+    deadline: u64,
+    now: u64,
+) -> (FundingDecision, Vec<RefundEvent>) {
+    let sum = |state: CommitmentState| {
+        commitments
+            .iter()
+            .filter(|c| c.2 == state)
+            .fold(0u128, |total, c| total.saturating_add(c.1))
+    };
+    let confirmed = sum(CommitmentState::Committed);
+    let possible = confirmed.saturating_add(sum(CommitmentState::SubmissionUnknown));
+    if confirmed >= threshold {
+        return (FundingDecision::Dispatch, vec![]);
+    }
+    if now < deadline || possible >= threshold {
+        return (FundingDecision::Pending, vec![]);
+    }
+    let mut events = Vec::new();
+    for c in commitments.iter_mut() {
+        if c.2 == CommitmentState::Committed {
+            c.2 = CommitmentState::Unwound;
+            events.push(RefundEvent {
+                contributor: c.0.clone(),
+                asset: asset.to_string(),
+                amount: c.1,
+            });
+        }
+    }
+    (FundingDecision::Blocked, events)
 }

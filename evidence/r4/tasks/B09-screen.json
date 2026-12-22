@@ -1,0 +1,29 @@
+{
+ "task": "B09-screen",
+ "generation": 1,
+ "mode": "LOCAL",
+ "status": "local only, external verification pending",
+ "gateWaiver": "start gates waived for local work (D-072)",
+ "route": "/app/routing",
+ "commands": {
+  "pnpm --filter @orbitra/web typecheck": "pass",
+  "pnpm --filter @orbitra/web build": "pass",
+  "pnpm --filter @orbitra/web test": "pass 101/101 and 12/12",
+  "bash scripts/verify-worker.sh E08": "exit 0"
+ },
+ "cases": {
+  "LIQ-10": "OPEN: not replayed through the screen against a running service",
+  "LIQ-11": "OPEN: not replayed through the screen against a running service",
+  "REL-15": "OPEN: not replayed through the screen against a running service",
+  "REL-19": "OPEN: not replayed through the screen against a running service"
+ },
+ "helperTests": "tests/e08/r4-scrnd.spec.ts",
+ "gaps": [
+  "REL-15 versioned examples not run on a clean host",
+  "REL-19 sandbox isolation not verified; the screen only points to the examples",
+  "Delivery time is not measured by the service",
+  "No signed-in browser walkthrough",
+  "No independent reproduction or human review"
+ ],
+ "rollback": "Revert the commit or remove the nav entry; no data or schema change"
+}

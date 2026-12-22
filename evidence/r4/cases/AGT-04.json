@@ -1,0 +1,13 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "6712b6a",
+  "candidateSha": "20aef65ffc9f8ed8e040ed0785b75e997bd17885",
+  "branch": "work/A12/g1",
+  "case": "AGT-04",
+  "result": "PASS (local sim)",
+  "test": "a12_agt04_exact_expiry_and_revoke_refuse_reserve_and_dispatch",
+  "expected": "hold made while grant valid; at now == grant.until dispatch is Expired; reserve at now == until is Expired; revoke after approve makes reserve fail Approval",
+  "actual": "matches; before the fix dispatch at the exact expiry second succeeded; mutation M2 (> instead of >=) fails the test",
+  "note": "grant window is now half-open [issue, until); existing t004 revoke-after-hold dispatch (Approval) and expire behaviour unchanged"
+}

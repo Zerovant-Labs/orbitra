@@ -243,6 +243,18 @@ pub async fn broadcast_preparation(
             .await
             .map_err(|_| ApiError::dependency_unavailable(trace_id))?
             .ok_or_else(|| ApiError::not_found(trace_id))?;
+        // NULL: the treasury is still being created (no grant can exist yet) or the row is quarantined
+        // (never PREPARED, so the claim below refuses it).
+        if let Some(treasury_id) = &prep.treasury_id {
+            crate::b02::check_write(
+                Some(backend),
+                &ctx.session.user.org_id,
+                &ctx.session.user.id,
+                treasury_id,
+                trace_id,
+            )
+            .await?;
+        }
         if prep.network != NetworkId::StellarTestnet {
             return Err(state_conflict(trace_id));
         }
@@ -306,6 +318,13 @@ pub async fn broadcast_preparation(
             }
             crate::pg::BroadcastClaimOutcome::Conflict => {
                 return Err(state_conflict(trace_id));
+            }
+            crate::pg::BroadcastClaimOutcome::Frozen => {
+                return Err(crate::b04::deny(
+                    "ROUTE_FROZEN",
+                    "The route is frozen by a preauthorized defense.",
+                    trace_id,
+                ));
             }
             crate::pg::BroadcastClaimOutcome::Claimed { .. } => {}
         }
@@ -414,6 +433,8 @@ pub async fn broadcast_preparation(
         return Ok(json_private_response(final_http_status, &final_body_out));
     }
 
+    crate::b02::check_preparation_write(backend, &ctx.session.user, preparation_id, trace_id)
+        .await?;
     if let Some(cached) = lookup_idem(auth, backend, &ctx, "broadcastPreparation", trace_id)? {
         return Ok(cached);
     }
@@ -512,14 +533,17 @@ pub async fn broadcast_preparation(
         next_step,
     };
     let resp_json = serialize_json_str(&body_out, trace_id).await?;
-    save_idem(
-        auth,
-        backend,
-        &ctx,
-        "broadcastPreparation",
-        http_status,
-        resp_json,
-    );
+    // With a database the broadcast claim already holds this key and replays it.
+    if backend.pg.is_none() {
+        save_idem(
+            auth,
+            backend,
+            &ctx,
+            "broadcastPreparation",
+            http_status,
+            resp_json,
+        );
+    }
     Ok(json_private_response(http_status, &body_out))
 }
 
@@ -780,6 +804,441 @@ pub async fn prepare_funding(
         resp_json,
     );
     Ok(json_private_response(StatusCode::OK, &prepared))
+}
+
+// ---- A62: fail-closed guards at quote, approval and preparation (SET-08/09, RISK-09/11, GOV-09) ----
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GuardFailure {
+    QuoteExpired,
+    ChecksUnavailable,
+    TrustlineMissing,
+    NotAuthorized,
+    Frozen,
+    InsufficientRoom,
+    FeeOverCap,
+    NilGrant,
+    GrantInactive,
+    Stale(&'static str),
+    PayloadMismatch(&'static str),
+}
+
+impl GuardFailure {
+    pub fn code(&self) -> String {
+        match self {
+            Self::QuoteExpired => "QUOTE_EXPIRED".to_owned(),
+            Self::ChecksUnavailable => "CHECKS_UNAVAILABLE".to_owned(),
+            Self::TrustlineMissing => "TRUSTLINE_MISSING".to_owned(),
+            Self::NotAuthorized => "TRUSTLINE_NOT_AUTHORIZED".to_owned(),
+            Self::Frozen => "TRUSTLINE_FROZEN".to_owned(),
+            Self::InsufficientRoom => "TRUSTLINE_LIMIT_ROOM".to_owned(),
+            Self::FeeOverCap => "FEE_OVER_CAP".to_owned(),
+            Self::NilGrant => "GRANT_NIL".to_owned(),
+            Self::GrantInactive => "GRANT_INACTIVE".to_owned(),
+            Self::Stale(w) => format!("STALE_{}", w.to_ascii_uppercase()),
+            Self::PayloadMismatch(w) => format!("PAYLOAD_MISMATCH_{}", w.to_ascii_uppercase()),
+        }
+    }
+
+    pub fn into_api(self, trace_id: &str) -> ApiError {
+        match self {
+            Self::QuoteExpired => crate::treasury::stale_quote(trace_id),
+            Self::ChecksUnavailable => ApiError::dependency_unavailable(trace_id),
+            Self::Stale(_) | Self::GrantInactive => state_conflict(trace_id),
+            _ => ApiError::policy_denied(trace_id),
+        }
+    }
+}
+
+/// SET-08: what the wallet user sees before signing. No envelope exists when this fails.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct QuotePreflight {
+    pub age_secs: u64,
+    pub remaining_secs: u64,
+    pub fee: u128,
+    /// Gross minus fee: the destination amount this quote can guarantee.
+    pub destination_delta: u128,
+    pub unavailable_checks: Vec<&'static str>,
+}
+
+pub fn quote_preflight(
+    quote: &orbitra_rail_common::Quote,
+    now: u64,
+    ttl_secs: u64,
+    simulation_available: bool,
+) -> Result<QuotePreflight, GuardFailure> {
+    let expires =
+        parse_rfc3339_utc_seconds(&quote.expires_at).map_err(|_| GuardFailure::QuoteExpired)?;
+    if now >= expires {
+        return Err(GuardFailure::QuoteExpired);
+    }
+    if !simulation_available {
+        return Err(GuardFailure::ChecksUnavailable);
+    }
+    let gross: u128 = quote
+        .gross
+        .parse()
+        .map_err(|_| GuardFailure::QuoteExpired)?;
+    let fee: u128 = quote.fee.parse().map_err(|_| GuardFailure::QuoteExpired)?;
+    let remaining = expires - now;
+    Ok(QuotePreflight {
+        age_secs: ttl_secs.saturating_sub(remaining),
+        remaining_secs: remaining,
+        fee,
+        destination_delta: gross.checked_sub(fee).ok_or(GuardFailure::FeeOverCap)?,
+        unavailable_checks: Vec::new(),
+    })
+}
+
+/// SET-09: provider and sponsor fees reconcile separately under one signed cap. Gas is never a component.
+pub fn check_fee_components(
+    gross: u128,
+    provider: u128,
+    sponsor: u128,
+    signed_cap: u128,
+) -> Result<u128, GuardFailure> {
+    let total = provider
+        .checked_add(sponsor)
+        .ok_or(GuardFailure::FeeOverCap)?;
+    if total > signed_cap || total >= gross {
+        return Err(GuardFailure::FeeOverCap);
+    }
+    Ok(total)
+}
+
+/// RISK-09 inputs read from the destination trustline and its issuer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DestinationAssetState {
+    pub trustline_exists: bool,
+    pub authorized: bool,
+    /// Trustline limit minus current balance.
+    pub limit_room: u128,
+    /// Issuer can freeze (AUTH_REVOCABLE). Capability only.
+    pub freeze_capable: bool,
+    /// Trustline is currently frozen or deauthorized to maintain liabilities.
+    pub freeze_active: bool,
+    /// Issuer can claw back (AUTH_CLAWBACK_ENABLED). Capability only.
+    pub clawback_capable: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DestinationRestrictions {
+    pub freeze_capable: bool,
+    pub clawback_capable: bool,
+}
+
+pub fn check_destination_asset(
+    st: &DestinationAssetState,
+    amount: u128,
+) -> Result<DestinationRestrictions, GuardFailure> {
+    if !st.trustline_exists {
+        return Err(GuardFailure::TrustlineMissing);
+    }
+    if st.freeze_active {
+        return Err(GuardFailure::Frozen);
+    }
+    if !st.authorized {
+        return Err(GuardFailure::NotAuthorized);
+    }
+    if st.limit_room < amount {
+        return Err(GuardFailure::InsufficientRoom);
+    }
+    Ok(DestinationRestrictions {
+        freeze_capable: st.freeze_capable,
+        clawback_capable: st.clawback_capable,
+    })
+}
+
+/// RISK-11: the exact fields a wallet payload must carry, taken from the approved intent.
+pub struct PayloadExpectation<'a> {
+    pub bound: &'a orbitra_rail_common::BoundIntent,
+    pub quote: &'a orbitra_rail_common::Quote,
+    pub intent: &'a orbitra_rail_common::Intent,
+    pub signer: &'a str,
+    pub treasury_contract: &'a str,
+    /// Soroban entrypoint for Stellar-source payloads.
+    pub soroban_method: &'a str,
+}
+
+fn mism(w: &'static str) -> GuardFailure {
+    GuardFailure::PayloadMismatch(w)
+}
+
+fn json_str<'a>(v: &'a serde_json::Value, k: &'static str) -> Result<&'a str, GuardFailure> {
+    v.get(k).and_then(|x| x.as_str()).ok_or_else(|| mism(k))
+}
+
+fn verify_evm_envelope(
+    v: &serde_json::Value,
+    e: &PayloadExpectation<'_>,
+) -> Result<(), GuardFailure> {
+    use orbitra_rail_cctp::message::{SEPOLIA_MESSENGER, SEPOLIA_USDC_ERC20};
+    let b = e.bound;
+    let eq = |k: &'static str, want: &str| -> Result<(), GuardFailure> {
+        if json_str(v, k)? == want {
+            Ok(())
+        } else {
+            Err(mism(k))
+        }
+    };
+    if b.chain_id != crate::identity_r3::SEPOLIA_CHAIN_ID {
+        return Err(mism("chainId"));
+    }
+    eq("network", "eip155:11155111")?;
+    eq(
+        "chainId",
+        &format!("0x{:x}", crate::identity_r3::SEPOLIA_CHAIN_ID),
+    )?;
+    eq("value", "0x0")?;
+    if !json_str(v, "signer")?.eq_ignore_ascii_case(e.signer) {
+        return Err(mism("signer"));
+    }
+    eq("digest", &e.intent.digest)?;
+    eq("recipient", &e.quote.beneficiary)?;
+    eq("gross", &b.gross.to_string())?;
+    eq("minimum", &b.minimum.to_string())?;
+    eq("feeCap", &b.fee_cap.to_string())?;
+    eq("nonce", &hex_prefixed(&b.nonce))?;
+    eq("deadline", &e.intent.deadline)?;
+    let to = json_str(v, "to")?;
+    if json_str(v, "contractTarget")? != to {
+        return Err(mism("to"));
+    }
+    let data_hex = json_str(v, "data")?.trim_start_matches("0x");
+    let data = hex_decode_local(data_hex).ok_or_else(|| mism("data"))?;
+    let gross = u64::try_from(b.gross).map_err(|_| mism("gross"))?;
+    match json_str(v, "method")? {
+        "approve" => {
+            if to != SEPOLIA_USDC_ERC20 {
+                return Err(mism("to"));
+            }
+            let d = orbitra_rail_cctp::prepare::decode_erc20_approve_calldata(&data)
+                .map_err(|_| mism("data"))?;
+            if format!("0x{}", crate::auth::hex_lower(&d.spender)) != SEPOLIA_MESSENGER {
+                return Err(mism("spender"));
+            }
+            if d.amount != gross {
+                return Err(mism("amount"));
+            }
+        }
+        "depositForBurnWithHook" => {
+            if to != SEPOLIA_MESSENGER {
+                return Err(mism("to"));
+            }
+            let d = orbitra_rail_cctp::prepare::decode_deposit_for_burn_with_hook_calldata(&data)
+                .map_err(|_| mism("data"))?;
+            if d.amount != gross {
+                return Err(mism("amount"));
+            }
+            if i128::from(d.max_fee) > b.fee_cap {
+                return Err(mism("maxFee"));
+            }
+            if format!("0x{}", crate::auth::hex_lower(&d.burn_token)) != SEPOLIA_USDC_ERC20 {
+                return Err(mism("burnToken"));
+            }
+        }
+        _ => return Err(mism("method")),
+    }
+    Ok(())
+}
+
+fn verify_soroban_envelope(
+    unsigned_b64: &str,
+    e: &PayloadExpectation<'_>,
+) -> Result<(), GuardFailure> {
+    use stellar_xdr::curr::{HostFunction, MuxedAccount, OperationBody, ScAddress, ScVal, Uint256};
+    let env = TransactionEnvelope::from_xdr_base64(unsigned_b64, Limits::len(MAX_TX_XDR_BYTES))
+        .map_err(|_| mism("xdr"))?;
+    let TransactionEnvelope::Tx(v1) = env else {
+        return Err(mism("envelope"));
+    };
+    let signer_pk = StrkeyPublicKey::from_string(e.signer)
+        .map_err(|_| mism("signer"))?
+        .0;
+    if v1.tx.source_account != MuxedAccount::Ed25519(Uint256(signer_pk)) {
+        return Err(mism("signer"));
+    }
+    let [op] = v1.tx.operations.as_slice() else {
+        return Err(mism("operations"));
+    };
+    let OperationBody::InvokeHostFunction(ih) = &op.body else {
+        return Err(mism("operation"));
+    };
+    let HostFunction::InvokeContract(call) = &ih.host_function else {
+        return Err(mism("hostFunction"));
+    };
+    let want_contract = stellar_strkey::Contract::from_string(e.treasury_contract)
+        .map_err(|_| mism("contract"))?
+        .0;
+    match &call.contract_address {
+        ScAddress::Contract(id) if id.0 .0 == want_contract => {}
+        _ => return Err(mism("contract")),
+    }
+    if call.function_name.0.as_slice() != e.soroban_method.as_bytes() {
+        return Err(mism("method"));
+    }
+    let args: &[ScVal] = call.args.as_slice();
+    let [who, intent] = args else {
+        return Err(mism("args"));
+    };
+    let xdr = |v: &ScVal| v.to_xdr(Limits::len(MAX_TX_XDR_BYTES)).ok();
+    let want_who = crate::rails::encode_sc_address(e.signer).ok_or_else(|| mism("signer"))?;
+    if xdr(who).as_deref() != Some(want_who.as_slice()) {
+        return Err(mism("operator"));
+    }
+    let want_intent =
+        crate::rails::encode_bound_intent_scval(e.bound).ok_or_else(|| mism("intent"))?;
+    if xdr(intent).as_deref() != Some(want_intent.as_slice()) {
+        return Err(mism("intent"));
+    }
+    Ok(())
+}
+
+/// Decode the unsigned wallet payload and compare it to the approved intent. Unknown shapes fail closed.
+pub fn verify_signing_payload(
+    unsigned_b64: &str,
+    e: &PayloadExpectation<'_>,
+) -> Result<(), GuardFailure> {
+    if let Some(raw) = crate::auth::base64_decode(unsigned_b64) {
+        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&raw) {
+            return verify_evm_envelope(&v, e);
+        }
+    }
+    verify_soroban_envelope(unsigned_b64, e)
+}
+
+/// GOV-09: every authority fact the approval relied on must still hold at preparation.
+/// `require_fresh_quote` is true at dispatch; reserve happens before the quote window matters.
+pub fn require_authorization_fresh(
+    s: &crate::treasury::BackendStore,
+    agg: &crate::treasury::IntentAggregate,
+    now: u64,
+    require_fresh_quote: bool,
+) -> Result<(), GuardFailure> {
+    use orbitra_rail_common::{ApprovalState, PolicyState};
+    let b = &agg.bound;
+    let q = s
+        .quotes
+        .get(&agg.intent.quote_id)
+        .ok_or(GuardFailure::Stale("quote"))?;
+    if hex_prefixed(&b.quote_hash) != q.quote_hash {
+        return Err(GuardFailure::Stale("quote"));
+    }
+    if require_fresh_quote {
+        let exp = parse_rfc3339_utc_seconds(&q.quote.expires_at)
+            .map_err(|_| GuardFailure::QuoteExpired)?;
+        if now >= exp {
+            return Err(GuardFailure::QuoteExpired);
+        }
+    }
+    if q.quote.minimum.parse::<i128>().ok() != Some(b.minimum)
+        || q.quote.fee.parse::<i128>().ok() != Some(b.fee_cap)
+        || q.quote.native_cap.parse::<i128>().ok() != Some(b.native_cap)
+    {
+        return Err(GuardFailure::Stale("quote"));
+    }
+    if crate::treasury::route_code(&q.quote.route) != b.route {
+        return Err(GuardFailure::Stale("route"));
+    }
+    if crate::treasury::action_code(&q.quote.action) != b.action {
+        return Err(GuardFailure::Stale("action"));
+    }
+    let want_recipient =
+        crate::treasury::parse_evm_bytes(&q.quote.beneficiary).unwrap_or_else(|| {
+            let h = sha256(q.quote.beneficiary.as_bytes());
+            let mut out = [0u8; 20];
+            out.copy_from_slice(&h[..20]);
+            out
+        });
+    if want_recipient != b.beneficiary {
+        return Err(GuardFailure::Stale("recipient"));
+    }
+    let pol = s
+        .policies
+        .get(&agg.intent.policy_id)
+        .ok_or(GuardFailure::Stale("policy"))?;
+    if pol.policy.state != PolicyState::Active
+        || pol.policy.version != b.version
+        || pol.policy.digest != hex_prefixed(&b.policy_hash)
+    {
+        return Err(GuardFailure::Stale("policy"));
+    }
+    if !pol.policy.rules.routes.contains(&q.quote.route) {
+        return Err(GuardFailure::Stale("route"));
+    }
+    if !pol
+        .policy
+        .rules
+        .beneficiaries
+        .contains(&q.quote.beneficiary)
+    {
+        return Err(GuardFailure::Stale("recipient"));
+    }
+    let t = s
+        .treasuries
+        .get(&agg.intent.treasury_id)
+        .ok_or(GuardFailure::Stale("authority"))?;
+    if t.treasury.contract != b.treasury
+        || crate::treasury::parse_hex32(&t.treasury.epoch) != Some(b.epoch)
+    {
+        return Err(GuardFailure::Stale("authority"));
+    }
+    let valid = agg
+        .approvals
+        .values()
+        .filter(|a| a.state == ApprovalState::Approved && a.digest == agg.intent.digest)
+        .filter(|a| {
+            let wallet = match s.users.get(&a.user_id) {
+                Some(u) if u.enabled => Some(u.wallet.clone()),
+                Some(_) => None,
+                // Users are not always projected into the store; the approval preparation records the wallet.
+                None => s.preparations.values().find_map(|p| match &p.action {
+                    GovernanceAction::ApproveIntent {
+                        intent_id,
+                        approver_user_id,
+                        approver_wallet,
+                        approve: true,
+                        ..
+                    } if *intent_id == agg.intent.id && *approver_user_id == a.user_id => {
+                        Some(approver_wallet.clone())
+                    }
+                    _ => None,
+                }),
+            };
+            wallet.is_some_and(|w| pol.policy.rules.approvers.contains(&w) || t.admins.contains(&w))
+        })
+        .count();
+    if (valid as u64) < u64::from(pol.policy.rules.threshold) {
+        return Err(GuardFailure::Stale("authority"));
+    }
+    if b.grant_id == [0u8; 32] {
+        return Err(GuardFailure::NilGrant);
+    }
+    let grant_hex = hex_prefixed(&b.grant_id);
+    let human = derive_scoped_hash(b"ORBITRA/HUMAN_GRANT/1", &[&agg.intent.proposer_id]);
+    if grant_hex != human {
+        let active = s.delegations.values().any(|d| {
+            d.grant_id == grant_hex
+                && d.delegation.treasury_id == agg.intent.treasury_id
+                && d.delegation.user_id == agg.intent.proposer_id
+                && !d.delegation.revoked
+                && parse_rfc3339_utc_seconds(&d.delegation.expires_at).is_ok_and(|x| now < x)
+        });
+        if !active {
+            return Err(GuardFailure::GrantInactive);
+        }
+    }
+    Ok(())
+}
+
+fn hex_decode_local(h: &str) -> Option<Vec<u8>> {
+    if !h.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..h.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(h.get(i..i + 2)?, 16).ok())
+        .collect()
 }
 
 #[cfg(test)]
@@ -1293,6 +1752,13 @@ mod tests {
             vec![admin_g.clone()],
             vec![op_g.clone()],
         );
+        backend.seed_user(User {
+            id: user_id.to_owned(),
+            org_id: org_id.to_owned(),
+            wallet: admin_g.clone(),
+            role: Role::Admin,
+            enabled: true,
+        });
         backend.seed_policy(orbitra_rail_common::PolicyVersion {
             id: pol_id.to_owned(),
             org_id: org_id.to_owned(),
@@ -1335,7 +1801,7 @@ mod tests {
                         beneficiary: "0x1111111111111111111111111111111111111111".to_owned(),
                         action: orbitra_rail_common::Action::Transfer,
                         destination_asset: usdc_eth.to_owned(),
-                        fee: "0".to_owned(),
+                        fee: "10000".to_owned(),
                         fee_cap: "10000".to_owned(),
                         native_asset: "stellar:testnet/native/XLM".to_owned(),
                         native_cap: "100000".to_owned(),
@@ -1378,7 +1844,11 @@ mod tests {
                         version: 1,
                         policy_hash: [0x44; 32],
                         proposer: admin_g.clone(),
-                        grant_id: [0; 32],
+                        grant_id: crate::treasury::parse_hex32(&derive_scoped_hash(
+                            b"ORBITRA/HUMAN_GRANT/1",
+                            &[user_id],
+                        ))
+                        .unwrap(),
                         route: 1,
                         chain_id: 11_155_111,
                         source_asset: usdc_xlm.to_owned(),
@@ -1407,6 +1877,7 @@ mod tests {
                     funded_at_secs: None,
                     action_failed: false,
                     last_action_attempt: 0,
+                    proposer_auth: None,
                 },
             );
         }
@@ -1505,15 +1976,24 @@ mod tests {
             .unwrap();
         assert_eq!(void_r.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
 
-        backend
-            .store
-            .write()
-            .unwrap()
-            .intents
-            .get_mut(intent_id)
-            .unwrap()
-            .intent
-            .status = orbitra_rail_common::Status::Authorized;
+        {
+            let mut s = backend.store.write().unwrap();
+            let agg = s.intents.get_mut(intent_id).unwrap();
+            agg.intent.status = orbitra_rail_common::Status::Authorized;
+            agg.bound.proposer = op_g.clone(); // only an operator proposer can reserve
+            agg.approvals.insert(
+                user_id.to_owned(),
+                orbitra_rail_common::Approval {
+                    id: "00000000-0000-4000-8000-000000000018".to_owned(),
+                    org_id: org_id.to_owned(),
+                    intent_id: intent_id.to_owned(),
+                    user_id: user_id.to_owned(),
+                    digest: digest.to_owned(),
+                    expiry: deadline.clone(),
+                    state: orbitra_rail_common::ApprovalState::Approved,
+                },
+            );
+        }
         let res_r = client
             .post(format!("{base}/api/v1/intents/{intent_id}/prepare"))
             .header("Origin", "https://orbitra.79-137-204-191.nip.io")

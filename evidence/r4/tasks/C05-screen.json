@@ -1,0 +1,47 @@
+{
+ "task": "C05-screen",
+ "lane": "E08",
+ "mode": "LOCAL",
+ "status": "LOCAL_ONLY_VERIFICATION_PENDING",
+ "liveProof": false,
+ "note": "local only; start gates waived by D-072",
+ "initialResult": "no screen called the C05 routes",
+ "route": "/app/funding",
+ "cases": {
+  "named": "LIQ-01..06",
+  "result": "OPEN: screen calls exist; cases not replayed through the screen"
+ },
+ "commands": [
+  {
+   "cmd": "pnpm run typecheck (apps/web)",
+   "result": "pass"
+  },
+  {
+   "cmd": "pnpm run build (apps/web)",
+   "result": "pass"
+  },
+  {
+   "cmd": "pnpm run test (apps/web): 12 and 102",
+   "result": "pass"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E08",
+   "result": "pass"
+  }
+ ],
+ "outsidePacketPaths": [
+  "apps/web/src/c356.ts",
+  "apps/web/app/app/funding/page.tsx",
+  "apps/web/package.json (test list)",
+  "tests/e08/c030506.spec.ts"
+ ],
+ "migrationImpact": "none; additive screens",
+ "open": [
+  "case replay against a running API with Postgres",
+  "browser and accessibility walkthrough",
+  "peer reproduction",
+  "docs/ROADMAP.md not updated",
+  "no list routes for mandates or pools; ids come from replies",
+  "no route marks a share committed, so THRESHOLD_MET is not reachable from this screen"
+ ]
+}

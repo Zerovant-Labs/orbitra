@@ -1145,6 +1145,360 @@ impl Sha256 {
     }
 }
 
+// ---- Versioned verdicts and exact holds (RISK-12, RISK-18) ----
+
+/// Wire version of `Verdict`. Readers must ignore nothing: unknown versions are rejected by clients.
+pub const VERDICT_SCHEMA: u32 = 1;
+
+/// One failed or unmeasurable rule. `observed`/`threshold` are None only when the
+/// measurement is unknown; they are never invented.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Hold {
+    pub rule: String,
+    pub observed: Option<String>,
+    pub threshold: Option<String>,
+    pub observed_at: Option<Time>,
+    pub evidence_age_secs: Option<u64>,
+    pub next_step: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VerdictOutcome {
+    Allow,
+    Hold,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Verdict {
+    pub schema: u32,
+    pub outcome: VerdictOutcome,
+    pub config_digest: Hash,
+    pub evaluated_at: Time,
+    pub holds: Vec<Hold>,
+    /// Original verdict when a changed config produced this one; preserved unmodified.
+    pub supersedes: Option<Box<Verdict>>,
+}
+
+/// Digest of every rule input that can change a verdict, independent of `policy.digest`.
+pub fn config_digest(snapshot: &PlannerSnapshot) -> Hash {
+    let mut h = Sha256::new();
+    h.update(b"ORBITRA/VERDICT_CONFIG/1\0");
+    let p = &snapshot.policy;
+    let r = &p.rules;
+    hash_str(&mut h, &p.id);
+    h.update(&p.version.to_be_bytes());
+    for s in [
+        &r.start,
+        &r.end,
+        &r.asset,
+        &r.per_intent,
+        &r.daily,
+        &r.exposure,
+        &r.fee_cap,
+        &r.native_cap,
+        &r.minimum,
+    ] {
+        hash_str(&mut h, s);
+    }
+    h.update(&r.threshold.to_be_bytes());
+    for route in &r.routes {
+        hash_str(&mut h, route_str(route));
+    }
+    for s in r.beneficiaries.iter().chain(r.approvers.iter()) {
+        hash_str(&mut h, s);
+    }
+    hash_str(&mut h, &format!("{:?}", r.actions));
+    hash_str(&mut h, &format!("{:?}", p.state));
+    hash_str(&mut h, &snapshot.delegation.cap);
+    hash_str(&mut h, &snapshot.delegation.expires_at);
+    h.update(&OBSERVATION_MAX_AGE_SECS.to_be_bytes());
+    format!("0x{}", hex_lower(&h.finalize()))
+}
+
+fn age(now: u64, at: &str) -> Option<u64> {
+    parse_rfc3339_utc(at).map(|t| now.saturating_sub(t))
+}
+
+/// One rule comparison. `floor` flips the test (observed must not fall below threshold).
+/// An unmeasurable side yields a hold with the unknown side left empty.
+fn check(
+    rule: &str,
+    observed: Option<u128>,
+    threshold: Option<u128>,
+    floor: bool,
+    now: Option<u64>,
+    at: &str,
+    next_step: String,
+) -> Option<Hold> {
+    let bad = match (observed, threshold) {
+        (Some(o), Some(t)) => (floor && o < t) || (!floor && o > t),
+        _ => true,
+    };
+    bad.then(|| Hold {
+        rule: rule.to_owned(),
+        observed: observed.map(|v| v.to_string()),
+        threshold: threshold.map(|v| v.to_string()),
+        observed_at: now.map(|_| at.to_owned()),
+        evidence_age_secs: now.and_then(|n| age(n, at)),
+        next_step,
+    })
+}
+
+/// Compute every hold (no short circuit), then fall back to the planner's own refusal.
+pub fn evaluate_verdict(
+    request: &PlanRequest,
+    snapshot: &PlannerSnapshot,
+    quote: &Quote,
+) -> Verdict {
+    let now = parse_rfc3339_utc(&snapshot.now);
+    let mut holds = Vec::new();
+    let r = &snapshot.policy.rules;
+    let a = |s: &str| parse_amount(s, "x").ok();
+    let gross = a(&quote.gross);
+    let src_at = snapshot.source_balance.observation.observed_at.clone();
+    let dst_at = snapshot.destination_balance.observation.observed_at.clone();
+
+    let sum = |xs: &[&str]| xs.iter().try_fold(0u128, |acc, s| acc.checked_add(a(s)?));
+    let with_gross = |base: Option<u128>| match (base, gross) {
+        (Some(b), Some(g)) => b.checked_add(g),
+        _ => None,
+    };
+    let n = snapshot.now.as_str();
+    // minimum is a floor: hold when the quote minimum is below the policy minimum
+    holds.extend(check(
+        "policy.minimum",
+        a(&quote.minimum),
+        a(&r.minimum),
+        true,
+        now,
+        &snapshot.now,
+        "Request a quote with a higher minimum receive.".to_owned(),
+    ));
+    let mut over = |rule: &str, o: Option<u128>, t: Option<u128>, at: &str, fix: String| {
+        holds.extend(check(rule, o, t, false, now, at, fix));
+    };
+    over(
+        "policy.per_intent",
+        gross,
+        a(&r.per_intent),
+        n,
+        format!("Lower the amount to at most {}.", r.per_intent),
+    );
+    over(
+        "policy.daily",
+        with_gross(sum(&[&snapshot.used_today, &snapshot.held])),
+        a(&r.daily),
+        n,
+        "Wait for the daily window or lower the amount.".to_owned(),
+    );
+    over(
+        "policy.exposure",
+        with_gross(sum(&[&snapshot.lifetime_dispatched, &snapshot.held])),
+        a(&r.exposure),
+        n,
+        "Settle outstanding exposure or lower the amount.".to_owned(),
+    );
+    over(
+        "delegation.cap",
+        gross,
+        a(&snapshot.delegation.cap),
+        n,
+        format!("Lower the amount to at most {}.", snapshot.delegation.cap),
+    );
+    over(
+        "balance.available",
+        gross,
+        a(&snapshot.source_balance.available),
+        &src_at,
+        "Fund the source account or lower the amount.".to_owned(),
+    );
+    over(
+        "policy.fee_cap",
+        a(&quote.fee_cap),
+        a(&r.fee_cap),
+        n,
+        "Request a quote within the policy fee cap.".to_owned(),
+    );
+    over(
+        "policy.native_cap",
+        a(&quote.native_cap),
+        a(&r.native_cap),
+        n,
+        "Request a quote within the policy native cap.".to_owned(),
+    );
+    over(
+        "balance.native",
+        a(&quote.native_cap),
+        a(&snapshot.native_balance_available),
+        n,
+        "Top up the native fee balance.".to_owned(),
+    );
+    for (rule, at) in [
+        ("evidence.source_age", &src_at),
+        ("evidence.destination_age", &dst_at),
+    ] {
+        let secs = now.and_then(|t| age(t, at));
+        over(
+            rule,
+            secs.map(u128::from),
+            Some(u128::from(OBSERVATION_MAX_AGE_SECS)),
+            at,
+            "Refresh the finalized balance observation.".to_owned(),
+        );
+    }
+    if let (Some(t), Some(e)) = (now, parse_rfc3339_utc(&quote.expires_at)) {
+        over(
+            "quote.expiry",
+            Some(u128::from(t)),
+            Some(u128::from(e).saturating_sub(1)),
+            n,
+            "Request a new quote.".to_owned(),
+        );
+    }
+    let flag = |rule: &str, bad: bool, fix: &str| {
+        bad.then(|| Hold {
+            rule: rule.to_owned(),
+            observed: Some("true".to_owned()),
+            threshold: Some("false".to_owned()),
+            observed_at: Some(snapshot.now.clone()),
+            evidence_age_secs: Some(0),
+            next_step: fix.to_owned(),
+        })
+    };
+    holds.extend(flag(
+        "treasury.paused",
+        snapshot.treasury.paused,
+        "Wait for an admin to unpause.",
+    ));
+    holds.extend(flag(
+        "delegation.revoked",
+        snapshot.delegation.revoked,
+        "Request a new delegation.",
+    ));
+    holds.extend(flag(
+        "evidence.source_stale",
+        snapshot.source_balance.stale,
+        "Refresh the finalized balance observation.",
+    ));
+    holds.extend(flag(
+        "evidence.destination_stale",
+        snapshot.destination_balance.stale,
+        "Refresh the finalized balance observation.",
+    ));
+
+    if holds.is_empty() {
+        if let Err(e) = Planner::evaluate_plan(request.clone(), snapshot.clone(), quote.clone()) {
+            holds.push(Hold {
+                rule: format!("planner.{:?}", e.code),
+                observed: None,
+                threshold: None,
+                observed_at: None,
+                evidence_age_secs: None,
+                next_step: e.next_step,
+            });
+        }
+    }
+    Verdict {
+        schema: VERDICT_SCHEMA,
+        outcome: if holds.is_empty() {
+            VerdictOutcome::Allow
+        } else {
+            VerdictOutcome::Hold
+        },
+        config_digest: config_digest(snapshot),
+        evaluated_at: snapshot.now.clone(),
+        holds,
+        supersedes: None,
+    }
+}
+
+fn js(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+fn js_opt(v: &Option<String>) -> String {
+    v.as_deref().map_or("null".to_owned(), js)
+}
+
+impl Verdict {
+    /// Wire JSON consumed by the Rust and TypeScript SDK decoders.
+    pub fn to_json(&self) -> String {
+        let holds: Vec<String> = self
+            .holds
+            .iter()
+            .map(|h| {
+                format!(
+                    "{{\"rule\":{},\"observed\":{},\"threshold\":{},\"observedAt\":{},\"evidenceAgeSecs\":{},\"nextStep\":{}}}",
+                    js(&h.rule),
+                    js_opt(&h.observed),
+                    js_opt(&h.threshold),
+                    js_opt(&h.observed_at),
+                    h.evidence_age_secs.map_or("null".to_owned(), |a| a.to_string()),
+                    js(&h.next_step)
+                )
+            })
+            .collect();
+        format!(
+            "{{\"schema\":{},\"outcome\":\"{}\",\"configDigest\":{},\"evaluatedAt\":{},\"holds\":[{}],\"supersedes\":{}}}",
+            self.schema,
+            if self.outcome == VerdictOutcome::Allow { "ALLOW" } else { "HOLD" },
+            js(&self.config_digest),
+            js(&self.evaluated_at),
+            holds.join(","),
+            self.supersedes.as_ref().map_or("null".to_owned(), |v| v.to_json())
+        )
+    }
+}
+
+/// Archived inputs plus the verdict they produced. Replays use the archived config only.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArchivedVerdict {
+    pub request: PlanRequest,
+    pub snapshot: PlannerSnapshot,
+    pub quote: Quote,
+    pub verdict: Verdict,
+}
+
+impl ArchivedVerdict {
+    pub fn archive(request: PlanRequest, snapshot: PlannerSnapshot, quote: Quote) -> Self {
+        let verdict = evaluate_verdict(&request, &snapshot, &quote);
+        Self {
+            request,
+            snapshot,
+            quote,
+            verdict,
+        }
+    }
+
+    /// Original inputs against the original config digest; must equal the stored verdict.
+    pub fn replay(&self) -> Verdict {
+        evaluate_verdict(&self.request, &self.snapshot, &self.quote)
+    }
+
+    /// Same archived inputs under a changed policy. Equal digest returns the original;
+    /// otherwise a distinct verdict that keeps the original reasons and time.
+    pub fn reevaluate(&self, policy: PolicyVersion) -> Verdict {
+        let mut snapshot = self.snapshot.clone();
+        snapshot.policy = policy;
+        let mut v = evaluate_verdict(&self.request, &snapshot, &self.quote);
+        if v.config_digest == self.verdict.config_digest {
+            return self.verdict.clone();
+        }
+        v.supersedes = Some(Box::new(self.verdict.clone()));
+        v
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1159,3 +1513,697 @@ mod tests {
 #[cfg(test)]
 #[path = "../../../tests/e07/E07-A.rs"]
 mod e07_a_tests;
+
+/// R4 AGT-02: per-agent rolling allowance, enforced before submit.
+pub mod allowance {
+    use super::{parse_amount, PlannerError};
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum HoldState {
+        Committed,
+        Held,
+        /// Dispatch outcome unknown: stays consumed regardless of window age.
+        UnresolvedDispatch,
+        /// Unused hold given back: frees room.
+        Released,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Entry {
+        pub amount: String,
+        pub at_secs: u64,
+        pub state: HoldState,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct AllowanceView {
+        pub cap: u128,
+        pub consumed: u128,
+        pub remaining: u128,
+    }
+
+    pub fn view(
+        cap: &str,
+        window_secs: u64,
+        now_secs: u64,
+        entries: &[Entry],
+    ) -> Result<AllowanceView, PlannerError> {
+        let cap = parse_amount(cap, "allowance.cap")?;
+        let mut consumed: u128 = 0;
+        for e in entries {
+            let in_window = e.at_secs <= now_secs && now_secs - e.at_secs < window_secs;
+            let counts = match e.state {
+                HoldState::Released => false,
+                HoldState::UnresolvedDispatch => true,
+                HoldState::Committed | HoldState::Held => in_window,
+            };
+            if counts {
+                consumed = consumed
+                    .checked_add(parse_amount(&e.amount, "allowance.entry")?)
+                    .ok_or_else(|| PlannerError::invalid_amount("Allowance sum overflow."))?;
+            }
+        }
+        Ok(AllowanceView {
+            cap,
+            consumed,
+            remaining: cap.saturating_sub(consumed),
+        })
+    }
+
+    /// Fails closed when `amount` exceeds the remaining allowance.
+    pub fn enforce(view: &AllowanceView, amount: &str) -> Result<(), PlannerError> {
+        let amount = parse_amount(amount, "allowance.amount")?;
+        if amount == 0 || amount > view.remaining {
+            return Err(PlannerError::policy_denied(format!(
+                "Agent allowance exceeded: requested {amount}, remaining {}.",
+                view.remaining
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// R4 AGT-03: exact-match merchant/asset/network/action scope.
+pub mod scope {
+    use super::PlannerError;
+    use orbitra_rail_common::{Action, NetworkId};
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Merchant {
+        pub alias: String,
+        pub recipient: String,
+        pub verified: bool,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Mandate {
+        pub merchants: Vec<Merchant>,
+        pub assets: Vec<String>,
+        pub networks: Vec<NetworkId>,
+        pub actions: Vec<Action>,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Spend {
+        pub merchant_alias: String,
+        pub recipient: String,
+        pub asset: String,
+        pub network: NetworkId,
+        pub action: Action,
+        /// Asset the grant was issued for.
+        pub grant_asset: String,
+    }
+
+    /// Byte-exact matching: case, whitespace or checksum variants of a recipient are different recipients.
+    pub fn check(m: &Mandate, s: &Spend) -> Result<(), PlannerError> {
+        let merchant = m
+            .merchants
+            .iter()
+            .find(|x| x.alias == s.merchant_alias)
+            .ok_or_else(|| PlannerError::policy_denied("Merchant alias is not listed."))?;
+        if !merchant.verified {
+            return Err(PlannerError::policy_denied("Merchant alias is unverified."));
+        }
+        if merchant.recipient != s.recipient {
+            return Err(PlannerError::policy_denied(
+                "Recipient does not exactly match the listed merchant recipient.",
+            ));
+        }
+        if !m.assets.contains(&s.asset) {
+            return Err(PlannerError::policy_denied("Asset is not allowlisted."));
+        }
+        if s.grant_asset != s.asset {
+            return Err(PlannerError::policy_denied(
+                "Grant is for a different asset.",
+            ));
+        }
+        if !m.networks.contains(&s.network) {
+            return Err(PlannerError::policy_denied("Network is not allowlisted."));
+        }
+        if !m.actions.contains(&s.action) {
+            return Err(PlannerError::policy_denied("Action is not allowlisted."));
+        }
+        Ok(())
+    }
+}
+
+/// R4 AGT-05: one purchase bound to order digest, max total debit and expiry; single use.
+pub mod purchase {
+    use super::{parse_amount, PlannerError};
+    use std::collections::BTreeSet;
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Binding {
+        pub order_digest: String,
+        pub max_total_debit: String,
+        pub expires_at_secs: u64,
+    }
+
+    #[derive(Debug, Default)]
+    pub struct Ledger {
+        consumed: BTreeSet<String>,
+    }
+
+    impl Ledger {
+        pub fn new() -> Self {
+            Self::default()
+        }
+
+        /// Consumes the binding once. Digest, ceiling and expiry are all checked before it is marked used.
+        pub fn consume(
+            &mut self,
+            b: &Binding,
+            order_digest: &str,
+            total_debit: &str,
+            now_secs: u64,
+        ) -> Result<(), PlannerError> {
+            if b.order_digest != order_digest {
+                return Err(PlannerError::policy_denied(
+                    "Order digest does not match binding.",
+                ));
+            }
+            if now_secs >= b.expires_at_secs {
+                return Err(PlannerError::policy_denied("Purchase binding has expired."));
+            }
+            if parse_amount(total_debit, "purchase.totalDebit")?
+                > parse_amount(&b.max_total_debit, "purchase.maxTotalDebit")?
+            {
+                return Err(PlannerError::policy_denied(
+                    "Total debit exceeds bound ceiling.",
+                ));
+            }
+            if !self.consumed.insert(b.order_digest.clone()) {
+                return Err(PlannerError::policy_denied(
+                    "Purchase binding already consumed.",
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
+/// R4 AGT-06: allow/hold/block decisions bound to actor, rule revision and exact intent.
+pub mod decision {
+    use super::{sha256_hex, PlannerError};
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Verdict {
+        Allow,
+        Hold,
+        Block,
+    }
+
+    impl Verdict {
+        fn as_str(self) -> &'static str {
+            match self {
+                Self::Allow => "allow",
+                Self::Hold => "hold",
+                Self::Block => "block",
+            }
+        }
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Response {
+        pub actor: String,
+        pub rule_revision: u64,
+        pub intent_digest: String,
+        pub verdict: Verdict,
+        pub tag: String,
+    }
+
+    // shortcut: keyed SHA-256 tag stands in for the decision signer's signature; swap for the real verifier when the signer boundary is signed off.
+    pub fn tag(key: &[u8], actor: &str, rev: u64, intent: &str, v: Verdict) -> String {
+        let mut buf = key.to_vec();
+        buf.extend_from_slice(format!("|{actor}|{rev}|{intent}|{}", v.as_str()).as_bytes());
+        sha256_hex(&buf)
+    }
+
+    /// Missing, mismatched or unauthentic decisions fail closed (error) — never Allow.
+    pub fn verify(
+        key: &[u8],
+        actor: &str,
+        rule_revision: u64,
+        intent_digest: &str,
+        resp: Option<&Response>,
+    ) -> Result<Verdict, PlannerError> {
+        let r = resp.ok_or_else(|| PlannerError::policy_denied("Missing decision; blocked."))?;
+        if r.actor != actor || r.rule_revision != rule_revision || r.intent_digest != intent_digest
+        {
+            return Err(PlannerError::policy_denied(
+                "Decision actor, rule revision or intent does not match.",
+            ));
+        }
+        if r.tag != tag(key, &r.actor, r.rule_revision, &r.intent_digest, r.verdict) {
+            return Err(PlannerError::policy_denied(
+                "Decision is unsigned or forged.",
+            ));
+        }
+        Ok(r.verdict)
+    }
+}
+
+/// R4 AGT-08: department budget shared by human and agent spending; one atomic reserve path.
+pub mod department {
+    use super::{parse_amount, PlannerError};
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Spender {
+        Human,
+        Agent,
+    }
+
+    #[derive(Debug)]
+    pub struct Budget {
+        limit: u128,
+        reserved: u128,
+    }
+
+    impl Budget {
+        pub fn new(limit: &str) -> Result<Self, PlannerError> {
+            Ok(Self {
+                limit: parse_amount(limit, "department.limit")?,
+                reserved: 0,
+            })
+        }
+
+        pub fn remaining(&self) -> u128 {
+            self.limit - self.reserved
+        }
+
+        /// Both spender kinds draw from the same pool; the &mut receiver serialises concurrent callers.
+        pub fn reserve(&mut self, _who: Spender, amount: &str) -> Result<(), PlannerError> {
+            let a = parse_amount(amount, "department.amount")?;
+            if a == 0 || a > self.remaining() {
+                return Err(PlannerError::policy_denied("Department budget exhausted."));
+            }
+            self.reserved += a;
+            Ok(())
+        }
+
+        pub fn release(&mut self, amount: &str) -> Result<(), PlannerError> {
+            let a = parse_amount(amount, "department.amount")?;
+            self.reserved = self
+                .reserved
+                .checked_sub(a)
+                .ok_or_else(|| PlannerError::invalid_amount("Release exceeds reserved."))?;
+            Ok(())
+        }
+    }
+}
+
+/// R4 AGT-12: the only autonomous defense is a preauthorized route freeze for a named trigger within TTL.
+pub mod defense {
+    use super::PlannerError;
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Grant {
+        pub route: String,
+        pub trigger: String,
+        pub granted_at_secs: u64,
+        pub ttl_secs: u64,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub enum Action {
+        FreezeRoute { route: String, trigger: String },
+        Payout,
+        Unpause,
+        ChangeOwnMandate,
+    }
+
+    pub fn authorize(g: &Grant, a: &Action, now_secs: u64) -> Result<(), PlannerError> {
+        match a {
+            Action::FreezeRoute { route, trigger } => {
+                if *route != g.route || *trigger != g.trigger {
+                    return Err(PlannerError::policy_denied(
+                        "Freeze route or trigger not preauthorized.",
+                    ));
+                }
+                if now_secs < g.granted_at_secs || now_secs - g.granted_at_secs >= g.ttl_secs {
+                    return Err(PlannerError::policy_denied("Defense grant expired."));
+                }
+                Ok(())
+            }
+            _ => Err(PlannerError::policy_denied(
+                "Action is outside preauthorized defense.",
+            )),
+        }
+    }
+}
+
+/// R4 AGT-13: machine messages carry (epoch, sequence, destination, terms) under one tag; strict next-sequence.
+pub mod sequence {
+    use super::{sha256_hex, PlannerError};
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Message {
+        pub epoch: u64,
+        pub seq: u64,
+        pub destination: String,
+        pub terms_digest: String,
+        pub tag: String,
+    }
+
+    // shortcut: keyed SHA-256 tag stands in for the machine signer's signature; replace with real verification at the signer boundary.
+    pub fn tag(key: &[u8], epoch: u64, seq: u64, destination: &str, terms: &str) -> String {
+        let mut buf = key.to_vec();
+        buf.extend_from_slice(format!("|{epoch}|{seq}|{destination}|{terms}").as_bytes());
+        sha256_hex(&buf)
+    }
+
+    pub struct Gate {
+        key: Vec<u8>,
+        epoch: u64,
+        destination: String,
+        next_seq: u64,
+        last: Option<(Message, String)>,
+    }
+
+    impl Gate {
+        pub fn new(key: &[u8], epoch: u64, destination: &str) -> Self {
+            Self {
+                key: key.to_vec(),
+                epoch,
+                destination: destination.to_owned(),
+                next_seq: 1,
+                last: None,
+            }
+        }
+
+        /// Returns the result for the message; an exact duplicate of the last accepted message returns the prior result.
+        pub fn accept(&mut self, m: &Message, result: &str) -> Result<String, PlannerError> {
+            if m.tag != tag(&self.key, m.epoch, m.seq, &m.destination, &m.terms_digest) {
+                return Err(PlannerError::policy_denied("Message is unauthenticated."));
+            }
+            if m.epoch != self.epoch {
+                return Err(PlannerError::policy_denied("Message epoch is not current."));
+            }
+            if m.destination != self.destination {
+                return Err(PlannerError::policy_denied("Destination changed."));
+            }
+            if let Some((prev, prior)) = &self.last {
+                if prev.seq == m.seq {
+                    if prev == m {
+                        return Ok(prior.clone());
+                    }
+                    return Err(PlannerError::policy_denied(
+                        "Sequence reused with different terms.",
+                    ));
+                }
+            }
+            if m.seq != self.next_seq {
+                return Err(PlannerError::policy_denied("Sequence gap or regression."));
+            }
+            self.next_seq += 1;
+            self.last = Some((m.clone(), result.to_owned()));
+            Ok(result.to_owned())
+        }
+    }
+}
+
+/// R4 LIQ-10: rails are compared only inside an identical (asset, direction, action, finality, recovery) class.
+pub mod compare {
+    use std::collections::BTreeMap;
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct RailOption {
+        pub rail: String,
+        pub asset: String,
+        pub direction: String,
+        pub action: String,
+        pub finality: String,
+        pub recovery_class: String,
+        pub total_cost: u128,
+        pub secs: u64,
+    }
+
+    type Key = (String, String, String, String, String);
+
+    /// Groups with fewer than two options are not comparable and are omitted. Each group sorts by cost, then time, then rail.
+    pub fn comparable(opts: &[RailOption]) -> Vec<Vec<RailOption>> {
+        let mut groups: BTreeMap<Key, Vec<RailOption>> = BTreeMap::new();
+        for o in opts {
+            groups
+                .entry((
+                    o.asset.clone(),
+                    o.direction.clone(),
+                    o.action.clone(),
+                    o.finality.clone(),
+                    o.recovery_class.clone(),
+                ))
+                .or_default()
+                .push(o.clone());
+        }
+        groups
+            .into_values()
+            .filter(|g| g.len() >= 2)
+            .map(|mut g| {
+                g.sort_by(|a, b| {
+                    (a.total_cost, a.secs, &a.rail).cmp(&(b.total_cost, b.secs, &b.rail))
+                });
+                g
+            })
+            .collect()
+    }
+}
+
+/// R4 LIQ-11: provider reliability counts with explicit window, sample size and denominator.
+pub mod provider_stats {
+    pub const WINDOW_SECS: u64 = 30 * 86_400;
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Outcome {
+        /// Not yet delivered: never counted as success.
+        Pending,
+        Delivered,
+        ActionComplete,
+        Unresolved,
+        Recovered,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Row {
+        pub provider: String,
+        pub submitted_at_secs: u64,
+        pub outcome: Outcome,
+        pub delayed: bool,
+    }
+
+    #[derive(Clone, Debug, Default, Eq, PartialEq)]
+    pub struct Stats {
+        pub window_secs: u64,
+        /// Denominator: every submission in the window, whatever its outcome.
+        pub submitted: u64,
+        pub delivered: u64,
+        pub action_complete: u64,
+        pub delayed: u64,
+        pub unresolved: u64,
+        pub recovered: u64,
+        pub pending: u64,
+    }
+
+    pub fn stats(provider: &str, rows: &[Row], now_secs: u64) -> Stats {
+        let mut s = Stats {
+            window_secs: WINDOW_SECS,
+            ..Stats::default()
+        };
+        for r in rows.iter().filter(|r| {
+            r.provider == provider
+                && r.submitted_at_secs <= now_secs
+                && now_secs - r.submitted_at_secs < WINDOW_SECS
+        }) {
+            s.submitted += 1;
+            if r.delayed {
+                s.delayed += 1;
+            }
+            match r.outcome {
+                Outcome::Pending => s.pending += 1,
+                Outcome::Delivered => s.delivered += 1,
+                Outcome::ActionComplete => {
+                    s.delivered += 1;
+                    s.action_complete += 1;
+                }
+                Outcome::Unresolved => s.unresolved += 1,
+                Outcome::Recovered => s.recovered += 1,
+            }
+        }
+        s
+    }
+}
+
+/// R4 LIQ-06: replenishment proposal when balance (net of pending receipts) is below the reserve floor.
+pub mod replenish {
+    use super::{parse_amount, PlannerError};
+
+    pub const COOLDOWN_SECS: u64 = 3_600;
+
+    #[derive(Debug, Default)]
+    pub struct Gate {
+        last_proposed_at: Option<u64>,
+    }
+
+    impl Gate {
+        pub fn new() -> Self {
+            Self::default()
+        }
+
+        /// A gate restored from the last stored proposal time.
+        pub fn after(last_proposed_at: Option<u64>) -> Self {
+            Self { last_proposed_at }
+        }
+
+        /// Returns the shortfall to propose, or None. Policy is revalidated on every probe; pending receipts count toward cover.
+        pub fn probe(
+            &mut self,
+            balance: &str,
+            pending_receipts: &str,
+            floor: &str,
+            policy_ok: bool,
+            now_secs: u64,
+        ) -> Result<Option<u128>, PlannerError> {
+            let covered = parse_amount(balance, "replenish.balance")?
+                .checked_add(parse_amount(pending_receipts, "replenish.pending")?)
+                .ok_or_else(|| PlannerError::invalid_amount("Cover overflow."))?;
+            let floor = parse_amount(floor, "replenish.floor")?;
+            if !policy_ok || covered >= floor {
+                return Ok(None);
+            }
+            if let Some(t) = self.last_proposed_at {
+                if now_secs < t.saturating_add(COOLDOWN_SECS) {
+                    return Ok(None);
+                }
+            }
+            self.last_proposed_at = Some(now_secs);
+            Ok(Some(floor - covered))
+        }
+    }
+}
+
+/// R4 LIQ-09: per-asset balance forecast from due invoices and unsettled allocations, scored against "unchanged balance".
+pub mod forecast {
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Case {
+        pub asset: String,
+        pub balance: i128,
+        pub due_invoices: i128,
+        pub unsettled_allocations: i128,
+        /// Finalized balance on the held-out date.
+        pub actual: i128,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Score {
+        pub n: u64,
+        pub model_abs_err: u128,
+        pub baseline_abs_err: u128,
+    }
+
+    /// Outflows (due invoices) reduce the balance; unsettled allocations are inbound.
+    pub fn predict(c: &Case) -> i128 {
+        c.balance - c.due_invoices + c.unsettled_allocations
+    }
+
+    /// Sums of absolute errors (MAE = sum / n); integers keep the comparison exact. Cases of other assets are ignored.
+    pub fn score(asset: &str, cases: &[Case]) -> Score {
+        let mut s = Score {
+            n: 0,
+            model_abs_err: 0,
+            baseline_abs_err: 0,
+        };
+        for c in cases.iter().filter(|c| c.asset == asset) {
+            s.n += 1;
+            s.model_abs_err += predict(c).abs_diff(c.actual);
+            s.baseline_abs_err += c.balance.abs_diff(c.actual);
+        }
+        s
+    }
+
+    impl Score {
+        /// model MAE < baseline MAE, compared without division.
+        pub fn beats_baseline(&self) -> bool {
+            self.n > 0 && self.model_abs_err < self.baseline_abs_err
+        }
+    }
+}
+
+/// R4 LIQ-12: a forecast is advisory display data only. It is never an input to `Planner` evaluation or any authorization path.
+pub mod backtest {
+    use super::forecast::Score;
+
+    pub const MIN_OBSERVATIONS: u64 = 30;
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub enum Verdict {
+        Abstain(&'static str),
+        /// Advisory only; carries no spend authority.
+        Advisory(Score),
+    }
+
+    pub fn judge(score: Score) -> Verdict {
+        if score.n < MIN_OBSERVATIONS {
+            return Verdict::Abstain("fewer than 30 comparable observations");
+        }
+        if !score.beats_baseline() {
+            return Verdict::Abstain("no improvement over unchanged-balance baseline");
+        }
+        Verdict::Advisory(score)
+    }
+}
+
+/// R4 AGT-11: MCP tool surface limited to named read/propose tools; no signer, filesystem, URL or secret access.
+pub mod mcp {
+    use super::PlannerError;
+
+    pub const TOOLS: &[&str] = &[
+        "read_balances",
+        "read_policy",
+        "read_intent",
+        "propose_transfer",
+        "propose_replenishment",
+    ];
+
+    const FORBIDDEN_ARG_KEYS: &[&str] = &[
+        "secret",
+        "private_key",
+        "seed",
+        "mnemonic",
+        "password",
+        "token",
+        "api_key",
+        "path",
+        "file",
+        "url",
+        "uri",
+        "command",
+    ];
+
+    /// Authorizes one tool call. Tool names are an exact allowlist; argument keys naming secrets, files or URLs are refused,
+    /// as are values that look like URLs or file paths. Prompt text cannot widen this list.
+    pub fn authorize(tool: &str, args: &[(&str, &str)]) -> Result<(), PlannerError> {
+        if !TOOLS.contains(&tool) {
+            return Err(PlannerError::policy_denied(
+                "Tool is not in the read/propose allowlist.",
+            ));
+        }
+        for (k, v) in args {
+            let key = k.to_ascii_lowercase();
+            if FORBIDDEN_ARG_KEYS.iter().any(|f| key.contains(f)) {
+                return Err(PlannerError::policy_denied(
+                    "Argument names a secret, file or URL capability.",
+                ));
+            }
+            let val = v.to_ascii_lowercase();
+            if val.contains("://")
+                || val.starts_with('/')
+                || val.starts_with("~/")
+                || val.contains("..")
+            {
+                return Err(PlannerError::policy_denied(
+                    "Argument value looks like a URL or file path.",
+                ));
+            }
+        }
+        Ok(())
+    }
+}

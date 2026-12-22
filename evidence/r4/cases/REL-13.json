@@ -1,0 +1,9 @@
+{
+  "case": "REL-13",
+  "packet": "A67",
+  "test": "e06_d_tests::a67_incident_tests::rel_13_timeout_degrades_escalation_rate_limited_then_healthy",
+  "expected_and_actual": "timeout probe Degraded; escalation once per 300s; incident/case resolution records resolved_by/at/resolution; next healthy probe reopens dispatch (live PG test)",
+  "result": "PASS",
+  "level": "local (pure unit + local PG17 live test)",
+  "live_provider_calls": false
+}

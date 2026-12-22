@@ -1,7 +1,10 @@
-use crate::{format_rfc3339_utc, parse_rfc3339_utc, sha256_hex, PlannerError};
+use crate::{
+    format_rfc3339_utc, parse_rfc3339_utc, sha256_hex, PlanEvaluation, Planner, PlannerError,
+    PlannerSnapshot,
+};
 use orbitra_rail_common::{
-    AgentProposal, AuditEvent, Delegation, ErrorCode, Hash, Id, PolicyState, PolicyVersion, Quote,
-    Role, Time, Treasury, User,
+    AgentProposal, AuditEvent, Delegation, ErrorCode, Hash, Id, PlanRequest, PolicyState,
+    PolicyVersion, Quote, Role, Time, Treasury, User,
 };
 
 const OBSERVATION_MAX_AGE_SECS: u64 = 60;
@@ -14,6 +17,10 @@ pub enum ProposalAction {
     Approve,
     Prepare,
     Submit,
+    /// Wallet signing is never delegated: always denied here.
+    Sign,
+    /// Treasury administration (policy, delegation, pause): ADMIN only.
+    Admin,
 }
 
 impl ProposalAction {
@@ -24,6 +31,8 @@ impl ProposalAction {
             Self::Approve => "approve",
             Self::Prepare => "prepare",
             Self::Submit => "submit",
+            Self::Sign => "sign",
+            Self::Admin => "admin",
         }
     }
 }
@@ -268,6 +277,19 @@ fn validate_authorization(
                 ));
             }
         }
+        ProposalAction::Sign => {
+            return Err(forbidden(
+                "Signing is performed by the human wallet and is never delegated.",
+            ));
+        }
+        ProposalAction::Admin => {
+            // Role::Admin already excludes Role::Agent; no separate agent guard.
+            if !request.actor.enabled || request.actor.role != Role::Admin {
+                return Err(forbidden(
+                    "Administrative actions require an enabled human ADMIN.",
+                ));
+            }
+        }
         ProposalAction::Prepare | ProposalAction::Submit => {
             if is_agent_actor {
                 return Err(forbidden(
@@ -446,6 +468,133 @@ fn validate_authorization(
     }
 
     Ok((grant_id, format_rfc3339_utc(deadline_secs)))
+}
+
+/// Delegated (agent bound) and manual (no agent identity) verdicts for one input.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VerdictParity {
+    pub delegated: Result<PlanEvaluation, PlannerError>,
+    pub manual: Result<PlanEvaluation, PlannerError>,
+}
+
+impl VerdictParity {
+    /// Same decision, error code and message, or the same evaluation.
+    pub fn identical(&self) -> bool {
+        self.delegated == self.manual
+    }
+}
+
+/// Run the one canonical bounded-proposal check for both paths so they cannot drift.
+pub fn compare_verdicts(
+    request: &PlanRequest,
+    snapshot: &PlannerSnapshot,
+    quote: &Quote,
+) -> VerdictParity {
+    let delegated = Planner::evaluate_plan(request.clone(), snapshot.clone(), quote.clone());
+    let mut manual_snapshot = snapshot.clone();
+    manual_snapshot.agent = None;
+    let manual = Planner::evaluate_plan(request.clone(), manual_snapshot, quote.clone());
+    VerdictParity { delegated, manual }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum TraceStage {
+    Proposal,
+    Intervention,
+    Intent,
+    DestinationEvent,
+    FinanceDecision,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TraceStep {
+    pub stage: TraceStage,
+    pub kind: String,
+    pub actor: String,
+    pub evidence_id: Hash,
+    pub audit_digest: Hash,
+    pub occurred_at: Time,
+}
+
+/// Actor history built only from the verified audit chain: ids and digests, no credentials.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ActorTrace {
+    pub actor: String,
+    pub rule_version: u64,
+    pub rule_digest: Hash,
+    pub steps: Vec<TraceStep>,
+    /// Stages with no evidence yet. A trace with gaps is never reported complete.
+    pub missing: Vec<TraceStage>,
+}
+
+/// Follow `agent_wallet` through events sharing its trace ids: proposal, human
+/// intervention, `intent.*`, `destination.*` and `finance.*` audit kinds.
+pub fn trace_actor(
+    log: &AuditLog,
+    treasury_id: &str,
+    agent_wallet: &str,
+    policy: &PolicyVersion,
+) -> Result<ActorTrace, PlannerError> {
+    if !log.verify_chain() {
+        return Err(PlannerError::invalid_request(
+            "Audit log chain failed integrity verification.",
+        ));
+    }
+    let in_treasury = |e: &&AuditEvent| e.treasury_id == treasury_id;
+    let traces: Vec<&str> = log
+        .events()
+        .iter()
+        .filter(in_treasury)
+        .filter(|e| e.actor == agent_wallet && e.kind.starts_with("agent.grant."))
+        .map(|e| e.trace_id.as_str())
+        .collect();
+    let mut steps = Vec::new();
+    for e in log.events().iter().filter(in_treasury) {
+        if !traces.contains(&e.trace_id.as_str()) {
+            continue;
+        }
+        let by_agent = e.actor == agent_wallet;
+        let stage = if e.kind.starts_with("agent.grant.") {
+            if by_agent {
+                TraceStage::Proposal
+            } else {
+                TraceStage::Intervention
+            }
+        } else if e.kind.starts_with("intent.") {
+            TraceStage::Intent
+        } else if e.kind.starts_with("destination.") {
+            TraceStage::DestinationEvent
+        } else if e.kind.starts_with("finance.") {
+            TraceStage::FinanceDecision
+        } else {
+            continue;
+        };
+        steps.push(TraceStep {
+            stage,
+            kind: e.kind.clone(),
+            actor: e.actor.clone(),
+            evidence_id: e.evidence_id.clone(),
+            audit_digest: e.digest.clone(),
+            occurred_at: e.occurred_at.clone(),
+        });
+    }
+    let missing = [
+        TraceStage::Proposal,
+        TraceStage::Intervention,
+        TraceStage::Intent,
+        TraceStage::DestinationEvent,
+        TraceStage::FinanceDecision,
+    ]
+    .into_iter()
+    .filter(|st| !steps.iter().any(|s| s.stage == *st))
+    .collect();
+    Ok(ActorTrace {
+        actor: agent_wallet.to_owned(),
+        rule_version: u64::from(policy.version),
+        rule_digest: policy.digest.clone(),
+        steps,
+        missing,
+    })
 }
 
 pub fn derive_grant_id(org_id: &str, delegation_id: &str) -> Result<Hash, PlannerError> {

@@ -5,7 +5,10 @@ use crate::{
     validate_path_segment, Client, HttpMethod, HttpRequest, HttpResponse, MutationHeaders,
     OrbitraError, Response, Transport,
 };
-use orbitra_rail_common::{Challenge, Identity, NetworkId, Phase, Prepared, Role, User};
+use orbitra_rail_common::{
+    Challenge, Identity, NetworkId, Phase, Prepared, Role, TreasuryGrantRole, TreasuryMember,
+    TreasuryMemberChange, TreasuryMemberInput, TreasuryMemberState, User,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct R3AuthResult {
@@ -224,6 +227,41 @@ fn decode_invitation_obj(v: Value) -> Result<InvitationSummary, OrbitraError> {
         used_at: opt_str(&mut m, "usedAt")?,
         revoked_at: opt_str(&mut m, "revokedAt")?,
         created_at: req_str(&mut m, "createdAt")?,
+    })
+}
+
+fn decode_treasury_member_obj(v: Value) -> Result<TreasuryMember, OrbitraError> {
+    let mut m = obj_of(v, "TreasuryMember")?;
+    Ok(TreasuryMember {
+        user_id: req_str(&mut m, "userId")?,
+        role: match req_str(&mut m, "role")?.as_str() {
+            "AUDITOR" => TreasuryGrantRole::Auditor,
+            _ => {
+                return Err(OrbitraError::invalid_request(
+                    "Unknown TreasuryGrantRole value.",
+                ))
+            }
+        },
+    })
+}
+
+fn decode_treasury_member_change(raw: &str) -> Result<TreasuryMemberChange, OrbitraError> {
+    let mut m = obj_of(json::parse(raw)?, "TreasuryMemberChange")?;
+    Ok(TreasuryMemberChange {
+        user_id: req_str(&mut m, "userId")?,
+        role: match req_str(&mut m, "role")?.as_str() {
+            "AUDITOR" => TreasuryMemberState::Auditor,
+            "NONE" => TreasuryMemberState::None,
+            _ => {
+                return Err(OrbitraError::invalid_request(
+                    "Unknown TreasuryMemberState value.",
+                ))
+            }
+        },
+        changed: m
+            .contains_key("changed")
+            .then(|| req_bool(&mut m, "changed"))
+            .transpose()?,
     })
 }
 
@@ -462,6 +500,76 @@ impl<T: Transport> Client<T> {
         Ok(Response {
             http_status: resp.status,
             body: decode_invitation_obj(json::parse(&resp.body)?)?,
+        })
+    }
+
+    /// Users narrowed to read-only on this treasury; everyone else keeps the organization role.
+    pub fn list_treasury_members(
+        &self,
+        treasury_id: &str,
+    ) -> Result<Response<Vec<TreasuryMember>>, OrbitraError> {
+        let seg = validate_path_segment("treasuryId", treasury_id)?;
+        let path = format!("/api/v1/treasuries/{seg}/members");
+        let resp = self.execute_raw(HttpMethod::Get, &path, &[], None, None, false)?;
+        let mut m = obj_of(json::parse(&resp.body)?, "TreasuryMembersResponse")?;
+        let items = match m.remove("items") {
+            Some(Value::Array(arr)) => arr
+                .into_iter()
+                .map(decode_treasury_member_obj)
+                .collect::<Result<Vec<_>, _>>()?,
+            _ => return Err(OrbitraError::invalid_request("Missing items array.")),
+        };
+        Ok(Response {
+            http_status: resp.status,
+            body: items,
+        })
+    }
+
+    /// Narrows a user to read-only on this treasury.
+    pub fn put_treasury_member(
+        &self,
+        treasury_id: &str,
+        user_id: &str,
+        req: &TreasuryMemberInput,
+        headers: &MutationHeaders,
+    ) -> Result<Response<TreasuryMemberChange>, OrbitraError> {
+        let tid = validate_path_segment("treasuryId", treasury_id)?;
+        let uid = validate_path_segment("userId", user_id)?;
+        let path = format!("/api/v1/treasuries/{tid}/members/{uid}");
+        let mut body = String::from("{");
+        let role = match req.role {
+            TreasuryGrantRole::Auditor => "AUDITOR",
+        };
+        json_kv(&mut body, &mut true, "role", role);
+        body.push('}');
+        let resp = self.execute_raw(
+            HttpMethod::Put,
+            &path,
+            &[],
+            Some(headers),
+            Some(body),
+            false,
+        )?;
+        Ok(Response {
+            http_status: resp.status,
+            body: decode_treasury_member_change(&resp.body)?,
+        })
+    }
+
+    /// Removes the narrowing: the user gets the full organization role back. It does not remove access.
+    pub fn delete_treasury_member(
+        &self,
+        treasury_id: &str,
+        user_id: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<TreasuryMemberChange>, OrbitraError> {
+        let tid = validate_path_segment("treasuryId", treasury_id)?;
+        let uid = validate_path_segment("userId", user_id)?;
+        let path = format!("/api/v1/treasuries/{tid}/members/{uid}");
+        let resp = self.execute_raw(HttpMethod::Delete, &path, &[], Some(headers), None, false)?;
+        Ok(Response {
+            http_status: resp.status,
+            body: decode_treasury_member_change(&resp.body)?,
         })
     }
 
@@ -793,5 +901,97 @@ mod tests {
             PREP
         );
         assert_eq!(*count.borrow(), 12);
+    }
+
+    #[test]
+    fn treasury_member_methods_send_expected_requests_and_map_errors() {
+        const CSRF: &str = "0x0000000000000000000000000000000000000000000000000000000000000003";
+        let seen = RefCell::new(Vec::new());
+        let reply = RefCell::new((200u16, String::new()));
+        let client = Client::new(
+            "http://127.0.0.1:8087",
+            FnTransport(|req: HttpRequest| {
+                seen.borrow_mut().push(req);
+                let (status, body) = reply.borrow().clone();
+                Ok(HttpResponse {
+                    status,
+                    headers: BTreeMap::new(),
+                    body,
+                })
+            }),
+        )
+        .expect("client");
+        let mh = MutationHeaders {
+            csrf: Some(CSRF.into()),
+            idempotency_key: Some(PREP.into()),
+        };
+        let input = TreasuryMemberInput {
+            role: TreasuryGrantRole::Auditor,
+        };
+        let set = |status: u16, body: String| *reply.borrow_mut() = (status, body);
+
+        set(
+            200,
+            format!("{{\"items\":[{{\"userId\":\"{USER_ID}\",\"role\":\"AUDITOR\"}}]}}"),
+        );
+        assert_eq!(
+            client.list_treasury_members(ORG).unwrap().body[0].user_id,
+            USER_ID
+        );
+        set(
+            200,
+            format!("{{\"userId\":\"{USER_ID}\",\"role\":\"AUDITOR\"}}"),
+        );
+        let put = client
+            .put_treasury_member(ORG, USER_ID, &input, &mh)
+            .unwrap()
+            .body;
+        assert_eq!(put.role, TreasuryMemberState::Auditor);
+        assert_eq!(put.changed, None);
+        set(
+            200,
+            format!("{{\"userId\":\"{USER_ID}\",\"role\":\"NONE\",\"changed\":false}}"),
+        );
+        let del = client
+            .delete_treasury_member(ORG, USER_ID, &mh)
+            .unwrap()
+            .body;
+        assert_eq!(del.role, TreasuryMemberState::None);
+        assert_eq!(del.changed, Some(false));
+
+        let base = format!("http://127.0.0.1:8087/api/v1/treasuries/{ORG}/members");
+        let member = format!("{base}/{USER_ID}");
+        let want = [
+            ("GET", &base, None),
+            ("PUT", &member, Some("{\"role\":\"AUDITOR\"}")),
+            ("DELETE", &member, None),
+        ];
+        assert_eq!(seen.borrow().len(), want.len());
+        for (req, (method, url, body)) in seen.borrow().iter().zip(want) {
+            assert_eq!(req.method.as_str(), method);
+            assert_eq!(&req.url, url);
+            assert_eq!(req.body.as_deref(), body);
+            let header = |k: &str| req.headers.get(k).map(String::as_str);
+            let mutation = method != "GET";
+            assert_eq!(header("X-Orbitra-CSRF"), mutation.then_some(CSRF));
+            assert_eq!(header("Idempotency-Key"), mutation.then_some(PREP));
+        }
+
+        set(
+            403,
+            format!("{{\"code\":\"FORBIDDEN\",\"message\":\"m\",\"nextStep\":\"n\",\"retryable\":false,\"traceId\":\"{PREP}\"}}"),
+        );
+        for err in [
+            client.list_treasury_members(ORG).unwrap_err(),
+            client
+                .put_treasury_member(ORG, USER_ID, &input, &mh)
+                .unwrap_err(),
+            client
+                .delete_treasury_member(ORG, USER_ID, &mh)
+                .unwrap_err(),
+        ] {
+            assert_eq!(err.status, 403);
+            assert_eq!(err.error.code, orbitra_rail_common::ErrorCode::Forbidden);
+        }
     }
 }

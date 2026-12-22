@@ -1,0 +1,50 @@
+{
+  "task": "F01",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "bf5b769",
+  "candidateSha": "c715cd3a0f4bd37aa4dfc079b6583fd93b7ed769",
+  "branch": "work/F01/g1",
+  "case": "SET-15",
+  "vectors": [
+    {
+      "input": "10000000 Stellar atoms",
+      "expected": "1000000 Sepolia atoms",
+      "actual": "1000000",
+      "pass": true
+    },
+    {
+      "input": "10000001",
+      "expected": "reject AMOUNT_UNREPRESENTABLE",
+      "actual": "AmountUnrepresentable",
+      "pass": true
+    },
+    {
+      "input": "11 atoms at 5000/5000 bps",
+      "expected": [
+        6,
+        5
+      ],
+      "actual": [
+        6,
+        5
+      ],
+      "pass": true
+    }
+  ],
+  "tests": [
+    "e01_a_tests::t_set15_seven_to_six_dust_and_deterministic_split",
+    "e01_a_tests::t_001_reject_fractional_dust_and_precision_limits",
+    "money::set15_tests"
+  ],
+  "commands": [
+    {
+      "cmd": "cargo test --locked --offline -p orbitra-domain",
+      "result": "19 passed, 0 failed (7 original t_001 + 3 new t_set15/t_gov09 in E01-A, 4 v2_tests in intent.rs, 5 set15_tests in money.rs)"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E01",
+      "result": "PASS exit 0: fmt, clippy, domain 19 tests, treasury-policy 11 tests"
+    }
+  ]
+}

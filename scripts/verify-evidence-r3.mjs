@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { verifyMatrix } from "./proof-matrix.mjs";
 
 const EXPECTED_IDS = Array.from({ length: 13 }, (_, i) => `L-R3-${String(i + 1).padStart(2, "0")}`);
 const HISTORICAL_IDS = ["L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08"];
@@ -535,6 +536,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.error(`  - ${err}`);
     }
     process.exit(1);
+  }
+  const matrixFile = path.join(rootArg, "evidence/proof-matrix.json");
+  if (fs.existsSync(matrixFile)) {
+    const m = verifyMatrix(rootArg, JSON.parse(fs.readFileSync(matrixFile, "utf8")));
+    if (!m.ok) {
+      console.error("proof matrix verification FAILED:");
+      for (const f of m.failures) console.error(`  - ${f.component}: ${f.reason} -> ${f.action}`);
+      process.exit(1);
+    }
   }
   console.log(`R3 evidence verification PASSED: ${result.summary.total}/${result.summary.expected} records, ${result.summary.artifacts} artifacts`);
 }

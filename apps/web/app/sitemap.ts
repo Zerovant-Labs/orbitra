@@ -1,8 +1,6 @@
 import type { MetadataRoute } from "next";
 import { getCanonicalOrigin } from "../src/docs";
 
-const DEFAULT_LAST_MODIFIED_ISO = "2026-12-16T00:00:00.000Z";
-
 type ChangeFrequency = NonNullable<
   MetadataRoute.Sitemap[number]["changeFrequency"]
 >;
@@ -161,21 +159,15 @@ function resolveSiteUrl(): string {
   }
 }
 
-function resolveLastModified(): Date {
+// Only emit lastModified when the build supplies one; a fabricated date misleads crawlers.
+function resolveLastModified(): Date | undefined {
   const raw = (
     process.env.NEXT_PUBLIC_SITEMAP_LAST_MODIFIED ??
     process.env.SITEMAP_LAST_MODIFIED ??
-    DEFAULT_LAST_MODIFIED_ISO
+    ""
   ).trim();
-
-  if (raw.length === 0) {
-    return new Date(DEFAULT_LAST_MODIFIED_ISO);
-  }
-
   const parsed = new Date(raw);
-  return Number.isNaN(parsed.getTime())
-    ? new Date(DEFAULT_LAST_MODIFIED_ISO)
-    : parsed;
+  return raw && !Number.isNaN(parsed.getTime()) ? parsed : undefined;
 }
 
 export default function sitemap(): MetadataRoute.Sitemap {

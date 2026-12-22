@@ -480,6 +480,53 @@ describe("T-030 role permissions, wallet guards, and financial validation", () =
   });
 });
 
+describe("F08 permission-aware navigation, state notices, LOCAL labels, responsive CSS (source level)", () => {
+  const read = (rel: string) => fs.readFileSync(path.join(WEB_DIR, rel), "utf8");
+
+  test("app shell filters nav by role and keeps denied-access notice", () => {
+    const shell = read("src/ui/app-shell.tsx");
+    assert.match(shell, /APP_NAV_GROUPS/);
+    assert.match(shell, /state\.role/);
+    assert.match(shell, /canRoleSatisfyPermission|OPERATION_PERMISSION|ROUTE_PERMISSION|NAV_ROLES/, "nav must derive visibility from a role/permission map");
+    assert.match(shell, /GuardedNotice/);
+    assert.match(shell, /aria-current/);
+  });
+
+  test("role permission model: PUBLIC cannot satisfy mutation permissions that ADMIN can", () => {
+    const perms = Object.values(OPERATION_PERMISSION) as string[];
+    assert.ok(perms.length > 0);
+    const mutating = perms.find((p) => canRoleSatisfyPermission("ADMIN" as never, p as never) && !canRoleSatisfyPermission("PUBLIC" as never, p as never));
+    assert.ok(mutating, "expected at least one permission ADMIN holds and PUBLIC lacks");
+  });
+
+  test("StatusNotice is exported with stale, denied, interrupted and recovery kinds and canonical copy", () => {
+    const prim = read("src/ui/primitives.tsx");
+    assert.match(prim, /export function StatusNotice/);
+    for (const kind of ["stale", "denied", "interrupted", "recovery"]) {
+      assert.match(prim, new RegExp(`["']${kind}["']`), `StatusNotice kind ${kind}`);
+    }
+    assert.match(prim, /Checking the original transaction/);
+  });
+
+  test("F08 views import StatusNotice and keep fixtures labeled LOCAL", () => {
+    for (const v of ["overview", "accounts", "treasuries", "transfers", "policies", "agents", "settings"]) {
+      const code = read(`src/ui/views/${v}.tsx`);
+      assert.match(code, /StatusNotice/, `${v}.tsx must use StatusNotice`);
+    }
+    assert.match(read("src/ui/app-shell.tsx"), /Fixture workspace/);
+    assert.match(read("src/ui/views/transfers.tsx"), /LOCAL/);
+  });
+
+  test("CSS has responsive rules covering 360/390/768/1024/1440 px bands", () => {
+    const css = fs.readFileSync(path.join(WEB_DIR, "app/orbitra-ui.css"), "utf8");
+    const bps = [...css.matchAll(/@media\s*\(\s*(?:max|min)-width:\s*(\d+)px/g)].map((m) => Number(m[1]));
+    assert.ok(bps.some((b) => b <= 480), "needs a <=480px (360/390) rule");
+    assert.ok(bps.some((b) => b >= 700 && b <= 900), "needs a tablet (768) rule");
+    assert.ok(bps.some((b) => b >= 1000 && b <= 1200), "needs a 1024 rule");
+    assert.ok(bps.some((b) => b >= 1300), "needs a 1440 rule or min-width wide layout");
+  });
+});
+
 describe("BROWSER-UI-14..BROWSER-UI-28 rendered Next.js private routes verification", () => {
   let serverProc: ChildProcess | null = null;
   let baseUrl = "";
@@ -662,5 +709,92 @@ describe("BROWSER-UI-14..BROWSER-UI-28 rendered Next.js private routes verificat
     assert.equal(unknownDetailRes.status, 200);
     const unknownDetailPlain = decodeHtmlText(await unknownDetailRes.text());
     assert.ok(unknownDetailPlain.includes("Back to transfers"));
+
+    // Public share verification route (/verify/[receiptId]) renders cleanly with noindex and no-referrer
+    const verifyPath = "/verify/00000000-0000-4000-8000-000000000001";
+    const verifyRes = await fetch(`${baseUrl}${verifyPath}`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(verifyRes.status, 200);
+    const verifyHtml = await verifyRes.text();
+    assert.ok(verifyHtml.includes("noindex"), "/verify/[receiptId] must set noindex");
+    assert.ok(verifyHtml.includes("no-referrer"), "/verify/[receiptId] must set no-referrer");
+  });
+});
+
+describe("F08 SET-07 treasury isolation (source level)", () => {
+  const read = (rel: string) => fs.readFileSync(path.join(WEB_DIR, rel), "utf8");
+
+  test("every F08 list view scopes fixtures by activeTreasuryId", () => {
+    const scoped: Record<string, RegExp[]> = {
+      "accounts.tsx": [/a\.treasuryId === state\.activeTreasuryId/, /b\.observation\.treasuryId === state\.activeTreasuryId/],
+      "overview.tsx": [/b\.observation\.treasuryId === state\.activeTreasuryId/, /i\.intent\.treasuryId === state\.activeTreasuryId/],
+      "transfers.tsx": [/i\.intent\.treasuryId === state\.activeTreasuryId/],
+      "agents.tsx": [/d\.treasuryId === state\.activeTreasuryId/, /p\.treasuryId === state\.activeTreasuryId/],
+      "policies.tsx": [/p\.treasuryId === state\.activeTreasuryId/],
+      "treasuries.tsx": [/a\.treasuryId === state\.activeTreasuryId/],
+      "transfer-form.tsx": [/a\.treasuryId === state\.activeTreasuryId && a\.enabled/, /p\.treasuryId === state\.activeTreasuryId && p\.state === "ACTIVE"/],
+      "transfer-detail.tsx": [/i\.intent\.treasuryId === state\.activeTreasuryId/, /a\.treasuryId === state\.activeTreasuryId/],
+    };
+    for (const [file, res] of Object.entries(scoped)) {
+      const src = read(`src/ui/views/${file}`);
+      for (const re of res) assert.match(src, re, `${file} must filter by active treasury`);
+    }
+    const tfSrc = read("src/ui/views/transfer-form.tsx");
+    assert.doesNotMatch(tfSrc, /\?\?\s*state\.accounts\[0\]/);
+    assert.doesNotMatch(tfSrc, /\?\?\s*state\.policies\[0\]/);
+  });
+
+  test("agent proposal rejects a source account outside the active treasury", () => {
+    const src = read("src/ui/views/agents.tsx");
+    assert.match(src, /accountInTreasury/);
+    assert.match(src, /a\.treasuryId === state\.activeTreasuryId && a\.enabled/);
+    assert.match(src, /!accountInTreasury \|\| !beneficiary\.trim\(\)/, "Generate proposal must stay disabled for a foreign account");
+  });
+});
+
+describe("A81 settlement lab and replay (REL-01..03)", async () => {
+  const ts = (await import("typescript")).default;
+  const src = fs.readFileSync(path.join(REPO_ROOT, "apps/web/src/ui/demo/replay.tsx"), "utf8");
+  const body = src.slice(src.indexOf("// LAB-ENGINE-BEGIN"), src.indexOf("// LAB-ENGINE-END"));
+  const js = ts.transpileModule(body, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const E = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(js)}`);
+  const rec = { recordId: "r", specDigest: "d", routeVersion: "v1", policyVersion: "1", sourceGross: "10000000", actualFee: "5000", actualCredit: "995000", status: "COMPLETED" };
+  const pins = { specDigest: "d", routeVersion: "v1", policyVersion: "1" };
+
+  test("REL-01 role switch, named cases, reset, no signing", () => {
+    let s = E.labReset();
+    for (const id of E.LAB_CASE_IDS) s = E.labRun(s, id);
+    assert.equal(s.runs.length, 8);
+    assert.ok(s.runs.every((r: { signingCalls: number; label: string }) => r.signingCalls === 0 && r.label === "SIMULATED"));
+    s = E.labRun(E.labSwitchRole(E.labReset(), "AGENT"), "happy");
+    assert.equal(s.runs[0].reasonCode, "ROLE_FORBIDDEN");
+    assert.equal(s.runs[0].holdMade, false);
+    assert.deepEqual(E.labReset("AUDITOR"), { seed: E.LAB_SEED, role: "AUDITOR", runs: [] });
+    assert.deepEqual(E.labRun(E.labReset(), "happy"), E.labRun(E.labReset(), "happy"));
+  });
+
+  test("REL-02 replay pins, refuses altered revision, never emits live", () => {
+    const ok = E.replayHistorical(rec, pins);
+    assert.deepEqual([ok.label, ok.parity, ok.recomputedCredit, ok.liveOutput], ["HISTORICAL", "MATCH", "995000", null]);
+    const bad = E.replayHistorical(rec, { ...pins, policyVersion: "2" });
+    assert.deepEqual([bad.label, bad.parity, bad.reasonCode], ["SIMULATED", "REFUSED", "REVISION_MISMATCH"]);
+    assert.equal(E.replayHistorical({ ...rec, actualCredit: "994999" }, pins).parity, "MISMATCH");
+  });
+
+  test("REL-03 injected failures give precise domain results", () => {
+    const run = (id: string) => E.labRun(E.labReset(), id).runs[0];
+    assert.deepEqual([run("stale-quote").outcome, run("stale-quote").reasonCode, run("stale-quote").holdMade], ["REJECTED", "QUOTE_EXPIRED", false]);
+    assert.deepEqual([run("lost-response").outcome, run("lost-response").resubmitAllowed], ["UNKNOWN", false]);
+    assert.equal(run("provider-lag").outcome, "PENDING");
+    assert.equal(run("provider-outage").reasonCode, "PROVIDER_UNAVAILABLE");
+    assert.equal(run("failed-action").outcome, "RECOVERABLE");
+    assert.equal(run("capacity-failure").reasonCode, "ACTION_CAPACITY_EXCEEDED");
+    assert.ok(E.LAB_CASE_IDS.every((id: string) => run(id).matchesExpected));
+  });
+
+  test("lab engine is isolated from signing, wallet and network code", () => {
+    assert.ok(!/wallet|fetch\(|sign[A-Z(]/i.test(body.replace(/signingCalls/g, "")));
+    assert.match(fs.readFileSync(path.join(WEB_DIR, "app/demo/page.tsx"), "utf8"), /<SettlementLab/);
   });
 });

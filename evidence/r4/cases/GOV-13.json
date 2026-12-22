@@ -1,0 +1,16 @@
+{
+ "case": "GOV-13",
+ "task": "T-GOV13",
+ "level": "local boundary only",
+ "status": "local only, TRIAL pending, no live proof",
+ "assertion": "Use UTC Monday 00:00 and first-of-month 00:00 inclusive resets. Intersect daily, weekly and monthly limits across leap day.",
+ "tests": [
+  "gov_13_*"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "70 pass, 0 fail"
+  }
+ ]
+}

@@ -1,0 +1,75 @@
+{
+  "task": "A12",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "6712b6a",
+  "candidateSha": "20aef65ffc9f8ed8e040ed0785b75e997bd17885",
+  "branch": "work/A12/g1",
+  "changedPaths": [
+    "contracts/stellar/treasury-policy/src/lib.rs",
+    "contracts/stellar/treasury-policy/src/storage.rs",
+    "tests/e01/E01-C.rs",
+    "evidence/r4/tasks/A12.json",
+    "evidence/r4/cases/AGT-04.json",
+    "evidence/r4/cases/AGT-09.json",
+    "planning/continuation/execution/checkpoints/A12/g1.md"
+  ],
+  "authority": {
+    "lease": "A12 g1 LOCAL_ONLY, control commit 82f40f0",
+    "accepts": "after A11 (approved 6712b6a) and A31 (not accepted)"
+  },
+  "initialGap": "3 new tests failed on base: grant.cap was per intent only so two reservations of 3000000 under a 5000000 grant both succeeded; dispatch accepted now == grant.until",
+  "fix": "cumulative grant commitment (reserve adds, void/expire release once, dispatch keeps spent) via checked math; grant window half-open",
+  "storage": "commitment kept at Used(grant_id bytes, day=u64::MAX), a day no ledger reaches, so no new DataKey and no change to tests/e01/E01-B.rs (outside packet). Shortcut comment in storage.rs: move to a dedicated DataKey at next storage migration (needs E01-B.rs match arm).",
+  "migrationImpact": "additive. Grants issued before the change read as committed 0 and holds made before it release their gross on void/expire, which would underflow to State: such pre-existing held intents under a grant cannot be expired until dispatched or the contract is redeployed with fresh state. Local sim only; no deployed contract exists.",
+  "commands": [
+    {
+      "cmd": "cargo test --locked --offline -p orbitra-treasury-policy a12_",
+      "before": "3 failed",
+      "after": "3 passed"
+    },
+    {
+      "cmd": "mutations M1 (cap check off), M2 (>= to >), M3 (no release on expire)",
+      "result": "each fails one or two a12 tests, restored"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E01",
+      "result": "exit 0, 19 domain, 19 treasury-policy"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E01",
+      "result": "exit 0 after legacy-hold fix"
+    }
+  ],
+  "open": [
+    {
+      "item": "SET-09 provider/relayer fee cap vectors and CCTP balance delta / checked allowance reset (A31 vectors)",
+      "status": "OPEN",
+      "reason": "A31 not accepted; no evidence file for SET-09 is in the A12 write list"
+    },
+    {
+      "item": "revoke between reserve and submit",
+      "status": "covered for grant revoke (t004 plus AGT-04 test); policy-version revoke covered by existing t004"
+    },
+    {
+      "item": "real concurrent transactions on a ledger",
+      "status": "OPEN",
+      "reason": "Docker, Stellar CLI unavailable"
+    },
+    {
+      "item": "peer E08 review",
+      "status": "OPEN"
+    }
+  ],
+  "unavailable": [
+    "Docker daemon",
+    "Stellar CLI",
+    "wasm build not run"
+  ],
+  "exceptions": "none; no file outside the exclusive diff touched",
+  "reviewFindings": [
+    "Independent review: legacy hold (no committed amount) mis-released. Actual defect: committed total is i128, so checked_sub never failed and the total went NEGATIVE (extra allowance), not a State abort. Fixed: grant_release clamps at 0 (storage.rs); test a12_legacy_hold_without_committed_amount_still_voids_and_expires; mutation (remove .max(0)) fails it.",
+    "Boundary note: when deadline == grant.until, at now == until dispatch is Expired and exec_expire needs now > deadline, so only admin void works for that one second; clears next second."
+  ],
+  "e01fixCorrection": "OPEN GAP (E01fix): IntentV2 binding is domain-level only (crates/domain digest_v2/signable_digest/deny_reason). On-chain dispatch.rs still uses the v1 compute_intent_digest; no on-chain v2 digest exists. Any wording in this record implying on-chain v2 binding is superseded by this note."
+}

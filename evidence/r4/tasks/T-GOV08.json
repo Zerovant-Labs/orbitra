@@ -1,0 +1,53 @@
+{
+ "task": "T-GOV08",
+ "mode": "LOCAL",
+ "generation": 1,
+ "baseSha": "eee2e33",
+ "branch": "work/TE01/g1",
+ "authority": {
+  "lease": "LOCAL_ONLY per D-070/D-071 prompt; lease file not independently read"
+ },
+ "status": "local only, TRIAL pending, no live proof",
+ "liveProof": false,
+ "unavailable": [
+  "TRIAL gate",
+  "separate reproduction by peer E08",
+  "C2 CI on final candidate",
+  "live/testnet proof"
+ ],
+ "assertion": "Rotate one key in 2 of 3, reject a resulting 1-key set. Removed signer cannot complete old approvals or reactivate an expired proposal.",
+ "initialGap": "set_admins was only reachable at construction; no rotation path, no quorum on rotation, no effective-version audit.",
+ "changedPaths": [
+  "contracts/stellar/treasury-policy/src/dispatch.rs",
+  "contracts/stellar/treasury-policy/src/lib.rs",
+  "contracts/stellar/treasury-policy/src/storage.rs",
+  "tests/e01/E01-B.rs"
+ ],
+ "design": "rotate_admins(caller, new_admins): caller must be a current admin; new set unique, <= MAX_ADMINS, >= max(threshold,2) keys, disjoint from operators/rails/guardians/contract, and must keep >= active policy threshold of its approvers (ContractError::Approval otherwise). Needs current-quorum approvals on cfg digest (action 3, payload=hash of ordered new set). On success: set admins, drop any pending policy, bump admins_version (audit counter, new instance key AdminsVer default 0) and cfg_seq so all prior config approvals are dead. Removed keys fail every admin-gated entrypoint and are ignored by quorum counting (current admins only).",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "38 pass, 0 fail"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-treasury-policy --all-targets",
+   "result": "0 warnings"
+  }
+ ],
+ "mutationChecks": [
+  "min-size check weakened to 1: killed",
+  "pending not cleared: killed",
+  "cfg_seq bump removed: killed after strengthening test (initially survived)",
+  "approver-coverage check removed: killed",
+  "quorum check removed: killed"
+ ],
+ "openItems": [
+  "Admin set history is a version counter only; full per-version member lists are not stored on chain (indexer should record from events, none emitted yet).",
+  "Operators and rails rotation are separate (set_rails exists)."
+ ],
+ "supersededTests": "none"
+}

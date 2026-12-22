@@ -8,7 +8,8 @@ use std::fmt;
 use orbitra_rail_common::{
     Action, Address, AssetId, AttemptState, ChainTransaction, ClaimState, ErrorCode, Hash, Id,
     Incident, LedgerEntry, Machine, Metadata, Outcome, PolicyState, ProviderMessage, RailFact,
-    Receipt, ReservationState, RouteId, Status, Time, Transition,
+    Receipt, ReceiptLeg, ReceiptLegFinality, ReceiptLegState, ReservationState, RouteId, Status,
+    Time, Transition,
 };
 
 pub use ledger::{
@@ -95,6 +96,9 @@ pub enum FactKind {
     ReservationReleased,
     SourcePrepared,
     SourceBroadcastLeased,
+    /// Finalized source-chain proof that the prepared transaction's deadline passed and it was never
+    /// submitted. The only exit for an assisted preparation, which has no contract hold to release.
+    SourceLapsed,
     Rail(RailFact),
     DeliveryDelayed,
     ReceiptReconciled {
@@ -214,6 +218,8 @@ pub struct IntentAggregateState {
     pub message_key: Option<Hash>,
     pub message_payload_hash: Option<Hash>,
     pub receipt_actual: Option<u128>,
+    /// Destination receipt event reference (tx id of the observed destination receipt); finality evidence.
+    pub receipt_event_ref: Option<String>,
     pub receipt_fee: Option<u128>,
     pub posted_receipt_actual: u128,
     pub funded_at: Option<u64>,
@@ -277,6 +283,7 @@ impl IntentAggregateState {
             message_key: None,
             message_payload_hash: None,
             receipt_actual: None,
+            receipt_event_ref: None,
             receipt_fee: None,
             posted_receipt_actual: 0,
             funded_at: None,
@@ -722,6 +729,7 @@ fn try_apply_one(
         FactKind::ReservationReleased => apply_reservation_released(state, input),
         FactKind::SourcePrepared => apply_source_prepared(state, input),
         FactKind::SourceBroadcastLeased => apply_source_unknown(state, input),
+        FactKind::SourceLapsed => apply_source_lapsed(state, input),
         FactKind::DeliveryDelayed => apply_delivery_delayed(state, input),
         FactKind::ReceiptReconciled { actual, fee } => {
             apply_receipt_reconciled(state, input, *actual, *fee)
@@ -874,15 +882,30 @@ fn apply_proposal_authorized(
     }
 }
 
+/// A prepared transaction may still be signed and sent. Only the on-chain release of its
+/// hold (void/expiry in the contract) proves it cannot execute.
+fn may_still_execute(state: &IntentAggregateState) -> bool {
+    if state.proposal == ProposalState::Dispatched {
+        return true;
+    }
+    match state.source {
+        Some(AttemptState::Prepared) => state.reservation != Some(ReservationState::Released),
+        Some(
+            AttemptState::SubmissionUnknown | AttemptState::Submitted | AttemptState::Finalized,
+        ) => true,
+        _ => false,
+    }
+}
+
 fn apply_proposal_cancelled(
     state: &mut IntentAggregateState,
     input: &ReducerInput,
 ) -> Result<StepResult, ReduceError> {
-    if matches!(
-        state.source,
-        Some(AttemptState::SubmissionUnknown | AttemptState::Submitted | AttemptState::Finalized)
-    ) || state.proposal == ProposalState::Dispatched
-    {
+    // Prepared waits for the on-chain release, then the deferred cancel applies.
+    if state.source == Some(AttemptState::Prepared) && may_still_execute(state) {
+        return Ok(StepResult::Defer);
+    }
+    if may_still_execute(state) {
         return Ok(StepResult::Conflict {
             code: "CANCEL_AFTER_DISPATCH",
         });
@@ -928,7 +951,8 @@ fn apply_proposal_cancelled(
                 incidents: Vec::new(),
             })
         }
-        ProposalState::Cancelled => Ok(StepResult::Duplicate),
+        // A deferred cancel and expiry can both replay: the first one closes it.
+        ProposalState::Cancelled | ProposalState::Expired => Ok(StepResult::Duplicate),
         ProposalState::None => Ok(StepResult::Defer),
         _ => Ok(StepResult::Conflict {
             code: "PROPOSAL_CANCEL_CONFLICT",
@@ -936,16 +960,34 @@ fn apply_proposal_cancelled(
     }
 }
 
+fn apply_source_lapsed(
+    state: &mut IntentAggregateState,
+    input: &ReducerInput,
+) -> Result<StepResult, ReduceError> {
+    let conflict = Ok(StepResult::Conflict {
+        code: "SOURCE_LAPSE_CONFLICT",
+    });
+    // A contract hold is released by the contract alone.
+    if !state.spec.assisted_funding || state.reservation.is_some() {
+        return conflict;
+    }
+    match state.source {
+        Some(AttemptState::Prepared) => {
+            state.source = None;
+            apply_proposal_expired(state, input)
+        }
+        None if state.proposal == ProposalState::Expired => Ok(StepResult::Duplicate),
+        None => Ok(StepResult::Defer),
+        _ => conflict,
+    }
+}
+
 fn apply_proposal_expired(
     state: &mut IntentAggregateState,
     input: &ReducerInput,
 ) -> Result<StepResult, ReduceError> {
-    // Unknown takes precedence over wall-clock expiry; cannot expire dispatched or active broadcast.
-    if matches!(
-        state.source,
-        Some(AttemptState::SubmissionUnknown | AttemptState::Submitted | AttemptState::Finalized)
-    ) || state.proposal == ProposalState::Dispatched
-    {
+    // Unknown takes precedence over wall-clock expiry.
+    if may_still_execute(state) {
         return Ok(StepResult::Defer);
     }
     match state.proposal {
@@ -989,7 +1031,8 @@ fn apply_proposal_expired(
                 incidents: Vec::new(),
             })
         }
-        ProposalState::Expired => Ok(StepResult::Duplicate),
+        // A deferred cancel and expiry can both replay: the first one closes it.
+        ProposalState::Cancelled | ProposalState::Expired => Ok(StepResult::Duplicate),
         ProposalState::None => Ok(StepResult::Defer),
         _ => Ok(StepResult::Conflict {
             code: "PROPOSAL_EXPIRE_CONFLICT",
@@ -1711,6 +1754,7 @@ fn apply_rail_credit(
             state.posted_receipt_actual = actual;
         }
         state.receipt_actual = Some(actual);
+        state.receipt_event_ref = Some(receipt.tx_id.clone());
         state.receipt_fee = Some(fee);
         return Ok(StepResult::ConflictWithLedger {
             code: "RECEIPT_MISMATCH",
@@ -1720,6 +1764,7 @@ fn apply_rail_credit(
 
     state.receipt = ReceiptState::Received;
     state.receipt_actual = Some(actual);
+    state.receipt_event_ref = Some(receipt.tx_id.clone());
     state.receipt_fee = Some(fee);
     state.posted_receipt_actual = actual;
 
@@ -1795,6 +1840,19 @@ fn apply_rail_credit(
             } else {
                 orbitra_rail_common::Bucket::Beneficiary
             };
+            if state.spec.assisted_funding {
+                // The ledger rejects Bridge->Free from an unfunded Bridge; the confirmed receipt is the
+                // external-funding evidence, so book it as Opening capital entering this asset first.
+                postings.push(make_posting(
+                    state,
+                    &state.spec.destination_asset,
+                    orbitra_rail_common::Bucket::Bridge,
+                    orbitra_rail_common::Bucket::Opening,
+                    actual,
+                    "dest_bridge_funding",
+                    input,
+                ));
+            }
             postings.push(make_posting(
                 state,
                 &state.spec.destination_asset,
@@ -2343,7 +2401,7 @@ fn apply_recovery_timeout(
                 None => return Ok(StepResult::Defer),
             };
             let effective_ts = parse_rfc3339_unix_secs(&input.effective_at)?;
-            if effective_ts < funded_at.saturating_add(RECOVERY_TIMEOUT_SECONDS) {
+            if !recovery::timelock_elapsed(funded_at, effective_ts) {
                 return Ok(StepResult::Defer);
             }
             state.recovery = Some(ClaimState::Recoverable);
@@ -2414,7 +2472,7 @@ fn apply_recovery_reclaimed(
             None => return Ok(StepResult::Defer),
         };
         let effective_ts = parse_rfc3339_unix_secs(&input.effective_at)?;
-        if effective_ts < funded_at.saturating_add(RECOVERY_TIMEOUT_SECONDS) {
+        if !recovery::timelock_elapsed(funded_at, effective_ts) {
             return Ok(StepResult::Conflict {
                 code: "RECLAIM_BEFORE_ELIGIBLE",
             });
@@ -2895,7 +2953,7 @@ const fn causal_rank(kind: &FactKind) -> u8 {
         FactKind::ReservationHeld => 4,
         FactKind::ReservationReleased => 5,
         FactKind::SourcePrepared => 6,
-        FactKind::SourceBroadcastLeased => 7,
+        FactKind::SourceBroadcastLeased | FactKind::SourceLapsed => 7,
         FactKind::Rail(RailFact::Source(tx)) => match tx.result {
             Outcome::Unknown => 7,
             Outcome::Pending => 8,
@@ -2914,6 +2972,68 @@ const fn causal_rank(kind: &FactKind) -> u8 {
         FactKind::ActionCompleted { .. } | FactKind::RecoveryReclaimed { .. } => 20,
         FactKind::Rail(RailFact::Dispute(_)) => 21,
     }
+}
+
+/// EVD-02: every receipt is projected as one or more legs, even for a single leg.
+/// A receipt that has not been observed yet has no legs. An observed receipt without
+/// its event identity, beneficiary, plan digest or finality evidence is an error, never a partial leg.
+pub fn project_receipt_legs(
+    state: &IntentAggregateState,
+    plan_digest: Option<&[u8; 32]>,
+) -> Result<Vec<ReceiptLeg>, ReduceError> {
+    let Some(net) = state.receipt_actual else {
+        return Ok(Vec::new());
+    };
+    state
+        .message_key
+        .as_deref()
+        .filter(|k| !k.is_empty())
+        .ok_or(ReduceError::InvalidInput("receipt leg event id missing"))?;
+    if state.spec.beneficiary.is_empty() {
+        return Err(ReduceError::InvalidInput("receipt leg beneficiary missing"));
+    }
+    // Destination finality comes from the destination receipt event, never from source finality.
+    // No event reference => UNKNOWN, so receipt_legs_complete fails.
+    let finality = match (
+        state.receipt,
+        state.receipt_event_ref.as_deref().filter(|r| !r.is_empty()),
+    ) {
+        (ReceiptState::Received, Some(_)) => ReceiptLegFinality::Final,
+        _ => ReceiptLegFinality::Unknown,
+    };
+    let leg_state = match (state.action, state.recovery.as_ref()) {
+        (ActionState::Completed, _) => ReceiptLegState::Applied,
+        (_, Some(&ClaimState::Reclaimed)) => ReceiptLegState::Reclaimed,
+        (ActionState::ActionFailed, _) | (_, Some(&ClaimState::Recoverable)) => {
+            ReceiptLegState::Recoverable
+        }
+        _ if state.receipt == ReceiptState::Received => ReceiptLegState::Funded,
+        _ => ReceiptLegState::Expected,
+    };
+    // The v2 ordered-legs digest comes from the caller; never substitute one.
+    let plan_digest =
+        plan_digest.ok_or(ReduceError::InvalidInput("receipt leg plan digest missing"))?;
+    let leg_id = ledger::leg_id(plan_digest, 0);
+    Ok(vec![ReceiptLeg {
+        leg_id,
+        beneficiary: state.spec.beneficiary.clone(),
+        net: net.to_string(),
+        scale: u32::from(state.spec.destination_decimals),
+        asset: state.spec.destination_asset.clone(),
+        state: leg_state,
+        finality,
+        attempt: state.last_attempt,
+    }])
+}
+
+/// Completeness gate: at least one leg, and every leg carries identity, beneficiary and known finality.
+pub fn receipt_legs_complete(legs: &[ReceiptLeg]) -> bool {
+    !legs.is_empty()
+        && legs.iter().all(|l| {
+            !l.leg_id.is_empty()
+                && !l.beneficiary.is_empty()
+                && l.finality != ReceiptLegFinality::Unknown
+        })
 }
 
 pub fn parse_rfc3339_unix_secs(raw: &str) -> Result<u64, ReduceError> {

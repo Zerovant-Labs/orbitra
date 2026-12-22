@@ -1,0 +1,18 @@
+{
+ "case": "V-B2B-16",
+ "task": "T-B2B16",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "integratedProof": "not done: deferred: development stage, external verification pending",
+ "assertions": [
+  {
+   "text": "Replay of the same signed ERP ID and identical body returns the existing obligation. A conflicting payload is rejected. Events in all six arrival orders give the same view and a gap holds payment.",
+   "tests": [
+    "b2b_16_identical_replay_returns_the_first_obligation_and_a_changed_body_conflicts",
+    "b2b_16_events_in_any_order_reach_the_same_view_and_a_gap_holds"
+   ],
+   "result": "pass"
+  }
+ ]
+}

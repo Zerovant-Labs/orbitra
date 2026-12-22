@@ -127,6 +127,21 @@ pub struct IntentProjection {
 }
 
 impl IntentProjection {
+    /// A prepared transaction may still be signed and sent. Only the on-chain release of its
+    /// hold (void/expiry in the contract) proves it cannot execute.
+    fn may_still_execute(&self) -> bool {
+        if self.proposal == ProposalStage::Dispatched {
+            return true;
+        }
+        match self.source {
+            Some(AttemptState::Prepared) => self.reservation != Some(ReservationState::Released),
+            Some(
+                AttemptState::SubmissionUnknown | AttemptState::Submitted | AttemptState::Finalized,
+            ) => true,
+            _ => false,
+        }
+    }
+
     pub fn new(spec: IntentSpec) -> Self {
         Self {
             spec,
@@ -232,7 +247,9 @@ impl IntentProjection {
 
 #[derive(Clone, Debug)]
 pub enum ObserveFact {
-    OpeningBalance { amount: u128 },
+    OpeningBalance {
+        amount: u128,
+    },
     ProposalDraft,
     ProposalDenied,
     ProposalAwaitingApproval,
@@ -243,15 +260,34 @@ pub enum ObserveFact {
     ReservationReleased,
     SourcePrepared,
     SourceBroadcastLeased,
+    /// Finalized source-chain proof that the prepared transaction's deadline passed unsubmitted.
+    SourceLapsed,
     DeliveryDelayed,
-    ReceiptReconciled { actual: u128, fee: u128 },
+    ReceiptReconciled {
+        actual: u128,
+        fee: u128,
+    },
     ActionPending,
-    ActionFailed { attempt: u32, code: u16 },
-    RetryRequested { attempt: u32 },
-    ActionCompleted { attempt: u32, net: u128 },
-    RecoveryFunded { net: u128, funded_at: Time },
+    ActionFailed {
+        attempt: u32,
+        code: u16,
+    },
+    RetryRequested {
+        attempt: u32,
+    },
+    ActionCompleted {
+        attempt: u32,
+        net: u128,
+    },
+    RecoveryFunded {
+        net: u128,
+        funded_at: Time,
+    },
     RecoveryTimeout,
-    RecoveryReclaimed { beneficiary: String, net: u128 },
+    RecoveryReclaimed {
+        beneficiary: String,
+        net: u128,
+    },
     Rail(RailFact),
 }
 
@@ -287,6 +323,19 @@ pub struct InboxEntry {
     pub height: u64,
     pub position: u32,
     pub observed_at: Time,
+    /// Evidence digest, block hash and subject of the observation: a rewind needs them to find every effect.
+    pub evidence_id: Hash,
+    pub block_hash: Hash,
+    pub subject_id: Id,
+    pub treasury_id: Id,
+    /// Stream the observation arrived on: a rewind of one stream must not touch another.
+    pub stream: Text,
+    /// Rewind that removed this observation. A tombstoned entry is not live: a later identical
+    /// re-observation is applied again (next `generation`) instead of being deduplicated away.
+    pub rewound_by: Option<Id>,
+    /// 0 for the first observation, +1 for each re-observation after a rewind. Postings of generation
+    /// n>0 carry the generation in their key, so they never collide with the reversed originals.
+    pub generation: u32,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -464,33 +513,50 @@ pub fn ingest(
 
         let inbox_key = (ev.org_id.clone(), net_str.clone(), ev.event_key.clone());
         if let Some(existing) = staged.inbox.get(&inbox_key).cloned() {
-            if existing.payload_hash == ev.payload_hash {
+            if existing.rewound_by.is_some() && existing.payload_hash == ev.payload_hash {
+                // Re-observed after a reorg removed it: live again, applied as a new generation.
+                let e = staged.inbox.get_mut(&inbox_key).expect("present");
+                e.rewound_by = None;
+                e.generation += 1;
+                e.height = ev.height;
+                e.position = ev.position;
+                e.block_hash = ev.block_hash.clone();
+                e.observed_at = ev.observed_at.clone();
+            } else if existing.payload_hash == ev.payload_hash {
                 out.deduplicated += 1;
                 let cp = update_checkpoint(&mut staged, ev, now_rfc3339);
                 out.checkpoint = Some(cp);
                 continue;
+            } else {
+                open_payload_conflict(&mut staged, ev, &mut out)?;
+                let cp = update_checkpoint(&mut staged, ev, now_rfc3339);
+                out.checkpoint = Some(cp);
+                continue;
             }
-            open_payload_conflict(&mut staged, ev, &mut out)?;
-            let cp = update_checkpoint(&mut staged, ev, now_rfc3339);
-            out.checkpoint = Some(cp);
-            continue;
+        } else {
+            let inbox_id =
+                derive_scoped_uuid(b"ORBITRA/INBOX/1", &[&ev.org_id, &net_str, &ev.event_key]);
+            staged.inbox.insert(
+                inbox_key,
+                InboxEntry {
+                    id: inbox_id,
+                    org_id: ev.org_id.clone(),
+                    network: ev.network.clone(),
+                    event_key: ev.event_key.clone(),
+                    payload_hash: ev.payload_hash.clone(),
+                    height: ev.height,
+                    position: ev.position,
+                    observed_at: ev.observed_at.clone(),
+                    evidence_id: ev.evidence_id.clone(),
+                    block_hash: ev.block_hash.clone(),
+                    subject_id: ev.subject_id.clone(),
+                    treasury_id: ev.treasury_id.clone(),
+                    stream: ev.stream.clone(),
+                    rewound_by: None,
+                    generation: 0,
+                },
+            );
         }
-
-        let inbox_id =
-            derive_scoped_uuid(b"ORBITRA/INBOX/1", &[&ev.org_id, &net_str, &ev.event_key]);
-        staged.inbox.insert(
-            inbox_key,
-            InboxEntry {
-                id: inbox_id,
-                org_id: ev.org_id.clone(),
-                network: ev.network.clone(),
-                event_key: ev.event_key.clone(),
-                payload_hash: ev.payload_hash.clone(),
-                height: ev.height,
-                position: ev.position,
-                observed_at: ev.observed_at.clone(),
-            },
-        );
 
         let res = try_apply_event(&mut staged, ev, now_rfc3339)?;
         match res {
@@ -530,6 +596,244 @@ pub fn ingest(
 
     *store = staged;
     Ok(out)
+}
+
+/// Inputs of one rewind to a common ancestor (reorg or provider regression). Evidence-bound: the
+/// `evidence_id` digest names the observation that proved the ancestor.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RewindRequest {
+    pub org_id: Id,
+    pub network: NetworkId,
+    pub stream: Text,
+    pub ancestor_height: u64,
+    pub ancestor_hash: Hash,
+    pub cursor: Text,
+    pub evidence_id: Hash,
+    pub evidence_location: Text,
+    pub observed_at: Time,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RewindOutcome {
+    pub replayed: bool,
+    pub removed_events: usize,
+    pub reversal_postings: usize,
+    pub incidents_opened: usize,
+}
+
+pub fn rewind_id(req: &RewindRequest) -> Id {
+    derive_scoped_uuid(
+        b"ORBITRA/REWIND/1",
+        &[
+            &req.org_id,
+            network_name(&req.network),
+            &req.stream,
+            &req.ancestor_height.to_string(),
+            &req.ancestor_hash,
+            &req.evidence_id,
+        ],
+    )
+}
+
+/// Append-only inverse of one posting, bound to the rewind evidence. Same derivation for memory and PG.
+pub fn reversal_entry(
+    orig: &LedgerEntry,
+    subject_id: &str,
+    rewind_evidence: &str,
+    at: &str,
+) -> LedgerEntry {
+    let leg = format!("rewind:{}", orig.posting_key);
+    // One reversal per original posting, ever: a second rewind over the same observation is a no-op.
+    let posting_key = derive_posting_key(&orig.org_id, subject_id, &leg, &orig.evidence_id);
+    LedgerEntry {
+        id: derive_scoped_uuid(b"ORBITRA/ENTRY/1", &[&orig.org_id, &posting_key]),
+        org_id: orig.org_id.clone(),
+        treasury_id: orig.treasury_id.clone(),
+        asset: orig.asset.clone(),
+        debit: orig.credit.clone(),
+        credit: orig.debit.clone(),
+        amount: orig.amount.clone(),
+        evidence_id: rewind_evidence.to_owned(),
+        posting_key,
+        occurred_at: at.to_owned(),
+    }
+}
+
+/// Rewind to the common ancestor: remove observations above it, append inverse postings (never edit
+/// or delete), open one incident per affected treasury, flag touched intents for reconciliation and
+/// move the checkpoint back. Replaying the same rewind changes nothing.
+pub fn rewind(
+    store: &mut IndexerStore,
+    req: &RewindRequest,
+) -> Result<RewindOutcome, IndexerError> {
+    if !is_valid_uuid(&req.org_id)
+        || !is_valid_hash(&req.ancestor_hash)
+        || !is_valid_hash(&req.evidence_id)
+        || !is_valid_rfc3339_utc(&req.observed_at)
+        || req.stream.is_empty()
+        || req.stream.len() > 256
+        || req.cursor.is_empty()
+        || req.cursor.len() > 256
+        || req.evidence_location.is_empty()
+        || req.evidence_location.len() > 256
+    {
+        return Err(IndexerError::InvalidInput("rewind request"));
+    }
+    let rid = rewind_id(req);
+    let net = network_name(&req.network).to_owned();
+    let cp_key = (req.org_id.clone(), net.clone(), req.stream.clone());
+    let cp = store
+        .checkpoints
+        .get(&cp_key)
+        .cloned()
+        .ok_or(IndexerError::InvalidInput("rewind without checkpoint"))?;
+    let prior_height: u64 = cp
+        .height
+        .parse()
+        .map_err(|_| IndexerError::InvalidInput("checkpoint height"))?;
+    if req.ancestor_height == prior_height && req.ancestor_hash == cp.block_hash {
+        return Ok(RewindOutcome {
+            replayed: true,
+            ..RewindOutcome::default()
+        });
+    }
+    if req.ancestor_height >= prior_height {
+        return Err(IndexerError::InvalidInput(
+            "rewind ancestor not behind checkpoint",
+        ));
+    }
+
+    let mut staged = store.clone();
+    let ev_key = (req.org_id.clone(), req.evidence_id.clone());
+    match staged.evidence.get(&ev_key) {
+        Some(e) if e.network != req.network || e.location != req.evidence_location => {
+            return Err(IndexerError::Conflict("evidence digest mismatch"));
+        }
+        Some(_) => {}
+        None => {
+            staged.evidence.insert(
+                ev_key,
+                Evidence {
+                    id: derive_scoped_uuid(b"ORBITRA/EVIDENCE/1", &[&req.org_id, &req.evidence_id]),
+                    org_id: req.org_id.clone(),
+                    network: req.network.clone(),
+                    digest: req.evidence_id.clone(),
+                    location: req.evidence_location.clone(),
+                    captured_at: req.observed_at.clone(),
+                },
+            );
+        }
+    }
+
+    let mut removed: Vec<InboxEntry> = staged
+        .inbox
+        .values()
+        .filter(|e| {
+            e.org_id == req.org_id
+                && e.network == req.network
+                && e.stream == req.stream
+                && e.rewound_by.is_none()
+                && e.height > req.ancestor_height
+        })
+        .cloned()
+        .collect();
+    removed.sort_by(|a, b| {
+        (a.height, a.position, &a.event_key).cmp(&(b.height, b.position, &b.event_key))
+    });
+
+    let mut out = RewindOutcome {
+        removed_events: removed.len(),
+        ..RewindOutcome::default()
+    };
+    let mut treasuries: BTreeSet<Id> = BTreeSet::new();
+    for entry in &removed {
+        treasuries.insert(entry.treasury_id.clone());
+        let originals: Vec<LedgerEntry> = staged
+            .ledger
+            .iter()
+            .filter(|l| l.org_id == entry.org_id && l.evidence_id == entry.evidence_id)
+            .cloned()
+            .collect();
+        for orig in originals {
+            let rev = reversal_entry(&orig, &entry.subject_id, &req.evidence_id, &req.observed_at);
+            let key = (rev.org_id.clone(), rev.posting_key.clone());
+            if staged.ledger_keys.contains_key(&key) {
+                continue;
+            }
+            treasuries.insert(orig.treasury_id.clone());
+            staged.ledger_keys.insert(key, rev.clone());
+            staged.ledger.push(rev);
+            out.reversal_postings += 1;
+        }
+        if let Some(p) = staged.intents.get_mut(&entry.subject_id) {
+            p.reconciliation_required = true;
+            p.spend_suppressed = true;
+        }
+        if let Some(e) = staged.inbox.get_mut(&(
+            entry.org_id.clone(),
+            network_name(&entry.network).to_owned(),
+            entry.event_key.clone(),
+        )) {
+            e.rewound_by = Some(rid.clone());
+        }
+    }
+    for treasury_id in &treasuries {
+        let inc_id =
+            derive_scoped_uuid(b"ORBITRA/INCIDENT/1", &[&rid, treasury_id, "REORG_REWIND"]);
+        if !staged.incidents.iter().any(|i| i.id == inc_id) {
+            staged.incidents.push(Incident {
+                id: inc_id,
+                org_id: req.org_id.clone(),
+                treasury_id: treasury_id.clone(),
+                code: "REORG_REWIND".to_owned(),
+                evidence_id: req.evidence_id.clone(),
+                opened_at: req.observed_at.clone(),
+                closed: false,
+            });
+            out.incidents_opened += 1;
+        }
+        append_audit_event(
+            &mut staged,
+            AuditSpec {
+                org_id: &req.org_id,
+                treasury_id,
+                actor: "INDEXER",
+                kind: "ledger.rewind",
+                evidence_id: &req.evidence_id,
+                trace_id: &rid,
+                occurred_at: &req.observed_at,
+            },
+        )?;
+    }
+    staged.checkpoints.insert(
+        cp_key,
+        IndexerCheckpoint {
+            id: cp.id,
+            org_id: req.org_id.clone(),
+            network: req.network.clone(),
+            stream: req.stream.clone(),
+            height: req.ancestor_height.to_string(),
+            block_hash: req.ancestor_hash.clone(),
+            cursor: req.cursor.clone(),
+            updated_at: req.observed_at.clone(),
+        },
+    );
+    *store = staged;
+    Ok(out)
+}
+
+/// A Stellar-style ledger stream must be contiguous. Returns the inclusive ledger range to rescan when
+/// the next observed ledger skips past `checkpoint + 1`; `None` when contiguous or no checkpoint yet.
+pub fn detect_cursor_gap(
+    store: &IndexerStore,
+    org_id: &str,
+    network: &NetworkId,
+    stream: &str,
+    next_height: u64,
+) -> Option<(u64, u64)> {
+    let cp = store.checkpoint(org_id, network, stream)?;
+    let have: u64 = cp.height.parse().ok()?;
+    (next_height > have.saturating_add(1)).then(|| (have + 1, next_height - 1))
 }
 
 fn validate_observe_event(ev: &ObserveEvent) -> Result<(), IndexerError> {
@@ -855,20 +1159,16 @@ fn try_apply_event(
             _ => Ok(ApplyStep::Conflict("PROPOSAL_AUTH_CONFLICT")),
         },
         ObserveFact::ProposalCancelled => {
-            if matches!(
-                proj.source,
-                Some(
-                    AttemptState::SubmissionUnknown
-                        | AttemptState::Submitted
-                        | AttemptState::Finalized
-                )
-            ) || proj.proposal == ProposalStage::Dispatched
-            {
+            // Prepared waits for the on-chain release, then the deferred cancel applies.
+            if proj.source == Some(AttemptState::Prepared) && proj.may_still_execute() {
+                return Ok(ApplyStep::Defer);
+            }
+            if proj.may_still_execute() {
                 return Ok(ApplyStep::Conflict("CANCEL_AFTER_DISPATCH"));
             }
             match proj.proposal {
                 ProposalStage::None => Ok(ApplyStep::Defer),
-                ProposalStage::Cancelled => Ok(ApplyStep::Duplicate),
+                ProposalStage::Cancelled | ProposalStage::Expired => Ok(ApplyStep::Duplicate),
                 ProposalStage::Draft
                 | ProposalStage::AwaitingApproval
                 | ProposalStage::Authorized => {
@@ -915,21 +1215,32 @@ fn try_apply_event(
                 _ => Ok(ApplyStep::Conflict("PROPOSAL_CANCEL_CONFLICT")),
             }
         }
-        ObserveFact::ProposalExpired => {
-            if matches!(
-                proj.source,
-                Some(
-                    AttemptState::SubmissionUnknown
-                        | AttemptState::Submitted
-                        | AttemptState::Finalized
-                )
-            ) || proj.proposal == ProposalStage::Dispatched
-            {
+        ObserveFact::ProposalExpired | ObserveFact::SourceLapsed => {
+            if matches!(ev.fact, ObserveFact::SourceLapsed) {
+                // Assisted only: a contract hold is released by the contract alone.
+                if !proj.spec.assisted_funding || proj.reservation.is_some() {
+                    return Ok(ApplyStep::Conflict("SOURCE_LAPSE_CONFLICT"));
+                }
+                match proj.source {
+                    Some(AttemptState::Prepared) => {
+                        store
+                            .intents
+                            .get_mut(&ev.subject_id)
+                            .expect("checked")
+                            .source = None;
+                    }
+                    None if proj.proposal == ProposalStage::Expired => {
+                        return Ok(ApplyStep::Duplicate)
+                    }
+                    None => return Ok(ApplyStep::Defer),
+                    _ => return Ok(ApplyStep::Conflict("SOURCE_LAPSE_CONFLICT")),
+                }
+            } else if proj.may_still_execute() {
                 return Ok(ApplyStep::Defer);
             }
             match proj.proposal {
                 ProposalStage::None => Ok(ApplyStep::Defer),
-                ProposalStage::Expired => Ok(ApplyStep::Duplicate),
+                ProposalStage::Cancelled | ProposalStage::Expired => Ok(ApplyStep::Duplicate),
                 ProposalStage::Draft
                 | ProposalStage::AwaitingApproval
                 | ProposalStage::Authorized => {
@@ -2152,6 +2463,19 @@ fn post_pair(
     if amount == 0 || debit == credit {
         return Err(IndexerError::InvalidInput("invalid posting pair"));
     }
+    let generation = store
+        .inbox
+        .get(&(
+            ev.org_id.clone(),
+            network_name(&ev.network).to_owned(),
+            ev.event_key.clone(),
+        ))
+        .map_or(0, |e| e.generation);
+    let leg = &if generation == 0 {
+        leg.to_owned()
+    } else {
+        format!("{leg}#g{generation}")
+    };
     let posting_key = derive_posting_key(&ev.org_id, &ev.subject_id, leg, &ev.evidence_id);
     let key = (ev.org_id.clone(), posting_key.clone());
     if let Some(existing) = store.ledger_keys.get(&key) {
@@ -2415,6 +2739,33 @@ pub fn ingest_pg(
     let mut staged = store.clone();
     let outcome = ingest(&mut staged, batch, now_rfc3339)?;
 
+    let sql = render_ingest_sql(
+        batch,
+        &staged,
+        [
+            prev_tr_len,
+            prev_le_len,
+            prev_au_len,
+            prev_ob_len,
+            prev_inc_len,
+        ],
+        now_rfc3339,
+    );
+    pg.exec_tenant_tx(&org_id, &sql)?;
+    *store = staged;
+    Ok(outcome)
+}
+
+/// Same SQL for the container path and the sqlx path. Every statement is idempotent (ON CONFLICT
+/// DO NOTHING; the checkpoint only moves forward), so replaying a persisted batch is a no-op.
+pub(crate) fn render_ingest_sql(
+    batch: &[ObserveEvent],
+    staged: &IndexerStore,
+    prev: [usize; 5],
+    now_rfc3339: &str,
+) -> String {
+    let org_id = &batch[0].org_id;
+    let [prev_tr_len, prev_le_len, prev_au_len, prev_ob_len, prev_inc_len] = prev;
     let mut sql = String::new();
     for ev in batch {
         let net_str = network_name(&ev.network);
@@ -2439,16 +2790,19 @@ pub fn ingest_pg(
             ev.subject_id
         ));
         sql.push_str(&format!(
-            "INSERT INTO orb_inbox (id, org_id, network, event_key, payload_hash, height, position, observed_at) VALUES \
-             ('{inbox_id}', '{org_id}', '{net_str}', '{}', '{}', {}, {}, '{}') \
-             ON CONFLICT (org_id, network, event_key) DO NOTHING;\n",
-            ev.event_key, ev.payload_hash, ev.height, ev.position, ev.observed_at
+            "INSERT INTO orb_inbox (id, org_id, network, event_key, payload_hash, height, position, observed_at, evidence_digest, block_hash, subject_id, treasury_id, stream) VALUES \
+             ('{inbox_id}', '{org_id}', '{net_str}', '{}', '{}', {}, {}, '{}', '{}', '{}', '{}', '{}', '{stream_esc}') \
+             ON CONFLICT (org_id, network, event_key) DO UPDATE SET rewound_by = NULL, generation = orb_inbox.generation + 1, \
+             height = EXCLUDED.height, position = EXCLUDED.position, block_hash = EXCLUDED.block_hash, observed_at = EXCLUDED.observed_at \
+             WHERE orb_inbox.rewound_by IS NOT NULL AND orb_inbox.payload_hash = EXCLUDED.payload_hash;\n",
+            ev.event_key, ev.payload_hash, ev.height, ev.position, ev.observed_at, ev.evidence_id, ev.block_hash, ev.subject_id, ev.treasury_id
         ));
         sql.push_str(&format!(
             "INSERT INTO orb_indexer_checkpoint (id, org_id, network, stream, height, block_hash, cursor, updated_at) VALUES \
              ('{cp_id}', '{org_id}', '{net_str}', '{stream_esc}', {}, '{}', '{cursor_esc}', '{now_rfc3339}') \
              ON CONFLICT (org_id, network, stream) DO UPDATE SET \
-             height = EXCLUDED.height, block_hash = EXCLUDED.block_hash, cursor = EXCLUDED.cursor, updated_at = EXCLUDED.updated_at;\n",
+             height = EXCLUDED.height, block_hash = EXCLUDED.block_hash, cursor = EXCLUDED.cursor, updated_at = EXCLUDED.updated_at \
+             WHERE orb_indexer_checkpoint.height <= EXCLUDED.height;\n",
             ev.height, ev.block_hash
         ));
     }
@@ -2530,7 +2884,7 @@ pub fn ingest_pg(
     for inc in &staged.incidents[prev_inc_len..] {
         sql.push_str(&format!(
             "INSERT INTO orb_incident (id, org_id, treasury_id, code, evidence_id, opened_at, closed) VALUES \
-             ('{}', '{}', '{}', '{}', '{}', '{}', {});\n",
+             ('{}', '{}', '{}', '{}', '{}', '{}', {}) ON CONFLICT DO NOTHING;\n",
             inc.id,
             inc.org_id,
             inc.treasury_id,
@@ -2541,9 +2895,7 @@ pub fn ingest_pg(
         ));
     }
 
-    pg.exec_tenant_tx(&org_id, &sql)?;
-    *store = staged;
-    Ok(outcome)
+    sql
 }
 
 // ---- Deterministic cryptography & canonical helpers ----
@@ -2727,7 +3079,7 @@ const fn causal_rank(fact: &ObserveFact) -> u8 {
         ObserveFact::ReservationHeld => 4,
         ObserveFact::ReservationReleased => 5,
         ObserveFact::SourcePrepared => 6,
-        ObserveFact::SourceBroadcastLeased => 7,
+        ObserveFact::SourceBroadcastLeased | ObserveFact::SourceLapsed => 7,
         ObserveFact::Rail(RailFact::Source(tx)) => match tx.result {
             Outcome::Unknown => 7,
             Outcome::Pending => 8,
@@ -2977,4 +3329,373 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
         out[i * 4..i * 4 + 4].copy_from_slice(&w.to_be_bytes());
     }
     out
+}
+
+#[cfg(test)]
+pub(crate) mod rewind_tests {
+    use super::*;
+    use orbitra_rail_common::RouteId;
+
+    pub(crate) const ORG: &str = "00000000-0000-4000-8000-0000000061a1";
+    pub(crate) const TREASURY: &str = "00000000-0000-4000-8000-0000000061a2";
+    pub(crate) const INTENT: &str = "00000000-0000-4000-8000-0000000061a3";
+    pub(crate) const STREAM: &str = "evm:logs";
+
+    pub(crate) fn spec() -> IntentSpec {
+        IntentSpec {
+            org_id: ORG.to_owned(),
+            treasury_id: TREASURY.to_owned(),
+            intent_id: INTENT.to_owned(),
+            route: RouteId::CctpSepoliaStellarUsdcV1,
+            action_kind: Action::Transfer,
+            source_asset: "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238".to_owned(),
+            destination_asset: "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".to_owned(),
+            source_decimals: 6,
+            destination_decimals: 7,
+            gross: 5_000_000,
+            minimum: 4_900_000,
+            fee_cap: 100_000,
+            beneficiary: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5".to_owned(),
+            assisted_funding: false,
+        }
+    }
+
+    /// EVM opening-balance observation at `height` on block `tag`.
+    pub(crate) fn evm_event(height: u64, tag: &str, amount: u128) -> ObserveEvent {
+        let h = height.to_string();
+        ObserveEvent {
+            org_id: ORG.to_owned(),
+            treasury_id: TREASURY.to_owned(),
+            subject_id: INTENT.to_owned(),
+            network: NetworkId::Eip15511155111,
+            stream: STREAM.to_owned(),
+            event_key: derive_scoped_hash(b"T/KEY", &[&h, tag]),
+            payload_hash: derive_scoped_hash(b"T/PAY", &[&h, tag]),
+            evidence_id: derive_scoped_hash(b"T/EVID", &[&h, tag]),
+            evidence_location: format!("eip155:11155111/tx/{h}/{tag}"),
+            height,
+            block_hash: derive_scoped_hash(b"T/BLOCK", &[&h, tag]),
+            position: 0,
+            cursor: format!("{h}-0"),
+            attempt: 0,
+            effective_at: "2026-12-22T10:00:00Z".to_owned(),
+            observed_at: "2026-12-22T10:00:01Z".to_owned(),
+            outbox_topic: None,
+            fact: ObserveFact::OpeningBalance { amount },
+        }
+    }
+
+    pub(crate) fn request(anc: &ObserveEvent, tag: &str) -> RewindRequest {
+        RewindRequest {
+            org_id: ORG.to_owned(),
+            network: NetworkId::Eip15511155111,
+            stream: STREAM.to_owned(),
+            ancestor_height: anc.height,
+            ancestor_hash: anc.block_hash.clone(),
+            cursor: format!("{}-0", anc.height),
+            evidence_id: derive_scoped_hash(b"T/REWIND", &[tag]),
+            evidence_location: format!("eip155:11155111/reorg/{tag}"),
+            observed_at: "2026-12-22T10:05:00Z".to_owned(),
+        }
+    }
+
+    const NOW: &str = "2026-12-22T10:00:02Z";
+
+    /// A prepared transaction can still be signed: only the on-chain void frees its hold.
+    #[test]
+    fn redfix_cancel_and_expiry_after_prepare_keep_the_hold() {
+        let ev = |height, tag: &str, fact| ObserveEvent {
+            fact,
+            ..evm_event(height, tag, 0)
+        };
+        for (i, end) in [ObserveFact::ProposalCancelled, ObserveFact::ProposalExpired]
+            .into_iter()
+            .enumerate()
+        {
+            let mut store = IndexerStore::default();
+            store.register_intent(spec()).unwrap();
+            let mut events = vec![evm_event(100, "a", 9_000_000)];
+            for (n, fact) in [
+                ObserveFact::ProposalDraft,
+                ObserveFact::ProposalAwaitingApproval,
+                ObserveFact::ProposalAuthorized,
+                ObserveFact::ReservationHeld,
+                ObserveFact::SourcePrepared,
+                end.clone(),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                events.push(ev(101 + n as u64, "s", fact));
+            }
+            ingest(&mut store, &events, NOW).unwrap();
+            assert_eq!(
+                store.intents[INTENT].reservation,
+                Some(ReservationState::Held),
+                "case {i}"
+            );
+            assert_eq!(store.intents[INTENT].proposal, ProposalStage::Authorized);
+
+            ingest(
+                &mut store,
+                &[
+                    ev(110, "void", ObserveFact::ReservationReleased),
+                    ev(111, "end", end),
+                ],
+                NOW,
+            )
+            .unwrap();
+            assert_eq!(
+                store.intents[INTENT].reservation,
+                Some(ReservationState::Released)
+            );
+            assert_ne!(store.intents[INTENT].proposal, ProposalStage::Authorized);
+            assert!(store.verify_ledger_balanced(ORG, TREASURY));
+        }
+    }
+
+    #[test]
+    fn assisted_prepared_expires_on_source_lapse_proof() {
+        let mut store = IndexerStore::default();
+        let mut assisted = spec();
+        assisted.assisted_funding = true;
+        store.register_intent(assisted).unwrap();
+        let mut events = vec![evm_event(100, "a", 9_000_000)];
+        for (n, fact) in [
+            ObserveFact::ProposalDraft,
+            ObserveFact::ProposalAwaitingApproval,
+            ObserveFact::ProposalAuthorized,
+            ObserveFact::SourcePrepared,
+            ObserveFact::ProposalExpired,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            events.push(ObserveEvent {
+                fact,
+                ..evm_event(101 + n as u64, "s", 0)
+            });
+        }
+        ingest(&mut store, &events, NOW).unwrap();
+        assert_eq!(store.intents[INTENT].proposal, ProposalStage::Authorized);
+        let lapsed = ObserveEvent {
+            fact: ObserveFact::SourceLapsed,
+            ..evm_event(110, "lapse", 0)
+        };
+        ingest(&mut store, &[lapsed], NOW).unwrap();
+        assert_eq!(store.intents[INTENT].proposal, ProposalStage::Expired);
+        assert_eq!(store.intents[INTENT].source, None);
+        assert!(store.verify_ledger_balanced(ORG, TREASURY));
+    }
+
+    #[test]
+    fn rel11_rewind_appends_inverse_postings_and_keeps_history() {
+        let mut store = IndexerStore::default();
+        store.register_intent(spec()).unwrap();
+        let (a, b) = (
+            evm_event(100, "a", 3_000_000),
+            evm_event(101, "b", 2_000_000),
+        );
+        ingest(&mut store, &[a.clone(), b.clone()], NOW).unwrap();
+        assert_eq!(
+            store
+                .checkpoint(ORG, &NetworkId::Eip15511155111, STREAM)
+                .unwrap()
+                .height,
+            "101"
+        );
+        let before: Vec<LedgerEntry> = store.ledger.clone();
+        let audit_before = store.audit.len();
+
+        let req = request(&a, "r1");
+        let out = rewind(&mut store, &req).unwrap();
+        assert_eq!(
+            (
+                out.replayed,
+                out.removed_events,
+                out.reversal_postings,
+                out.incidents_opened
+            ),
+            (false, 1, 1, 1)
+        );
+        // append-only: every prior posting is byte-identical, one inverse appended, still balanced
+        assert_eq!(&store.ledger[..before.len()], &before[..]);
+        let inv = &store.ledger[before.len()];
+        let orig = before
+            .iter()
+            .find(|l| l.evidence_id == b.evidence_id)
+            .unwrap();
+        assert_eq!(
+            (&inv.debit, &inv.credit, &inv.amount),
+            (&orig.credit, &orig.debit, &orig.amount)
+        );
+        assert_eq!(inv.evidence_id, req.evidence_id);
+        assert!(store.verify_ledger_balanced(ORG, TREASURY));
+        // inbox rows stay, audit chain extended and linked, checkpoint at ancestor, intent flagged
+        assert!(store.inbox.values().any(|e| e.event_key == b.event_key));
+        assert_eq!(store.audit.len(), audit_before + 1);
+        assert_eq!(
+            store.audit.last().unwrap().previous,
+            store.audit[audit_before - 1].digest
+        );
+        let cp = store
+            .checkpoint(ORG, &NetworkId::Eip15511155111, STREAM)
+            .unwrap();
+        assert_eq!(
+            (cp.height.as_str(), cp.block_hash.as_str()),
+            ("100", a.block_hash.as_str())
+        );
+        assert!(
+            store.intents[INTENT].reconciliation_required && store.intents[INTENT].spend_suppressed
+        );
+        assert_eq!(store.incidents.last().unwrap().code, "REORG_REWIND");
+
+        // replay and a second rewind with other evidence over the same ancestor change nothing
+        let (ledger_n, audit_n) = (store.ledger.len(), store.audit.len());
+        assert!(rewind(&mut store, &req).unwrap().replayed);
+        assert!(rewind(&mut store, &request(&a, "r2")).unwrap().replayed);
+        assert_eq!((store.ledger.len(), store.audit.len()), (ledger_n, audit_n));
+    }
+
+    #[test]
+    fn rel11_rewind_refuses_bad_ancestor_and_never_double_reverses() {
+        let mut store = IndexerStore::default();
+        store.register_intent(spec()).unwrap();
+        let (a, b, c) = (
+            evm_event(100, "a", 1_000_000),
+            evm_event(101, "b", 1_000_000),
+            evm_event(102, "c", 1_000_000),
+        );
+        ingest(&mut store, &[a.clone(), b.clone(), c], NOW).unwrap();
+        assert!(rewind(&mut store, &request(&evm_event(200, "x", 1), "bad")).is_err());
+        assert!(rewind(
+            &mut store,
+            &RewindRequest {
+                stream: "none".into(),
+                ..request(&a, "ns")
+            }
+        )
+        .is_err());
+        rewind(&mut store, &request(&b, "r1")).unwrap(); // removes 102
+        let n = store.ledger.len();
+        let out = rewind(&mut store, &request(&a, "r2")).unwrap(); // removes 101; 102 is already tombstoned
+        assert_eq!((out.removed_events, out.reversal_postings), (1, 1));
+        assert_eq!(store.ledger.len(), n + 1);
+        assert!(store.verify_ledger_balanced(ORG, TREASURY));
+    }
+
+    fn net_for(store: &IndexerStore, evidence: &str) -> i128 {
+        // Free-bucket balance contributed by postings of one evidence digest or its reversals.
+        store
+            .ledger
+            .iter()
+            .filter(|l| l.evidence_id == evidence)
+            .map(|l| l.amount.parse::<i128>().unwrap())
+            .sum()
+    }
+
+    #[test]
+    fn idxfix_reobserved_event_after_rewind_is_posted_again() {
+        let mut store = IndexerStore::default();
+        store.register_intent(spec()).unwrap();
+        let (a, b) = (
+            evm_event(100, "a", 1_000_000),
+            evm_event(101, "b", 2_000_000),
+        );
+        ingest(&mut store, &[a.clone(), b.clone()], NOW).unwrap();
+        rewind(&mut store, &request(&a, "r1")).unwrap();
+        let tomb = store
+            .inbox
+            .values()
+            .find(|e| e.event_key == b.event_key)
+            .unwrap();
+        assert!(tomb.rewound_by.is_some());
+        // reconciliation done: the same event (same event_key) is included again in the new chain
+        store
+            .intents
+            .get_mut(INTENT)
+            .unwrap()
+            .reconciliation_required = false;
+        let out = ingest(&mut store, std::slice::from_ref(&b), NOW).unwrap();
+        assert_eq!((out.applied_events, out.deduplicated), (1, 0));
+        let live = store
+            .inbox
+            .values()
+            .find(|e| e.event_key == b.event_key)
+            .unwrap();
+        assert_eq!((live.rewound_by.is_none(), live.generation), (true, 1));
+        let postings = store
+            .ledger
+            .iter()
+            .filter(|l| l.evidence_id == b.evidence_id)
+            .count();
+        assert_eq!(postings, 2, "original + generation-1 posting");
+        assert!(store.verify_ledger_balanced(ORG, TREASURY));
+        // a second rewind reverses the new posting exactly once, never the old one again
+        let n = store.ledger.len();
+        let out = rewind(&mut store, &request(&a, "r2")).unwrap();
+        assert_eq!((out.removed_events, out.reversal_postings), (1, 1));
+        assert_eq!(store.ledger.len(), n + 1);
+        assert!(store.verify_ledger_balanced(ORG, TREASURY));
+        // replaying identical delivery while tombstoned-then-live is still deduplicated when live
+        store
+            .intents
+            .get_mut(INTENT)
+            .unwrap()
+            .reconciliation_required = false;
+        ingest(&mut store, std::slice::from_ref(&b), NOW).unwrap();
+        let again = ingest(&mut store, std::slice::from_ref(&b), NOW).unwrap();
+        assert_eq!(again.deduplicated, 1);
+        let _ = net_for(&store, &b.evidence_id);
+    }
+
+    #[test]
+    fn idxfix_rewind_only_touches_its_own_stream() {
+        let mut store = IndexerStore::default();
+        store.register_intent(spec()).unwrap();
+        let a = evm_event(100, "a", 1_000_000);
+        let mut other = evm_event(101, "o", 1_000_000);
+        other.stream = "evm:other".to_owned();
+        let b = evm_event(102, "b", 1_000_000);
+        ingest(&mut store, &[a.clone(), other.clone(), b], NOW).unwrap();
+        let out = rewind(&mut store, &request(&a, "r1")).unwrap();
+        assert_eq!(
+            out.removed_events, 1,
+            "only the evm:logs observation at 102"
+        );
+        let o = store
+            .inbox
+            .values()
+            .find(|e| e.event_key == other.event_key)
+            .unwrap();
+        assert!(o.rewound_by.is_none());
+        assert!(
+            store
+                .ledger
+                .iter()
+                .filter(|l| l.evidence_id == other.evidence_id)
+                .count()
+                == 1
+        );
+    }
+
+    #[test]
+    fn rel11_stellar_gap_returns_rescan_range() {
+        let mut store = IndexerStore::default();
+        store.register_intent(spec()).unwrap();
+        let mut ev = evm_event(50, "s", 1_000_000);
+        ev.network = NetworkId::StellarTestnet;
+        ev.stream = "soroban:events".to_owned();
+        ingest(&mut store, &[ev], NOW).unwrap();
+        let n = &NetworkId::StellarTestnet;
+        assert_eq!(
+            detect_cursor_gap(&store, ORG, n, "soroban:events", 51),
+            None
+        );
+        assert_eq!(
+            detect_cursor_gap(&store, ORG, n, "soroban:events", 55),
+            Some((51, 54))
+        );
+        assert_eq!(detect_cursor_gap(&store, ORG, n, "unknown", 55), None);
+    }
 }

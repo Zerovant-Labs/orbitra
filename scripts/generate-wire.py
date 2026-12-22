@@ -41,8 +41,13 @@ for name, fields in definitions["fields"].items():
     lines += ["#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]",
               "#[serde(deny_unknown_fields)]", f"pub struct {name} {{"]
     for field, value_type in fields.items():
+        optional = field.endswith("?")  # additive field: absent on the wire when None
+        field = field.rstrip("?")
         rust_name = rust_field(field)
         member = f"Vec<{value_type[1:]}>" if value_type.startswith("*") else value_type
+        if optional:
+            member = f"Option<{member}>"
+            lines.append('    #[serde(default, skip_serializing_if = "Option::is_none")]')
         if rust_name != field:
             lines.append(f"    #[serde(rename = {json.dumps(field)})]")
         lines.append(f"    pub {rust_name}: {member},")

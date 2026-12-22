@@ -1,0 +1,7 @@
+{
+  "case": "REL-20",
+  "status": "OPEN",
+  "note": "proof matrix is stale (RELEASE_STOP); no revision-specific live proof",
+  "evidence": "evidence/r4/tasks/I03.json",
+  "live": false
+}

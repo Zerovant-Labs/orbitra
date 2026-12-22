@@ -1,0 +1,109 @@
+{
+ "synthetic": true,
+ "note": "owned in-process model; proves the acceptance predicate, not Axelar behavior",
+ "scenarios": {
+  "current_its_direct_mint": [
+   {
+    "case": "GMP-only message evidence",
+    "expected": "REJECT_GMP_ONLY_EVIDENCE",
+    "actual": "REJECT_GMP_ONLY_EVIDENCE",
+    "pass": true
+   },
+   {
+    "case": "missing command id",
+    "expected": "REJECT_UNAUTHENTICATED_MINT",
+    "actual": "REJECT_UNAUTHENTICATED_MINT",
+    "pass": true
+   },
+   {
+    "case": "wrong token id",
+    "expected": "REJECT_UNAUTHENTICATED_MINT",
+    "actual": "REJECT_UNAUTHENTICATED_MINT",
+    "pass": true
+   },
+   {
+    "case": "delta != minted",
+    "expected": "REJECT_DELTA_MISMATCH",
+    "actual": "REJECT_DELTA_MISMATCH",
+    "pass": true
+   },
+   {
+    "case": "authenticated mint, no escrow (finding)",
+    "expected": "NO_ISOLATED_LIABILITY",
+    "actual": "NO_ISOLATED_LIABILITY",
+    "pass": true
+   }
+  ],
+  "hypothetical_claim_escrow": [
+   {
+    "case": "GMP-only message evidence",
+    "expected": "REJECT_GMP_ONLY_EVIDENCE",
+    "actual": "REJECT_GMP_ONLY_EVIDENCE",
+    "pass": true
+   },
+   {
+    "case": "missing command id",
+    "expected": "REJECT_UNAUTHENTICATED_MINT",
+    "actual": "REJECT_UNAUTHENTICATED_MINT",
+    "pass": true
+   },
+   {
+    "case": "wrong token id",
+    "expected": "REJECT_UNAUTHENTICATED_MINT",
+    "actual": "REJECT_UNAUTHENTICATED_MINT",
+    "pass": true
+   },
+   {
+    "case": "delta != minted",
+    "expected": "REJECT_DELTA_MISMATCH",
+    "actual": "REJECT_DELTA_MISMATCH",
+    "pass": true
+   },
+   {
+    "case": "authenticated mint into isolated claim",
+    "expected": "ACCEPT",
+    "actual": "ACCEPT",
+    "pass": true
+   },
+   {
+    "case": "replayed delivery",
+    "expected": "REJECT_REPLAY",
+    "actual": "REJECT_REPLAY",
+    "pass": true
+   },
+   {
+    "case": "claim by non-beneficiary",
+    "expected": "REJECT_BENEFICIARY",
+    "actual": "REJECT_BENEFICIARY",
+    "pass": true
+   },
+   {
+    "case": "claim wrong amount",
+    "expected": "REJECT_AMOUNT",
+    "actual": "REJECT_AMOUNT",
+    "pass": true
+   },
+   {
+    "case": "exact one-time payout",
+    "expected": "PAYOUT",
+    "actual": "PAYOUT",
+    "pass": true
+   },
+   {
+    "case": "second payout",
+    "expected": "REJECT_ALREADY_PAID",
+    "actual": "REJECT_ALREADY_PAID",
+    "pass": true
+   }
+  ]
+ },
+ "allModelChecksPass": true,
+ "noGo": {
+  "verdict": "NO-GO",
+  "reasons": [
+   "current ITS path mints directly to the beneficiary: authenticated mint holds (TOK/command id) but no isolated Orbitra liability exists, so case 'authenticated mint into isolated claim' yields NO_ISOLATED_LIABILITY",
+   "RailAxelar.send_its has no claim, retry or reclaim entrypoint; spec/route-matrix.yaml its route has recovery:false",
+   "an escrow variant needs a destination-side receiver contract on Sepolia ITS executeWithInterchainToken; not built, not reviewed, not live-tested"
+  ]
+ }
+}

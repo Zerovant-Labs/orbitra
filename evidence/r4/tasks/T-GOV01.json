@@ -1,0 +1,52 @@
+{
+ "task": "T-GOV01",
+ "mode": "LOCAL",
+ "generation": 1,
+ "baseSha": "a321907",
+ "branch": "work/TE01/g1",
+ "authority": {
+  "lease": "LOCAL_ONLY per D-070/D-071 prompt; lease file not independently read"
+ },
+ "status": "local only, TRIAL pending, no live proof",
+ "liveProof": false,
+ "unavailable": [
+  "TRIAL gate",
+  "separate reproduction by peer E08",
+  "C2 CI on final candidate",
+  "live/testnet proof"
+ ],
+ "assertion": "Two of three named admins sign one config digest. One admin plus a payment-only approver fails. Same human twice contributes once.",
+ "initialGap": "Every admin entrypoint accepted a single admin require_auth; no quorum, no config digest, no threshold storage.",
+ "changedPaths": [
+  "contracts/stellar/treasury-policy/src/dispatch.rs",
+  "contracts/stellar/treasury-policy/src/lib.rs",
+  "contracts/stellar/treasury-policy/src/storage.rs",
+  "tests/e01/E01-B.rs"
+ ],
+ "design": "New domain-separated digest ORBITRA/CFG/1 over epoch, network, contract, cfg_seq, action, payload hash. cfg_approve (admin only, <=7d expiry, idempotent per admin) stores via existing approval map keyed by cfg digest. set_cfg_threshold requires distinct current admins with unexpired approval >= threshold, then bumps cfg_seq (single-use). Legacy default threshold 1 and PolicyBackend default methods keep old backends/readers working; existing admin entrypoints are NOT yet quorum-gated (follow-on tasks GOV02+). Migration: no data change; CfgThreshold/CfgSeq are new instance keys defaulting to 1/0.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "28 pass, 0 fail"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS orbitra-treasury-policy 28 tests"
+  }
+ ],
+ "mutationChecks": [
+  {
+   "mutation": "quorum compares valid < 1 instead of threshold",
+   "result": "killed"
+  },
+  {
+   "mutation": "remove cfg_seq bump (replay of old approvals)",
+   "result": "killed"
+  },
+  {
+   "mutation": "remove idempotent-repeat early return",
+   "result": "survives: equivalent, approvals keyed per admin so a repeat cannot double count"
+  }
+ ],
+ "supersededTests": "none; E01-B SimKey match gained two instance-key arms"
+}

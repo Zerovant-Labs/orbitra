@@ -349,6 +349,162 @@ pub enum ErrorCode {
     Internal,
     #[serde(rename = "DEPENDENCY_UNAVAILABLE")]
     DependencyUnavailable,
+    #[serde(rename = "PAYEE_STALE")]
+    PayeeStale,
+    #[serde(rename = "ACCEPTANCE_PENDING")]
+    AcceptancePending,
+    #[serde(rename = "DUTY_CONFLICT")]
+    DutyConflict,
+    #[serde(rename = "EVIDENCE_INCOMPLETE")]
+    EvidenceIncomplete,
+    #[serde(rename = "LEDGER_IDEMPOTENCY_CONFLICT")]
+    LedgerIdempotencyConflict,
+    #[serde(rename = "ROUTE_OPERATION_UNSUPPORTED")]
+    RouteOperationUnsupported,
+    #[serde(rename = "BENEFICIARY_FORMAT_INVALID")]
+    BeneficiaryFormatInvalid,
+    #[serde(rename = "AMOUNT_UNREPRESENTABLE")]
+    AmountUnrepresentable,
+    #[serde(rename = "IDEMPOTENCY_CONFLICT")]
+    IdempotencyConflict,
+    #[serde(rename = "SIMULATION_UNAVAILABLE")]
+    SimulationUnavailable,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum SupplierStatus {
+    #[serde(rename = "PROPOSED")]
+    Proposed,
+    #[serde(rename = "VERIFIED")]
+    Verified,
+    #[serde(rename = "SUSPENDED")]
+    Suspended,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum PayeeState {
+    #[serde(rename = "PROPOSED")]
+    Proposed,
+    #[serde(rename = "VERIFIED")]
+    Verified,
+    #[serde(rename = "SUSPENDED")]
+    Suspended,
+    #[serde(rename = "SUPERSEDED")]
+    Superseded,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum InvoiceState {
+    #[serde(rename = "OPEN")]
+    Open,
+    #[serde(rename = "RESERVED")]
+    Reserved,
+    #[serde(rename = "IN_FLIGHT")]
+    InFlight,
+    #[serde(rename = "FINANCE_ACCEPTANCE_PENDING")]
+    FinanceAcceptancePending,
+    #[serde(rename = "PARTIAL")]
+    Partial,
+    #[serde(rename = "DISPUTED")]
+    Disputed,
+    #[serde(rename = "PAID")]
+    Paid,
+    #[serde(rename = "CLOSED")]
+    Closed,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum PlanState {
+    #[serde(rename = "DRAFT")]
+    Draft,
+    #[serde(rename = "APPROVING")]
+    Approving,
+    #[serde(rename = "AUTHORIZED")]
+    Authorized,
+    #[serde(rename = "LOCKED")]
+    Locked,
+    #[serde(rename = "SUPERSEDED")]
+    Superseded,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum ReceiptLegState {
+    #[serde(rename = "EXPECTED")]
+    Expected,
+    #[serde(rename = "FUNDED")]
+    Funded,
+    #[serde(rename = "RECOVERABLE")]
+    Recoverable,
+    #[serde(rename = "APPLIED")]
+    Applied,
+    #[serde(rename = "RECLAIMED")]
+    Reclaimed,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum ReceiptLegFinality {
+    #[serde(rename = "UNKNOWN")]
+    Unknown,
+    #[serde(rename = "PROVISIONAL")]
+    Provisional,
+    #[serde(rename = "FINAL")]
+    Final,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum CaseState {
+    #[serde(rename = "OPEN")]
+    Open,
+    #[serde(rename = "INVESTIGATING")]
+    Investigating,
+    #[serde(rename = "RESOLVED")]
+    Resolved,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum DecideInvoiceInputDecision {
+    #[serde(rename = "ACCEPT")]
+    Accept,
+    #[serde(rename = "DISPUTE")]
+    Dispute,
+    #[serde(rename = "RESOLVE")]
+    Resolve,
+    #[serde(rename = "CLOSE")]
+    Close,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum ControlDecisionState {
+    #[serde(rename = "ALLOW")]
+    Allow,
+    #[serde(rename = "HOLD")]
+    Hold,
+    #[serde(rename = "BLOCK")]
+    Block,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum VerifiedReceiptReconciliation {
+    #[serde(rename = "UNKNOWN")]
+    Unknown,
+    #[serde(rename = "MATCHED")]
+    Matched,
+    #[serde(rename = "CONFLICT")]
+    Conflict,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum TreasuryGrantRole {
+    #[serde(rename = "AUDITOR")]
+    Auditor,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum TreasuryMemberState {
+    #[serde(rename = "AUDITOR")]
+    Auditor,
+    #[serde(rename = "NONE")]
+    None,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1172,4 +1328,498 @@ pub struct Error {
     pub retryable: Flag,
     #[serde(rename = "traceId")]
     pub trace_id: Id,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Supplier {
+    pub id: Id,
+    #[serde(rename = "treasuryId")]
+    pub treasury_id: Id,
+    pub name: Text,
+    #[serde(rename = "ownerId")]
+    pub owner_id: Id,
+    pub status: SupplierStatus,
+    pub revision: Count,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Payee {
+    pub id: Id,
+    #[serde(rename = "supplierId")]
+    pub supplier_id: Id,
+    pub version: Count,
+    pub network: NetworkId,
+    pub asset: AssetId,
+    pub address: Address,
+    pub state: PayeeState,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Invoice {
+    pub id: Id,
+    #[serde(rename = "supplierId")]
+    pub supplier_id: Id,
+    #[serde(rename = "invoiceNumber")]
+    pub invoice_number: Text,
+    pub asset: AssetId,
+    pub scale: Count,
+    pub amount: Amount,
+    #[serde(rename = "dueAt")]
+    pub due_at: Time,
+    pub outstanding: Amount,
+    pub state: InvoiceState,
+    pub revision: Count,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Leg {
+    pub position: Count,
+    pub beneficiary: Address,
+    #[serde(rename = "payeeVersionId")]
+    pub payee_version_id: Id,
+    pub minimum: Amount,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed: Option<Amount>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bps: Option<Count>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Plan {
+    pub id: Id,
+    #[serde(rename = "obligationId")]
+    pub obligation_id: Id,
+    pub revision: Count,
+    pub legs: Vec<Leg>,
+    pub digest: Hash,
+    #[serde(rename = "quoteId")]
+    pub quote_id: Id,
+    pub deadline: Time,
+    pub state: PlanState,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReceiptLeg {
+    #[serde(rename = "legId")]
+    pub leg_id: Hash,
+    pub beneficiary: Address,
+    pub net: Amount,
+    pub scale: Count,
+    pub asset: AssetId,
+    pub state: ReceiptLegState,
+    pub finality: ReceiptLegFinality,
+    pub attempt: Count,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Case {
+    pub id: Id,
+    pub rule: Text,
+    pub state: CaseState,
+    #[serde(rename = "ownerId")]
+    pub owner_id: Id,
+    #[serde(rename = "observedAt")]
+    pub observed_at: Time,
+    pub revision: Count,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Proof {
+    pub nonce: Hash,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: Time,
+    pub challenge: Text,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Share {
+    #[serde(rename = "receiptId")]
+    pub receipt_id: Id,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: Time,
+    pub token: Text,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Projection {
+    pub status: Text,
+    pub scope: Text,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImportResult {
+    pub index: Count,
+    pub reason: Text,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct File {
+    pub id: Id,
+    pub digest: Hash,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateSupplierInput {
+    pub name: Text,
+    #[serde(rename = "ownerId")]
+    pub owner_id: Id,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RevisePayeeInput {
+    pub revision: Count,
+    pub network: NetworkId,
+    pub asset: AssetId,
+    pub address: Address,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PayeeChallengeInput {
+    pub revision: Count,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifyPayeeInput {
+    pub revision: Count,
+    pub nonce: Hash,
+    pub signature: Text,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateInvoiceInput {
+    #[serde(rename = "supplierId")]
+    pub supplier_id: Id,
+    #[serde(rename = "invoiceNumber")]
+    pub invoice_number: Text,
+    pub asset: AssetId,
+    pub scale: Count,
+    pub amount: Amount,
+    #[serde(rename = "dueAt")]
+    pub due_at: Time,
+    #[serde(rename = "attachmentId")]
+    pub attachment_id: Id,
+    #[serde(rename = "attachmentDigest")]
+    pub attachment_digest: Hash,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImportInvoicesInput {
+    #[serde(rename = "dryRun")]
+    pub dry_run: Flag,
+    pub rows: Vec<CreateInvoiceInput>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreatePlanInput {
+    pub revision: Count,
+    #[serde(rename = "quoteId")]
+    pub quote_id: Id,
+    pub legs: Vec<Leg>,
+    #[serde(rename = "policyId")]
+    pub policy_id: Id,
+    pub deadline: Time,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecideInvoiceInput {
+    pub revision: Count,
+    pub decision: DecideInvoiceInputDecision,
+    #[serde(rename = "factId")]
+    pub fact_id: Hash,
+    #[serde(rename = "legId")]
+    pub leg_id: Hash,
+    pub amount: Amount,
+    pub reason: Text,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EvaluatePlanInput {
+    pub revision: Count,
+    pub digest: Hash,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BindPlanInput {
+    pub revision: Count,
+    pub digest: Hash,
+    pub nonce: Hash,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RejectIntentInput {
+    pub digest: Hash,
+    pub reason: Text,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateShareInput {
+    pub digest: Hash,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: Time,
+    #[serde(rename = "showAmount")]
+    pub show_amount: Flag,
+    #[serde(rename = "consentId")]
+    pub consent_id: Id,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifyShareInput {
+    pub token: Text,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssignIncidentInput {
+    pub rule: Text,
+    #[serde(rename = "subjectId")]
+    pub subject_id: Id,
+    #[serde(rename = "ownerId")]
+    pub owner_id: Id,
+    pub reason: Text,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResolveIncidentInput {
+    pub revision: Count,
+    #[serde(rename = "factId")]
+    pub fact_id: Hash,
+    pub reason: Text,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PauseRouteInput {
+    pub reason: Text,
+    pub revision: Count,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResumeRouteInput {
+    pub reason: Text,
+    pub revision: Count,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RevisionAck {
+    pub id: Id,
+    pub revision: Count,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ControlDecision {
+    pub id: Id,
+    pub rule: Text,
+    pub observed: Text,
+    pub threshold: Text,
+    #[serde(rename = "asOf")]
+    pub as_of: Time,
+    #[serde(rename = "nextStep")]
+    pub next_step: Text,
+    pub state: ControlDecisionState,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifiedReceipt {
+    pub version: Text,
+    #[serde(rename = "intentId")]
+    pub intent_id: Id,
+    pub digest: Hash,
+    #[serde(rename = "policyDigest")]
+    pub policy_digest: Hash,
+    #[serde(rename = "manifestDigest")]
+    pub manifest_digest: Hash,
+    #[serde(rename = "buildDigest")]
+    pub build_digest: Hash,
+    pub legs: Vec<ReceiptLeg>,
+    #[serde(rename = "feeAtoms")]
+    pub fee_atoms: Amount,
+    #[serde(rename = "sponsorAtoms")]
+    pub sponsor_atoms: Amount,
+    pub reconciliation: VerifiedReceiptReconciliation,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterChallengeRequest {
+    pub wallet: Address,
+    #[serde(rename = "orgName")]
+    pub org_name: Text,
+    pub kind: ProofKind,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterVerifyRequest {
+    #[serde(rename = "challengeId")]
+    pub challenge_id: Id,
+    pub signature: Payload,
+    #[serde(rename = "orgName")]
+    pub org_name: Text,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InviteChallengeRequest {
+    #[serde(rename = "orgId")]
+    pub org_id: Id,
+    pub wallet: Address,
+    #[serde(rename = "inviteToken")]
+    pub invite_token: Text,
+    pub kind: ProofKind,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InviteAcceptRequest {
+    #[serde(rename = "challengeId")]
+    pub challenge_id: Id,
+    pub signature: Payload,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SelectOrgRequest {
+    #[serde(rename = "orgId")]
+    pub org_id: Id,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateInvitationRequest {
+    pub wallet: Address,
+    pub role: Role,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: Time,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreatedInvitation {
+    pub invitation: InvitationSummary,
+    pub token: Text,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InvitationSummary {
+    pub id: Id,
+    #[serde(rename = "orgId")]
+    pub org_id: Id,
+    pub wallet: Address,
+    pub role: Role,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: Time,
+    #[serde(rename = "createdAt")]
+    pub created_at: Time,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrepareFundingRequest {
+    pub network: NetworkId,
+    pub asset: AssetId,
+    pub amount: Amount,
+    pub signer: Address,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreparationDetail {
+    pub id: Id,
+    #[serde(rename = "orgId")]
+    pub org_id: Id,
+    #[serde(rename = "treasuryId")]
+    pub treasury_id: Id,
+    #[serde(rename = "subjectId")]
+    pub subject_id: Id,
+    pub phase: Phase,
+    pub network: NetworkId,
+    pub signer: Address,
+    pub unsigned: Payload,
+    pub digest: Hash,
+    pub status: Text,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: Time,
+    pub closed: Flag,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BroadcastRequest {
+    #[serde(rename = "signedTxXdr")]
+    pub signed_tx_xdr: Payload,
+    pub network: NetworkId,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BroadcastResponse {
+    #[serde(rename = "preparationId")]
+    pub preparation_id: Id,
+    #[serde(rename = "txHash")]
+    pub tx_hash: Hash,
+    pub status: Text,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkAccountChallengeRequest {
+    #[serde(rename = "orgId")]
+    pub org_id: Id,
+    pub wallet: Address,
+    pub kind: ProofKind,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TreasuryMember {
+    #[serde(rename = "userId")]
+    pub user_id: Id,
+    pub role: TreasuryGrantRole,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TreasuryMemberInput {
+    pub role: TreasuryGrantRole,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TreasuryMemberChange {
+    #[serde(rename = "userId")]
+    pub user_id: Id,
+    pub role: TreasuryMemberState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Flag>,
 }

@@ -11,8 +11,10 @@ use orbitra_rail_axelar::command::{
     parse_hex32 as axelar_parse_hex32, AXELAR_STELLAR_CHAIN, ORBAX_DECIMALS,
 };
 use orbitra_rail_axelar::observe::compute_command_id as axelar_command_id;
+use orbitra_rail_axelar::registration::ManagerVerificationReport;
 use orbitra_rail_axelar::rpc::{AxelarRpcConfig, LiveItsRail, DEFAULT_AXELARSCAN_TESTNET_URL};
 use orbitra_rail_axelar::{ItsPrepareFixtureParams, ItsRail};
+use orbitra_rail_cctp::message::CctpError;
 use orbitra_rail_cctp::message::{
     base64_encode as cctp_b64, decode_stellar_strkey, hex_encode_prefixed as cctp_hex_prefixed,
     parse_evm_address_hex, stellar_testnet_network_hash, StellarAddressKind, SEPOLIA_DOMAIN,
@@ -20,13 +22,14 @@ use orbitra_rail_cctp::message::{
     STELLAR_TESTNET_DOMAIN, STELLAR_USDC_SAC,
 };
 use orbitra_rail_cctp::prepare::{
-    prepare_burn, prepare_funding, OutboundBurnConfig, PrepareFundingParams,
+    intent_digest, prepare_burn_once, prepare_funding, OutboundBurnConfig, PrepareFundingParams,
+    RecordedBurn,
 };
 use orbitra_rail_cctp::rpc::{
     CctpRpcConfig, LiveCircleRail, DEFAULT_IRIS_SANDBOX_URL, DEFAULT_SOROBAN_TESTNET_RPC,
 };
 use orbitra_rail_common::{
-    Action, EvidenceLevel, NetworkId, Phase, Prepared, Quote, QuoteRequest, RailV1,
+    Action, AttemptState, EvidenceLevel, NetworkId, Phase, Prepared, Quote, QuoteRequest, RailV1,
     RouteCapability, RouteId,
 };
 use orbitra_rail_layerzero::packet::{
@@ -36,6 +39,11 @@ use orbitra_rail_layerzero::rpc::{LayerZeroRpcConfig, LiveOftRail, DEFAULT_LZ_SC
 use orbitra_rail_layerzero::OftRail;
 use std::collections::BTreeSet;
 use std::time::Duration;
+use stellar_xdr::curr::{
+    Int128Parts, InvokeContractArgs, Limits, ReadXdr, ScAddress, ScSymbol, ScVal,
+    SorobanAuthorizationEntry, SorobanAuthorizedFunction, SorobanAuthorizedInvocation,
+    SorobanCredentials, WriteXdr,
+};
 
 pub const DEFAULT_LOCAL_VAULT_EVM: [u8; 20] = [0x22; 20];
 pub const DEFAULT_LZ_ENDPOINT_STELLAR: &str =
@@ -58,6 +66,9 @@ pub struct ApiRailConfig {
     pub lz_sepolia_oft: [u8; 20],
     pub axelar_its_gateway: String,
     pub axelar_token_id: [u8; 32],
+    /// Registered ORBAX identity from operator env; None keeps ITS observation unproven.
+    pub axelar_registration: Option<ManagerVerificationReport>,
+    pub axelar_epoch: [u8; 32],
     pub funding_source_eoa: String,
     pub live_probe_routes: bool,
     pub live_verified_routes: BTreeSet<String>,
@@ -97,6 +108,38 @@ impl Default for ApiRailConfig {
             .ok()
             .and_then(|v| axelar_parse_hex32(v.trim()).ok())
             .unwrap_or([0u8; 32]);
+        let env32 = |k: &str| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| axelar_parse_hex32(v.trim()).ok())
+        };
+        let env20 = |k: &str| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| parse_evm_bytes(v.trim()))
+        };
+        let axelar_epoch = env32("ORBITRA_AXELAR_EPOCH").unwrap_or([0u8; 32]);
+        let axelar_registration = match (
+            env32("ORBITRA_AXELAR_SALT"),
+            env32("ORBITRA_AXELAR_STELLAR_TOKEN"),
+            env32("ORBITRA_AXELAR_STELLAR_MANAGER"),
+            env20("ORBITRA_AXELAR_SEPOLIA_TOKEN"),
+            env20("ORBITRA_AXELAR_SEPOLIA_MANAGER"),
+        ) {
+            (Some(salt), Some(stellar_token), Some(stellar_manager), Some(st), Some(sm))
+                if axelar_token_id != [0u8; 32] =>
+            {
+                Some(ManagerVerificationReport {
+                    token_id: axelar_token_id,
+                    salt,
+                    stellar_token,
+                    stellar_manager,
+                    sepolia_token: st,
+                    sepolia_manager: sm,
+                })
+            }
+            _ => None,
+        };
         let funding_source_eoa = std::env::var("ORBITRA_FUNDING_EOA")
             .unwrap_or_default()
             .trim()
@@ -163,6 +206,8 @@ impl Default for ApiRailConfig {
             lz_sepolia_oft,
             axelar_its_gateway,
             axelar_token_id,
+            axelar_registration,
+            axelar_epoch,
             funding_source_eoa,
             live_probe_routes,
             live_verified_routes,
@@ -214,6 +259,11 @@ fn build_oft_client(cfg: &BackendConfig, org_id: &str) -> Result<LiveOftRail, St
         lz_scan_base_url: cfg.rails.lz_scan_base_url.clone(),
         soroban_rpc_url: cfg.rails.soroban_rpc_url.clone(),
         sepolia_rpc_url: cfg.rails.sepolia_rpc_url.clone(),
+        sepolia_oft: if cfg.rails.lz_sepolia_oft == [0u8; 20] {
+            String::new()
+        } else {
+            lz_hex_prefixed(&cfg.rails.lz_sepolia_oft)
+        },
         timeout: Duration::from_secs(5),
         retry_delays: vec![Duration::from_millis(200)],
         oft_contract: cfg.rails.lz_oft_contract.clone(),
@@ -232,6 +282,8 @@ fn build_its_client(cfg: &BackendConfig, org_id: &str) -> Result<LiveItsRail, St
         timeout: Duration::from_secs(5),
         retry_delays: vec![Duration::from_millis(200)],
         its_gateway: cfg.rails.axelar_its_gateway.clone(),
+        registration: cfg.rails.axelar_registration.clone(),
+        epoch: cfg.rails.axelar_epoch,
         token_id: cfg.rails.axelar_token_id,
         org_id: org_id.to_owned(),
         policy_native_cap: 5_000_000,
@@ -830,6 +882,179 @@ pub fn encode_bound_intent_scval(bound: &orbitra_rail_common::BoundIntent) -> Op
     Some(out)
 }
 
+const STELLAR_XLM_SAC: &str = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+
+/// The RPC proposes what the signer's wallet will authorize, so nothing it returns is trusted:
+/// at most one source-account entry, over exactly the call tree the server expects. Address
+/// credentials are never taken from the RPC; the server builds those itself. `None` rejects.
+fn checked_auth(
+    returned: Option<&serde_json::Value>,
+    expected: impl Fn(&SorobanAuthorizedInvocation) -> bool,
+) -> Option<Vec<SorobanAuthorizationEntry>> {
+    let Some(returned) = returned else {
+        return Some(Vec::new());
+    };
+    let items = returned.as_array()?;
+    if items.len() > 1 {
+        return None;
+    }
+    items
+        .iter()
+        .map(|item| {
+            let entry =
+                SorobanAuthorizationEntry::from_xdr_base64(item.as_str()?, Limits::len(128 * 1024))
+                    .ok()?;
+            (entry.credentials == SorobanCredentials::SourceAccount
+                && expected(&entry.root_invocation))
+            .then_some(entry)
+        })
+        .collect()
+}
+
+fn contract_call(
+    contract: ScAddress,
+    function: &str,
+    args: Vec<ScVal>,
+    sub_invocations: Vec<SorobanAuthorizedInvocation>,
+) -> Option<SorobanAuthorizedInvocation> {
+    Some(SorobanAuthorizedInvocation {
+        function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+            contract_address: contract,
+            function_name: ScSymbol(function.try_into().ok()?),
+            args: args.try_into().ok()?,
+        }),
+        sub_invocations: sub_invocations.try_into().ok()?,
+    })
+}
+
+/// The OFT and ITS rails also take the native fee from the operator, so `dispatch` on those
+/// routes carries `rail.send_*` and one XLM transfer below the root.
+struct OperatorFee {
+    rail: ScAddress,
+    function: &'static str,
+    rail_args: Vec<ScVal>,
+    operator: ScAddress,
+    to: ScAddress,
+    cap: i128,
+    /// ITS pays the whole cap; OFT pays the endpoint's quote, at most the cap.
+    exact: bool,
+}
+
+impl OperatorFee {
+    fn matches(&self, subs: &[SorobanAuthorizedInvocation]) -> bool {
+        // The quoted amount is the only value read from the RPC's tree.
+        let Some(amount) = subs
+            .first()
+            .and_then(|rail| rail.sub_invocations.first())
+            .and_then(|transfer| match &transfer.function {
+                SorobanAuthorizedFunction::ContractFn(c) => match c.args.last()? {
+                    ScVal::I128(v) => Some((i128::from(v.hi) << 64) | i128::from(v.lo)),
+                    _ => None,
+                },
+                _ => None,
+            })
+        else {
+            return false;
+        };
+        if amount <= 0 || amount > self.cap || (self.exact && amount != self.cap) {
+            return false;
+        }
+        let tree = || {
+            let transfer = contract_call(
+                strkey_to_sc_address(STELLAR_XLM_SAC)?,
+                "transfer",
+                vec![
+                    ScVal::Address(self.operator.clone()),
+                    ScVal::Address(self.to.clone()),
+                    ScVal::I128(Int128Parts {
+                        hi: (amount >> 64) as i64,
+                        lo: amount as u64,
+                    }),
+                ],
+                Vec::new(),
+            )?;
+            contract_call(
+                self.rail.clone(),
+                self.function,
+                self.rail_args.clone(),
+                vec![transfer],
+            )
+        };
+        tree().is_some_and(|rail| subs == [rail])
+    }
+}
+
+/// `None` for routes whose rail takes nothing from the operator, and when the rail is unknown;
+/// either way no sub-invocation is then accepted.
+fn dispatch_operator_fee(
+    signer: &str,
+    treasury: &str,
+    bound: &orbitra_rail_common::BoundIntent,
+    rails: &[String],
+    oft_endpoint: &str,
+) -> Option<OperatorFee> {
+    // Mirrors `resolve_rail` in the treasury policy contract.
+    let index = match (bound.route, rails.len()) {
+        (3, 2 | 3) => 1,
+        (3, 4) => 2,
+        (4, 3) => 2,
+        (4, 4) => 3,
+        _ => return None,
+    };
+    let oft = bound.route == 3;
+    let rail = strkey_to_sc_address(rails.get(index)?)?;
+    let operator = strkey_to_sc_address(signer)?;
+    let intent =
+        ScVal::from_xdr(encode_bound_intent_scval(bound)?, Limits::len(128 * 1024)).ok()?;
+    Some(OperatorFee {
+        to: if oft {
+            strkey_to_sc_address(oft_endpoint)?
+        } else {
+            rail.clone()
+        },
+        function: if oft { "send_oft" } else { "send_its" },
+        rail_args: vec![
+            ScVal::Address(strkey_to_sc_address(treasury)?),
+            intent,
+            ScVal::Address(operator.clone()),
+        ],
+        operator,
+        rail,
+        cap: bound.native_cap,
+        exact: !oft,
+    })
+}
+
+/// 5 XLM: far above a real testnet invoke or deploy, far below the u32 maximum.
+const DEFAULT_MAX_TX_FEE_STROOPS: u32 = 50_000_000;
+
+/// A set but unreadable ceiling refuses every transaction rather than fall back to the default.
+fn parse_fee_ceiling(raw: Option<&str>) -> u32 {
+    match raw.map(str::trim) {
+        None | Some("") => DEFAULT_MAX_TX_FEE_STROOPS,
+        Some(v) => v.parse().unwrap_or(0),
+    }
+}
+
+/// The transaction fee to sign for a simulated `min_fee`, or None above the operator ceiling.
+/// The RPC is untrusted here: the signed fee is all the network may charge the signer.
+fn capped_tx_fee(min_fee: u64) -> Option<u32> {
+    let ceiling = parse_fee_ceiling(
+        std::env::var_os("ORBITRA_MAX_SOROBAN_FEE_STROOPS")
+            .as_ref()
+            .map(|v| v.to_str().unwrap_or("invalid")),
+    );
+    let fee = u32::try_from(min_fee.saturating_add(100))
+        .ok()
+        .filter(|fee| *fee <= ceiling);
+    if fee.is_none() {
+        eprintln!(
+            "orbitra-api refused simulated fee: min_resource_fee={min_fee} ceiling={ceiling}"
+        );
+    }
+    fee
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_soroban_invoke_tx_xdr(
     signer_pk: &[u8; 32],
@@ -878,9 +1103,43 @@ fn build_soroban_invoke_tx_xdr(
 pub async fn try_prepare_soroban_invoke_xdr(
     soroban_rpc_url: &str,
     signer: &str,
+    contract: &str,
+    fn_name: &str,
+    args: &[Vec<u8>],
+) -> Option<String> {
+    try_prepare_soroban_invoke_with_auth(soroban_rpc_url, signer, contract, fn_name, args, &[])
+        .await
+}
+
+/// With `auth`, the simulation enforces those entries and the envelope carries exactly them.
+pub async fn try_prepare_soroban_invoke_with_auth(
+    soroban_rpc_url: &str,
+    signer: &str,
     treasury_contract: &str,
     fn_name: &str,
     args: &[Vec<u8>],
+    auth: &[Vec<u8>],
+) -> Option<String> {
+    prepare_invoke(
+        soroban_rpc_url,
+        signer,
+        treasury_contract,
+        fn_name,
+        args,
+        auth,
+        None,
+    )
+    .await
+}
+
+async fn prepare_invoke(
+    soroban_rpc_url: &str,
+    signer: &str,
+    treasury_contract: &str,
+    fn_name: &str,
+    args: &[Vec<u8>],
+    auth: &[Vec<u8>],
+    fee: Option<OperatorFee>,
 ) -> Option<String> {
     let url = soroban_rpc_url.trim();
     if !url.starts_with("http://") && !url.starts_with("https://") {
@@ -941,7 +1200,7 @@ pub async fn try_prepare_soroban_invoke_xdr(
         &contract_id,
         fn_name,
         args,
-        &[],
+        auth,
         None,
     );
     let sim_req = serde_json::json!({
@@ -971,21 +1230,33 @@ pub async fn try_prepare_soroban_invoke_xdr(
         serde_json::Value::Number(n) => n.as_u64()?,
         _ => return None,
     };
-    let mut auth_entries = Vec::new();
-    if let Some(first_res) = res
-        .get("results")
-        .and_then(|v| v.as_array())
-        .and_then(|a| a.first())
-    {
-        if let Some(auth_arr) = first_res.get("auth").and_then(|v| v.as_array()) {
-            for item in auth_arr {
-                if let Some(b) = item.as_str().and_then(base64_decode) {
-                    auth_entries.push(b);
+    let auth_entries = if auth.is_empty() {
+        let limits = Limits::len(128 * 1024);
+        let call_args = args
+            .iter()
+            .map(|a| ScVal::from_xdr(a, limits.clone()).ok())
+            .collect::<Option<Vec<_>>>()?;
+        let root = contract_call(
+            strkey_to_sc_address(treasury_contract)?,
+            fn_name,
+            call_args,
+            Vec::new(),
+        )?;
+        let returned = res.get("results").and_then(|r| r.get(0)?.get("auth"));
+        checked_auth(returned, |got| {
+            got.function == root.function
+                && match &fee {
+                    Some(fee) => fee.matches(got.sub_invocations.as_slice()),
+                    None => got.sub_invocations.is_empty(),
                 }
-            }
-        }
-    }
-    let total_fee = 100u32.saturating_add(u32::try_from(min_fee).unwrap_or(u32::MAX));
+        })?
+        .iter()
+        .map(|e| e.to_xdr(limits.clone()).ok())
+        .collect::<Option<Vec<_>>>()?
+    } else {
+        auth.to_vec()
+    };
+    let total_fee = capped_tx_fee(min_fee)?;
     let final_tx = build_soroban_invoke_tx_xdr(
         &signer_pk,
         total_fee,
@@ -1050,9 +1321,9 @@ pub async fn try_prepare_create_treasury_xdr(
         AccountId, ContractExecutable, ContractIdPreimage, ContractIdPreimageFromAddress,
         CreateContractArgsV2, Hash, HostFunction, InvokeHostFunctionOp, LedgerEntryData, LedgerKey,
         LedgerKeyAccount, Limits, Memo, Operation, OperationBody, Preconditions, PublicKey,
-        ReadXdr, ScAddress, ScBytes, ScVal, ScVec, SequenceNumber, SorobanAuthorizationEntry,
-        SorobanTransactionData, Transaction, TransactionEnvelope, TransactionExt,
-        TransactionV1Envelope, Uint256, VecM, WriteXdr,
+        ReadXdr, ScAddress, ScBytes, ScVal, ScVec, SequenceNumber, SorobanTransactionData,
+        Transaction, TransactionEnvelope, TransactionExt, TransactionV1Envelope, Uint256, VecM,
+        WriteXdr,
     };
 
     let url = soroban_rpc_url.trim();
@@ -1195,24 +1466,28 @@ pub async fn try_prepare_create_treasury_xdr(
         serde_json::Value::Number(n) => n.as_u64()?,
         _ => return None,
     };
-    let mut auth_entries: Vec<SorobanAuthorizationEntry> = Vec::new();
-    if let Some(auth_arr) = res
-        .get("results")
-        .and_then(|v| v.as_array())
-        .and_then(|a| a.first())
-        .and_then(|r| r.get("auth"))
-        .and_then(|v| v.as_array())
-    {
-        for item in auth_arr {
-            let s = item.as_str()?;
-            let entry = SorobanAuthorizationEntry::from_xdr_base64(s, limits.clone()).ok()?;
-            auth_entries.push(entry);
-        }
-    }
+    // Deploying authorizes the create itself; the constructor's `require_auth` hangs under it, or
+    // stands alone as the constructor call.
+    let HostFunction::CreateContractV2(create) = &host_fn else {
+        return None;
+    };
+    let constructor = contract_call(
+        strkey_to_sc_address(&expected_contract_id)?,
+        "__constructor",
+        create.constructor_args.to_vec(),
+        Vec::new(),
+    )?;
+    let deploy = SorobanAuthorizedFunction::CreateContractV2HostFn(create.clone());
+    let returned = res.get("results").and_then(|r| r.get(0)?.get("auth"));
+    let auth_entries = checked_auth(returned, |got| {
+        let subs = got.sub_invocations.as_slice();
+        *got == constructor
+            || (got.function == deploy && (subs.is_empty() || subs == [constructor.clone()]))
+    })?;
     let final_env = TransactionEnvelope::Tx(TransactionV1Envelope {
         tx: Transaction {
             source_account: stellar_xdr::curr::MuxedAccount::Ed25519(Uint256(signer_pk)),
-            fee: 100u32.saturating_add(u32::try_from(min_fee).unwrap_or(u32::MAX)),
+            fee: capped_tx_fee(min_fee)?,
             seq_num: SequenceNumber(next_seq),
             cond: Preconditions::None,
             memo: Memo::None,
@@ -1237,15 +1512,19 @@ pub async fn try_prepare_soroban_xdr(
     signer: &str,
     treasury_contract: &str,
     bound: &orbitra_rail_common::BoundIntent,
+    rails: &[String],
+    oft_endpoint: &str,
 ) -> Option<String> {
     let operator_scval = encode_sc_address(signer)?;
     let intent_scval = encode_bound_intent_scval(bound)?;
-    try_prepare_soroban_invoke_xdr(
+    prepare_invoke(
         soroban_rpc_url,
         signer,
         treasury_contract,
         "dispatch",
         &[operator_scval, intent_scval],
+        &[],
+        dispatch_operator_fee(signer, treasury_contract, bound, rails, oft_endpoint),
     )
     .await
 }
@@ -1305,6 +1584,101 @@ pub async fn fetch_sepolia_usdc_allowance(
     u128::from_str_radix(trimmed, 16).map_err(|_| "sepolia rpc result malformed".to_owned())
 }
 
+/// Record the treasury's USDC balance and ledger before a CCTP burn is signed, durably, keyed by
+/// preparation id. The indexer (a separate process) reads it back by the preparation's tx hash.
+/// Soroban RPC has no historical reads, so without this a live observation can never check the burn
+/// delta. The caller must fail closed on Err (including no database).
+pub async fn snapshot_pre_burn(
+    cfg: &BackendConfig,
+    pool: Option<&sqlx::PgPool>,
+    org_id: &str,
+    preparation_id: &str,
+    burner: &str,
+) -> Result<(), String> {
+    let pool = pool.ok_or("no durable store for pre-burn snapshot")?;
+    let (balance, ledger) = build_cctp_client(cfg)?.read_pre_burn(burner).await?;
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+    sqlx::query("SET LOCAL ROLE orbitra_runtime")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+    sqlx::query(
+        "INSERT INTO orb_burn_snapshot (preparation_id, org_id, burner, asset, balance, ledger_seq) \
+         VALUES ($1::uuid, $2::uuid, $3, $4, $5::numeric, $6) ON CONFLICT (preparation_id) DO NOTHING",
+    )
+    .bind(preparation_id)
+    .bind(org_id)
+    .bind(burner)
+    .bind(crate::treasury::STELLAR_USDC_ASSET_ID)
+    .bind(balance.to_string())
+    .bind(ledger as i64)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| e.to_string())
+}
+
+/// A burn is already recorded for this intent when any non-failed Stellar dispatch attempt exists.
+/// `Some(true)` = a prior attempt has no tx hash (outcome unknown), `Some(false)` = known burn.
+pub fn burn_already_recorded(agg: &IntentAggregate) -> Option<bool> {
+    let prior: Vec<_> = agg
+        .attempts
+        .iter()
+        .filter(|a| {
+            a.phase == Phase::Dispatch
+                && a.network == NetworkId::StellarTestnet
+                && a.state != AttemptState::FailedSource
+        })
+        .collect();
+    if prior.is_empty() {
+        return None;
+    }
+    let hashless = prior.iter().any(|a| {
+        !(matches!(a.state, AttemptState::Submitted | AttemptState::Finalized)
+            && agg
+                .chain_txs
+                .iter()
+                .any(|t| t.network == NetworkId::StellarTestnet))
+    });
+    Some(hashless)
+}
+
+/// Prior burn attempts for this intent, read from the persisted attempts (written at prepare,
+/// before any submit). A lost submit response leaves the attempt without a hash (tx None) so a
+/// retry is refused; only an attempt that definitively failed at the source is forgotten.
+pub fn recorded_burns(
+    agg: &IntentAggregate,
+    bound: &orbitra_rail_common::BoundIntent,
+) -> Vec<RecordedBurn> {
+    let Ok(digest) = intent_digest(bound) else {
+        return Vec::new();
+    };
+    agg.attempts
+        .iter()
+        .filter(|a| {
+            a.phase == Phase::Dispatch
+                && a.network == NetworkId::StellarTestnet
+                && a.state != AttemptState::FailedSource
+        })
+        .map(|a| RecordedBurn {
+            digest,
+            tx_hash: matches!(a.state, AttemptState::Submitted | AttemptState::Finalized)
+                .then(|| {
+                    agg.chain_txs
+                        .iter()
+                        .find(|t| t.network == NetworkId::StellarTestnet)
+                        .map(|t| t.tx_hash.clone())
+                })
+                .flatten(),
+        })
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_dispatch_payload(
     cfg: &BackendConfig,
@@ -1353,12 +1727,18 @@ pub async fn prepare_dispatch_payload(
                 reference_deposit: ref_dep,
                 expires_at: expires_at.to_owned(),
             };
-            match prepare_burn(&normalized_bound, &burn_cfg, now_secs) {
+            let recorded = recorded_burns(agg, &normalized_bound);
+            match prepare_burn_once(&normalized_bound, &burn_cfg, now_secs, &recorded) {
                 Ok(mut bundle) => {
                     bundle.prepared.digest = agg.intent.digest.clone();
                     let unsigned_b64 = bundle.prepared.unsigned.clone();
                     Ok(Some((bundle.prepared, unsigned_b64)))
                 }
+                // A burn attempt already exists: never prepare a second one; resolve the original.
+                Err(CctpError::SecondBurn) if recorded.iter().any(|r| r.tx_hash.is_none()) => {
+                    Err(crate::treasury::submission_unknown_err(trace_id))
+                }
+                Err(CctpError::SecondBurn) => Err(crate::treasury::state_conflict(trace_id)),
                 Err(_) if strict_live => Err(ApiError::dependency_unavailable(trace_id)),
                 Err(_) => Ok(None),
             }
@@ -1658,6 +2038,8 @@ pub async fn prepare_dispatch_payload(
                 signer,
                 &t_row.treasury.contract,
                 &normalized_bound,
+                &cfg.rails.r3_default_rails,
+                &cfg.rails.lz_stellar_endpoint,
             )
             .await
             {
@@ -1834,6 +2216,7 @@ mod tests {
             funded_at_secs: None,
             action_failed: false,
             last_action_attempt: 0,
+            proposer_auth: None,
         };
         let t_row = TreasuryRow {
             row_no: 1,
@@ -1911,6 +2294,56 @@ mod tests {
             .unwrap()
             .expect("prepares real SOROBAN/CCTP/BURN/1 payload");
         assert!(prepared.unsigned.starts_with("U09ST0JBTi9DQ1RQL0JVUk4vMQ"));
+
+        // Retry after a lost submit response must not burn twice (burn_once guard).
+        let attempt =
+            |state: orbitra_rail_common::AttemptState| orbitra_rail_common::ExecutionAttempt {
+                id: "11111111-1111-4111-8111-700000000001".to_owned(),
+                org_id: agg.intent.org_id.clone(),
+                intent_id: agg.intent.id.clone(),
+                phase: Phase::Dispatch,
+                sequence: 1,
+                signer: agg.bound.proposer.clone(),
+                network: NetworkId::StellarTestnet,
+                unsigned_hash: "0x00".to_owned(),
+                expires_at: "2026-12-20T00:00:00Z".to_owned(),
+                state,
+            };
+        let retry = |a: &IntentAggregate| {
+            rt.block_on(prepare_dispatch_payload(
+                &local_cfg,
+                a,
+                &quote,
+                [0x44; 32],
+                &t_row,
+                &a.bound.proposer,
+                "11111111-1111-4111-8111-700000000002",
+                1_800_000_000,
+                "2026-12-20T00:00:00Z",
+                "0x01",
+            ))
+        };
+        for st in [
+            orbitra_rail_common::AttemptState::Prepared,
+            orbitra_rail_common::AttemptState::SubmissionUnknown,
+        ] {
+            let mut again = agg.clone();
+            again.attempts.push(attempt(st));
+            let err = retry(&again).expect_err("unknown burn must block a second prepare");
+            assert_eq!(err.status, axum::http::StatusCode::CONFLICT);
+            assert!(format!("{:?}", err.body.code).contains("SubmissionUnknown"));
+        }
+        let mut submitted = agg.clone();
+        submitted
+            .attempts
+            .push(attempt(orbitra_rail_common::AttemptState::Submitted));
+        assert!(retry(&submitted).is_err());
+        // A definitive source failure is the only state that frees the intent for a new burn.
+        let mut failed = agg.clone();
+        failed
+            .attempts
+            .push(attempt(orbitra_rail_common::AttemptState::FailedSource));
+        assert!(retry(&failed).unwrap().is_some());
     }
 
     #[test]
@@ -1993,6 +2426,7 @@ mod tests {
             funded_at_secs: None,
             action_failed: false,
             last_action_attempt: 0,
+            proposer_auth: None,
         };
         let t_row = TreasuryRow {
             row_no: 1,
@@ -2040,6 +2474,19 @@ mod tests {
         assert_eq!(parsed["contractTarget"], SEPOLIA_MESSENGER);
         assert!(parsed["data"].as_str().is_some_and(|d| d.starts_with("0x")));
         assert_eq!(parsed["recipient"], treasury_c);
+        // A62 RISK-11: the payload this function really produced decodes to the approved intent.
+        crate::prep_r3::verify_signing_payload(
+            &prepared.unsigned,
+            &crate::prep_r3::PayloadExpectation {
+                bound: &agg.bound,
+                quote: &quote,
+                intent: &agg.intent,
+                signer: "0x1111111111111111111111111111111111111111",
+                treasury_contract: treasury_c,
+                soroban_method: "dispatch",
+            },
+        )
+        .expect("real inbound envelope matches approved intent");
     }
 
     #[test]
@@ -2106,6 +2553,8 @@ mod tests {
                 "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
                 "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
                 &bound,
+                &[],
+                DEFAULT_LZ_ENDPOINT_STELLAR,
             ))
             .expect("assembled XDR");
         let raw = base64_decode(&xdr_b64).expect("base64");
@@ -2486,6 +2935,7 @@ mod tests {
             funded_at_secs: None,
             action_failed: false,
             last_action_attempt: 0,
+            proposer_auth: None,
         };
         let t_row = TreasuryRow {
             row_no: 1,
@@ -2568,5 +3018,312 @@ mod tests {
         assert_eq!(parsed_dispatch["signer"], explicit_signer);
         assert_eq!(parsed_dispatch["method"], "depositForBurnWithHook");
         assert_eq!(parsed_dispatch["to"], SEPOLIA_MESSENGER);
+    }
+
+    const AUTH_ADMIN: &str = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+    const AUTH_CONTRACT: &str = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
+
+    /// Loopback Soroban RPC whose simulation returns `auth` verbatim.
+    fn mock_rpc_with_auth(auth: &[String]) -> String {
+        mock_rpc_with_fee("1", auth)
+    }
+
+    fn mock_rpc_with_fee(min_fee: &'static str, auth: &[String]) -> String {
+        use stellar_xdr::curr::*;
+        let entry = LedgerEntryData::Account(AccountEntry {
+            account_id: AccountId(PublicKey::PublicKeyTypeEd25519(Uint256([0; 32]))),
+            balance: 1,
+            seq_num: SequenceNumber(1),
+            num_sub_entries: 0,
+            inflation_dest: None,
+            flags: 0,
+            home_domain: Default::default(),
+            thresholds: Thresholds([1, 0, 0, 0]),
+            signers: Default::default(),
+            ext: AccountEntryExt::V0,
+        })
+        .to_xdr_base64(Limits::none())
+        .unwrap();
+        let data = SorobanTransactionData {
+            ext: SorobanTransactionDataExt::V0,
+            resources: SorobanResources {
+                footprint: Default::default(),
+                instructions: 1,
+                disk_read_bytes: 1,
+                write_bytes: 1,
+            },
+            resource_fee: 1,
+        }
+        .to_xdr_base64(Limits::none())
+        .unwrap();
+        let auth = serde_json::to_string(auth).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock rpc");
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buf = vec![0u8; 16384];
+                let n = stream.read(&mut buf).expect("read");
+                let body = if String::from_utf8_lossy(&buf[..n]).contains("getLedgerEntries") {
+                    format!(r#"{{"result":{{"entries":[{{"xdr":"{entry}"}}]}}}}"#)
+                } else {
+                    format!(
+                        r#"{{"result":{{"minResourceFee":"{min_fee}","transactionData":"{data}","results":[{{"auth":{auth}}}]}}}}"#
+                    )
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(resp.as_bytes()).expect("write");
+            }
+        });
+        url
+    }
+
+    fn call_of(
+        contract: &str,
+        function: &str,
+        args: Vec<stellar_xdr::curr::ScVal>,
+        subs: Vec<stellar_xdr::curr::SorobanAuthorizedInvocation>,
+    ) -> stellar_xdr::curr::SorobanAuthorizedInvocation {
+        use stellar_xdr::curr::*;
+        SorobanAuthorizedInvocation {
+            function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+                contract_address: strkey_to_sc_address(contract).unwrap(),
+                function_name: ScSymbol(function.try_into().unwrap()),
+                args: args.try_into().unwrap(),
+            }),
+            sub_invocations: subs.try_into().unwrap(),
+        }
+    }
+
+    fn source_entry(root: stellar_xdr::curr::SorobanAuthorizedInvocation) -> String {
+        use stellar_xdr::curr::*;
+        SorobanAuthorizationEntry {
+            credentials: SorobanCredentials::SourceAccount,
+            root_invocation: root,
+        }
+        .to_xdr_base64(Limits::none())
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn rpc_auth_entries_must_match_the_requested_call() {
+        use stellar_xdr::curr::*;
+        let arg = ScVal::U32(1);
+        let args = [ScVal::U32(1).to_xdr(Limits::none()).unwrap()];
+        let good = call_of(AUTH_CONTRACT, "reserve", vec![arg.clone()], vec![]);
+        let drain = call_of(
+            DEFAULT_AXELAR_ITS_STELLAR,
+            "transfer",
+            vec![arg.clone()],
+            vec![],
+        );
+        let foreign = SorobanAuthorizationEntry {
+            credentials: SorobanCredentials::Address(SorobanAddressCredentials {
+                address: strkey_to_sc_address(AUTH_ADMIN).unwrap(),
+                nonce: 1.into(),
+                signature_expiration_ledger: 100,
+                signature: ScVal::Void,
+            }),
+            root_invocation: good.clone(),
+        }
+        .to_xdr_base64(Limits::none())
+        .unwrap();
+        let bad: Vec<(&str, Vec<String>)> = vec![
+            (
+                "contract",
+                vec![source_entry(call_of(
+                    DEFAULT_AXELAR_ITS_STELLAR,
+                    "reserve",
+                    vec![arg.clone()],
+                    vec![],
+                ))],
+            ),
+            (
+                "function",
+                vec![source_entry(call_of(
+                    AUTH_CONTRACT,
+                    "upgrade",
+                    vec![arg.clone()],
+                    vec![],
+                ))],
+            ),
+            (
+                "args",
+                vec![source_entry(call_of(
+                    AUTH_CONTRACT,
+                    "reserve",
+                    vec![ScVal::U32(2)],
+                    vec![],
+                ))],
+            ),
+            (
+                "sub-invocation",
+                vec![source_entry(call_of(
+                    AUTH_CONTRACT,
+                    "reserve",
+                    vec![arg.clone()],
+                    vec![drain],
+                ))],
+            ),
+            ("address credentials", vec![foreign]),
+            (
+                "extra entry",
+                vec![source_entry(good.clone()), source_entry(good.clone())],
+            ),
+            ("garbage", vec!["AAAA".to_owned()]),
+        ];
+        for (case, auth) in bad {
+            let url = mock_rpc_with_auth(&auth);
+            let xdr =
+                try_prepare_soroban_invoke_xdr(&url, AUTH_ADMIN, AUTH_CONTRACT, "reserve", &args)
+                    .await;
+            assert!(xdr.is_none(), "accepted wrong {case}");
+        }
+        let url = mock_rpc_with_auth(&[source_entry(good)]);
+        assert!(
+            try_prepare_soroban_invoke_xdr(&url, AUTH_ADMIN, AUTH_CONTRACT, "reserve", &args)
+                .await
+                .is_some()
+        );
+
+        let url = mock_rpc_with_auth(&[source_entry(call_of(
+            AUTH_CONTRACT,
+            "transfer",
+            vec![arg],
+            vec![],
+        ))]);
+        let created = try_prepare_create_treasury_xdr(
+            &url,
+            AUTH_ADMIN,
+            [1; 32],
+            [2; 32],
+            &[AUTH_ADMIN.to_owned()],
+            &[AUTH_ADMIN.to_owned()],
+            [3; 32],
+            &[AUTH_CONTRACT.to_owned()],
+        )
+        .await;
+        assert!(
+            created.is_none(),
+            "create treasury accepted a foreign authorization"
+        );
+    }
+
+    #[tokio::test]
+    async fn simulated_fee_above_ceiling_is_refused() {
+        use stellar_xdr::curr::ScVal;
+        let args = [ScVal::U32(1).to_xdr(Limits::none()).unwrap()];
+        let good = source_entry(call_of(
+            AUTH_CONTRACT,
+            "reserve",
+            vec![ScVal::U32(1)],
+            vec![],
+        ));
+        // Default ceiling is 50_000_000 stroops, inclusion fee of 100 included.
+        for (min_fee, ok) in [
+            ("49999900", true),
+            ("49999901", false),
+            ("18446744073709551615", false),
+        ] {
+            let url = mock_rpc_with_fee(min_fee, std::slice::from_ref(&good));
+            let xdr =
+                try_prepare_soroban_invoke_xdr(&url, AUTH_ADMIN, AUTH_CONTRACT, "reserve", &args)
+                    .await;
+            assert_eq!(xdr.is_some(), ok, "invoke with {min_fee}");
+        }
+        for (min_fee, ok) in [("1", true), ("1000000000", false)] {
+            let url = mock_rpc_with_fee(min_fee, &[]);
+            let created = try_prepare_create_treasury_xdr(
+                &url,
+                AUTH_ADMIN,
+                [1; 32],
+                [2; 32],
+                &[AUTH_ADMIN.to_owned()],
+                &[AUTH_ADMIN.to_owned()],
+                [3; 32],
+                &[AUTH_CONTRACT.to_owned()],
+            )
+            .await;
+            assert_eq!(created.is_some(), ok, "create treasury with {min_fee}");
+        }
+    }
+
+    #[test]
+    fn fee_ceiling_env_value_fails_closed() {
+        assert_eq!(parse_fee_ceiling(None), 50_000_000);
+        assert_eq!(parse_fee_ceiling(Some(" ")), 50_000_000);
+        assert_eq!(parse_fee_ceiling(Some("2000")), 2_000);
+        assert_eq!(parse_fee_ceiling(Some("5 XLM")), 0);
+        assert_eq!(parse_fee_ceiling(Some("-1")), 0);
+    }
+
+    #[test]
+    fn dispatch_accepts_only_the_rail_fee_below_the_root() {
+        use stellar_xdr::curr::*;
+        let rails: Vec<String> = (1..=3u8)
+            .map(|n| stellar_strkey::Contract([n; 32]).to_string())
+            .collect();
+        let bound = BoundIntent {
+            epoch: [1; 32],
+            org: [2; 16],
+            treasury: AUTH_CONTRACT.to_owned(),
+            network_hash: stellar_testnet_network_hash(),
+            version: 1,
+            policy_hash: [3; 32],
+            proposer: AUTH_ADMIN.to_owned(),
+            grant_id: [0; 32],
+            route: 3,
+            chain_id: 11_155_111,
+            source_asset: STELLAR_USDC_ASSET_ID.to_owned(),
+            destination_asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
+            gross: 10_000_000,
+            beneficiary: [0x12; 20],
+            action: 1,
+            handler: [0; 20],
+            minimum: 9_900_000,
+            fee_cap: 100_000,
+            native_cap: 500,
+            quote_hash: [4; 32],
+            nonce: [5; 32],
+            deadline: 1_797_600_000,
+        };
+        for (route, index, function, to) in [
+            (3, 1, "send_oft", DEFAULT_LZ_ENDPOINT_STELLAR),
+            (4, 2, "send_its", rails[2].as_str()),
+        ] {
+            let mut bound = bound.clone();
+            bound.route = route;
+            let fee = dispatch_operator_fee(
+                AUTH_ADMIN,
+                AUTH_CONTRACT,
+                &bound,
+                &rails,
+                DEFAULT_LZ_ENDPOINT_STELLAR,
+            )
+            .expect("fee");
+            let address = |a: &str| ScVal::Address(strkey_to_sc_address(a).unwrap());
+            let tree = |rail: &str, to: &str, amount: u64| {
+                let amount = ScVal::I128(Int128Parts { hi: 0, lo: amount });
+                let transfer = call_of(
+                    STELLAR_XLM_SAC,
+                    "transfer",
+                    vec![address(AUTH_ADMIN), address(to), amount],
+                    vec![],
+                );
+                let args = fee.rail_args.clone();
+                vec![call_of(rail, function, args, vec![transfer])]
+            };
+            let rail = rails[index].as_str();
+            assert!(fee.matches(&tree(rail, to, 500)));
+            assert_eq!(fee.matches(&tree(rail, to, 499)), route == 3);
+            assert!(!fee.matches(&tree(rail, to, 501)));
+            assert!(!fee.matches(&tree(rail, AUTH_CONTRACT, 500)));
+            assert!(!fee.matches(&tree(&rails[0], to, 500)));
+            assert!(!fee.matches(&[]));
+        }
+        assert!(dispatch_operator_fee(AUTH_ADMIN, AUTH_CONTRACT, &bound, &[], "").is_none());
     }
 }

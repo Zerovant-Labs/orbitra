@@ -1,0 +1,12 @@
+{
+  "case": "B2B-15",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "3dd2eb0",
+  "branch": "work/A66/g1",
+  "result": "PASS (local, in-process router and in-memory backend)",
+  "test": "cargo test -p orbitra-api a66::b2b_15_balanced_journals_export_all_pages_under_concurrent_writes",
+  "expected": "five INV-1042 decisions (ACCEPT, DISPUTE, RESOLVE, ACCEPT partial 6000000 of 9900000 received, CLOSE) export over three pages of two under one pinned cut; a decision and ledger rows written between pages never enter or shift the pages; each settled leg shows gross 1000000, fee 10000, net 990000, received 9900000, liability 0 (COMPLETED) or 9900000 (CLAIM_FUNDED), source and destination tx refs, debits equal credits per asset; cursor bound to actor and filter (400 for another user), other tenant 404; changed posting under the same key returns LEDGER_IDEMPOTENCY_CONFLICT and leaves ledger and receipt unchanged; fee above gross rejected",
+  "actual": "matches (assertions in tests/e06/E06-D.rs mod a66)",
+  "limitations": "Journal is derived per leg from the immutable ledger and intent receipt a finance fact id resolves to; a fact that names no receipt exports settled=false with no gross, fee or tx refs. In-memory ledger and intent store; DB guard for postings proven only by the ledger sync code path, not a dedicated live test. No live or testnet call."
+}

@@ -4,11 +4,13 @@ import { useEffect, useState } from "react";
 import { useTreasury, type ActionGuardResult } from "../../client";
 import { R3OrgSettingsPanel } from "../../components/r3-org-panels";
 import { AppFrame, GuardedNotice } from "../app-shell";
-import { Button, Card, CardHead, Icon, Kv, Pill, applyTheme } from "../primitives";
+import { Button, Card, StatusNotice, CardHead, Icon, Kv, Pill, applyTheme } from "../primitives";
 
 export function SettingsView() {
   const { state, activeTreasury, guard, setTheme, toggleTreasuryPause, signOutSession } = useTreasury();
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
+  const unknownSubmission = state.intents.some((i) => i.intent.treasuryId === state.activeTreasuryId && i.intent.status === "SUBMISSION_UNKNOWN");
+  const recoverableCount = state.intents.filter((i) => i.intent.treasuryId === state.activeTreasuryId && i.intent.status === "RECOVERABLE").length;
   const [current, setCurrent] = useState<"ember" | "light">("ember");
 
   useEffect(() => {
@@ -35,6 +37,10 @@ export function SettingsView() {
       description="Manage organization members, session security, appearance, and treasury controls."
     >
       <div className="stack">
+{state.simulatedState === "stale" ? <StatusNotice kind="stale" nextStep="Refresh before signing." /> : null}
+{state.role === "PUBLIC" && state.walletConnected ? <StatusNotice kind="denied" nextStep="Ask an administrator for a role that can change this screen.">Your role is read-only here.</StatusNotice> : null}
+{unknownSubmission ? <StatusNotice kind="interrupted">A submission for this treasury is unresolved{state.mode === "LOCAL" ? " (LOCAL fixture)" : ""}.</StatusNotice> : null}
+{recoverableCount > 0 ? <StatusNotice kind="recovery">{recoverableCount} funded claim(s) remain recoverable by their beneficiary.</StatusNotice> : null}
         {feedback && !feedback.allowed ? <GuardedNotice guardResult={feedback} /> : null}
         <R3OrgSettingsPanel />
         <div className="grid g2">

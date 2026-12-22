@@ -18,6 +18,7 @@ pub const FEE_CUSHION_DENOMINATOR: u64 = 100;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MoneyError {
     InvalidAmount(&'static str),
+    AmountUnrepresentable(&'static str),
     PolicyDenied(&'static str),
     UnsupportedRoute(&'static str),
 }
@@ -26,6 +27,7 @@ impl MoneyError {
     pub const fn code(&self) -> ErrorCode {
         match self {
             Self::InvalidAmount(_) => ErrorCode::InvalidAmount,
+            Self::AmountUnrepresentable(_) => ErrorCode::AmountUnrepresentable,
             Self::PolicyDenied(_) => ErrorCode::PolicyDenied,
             Self::UnsupportedRoute(_) => ErrorCode::UnsupportedRoute,
         }
@@ -34,6 +36,7 @@ impl MoneyError {
     pub const fn code_str(&self) -> &'static str {
         match self {
             Self::InvalidAmount(_) => "INVALID_AMOUNT",
+            Self::AmountUnrepresentable(_) => "AMOUNT_UNREPRESENTABLE",
             Self::PolicyDenied(_) => "POLICY_DENIED",
             Self::UnsupportedRoute(_) => "UNSUPPORTED_ROUTE",
         }
@@ -41,7 +44,10 @@ impl MoneyError {
 
     pub const fn detail(&self) -> &'static str {
         match self {
-            Self::InvalidAmount(msg) | Self::PolicyDenied(msg) | Self::UnsupportedRoute(msg) => msg,
+            Self::InvalidAmount(msg)
+            | Self::AmountUnrepresentable(msg)
+            | Self::PolicyDenied(msg)
+            | Self::UnsupportedRoute(msg) => msg,
         }
     }
 }
@@ -505,6 +511,228 @@ impl fmt::Display for Amount {
     }
 }
 
+/// GOV-17: a budget hold that can be captured in parts. The policy contract binds each payment to one
+/// exact gross and has no partial capture, so this is off-chain accounting only.
+///
+/// `amount = captured + pending + released + open` holds at every step.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CaptureHold {
+    amount: Amount,
+    captured: Amount,
+    pending: Amount,
+    released: Amount,
+    expires_at: u64,
+}
+
+impl CaptureHold {
+    pub fn new(amount: Amount, expires_at: u64) -> Result<Self, MoneyError> {
+        if amount.is_zero() {
+            return Err(MoneyError::InvalidAmount("hold must be positive"));
+        }
+        Ok(Self {
+            amount,
+            captured: Amount::ZERO,
+            pending: Amount::ZERO,
+            released: Amount::ZERO,
+            expires_at,
+        })
+    }
+
+    pub const fn captured(&self) -> Amount {
+        self.captured
+    }
+
+    pub const fn released(&self) -> Amount {
+        self.released
+    }
+
+    /// Still reserved and not part of a dispatch.
+    pub fn open(&self) -> Result<Amount, MoneyError> {
+        self.amount
+            .checked_sub(self.captured)?
+            .checked_sub(self.pending)?
+            .checked_sub(self.released)
+    }
+
+    /// Submit part of the hold. The outcome stays unknown until `resolve_dispatch`.
+    pub fn begin_dispatch(&mut self, part: Amount, now: u64) -> Result<(), MoneyError> {
+        if now >= self.expires_at {
+            return Err(MoneyError::PolicyDenied("hold expired"));
+        }
+        if !self.pending.is_zero() {
+            return Err(MoneyError::PolicyDenied("dispatch outcome unknown"));
+        }
+        if part.is_zero() || part > self.open()? {
+            return Err(MoneyError::PolicyDenied("capture exceeds open hold"));
+        }
+        self.pending = part;
+        Ok(())
+    }
+
+    /// Settle the pending part from definitive evidence. Never call this for a missing lookup.
+    pub fn resolve_dispatch(&mut self, landed: bool) -> Result<(), MoneyError> {
+        if self.pending.is_zero() {
+            return Err(MoneyError::PolicyDenied("no dispatch to resolve"));
+        }
+        if landed {
+            self.captured = self.captured.checked_add(self.pending)?;
+        }
+        self.pending = Amount::ZERO;
+        Ok(())
+    }
+
+    /// Return the open amount to the budget once: early on request, or at expiry.
+    pub fn release(&mut self) -> Result<Amount, MoneyError> {
+        if !self.pending.is_zero() {
+            return Err(MoneyError::PolicyDenied("dispatch outcome unknown"));
+        }
+        let open = self.open()?;
+        if open.is_zero() {
+            return Err(MoneyError::PolicyDenied("nothing left to release"));
+        }
+        self.released = self.released.checked_add(open)?;
+        Ok(open)
+    }
+
+    pub fn expire(&mut self, now: u64) -> Result<Amount, MoneyError> {
+        if now < self.expires_at {
+            return Err(MoneyError::PolicyDenied("hold not expired"));
+        }
+        self.release()
+    }
+}
+
+/// GOV-19: an approved price of one asset, in reference atomic units `num / den` per asset atomic
+/// unit. `asset` is the canonical key with issuer or contract, never a ticker.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Valuation {
+    pub asset: String,
+    pub num: Amount,
+    pub den: Amount,
+    pub observed_at: u64,
+    pub approved: bool,
+}
+
+/// Canonical key `<namespace>:<ref>/<kind>/<id>`, the same rule as the policy contract.
+fn canonical_asset(asset: &str) -> bool {
+    asset.split_once(':').is_some_and(|(ns, rest)| {
+        !ns.is_empty() && rest.split('/').filter(|p| !p.is_empty()).count() >= 3
+    })
+}
+
+/// GOV-19: value a liability, rounded up. A missing, unapproved, future or stale price is refused.
+pub fn value_liability(
+    asset: &str,
+    amount: Amount,
+    prices: &[Valuation],
+    now: u64,
+    max_age: u64,
+) -> Result<Amount, MoneyError> {
+    if !canonical_asset(asset) {
+        return Err(MoneyError::PolicyDenied("asset identity needs an issuer"));
+    }
+    let mut found = prices.iter().filter(|p| p.asset == asset);
+    let price = found
+        .next()
+        .ok_or(MoneyError::PolicyDenied("no price for asset"))?;
+    if found.next().is_some() {
+        return Err(MoneyError::PolicyDenied("conflicting prices for asset"));
+    }
+    if !price.approved || price.num.is_zero() {
+        return Err(MoneyError::PolicyDenied("price not approved"));
+    }
+    match now.checked_sub(price.observed_at) {
+        Some(age) if age <= max_age => {}
+        _ => return Err(MoneyError::PolicyDenied("price stale")),
+    }
+    amount.checked_mul_div_ceil(price.num, price.den)
+}
+
+/// GOV-19: total reference value of liabilities in several assets. One unusable price blocks the total.
+pub fn value_liabilities(
+    liabilities: &[(String, Amount)],
+    prices: &[Valuation],
+    now: u64,
+    max_age: u64,
+) -> Result<Amount, MoneyError> {
+    liabilities
+        .iter()
+        .try_fold(Amount::ZERO, |sum, (asset, amount)| {
+            sum.checked_add(value_liability(asset, *amount, prices, now, max_age)?)
+        })
+}
+
+/// RISK-06: one counterparty's finalized exposure at a snapshot. `value` is `None` without a usable price.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ValuedExposure {
+    pub counterparty: String,
+    pub snapshot: u64,
+    pub value: Option<Amount>,
+}
+
+/// RISK-06: a counterparty's share, in basis points rounded up, of all finalized exposure valued at the
+/// same snapshot. `None` means unknown: mixed snapshots, a missing value or a zero total.
+pub fn concentration_bps(
+    rows: &[ValuedExposure],
+    snapshot: u64,
+    counterparty: &str,
+) -> Option<u32> {
+    let (mut part, mut total) = (Amount::ZERO, Amount::ZERO);
+    for row in rows {
+        if row.snapshot != snapshot {
+            return None;
+        }
+        let value = row.value?;
+        total = total.checked_add(value).ok()?;
+        if row.counterparty == counterparty {
+            part = part.checked_add(value).ok()?;
+        }
+    }
+    if total.is_zero() {
+        return None;
+    }
+    let bps = part.checked_mul_div_ceil(Amount(10_000), total).ok()?;
+    u32::try_from(bps.as_u128()).ok()
+}
+
+/// RISK-06: unknown concentration never supports an approval.
+pub fn concentration_allows(bps: Option<u32>, limit_bps: u32) -> bool {
+    bps.is_some_and(|b| b <= limit_bps)
+}
+
+/// RISK-17: one asset's position before the stress. `unavailable` (quarantined, held for a beneficiary or
+/// in an ambiguous debit) and `pending_receipts` never count as liquid.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LiquidityRow {
+    pub asset: String,
+    pub balance: Amount,
+    pub unavailable: Amount,
+    pub pending_receipts: Amount,
+    pub open_claims: Amount,
+    pub gas_due: Amount,
+}
+
+/// RISK-17: shortfall per asset when every receipt is late, gas doubles and all open claims execute.
+/// Assets are never netted against each other. An unavailable part above the balance is an error.
+pub fn stress_shortfalls(rows: &[LiquidityRow]) -> Result<Vec<(String, Amount)>, MoneyError> {
+    let mut out: Vec<(String, Amount)> = Vec::with_capacity(rows.len());
+    for row in rows {
+        if !canonical_asset(&row.asset) || out.iter().any(|(a, _)| *a == row.asset) {
+            return Err(MoneyError::PolicyDenied("one row per canonical asset"));
+        }
+        let liquid = row.balance.checked_sub(row.unavailable)?;
+        let needed = row
+            .open_claims
+            .checked_add(row.gas_due)?
+            .checked_add(row.gas_due)?;
+        out.push((
+            row.asset.clone(),
+            needed.checked_sub(liquid).unwrap_or(Amount::ZERO),
+        ));
+    }
+    Ok(out)
+}
+
 /// Parses a display decimal string with at most `decimals` fractional digits and zero rounding.
 pub fn parse_decimal_to_atomic(input: &str, decimals: u32) -> Result<Amount, MoneyError> {
     if input.is_empty() {
@@ -573,7 +801,7 @@ pub fn parse_decimal_to_atomic(input: &str, decimals: u32) -> Result<Amount, Mon
 /// Converts 7-decimal Stellar atomic units to 6-decimal message/EVM units, rejecting 7th-digit dust.
 pub fn seven_to_six_outbound(local_7: Amount) -> Result<Amount, MoneyError> {
     if !local_7.as_u128().is_multiple_of(SEVEN_TO_SIX_FACTOR) {
-        return Err(MoneyError::InvalidAmount(
+        return Err(MoneyError::AmountUnrepresentable(
             "seventh-digit dust rejected on 7-to-6 route",
         ));
     }
@@ -700,4 +928,251 @@ pub fn evm_worst_case_fee(
 ) -> Result<Amount, MoneyError> {
     let total = gas_limit.checked_mul(max_fee_per_gas)?.checked_add(value)?;
     Amount::from_u256(total)
+}
+
+/// Splits `total` across legs by basis points (must sum to 10000, 1..=5 legs, none zero).
+/// Floors each leg, then gives the leftover atoms one each to the largest remainders,
+/// ties to the earliest leg, so parts always sum to `total`.
+pub fn split_largest_remainder(total: Amount, bps: &[u16]) -> Result<Vec<Amount>, MoneyError> {
+    if bps.is_empty() || bps.len() > 5 {
+        return Err(MoneyError::InvalidAmount("leg count must be 1 to 5"));
+    }
+    if bps.contains(&0) || bps.iter().map(|b| u32::from(*b)).sum::<u32>() != 10_000 {
+        return Err(MoneyError::InvalidAmount(
+            "leg bps must be non-zero and sum to 10000",
+        ));
+    }
+    let denom = U256::from_u64(10_000);
+    let mut parts = Vec::with_capacity(bps.len());
+    let mut rems = Vec::with_capacity(bps.len());
+    let mut floor_sum: u128 = 0;
+    for b in bps {
+        let scaled = total.as_u256().checked_mul(U256::from_u64(u64::from(*b)))?;
+        let (q, r) = scaled.checked_div_rem(denom)?;
+        let q = Amount::from_u256(q)?.as_u128();
+        floor_sum = floor_sum
+            .checked_add(q)
+            .ok_or(MoneyError::InvalidAmount("split sum overflow"))?;
+        parts.push(q);
+        rems.push(r.limbs()[0]);
+    }
+    let leftover = total
+        .as_u128()
+        .checked_sub(floor_sum)
+        .ok_or(MoneyError::InvalidAmount("split floors exceed total"))?;
+    let mut order: Vec<usize> = (0..bps.len()).collect();
+    order.sort_by(|a, b| rems[*b].cmp(&rems[*a]).then(a.cmp(b)));
+    for i in order.into_iter().take(leftover as usize) {
+        parts[i] += 1;
+    }
+    parts.into_iter().map(Amount::from_u128).collect()
+}
+
+#[cfg(test)]
+mod set15_tests {
+    use super::*;
+
+    fn amt(v: u128) -> Amount {
+        Amount::from_u128(v).unwrap()
+    }
+    fn split(total: u128, bps: &[u16]) -> Vec<u128> {
+        split_largest_remainder(amt(total), bps)
+            .unwrap()
+            .into_iter()
+            .map(Amount::as_u128)
+            .collect()
+    }
+
+    #[test]
+    fn set15_seven_to_six_conversion_and_dust() {
+        assert_eq!(
+            seven_to_six_outbound(amt(10_000_000)).unwrap().as_u128(),
+            1_000_000
+        );
+        assert!(matches!(
+            seven_to_six_outbound(amt(10_000_001)),
+            Err(MoneyError::AmountUnrepresentable(_))
+        ));
+        assert_eq!(
+            six_to_seven_inbound(amt(1_000_000)).unwrap().as_u128(),
+            10_000_000
+        );
+    }
+
+    #[test]
+    fn set15_eleven_atoms_fifty_fifty_is_six_and_five() {
+        assert_eq!(split(11, &[5000, 5000]), vec![6, 5]);
+    }
+
+    #[test]
+    fn set15_split_5_4_fixture_is_exact() {
+        assert_eq!(
+            split(9_990_000_000, &[6000, 3000, 1000]),
+            vec![5_994_000_000, 2_997_000_000, 999_000_000]
+        );
+    }
+
+    #[test]
+    fn set15_remainders_go_to_largest_then_earliest() {
+        // 10 atoms at 3333/3333/3334: floors 3,3,3 rem 3330,3330,3340 -> leftover 1 to leg 2
+        assert_eq!(split(10, &[3333, 3333, 3334]), vec![3, 3, 4]);
+        // equal remainders: earliest wins
+        assert_eq!(split(1, &[5000, 5000]), vec![1, 0]);
+        for total in [0u128, 1, 7, 11, 99, 12_345] {
+            assert_eq!(
+                split(total, &[2500, 2500, 2500, 2500]).iter().sum::<u128>(),
+                total
+            );
+        }
+    }
+
+    #[test]
+    fn set15_rejects_bad_weights_and_overflow() {
+        for bad in [&[][..], &[5000, 4999], &[10_001], &[0, 10_000], &[2000; 6]] {
+            assert!(split_largest_remainder(amt(11), bad).is_err());
+        }
+        let max = Amount::from_u128(MAX_ATOMIC_U128).unwrap();
+        let parts = split_largest_remainder(max, &[5000, 5000]).unwrap();
+        let sum: u128 = parts.iter().map(|a| a.as_u128()).sum();
+        assert_eq!(sum, MAX_ATOMIC_U128);
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+
+    fn a(v: u128) -> Amount {
+        Amount::from_u128(v).unwrap()
+    }
+
+    const CIRCLE: &str = "stellar:testnet/credit/USDC:ISSUERA";
+    const OTHER: &str = "stellar:testnet/credit/USDC:ISSUERB";
+
+    fn price(asset: &str, num: u128, den: u128, at: u64) -> Valuation {
+        Valuation {
+            asset: asset.into(),
+            num: a(num),
+            den: a(den),
+            observed_at: at,
+            approved: true,
+        }
+    }
+
+    #[test]
+    fn gov_17_capture_forty_then_expire_sixty_once() {
+        let mut h = CaptureHold::new(a(100), 1_000).unwrap();
+        h.begin_dispatch(a(40), 10).unwrap();
+        h.resolve_dispatch(true).unwrap();
+        assert!(h.begin_dispatch(a(61), 11).is_err());
+        assert!(h.expire(999).is_err());
+        assert_eq!(h.expire(1_000).unwrap(), a(60));
+        assert!(h.expire(1_001).is_err());
+        assert!(h.release().is_err());
+        assert_eq!((h.captured(), h.released()), (a(40), a(60)));
+        assert!(h.open().unwrap().is_zero());
+    }
+
+    #[test]
+    fn gov_17_unknown_dispatch_blocks_release_until_resolved() {
+        let mut h = CaptureHold::new(a(100), 1_000).unwrap();
+        h.begin_dispatch(a(40), 999).unwrap();
+        assert!(h.begin_dispatch(a(1), 999).is_err());
+        assert!(h.expire(5_000).is_err());
+        assert!(h.release().is_err());
+        // Proved failure: the full amount returns, once.
+        h.resolve_dispatch(false).unwrap();
+        assert!(h.resolve_dispatch(true).is_err());
+        assert!(h.begin_dispatch(a(1), 1_000).is_err());
+        assert_eq!(h.expire(5_000).unwrap(), a(100));
+        assert!(h.captured().is_zero());
+        assert!(CaptureHold::new(a(0), 1).is_err());
+    }
+
+    #[test]
+    fn gov_19_same_ticker_issuers_stay_separate_and_round_up() {
+        let prices = [price(CIRCLE, 1, 3, 100), price(OTHER, 1, 2, 100)];
+        assert_eq!(
+            value_liability(CIRCLE, a(10), &prices, 100, 60).unwrap(),
+            a(4)
+        );
+        assert_eq!(
+            value_liability(OTHER, a(10), &prices, 100, 60).unwrap(),
+            a(5)
+        );
+        let both = [(CIRCLE.to_string(), a(10)), (OTHER.to_string(), a(10))];
+        assert_eq!(value_liabilities(&both, &prices, 100, 60).unwrap(), a(9));
+        assert!(value_liability("USDC", a(10), &[price("USDC", 1, 1, 100)], 100, 60).is_err());
+        let no_issuer = "stellar:testnet/USDC";
+        assert!(
+            value_liability(no_issuer, a(10), &[price(no_issuer, 1, 1, 100)], 100, 60).is_err()
+        );
+        // One missing price blocks the whole total.
+        assert!(value_liabilities(&both, &prices[..1], 100, 60).is_err());
+    }
+
+    #[test]
+    fn gov_19_stale_future_unapproved_or_conflicting_price_blocks() {
+        let v = |p: &[Valuation], now| value_liability(CIRCLE, a(1), p, now, 60);
+        assert!(v(&[price(CIRCLE, 1, 1, 100)], 160).is_ok());
+        assert!(v(&[price(CIRCLE, 1, 1, 100)], 161).is_err());
+        assert!(v(&[price(CIRCLE, 1, 1, 101)], 100).is_err());
+        let mut p = price(CIRCLE, 1, 1, 100);
+        p.approved = false;
+        assert!(v(&[p], 100).is_err());
+        assert!(v(&[price(CIRCLE, 0, 1, 100)], 100).is_err());
+        assert!(v(&[price(CIRCLE, 1, 0, 100)], 100).is_err());
+        assert!(v(&[price(CIRCLE, 1, 1, 100), price(CIRCLE, 2, 1, 100)], 100).is_err());
+    }
+
+    fn exposure(who: &str, snapshot: u64, value: Option<u128>) -> ValuedExposure {
+        ValuedExposure {
+            counterparty: who.into(),
+            snapshot,
+            value: value.map(a),
+        }
+    }
+
+    #[test]
+    fn risk_06_unknown_denominator_never_allows() {
+        let rows = [
+            exposure("x", 7, Some(1)),
+            exposure("y", 7, Some(1)),
+            exposure("x", 7, Some(1)),
+        ];
+        let x = concentration_bps(&rows, 7, "x");
+        assert_eq!(x, Some(6_667)); // 2/3 rounded up
+        assert!(concentration_allows(x, 6_667) && !concentration_allows(x, 6_666));
+        assert_eq!(concentration_bps(&rows, 7, "absent"), Some(0));
+
+        let missing = [exposure("x", 7, Some(1)), exposure("y", 7, None)];
+        let mixed = [exposure("x", 7, Some(1)), exposure("y", 8, Some(1))];
+        let zero = [exposure("x", 7, Some(0))];
+        for rows in [&missing[..], &mixed[..], &zero[..], &[]] {
+            let c = concentration_bps(rows, 7, "x");
+            assert_eq!(c, None);
+            assert!(!concentration_allows(c, 10_000));
+        }
+    }
+
+    #[test]
+    fn risk_17_late_receipts_double_gas_and_all_claims() {
+        let row = |asset: &str, balance, unavailable, claims, gas| LiquidityRow {
+            asset: asset.into(),
+            balance: a(balance),
+            unavailable: a(unavailable),
+            pending_receipts: a(1_000),
+            open_claims: a(claims),
+            gas_due: a(gas),
+        };
+        // 100 - 30 unavailable = 70 liquid; 60 + 2*10 = 80 needed; the 1000 late receipt does not help.
+        // The other asset's surplus of 500 does not help either.
+        let rows = [row(CIRCLE, 100, 30, 60, 10), row(OTHER, 500, 0, 0, 0)];
+        assert_eq!(
+            stress_shortfalls(&rows).unwrap(),
+            vec![(CIRCLE.to_string(), a(10)), (OTHER.to_string(), a(0))]
+        );
+        assert!(stress_shortfalls(&[row(CIRCLE, 1, 2, 0, 0)]).is_err());
+        assert!(stress_shortfalls(&[row(CIRCLE, 1, 0, 0, 0), row(CIRCLE, 1, 0, 0, 0)]).is_err());
+    }
 }

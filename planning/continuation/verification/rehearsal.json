@@ -1,0 +1,13 @@
+{
+  "scope": "synthetic local clones only",
+  "secondsToReproduce": 0.145,
+  "baseline": "e7a10a4483782df5085dd8d5bfda40f507ac05d5",
+  "checkpoint": "0f0d9a4379af8417f66896a46addb7d6e43de90d",
+  "reviewed": "a9697c2136855dfb0ac8cec822019303d6c49531",
+  "staleRejected": "71615a937f1f84433f9877c46fbbfdefd8a4f7f6",
+  "coordinatorEpoch": 2,
+  "resumed": "F08",
+  "missingContext": [],
+  "lostCommittedChanges": 0,
+  "limitations": "No network, human independence, actual contract test or remote enforcement proved."
+}

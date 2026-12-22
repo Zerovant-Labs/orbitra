@@ -1,0 +1,18 @@
+{
+ "case": "V-B2B-10",
+ "task": "T-B2B10",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "integratedProof": "not done: deferred: development stage, external verification pending",
+ "assertions": [
+  {
+   "text": "Dry run of 3 CSV rows with an invalid amount and a duplicate returns row numbers and creates nothing. One changed valid row makes the approved batch digest stale.",
+   "tests": [
+    "b2b_10_dry_run_numbers_each_row_and_a_changed_row_makes_the_approval_stale",
+    "b2b_10_conflicts_placement_errors_and_malformed_files_are_refused"
+   ],
+   "result": "pass"
+  }
+ ]
+}

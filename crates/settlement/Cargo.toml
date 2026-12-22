@@ -8,3 +8,4 @@ publish.workspace = true
 
 [dependencies]
 orbitra-rail-common.workspace = true
+sha3.workspace = true

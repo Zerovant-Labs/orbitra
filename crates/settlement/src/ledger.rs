@@ -17,6 +17,7 @@ pub enum LedgerError {
     OriginalEntryNotFound { posting_key: Hash },
     ConservationViolation { asset: AssetId, reason: String },
     ArithmeticOverflow,
+    Overdraw { asset: AssetId, bucket: Bucket },
 }
 
 impl LedgerError {
@@ -28,7 +29,8 @@ impl LedgerError {
             | Self::InvalidBucketFlow { .. }
             | Self::PostingConflict { .. }
             | Self::OriginalEntryNotFound { .. }
-            | Self::ConservationViolation { .. } => ErrorCode::StateConflict,
+            | Self::ConservationViolation { .. }
+            | Self::Overdraw { .. } => ErrorCode::StateConflict,
             Self::ArithmeticOverflow => ErrorCode::Internal,
         }
     }
@@ -64,6 +66,11 @@ impl fmt::Display for LedgerError {
                 write!(f, "conservation violation for {asset}: {reason}")
             }
             Self::ArithmeticOverflow => write!(f, "checked ledger arithmetic overflow"),
+            Self::Overdraw { asset, bucket } => write!(
+                f,
+                "posting would overdraw {} bucket for {asset}",
+                bucket_name(bucket)
+            ),
         }
     }
 }
@@ -148,6 +155,25 @@ impl AssetTotals {
         Some(acc)
     }
 
+    /// Free < 0 is an overdraw, except on a pure gas-payer asset (only Free/Fees active: native fees paid
+    /// externally, never treasury-funded).
+    pub fn free_overdrawn(&self) -> bool {
+        let gas_only = [
+            self.opening,
+            self.held,
+            self.transit,
+            self.bridge,
+            self.claim,
+            self.deposit,
+            self.beneficiary,
+            self.discrepancy,
+        ]
+        .iter()
+        .all(|v| *v == 0);
+        // Fees must exactly offset the Free deficit: any other Free<0 shape is an overdraw.
+        self.free < 0 && !(gas_only && self.fees.checked_add(self.free) == Some(0))
+    }
+
     pub fn is_balanced(&self) -> bool {
         self.debit_total == self.credit_total && self.net_sum() == Some(0)
     }
@@ -186,6 +212,52 @@ impl AssetTotals {
             Bucket::Beneficiary => &mut self.beneficiary,
             Bucket::Discrepancy => &mut self.discrepancy,
         }
+    }
+}
+
+/// RISK-01 exposure partition for one (org, treasury, asset). Each unit sits in exactly one field.
+/// `observed` = balance still on the account (free + held); in-flight funds were already debited, so
+/// they are NOT deducted again: `uncommitted = observed - reserved`.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ExposurePartition {
+    pub observed: u128,
+    pub reserved: u128,
+    pub in_flight: u128,
+    pub unresolved: u128,
+    pub settled: u128,
+    /// Funds parked in recovery custody (claim bucket); not yet paid out.
+    pub recovered: u128,
+    pub uncommitted: u128,
+}
+
+impl AssetTotals {
+    pub fn exposure(&self, asset: &str) -> Result<ExposurePartition, LedgerError> {
+        let bad = |reason: &str| LedgerError::ConservationViolation {
+            asset: asset.to_owned(),
+            reason: reason.to_owned(),
+        };
+        let pos = |v: i128, name: &str| {
+            u128::try_from(v).map_err(|_| bad(&format!("negative {name} bucket balance ({v})")))
+        };
+        let free = pos(self.free, "free")?;
+        let reserved = pos(self.held, "held")?;
+        let observed = free
+            .checked_add(reserved)
+            .ok_or(LedgerError::ArithmeticOverflow)?;
+        let settled = pos(self.deposit, "deposit")?
+            .checked_add(pos(self.beneficiary, "beneficiary")?)
+            .ok_or(LedgerError::ArithmeticOverflow)?;
+        Ok(ExposurePartition {
+            observed,
+            reserved,
+            in_flight: pos(self.transit, "transit")?,
+            unresolved: pos(self.discrepancy, "discrepancy")?,
+            settled,
+            recovered: pos(self.claim, "claim")?,
+            uncommitted: observed
+                .checked_sub(reserved)
+                .ok_or(LedgerError::ArithmeticOverflow)?,
+        })
     }
 }
 
@@ -230,6 +302,16 @@ impl LedgerState {
             .unwrap_or_default()
     }
 
+    /// Exposure for one tenant key only; another treasury sharing the asset never contributes.
+    pub fn exposure(
+        &self,
+        org_id: &str,
+        treasury_id: &str,
+        asset: &str,
+    ) -> Result<ExposurePartition, LedgerError> {
+        self.totals(org_id, treasury_id, asset).exposure(asset)
+    }
+
     pub fn all_totals(&self) -> &BTreeMap<(Id, Id, AssetId), AssetTotals> {
         &self.totals
     }
@@ -259,6 +341,7 @@ impl LedgerState {
                 ("claim", totals.claim),
                 ("deposit", totals.deposit),
                 ("beneficiary", totals.beneficiary),
+                ("discrepancy", totals.discrepancy),
             ] {
                 if val < 0 {
                     return Err(LedgerError::ConservationViolation {
@@ -267,7 +350,7 @@ impl LedgerState {
                     });
                 }
             }
-            if totals.opening < 0 && totals.free < 0 {
+            if totals.free_overdrawn() {
                 return Err(LedgerError::ConservationViolation {
                     asset: asset.clone(),
                     reason: format!("free balance overdrawn ({})", totals.free),
@@ -392,6 +475,7 @@ fn post_internal(
     let mut staged_keys: BTreeMap<(Id, Hash), LedgerEntry> = BTreeMap::new();
     let mut staged_totals = state.totals.clone();
     let mut deduplicated = 0usize;
+    let mut bridge_returns: BTreeSet<(Id, Id, AssetId)> = BTreeSet::new();
 
     for proposal in proposals {
         validate_proposal_fields(proposal, allow_reversal_flow)?;
@@ -446,6 +530,12 @@ fn post_internal(
             proposal.treasury_id.clone(),
             proposal.asset.clone(),
         );
+        if !allow_reversal_flow
+            && proposal.debit == Bucket::Free
+            && proposal.credit == Bucket::Bridge
+        {
+            bridge_returns.insert(totals_key.clone());
+        }
         let asset_totals = staged_totals.entry(totals_key).or_default();
         asset_totals.apply(&proposal.debit, &proposal.credit, amount_val)?;
         if !asset_totals.is_balanced() {
@@ -457,6 +547,41 @@ fn post_internal(
 
         staged_keys.insert(dedup_key, candidate.clone());
         staged_entries.push(candidate);
+    }
+
+    // SET-07: same predicate as verify_conservation, judged on the whole batch so a reversal may be repaid
+    // by its replacement. Bridge may go negative as destination funding source, but a Bridge->Free return
+    // may never be paid from an unfunded Bridge. Free must never go negative, except on a pure gas-payer
+    // asset (only Free/Fees active: externally paid native fees, never treasury-funded).
+    for (key @ (_, _, asset), totals) in &staged_totals {
+        if totals.free_overdrawn() {
+            return Err(LedgerError::Overdraw {
+                asset: asset.clone(),
+                bucket: Bucket::Free,
+            });
+        }
+        if totals.bridge < 0 && bridge_returns.contains(key) {
+            return Err(LedgerError::Overdraw {
+                asset: asset.clone(),
+                bucket: Bucket::Bridge,
+            });
+        }
+        for (bucket, value) in [
+            (Bucket::Held, totals.held),
+            (Bucket::Transit, totals.transit),
+            (Bucket::Fees, totals.fees),
+            (Bucket::Claim, totals.claim),
+            (Bucket::Deposit, totals.deposit),
+            (Bucket::Beneficiary, totals.beneficiary),
+            (Bucket::Discrepancy, totals.discrepancy),
+        ] {
+            if value < 0 {
+                return Err(LedgerError::Overdraw {
+                    asset: asset.clone(),
+                    bucket,
+                });
+            }
+        }
     }
 
     // Commit staged state atomically after all validations succeed.
@@ -524,6 +649,7 @@ pub const fn is_allowed_bucket_flow(debit: &Bucket, credit: &Bucket) -> bool {
     matches!(
         (credit, debit),
         (Bucket::Opening, Bucket::Free)
+            | (Bucket::Opening, Bucket::Bridge)
             | (Bucket::Opening, Bucket::Discrepancy)
             | (Bucket::Free, Bucket::Held)
             | (Bucket::Free, Bucket::Transit)
@@ -675,13 +801,27 @@ pub(crate) fn derive_scoped_uuid(domain: &[u8], parts: &[&str]) -> Id {
 }
 
 pub fn derive_scoped_hash(domain: &[u8], parts: &[&str]) -> Hash {
+    hex_0x(&scoped_digest(domain, parts))
+}
+
+pub(crate) fn scoped_digest(domain: &[u8], parts: &[&str]) -> [u8; 32] {
     let mut preimage = Vec::with_capacity(64);
     preimage.extend_from_slice(domain);
     preimage.push(0);
     for part in parts {
         push_len_prefixed(&mut preimage, part.as_bytes());
     }
-    hex_0x(&sha256(&preimage))
+    sha256(&preimage)
+}
+
+/// EVD-02 leg id: keccak256(ASCII "ORBITRA/LEG/1" || plan digest || u8 position), no delimiter.
+pub(crate) fn leg_id(plan_digest: &[u8; 32], position: u8) -> Hash {
+    use sha3::{Digest, Keccak256};
+    let mut hasher = Keccak256::new();
+    hasher.update(b"ORBITRA/LEG/1");
+    hasher.update(plan_digest);
+    hasher.update([position]);
+    hex_0x(&hasher.finalize().into())
 }
 
 fn push_len_prefixed(out: &mut Vec<u8>, bytes: &[u8]) {
@@ -865,4 +1005,492 @@ pub(crate) fn sha256(data: &[u8]) -> [u8; 32] {
         out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
     }
     out
+}
+
+// ---- Liquidity pool mandates and weighted allocation (T-LIQ01..03) ----
+
+/// One contributor's mandate: bound to an exact source account and asset.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Mandate {
+    pub contributor: String,
+    pub source: String,
+    pub asset: String,
+    pub weight: u128,
+    pub balance: u128,
+    pub allowance: u128,
+    pub cap: u128,
+    pub redistribute_consent: bool,
+    pub revoked: bool,
+}
+
+impl Mandate {
+    pub fn capacity(&self) -> u128 {
+        self.balance.min(self.allowance).min(self.cap)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PoolError {
+    Revoked(String),
+    SourceMismatch(String),
+    AssetMismatch(String),
+    ZeroWeight(String),
+    DuplicateContributor(String),
+    EmptyPool,
+    Overflow,
+    InsufficientLeftoverCapacity { uncovered: u128, available: u128 },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PoolPlan {
+    pub asset: String,
+    /// Sorted by contributor id; only non-zero amounts.
+    pub allocations: Vec<(String, u128)>,
+    pub uncovered: u128,
+}
+
+/// A mandate authorises exactly (source, asset) and only while not revoked.
+pub fn authorize_mandate<'a>(
+    mandates: &'a [Mandate],
+    contributor: &str,
+    source: &str,
+    asset: &str,
+) -> Result<&'a Mandate, PoolError> {
+    let m = mandates
+        .iter()
+        .find(|m| m.contributor == contributor)
+        .ok_or_else(|| PoolError::SourceMismatch(contributor.to_string()))?;
+    if m.revoked {
+        return Err(PoolError::Revoked(contributor.to_string()));
+    }
+    if m.source != source {
+        return Err(PoolError::SourceMismatch(contributor.to_string()));
+    }
+    if m.asset != asset {
+        return Err(PoolError::AssetMismatch(contributor.to_string()));
+    }
+    Ok(m)
+}
+
+/// Weighted largest-remainder split of `amount`, clamped to each capacity.
+/// Clamped excess is reported as `uncovered`, never silently moved (see `redistribute_shortfall`).
+pub fn allocate_weighted(
+    mandates: &[Mandate],
+    asset: &str,
+    amount: u128,
+) -> Result<PoolPlan, PoolError> {
+    let mut seen = BTreeSet::new();
+    let mut active: Vec<&Mandate> = Vec::new();
+    for m in mandates {
+        if !seen.insert(m.contributor.as_str()) {
+            return Err(PoolError::DuplicateContributor(m.contributor.clone()));
+        }
+        if m.revoked {
+            return Err(PoolError::Revoked(m.contributor.clone()));
+        }
+        if m.asset != asset {
+            return Err(PoolError::AssetMismatch(m.contributor.clone()));
+        }
+        if m.weight == 0 {
+            return Err(PoolError::ZeroWeight(m.contributor.clone()));
+        }
+        active.push(m);
+    }
+    if active.is_empty() {
+        return Err(PoolError::EmptyPool);
+    }
+    active.sort_by(|a, b| a.contributor.cmp(&b.contributor));
+    let total_w = active
+        .iter()
+        .try_fold(0u128, |s, m| s.checked_add(m.weight))
+        .ok_or(PoolError::Overflow)?;
+    let mut rows: Vec<(usize, u128, u128)> = Vec::new(); // (idx, base, remainder)
+    let mut given = 0u128;
+    for (i, m) in active.iter().enumerate() {
+        let num = amount.checked_mul(m.weight).ok_or(PoolError::Overflow)?;
+        let base = num / total_w;
+        given += base;
+        rows.push((i, base, num % total_w));
+    }
+    let mut left = amount - given;
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    // largest remainder first; ties by contributor id (already sorted)
+    order.sort_by(|&a, &b| rows[b].2.cmp(&rows[a].2).then(a.cmp(&b)));
+    for &i in &order {
+        if left == 0 {
+            break;
+        }
+        rows[i].1 += 1;
+        left -= 1;
+    }
+    let mut uncovered = 0u128;
+    let mut allocations = Vec::new();
+    for (i, base, _) in rows {
+        let m = active[i];
+        let take = base.min(m.capacity());
+        uncovered += base - take;
+        if take > 0 {
+            allocations.push((m.contributor.clone(), take));
+        }
+    }
+    Ok(PoolPlan {
+        asset: asset.to_string(),
+        allocations,
+        uncovered,
+    })
+}
+
+/// Move uncovered shortfall onto consenting contributors with leftover capacity.
+/// Fails closed (plan unchanged, caller holds) if consent+capacity cannot cover all of it.
+pub fn redistribute_shortfall(
+    plan: &PoolPlan,
+    mandates: &[Mandate],
+) -> Result<PoolPlan, PoolError> {
+    if plan.uncovered == 0 {
+        return Ok(plan.clone());
+    }
+    let mut amounts: BTreeMap<String, u128> = plan.allocations.iter().cloned().collect();
+    let mut room: Vec<(String, u128)> = mandates
+        .iter()
+        .filter(|m| m.redistribute_consent && !m.revoked && m.asset == plan.asset)
+        .map(|m| {
+            (
+                m.contributor.clone(),
+                m.capacity()
+                    - amounts
+                        .get(&m.contributor)
+                        .copied()
+                        .unwrap_or(0)
+                        .min(m.capacity()),
+            )
+        })
+        .collect();
+    room.sort();
+    let available: u128 = room.iter().map(|r| r.1).sum();
+    if available < plan.uncovered {
+        return Err(PoolError::InsufficientLeftoverCapacity {
+            uncovered: plan.uncovered,
+            available,
+        });
+    }
+    let mut left = plan.uncovered;
+    for (c, r) in room {
+        let t = r.min(left);
+        if t > 0 {
+            *amounts.entry(c).or_insert(0) += t;
+            left -= t;
+        }
+    }
+    Ok(PoolPlan {
+        asset: plan.asset.clone(),
+        allocations: amounts.into_iter().collect(),
+        uncovered: 0,
+    })
+}
+
+/// Re-verify a previewed plan against current mandates just before commit.
+pub fn recheck_plan(plan: &PoolPlan, mandates: &[Mandate]) -> Result<(), PoolError> {
+    for (c, amt) in &plan.allocations {
+        let m = mandates
+            .iter()
+            .find(|m| &m.contributor == c)
+            .ok_or_else(|| PoolError::SourceMismatch(c.clone()))?;
+        if m.revoked {
+            return Err(PoolError::Revoked(c.clone()));
+        }
+        if m.asset != plan.asset || *amt > m.capacity() {
+            return Err(PoolError::AssetMismatch(c.clone()));
+        }
+    }
+    Ok(())
+}
+
+// ---- Multi-leg settlement plans (T-SET02..06, 10, 11, 13, 14, T-REL06) ----
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LegAmount {
+    Fixed(u128),
+    Bps(u32),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Leg {
+    pub recipient: String,
+    pub network: String,
+    pub amount: LegAmount,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SettlementPlan {
+    pub asset: String,
+    pub legs: Vec<Leg>,
+    pub fee_cap: u128,
+    pub sponsor_atoms: u128,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PlanError {
+    LegCount(usize),
+    ZeroAmount,
+    DuplicateDestination,
+    WrongNetwork(String),
+    FixedExceedsNet,
+    ResidualUnallocated(u128),
+    BpsSum(u32),
+    BpsRange,
+    Overflow,
+    ApprovalDigestMismatch,
+    SponsorExhausted,
+    SponsorAlreadyReserved,
+    AdapterNotRegistered,
+    AdapterMismatch,
+    ClosedLeg,
+    LegNotRejected,
+    AlreadyResolved,
+    AmendAfterDispatch,
+    ShortOutput { min: u128, observed: u128 },
+    WrongBeneficiary,
+    PartialPull,
+    ResidualAllowance,
+}
+
+/// Digest over the ordered legs and fee/sponsor terms: any edit or reorder changes it.
+pub fn plan_digest(p: &SettlementPlan) -> Hash {
+    let mut parts: Vec<String> = vec![
+        p.asset.clone(),
+        p.fee_cap.to_string(),
+        p.sponsor_atoms.to_string(),
+    ];
+    for l in &p.legs {
+        parts.push(l.recipient.clone());
+        parts.push(l.network.clone());
+        parts.push(match l.amount {
+            LegAmount::Fixed(a) => format!("f{a}"),
+            LegAmount::Bps(b) => format!("b{b}"),
+        });
+    }
+    let refs: Vec<&str> = parts.iter().map(String::as_str).collect();
+    derive_scoped_hash(b"orbitra:settlement-plan:v1", &refs)
+}
+
+/// An approval is bound to one digest; it carries no signatures over to an edited plan.
+pub fn approval_valid(approved_digest: &str, plan: &SettlementPlan) -> Result<(), PlanError> {
+    if approved_digest == plan_digest(plan) {
+        Ok(())
+    } else {
+        Err(PlanError::ApprovalDigestMismatch)
+    }
+}
+
+pub fn plan_leg_id(digest: &str, position: usize) -> Hash {
+    derive_scoped_hash(b"orbitra:leg:v1", &[digest, &position.to_string()])
+}
+
+pub fn validate_legs(legs: &[Leg], network: &str) -> Result<(), PlanError> {
+    if legs.is_empty() || legs.len() > 5 {
+        return Err(PlanError::LegCount(legs.len()));
+    }
+    let mut seen = BTreeSet::new();
+    for l in legs {
+        if matches!(l.amount, LegAmount::Fixed(0) | LegAmount::Bps(0)) {
+            return Err(PlanError::ZeroAmount);
+        }
+        if l.network != network {
+            return Err(PlanError::WrongNetwork(l.network.clone()));
+        }
+        if !seen.insert((l.network.as_str(), l.recipient.as_str())) {
+            return Err(PlanError::DuplicateDestination);
+        }
+    }
+    Ok(())
+}
+
+/// Fixed legs first; bps legs split the residual by floor, then one atom each to the largest
+/// remainders, ties to the earliest leg (financial.md). Output always sums to exactly `net`; a fully
+/// fixed plan that leaves a residual is refused.
+pub fn allocate_legs(net: u128, legs: &[Leg]) -> Result<Vec<u128>, PlanError> {
+    let mut fixed = 0u128;
+    let mut bps_sum = 0u32;
+    for l in legs {
+        match l.amount {
+            LegAmount::Fixed(a) => fixed = fixed.checked_add(a).ok_or(PlanError::Overflow)?,
+            LegAmount::Bps(b) => {
+                if b > 10_000 {
+                    return Err(PlanError::BpsRange);
+                }
+                bps_sum += b;
+            }
+        }
+    }
+    if fixed > net {
+        return Err(PlanError::FixedExceedsNet);
+    }
+    if bps_sum != 0 && bps_sum != 10_000 {
+        return Err(PlanError::BpsSum(bps_sum));
+    }
+    let rest = net - fixed;
+    if bps_sum == 0 && rest > 0 {
+        return Err(PlanError::ResidualUnallocated(rest));
+    }
+    let mut out = Vec::with_capacity(legs.len());
+    let mut given = 0u128;
+    let mut remainders = Vec::new();
+    for (i, l) in legs.iter().enumerate() {
+        match l.amount {
+            LegAmount::Fixed(a) => out.push(a),
+            LegAmount::Bps(b) => {
+                // floor(rest*b/10000) without overflow at u128::MAX
+                let b = u128::from(b);
+                let low = (rest % 10_000) * b;
+                let v = (rest / 10_000) * b + low / 10_000;
+                given += v;
+                remainders.push((low % 10_000, i));
+                out.push(v);
+            }
+        }
+    }
+    remainders.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    // Fewer leftover atoms than bps legs, because each floor drops less than one.
+    for (_, i) in remainders.into_iter().take((rest - given) as usize) {
+        out[i] += 1;
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LegState {
+    Pending,
+    Applied,
+    Rejected,
+    Retried,
+    Reclaimed,
+}
+
+/// Per-leg recovery: only a Rejected leg may be retried or reclaimed, exactly one of them.
+pub fn resolve_leg(state: &mut LegState, retry: bool) -> Result<(), PlanError> {
+    match *state {
+        LegState::Applied | LegState::Reclaimed | LegState::Retried => Err(PlanError::ClosedLeg),
+        LegState::Pending => Err(PlanError::LegNotRejected),
+        LegState::Rejected => {
+            *state = if retry {
+                LegState::Retried
+            } else {
+                LegState::Reclaimed
+            };
+            Ok(())
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Sponsorship {
+    pub allowance: u128,
+    pub reserved: u128,
+    pub approved_digest: Option<Hash>,
+}
+
+impl Sponsorship {
+    pub fn reserve(&mut self, plan: &SettlementPlan) -> Result<(), PlanError> {
+        if self.reserved != 0 {
+            return Err(PlanError::SponsorAlreadyReserved);
+        }
+        if plan.sponsor_atoms > self.allowance {
+            return Err(PlanError::SponsorExhausted);
+        }
+        self.allowance -= plan.sponsor_atoms;
+        self.reserved = plan.sponsor_atoms;
+        self.approved_digest = Some(plan_digest(plan));
+        Ok(())
+    }
+    /// Self-pay fallback: drops the approval and releases the unused reservation once.
+    pub fn switch_to_self_pay(&mut self) -> u128 {
+        let r = std::mem::take(&mut self.reserved);
+        self.allowance += r;
+        self.approved_digest = None;
+        r
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdapterId {
+    pub address: String,
+    pub code_hash: String,
+    pub version: u32,
+    pub operation: String,
+}
+
+#[derive(Default)]
+pub struct AdapterRegistry(BTreeSet<(String, String, u32, String)>);
+
+impl AdapterRegistry {
+    fn key(a: &AdapterId) -> (String, String, u32, String) {
+        (
+            a.address.clone(),
+            a.code_hash.clone(),
+            a.version,
+            a.operation.clone(),
+        )
+    }
+    pub fn register(&mut self, a: &AdapterId) {
+        self.0.insert(Self::key(a));
+    }
+    pub fn unregister(&mut self, a: &AdapterId) {
+        self.0.remove(&Self::key(a));
+    }
+    /// Gate for NEW dispatch only; existing beneficiary claims never consult the registry.
+    pub fn can_dispatch(&self, a: &AdapterId) -> Result<(), PlanError> {
+        if self.0.contains(&Self::key(a)) {
+            Ok(())
+        } else if self.0.iter().any(|k| k.0 == a.address) {
+            Err(PlanError::AdapterMismatch)
+        } else {
+            Err(PlanError::AdapterNotRegistered)
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ActionObservation {
+    pub observed_shares: u128,
+    pub owner: String,
+    pub pulled: u128,
+    pub residual_allowance: u128,
+}
+
+/// Any failure means the action rolls back and the original claim stays intact.
+pub fn check_action_outcome(
+    min_shares: u128,
+    expected_owner: &str,
+    expected_pull: u128,
+    o: &ActionObservation,
+) -> Result<(), PlanError> {
+    if o.owner != expected_owner {
+        return Err(PlanError::WrongBeneficiary);
+    }
+    if o.pulled != expected_pull {
+        return Err(PlanError::PartialPull);
+    }
+    if o.residual_allowance != 0 {
+        return Err(PlanError::ResidualAllowance);
+    }
+    if o.observed_shares < min_shares {
+        return Err(PlanError::ShortOutput {
+            min: min_shares,
+            observed: o.observed_shares,
+        });
+    }
+    Ok(())
+}
+
+/// Amend only before dispatch could have occurred; the old digest is dead and approvals reset.
+pub fn amend_plan(
+    plan: &mut SettlementPlan,
+    new_legs: Vec<Leg>,
+    dispatch_possible: bool,
+) -> Result<(Hash, Vec<String>), PlanError> {
+    if dispatch_possible {
+        return Err(PlanError::AmendAfterDispatch);
+    }
+    plan.legs = new_legs;
+    Ok((plan_digest(plan), Vec::new()))
 }

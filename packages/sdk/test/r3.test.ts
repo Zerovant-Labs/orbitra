@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { OrbitraError, OrbitraUnavailableError } from "../src/index.ts";
 import { OrbitraR3Client } from "../src/r3.ts";
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
@@ -189,4 +191,101 @@ test("OrbitraR3Client dispatches all 12 R3 routes, rotates CSRF, and preserves 4
     assert.ok(m.csrf, `Missing CSRF on ${m.method} ${m.path}`);
     assert.ok(m.idem, `Missing Idempotency-Key on ${m.method} ${m.path}`);
   }
+});
+
+test("treasury member methods match spec fixtures, send mutation headers and map errors", async () => {
+  const fixtures = JSON.parse(
+    readFileSync(new URL("../../../spec/fixtures/http.json", import.meta.url), "utf8")
+  );
+  const id = "00000000-0000-4000-8000-000000000001";
+  const idempotencyKey = "00000000-0000-4000-8000-000000000002";
+  const csrf = fixtures.putTreasuryMember.headers["X-Orbitra-CSRF"];
+  let fail: { status: number; code: string } | undefined;
+  let op = "";
+  const client = new OrbitraR3Client({
+    baseUrl: "http://127.0.0.1:8087",
+    csrf,
+    fetch: async (input, init) => {
+      const fx = fixtures[op];
+      const h = new Headers(init?.headers);
+      assert.equal(init?.method, fx.method);
+      assert.equal(new URL(String(input)).pathname, fx.path);
+      assert.equal(h.get("idempotency-key"), fx.headers["Idempotency-Key"] ?? null);
+      assert.equal(h.get("x-orbitra-csrf"), fx.headers["X-Orbitra-CSRF"] ?? null);
+      assert.deepEqual(init?.body ? JSON.parse(String(init.body)) : undefined, fx.body);
+      return fail
+        ? new Response(
+            JSON.stringify({ code: fail.code, message: "m", nextStep: "n", retryable: false, traceId: id }),
+            { status: fail.status }
+          )
+        : new Response(JSON.stringify(fx.response), { status: fx.status });
+    },
+  });
+  const calls: Record<string, () => Promise<unknown>> = {
+    listTreasuryMembers: () => client.listTreasuryMembers(id),
+    putTreasuryMember: () => client.putTreasuryMember(id, id, { role: "AUDITOR" }, { idempotencyKey }),
+    deleteTreasuryMember: () => client.deleteTreasuryMember(id, id, { idempotencyKey }),
+  };
+  for (const [name, call] of Object.entries(calls)) {
+    op = name;
+    fail = undefined;
+    assert.deepEqual(await call(), fixtures[name].response);
+    fail = { status: 403, code: "FORBIDDEN" };
+    await assert.rejects(
+      call,
+      (e: unknown) => e instanceof OrbitraError && e.status === 403 && e.code === "FORBIDDEN" && e.traceId === id
+    );
+    fail = { status: 503, code: "DEPENDENCY_UNAVAILABLE" };
+    await assert.rejects(call, OrbitraUnavailableError);
+  }
+});
+
+test("service methods build paths and queries, send CSRF on writes, and return PDF bytes", async () => {
+  const seen: string[] = [];
+  const client = new OrbitraR3Client({
+    baseUrl: "http://127.0.0.1:8087",
+    csrf: "0x0000000000000000000000000000000000000000000000000000000000000003",
+    fetch: async (input, init) => {
+      const url = new URL(String(input));
+      const idem = new Headers(init?.headers).has("idempotency-key");
+      seen.push(`${init?.method} ${url.pathname.split(TR_ID)[1]}${url.search} ${idem}`);
+      return url.pathname.endsWith("/document") ? new Response(new Uint8Array([37, 80, 255])) : new Response("{}");
+    },
+  });
+  await client.listGovernanceProposals(TR_ID);
+  await client.listEvidence(TR_ID, "7");
+  await client.preflightLimits(TR_ID, INV_ID);
+  await client.revokePayrollExportRight(TR_ID, USER_ID);
+  assert.deepEqual([...(await client.downloadEvidenceDocument(TR_ID, "e1"))], [37, 80, 255]);
+  assert.deepEqual(seen, [
+    "GET /governance/proposals false",
+    "GET /evidence?cursor=7 false",
+    `GET /limits/preflight?intentId=${INV_ID} false`,
+    `DELETE /payroll-rights/${USER_ID} true`,
+    "GET /evidence/e1/document false",
+  ]);
+});
+test("mandate, funding and forecast methods send the body shapes the server accepts", async () => {
+  const seen: string[] = [];
+  const client = new OrbitraR3Client({
+    baseUrl: "http://127.0.0.1:8087",
+    csrf: "0x0000000000000000000000000000000000000000000000000000000000000003",
+    fetch: async (input, init) => {
+      const url = new URL(String(input));
+      seen.push(`${init?.method} ${url.pathname.split(TR_ID)[1]}${url.search} ${String(init?.body)}`);
+      return new Response("{}");
+    },
+  });
+  await client.revokeFundingMandate(TR_ID, "m1");
+  await client.releaseMandateOrder(TR_ID, "o1");
+  await client.getForecasts(TR_ID, "a", 7);
+  await client.getLiquidityStress(TR_ID);
+  await client.resolveSettlementLeg(TR_ID, "p1", 0, { digest: "d", action: "RETRY" });
+  assert.deepEqual(seen, [
+    "POST /funding-mandates/m1/revoke undefined",
+    "POST /mandate-orders/o1/release {}",
+    "GET /forecasts?asset=a&horizonDays=7 undefined",
+    "GET /stress undefined",
+    'POST /settlement-plans/p1/legs/0/resolution {"digest":"d","action":"RETRY"}',
+  ]);
 });

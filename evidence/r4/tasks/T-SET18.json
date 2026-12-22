@@ -1,0 +1,4 @@
+{"task":"T-SET18","mode":"LOCAL","note":"local only, TRIAL pending, no live proof","lane":"E04","case":"SET-18","verdict":"no-go",
+ "commands":[{"cmd":"python3 -m json.tool tests/e04/SET-18.json","result":"valid"},{"cmd":"bash scripts/verify-worker.sh E04","result":"passed"}],
+ "method":"synthetic trace model of documented designs; negative check asserts verdict flips only if a claim path is asserted",
+ "unavailable":["live provider observation","independent review","integrated proof"],"migration":"docs/data only, none"}

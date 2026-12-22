@@ -1,0 +1,109 @@
+{
+  "task": "F03",
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "bf5b76936b34546865ce1ce725c29d3f1c3491eb",
+  "candidateProductSha": "3e406281577d6199e5ba1b142e2e859ea88883c2",
+  "branch": "work/F03/g1",
+  "changedPaths": [
+    "crates/rail-cctp/src/message.rs",
+    "crates/rail-cctp/src/observe.rs",
+    "crates/rail-cctp/src/prepare.rs",
+    "tests/e03/E03-A.rs",
+    "evidence/r4/tasks/F03.json",
+    "evidence/r4/cases/SET-16.json",
+    "planning/continuation/execution/checkpoints/F03/g1.md",
+    "crates/rail-cctp/src/lib.rs",
+    "crates/rail-cctp/src/rpc.rs",
+    "tests/e03/E03-B.rs"
+  ],
+  "initialGap": "Baseline verify-worker E03 passed (18 rail-cctp tests, 3 soroban-cctp). Missing: route-bound direction gate (reverse and ORBLZ/ORBAX routes), attestation to exact-message-bytes binding, lost-response burn lookup and second-burn refusal. Forwarder/domain change already failed in validate_inbound_message but had no inbound test.",
+  "implemented": [
+    "message.rs: validate_message_route (DomainSwap/InvalidDomain/UnsupportedRoute), CctpError::SecondBurn",
+    "observe.rs: bind_attestation_to_message (complete status, sha256(raw)==message_hash, nonce equal)",
+    "prepare.rs: RecordedBurn, BurnLookup, lookup_burn, prepare_burn_once (digest is the identity; Original or Unknown both refuse a new burn)",
+    "tests/e03/E03-A.rs: 4 tests f03_*",
+    "rpc.rs observe_live: extracts exact Iris message bytes, bind_attestation_to_message (hash and nonce), validate_message_route, (superseded by CCTPfix: forwarder is now the receive-log caller topic); any failure returns Err before a receipt is trusted",
+    "observe.rs: ReceiveMessageLog.forwarder and CircleObservationContext.expected_forwarder; mismatch disputes CCTP_FORWARDER_MISMATCH (expected = configured relayer left-padded, zero if unset)",
+    "lib.rs: RouteHealth, CCTP_HEALTH_MAX_AGE_SECS=300, CircleRail::route_health (stale/absent/future probe = Unknown), usable (available AND Healthy), require_cctp_route (LayerZero/Axelar -> UnsupportedRoute)",
+    "tests: f03_observe_live_rejects_event_nonce_not_bound_to_message_bytes, f03_stale_or_missing_health_is_unknown_never_healthy, f03_capability_usable_needs_available_and_healthy_and_cctp_route_only, forwarder case in t013; rpc mock tests now use real v2 message bytes and 65-byte attestations (no assertion removed)"
+  ],
+  "commands": [
+    {
+      "cmd": "bash scripts/doctor.sh E03",
+      "result": "pass"
+    },
+    {
+      "cmd": "env -u ORBITRA_ORIGIN bash scripts/verify-worker.sh E03 (before)",
+      "result": "exit 0, 18 rail-cctp tests"
+    },
+    {
+      "cmd": "cargo test --locked --offline -p orbitra-rail-cctp f03",
+      "result": "4 passed"
+    },
+    {
+      "cmd": "env -u ORBITRA_ORIGIN bash scripts/verify-worker.sh E03 (after)",
+      "result": "exit 0, 22 rail-cctp tests, 3 soroban-cctp"
+    },
+    {
+      "cmd": "cargo test --locked --offline -p orbitra-rail-cctp",
+      "result": "25 passed"
+    },
+    {
+      "cmd": "mutation tests (11 temporary disables, each restored): rpc bind, forwarder check, stale health, route gate x2, usable-ignores-health, second burn x2, bind hash, bind nonce, swap gate",
+      "result": "all 11 killed by a failing f03/t013 test"
+    },
+    {
+      "cmd": "env -u ORBITRA_ORIGIN bash scripts/verify-worker.sh E03",
+      "result": "exit 0, 25 rail-cctp + 3 soroban-cctp"
+    },
+    {
+      "cmd": "cargo check --workspace --all-targets --locked --offline",
+      "result": "exit 0"
+    }
+  ],
+  "reasonCodes": [
+    "DomainSwap",
+    "InvalidDomain",
+    "UnsupportedRoute",
+    "WrongDestinationCaller",
+    "WrongMintRecipient",
+    "InvalidProof",
+    "SecondBurn"
+  ],
+  "unavailable": [
+    "live CCTP evidence (Circle attestation, Sepolia/Stellar txs)",
+    "Docker daemon",
+    "Stellar CLI",
+    "separate-session peer E08 reproduction"
+  ],
+  "migrationImpact": "Additive for library callers except two new struct fields (ReceiveMessageLog.forwarder, CircleObservationContext.expected_forwarder); all in-repo constructors updated (rpc.rs, observe.rs tests, E03-B.rs). No stored data change.",
+  "rollback": "Do not call the new functions; old paths unchanged.",
+  "openItems": [
+    "FOLLOW-UP packet E06 (crates/api): SET-16 API rejection of unsupported/unavailable routes and exposure of RouteHealth/evidence age; REL-12 durable idempotency using lookup_burn/prepare_burn_once across API, worker and indexer (paths: crates/api/src/rails.rs, crates/api/src/intents.rs, crates/indexer/src)",
+    "FOLLOW-UP packet E08 (apps/web): SET-16 UI/SDK rejection and stale-health 'unknown' labelling (paths: apps/web/src, packages/sdk)",
+    "Sepolia->Stellar inbound observation still pending until Soroban verification (existing behaviour, not wired here)",
+    "Live CCTP evidence, Docker, Stellar CLI and peer E08 reproduction unavailable",
+    "ORBITRA_ORIGIN=3006 breaks orbitra-api t025; t_020 fixed only on work/F06/g1; unrelated to E03",
+    "E06: wire crates/api/src/rails.rs through prepare_burn_once and the CCTP health gate (mandatory; no-second-burn not enforced until then)",
+    "E06: crates/api/src/intents.rs and crates/indexer/src for REL-12"
+  ],
+  "previousProductSha": "ad87ebe543fdd9cd60a298df17dc85026b17d9f9",
+  "exceptions": [
+    "L0 extended F03 write list with crates/rail-cctp/src/lib.rs, crates/rail-cctp/src/rpc.rs, tests/e03/E03-B.rs (same crate and lane)"
+  ],
+  "reviewLimitations": [
+    "(a) prepare_burn_once, lookup_burn, route_health, usable and require_cctp_route are library-level only: no production caller outside tests. 'No second burn' and the route health gate are NOT enforced on the API prepare path. Mandatory E06 follow-up: crates/api/src/rails.rs must route prepare through prepare_burn_once and the health gate; crates/api/src/intents.rs and crates/indexer/src for REL-12 durable idempotency.",
+    "(b) Attestation binding checks nonce/hash consistency within the same Iris response. It does not verify the 65-byte attestation signature; the destination MessageTransmitter verifies it at receive.",
+    "(c) recv.forwarder is taken from the attested message destination_caller, not from the on-chain receive log caller. It catches a wrong destination caller in the message but does not prove who called receiveMessage.",
+    "(d) observe_live test covers nonce mismatch only. Hash mismatch and route mismatch are tested at unit level only."
+  ],
+  "l0Review": {
+    "reviewer": "independent L0 fork review of 605984a",
+    "result": "PASS items: verify-worker E03 exit 0, cargo check, no new network/secrets, paths within packet+exceptions, amounts untouched. PARTIAL: enforcement and binding strength (below).",
+    "approvalConditions": "F03 approved as library-level only. Not accepted as enforced until E06 follow-up lands."
+  },
+  "limitations": [
+    "Original claim that route_health/usable/require_cctp_route/lookup_burn/prepare_burn_once were enforced was wrong at F03 time: they had no non-test caller. CCTPfix wires them into LiveCircleRail quote/prepare/funding. prepare_burn (used directly by crates/api/src/rails.rs) now routes through prepare_burn_once with an empty recorded list, so burn-once is enforced for API callers only after L0 passes persisted burns (prepare_burn_once) or the live rail's record_burn is used"
+  ]
+}

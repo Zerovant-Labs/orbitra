@@ -123,11 +123,7 @@ test("sitemap.ts includes public and docs routes, uses deterministic lastModifie
     }
 
     for (const entry of entries) {
-      const iso =
-        entry.lastModified instanceof Date
-          ? entry.lastModified.toISOString()
-          : String(entry.lastModified);
-      assert.equal(iso, "2026-12-16T00:00:00.000Z");
+      assert.equal(entry.lastModified, undefined);
       const pathname = new URL(entry.url).pathname;
       assert.equal(pathname.startsWith("/app"), false);
       assert.equal(pathname.startsWith("/api"), false);
@@ -205,4 +201,32 @@ test("every /docs/* route in sitemap.ts maps to a clean Markdown file without AI
 
   const nextConfigPath = path.join(WEB_DIR, "next.config.ts");
   assert.equal(fs.existsSync(nextConfigPath), true);
+});
+
+test("A84: status has no static timestamp, incidents page is honest, fonts carry OFL notice, proof matrix covers every route", () => {
+  const read = (...p: string[]) => fs.readFileSync(path.join(REPO_ROOT, ...p), "utf8");
+  const iso = /20\d\d-\d\d-\d\dT\d\d:\d\d/;
+  assert.doesNotMatch(read("apps/web/app/status/page.tsx"), iso);
+  assert.doesNotMatch(read("apps/web/src/ui/marketing/status-console.tsx"), iso);
+
+  const incidents = read("apps/web/app/app/incidents/page.tsx");
+  assert.match(read("apps/web/src/ui/views/incidents.tsx"), /not evidence that there are none/);
+  assert.match(incidents, /robots: \{ index: false/);
+
+  const notice = read("apps/web/public/fonts/NOTICE.txt");
+  for (const f of fs.readdirSync(path.join(WEB_DIR, "public/fonts")).filter((n) => n.endsWith(".ttf"))) {
+    assert.ok(notice.includes(f), `NOTICE.txt must name ${f}`);
+  }
+  assert.match(notice, /SIL Open Font License, Version 1\.1/);
+
+  const proof = read("docs/hackathon/proof-index.md");
+  const matrix = proof.slice(proof.indexOf("## Revision-Specific Proof Matrix"), proof.indexOf("## Fresh R3"));
+  for (const r of ["cctp-stellar-sepolia-usdc-v1", "cctp-sepolia-stellar-usdc-v1", "oft-stellar-sepolia-orblz-v1", "its-stellar-sepolia-orbax-v1"]) {
+    assert.ok(matrix.includes(`\`${r}\``), `proof matrix must cover ${r}`);
+  }
+
+  const verifyPage = read("apps/web/app/verify/[receiptId]/page.tsx");
+  assert.match(verifyPage, /robots:\s*\{\s*index:\s*false,\s*follow:\s*false\s*\}/);
+  assert.match(verifyPage, /referrer:\s*"no-referrer"/);
+  assert.doesNotMatch(read("apps/web/app/developers/page.tsx"), /nip\.io/);
 });

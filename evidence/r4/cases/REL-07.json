@@ -1,0 +1,7 @@
+{
+  "case": "REL-07",
+  "status": "OPEN",
+  "note": "no cross-runtime preview snapshot harness; SDK suites alone do not satisfy the assertion",
+  "evidence": "evidence/r4/tasks/F07.json",
+  "live": false
+}

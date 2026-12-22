@@ -1,0 +1,8 @@
+{
+ "case": "REL-06",
+ "task": "T-REL06",
+ "test": "rel06_exhaustive_conservation_and_bounds",
+ "result": "pass local (Rust model only)",
+ "local_only": true,
+ "live": false
+}

@@ -1,0 +1,14 @@
+{
+ "case": "V-RISK-08",
+ "task": "T-RISK08",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "assertions": [
+  {
+   "text": "At 100 bps deviation hold dependent proposals. Three consecutive 30s samples within 50 bps plus operator acknowledgement allow reevaluation.",
+   "test": "risk_08",
+   "result": "pass"
+  }
+ ]
+}

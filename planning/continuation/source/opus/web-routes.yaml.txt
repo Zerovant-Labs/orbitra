@@ -1,0 +1,286 @@
+# apps/web route inventory at main@6f52297 (Next 16.5.1 app router). 35 route files: 31 pages, 4 route handlers.
+# App pages share AppShellProvider (apps/web/src/controls.tsx:687) -> useTreasury state.
+# data_source "mixed" for /app/*: ORBITRA_MODE=LOCAL uses client-side deterministic fixtures persisted in sessionStorage
+# (apps/web/src/client.ts:1769, FIXTURE_IDS client.ts:587); TESTNET uses OrbitraSessionClient (apps/web/src/session.ts:299) -> /api/v1/* via proxy.
+# Common app states (controls.tsx:457 selector): loading, empty, error, stale, partial, forbidden, disconnected; session-expired handled in session.ts.
+routes:
+- route: /
+  file: apps/web/app/page.tsx
+  data_source: static
+  endpoints: []
+  states_handled: [mode LOCAL/TESTNET copy]
+  wallet: none
+  fake_or_misleading: Recovery graphic uses synthetic FIXTURE_SCENARIOS amounts (page.tsx:212) with no "Illustrative" badge (how-it-works has one); proofs are hand-copied constants (src/docs.ts:305).
+  mobile: responsive CSS (17x @media max-width:600px in orbitra-ui.css); not browser-verified here.
+- route: /product
+  file: apps/web/app/product/page.tsx
+  data_source: static
+  endpoints: []
+  states_handled: []
+  wallet: none
+  fake_or_misleading: none found
+  mobile: shared marketing kit breakpoints
+- route: /how-it-works
+  file: apps/web/app/how-it-works/page.tsx
+  data_source: static
+  endpoints: []
+  states_handled: [mode copy]
+  wallet: none
+  fake_or_misleading: In LOCAL build says "No published testnet proof yet" though L01-L08 proofs exist; fixture example badged Illustrative.
+  mobile: shared breakpoints
+- route: /integrations
+  file: apps/web/app/integrations/page.tsx
+  data_source: static
+  endpoints: []
+  states_handled: [mode copy]
+  wallet: none
+  fake_or_misleading: Proof table from hardcoded LIVE_TESTNET_PROOFS (src/docs.ts:305), not derived from evidence/ at build; drift risk.
+  mobile: integrations-explorer table; check horizontal scroll
+- route: /security
+  file: apps/web/app/security/page.tsx
+  data_source: static
+  endpoints: []
+  states_handled: []
+  wallet: none
+  fake_or_misleading: none (explicit "No audit" alert); "100% of funded net amount" claim needs evidence link.
+  mobile: shared
+- route: /developers
+  file: apps/web/app/developers/page.tsx
+  data_source: static
+  endpoints: []
+  states_handled: []
+  wallet: none
+  fake_or_misleading: Code samples static; not executed against release in CI here.
+  mobile: code panels
+- route: /demo
+  file: apps/web/app/demo/page.tsx
+  data_source: static
+  endpoints: []
+  states_handled: [LOCAL fixture warning, TESTNET proofs]
+  wallet: none
+  fake_or_misleading: Metadata says "Follow a recorded transaction" while main replay is synthetic fixtures (labeled in body); proofs hardcoded.
+  mobile: replay component
+- route: /status
+  file: apps/web/app/status/page.tsx
+  data_source: mixed
+  endpoints: [GET /healthz, GET /readyz, GET /api/v1/capabilities]
+  states_handled: [unknown, probing, unavailable]
+  wallet: none
+  fake_or_misleading: Hardcoded initialCheckedAt "2026-12-18T12:00:00Z" (status/page.tsx:17) shown as last observation; SDK notice falls back to "LOCAL v1.0.0" when fields missing (status-console.tsx:63); probes client-only, no history/incidents.
+  mobile: console layout
+- route: /docs/[[...slug]]
+  file: apps/web/app/docs/[[...slug]]/page.tsx
+  data_source: static
+  endpoints: []
+  states_handled: [not-found slug]
+  wallet: none
+  fake_or_misleading: none found (markdown from docs/)
+  mobile: docs-menu-toggle drawer
+- route: /about
+  file: apps/web/app/about/page.tsx
+  data_source: static
+  endpoints: []
+  states_handled: []
+  wallet: none
+  fake_or_misleading: none found
+  mobile: shared
+- route: /privacy
+  file: apps/web/app/privacy/page.tsx
+  data_source: static
+  endpoints: []
+  states_handled: []
+  wallet: none
+  fake_or_misleading: none; owner legal review pending
+  mobile: legal-page
+- route: /terms
+  file: apps/web/app/terms/page.tsx
+  data_source: static
+  endpoints: []
+  states_handled: []
+  wallet: none
+  fake_or_misleading: none; owner legal review pending
+  mobile: legal-page
+- route: /404 (not-found)
+  file: apps/web/app/not-found.tsx
+  data_source: static
+  endpoints: []
+  states_handled: [not-found]
+  wallet: none
+  fake_or_misleading: none
+  mobile: ok
+- route: error boundary
+  file: apps/web/app/error.tsx
+  data_source: static
+  endpoints: []
+  states_handled: [error, retry]
+  wallet: none
+  fake_or_misleading: none
+  mobile: ok
+- route: /app
+  file: apps/web/app/app/page.tsx
+  data_source: mixed
+  endpoints: [GET /api/v1/treasuries, GET /api/v1/treasuries/{id}/balances, GET /api/v1/treasuries/{id}/intents]
+  states_handled: [loading, empty, stale, error, forbidden, disconnected]
+  wallet: stellar
+  fake_or_misleading: LOCAL shows fixture balances (banner "Local fixture workspace"); percent bars via Number() float on bigint ratio (display only).
+  mobile: app-shell mobile drawer (app-shell.tsx:184)
+- route: /app/onboarding
+  file: apps/web/app/app/onboarding/page.tsx
+  data_source: mixed
+  endpoints: [POST /api/v1/auth/register/challenge, POST /api/v1/auth/register/verify, POST /api/v1/auth/challenge, POST /api/v1/auth/verify, POST /api/v1/auth/invitations/challenge, POST /api/v1/auth/invitations/accept, POST /api/v1/auth/select-organization, POST /api/v1/treasuries, POST /api/v1/treasuries/{id}/funding/prepare, POST /api/v1/preparations/{id}/broadcast]
+  states_handled: [loading, error, wallet-absent, network-mismatch, expired-invite]
+  wallet: stellar+evm
+  fake_or_misleading: LOCAL prefills FIXTURE_IDS admin/operator/beneficiary addresses (controls.tsx:858-873).
+  mobile: wizard steps
+- route: /app/treasuries
+  file: apps/web/app/app/treasuries/page.tsx
+  data_source: mixed
+  endpoints: [GET /api/v1/treasuries, POST /api/v1/treasuries]
+  states_handled: [empty, loading, error]
+  wallet: stellar
+  fake_or_misleading: none found
+  mobile: drawer
+- route: /app/accounts
+  file: apps/web/app/app/accounts/page.tsx
+  data_source: mixed
+  endpoints: [GET /api/v1/treasuries/{id}/accounts, POST /api/v1/treasuries/{id}/accounts/challenge, POST /api/v1/treasuries/{id}/accounts, DELETE /api/v1/treasuries/{id}/accounts/{accountId}]
+  states_handled: [empty, error, disconnected]
+  wallet: stellar+evm
+  fake_or_misleading: none found
+  mobile: table
+- route: /app/policies
+  file: apps/web/app/app/policies/page.tsx
+  data_source: mixed
+  endpoints: [GET /api/v1/treasuries/{id}/policies, POST .../policies/{pid}/activate, POST .../policies/{pid}/revoke, POST .../policies/{pid}/simulate]
+  states_handled: [empty, error]
+  wallet: stellar
+  fake_or_misleading: none found; no policy diff view
+  mobile: table
+- route: /app/policies/new
+  file: apps/web/app/app/policies/new/page.tsx
+  data_source: mixed
+  endpoints: [POST /api/v1/treasuries/{id}/policies, POST .../policies/{pid}/simulate]
+  states_handled: [loading, validation-error]
+  wallet: stellar
+  fake_or_misleading: LOCAL defaults from FIXTURE_IDS (asset/beneficiary/approver).
+  mobile: form
+- route: /app/agents
+  file: apps/web/app/app/agents/page.tsx
+  data_source: mixed
+  endpoints: [GET/POST /api/v1/treasuries/{id}/delegations, POST .../delegations/{did}/revoke, GET/POST /api/v1/treasuries/{id}/agent-proposals]
+  states_handled: [empty, guard-disabled]
+  wallet: stellar
+  fake_or_misleading: Prefilled cap/target "10000000" (agents.tsx:46-47) and hardcoded LOCAL agent UUID; 7-day expiry computed client-side.
+  mobile: cards
+- route: /app/transfers
+  file: apps/web/app/app/transfers/page.tsx
+  data_source: mixed
+  endpoints: [GET /api/v1/treasuries/{id}/intents]
+  states_handled: [empty, loading]
+  wallet: none
+  fake_or_misleading: none found; no invoice/hash search
+  mobile: table
+- route: /app/transfers/new
+  file: apps/web/app/app/transfers/new/page.tsx
+  data_source: mixed
+  endpoints: [GET /api/v1/routes, POST /api/v1/quotes, POST /api/v1/treasuries/{id}/intents, POST /api/v1/intents/{id}/evaluate, POST /api/v1/intents/{id}/prepare, POST /api/v1/preparations/{id}/transactions, POST /api/v1/preparations/{id}/broadcast, POST /api/v1/intents/{id}/submit]
+  states_handled: [empty, error, quote-expiry, wallet-reject]
+  wallet: stellar+evm
+  fake_or_misleading: LOCAL fixture prepared tx "Zml4dHVyZQ==" skips signing (controls.tsx:637) then toasts "Request recorded. Waiting for chain evidence." though no chain evidence can arrive in LOCAL.
+  mobile: form
+- route: /app/transfers/[intentId]
+  file: apps/web/app/app/transfers/[intentId]/page.tsx
+  data_source: mixed
+  endpoints: [GET /api/v1/intents/{id}, GET /api/v1/intents/{id}/timeline, GET /api/v1/intents/{id}/receipt, POST /api/v1/intents/{id}/cancel]
+  states_handled: [empty, error, forbidden, stale, submission-unknown]
+  wallet: none
+  fake_or_misleading: none found (toasts only for copy); imports AppShellProvider from controls directly (inconsistent with other pages, same component).
+  mobile: timeline
+- route: /app/approvals
+  file: apps/web/app/app/approvals/page.tsx
+  data_source: mixed
+  endpoints: [POST /api/v1/intents/{id}/approvals]
+  states_handled: [empty, error, disconnected]
+  wallet: stellar
+  fake_or_misleading: none found; no quorum collected/remaining or reject-with-reason seen
+  mobile: cards
+- route: /app/recovery
+  file: apps/web/app/app/recovery/page.tsx
+  data_source: mixed
+  endpoints: [GET /api/v1/intents/{id}/recovery, POST /api/v1/intents/{id}/retry, POST /api/v1/intents/{id}/reclaim]
+  states_handled: [empty, countdown]
+  wallet: evm
+  fake_or_misleading: Hardcoded eip155:11155111 and "86,400 seconds" reclaim copy (recovery.tsx:61,217) instead of capability/contract-derived values.
+  mobile: cards
+- route: /app/ledger
+  file: apps/web/app/app/ledger/page.tsx
+  data_source: mixed
+  endpoints: [GET /api/v1/treasuries/{id}/ledger, GET /api/v1/treasuries/{id}/reports]
+  states_handled: [empty]
+  wallet: none
+  fake_or_misleading: "Report downloaded." toast is client export; verify totals match server snapshot.
+  mobile: table
+- route: /app/audit
+  file: apps/web/app/app/audit/page.tsx
+  data_source: mixed
+  endpoints: [GET /api/v1/treasuries/{id}/audit-events]
+  states_handled: [empty]
+  wallet: none
+  fake_or_misleading: none found
+  mobile: table
+- route: /app/settings
+  file: apps/web/app/app/settings/page.tsx
+  data_source: mixed
+  endpoints: [POST /api/v1/treasuries/{id}/pause, POST /api/v1/treasuries/{id}/resume, GET/POST /api/v1/organizations/{orgId}/members, /api/v1/organizations/{orgId}/invitations, POST /api/v1/auth/logout]
+  states_handled: [disconnected, guard-disabled]
+  wallet: stellar
+  fake_or_misleading: none found; no reason capture on pause seen
+  mobile: form
+- route: /api/v1/[...path] (proxy)
+  file: apps/web/app/api/v1/[...path]/route.ts
+  data_source: real API endpoint(s)
+  endpoints: [GET/POST/DELETE /api/v1/* -> upstream (src/upstream.ts)]
+  states_handled: [path-traversal 400]
+  wallet: none
+  fake_or_misleading: none; no PUT/PATCH (ok if OpenAPI has none)
+  mobile: n/a
+- route: /api/runtime
+  file: apps/web/app/api/runtime/route.ts
+  data_source: real API endpoint(s)
+  endpoints: []
+  states_handled: [mode, apiConfigured, hasSessionCookie]
+  wallet: none
+  fake_or_misleading: none
+  mobile: n/a
+- route: /healthz
+  file: apps/web/app/healthz/route.ts
+  data_source: static
+  endpoints: []
+  states_handled: []
+  wallet: none
+  fake_or_misleading: web-only liveness; /status probes this, not the API's /healthz, unless proxied (check)
+  mobile: n/a
+- route: /readyz
+  file: apps/web/app/readyz/route.ts
+  data_source: static
+  endpoints: []
+  states_handled: []
+  wallet: none
+  fake_or_misleading: web-only readiness (7 lines); may report ready without backend
+  mobile: n/a
+
+missing_compact_5_2_routes:
+  - /app/suppliers
+  - /app/invoices
+  - /app/incidents
+  - /verify/[receiptId]
+  # Lab (wallet-free labeled Settlement Lab) not a distinct route; /demo is fixture replay only.
+  # Present but thin vs §5.2: policy diff, approval quorum/reject reason, invoice/hash search, proof export, pause reason.
+
+design:
+  tokens: apps/web/app/orbitra-ui.css (CSS custom props, dark "ember" :6, light :23, extra themes :814-835); apps/web/app/theme.css
+  theme_switch: apps/web/src/ui/theme-script.tsx (localStorage orbitra-hero-light, data-theme ember|light), apps/web/src/ui/theme-dial.tsx
+  fonts: self-hosted apps/web/public/fonts/display-0.ttf, body-1.ttf, body-2.ttf via @font-face (orbitra-ui.css:2-4); family names obfuscated, license unrecorded
+  brand_assets: apps/web/public/brand/, apps/web/public/textures/, apps/web/src/brand.ts, apps/web/src/components/brand.tsx
+  component_library: in-house only (apps/web/src/ui/primitives.tsx, src/ui/marketing/kit.tsx, src/components/widgets.tsx); no UI kit; motion via gsap 3.15.1, lenis 1.3.32, motion 15.0.3; wallets via @creit.tech/stellar-wallets-kit 2.8.0 + EIP-1193
+  responsive: ~43 @media blocks, breakpoints 530/600/640/820/1000-1280px; prefers-reduced-motion handled

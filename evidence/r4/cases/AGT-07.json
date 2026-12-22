@@ -1,0 +1,12 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "15aa42a",
+  "branch": "work/A71/g1",
+  "case": "AGT-07",
+  "result": "PASS (local sim)",
+  "test": "agt_07_manual_and_delegated_verdicts_are_identical_and_denied_agent_cannot_prepare",
+  "expected": "compare_verdicts gives identical result for ok, revoked, expired, over-cap and over-quote; revoked agent Prepare/Approve FORBIDDEN and audited",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; integrated proof (live grant, signed proposal, API audit) not run."
+}

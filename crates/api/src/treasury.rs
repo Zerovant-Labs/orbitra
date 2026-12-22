@@ -150,6 +150,8 @@ pub struct IntentAggregate {
     pub funded_at_secs: Option<u64>,
     pub action_failed: bool,
     pub last_action_attempt: u32,
+    /// D-079(c): the proposer's authorization for `reserve`, if one was requested.
+    pub proposer_auth: Option<crate::proposer_auth::ProposerAuth>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -366,6 +368,8 @@ pub struct BackendStore {
     pub proposals: Vec<ProposalRow>,
     pub outbox_subjects: Vec<(String, String, String)>,
     pub idempotency: BTreeMap<(String, String, String, String), IdempotencyRecord>,
+    /// Keys whose effect is still only in memory; the snapshot transaction commits both together.
+    pub pending_claims: Vec<IdemClaim>,
 }
 
 impl BackendStore {
@@ -1273,9 +1277,10 @@ impl BackendState {
                         .ok_or_else(|| "missing intent".to_owned())?;
                     let amt = agg
                         .recovery_claims
-                        .first()
-                        .and_then(|c| parse_canonical_amount(&c.remaining).ok())
-                        .unwrap_or(0);
+                        .iter()
+                        .filter(|c| c.state == ClaimState::Recoverable)
+                        .filter_map(|c| parse_canonical_amount(&c.remaining).ok())
+                        .sum::<u128>();
                     (
                         agg.intent.org_id.clone(),
                         agg.intent.treasury_id.clone(),
@@ -1283,6 +1288,34 @@ impl BackendState {
                         amt,
                     )
                 };
+                // SET-07: never debit more than the isolated claim bucket of this org, treasury and asset holds.
+                let claim_bucket = s
+                    .ledger
+                    .iter()
+                    .filter(|r| {
+                        r.entry.org_id == org_id
+                            && r.entry.treasury_id == treasury_id
+                            && r.entry.asset == dest_asset
+                    })
+                    .fold(0i128, |acc, r| {
+                        let a = parse_canonical_amount(&r.entry.amount).unwrap_or(0) as i128;
+                        acc + if r.entry.debit == Bucket::Claim { a } else { 0 }
+                            - if r.entry.credit == Bucket::Claim {
+                                a
+                            } else {
+                                0
+                            }
+                    });
+                // Per leg: this intent's own funded claim bounds the debit, whatever other intents hold.
+                let leg_claim =
+                    intent_claim_funded(&s, &org_id, &treasury_id, &intent_id, &dest_asset);
+                if claim_amt as i128 > claim_bucket || claim_amt > leg_claim {
+                    if let Some(p) = s.preparations.get_mut(prep_id) {
+                        p.projection_state = "QUARANTINED".to_owned();
+                        p.quarantine_reason = Some("RECLAIM_EXCEEDS_ISOLATED_CLAIM".to_owned());
+                    }
+                    return Err("reclaim exceeds isolated claim balance".to_owned());
+                }
                 if let Some(agg) = s.intents.get_mut(&intent_id) {
                     for c in &mut agg.recovery_claims {
                         c.state = ClaimState::Reclaimed;
@@ -1375,6 +1408,257 @@ pub fn push_intent_transition(
     agg.transitions.push(tr);
 }
 
+/// Claim funded by one intent's destination leg (ledger entry keyed by that intent), isolated by org,
+/// treasury, asset and intent.
+pub fn intent_claim_funded(
+    s: &BackendStore,
+    org_id: &str,
+    treasury_id: &str,
+    intent_id: &str,
+    asset: &str,
+) -> u128 {
+    let Some(agg) = s.intents.get(intent_id) else {
+        return 0;
+    };
+    let Some(dst_tx) = agg
+        .receipt
+        .as_ref()
+        .and_then(|r| agg.chain_txs.iter().find(|t| t.id == r.tx_id))
+        .map(|t| t.tx_hash.as_str())
+    else {
+        return 0;
+    };
+    let key = derive_scoped_hash(
+        b"ORBITRA/POST/1",
+        &[
+            org_id,
+            treasury_id,
+            &format!("dest_claim_funded:{intent_id}"),
+            dst_tx,
+        ],
+    );
+    s.ledger
+        .iter()
+        .filter(|r| {
+            r.entry.org_id == org_id
+                && r.entry.treasury_id == treasury_id
+                && r.entry.asset == asset
+                && r.entry.posting_key == key
+                && r.entry.debit == Bucket::Claim
+        })
+        .map(|r| parse_canonical_amount(&r.entry.amount).unwrap_or(0))
+        .sum()
+}
+
+/// Observed-fact id a payment allocation binds to: one destination receipt of one intent.
+pub fn settlement_fact_id(org_id: &str, intent_id: &str, message_key: &str) -> String {
+    derive_scoped_hash(b"ORBITRA/FACT/1", &[org_id, intent_id, message_key])
+}
+
+/// Per-asset debit and credit totals of one leg journal.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct AssetBalanceTotals {
+    pub asset: String,
+    pub debit: String,
+    pub credit: String,
+}
+
+/// Balanced journal of one settled leg, read from the immutable ledger and the intent evidence.
+#[derive(Clone, Debug)]
+pub struct SettlementFacts {
+    pub intent_id: String,
+    /// Intent digest, which is the leg id a payment allocation names.
+    pub leg_id: String,
+    /// Destination address the receipt credited, and the one the intent bound.
+    pub beneficiary: String,
+    pub bound_beneficiary: [u8; 20],
+    pub receipt_asset: String,
+    pub source_asset: String,
+    pub destination_asset: String,
+    pub gross: u128,
+    pub fee: u128,
+    pub net: u128,
+    pub received: u128,
+    pub liability: u128,
+    pub disposition: &'static str,
+    pub source_tx: Option<String>,
+    pub destination_tx: String,
+    pub entries: Vec<LedgerEntry>,
+    pub totals: Vec<AssetBalanceTotals>,
+    pub balanced: bool,
+}
+
+/// Resolve the receipt a fact id names inside one org and treasury. None when no receipt matches.
+pub fn settlement_facts(
+    s: &BackendStore,
+    org_id: &str,
+    treasury_id: &str,
+    fact_id: &str,
+) -> Option<SettlementFacts> {
+    let agg = s.intents.values().find(|a| {
+        a.intent.org_id == org_id
+            && a.intent.treasury_id == treasury_id
+            && a.receipt.is_some()
+            && a.provider_message.as_ref().is_some_and(|m| {
+                settlement_fact_id(org_id, &a.intent.id, &m.message_key) == fact_id
+            })
+    })?;
+    let receipt = agg.receipt.as_ref()?;
+    let dst = agg.chain_txs.iter().find(|t| t.id == receipt.tx_id)?;
+    let src = agg.chain_txs.iter().find(|t| t.id != receipt.tx_id);
+    let id = &agg.intent.id;
+    // Only the action run in the receipt's own transaction: a retry replaces the receipt, not the history.
+    let completed = agg
+        .dest_actions
+        .iter()
+        .filter(|d| d.tx_id == receipt.tx_id)
+        .all(|d| d.result == orbitra_rail_common::Outcome::Confirmed);
+    let keys: Vec<String> = [
+        format!("source_fee:{id}"),
+        format!("source_settled:{id}"),
+        format!("dest_credit_complete:{id}"),
+        format!("dest_claim_funded:{id}"),
+    ]
+    .iter()
+    .map(|leg| derive_scoped_hash(b"ORBITRA/POST/1", &[org_id, treasury_id, leg, &dst.tx_hash]))
+    .collect();
+    let entries: Vec<LedgerEntry> = s
+        .ledger
+        .iter()
+        .filter(|r| {
+            r.entry.org_id == org_id
+                && r.entry.treasury_id == treasury_id
+                && keys.contains(&r.entry.posting_key)
+        })
+        .map(|r| r.entry.clone())
+        .collect();
+    let sum = |f: &dyn Fn(&LedgerEntry) -> bool| -> u128 {
+        entries
+            .iter()
+            .filter(|e| f(e))
+            .map(|e| parse_canonical_amount(&e.amount).unwrap_or(0))
+            .sum()
+    };
+    let src_asset = agg.bound.source_asset.clone();
+    let dst_asset = agg.bound.destination_asset.clone();
+    let gross = agg.bound.gross.max(0) as u128;
+    let fee = sum(&|e| e.debit == Bucket::Fees);
+    let net = sum(&|e| e.debit == Bucket::Bridge);
+    let received = sum(&|e| matches!(e.debit, Bucket::Beneficiary | Bucket::Claim));
+    let funded = sum(&|e| e.debit == Bucket::Claim);
+    // Payouts of this intent's claim carry their own evidence id, so the key is rebuilt per row.
+    let paid_out: u128 = s
+        .ledger
+        .iter()
+        .map(|r| &r.entry)
+        .filter(|e| {
+            e.org_id == org_id
+                && e.treasury_id == treasury_id
+                && e.asset == dst_asset
+                && e.credit == Bucket::Claim
+                && e.posting_key
+                    == derive_scoped_hash(
+                        b"ORBITRA/POST/1",
+                        &[
+                            org_id,
+                            treasury_id,
+                            &format!("claim_reclaim:{id}"),
+                            &e.evidence_id,
+                        ],
+                    )
+        })
+        .map(|e| parse_canonical_amount(&e.amount).unwrap_or(0))
+        .sum();
+    let liability = funded.saturating_sub(paid_out);
+    let mut totals: Vec<AssetBalanceTotals> = Vec::new();
+    for e in &entries {
+        let a = parse_canonical_amount(&e.amount).unwrap_or(0);
+        if !totals.iter().any(|t| t.asset == e.asset) {
+            totals.push(AssetBalanceTotals {
+                asset: e.asset.clone(),
+                debit: "0".to_owned(),
+                credit: "0".to_owned(),
+            });
+        }
+        let t = totals.iter_mut().find(|t| t.asset == e.asset)?;
+        // every entry debits one bucket and credits another by the same amount, so totals are per entry
+        t.debit = (t.debit.parse::<u128>().ok()? + a).to_string();
+        t.credit = (t.credit.parse::<u128>().ok()? + a).to_string();
+    }
+    let balanced = totals.iter().all(|t| t.debit == t.credit)
+        && fee.checked_add(net) == Some(gross)
+        && received == parse_canonical_amount(&receipt.actual).unwrap_or(u128::MAX);
+    Some(SettlementFacts {
+        intent_id: id.clone(),
+        leg_id: agg.intent.digest.clone(),
+        beneficiary: receipt.beneficiary.clone(),
+        bound_beneficiary: agg.bound.beneficiary,
+        receipt_asset: receipt.asset.clone(),
+        source_asset: src_asset,
+        destination_asset: dst_asset,
+        gross,
+        fee,
+        net,
+        received,
+        liability,
+        disposition: match (completed, funded > 0 && liability == 0) {
+            (true, _) => "COMPLETED",
+            (false, true) => "RECLAIMED",
+            (false, false) => "CLAIM_FUNDED",
+        },
+        source_tx: src.map(|t| t.tx_hash.clone()),
+        destination_tx: dst.tx_hash.clone(),
+        entries,
+        totals,
+        balanced,
+    })
+}
+
+pub const LEDGER_IDEMPOTENCY_CONFLICT: &str = "LEDGER_IDEMPOTENCY_CONFLICT";
+
+/// Ok(true): identical posting already exists. Ok(false): new. Err: invalid, or the same posting key
+/// already holds different content (never silently replaced). Used to pre-validate a whole unit of work.
+#[allow(clippy::too_many_arguments)]
+pub fn ledger_posting_check(
+    s: &BackendStore,
+    org_id: &str,
+    treasury_id: &str,
+    asset: &str,
+    debit: &Bucket,
+    credit: &Bucket,
+    amount: u128,
+    evidence_id: &str,
+    leg: &str,
+) -> Result<bool, String> {
+    if amount == 0 || debit == credit {
+        return Err("invalid ledger posting".to_owned());
+    }
+    let posting_key =
+        derive_scoped_hash(b"ORBITRA/POST/1", &[org_id, treasury_id, leg, evidence_id]);
+    if !s
+        .ledger_posting_keys
+        .contains(&(org_id.to_owned(), posting_key.clone()))
+    {
+        return Ok(false);
+    }
+    // shortcut: linear scan of the in-memory ledger, add a key index when volumes need it.
+    let same = s.ledger.iter().any(|r| {
+        let e = &r.entry;
+        e.org_id == org_id
+            && e.posting_key == posting_key
+            && e.treasury_id == treasury_id
+            && e.asset == asset
+            && e.debit == *debit
+            && e.credit == *credit
+            && e.amount == amount.to_string()
+    });
+    if same {
+        Ok(true)
+    } else {
+        Err(LEDGER_IDEMPOTENCY_CONFLICT.to_owned())
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn post_ledger(
     s: &mut BackendStore,
@@ -1388,15 +1672,22 @@ pub fn post_ledger(
     leg: &str,
     occurred_at: &str,
 ) -> Result<(), String> {
-    if amount == 0 || debit == credit {
-        return Err("invalid ledger posting".to_owned());
+    if ledger_posting_check(
+        s,
+        org_id,
+        treasury_id,
+        asset,
+        &debit,
+        &credit,
+        amount,
+        evidence_id,
+        leg,
+    )? {
+        return Ok(());
     }
     let posting_key =
         derive_scoped_hash(b"ORBITRA/POST/1", &[org_id, treasury_id, leg, evidence_id]);
     let dk = (org_id.to_owned(), posting_key.clone());
-    if s.ledger_posting_keys.contains(&dk) {
-        return Ok(());
-    }
     let row_no = s.alloc_row_no();
     let id = derive_scoped_uuid(b"ORBITRA/ENTRY/1", &[org_id, &posting_key]);
     s.ledger_posting_keys.insert(dk);
@@ -1436,47 +1727,58 @@ pub fn append_audit(
         .cloned()
         .unwrap_or_else(|| ZERO_HASH.to_owned());
     let row_no = s.alloc_row_no();
-    let id = derive_scoped_uuid(
-        b"ORBITRA/AUDIT_ID/1",
-        &[org_id, treasury_id, &previous, kind, &row_no.to_string()],
-    );
     let trace_uuid = if is_valid_uuid_v4(trace_id) {
         trace_id.to_owned()
     } else {
         derive_scoped_uuid(b"ORBITRA/TRACE/1", &[org_id, treasury_id, trace_id])
     };
-    let digest = derive_scoped_hash(
-        b"ORBITRA/AUDIT/1",
-        &[
-            &id,
-            org_id,
-            treasury_id,
-            actor,
-            kind,
-            evidence_id,
-            &previous,
-            &trace_uuid,
-            occurred_at,
-        ],
-    );
-    let event = AuditEvent {
-        id,
+    let mut event = AuditEvent {
+        id: String::new(),
         org_id: org_id.to_owned(),
         treasury_id: treasury_id.to_owned(),
         actor: actor.to_owned(),
         kind: kind.to_owned(),
         evidence_id: evidence_id.to_owned(),
         previous,
-        digest: digest.clone(),
+        digest: String::new(),
         trace_id: trace_uuid,
         occurred_at: occurred_at.to_owned(),
     };
-    s.audit_heads.insert(head_key, digest);
+    seal_audit(&mut event, row_no);
+    s.audit_heads.insert(head_key, event.digest.clone());
     s.audit.push(AuditRow {
         row_no,
         event: event.clone(),
     });
     event
+}
+
+/// Derive the event's id and digest from its content and `previous` link.
+pub(crate) fn seal_audit(e: &mut AuditEvent, row_no: u64) {
+    e.id = derive_scoped_uuid(
+        b"ORBITRA/AUDIT_ID/1",
+        &[
+            &e.org_id,
+            &e.treasury_id,
+            &e.previous,
+            &e.kind,
+            &row_no.to_string(),
+        ],
+    );
+    e.digest = derive_scoped_hash(
+        b"ORBITRA/AUDIT/1",
+        &[
+            &e.id,
+            &e.org_id,
+            &e.treasury_id,
+            &e.actor,
+            &e.kind,
+            &e.evidence_id,
+            &e.previous,
+            &e.trace_id,
+            &e.occurred_at,
+        ],
+    );
 }
 
 // ---- Shared error constructors, query/cursor snapshot pagination, and idempotency helpers ----
@@ -1723,6 +2025,34 @@ pub struct AuthMutation {
     pub idem_key: Option<String>,
     pub body_bytes: axum::body::Bytes,
     pub fingerprint: [u8; 32],
+    /// Names this request's own orb_idempotency row, so its later transactions do not conflict.
+    pub claim: String,
+}
+
+/// One idempotency key, to be written in the same transaction as the effect it guards.
+#[derive(Clone, Debug)]
+pub struct IdemClaim {
+    pub org_id: String,
+    pub user_id: String,
+    pub op: String,
+    pub key: String,
+    pub body_hash: String,
+    pub claim: String,
+    pub expires_at: u64,
+}
+
+impl AuthMutation {
+    pub fn idem_claim(&self, auth: &AuthState, op: &str) -> Option<IdemClaim> {
+        Some(IdemClaim {
+            org_id: self.session.user.org_id.clone(),
+            user_id: self.session.user.id.clone(),
+            op: op.to_owned(),
+            key: self.idem_key.clone()?,
+            body_hash: format!("0x{}", crate::auth::hex_lower(&self.fingerprint)),
+            claim: self.claim.clone(),
+            expires_at: auth.now_secs().saturating_add(IDEMPOTENCY_TTL_SECS),
+        })
+    }
 }
 
 pub fn auth_read(
@@ -1813,6 +2143,7 @@ pub async fn auth_mutation(
         idem_key,
         body_bytes,
         fingerprint,
+        claim: state.new_uuid(),
     })
 }
 
@@ -1893,6 +2224,9 @@ pub fn save_idem(
         ),
         rec,
     );
+    if backend.pg.is_some() {
+        s.pending_claims.extend(ctx.idem_claim(auth, op_name));
+    }
 }
 
 pub fn check_treasury_exists(
@@ -2725,6 +3059,75 @@ pub async fn unlink_account(
     Ok(json_private_response(StatusCode::OK, &ack))
 }
 
+/// RISK-01: each exposure belongs to exactly one account row, so it is counted once across accounts.
+/// Held and in-flight follow the quote's source account. A receipt follows the linked account that owns
+/// the beneficiary address, else the first balance row of that asset in the treasury.
+pub fn exposure_for_account(
+    s: &BackendStore,
+    org_id: &str,
+    treasury_id: &str,
+    account_id: &str,
+    asset: &str,
+) -> (u128, u128, u128) {
+    let (mut held, mut in_flight, mut received) = (0u128, 0u128, 0u128);
+    for agg in s
+        .intents
+        .values()
+        .filter(|a| a.intent.org_id == org_id && a.intent.treasury_id == treasury_id)
+    {
+        let src = s
+            .quotes
+            .get(&agg.intent.quote_id)
+            .map(|q| q.quote.account_id.as_str());
+        if src == Some(account_id) && agg.bound.source_asset == asset {
+            if let Some(r) = agg
+                .reservation
+                .as_ref()
+                .filter(|r| r.state == ReservationState::Held)
+            {
+                held += parse_canonical_amount(&r.gross).unwrap_or(0);
+            }
+            if matches!(
+                agg.intent.status,
+                Status::Finalized | Status::Pending | Status::Delayed | Status::Delivered
+            ) {
+                in_flight += agg.bound.gross.max(0) as u128;
+            }
+        }
+        if let Some(r) = agg.receipt.as_ref().filter(|r| r.asset == asset) {
+            let owner = s
+                .accounts
+                .values()
+                .find(|a| {
+                    a.binding.org_id == org_id
+                        && a.binding.treasury_id == treasury_id
+                        && a.binding.address.eq_ignore_ascii_case(&r.beneficiary)
+                        && s.balances.contains_key(&(
+                            org_id.to_owned(),
+                            a.binding.id.clone(),
+                            asset.to_owned(),
+                        ))
+                })
+                .map(|a| a.binding.id.clone())
+                .or_else(|| {
+                    s.balances
+                        .values()
+                        .filter(|b| {
+                            b.obs.org_id == org_id
+                                && b.obs.treasury_id == treasury_id
+                                && b.obs.asset == asset
+                        })
+                        .min_by_key(|b| b.row_no)
+                        .map(|b| b.obs.account_id.clone())
+                });
+            if owner.as_deref() == Some(account_id) {
+                received += parse_canonical_amount(&r.actual).unwrap_or(0);
+            }
+        }
+    }
+    (held, in_flight, received)
+}
+
 pub async fn list_balances(
     auth: &AuthState,
     backend: &BackendState,
@@ -2759,51 +3162,13 @@ pub async fn list_balances(
             if !(row.row_no > q.last_seq || (row.row_no == q.last_seq && row.obs.id > q.last_id)) {
                 continue;
             }
-            let held_sum: u128 = s
-                .intents
-                .values()
-                .filter_map(|agg| {
-                    if agg.intent.org_id == session.user.org_id
-                        && agg.intent.treasury_id == treasury_id
-                        && agg.bound.source_asset == row.obs.asset
-                    {
-                        agg.reservation
-                            .as_ref()
-                            .filter(|r| r.state == ReservationState::Held)
-                            .and_then(|r| parse_canonical_amount(&r.gross).ok())
-                    } else {
-                        None
-                    }
-                })
-                .sum();
-            let in_flight_sum: u128 = s
-                .intents
-                .values()
-                .filter(|agg| {
-                    agg.intent.org_id == session.user.org_id
-                        && agg.intent.treasury_id == treasury_id
-                        && agg.bound.source_asset == row.obs.asset
-                        && matches!(
-                            agg.intent.status,
-                            Status::Finalized
-                                | Status::Pending
-                                | Status::Delayed
-                                | Status::Delivered
-                        )
-                })
-                .map(|agg| agg.bound.gross.max(0) as u128)
-                .sum();
-            let received_sum: u128 = s
-                .intents
-                .values()
-                .filter(|agg| {
-                    agg.intent.org_id == session.user.org_id
-                        && agg.intent.treasury_id == treasury_id
-                })
-                .filter_map(|agg| agg.receipt.as_ref())
-                .filter(|r| r.asset == row.obs.asset)
-                .filter_map(|r| parse_canonical_amount(&r.actual).ok())
-                .sum();
+            let (held_sum, in_flight_sum, received_sum) = exposure_for_account(
+                &s,
+                &session.user.org_id,
+                treasury_id,
+                &row.obs.account_id,
+                &row.obs.asset,
+            );
             let observed = parse_canonical_amount(&row.obs.observed).unwrap_or(0);
             let available = observed.saturating_sub(held_sum);
             let obs_secs = parse_rfc3339_utc_seconds(&row.obs.observed_at).unwrap_or(0);
@@ -4257,6 +4622,8 @@ pub async fn record_transaction(
     if !is_valid_uuid_v4(preparation_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
+    crate::b02::check_preparation_write(backend, &ctx.session.user, preparation_id, trace_id)
+        .await?;
     let body: Submit = parse_json_body(&ctx.headers, &ctx.body_bytes, trace_id).await?;
     if let Some(cached) = lookup_idem(auth, backend, &ctx, "recordTransaction", trace_id)? {
         return Ok(cached);
@@ -4555,7 +4922,14 @@ pub fn evaluate_policy_predicates(
         ))
         .and_then(|b| parse_canonical_amount(&b.obs.observed).ok())
     {
-        if bal.saturating_sub(held_sum) < gross {
+        let (acct_held, _, _) = exposure_for_account(
+            s,
+            &t_row.treasury.org_id,
+            &t_row.treasury.id,
+            &req.account_id,
+            &req.asset,
+        );
+        if bal.saturating_sub(acct_held) < gross {
             reasons.push("INSUFFICIENT_AVAILABLE_BALANCE".to_owned());
         }
     }

@@ -1,0 +1,18 @@
+{
+  "task": "TRIAL",
+  "generation": 1,
+  "mode": "LOCAL",
+  "branch": "work/CLOSE/g1",
+  "baseSha": "3e15fea",
+  "codeSha": "b10b454",
+  "status": "open: not run",
+  "liveProof": false,
+  "gateWaiver": "start gates waived for local work (D-072, D-079); waiver is not evidence",
+  "walkthroughs": 0,
+  "required": 5,
+  "open": [
+    "five anonymized walkthroughs by human operators after an authorized G7",
+    "at least four correct classifications including two investigated failures, zero false completions",
+    "no approval or result simulated"
+  ]
+}

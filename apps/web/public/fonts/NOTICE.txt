@@ -1,3 +1,8 @@
-DM Sans (body-1.ttf, body-2.ttf): Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
-Space Grotesk (display-0.ttf): Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
-Both are licensed under the SIL Open Font License, Version 1.1: https://openfontlicense.org
+Orbitra serves three bundled font files from /fonts/. Orbitra has not modified them. No Reserved Font Name is claimed by Orbitra.
+
+body-1.ttf, body-2.ttf  DM Sans. Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
+display-0.ttf           Space Grotesk. Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
+
+Both families are licensed under the SIL Open Font License, Version 1.1. Full text and FAQ: https://openfontlicense.org (https://scripts.sil.org/OFL)
+The fonts are redistributed with this software and are not sold on their own. A modified version must be renamed and keep this notice and the license.
+No font is loaded from a third-party host at runtime.

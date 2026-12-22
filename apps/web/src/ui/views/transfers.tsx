@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { EMPTY_STATE_COPY, useTreasury } from "../../client";
+import { EMPTY_STATE_COPY, useTreasury, NOT_REPORTED, shownStatus } from "../../client";
 import { AppFrame } from "../app-shell";
+import { StatusNotice } from "../primitives";
 import { Badge, Card, Empty, Icon, Pill } from "./transfer-bits";
 
 const STATUSES = [
@@ -26,12 +27,15 @@ export function TransfersView() {
 
   const scoped = state.intents.filter((i) => i.intent.treasuryId === state.activeTreasuryId);
   const filtered = scoped.filter((item) => {
-    const matchesStatus = statusFilter === "ALL" || item.intent.status === statusFilter;
+    const matchesStatus = statusFilter === "ALL" || shownStatus(item) === statusFilter;
     const q = searchId.trim().toLowerCase();
     const matchesQuery =
       !q || item.intent.id.toLowerCase().includes(q) || item.intent.digest.toLowerCase().includes(q);
     return matchesStatus && matchesQuery;
   });
+
+  const unknownCount = scoped.filter((i) => i.intent.status === "SUBMISSION_UNKNOWN").length;
+  const recoverableCount = scoped.filter((i) => i.intent.status === "RECOVERABLE").length;
 
   const pageSize = 4;
   const pageItems = filtered.slice(pageIdx * pageSize, (pageIdx + 1) * pageSize);
@@ -47,6 +51,16 @@ export function TransfersView() {
         </Link>
       }
     >
+      {unknownCount > 0 ? (
+        <StatusNotice kind="interrupted" nextStep="Open the intent to read persisted evidence. Payment stays unresolved until the chain shows success or proved failure.">
+          {unknownCount} {state.mode === "LOCAL" ? "LOCAL fixture " : ""}transfer{unknownCount === 1 ? "" : "s"} with unknown submission.
+        </StatusNotice>
+      ) : null}
+      {recoverableCount > 0 ? (
+        <StatusNotice kind="recovery" nextStep="Review eligible claims in Recovery. Not a bridge reversal.">
+          {recoverableCount} transfer{recoverableCount === 1 ? "" : "s"} funded at the destination with the action unexecuted.
+        </StatusNotice>
+      ) : null}
       <Card className="flush table-card">
         <div className="card-heading">
           <div>
@@ -125,10 +139,13 @@ export function TransfersView() {
                         <span className="small mono">{item.route}</span>
                       </td>
                       <td>
-                        <span className="num">{item.sourceGross}</span>
+                        <span className="num">{item.sourceGross || NOT_REPORTED}</span>
                       </td>
                       <td>
-                        <Badge status={item.intent.status} />
+                        <Badge status={shownStatus(item)} />
+                        {item.intent.status === "SUBMISSION_UNKNOWN" ? (
+                          <div className="small">Checking the original transaction</div>
+                        ) : null}
                       </td>
                       <td>
                         <Link

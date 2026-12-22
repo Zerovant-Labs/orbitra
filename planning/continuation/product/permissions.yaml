@@ -1,0 +1,497 @@
+default: deny
+roles:
+- owner
+- treasury_admin
+- maker
+- approver
+- guardian
+- operator
+- beneficiary
+- delegate
+- auditor
+- public
+operations:
+  suppliers:
+    roles:
+    - maker
+    - operator
+    - auditor
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/suppliers
+  createSupplier:
+    roles:
+    - maker
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/suppliers
+  payees:
+    roles:
+    - maker
+    - operator
+    - auditor
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/suppliers/{supplierId}/payees
+  revisePayee:
+    roles:
+    - maker
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/suppliers/{supplierId}/payees
+  payeeChallenge:
+    roles:
+    - operator
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/payees/{payeeId}/challenge
+  verifyPayee:
+    roles:
+    - operator
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/payees/{payeeId}/verify
+  uploadAttachment:
+    roles:
+    - maker
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/attachments
+  downloadAttachment:
+    roles:
+    - maker
+    - operator
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/attachments/{attachmentId}
+  invoices:
+    roles:
+    - maker
+    - operator
+    - approver
+    - auditor
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/invoices
+  createInvoice:
+    roles:
+    - maker
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/invoices
+  importInvoices:
+    roles:
+    - maker
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/invoices/import
+  createPlan:
+    roles:
+    - maker
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/plans
+  decideInvoice:
+    roles:
+    - operator
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/decisions
+  evaluatePlan:
+    roles:
+    - maker
+    - approver
+    - operator
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/plans/{planId}/evaluate
+  bindPlan:
+    roles:
+    - maker
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/plans/{planId}/intents
+  rejectIntent:
+    roles:
+    - approver
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/intents/{intentId}/reject
+  verifiedReceipt:
+    roles:
+    - maker
+    - operator
+    - beneficiary
+    - auditor
+    - approver
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/intents/{intentId}/receipt
+  createShare:
+    roles:
+    - operator
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/intents/{intentId}/shares
+  revokeShare:
+    roles:
+    - operator
+    method: DELETE
+    path: /api/v1/treasuries/{treasuryId}/shares/{receiptId}
+  verifyShare:
+    roles:
+    - public
+    method: POST
+    path: /api/v1/public/receipts/{receiptId}/verify
+  incidents:
+    roles:
+    - operator
+    - guardian
+    - treasury_admin
+    - auditor
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/incidents
+  assignIncident:
+    roles:
+    - operator
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/incidents
+  resolveIncident:
+    roles:
+    - operator
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/incidents/{incidentId}/resolve
+  pauseRoute:
+    roles:
+    - guardian
+    - treasury_admin
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/routes/{routeId}/pause
+  resumeRoute:
+    roles:
+    - treasury_admin
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/routes/{routeId}/resume
+  health:
+    method: GET
+    path: /healthz
+    roles:
+    - public
+  ready:
+    method: GET
+    path: /readyz
+    roles:
+    - public
+  capabilities:
+    method: GET
+    path: /api/v1/capabilities
+    roles:
+    - public
+  networks:
+    method: GET
+    path: /api/v1/networks
+    roles:
+    - public
+  assets:
+    method: GET
+    path: /api/v1/assets
+    roles:
+    - public
+  routes:
+    method: GET
+    path: /api/v1/routes
+    roles:
+    - public
+  challenge:
+    method: POST
+    path: /api/v1/auth/challenge
+    roles:
+    - public
+  verify:
+    method: POST
+    path: /api/v1/auth/verify
+    roles:
+    - public
+  logout:
+    method: POST
+    path: /api/v1/auth/logout
+    roles:
+    - member
+  me:
+    method: GET
+    path: /api/v1/me
+    roles:
+    - member
+  treasuries:
+    method: GET
+    path: /api/v1/treasuries
+    roles:
+    - member
+  createTreasury:
+    method: POST
+    path: /api/v1/treasuries
+    roles:
+    - treasury_admin
+  treasury:
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}
+    roles:
+    - member
+  accounts:
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/accounts
+    roles:
+    - member
+  linkAccount:
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/accounts
+    roles:
+    - treasury_admin
+  balances:
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/balances
+    roles:
+    - member
+  policies:
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/policies
+    roles:
+    - member
+  createPolicy:
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/policies
+    roles:
+    - treasury_admin
+  policy:
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/policies/{policyId}
+    roles:
+    - member
+  simulate:
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/policies/{policyId}/simulate
+    roles:
+    - member
+  activate:
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/policies/{policyId}/activate
+    roles:
+    - treasury_admin
+  revokePolicy:
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/policies/{policyId}/revoke
+    roles:
+    - treasury_admin
+  delegations:
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/delegations
+    roles:
+    - member
+  delegate:
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/delegations
+    roles:
+    - treasury_admin
+  revokeDelegation:
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/delegations/{delegationId}/revoke
+    roles:
+    - treasury_admin
+  quote:
+    method: POST
+    path: /api/v1/quotes
+    roles:
+    - delegate
+    - maker
+    - operator
+  intents:
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/intents
+    roles:
+    - member
+  createIntent:
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/intents
+    roles:
+    - delegate
+    - maker
+    - operator
+  intent:
+    method: GET
+    path: /api/v1/intents/{intentId}
+    roles:
+    - member
+  timeline:
+    method: GET
+    path: /api/v1/intents/{intentId}/timeline
+    roles:
+    - member
+  evaluate:
+    method: POST
+    path: /api/v1/intents/{intentId}/evaluate
+    roles:
+    - member
+  approve:
+    method: POST
+    path: /api/v1/intents/{intentId}/approvals
+    roles:
+    - approver
+  prepare:
+    method: POST
+    path: /api/v1/intents/{intentId}/prepare
+    roles:
+    - operator
+  submit:
+    method: POST
+    path: /api/v1/intents/{intentId}/submit
+    roles:
+    - operator
+  cancel:
+    method: POST
+    path: /api/v1/intents/{intentId}/cancel
+    roles:
+    - maker
+    - operator
+  receipt:
+    method: GET
+    path: /api/v1/intents/{intentId}/receipt
+    roles:
+    - member
+  recovery:
+    method: GET
+    path: /api/v1/intents/{intentId}/recovery
+    roles:
+    - beneficiary
+    - operator
+  retry:
+    method: POST
+    path: /api/v1/intents/{intentId}/retry
+    roles:
+    - beneficiary
+  reclaim:
+    method: POST
+    path: /api/v1/intents/{intentId}/reclaim
+    roles:
+    - beneficiary
+  ledger:
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/ledger
+    roles:
+    - auditor
+    - operator
+  audit:
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/audit-events
+    roles:
+    - auditor
+    - operator
+  reports:
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/reports
+    roles:
+    - auditor
+    - operator
+  proposals:
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/agent-proposals
+    roles:
+    - member
+  propose:
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/agent-proposals
+    roles:
+    - delegate
+    - maker
+    - operator
+  webhooks:
+    method: GET
+    path: /api/v1/treasuries/{treasuryId}/webhooks
+    roles:
+    - disabled_in_browser
+  subscribe:
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/webhooks
+    roles:
+    - disabled_in_browser
+  unsubscribe:
+    method: DELETE
+    path: /api/v1/treasuries/{treasuryId}/webhooks/{webhookId}
+    roles:
+    - disabled_in_browser
+  pause:
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/pause
+    roles:
+    - treasury_admin
+  resume:
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/resume
+    roles:
+    - treasury_admin
+  unlink:
+    method: DELETE
+    path: /api/v1/treasuries/{treasuryId}/accounts/{accountId}
+    roles:
+    - treasury_admin
+  recordTransaction:
+    method: POST
+    path: /api/v1/preparations/{preparationId}/transactions
+    roles:
+    - bound_signer
+  registerChallenge:
+    method: POST
+    path: /api/v1/auth/register/challenge
+    roles:
+    - public
+  registerVerify:
+    method: POST
+    path: /api/v1/auth/register/verify
+    roles:
+    - public
+  inviteChallenge:
+    method: POST
+    path: /api/v1/auth/invitations/challenge
+    roles:
+    - public
+  inviteAccept:
+    method: POST
+    path: /api/v1/auth/invitations/accept
+    roles:
+    - public
+  selectOrganization:
+    method: POST
+    path: /api/v1/auth/select-organization
+    roles:
+    - member
+  listOrgMembers:
+    method: GET
+    path: /api/v1/organizations/{orgId}/members
+    roles:
+    - owner
+  listOrgInvitations:
+    method: GET
+    path: /api/v1/organizations/{orgId}/invitations
+    roles:
+    - owner
+  createOrgInvitation:
+    method: POST
+    path: /api/v1/organizations/{orgId}/invitations
+    roles:
+    - owner
+  revokeOrgInvitation:
+    method: DELETE
+    path: /api/v1/organizations/{orgId}/invitations/{invitationId}
+    roles:
+    - owner
+  getPreparation:
+    method: GET
+    path: /api/v1/preparations/{preparationId}
+    roles:
+    - member
+  broadcastPreparation:
+    method: POST
+    path: /api/v1/preparations/{preparationId}/broadcast
+    roles:
+    - bound_signer
+  prepareFunding:
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/funding/prepare
+    roles:
+    - treasury_admin
+  linkAccountChallenge:
+    method: POST
+    path: /api/v1/treasuries/{treasuryId}/accounts/challenge
+    roles:
+    - treasury_admin
+  metrics:
+    method: GET
+    path: /metrics
+    roles:
+    - disabled_in_browser
+scope: session org + active treasury membership + object relationship, intersect product/journeys.md separation rules
+predicates:
+  member: current active organization and assigned treasury, further reduced by object scope
+  bound_signer: the exact prepared signer with fresh account proof and operation permission
+  disabled_in_browser: no browser authority

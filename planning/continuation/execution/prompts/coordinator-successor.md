@@ -1,0 +1,5 @@
+# L0 takeover
+
+Read planning/continuation/START_HERE.md, AGENTS.md, the relevant brief rows and D-060–069. Verify owner release, control epoch, lease generation, accepted dependency SHAs, plan and runtime spec digests before editing. Refuse stale or overlapping authority. One claimed packet at a time, one isolated checkout. Read only its graph row, packet, affected references, controls, cases and last checkpoint. No live actions, signing, publishing or unrequested credentials. Record proof and the exact next action at every milestone. Stop affected work on ambiguity.
+
+Obtain owner designation and retire the prior authority. Freeze all claims, merges and live actions. Fetch control/orbitra-next, integration/r4, pending reviews, worker branches and handoff receipts. Check generation fences, remote visibility, last compatible spec, external transaction records and independent review receipts. Increment coordinator epoch. Publish one reconciled snapshot when authorized. Reissue only compatible unexpired work. Investigate missing heads before replacement and never discard a reachable prior ref.

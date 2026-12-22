@@ -1,0 +1,12 @@
+{"task":"SDKroutes","mode":"LOCAL","generation":1,"baseSha":"5d8ca52","branch":"work/SDKroutes/g1",
+"changedPaths":["crates/sdk/src/lib.rs","crates/sdk/src/plans.rs","packages/sdk/src/index.ts","packages/sdk/test/plans.test.ts","packages/sdk/package.json","evidence/r4/tasks/SDKroutes.json"],
+"commands":[
+{"cmd":"pnpm install --frozen-lockfile --offline","result":"ok"},
+{"cmd":"cargo test -p orbitra-sdk --offline","result":"11 unit + 49 e07 pass"},
+{"cmd":"cargo clippy -p orbitra-sdk --all-targets -- -D warnings; cargo fmt --all --check","result":"clean"},
+{"cmd":"bash scripts/verify-worker.sh E07","result":"exit 0; TS 15 pass"}],
+"notes":["Rust: create_plan/bind_plan/reserve_allocation/check_allocation_dispatchable, receipt_with_legs, ReceiptWithLegs::legs_complete (calls rail-common receipt_legs_complete); Allocation/ReserveAllocationInput are SDK-local because rail-common wire has no such types; decode_receipt now tolerates legs",
+"Leg: decode accepts neither (v1) but rejects both; encode requires exactly one of fixed/bps",
+"fixture-count assertions now derived from spec operationIds (Rust + TS)"],
+"unavailable":["C2 CI on final candidate","crates/agent untouched (no Receipt/Leg dependency)"],
+"openItems":["evidence/proof-matrix.json code digest not regenerated"]}

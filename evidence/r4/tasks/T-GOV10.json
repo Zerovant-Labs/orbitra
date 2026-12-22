@@ -1,0 +1,15 @@
+{"task":"T-GOV10","lane":"E06","mode":"LOCAL","status":"LOCAL_ONLY_TRIAL_PENDING","liveProof":false,
+"note":"local code and tests only; TRIAL pending; no live proof; no gate/lease verified independently",
+"design":"org role is the ceiling; a treasury grant may only narrow a member to read-only AUDITOR for one treasury; no grant = legacy behaviour; foreign-org or unknown ids = 404; narrowed members get 403 on every mutation under /treasuries/{treasuryId} (middleware b02::grant_gate); see correction for objects addressed by their own id",
+"correction":"2026-12-22 APIfix2: this file first claimed 403 on every mutation of the treasury. That was wrong: intent, quote and preparation routes and percent-encoded treasury ids were not covered. Fixed in 273d88a, see APIfix2.json.",
+"changedPaths":["crates/api/src/b02.rs","crates/api/src/main.rs","crates/api/src/pg.rs","tests/e06/E06-D.rs","migrations/0017_r4_treasury_members.sql","scripts/test-db.sh","scripts/restore-check.sh"],
+"scopeNote":"migration 0017 and the 50->51 table pins (test-db.sh, restore-check.sh, pg.rs test) are outside the task's exclusive diff but were required by the lane instructions",
+"newRoutes":["GET /api/v1/treasuries/{treasuryId}/members","PUT|DELETE /api/v1/treasuries/{treasuryId}/members/{userId}"],
+"openapiNote":"routes are not yet in planning openapi (outside exclusive diff); L0 must add them",
+"commands":[
+{"cmd":"cargo test -p orbitra-api gov_10","result":"6 passed"},
+{"cmd":"mutation: disable gate (if false && has_grant)","result":"gov_10_member_narrowing_and_object_boundaries fails; restored"},
+{"cmd":"bash scripts/verify-worker.sh E06","result":"exit 0"},
+{"cmd":"ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh","result":"51/51 tables, forced RLS, WITH CHECK; 20 live pg tests passed; exit 0"},
+{"cmd":"bash scripts/restore-check.sh","result":"passed"}],
+"limits":["grants cache is process-global in memory with pg write-through and per-org lazy load; no live PG test of the grant endpoints themselves (HTTP test uses the auth-only router)","narrowing is read-only AUDITOR only; Admin->Operator narrowing not supported","org-A-vs-B 404 already existed via check_treasury_scope; now asserted for member routes","existing tests superseded: none"]}

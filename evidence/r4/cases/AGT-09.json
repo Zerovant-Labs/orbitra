@@ -1,0 +1,13 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "6712b6a",
+  "candidateSha": "20aef65ffc9f8ed8e040ed0785b75e997bd17885",
+  "branch": "work/A12/g1",
+  "case": "AGT-09",
+  "result": "PASS (local sim)",
+  "test": "a12_agt09_grant_allowance_is_cumulative_one_winner_for_last_unit, a12_agt09_expire_releases_grant_allowance_exactly_once",
+  "expected": "grant cap 5000000: reserve 3000000 ok, second 3000000 Budget, 2000000 ok (exact cap), +1100000 Budget; winner retry Replay with held unchanged; void and expire each release once (second call State); dispatch keeps allowance spent",
+  "actual": "matches; before the fix both second reservations succeeded (Ok where Budget expected); mutation checks M1 (no cumulative check) and M3 (no release on expire) each fail a test",
+  "limits": "two-transaction race is modelled as sequential calls on one Soroban-serialised state (ledger executes transactions one at a time); no multi-process race was run"
+}

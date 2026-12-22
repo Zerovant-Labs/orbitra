@@ -1,0 +1,12 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "014ada5",
+  "branch": "work/A81/g1",
+  "case": "REL-03",
+  "result": "PASS (local sim)",
+  "test": "tests/e08/E08-B.spec.ts 'A81 settlement lab and replay'",
+  "expected": "Injected lag/outage/failed action/stale quote/lost response/capacity give exact reason codes",
+  "actual": "DELIVERY_PENDING, PROVIDER_UNAVAILABLE, ACTION_FAILED_CLAIM_HELD, QUOTE_EXPIRED, SUBMISSION_UNKNOWN (resubmit false), ACTION_CAPACITY_EXCEEDED; no TIMEOUT-as-pass path",
+  "note": "Local simulation only; no browser rendering run, no live network."
+}

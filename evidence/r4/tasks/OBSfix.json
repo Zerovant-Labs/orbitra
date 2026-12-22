@@ -1,0 +1,152 @@
+{
+  "task": "OBSfix",
+  "branch": "work/OBSfix/g1",
+  "mode": "LOCAL",
+  "evidence": "Local only (unit tests, loopback mock servers, local PostgreSQL 17). External verification on live testnet is pending.",
+  "scope": "crates/indexer/src/daemon.rs, crates/rail-{cctp,layerzero,axelar,common}, tests/e03/E03-B.rs, tests/e04/E04-A.rs, .env.example, REL-11, REL-12",
+  "items": [
+    {
+      "id": 1,
+      "reproduced": "yes: FK violation orb_provider_message_org_id_source_tx_id_fkey ended the cycle",
+      "fix": "row id read back by (organization, network, tx hash); job, preparation and organization failures are isolated",
+      "tests": [
+        "daemon::tests::live_pg_obs_genuine_cctp_mint_is_received_with_real_evidence",
+        "daemon::tests::live_pg_obs_one_failing_job_does_not_stop_the_others"
+      ],
+      "commit": "50a24fb"
+    },
+    {
+      "id": 2,
+      "reproduced": "yes",
+      "fix": "burn delta converted to 7-decimal units. Orbitra's signed message sets destinationCaller to the vault, so the caller must equal it; the relayer calls the vault and is never compared",
+      "tests": [
+        "rail-cctp rpc::tests::live_circle_rail_observe_confirmed_from_sepolia_logs_and_rejects_unconfigured_mint",
+        "tests/e03/E03-B.rs"
+      ],
+      "commit": "daaaa00"
+    },
+    {
+      "id": 3,
+      "reproduced": "by guard mutation (masked by item 2 before)",
+      "fix": "MessageTransmitter, TokenMessenger and USDC pinned to addresses verified in spec/planning",
+      "tests": [
+        "rail-cctp rpc::tests::foreign_emitters_and_unfinalized_mints_never_credit"
+      ],
+      "commit": "daaaa00"
+    },
+    {
+      "id": 4,
+      "reproduced": "by guard mutation",
+      "fix": "receipt block must be at or below the finalized head and canonical on all rails",
+      "tests": [
+        "rail-cctp foreign_emitters_and_unfinalized_mints_never_credit",
+        "rail-layerzero and rail-axelar unfinalized_or_reorged_receipt_stays_pending"
+      ],
+      "commit": "daaaa00, 4296631"
+    },
+    {
+      "id": 5,
+      "reproduced": "by reading and guard mutation",
+      "fix": "source must be the applied DISPATCH transaction and contain exactly one Dispatched event of the treasury with the intent digest and gross; credited amount, asset and recipient compared with the stored intent; TRANSFER completes, REFERENCE_DEPOSIT stops at RECEIVED, disputes go to RECONCILIATION_REQUIRED",
+      "tests": [
+        "rail-cctp burn_not_matching_the_stored_intent_is_disputed",
+        "daemon::tests::live_pg_obs_foreign_source_transaction_goes_to_reconciliation",
+        "daemon::tests::live_pg_obs_credit_that_differs_from_the_intent_is_disputed",
+        "daemon::tests::live_pg_obs_unapplied_or_unfinal_source_is_never_credited",
+        "daemon::tests::live_pg_obs_transfer_completes_only_with_a_real_destination_transaction",
+        "daemon::tests::credit_is_compared_in_destination_units"
+      ],
+      "commit": "50a24fb"
+    },
+    {
+      "id": 6,
+      "reproduced": "by reading and guard mutation",
+      "fix": "backoff up to 32 s until 30 minutes after submission, then UNKNOWN/DELAYED observed every 15 minutes; job keyed by transaction",
+      "tests": [
+        "daemon::tests::live_pg_obs_late_delivery_is_unresolved_then_observed_again",
+        "daemon::tests::live_pg_obs_dispatch_gets_a_job_when_the_intent_job_already_ended"
+      ],
+      "commit": "50a24fb"
+    },
+    {
+      "id": 7,
+      "reproduced": "by reading; the new test fails when evidence or stream is removed",
+      "fix": "inbox rows carry evidence digest, block, real height, subject, treasury, stream",
+      "tests": [
+        "daemon::tests::live_pg_obs_rewind_reverses_what_the_daemon_observed"
+      ],
+      "commit": "50a24fb"
+    },
+    {
+      "id": 8,
+      "reproduced": "by guard mutation",
+      "fix": "FAILED preparations no longer contest",
+      "tests": [
+        "daemon::tests::live_pg_cctpsnap_pre_burn_evidence_missing_matching_contested"
+      ],
+      "commit": "b9a4810"
+    },
+    {
+      "id": 9,
+      "reproduced": "yes, both rails",
+      "fix": "exactly one token Transfer from zero to the recipient for the exact amount in the bound transaction; ambiguity stays pending",
+      "tests": [
+        "rail-layerzero and rail-axelar missing_foreign_or_duplicate_token_transfer_is_unknown"
+      ],
+      "commit": "4296631"
+    },
+    {
+      "id": 10,
+      "reproduced": "by reading",
+      "fix": "rails return the real destination transaction; the daemon stores no credit without it",
+      "tests": [
+        "daemon::tests::live_pg_obs_transfer_completes_only_with_a_real_destination_transaction"
+      ],
+      "commit": "50a24fb"
+    },
+    {
+      "id": "lease",
+      "reproduced": "by guard mutation",
+      "fix": "lease renewed before each job; every write fenced by the leased attempts value; settled preparation jobs cannot be overwritten",
+      "tests": [
+        "daemon::tests::live_pg_obs_lost_lease_cannot_overwrite_the_new_owner"
+      ],
+      "commit": "50a24fb"
+    },
+    {
+      "id": "config",
+      "reproduced": "by reading",
+      "fix": "placeholder vault defaults removed; unset fails closed, malformed stops startup",
+      "tests": [
+        "daemon::tests::unset_vault_is_zero_and_malformed_vault_is_an_error"
+      ],
+      "commit": "454aa17"
+    }
+  ],
+  "migration": "none: 0020 was not needed",
+  "mutations": "Every guard was broken once and its test failed. Rails: CCTP units, emitter, canonical block, digest, gross, caller, finalized head; LayerZero finality, count, emitter, guid; Axelar finality, count, emitter. Daemon: lease fence, isolation, digest, gross, credit comparison, deadline, UNKNOWN re-lease, stored proof, transaction-keyed job, applied gate, SUCCESS check, inbox evidence, inbox stream, contested, deposit status, destination transaction. Not mutated: the outcome = 'PENDING' guards on preparation-job writes, and the zero/malformed vault check.",
+  "results": {
+    "cargo test -p orbitra-indexer -p orbitra-rail-cctp -p orbitra-rail-layerzero -p orbitra-rail-axelar -p orbitra-rail-common": "24 (18 ignored live), 38, 28, 27, 3 passed",
+    "ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh": "passed: 13 API and 18 indexer live tests, 52/52 tables",
+    "cargo clippy (same crates) --all-targets -- -D warnings": "passed",
+    "cargo check --workspace --tests": "passed",
+    "bash scripts/verify-worker.sh E03|E04|E05|E06": "passed; E04 needs forge on PATH. E06 first failed on local shared memory (another PostgreSQL was running) and then on one clippy lint; both resolved"
+  },
+  "api_changes_needed": [
+    "push observe.source only for the DISPATCH phase and dedup by transaction hash",
+    "insert the chain transaction with ON CONFLICT (network, tx_hash), not (id)",
+    "require ORBITRA_VAULT_EVM and ORBITRA_REFERENCE_DEPOSIT_EVM instead of the 0x34 placeholder default"
+  ],
+  "open": [
+    "live testnet behaviour is unverified, including the getLedgers response shape and the Dispatched event in real transaction meta",
+    "inbound CCTP (Sepolia to Stellar) has no source proof here and is never credited by this daemon",
+    "no ledger posting is made for the destination credit",
+    "an unrelated movement of the treasury balance between snapshot and observation still disputes a CCTP burn",
+    "LayerZero Scan FAILED or BLOCKED still opens a dispute from provider data alone",
+    "two equal mints to the same recipient in one transaction stay pending",
+    "no ledger-gap scanner",
+    "intents already marked RECOVERABLE or COMPLETED by the old daemon are not corrected"
+  ],
+  "live_or_network_actions": false,
+  "pushed": false
+}

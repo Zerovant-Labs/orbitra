@@ -1,0 +1,36 @@
+{
+  "task": "I03",
+  "generation": 1,
+  "mode": "LOCAL",
+  "branch": "work/CLOSE/g1",
+  "baseSha": "3e15fea",
+  "codeSha": "b10b454",
+  "status": "open: release not reviewed",
+  "liveProof": false,
+  "gateWaiver": "start gates waived for local work (D-072, D-079); waiver is not evidence",
+  "commands": [
+    {
+      "cmd": "node scripts/proof-matrix.mjs verify",
+      "result": "exit 1: RELEASE_STOP on code, schema, contract and Cargo.lock digests; evidence/proof-matrix.json predates later changes and was not regenerated"
+    },
+    {
+      "cmd": "python planning/continuation/validate.py",
+      "result": "exit 1: sealed digest mismatch planning/operations/configuration.yaml (changed by 3b0db49 [DOCS]); not repaired here"
+    },
+    {
+      "cmd": "python scripts/validate-spec.py",
+      "result": "exit 0"
+    }
+  ],
+  "open": [
+    "independent proof and signed candidate review (needs a person other than the author)",
+    "fresh denial, funding, completed action, failed action, reclaim and restart evidence for enabled claims",
+    "Stage A case set from cases.yaml not run as a set",
+    "proof matrix regeneration on the frozen candidate",
+    "planning validate.py digest mismatch",
+    "A02 and TRIAL open items",
+    "live/testnet proof",
+    "C2 CI"
+  ],
+  "rollback": "evidence only; no publication"
+}

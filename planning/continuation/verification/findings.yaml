@@ -1,0 +1,186 @@
+- id: AUD-01
+  observation: crates/api/src/treasury.rs:1379-1403 API keeps its own post_ledger, separate from settlement LedgerState (conservation/is_balanced
+    in crates/settlement/src/ledger.rs:151); settlement reconcile() is not called by crates/api or crates/indexer, so served
+    ledger is never balance-checked.
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-02
+  observation: crates/api/src/treasury.rs:1396-1398 duplicate posting_key returns Ok silently even if amount/buckets differ;
+    conflicting re-post is dropped, not flagged.
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-03
+  observation: crates/api/src/intents.rs:1816 and crates/api/src/treasury.rs:1065 `let _ = post_ledger(...)` discards errors;
+    reservation hold/release can occur with no ledger entry, so totals can disagree with state.
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-04
+  observation: apps/web/src/client.ts:1600 buildReportSnapshot hardcodes next:"END" while client.ts:1902 loads only first
+    ledger/audit page; "Download report" (apps/web/src/ui/views/ledger.tsx:49) can ship a truncated report claiming completeness,
+    built from dashboard state not /reports.
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-05
+  observation: crates/api/src/reports.rs:73-77 CSV/JSONL export paginates (limit) but body omits `next` cursor; downloaded
+    file silently truncated.
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-06
+  observation: crates/api/src/reports.rs:247-264 journal CSV lacks intent/leg, tx hash, gross/fee/net; not usable as balanced
+    per-obligation journal (B2B-15).
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-07
+  observation: crates/settlement/src/ledger.rs:659 and crates/api/src/treasury.rs:1400 entry IDs are unsalted sha256(org_id,posting_key)
+    formatted as UUIDv4; predictable/linkable if exported publicly (EVD-13).
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-08
+  observation: scripts/verify-evidence-r3.mjs:262 accepts self-reported `confirmed === true`; never checks chain/RPC, so verification
+    trusts the evidence author, not independent sources (EVD-01).
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-09
+  observation: scripts/verify-evidence-r3.mjs (run locally) fails "Missing evidence/r3/index.json"; docs/hackathon/proof-index.md:72
+    says R3 proofs PENDING and live under untracked evidence/r3/.
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-10
+  observation: apps/web/src/ui/views/ledger.tsx:120 UI states it does not compute discrepancies; no server discrepancy endpoint
+    exists either.
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-11
+  observation: crates/rail-common/src/wire.rs:575-591 Receipt has no finality/state/event-ID fields; per-leg evidence incomplete
+    (EVD-02).
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-12
+  observation: migrations/0001_foundation.sql:280 provider message uniqueness scoped by route; same external payment via a
+    new route/provider version would not collide (EVD-06).
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-13
+  observation: 'crates/api/src/intents.rs:2437-2541 propose_plan reimplements planner and ignores crates/agent (not a dependency
+    of api): no pause/policy-active/window/daily/exposure check, deficit computed from SOURCE account balance + in-flight
+    instead of destination balance; agent proposals can be generated that policy would deny.'
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-14
+  observation: crates/api/src/intents.rs:599-601 human intents get grant_id=sha256(ORBITRA/HUMAN_GRANT/1,user) (non-zero);
+    contract storage.rs:1589-1600 treats non-zero grant_id as agent grant -> get_grant None -> Approval error. Likely blocks
+    human reserve on live contract; verify (evidence/lead/live/L05.json:31 shows Approval error).
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-15
+  observation: crates/api/src/intents.rs:640-646 non-EVM beneficiary silently replaced by first 20 bytes of sha256(string)
+    in BoundIntent; signed intent would bind an unrelated address instead of failing closed.
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-16
+  observation: crates/api/src/treasury.rs:2762-2808 held/in-flight summed per asset across whole treasury and subtracted from
+    each account row -> exposure double counted with >1 account per asset (RISK-01).
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-17
+  observation: 'In-flight status sets disagree: balances use Finalized|Pending|Delayed|Delivered (treasury.rs:2786-2791);
+    planner uses Reserved|Pending|Delivered|RetryPending (intents.rs:2519-2525); Prepared/Submitted/SubmissionUnknown counted
+    in neither once hold projection changes.'
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-18
+  observation: crates/api/src/treasury.rs:4549-4560 policy evaluation skips INSUFFICIENT_AVAILABLE_BALANCE when no observation
+    exists and never checks observation staleness (advisory fail-open).
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-19
+  observation: 'crates/api/src/health.rs:148 lag_secs.unwrap_or(0): with zero checkpoint rows (indexer never ran) /readyz
+    reports OK; health.rs:154-158 no PG -> backend ready; open incidents (104-109) never degrade.'
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-20
+  observation: crates/api/src/rails.rs:266-301 failed live probe (unwrap_or_default) falls back to static capability with
+    available=enabled and checked_at=now (rails.rs:319-345); evidence LiveVerified set from env ORBITRA_LIVE_VERIFIED_ROUTES
+    (rails.rs:107-113), not proof. Stale shown as fresh.
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-21
+  observation: apps/web/app/status/page.tsx:18 initialCheckedAt hardcoded 2026-12-18T12:00:00Z used as checkedAt for UNKNOWN
+    states (status-console.tsx:36,43).
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-22
+  observation: apps/web/src/client.ts:2973-2981 revokeDelegation fallback (backend unreachable or no session) fabricates a
+    Prepared with unsigned 'Zml4dHVyZQ==' (fixture) and zero digest, not gated on LOCAL mode; UI proceeds into signing flow
+    with fake payload.
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-23
+  observation: crates/api/src/main.rs:2350-2380 mutation serialization = process-local mutex + full store clone + full sync_from_backend
+    per mutation; multi-replica deployment races reservations/idempotency off-chain; O(store) cost per write.
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-24
+  observation: crates/agent/src/lib.rs:163-166,182-226 planner dedup lease kept in in-memory BTreeMap; lost on restart and
+    per-process (crate only used by crates/sdk).
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-25
+  observation: crates/agent/src/lib.rs:385 agent identity check skipped when snapshot.agent is None; caller can omit agent
+    to bypass role/enabled check in planner.
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-26
+  observation: contracts/stellar/treasury-policy/src/storage.rs:1614 grant cap is per-intent only; agent can drain up to policy
+    daily via repeated intents (no rolling per-agent allowance, AGT-02); UI labels it per-proposal cap (agents.tsx:95-101).
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-27
+  observation: crates/api/src/treasury.rs:4565-4575 decision snapshot excludes actor, intent id, route, asset, observations;
+    cannot bind or reproduce decisions (AGT-06/RISK-18).
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-28
+  observation: 'contracts/stellar/treasury-policy/src/lib.rs:193-227 + dispatch.rs:106-132: any ONE admin can activate a policy
+    (new beneficiaries, threshold=1) or upgrade wasm immediately. With one colluding operator as proposer this bypasses the
+    payment quorum and can redirect funds. Evidence L01 limitation confirms single test admin key.'
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-29
+  observation: crates/api/src/intents.rs:243 sets quote minimum = gross - fee in SOURCE units (7dp) for CCTP Stellar->Sepolia;
+    contract checks net in DEST units (storage.rs:1543-1552). approve_intent prepares on-chain approve with the unnormalized
+    agg.bound (intents.rs:975), while prepare rescales minimum heuristically (rails.rs:1337-1341). Approved digest and dispatched
+    digest can diverge, or approve reverts with Amount. Needs a live re-check.
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-30
+  observation: crates/api/src/rails.rs:1358 overwrites prepared.digest with agg.intent.digest after the bound was mutated,
+    so the stored/evidence digest can mislabel the on-chain digest.
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-31
+  observation: 'crates/api/src/rails.rs:1363,1489,1648: `Err(_) => Ok(None)` when route is not strict-live swallows prepare
+    failures and returns no transaction instead of an error. Silent non-execution path.'
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-32
+  observation: 'crates/api/src/intents.rs:628,636,638,639,673: unwrap_or([0u8;N]) fallbacks for org, network_hash, policy_hash,
+    grant_id and quote_hash build a BoundIntent with zero fields instead of failing closed.'
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-33
+  observation: 'crates/api/src/intents.rs:641-645: a non-EVM beneficiary is silently replaced by sha256(text)[..20] and bound
+    as the recipient. That address is unspendable or wrong.'
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-34
+  observation: 'contracts/stellar/treasury-policy/src/lib.rs:348-383: approve_funding needs one admin and sets funding_used=true
+    at approval time. There is no threshold and no binding to amount or route. The digest is opaque.'
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-35
+  observation: 'contracts/stellar/treasury-policy/src/storage.rs:1614: the grant cap is checked per intent only. A delegated
+    agent can open unlimited intents up to cap each, so GOV-15 cumulative cap is not enforced.'
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+- id: AUD-36
+  observation: 'contracts/stellar/treasury-policy/src/storage.rs:829-831,845-847: the CCTP allowance reset to 0 ignores its
+    result (`let _ =`). There is also no post-burn treasury balance-delta check, unlike OFT/ITS (storage.rs:833-840).'
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+  resolution: 'Fixed in 99f23d5 and f6b821b (CONfix): the CCTP debit is checked and a failed allowance reset fails the dispatch.'
+- id: AUD-37
+  observation: 'contracts/stellar/treasury-policy/src/dispatch.rs:320-337: resolve_rail maps rails by list position. With
+    4 rails, index 1 is never used and OFT maps to index 2. A set_rails reorder by one admin silently reroutes a route to
+    a different contract.'
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+  resolution: 'Fixed by [SLOT] under D-079(b): rails are typed per-route slots (RailSlots); no list positions.'
+- id: AUD-38
+  observation: 'contracts/stellar/treasury-policy/src/lib.rs:431 + dispatch.rs:232: the daily budget uses the UTC calendar
+    day, not rolling 24h. Spend can reach 2x daily across midnight. This contradicts GOV-12.'
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+  resolution: 'Fixed by [SLOT] under D-079(a): the rolling 24h window is on unless the admin quorum switches it off.'
+- id: AUD-39
+  observation: spec/transitions.yaml TR-003/TR-004 model pause on the policy machine, but the contract pause is treasury-global
+    (dispatch.rs:10-29). TR-005 says 'void unspent approvals', but revoke only sets a flag (dispatch.rs:50) and holds stay
+    counted in held until expire/void.
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+  resolution: 'Fixed in b09c6e0 (CONfix): spec states pause scope and revoke effect as the contract behaves. Docs and spec only.'
+- id: AUD-40
+  observation: 'crates/api/src/intents.rs:66,78,105: the quote fee is a hardcoded gross/1000 heuristic unless live fees are
+    present. It is presented as a quote, not a provider-sourced figure.'
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+  resolution: 'Fixed in 0bcaa31 (AUDfix): testnet requires a live quote. The gross/1000 figure remains only outside that mode.'
+- id: AUD-41
+  observation: 'crates/api/src/intents.rs:965-971: the API lets a treasury admin who is not in policy approvers prepare an
+    approve. The contract then rejects it (lib.rs:312), so the UI shows an action that cannot succeed.'
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+  resolution: 'Fixed in 0bcaa31 (AUDfix): the API refuses approve from an admin who is not a policy approver.'
+- id: AUD-42
+  observation: 'Evidence: all evidence/lead/live/L0*.json and deployment.json are bound to commit 563cc69. OrbitraVault.sol,
+    rail-*/lib.rs and treasury-policy/storage.rs changed after that, so the live proof is stale for 6f52297.'
+  disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.

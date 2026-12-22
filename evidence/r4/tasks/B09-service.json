@@ -1,0 +1,40 @@
+{
+ "mode": "LOCAL",
+ "generation": 1,
+ "migration": "none: read-only over stored quotes and intents",
+ "status": "local only; no live proof; TRIAL pending (D-072 waiver)",
+ "commands": [
+  "cargo fmt --all",
+  "cargo clippy -p orbitra-api --all-targets -- -D warnings",
+  "cargo test -p orbitra-api (165 passed, 31 ignored)",
+  "ORBITRA_SLOT=7 scripts/test-db.sh (31 live_pg passed, 89/89 tables)",
+  "scripts/restore-check.sh (pass)",
+  "ORBITRA_SLOT=7 scripts/verify-worker.sh E06 (pass)"
+ ],
+ "unavailable": [
+  "live/testnet proof",
+  "separate peer reproduction (E01)",
+  "CI C2 gate on final candidate",
+  "mutation check",
+  "before-change gap reproduction beyond the absent routes"
+ ],
+ "task": "B09-service",
+ "cases": [
+  "LIQ-10",
+  "LIQ-11"
+ ],
+ "tests": [
+  "live_pg_b09_dissimilar_rails_are_not_ranked_and_pending_is_never_success"
+ ],
+ "routes": [
+  "GET /api/v1/treasuries/{id}/routing/comparisons",
+  "GET /api/v1/treasuries/{id}/routing/provider-stats"
+ ],
+ "open": [
+  "REL-15 SDK methods and examples left to a later packet",
+  "REL-19 developer sandbox not implemented",
+  "delivery time is not measured (timeSecs null)",
+  "enforcement is limited to refusing to rank unlike routes; quote and prepare are unchanged",
+  "routes are not in spec/ OpenAPI"
+ ]
+}

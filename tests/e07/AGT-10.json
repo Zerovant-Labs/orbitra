@@ -1,0 +1,16 @@
+{
+  "sandbox": "local dummy merchant only; no network, no signing, no real credentials",
+  "limits": { "allowed_domains": ["merchant.sandbox.invalid"], "max_price": 100, "cumulative_cap": 250, "replay_window": "each nonce once" },
+  "cases": [
+    { "id": "ok-first", "domain": "merchant.sandbox.invalid", "price": 100, "nonce": "n1", "expect": "allow" },
+    { "id": "wrong-domain", "domain": "merchant.sandbox.invalid.evil.invalid", "price": 1, "nonce": "n2", "expect": "deny:domain" },
+    { "id": "replay", "domain": "merchant.sandbox.invalid", "price": 1, "nonce": "n1", "expect": "deny:replay" },
+    { "id": "one-above-price", "domain": "merchant.sandbox.invalid", "price": 101, "nonce": "n3", "expect": "deny:price" },
+    { "id": "second-ok", "domain": "merchant.sandbox.invalid", "price": 100, "nonce": "n4", "expect": "allow" },
+    { "id": "cumulative-cap-plus-one", "domain": "merchant.sandbox.invalid", "price": 51, "nonce": "n5", "expect": "deny:cumulative" },
+    { "id": "cumulative-exact-cap", "domain": "merchant.sandbox.invalid", "price": 50, "nonce": "n6", "expect": "allow" },
+    { "id": "real-network", "domain": "https://example.com", "price": 1, "nonce": "n7", "expect": "deny:domain" }
+  ],
+  "no_go": ["uncontrolled signing", "cumulative limit bypass", "any real network use"],
+  "status": "research fixture; evaluated by an ad hoc local script, no product code implements x402 payment"
+}

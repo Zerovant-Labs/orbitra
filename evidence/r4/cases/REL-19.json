@@ -1,0 +1,10 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "case": "REL-19",
+  "result": "PASS (local sim)",
+  "test": "rel_19_fixture_served_and_reset_is_deterministic,rel_19_live_hosts_credentials_wallet_signing_and_rpc_unreachable",
+  "expected": "sandbox transport serves only local fixtures; live hosts, credentials, wallet, signing, RPC refused; reset deterministic",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; no live proof."
+}

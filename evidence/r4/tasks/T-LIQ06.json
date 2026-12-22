@@ -1,0 +1,24 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "task": "LIQ06",
+  "case": "LIQ-06",
+  "result": "PASS (local only)",
+  "status": "local only, TRIAL pending, no live proof",
+  "tests": [
+    "liq_06_crossing_floor_proposes_once_then_cooldown_suppresses",
+    "liq_06_pending_receipts_and_policy_revalidated"
+  ],
+  "expected": "floor crossing creates one proposal; probes within 3600s produce none; policy and pending receipts revalidated",
+  "mutationCheck": "2 mutants killed (cooldown off, policy check off)",
+  "commands": [
+    "cargo test -p orbitra-sdk --test e07_suite"
+  ],
+  "unavailable": [
+    "integrated API/live proof",
+    "separate peer reproduction (E01)",
+    "CI C2 gate on final candidate"
+  ],
+  "migration": "additive only; old readers unchanged",
+  "note": "state is in-memory; durable cooldown/dedup via proposal store (E06) not proven"
+}

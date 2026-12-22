@@ -1,0 +1,128 @@
+{
+  "task": "APIfix2",
+  "lane": "E06",
+  "mode": "LOCAL",
+  "status": "LOCAL_ONLY_EXTERNAL_VERIFICATION_PENDING",
+  "liveProof": false,
+  "note": "Evidence is local only: local tests and a local PostgreSQL 17. No network transaction, deployment or CI run. External verification is pending.",
+  "branch": "work/APIfix2/g1",
+  "findings": [
+    {
+      "id": 1,
+      "severity": "HIGH",
+      "reproduced": true,
+      "commit": "273d88a",
+      "before": "narrowed operator/admin got past the gate on the percent-encoded treasury path, all intent mutations, quotes, preparation broadcast and transactions; cancel returned 202",
+      "fix": "grant_gate reads the router's decoded treasuryId; b02::check_write runs after the object's treasury is resolved in the seven intent mutations, createQuote, broadcastPreparation and recordTransaction, before idempotent replay; unreadable grants fail closed with 503",
+      "tests": [
+        "tests/e06/E06-D.rs a66::gov_10_narrowed_member_cannot_change_treasury_objects_by_object_id"
+      ],
+      "mutation": "check_write condition forced false: this test and gov_10_member_narrowing_and_object_boundaries fail"
+    },
+    {
+      "id": 2,
+      "severity": "HIGH",
+      "reproduced": true,
+      "commit": "ef611fc",
+      "before": "ACCEPT of a claim-funded receipt returned 200 PAID",
+      "fix": "ACCEPT needs zero claim liability and a disposition other than CLAIM_FUNDED; liability is net of claim payouts, so a fully reclaimed claim reads RECLAIMED and can be accepted",
+      "tests": [
+        "tests/e06/E06-D.rs a66::b2b_05_accept_refuses_an_outstanding_claim_until_it_is_paid_out"
+      ],
+      "mutation": "liability/disposition check removed: test fails"
+    },
+    {
+      "id": 3,
+      "severity": "HIGH",
+      "reproduced": true,
+      "commit": "029068e",
+      "before": "ACCEPT with a leg id unrelated to the receipt's intent returned 200",
+      "fix": "ACCEPT compares intent digest to leg id, receipt and bound beneficiary to the held payee version's address, receipt/destination/payee/invoice asset, and converts units exactly; dust is 422 INVALID_AMOUNT",
+      "tests": [
+        "tests/e06/E06-D.rs a66::b2b_05_accept_requires_the_receipt_to_match_leg_payee_asset_and_units"
+      ],
+      "mutation": "each of leg, payee, asset, unit conversion and dust check removed in turn: test fails at that case"
+    },
+    {
+      "id": 4,
+      "severity": "HIGH",
+      "reproduced": true,
+      "commit": "21f516e",
+      "before": "Postgres: binding two legs returned 503. In memory: accepting one leg moved the invoice to PARTIAL while the other was held, and a new allocation over a held amount succeeded",
+      "fix": "migration 0019: one HELD per (invoice, leg) and a deferred trigger that held amounts never exceed outstanding; ACCEPT keeps the invoice reserved while another leg is held; new allocations and plans use outstanding minus held",
+      "tests": [
+        "tests/e06/E06-D.rs a66::b2b_05_plan_binds_and_releases_every_leg",
+        "tests/e06/E06-D.rs a66::live_pg_b2b_05_plan_binds_and_releases_every_leg",
+        "tests/e06/E06-D.rs a66::b2b_05_accepting_one_leg_keeps_the_invoice_reserved_while_another_is_held",
+        "tests/e06/E06-D.rs a66::b2b_05_a_new_allocation_never_reuses_a_held_amount",
+        "crates/api/src/pg.rs live_pg_a64_obligations_round_trip_and_database_guards (extended)"
+      ],
+      "mutation": "reserved-state rule, held subtraction, per-leg check and trigger condition disabled in turn: a test fails each time"
+    },
+    {
+      "id": 5,
+      "severity": "MEDIUM",
+      "reproduced": true,
+      "commit": "c0434d1",
+      "before": "DISPUTE released a hold whose intent had a chain transaction but no provider message",
+      "fix": "release is refused when the intent whose digest is the leg id has any chain transaction, a dispatch attempt that is not FAILED_SOURCE, or an unknown submission. The earlier exception that released a claim-funded leg is removed: the supplier can still reclaim those funds",
+      "tests": [
+        "tests/e06/E06-D.rs a66::b2b_05_a_hold_is_not_released_once_its_leg_may_have_been_sent"
+      ],
+      "mutation": "digest match, chain transaction, open dispatch and unknown status conditions disabled in turn: test fails each time",
+      "changedExpectation": "b2b_15 expected DISPUTE to release a claim-funded leg (200); it now expects 409"
+    }
+  ],
+  "commands": [
+    {
+      "cmd": "cargo test -p orbitra-api (before any change)",
+      "result": "121 passed, 0 failed, 13 ignored"
+    },
+    {
+      "cmd": "cargo test -p orbitra-api",
+      "result": "127 passed, 0 failed, 14 ignored (live PG)"
+    },
+    {
+      "cmd": "ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh",
+      "result": "exit 0; PostgreSQL 17.12; 52/52 tables; migrations 0001..0019; 22 live_pg tests passed"
+    },
+    {
+      "cmd": "bash scripts/restore-check.sh",
+      "result": "exit 0; 52/52 tables matched"
+    },
+    {
+      "cmd": "cargo clippy -p orbitra-api --all-targets -- -D warnings",
+      "result": "exit 0"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E06",
+      "result": "exit 0"
+    },
+    {
+      "cmd": "cargo fmt --all -- --check",
+      "result": "exit 0"
+    }
+  ],
+  "apiChanges": [
+    "403 FORBIDDEN for narrowed members on intent, quote and preparation mutations",
+    "unknown intent or preparation id is 404 before the body is validated",
+    "ACCEPT: 409 STATE_CONFLICT for an outstanding claim or a leg, payee or asset mismatch; 422 INVALID_AMOUNT for dust",
+    "ACCEPT of one leg returns RESERVED or FINANCE_ACCEPTANCE_PENDING, not PARTIAL, while another leg is held; outstanding still counts accepted payments only",
+    "DISPUTE and CLOSE: 409 in more cases (finding 5)",
+    "journal report disposition has a new value RECLAIMED, and liability is net of payouts"
+  ],
+  "open": [
+    "No route creates per-leg intents for a plan, so plan-leg ids match no intent and ACCEPT on a plan leg is refused (409). The multi-leg ACCEPT test points the holds at seeded intents.",
+    "There are no incident HTTP routes to protect; plan, invoice, allocation and share mutations are all under the treasury path and covered by the gate.",
+    "A prepared dispatch that is never signed, or any chain transaction including a failed one, keeps the hold. No code records FAILED_SOURCE today, so freeing such a hold needs that evidence path.",
+    "Prepare re-checks the hold before it records the dispatch attempt, so a release running between the two steps is not excluded.",
+    "rails, SDK, web and planning OpenAPI were not changed."
+  ],
+  "notChecked": [
+    "testnet or any live provider",
+    "CI",
+    "independent review of these fixes",
+    "grant enforcement against Postgres over HTTP (in-memory HTTP test only)",
+    "migration 0019 on a database with real pre-existing rows"
+  ]
+}

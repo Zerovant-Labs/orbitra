@@ -1,0 +1,14 @@
+{
+ "case": "V-RISK-15",
+ "task": "T-RISK15",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "assertions": [
+  {
+   "text": "Three consecutive failed probes trip breaker. Require 5 minutes quiet, three good probes and recorded admin reset. Never suppress observation.",
+   "test": "risk_15",
+   "result": "pass"
+  }
+ ]
+}

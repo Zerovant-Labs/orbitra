@@ -1,0 +1,26 @@
+{
+ "task": "C01-screen",
+ "generation": 1,
+ "mode": "LOCAL",
+ "status": "local only, external verification pending",
+ "gateWaiver": "start gates waived for local work (D-072)",
+ "route": "/app/qualifications",
+ "commands": {
+  "pnpm --filter @orbitra/web typecheck": "pass",
+  "pnpm --filter @orbitra/web build": "pass",
+  "pnpm --filter @orbitra/web test": "pass 101/101 and 12/12",
+  "bash scripts/verify-worker.sh E08": "exit 0"
+ },
+ "cases": {
+  "SET-12": "OPEN: not replayed through the screen against a running service",
+  "SET-17": "OPEN: not replayed through the screen against a running service"
+ },
+ "helperTests": "tests/e08/r4-scrnd.spec.ts",
+ "gaps": [
+  "SET-12 blocked: no approved protocol (D-076)",
+  "SET-17 blocked: no corridor evidence",
+  "No signed-in browser walkthrough",
+  "No independent reproduction or human review"
+ ],
+ "rollback": "Revert the commit or remove the nav entry; no data or schema change"
+}

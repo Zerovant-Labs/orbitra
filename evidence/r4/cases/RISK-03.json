@@ -1,0 +1,14 @@
+{
+ "case": "V-RISK-03",
+ "task": "T-RISK03",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "assertions": [
+  {
+   "text": "Two providers share a network. Aggregate unique intent exposure once per network. Duplicate receipt does not reduce it twice.",
+   "test": "risk_03",
+   "result": "pass"
+  }
+ ]
+}

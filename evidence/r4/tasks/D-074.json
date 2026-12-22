@@ -1,0 +1,29 @@
+{
+ "task": "D-074",
+ "mode": "LOCAL",
+ "branch": "work/E01b/g1",
+ "status": "local only, TRIAL pending, no live proof",
+ "deferred": "development stage, external verification pending",
+ "liveProof": false,
+ "design": "Direct activate refuses a loosening policy at any quorum threshold; an unreadable current policy counts as loosening. Direct upgrade requires threshold 1 and exactly one admin. approve_funding returns Paused while any route or asset is paused.",
+ "supersededTests": [
+  "E01-C t006: direct upgrade with two admins now denied; success path uses one admin",
+  "E01-C t007: asset and route changes go through queue, delay and config approval"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "50 pass, 0 fail"
+  }
+ ],
+ "mutationChecks": [
+  "direct loosening allowed: killed",
+  "funding ignores route pause: killed",
+  "funding ignores asset pause: killed",
+  "two-admin direct upgrade: killed"
+ ],
+ "openItems": [
+  "set_pause(false) and rollback still need only one admin",
+  "deployed testnet contracts keep the old behavior until upgraded"
+ ]
+}

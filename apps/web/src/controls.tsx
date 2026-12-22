@@ -667,11 +667,11 @@ export function WorkspaceConfirmationHost() {
       }}
       assetLabel={intentBundle ? `${intentDisplayMeta?.symbol ?? "USDC"} (${intentBundle.asset})` : undefined}
       amountDisplay={
-        intentBundle && intentDisplayMeta
+        intentBundle?.sourceGross && intentDisplayMeta
           ? `${formatAtomicAmount(intentBundle.sourceGross, intentDisplayMeta.decimals)} ${intentDisplayMeta.symbol} (${intentBundle.sourceGross})`
           : undefined
       }
-      beneficiaryDisplay={intentBundle?.beneficiary}
+      beneficiaryDisplay={intentBundle?.beneficiary || undefined}
       eip1193Provider={evmProvider}
       existingUnknownTxHash={state.unknownTxHashes[prepared.id] ?? null}
       signAndBroadcast={signAndBroadcastPrepared}
@@ -1438,8 +1438,14 @@ export function NewPolicyView() {
   const isTestnet = state.mode === "TESTNET";
 
   // Ordered Rules fields: start, end, asset, routes, beneficiaries, actions, perIntent, daily, exposure, feeCap, nativeCap, minimum, threshold, approvers
-  const [start, setStart] = useState("2026-12-18T12:00:00Z");
-  const [end, setEnd] = useState("2026-12-29T12:00:00Z");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  useEffect(() => {
+    const now = Date.now();
+    const toIso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+    setStart((prev) => prev || toIso(now + 60_000));
+    setEnd((prev) => prev || toIso(now + 14 * 24 * 60 * 60 * 1000));
+  }, []);
   const [asset, setAsset] = useState<string>(FIXTURE_IDS.usdcStellarAsset);
   const [route, setRoute] = useState<RouteId>("cctp-stellar-sepolia-usdc-v1");
   const [beneficiary, setBeneficiary] = useState<string>(
@@ -2168,7 +2174,8 @@ export function TransferForm() {
 }
 
 export function TransferDetailView({ intentId }: { intentId: string }) {
-  const { state, guard, prepareIntentOperation, cancelTransferIntent } = useTreasury();
+  const { state, guard, prepareIntentOperation, cancelTransferIntent, authorizeReserve } = useTreasury();
+  const [authorization, setAuthorization] = useState("");
   const [cancelReason, setCancelReason] = useState("Superseded prior to dispatch");
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
 
@@ -2228,6 +2235,24 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
           Intent <span className="orb-code-id">{bundle.intent.id}</span> · Digest{" "}
           <span className="orb-code-id">{bundle.intent.digest}</span>
         </p>
+        {bundle.intent.status === "AUTHORIZED" ? (
+          <div className="orb-field">
+            <p>
+              If the proposer is not a treasury operator, the proposer signs this authorization before an operator
+              prepares the reservation.
+            </p>
+            <div className="orb-row-wrap">
+              <button
+                type="button"
+                className="orb-btn orb-btn-secondary"
+                onClick={() => void authorizeReserve(bundle.intent.id).then(setAuthorization)}
+              >
+                Sign as proposer
+              </button>
+            </div>
+            <p role="status" className="orb-muted">{authorization}</p>
+          </div>
+        ) : null}
         <div className="orb-field">
           <label htmlFor="td-cancel-reason" className="orb-label">Cancellation reason</label>
           <input id="td-cancel-reason" className="orb-input" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />

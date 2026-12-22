@@ -1,0 +1,29 @@
+{
+  "task": "A81",
+  "generation": 1,
+  "mode": "LOCAL",
+  "baseSha": "014ada5",
+  "commands": [
+    {
+      "cmd": "pnpm --filter @orbitra/web typecheck",
+      "result": "passed"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E08",
+      "result": "exit 0: typecheck, next build, 70 node tests pass / 0 fail (incl. 4 new A81 tests)"
+    }
+  ],
+  "unavailable": [
+    "Playwright/browser render of /demo",
+    "peer E01 reproduction",
+    "integration.yaml SHA resolution (absent)",
+    "separate C2 CI on final candidate"
+  ],
+  "limitations": [
+    "Lab engine lives in replay.tsx between LAB-ENGINE markers (only allowed paths); tests load that slice via TypeScript transpile",
+    "Replay record is derived from FIXTURE_SCENARIOS[0] (synthetic), not a real sanitized testnet record; labeled fixture-derived",
+    "Replay never produces LIVE output",
+    "Existing SettlementReplay and readers retained; migration impact none"
+  ],
+  "rollback": "Remove <SettlementLab/> section from demo page; no data affected"
+}

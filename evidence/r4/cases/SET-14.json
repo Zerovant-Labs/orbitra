@@ -1,0 +1,8 @@
+{
+ "case": "SET-14",
+ "task": "T-SET14",
+ "test": "set14_amend_only_before_dispatch",
+ "result": "pass local (Rust model only)",
+ "local_only": true,
+ "live": false
+}

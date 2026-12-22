@@ -1,0 +1,52 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "baseSha": "1f626d0",
+  "branch": "work/A72/g1",
+  "packet": "A72",
+  "lane": "E07",
+  "changed": [
+    "crates/sdk/src/lib.rs",
+    "crates/sdk/src/bin/orbitra-verify.rs",
+    "packages/sdk/src/index.ts",
+    "tests/e07/E07-C.rs",
+    "evidence/r4/tasks/A72.json",
+    "evidence/r4/cases/EVD-01.json",
+    "evidence/r4/cases/EVD-03.json",
+    "evidence/r4/cases/REL-18.json"
+  ],
+  "summary": "New orbitra_sdk::verify module (Rust) and verifyReceipt/recheckReceipt/parseReceiptBundle (TS): offline integrity check (digest, commitment rebuild, leg order, required events, ledger match, recipient/minimum, manifest freshness, recorded finality) that always reports current finality NOT_ESTABLISHED, and a separate fresh recheck across endpoints where only equal finalized receipts from every endpoint confirm; errors/timeouts/missing finality are UNKNOWN, any differing receipt is CONFLICT. CLI orbitra-verify offline|recheck (exit 0 ok, 1 findings/conflict, 2 usage/bad bundle, 3 pending/unknown).",
+  "commands": [
+    {
+      "cmd": "cargo test -p orbitra-sdk --test e07_suite",
+      "result": "PASS 18/18 (6 new in receipt_verify)"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E07",
+      "result": "PASS: fmt, clippy, cargo test (agent 12, sdk 26, orbitra 2), pnpm typecheck generated-types and sdk, sdk node tests"
+    },
+    {
+      "cmd": "node ad-hoc TS script (scratchpad) building, parsing, verifying and rechecking a bundle with injected fetch",
+      "result": "digests identical to Rust goldens; CONFIRMED / CONFLICT / UNKNOWN as expected"
+    },
+    {
+      "cmd": "orbitra-verify offline|recheck smoke on a TS-built bundle",
+      "result": "rc 0, rc 1 (MANIFEST_STALE), rc 3 (RPC_UNAVAILABLE)"
+    }
+  ],
+  "migration": "Additive only: no existing reader, type or endpoint changed; Receipt decode and Client::receipt untouched. sha256 helper is duplicated from poll.rs because poll.rs and Cargo.toml are outside the exclusive diff.",
+  "unavailable": [
+    "TS unit tests for the new functions: packages/sdk/test/* and package.json are outside the exclusive diff, so TS coverage is the ad-hoc script only",
+    "detached-bundle verification on a separate clean host",
+    "integrated proof against live API/ledger; server-side bundle export does not exist yet",
+    "separate reproduction and peer E01 review",
+    "TLS in orbitra-verify recheck (http:// only; https endpoint reports UNKNOWN)"
+  ],
+  "limitations": [
+    "Bundle schema (version 1) and digest domains ORBITRA/ACTION_COMMITMENT/1 and ORBITRA/RECEIPT_BUNDLE/1 are defined here and need E06/L0 adoption before the API emits bundles.",
+    "Offline verify checks integrity and consistency only; digests are unsigned, so a forger who recomputes both digests passes offline. Authenticity requires recheck against independent endpoints.",
+    "The receipt endpoint carries no finality field; a 200 finalized receipt is treated as final.",
+    "Leg-to-receipt matching is by beneficiary; multi-leg bundles carry one receipt."
+  ],
+  "rollback": "Remove the verify module and bin; nothing else depends on them."
+}

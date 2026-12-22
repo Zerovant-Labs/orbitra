@@ -5,11 +5,14 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   FIXTURE_IDS,
+  findPayeeForBeneficiary,
   formatAtomicAmount,
   getRouteMeta,
   hasSeventhDigitDust,
   isPositiveCanonicalAmount,
+  payeeUsability,
   routeRequiresSeventhDigitDustGuard,
+  useSupplierDirectory,
   useTreasury,
   type Action,
   type ActionGuardResult,
@@ -41,10 +44,12 @@ export function TransferForm() {
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
 
   useEffect(() => {
-    const firstValid =
-      state.accounts.find((a) => a.treasuryId === state.activeTreasuryId && a.enabled) ?? state.accounts[0];
-    if (firstValid && !state.accounts.some((a) => a.id === accountId && a.enabled)) {
+    const activeAccounts = state.accounts.filter((a) => a.treasuryId === state.activeTreasuryId && a.enabled);
+    const firstValid = activeAccounts[0];
+    if (firstValid && !activeAccounts.some((a) => a.id === accountId)) {
       setAccountId(firstValid.id);
+    } else if (!firstValid && accountId !== "") {
+      setAccountId("");
     }
   }, [state.accounts, state.activeTreasuryId, accountId]);
 
@@ -60,9 +65,9 @@ export function TransferForm() {
     if (state.lastSimulationDecision) setDecision(state.lastSimulationDecision);
   }, [state.lastSimulationDecision]);
 
-  const activePolicy =
-    state.policies.find((p) => p.treasuryId === state.activeTreasuryId && p.state === "ACTIVE") ??
-    state.policies[0];
+  const activePolicy = state.policies.find(
+    (p) => p.treasuryId === state.activeTreasuryId && p.state === "ACTIVE",
+  );
   const routeMeta = getRouteMeta(route);
   const quoteGuard = guard("quote", { hasActiveGrant: state.delegations.some((d) => !d.revoked) });
   const createGuard = guard("createIntent", {
@@ -70,6 +75,11 @@ export function TransferForm() {
     quoteExpiresAt: quote?.expiresAt,
   });
   const evalGuard = guard("evaluate");
+  // A beneficiary that is a known supplier payee must be its latest verified version.
+  const directory = useSupplierDirectory();
+  const knownPayee = findPayeeForBeneficiary(directory.payees, beneficiary);
+  const payeeCheck = knownPayee ? payeeUsability(knownPayee, directory.payees) : null;
+  const payeeBlocked = payeeCheck !== null && !payeeCheck.allowed;
 
   const dustGuardActive = routeRequiresSeventhDigitDustGuard(route);
   const dustWarning =
@@ -89,12 +99,15 @@ export function TransferForm() {
       if (state.mode === "LOCAL") setBeneficiary(FIXTURE_IDS.sepoliaBeneficiary);
     } else if (nextRoute === "cctp-sepolia-stellar-usdc-v1") {
       setAsset(FIXTURE_IDS.usdcSepoliaAsset);
+      setAction("TRANSFER");
       if (state.mode === "LOCAL") setBeneficiary(FIXTURE_IDS.stellarAdmin);
     } else if (nextRoute === "oft-stellar-sepolia-orblz-v1") {
       setAsset(FIXTURE_IDS.orblzAsset);
+      setAction("TRANSFER");
       if (state.mode === "LOCAL") setBeneficiary(FIXTURE_IDS.sepoliaBeneficiary);
     } else if (nextRoute === "its-stellar-sepolia-orbax-v1") {
       setAsset(FIXTURE_IDS.orbaxAsset);
+      setAction("TRANSFER");
       if (state.mode === "LOCAL") setBeneficiary(FIXTURE_IDS.sepoliaBeneficiary);
     }
   }
@@ -130,11 +143,13 @@ export function TransferForm() {
             <div className="form-grid">
               <Field label="Source treasury account" htmlFor="nt-account" full>
                 <select id="nt-account" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-                  {state.accounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.network} · {a.address}
-                    </option>
-                  ))}
+                  {state.accounts
+                    .filter((a) => a.treasuryId === state.activeTreasuryId && a.enabled)
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.network} · {a.address}
+                      </option>
+                    ))}
                 </select>
               </Field>
               <h4 style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>Asset</h4>
@@ -183,7 +198,9 @@ export function TransferForm() {
               <h4 style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>Action</h4>
               <Field label="Destination action" htmlFor="nt-action">
                 <select id="nt-action" value={action} onChange={(e) => setAction(e.target.value as Action)}>
-                  <option value="REFERENCE_DEPOSIT">REFERENCE_DEPOSIT</option>
+                  {route === "cctp-stellar-sepolia-usdc-v1" ? (
+                    <option value="REFERENCE_DEPOSIT">REFERENCE_DEPOSIT</option>
+                  ) : null}
                   <option value="TRANSFER">TRANSFER</option>
                 </select>
               </Field>
@@ -236,11 +253,12 @@ export function TransferForm() {
           <Card labelledBy="nt-policy-h">
             <CardHead title="Policy" id="nt-policy-h" />
             <GuardNotice guardResult={createGuard} />
+            {payeeBlocked ? <AlertBox title={`${payeeCheck?.code}: ${payeeCheck?.reason}`} desc={payeeCheck?.nextStep ?? ""} tone="warn" /> : null}
             <div className="flex wraprow" style={{ marginTop: createGuard.allowed ? 0 : 12 }}>
               <button
                 type="button"
                 className="btn primary"
-                disabled={!createGuard.allowed || !quote || !activePolicy}
+                disabled={!createGuard.allowed || !quote || !activePolicy || payeeBlocked}
                 onClick={() => {
                   if (!quote || !activePolicy) return;
                   const res = createTransferIntent(quote.id, activePolicy.id);

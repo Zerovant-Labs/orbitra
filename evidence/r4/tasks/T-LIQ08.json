@@ -1,0 +1,25 @@
+{
+ "task": "T-LIQ08",
+ "mode": "LOCAL",
+ "note": "local only, TRIAL pending, no live proof",
+ "lane": "E02",
+ "case": "LIQ-08",
+ "verdict": "no-go",
+ "commands": [
+  {
+   "cmd": "python3 -m json.tool tests/e02/LIQ-08.json",
+   "result": "valid"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E02",
+   "result": "passed"
+  }
+ ],
+ "method": "synthetic python prototype; vectors committed in tests/e02/LIQ-08.json; research doc docs/research/LIQ-08.md",
+ "unavailable": [
+  "independent review",
+  "integrated proof",
+  "live"
+ ],
+ "migration": "docs/data only, none"
+}

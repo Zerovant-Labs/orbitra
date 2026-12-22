@@ -1,5 +1,6 @@
 extern crate std;
 
+use crate::RailSlots;
 use soroban_sdk::{Address, Bytes, BytesN, Env, String as SorobanString, Vec};
 use std::collections::{BTreeMap, BTreeSet};
 use std::prelude::rust_2021::*;
@@ -7,16 +8,18 @@ use std::string::ToString;
 use std::vec::Vec as StdVec;
 
 use super::dispatch::{
-    exec_dispatch, exec_pin_wasm, exec_remove, exec_revoke, exec_rollback, exec_set_pause,
-    exec_set_rails, exec_upgrade, resolve_rail,
+    cfg_digest_for, exec_cfg_approve, exec_dispatch, exec_pin_wasm, exec_remove, exec_revoke,
+    exec_rollback, exec_set_pause, exec_set_rails, exec_upgrade, resolve_rail,
 };
 use super::storage::{
-    compute_intent_digest, BoundIntent, ContractError, Grant, PolicyBackend, Rules, StoredGrant,
-    ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER, OUTCOME_ABSENT, OUTCOME_DISPATCHED, OUTCOME_HELD,
-    ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY, SEPOLIA_CHAIN_ID,
+    compute_intent_digest, BoundIntent, ContractError, Grant, PendingPolicy, PolicyBackend, Rules,
+    StoredGrant, ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER, OUTCOME_ABSENT, OUTCOME_DISPATCHED,
+    OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY, SEPOLIA_CHAIN_ID,
 };
+use super::storage::{grant_committed, set_grant_committed};
 use super::{
-    exec_activate, exec_approve, exec_constructor, exec_delegate, exec_expire, exec_reserve,
+    exec_activate, exec_activate_pending, exec_approve, exec_constructor, exec_delegate,
+    exec_expire, exec_queue_policy, exec_reserve, exec_void, CFG_ACTION_ACTIVATE_POLICY,
 };
 
 const STELLAR_TESTNET_PASSPHRASE: &[u8] = b"Test SDF Network ; September 2015";
@@ -35,7 +38,7 @@ struct IsolatedBackend {
     timestamp: u64,
     admins: Vec<Address>,
     operators: Vec<Address>,
-    rails: Vec<Address>,
+    rails: RailSlots,
     epoch: BytesN<32>,
     current_version: u32,
     paused: bool,
@@ -60,6 +63,12 @@ struct IsolatedBackend {
     fail_rail: bool,
     rail_calls: StdVec<(Address, BytesN<32>)>,
     events: StdVec<&'static str>,
+    rails_rev: u64,
+    guardians: Option<Vec<Address>>,
+    route_mask: u32,
+    hold_rails: BTreeMap<[u8; 32], u64>,
+    pending: Option<PendingPolicy>,
+    cfg_seq: u64,
 }
 
 impl IsolatedBackend {
@@ -70,7 +79,7 @@ impl IsolatedBackend {
             .to_bytes();
         let admins = Vec::new(&env);
         let operators = Vec::new(&env);
-        let rails = Vec::new(&env);
+        let rails = RailSlots::default();
         let epoch = BytesN::from_array(&env, &[0u8; 32]);
         Self {
             env,
@@ -104,6 +113,12 @@ impl IsolatedBackend {
             fail_rail: false,
             rail_calls: StdVec::new(),
             events: StdVec::new(),
+            rails_rev: 0,
+            guardians: None,
+            route_mask: 0,
+            hold_rails: BTreeMap::new(),
+            pending: None,
+            cfg_seq: 0,
         }
     }
 }
@@ -158,10 +173,10 @@ impl PolicyBackend for IsolatedBackend {
         self.operators = operators.clone();
         Ok(())
     }
-    fn get_rails(&self) -> Result<Vec<Address>, ContractError> {
+    fn get_rails(&self) -> Result<RailSlots, ContractError> {
         Ok(self.rails.clone())
     }
-    fn set_rails(&mut self, rails: &Vec<Address>) -> Result<(), ContractError> {
+    fn set_rails(&mut self, rails: &RailSlots) -> Result<(), ContractError> {
         self.rails = rails.clone();
         Ok(())
     }
@@ -265,6 +280,37 @@ impl PolicyBackend for IsolatedBackend {
     }
     fn remove_hold(&mut self, digest: &BytesN<32>) -> Result<(), ContractError> {
         self.holds.remove(&digest.to_array());
+        Ok(())
+    }
+    fn get_guardians(&self) -> Result<Vec<Address>, ContractError> {
+        Ok(self
+            .guardians
+            .clone()
+            .unwrap_or_else(|| Vec::new(&self.env)))
+    }
+    fn set_guardians(&mut self, guardians: &Vec<Address>) -> Result<(), ContractError> {
+        self.guardians = Some(guardians.clone());
+        Ok(())
+    }
+    fn route_pause_mask(&self) -> Result<u32, ContractError> {
+        Ok(self.route_mask)
+    }
+    fn set_route_pause_mask(&mut self, mask: u32) -> Result<(), ContractError> {
+        self.route_mask = mask;
+        Ok(())
+    }
+    fn rails_rev(&self) -> Result<u64, ContractError> {
+        Ok(self.rails_rev)
+    }
+    fn bump_rails_rev(&mut self) -> Result<(), ContractError> {
+        self.rails_rev += 1;
+        Ok(())
+    }
+    fn get_hold_rails_rev(&mut self, digest: &BytesN<32>) -> Result<Option<u64>, ContractError> {
+        Ok(self.hold_rails.get(&digest.to_array()).copied())
+    }
+    fn set_hold_rails_rev(&mut self, digest: &BytesN<32>, rev: u64) -> Result<(), ContractError> {
+        self.hold_rails.insert(digest.to_array(), rev);
         Ok(())
     }
     fn has_nonce(&mut self, nonce: &BytesN<32>) -> Result<bool, ContractError> {
@@ -438,6 +484,20 @@ impl PolicyBackend for IsolatedBackend {
         self.wasm_updates.push(hash.to_array());
         Ok(())
     }
+    fn get_pending(&self) -> Result<Option<PendingPolicy>, ContractError> {
+        Ok(self.pending.clone())
+    }
+    fn set_pending(&mut self, pending: Option<&PendingPolicy>) -> Result<(), ContractError> {
+        self.pending = pending.cloned();
+        Ok(())
+    }
+    fn cfg_seq(&self) -> Result<u64, ContractError> {
+        Ok(self.cfg_seq)
+    }
+    fn bump_cfg_seq(&mut self) -> Result<(), ContractError> {
+        self.cfg_seq += 1;
+        Ok(())
+    }
     fn emit_wasm_pinned(&mut self, _wasm_hash: BytesN<32>) {
         self.events.push("WasmPinned");
     }
@@ -471,6 +531,24 @@ fn ben_bytes(env: &Env) -> Bytes {
     Bytes::from_slice(env, &[0x12u8; 20])
 }
 
+/// D-074: a loosening version goes through the queue, its delay and the config approval.
+fn activate_loosened(backend: &mut IsolatedBackend, admin: &Address, version: u32, rules: Rules) {
+    assert_eq!(
+        exec_activate(backend, admin.clone(), version, rules.clone()),
+        Err(ContractError::State)
+    );
+    exec_queue_policy(backend, admin.clone(), version, rules).unwrap();
+    let pending = backend.pending.clone().unwrap();
+    assert!(pending.loosening);
+    let digest = cfg_digest_for(backend, CFG_ACTION_ACTIVATE_POLICY, &pending.digest).unwrap();
+    exec_cfg_approve(backend, admin.clone(), digest, pending.not_before + 60).unwrap();
+    let now = backend.timestamp;
+    backend.timestamp = pending.not_before;
+    exec_activate_pending(backend, admin.clone()).unwrap();
+    // Rewind so the fixed intent deadlines below stay valid.
+    backend.timestamp = now;
+}
+
 fn setup_harness() -> (
     Env,
     IsolatedBackend,
@@ -491,7 +569,10 @@ fn setup_harness() -> (
     let mut backend = IsolatedBackend::new(env.clone(), treasury);
     let admins = Vec::from_array(&env, [admin1.clone(), admin2.clone()]);
     let operators = Vec::from_array(&env, [op1.clone()]);
-    let rails = Vec::from_array(&env, [rail_cctp]);
+    let rails = RailSlots {
+        cctp: Some(rail_cctp),
+        ..Default::default()
+    };
     let epoch = BytesN::from_array(&env, &[0x01u8; 32]);
     exec_constructor(&mut backend, admins, operators, epoch, rails).unwrap();
 
@@ -692,7 +773,8 @@ fn t004_pause_revoke_grant_removal_and_midnight_block_stale_dispatch() {
         Err(ContractError::Version)
     );
 
-    exec_activate(&mut backend, admin1, 2, rules).unwrap();
+    // Replacing a revoked policy, even with the same rules, goes through the queue.
+    activate_loosened(&mut backend, &admin1, 2, rules);
     assert_eq!(backend.get_lifetime(&asset_bytes(&env)).unwrap(), 4_000_000);
 }
 
@@ -809,6 +891,13 @@ fn t006_admin_gated_pin_upgrade_and_rollback() {
         Err(ContractError::State)
     );
 
+    // D-074: two admins must use the bound upgrade; only a single test admin upgrades directly.
+    assert_eq!(
+        exec_upgrade(&mut backend, admin1.clone(), wasm_v2.clone()),
+        Err(ContractError::State)
+    );
+    assert!(backend.wasm_updates.is_empty());
+    backend.admins = Vec::from_array(&env, [admin1.clone()]);
     exec_upgrade(&mut backend, admin1.clone(), wasm_v2.clone()).unwrap();
     assert_eq!(backend.active_wasm.as_ref(), Some(&wasm_v2));
     assert_eq!(backend.prev_wasm.as_ref(), Some(&wasm_v1));
@@ -839,71 +928,49 @@ fn t007_admin_set_rails_and_multi_rail_dispatch() {
         "CC7LAC4S7KAPIM26WKWFSOXWLNLSG7EXTC2EVY2H2UPKSTX3Z2A7M5YP",
     );
 
+    let slots = |cctp: &Address, oft: &Address| RailSlots {
+        cctp: Some(cctp.clone()),
+        oft: Some(oft.clone()),
+        its: Some(rail_its.clone()),
+    };
+    let good = slots(&rail_cctp, &rail_oft);
     assert_eq!(
-        exec_set_rails(
-            &mut backend,
-            op1.clone(),
-            Vec::from_array(
-                &env,
-                [rail_cctp.clone(), rail_oft.clone(), rail_its.clone()]
-            ),
-        ),
+        exec_set_rails(&mut backend, op1.clone(), good.clone()),
         Err(ContractError::Auth)
     );
 
     backend.mock_all_auths = false;
     assert_eq!(
-        exec_set_rails(
-            &mut backend,
-            admin1.clone(),
-            Vec::from_array(
-                &env,
-                [rail_cctp.clone(), rail_oft.clone(), rail_its.clone()]
-            ),
-        ),
+        exec_set_rails(&mut backend, admin1.clone(), good.clone()),
         Err(ContractError::Auth)
     );
     backend.mock_all_auths = true;
 
-    assert_eq!(
-        exec_set_rails(
-            &mut backend,
-            admin1.clone(),
-            Vec::from_array(&env, [rail_cctp.clone(), rail_cctp.clone()]),
-        ),
-        Err(ContractError::Route)
-    );
-    assert_eq!(
-        exec_set_rails(
-            &mut backend,
-            admin1.clone(),
-            Vec::from_array(&env, [rail_cctp.clone(), op1.clone()]),
-        ),
-        Err(ContractError::Auth)
-    );
     let treasury_addr = backend.current_contract_address();
-    assert_eq!(
-        exec_set_rails(
-            &mut backend,
-            admin1.clone(),
-            Vec::from_array(&env, [treasury_addr]),
-        ),
-        Err(ContractError::Route)
-    );
+    for (bad, err) in [
+        (slots(&rail_cctp, &rail_cctp), ContractError::Route),
+        (slots(&rail_cctp, &op1), ContractError::Auth),
+        (slots(&rail_cctp, &treasury_addr), ContractError::Route),
+        (RailSlots::default(), ContractError::Route),
+    ] {
+        assert_eq!(exec_set_rails(&mut backend, admin1.clone(), bad), Err(err));
+    }
 
-    let updated = Vec::from_array(
-        &env,
-        [rail_cctp.clone(), rail_oft.clone(), rail_its.clone()],
-    );
-    exec_set_rails(&mut backend, admin1.clone(), updated.clone()).unwrap();
-    assert_eq!(backend.rails, updated);
+    exec_set_rails(&mut backend, admin1.clone(), good.clone()).unwrap();
+    assert_eq!(backend.rails, good);
     assert_eq!(backend.events.last().copied(), Some("RailsUpdated"));
-    assert_eq!(
-        resolve_rail(&updated, ROUTE_CCTP_OUT),
-        Ok(rail_cctp.clone())
-    );
-    assert_eq!(resolve_rail(&updated, ROUTE_OFT_OUT), Ok(rail_oft.clone()));
-    assert_eq!(resolve_rail(&updated, ROUTE_ITS_OUT), Ok(rail_its.clone()));
+    assert_eq!(resolve_rail(&good, ROUTE_CCTP_OUT), Ok(rail_cctp.clone()));
+    assert_eq!(resolve_rail(&good, ROUTE_OFT_OUT), Ok(rail_oft.clone()));
+    assert_eq!(resolve_rail(&good, ROUTE_ITS_OUT), Ok(rail_its.clone()));
+    // AUD-37: a rail serves only the route it is wired to; an empty slot never falls back.
+    let only_its = RailSlots {
+        its: Some(rail_its.clone()),
+        ..Default::default()
+    };
+    assert_eq!(resolve_rail(&only_its, ROUTE_ITS_OUT), Ok(rail_its.clone()));
+    for route in [ROUTE_CCTP_OUT, ROUTE_OFT_OUT] {
+        assert_eq!(resolve_rail(&only_its, route), Err(ContractError::Route));
+    }
 
     let orblz_asset = Bytes::from_slice(&env, b"runtime:ORBLZ:SAC");
     let orbax_asset = Bytes::from_slice(&env, b"runtime:ORBAX:ITS");
@@ -915,7 +982,7 @@ fn t007_admin_set_rails_and_multi_rail_dispatch() {
     rules.fee_cap = 0;
     rules.native_cap = 5_000_000;
     rules.minimum = 100_000;
-    exec_activate(&mut backend, admin1.clone(), 2, rules.clone()).unwrap();
+    activate_loosened(&mut backend, &admin1, 2, rules.clone());
     let oft_grant = BytesN::from_array(&env, &[0x44u8; 32]);
     exec_delegate(
         &mut backend,
@@ -963,7 +1030,7 @@ fn t007_admin_set_rails_and_multi_rail_dispatch() {
     rules.routes = Vec::from_array(&env, [ROUTE_ITS_OUT]);
     rules.fee_cap = 100_000;
     rules.minimum = 900_000;
-    exec_activate(&mut backend, admin1.clone(), 3, rules).unwrap();
+    activate_loosened(&mut backend, &admin1, 3, rules);
     let its_grant = BytesN::from_array(&env, &[0x46u8; 32]);
     exec_delegate(
         &mut backend,
@@ -999,4 +1066,262 @@ fn t007_admin_set_rails_and_multi_rail_dispatch() {
     exec_reserve(&mut backend, op1.clone(), its_intent.clone()).unwrap();
     exec_dispatch(&mut backend, op1, its_intent).unwrap();
     assert_eq!(backend.rail_calls.last().unwrap().0, rail_its);
+}
+
+fn a12_grant(env: &Env, agent: &Address, cap: i128, until: u64) -> (Grant, BytesN<32>) {
+    let id = BytesN::from_array(env, &[0x66u8; 32]);
+    let g = Grant {
+        id: id.clone(),
+        agent: agent.clone(),
+        route: ROUTE_CCTP_OUT,
+        asset: asset_bytes(env),
+        cap,
+        until,
+    };
+    (g, id)
+}
+
+#[test]
+fn a12_agt09_grant_allowance_is_cumulative_one_winner_for_last_unit() {
+    let (env, mut backend, _rules, admin1, op1, agent1, _rail) = setup_harness();
+    let midnight = (BASE_TS / SECONDS_PER_DAY + 1) * SECONDS_PER_DAY;
+    let (grant, gid) = a12_grant(&env, &agent1, 5_000_000, BASE_TS + 2 * SECONDS_PER_DAY);
+    exec_delegate(&mut backend, admin1.clone(), grant).unwrap();
+
+    let mk = |b: &IsolatedBackend, gross: i128, n: u8| {
+        sample_intent(b, 1, agent1.clone(), gid.clone(), gross, n, midnight)
+    };
+    let a = mk(&backend, 3_000_000, 0x21);
+    let b = mk(&backend, 3_000_000, 0x22);
+    let c = mk(&backend, 2_000_000, 0x23);
+    let d = mk(&backend, 1_100_000, 0x24);
+    for i in [&a, &b, &c, &d] {
+        exec_approve(&mut backend, admin1.clone(), i.clone(), midnight).unwrap();
+    }
+    let da = compute_intent_digest(&env, &a).unwrap();
+
+    exec_reserve(&mut backend, op1.clone(), a.clone()).unwrap();
+    // Loser of the race is denied by budget; no state, nonce or hold is consumed.
+    assert_eq!(
+        exec_reserve(&mut backend, op1.clone(), b.clone()),
+        Err(ContractError::Budget)
+    );
+    // Winner retry reuses the hold: Replay, held amount unchanged.
+    assert_eq!(
+        exec_reserve(&mut backend, op1.clone(), a.clone()),
+        Err(ContractError::Replay)
+    );
+    assert_eq!(backend.get_held(&asset_bytes(&env)).unwrap(), 3_000_000);
+    // Exactly the cap fits; one atom more does not.
+    exec_reserve(&mut backend, op1.clone(), c.clone()).unwrap();
+    assert_eq!(
+        exec_reserve(&mut backend, op1.clone(), d.clone()),
+        Err(ContractError::Budget)
+    );
+
+    // Voiding the winner releases its allowance exactly once.
+    exec_void(&mut backend, admin1.clone(), da.clone()).unwrap();
+    assert_eq!(
+        exec_void(&mut backend, admin1.clone(), da),
+        Err(ContractError::State)
+    );
+    exec_reserve(&mut backend, op1.clone(), b).unwrap();
+    assert_eq!(
+        exec_reserve(&mut backend, op1.clone(), d),
+        Err(ContractError::Budget)
+    );
+
+    // Dispatch keeps the allowance spent; expiry of a dispatched intent is impossible.
+    exec_dispatch(&mut backend, op1.clone(), c.clone()).unwrap();
+    let dc = compute_intent_digest(&env, &c).unwrap();
+    assert_eq!(exec_expire(&mut backend, dc), Err(ContractError::State));
+}
+
+#[test]
+fn a12_agt09_expire_releases_grant_allowance_exactly_once() {
+    let (env, mut backend, _rules, admin1, op1, agent1, _rail) = setup_harness();
+    let midnight = (BASE_TS / SECONDS_PER_DAY + 1) * SECONDS_PER_DAY;
+    let (grant, gid) = a12_grant(&env, &agent1, 3_000_000, BASE_TS + 2 * SECONDS_PER_DAY);
+    exec_delegate(&mut backend, admin1.clone(), grant).unwrap();
+    let a = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        gid.clone(),
+        3_000_000,
+        0x31,
+        midnight,
+    );
+    let b = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        gid.clone(),
+        3_000_000,
+        0x32,
+        midnight,
+    );
+    exec_approve(&mut backend, admin1.clone(), a.clone(), midnight).unwrap();
+    exec_approve(&mut backend, admin1.clone(), b.clone(), midnight).unwrap();
+    exec_reserve(&mut backend, op1.clone(), a.clone()).unwrap();
+    assert_eq!(
+        exec_reserve(&mut backend, op1.clone(), b.clone()),
+        Err(ContractError::Budget)
+    );
+
+    backend.timestamp = midnight + 1;
+    let da = compute_intent_digest(&env, &a).unwrap();
+    exec_expire(&mut backend, da.clone()).unwrap();
+    assert_eq!(exec_expire(&mut backend, da), Err(ContractError::State));
+    // Allowance came back once: not negative, not double-credited.
+    assert_eq!(backend.get_held(&asset_bytes(&env)).unwrap(), 0);
+    let b2 = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        gid.clone(),
+        3_000_000,
+        0x33,
+        midnight + SECONDS_PER_DAY,
+    );
+    let b3 = sample_intent(
+        &backend,
+        1,
+        agent1,
+        gid,
+        1_100_000,
+        0x34,
+        midnight + SECONDS_PER_DAY,
+    );
+    exec_approve(
+        &mut backend,
+        admin1.clone(),
+        b2.clone(),
+        midnight + SECONDS_PER_DAY,
+    )
+    .unwrap();
+    exec_approve(&mut backend, admin1, b3.clone(), midnight + SECONDS_PER_DAY).unwrap();
+    exec_reserve(&mut backend, op1.clone(), b2).unwrap();
+    assert_eq!(
+        exec_reserve(&mut backend, op1, b3),
+        Err(ContractError::Budget)
+    );
+}
+
+#[test]
+fn a12_agt04_exact_expiry_and_revoke_refuse_reserve_and_dispatch() {
+    let (env, mut backend, _rules, admin1, op1, agent1, _rail) = setup_harness();
+    let until = BASE_TS + 600;
+    let (grant, gid) = a12_grant(&env, &agent1, 5_000_000, until);
+    exec_delegate(&mut backend, admin1.clone(), grant).unwrap();
+
+    // Simulated and approved while valid; held; then exact expiry arrives.
+    let a = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        gid.clone(),
+        1_100_000,
+        0x41,
+        until,
+    );
+    exec_approve(&mut backend, admin1.clone(), a.clone(), until).unwrap();
+    exec_reserve(&mut backend, op1.clone(), a.clone()).unwrap();
+    backend.timestamp = until;
+    assert_eq!(
+        exec_dispatch(&mut backend, op1.clone(), a),
+        Err(ContractError::Expired)
+    );
+
+    // Reserve at the exact expiry second is refused too.
+    backend.timestamp = BASE_TS;
+    let b = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        gid.clone(),
+        1_100_000,
+        0x42,
+        until,
+    );
+    exec_approve(&mut backend, admin1.clone(), b.clone(), until).unwrap();
+    backend.timestamp = until;
+    assert_eq!(
+        exec_reserve(&mut backend, op1.clone(), b),
+        Err(ContractError::Expired)
+    );
+
+    // Revoke after proposal: reserve refused.
+    backend.timestamp = BASE_TS;
+    let (g2, gid2) = {
+        let id = BytesN::from_array(&env, &[0x67u8; 32]);
+        (
+            Grant {
+                id: id.clone(),
+                agent: agent1.clone(),
+                route: ROUTE_CCTP_OUT,
+                asset: asset_bytes(&env),
+                cap: 5_000_000,
+                until: BASE_TS + SECONDS_PER_DAY,
+            },
+            id,
+        )
+    };
+    exec_delegate(&mut backend, admin1.clone(), g2).unwrap();
+    let c = sample_intent(
+        &backend,
+        1,
+        agent1,
+        gid2.clone(),
+        1_100_000,
+        0x43,
+        BASE_TS + 3600,
+    );
+    exec_approve(&mut backend, admin1.clone(), c.clone(), BASE_TS + 3600).unwrap();
+    exec_remove(&mut backend, admin1, gid2).unwrap();
+    assert_eq!(
+        exec_reserve(&mut backend, op1, c),
+        Err(ContractError::Approval)
+    );
+}
+
+#[test]
+fn a12_legacy_hold_without_committed_amount_still_voids_and_expires() {
+    let (env, mut backend, _rules, admin1, op1, agent1, _rail) = setup_harness();
+    let midnight = (BASE_TS / SECONDS_PER_DAY + 1) * SECONDS_PER_DAY;
+    let (grant, gid) = a12_grant(&env, &agent1, 5_000_000, BASE_TS + 2 * SECONDS_PER_DAY);
+    exec_delegate(&mut backend, admin1.clone(), grant).unwrap();
+    let a = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        gid.clone(),
+        2_000_000,
+        0x41,
+        midnight,
+    );
+    let b = sample_intent(
+        &backend,
+        1,
+        agent1.clone(),
+        gid.clone(),
+        2_000_000,
+        0x42,
+        midnight,
+    );
+    exec_approve(&mut backend, admin1.clone(), a.clone(), midnight).unwrap();
+    exec_approve(&mut backend, admin1.clone(), b.clone(), midnight).unwrap();
+    exec_reserve(&mut backend, op1.clone(), a.clone()).unwrap();
+    exec_reserve(&mut backend, op1.clone(), b.clone()).unwrap();
+    // Simulate holds made before cumulative accounting: nothing was committed.
+    set_grant_committed(&mut backend, &gid, 0).unwrap();
+
+    let da = compute_intent_digest(&env, &a).unwrap();
+    let db = compute_intent_digest(&env, &b).unwrap();
+    // Funds must never stay locked: void and expire both complete, no underflow abort.
+    exec_void(&mut backend, admin1, da).unwrap();
+    backend.timestamp = midnight + 1;
+    exec_expire(&mut backend, db).unwrap();
+    assert_eq!(backend.get_held(&asset_bytes(&env)).unwrap(), 0);
+    assert_eq!(grant_committed(&mut backend, &gid).unwrap(), 0);
 }

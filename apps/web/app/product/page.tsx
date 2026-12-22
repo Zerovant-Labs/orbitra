@@ -28,7 +28,7 @@ export default function ProductPage() {
   const enabledCount = routes.filter((r) => r.capability.available).length;
 
   return (
-    <main id="main-content" tabIndex={-1}>
+    <div>
       <PubSub
         kicker="Product"
         badges={
@@ -120,6 +120,6 @@ export default function ProductPage() {
           </div>
         </section>
       </div>
-    </main>
+    </div>
   );
 }

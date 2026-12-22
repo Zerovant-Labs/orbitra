@@ -12,6 +12,114 @@ use crate::treasury::AppState;
 
 const DEFAULT_MAX_ALLOWED_LAG_SECS: u64 = 30;
 
+pub const PROBE_STALE_SECS: u64 = 90;
+pub const MAX_FINALITY_LAG_SECS: u64 = 120;
+pub const ESCALATION_MIN_INTERVAL_SECS: u64 = 300;
+pub const CASE_REVIEW_SECS: u64 = 3600;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeOutcome {
+    Ok,
+    Failed,
+    Timeout,
+}
+
+impl ProbeOutcome {
+    pub fn as_db(self) -> &'static str {
+        match self {
+            Self::Ok => "OK",
+            Self::Failed => "FAILED",
+            Self::Timeout => "TIMEOUT",
+        }
+    }
+    pub fn from_db(s: &str) -> Self {
+        match s {
+            "OK" => Self::Ok,
+            "TIMEOUT" => Self::Timeout,
+            _ => Self::Failed,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProbeObs {
+    pub route_id: String,
+    pub observed_at_secs: u64,
+    pub outcome: ProbeOutcome,
+    pub finality_lag_secs: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RouteHealth {
+    pub status: Health,
+    pub reasons: Vec<String>,
+    pub finality_lag_secs: Option<u64>,
+    pub incident_overlay: bool,
+    /// New dispatch only while health is Ok; recovery and observation are never closed by health.
+    pub dispatch_open: bool,
+    pub recovery_visible: bool,
+}
+
+/// Stale or missing probe is Unknown (never Ok); failures, lag and open incidents degrade.
+pub fn route_health(probe: Option<&ProbeObs>, open_incidents: usize, now_secs: u64) -> RouteHealth {
+    let mut reasons = Vec::new();
+    let overlay = open_incidents > 0;
+    if overlay {
+        reasons.push(format!("open_incidents:{open_incidents}"));
+    }
+    let (status, lag) = match probe {
+        None => {
+            reasons.push("probe_missing".to_owned());
+            (Health::Unknown, None)
+        }
+        Some(p) if now_secs.saturating_sub(p.observed_at_secs) > PROBE_STALE_SECS => {
+            reasons.push(format!(
+                "probe_stale:{}s",
+                now_secs.saturating_sub(p.observed_at_secs)
+            ));
+            (Health::Unknown, Some(p.finality_lag_secs))
+        }
+        Some(p) => {
+            let mut st = Health::Ok;
+            if p.outcome != ProbeOutcome::Ok {
+                reasons.push(format!("probe_{}", p.outcome.as_db().to_lowercase()));
+                st = Health::Degraded;
+            }
+            if p.finality_lag_secs > MAX_FINALITY_LAG_SECS {
+                reasons.push(format!("finality_lag:{}s", p.finality_lag_secs));
+                st = Health::Degraded;
+            }
+            (st, Some(p.finality_lag_secs))
+        }
+    };
+    let status = if overlay && status == Health::Ok {
+        Health::Degraded
+    } else {
+        status
+    };
+    RouteHealth {
+        dispatch_open: status == Health::Ok,
+        recovery_visible: true,
+        incident_overlay: overlay,
+        finality_lag_secs: lag,
+        status,
+        reasons,
+    }
+}
+
+/// At most one escalation per interval per case.
+pub fn should_escalate(last_escalated_secs: Option<u64>, now_secs: u64) -> bool {
+    last_escalated_secs.is_none_or(|l| now_secs.saturating_sub(l) >= ESCALATION_MIN_INTERVAL_SECS)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CaseNotice {
+    pub case_id: String,
+    pub created: bool,
+    pub notify_count: u32,
+    pub escalate: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadinessInput {
     pub auth_ready: bool,

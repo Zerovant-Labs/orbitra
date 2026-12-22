@@ -1,0 +1,7049 @@
+H0:
+  id: H0
+  lane: L0
+  hours: 4
+  requires: []
+  features: []
+  outcome: Establish approved planning head, isolation and test tools
+  paths:
+  - evidence/lead/r4/bootstrap.json
+  - evidence/r4/tasks/H0.json
+  accept: Reproduce sealed inputs on two clean clones. Reject mismatched SHA, unavailable credentials or a shared DB.
+  stage: A
+  gate: G1
+  journeys:
+  - J01
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after: []
+  evidence: evidence/r4/tasks/H0.json
+F00:
+  id: F00
+  lane: L0
+  hours: 6
+  requires:
+  - H0
+  features: []
+  outcome: Publish R4 interface digest, DTOs, transitions, fixtures, risk classification and dependency lock
+  paths:
+  - Cargo.lock
+  - Cargo.toml
+  - config/ci-risk.json
+  - crates/api/Cargo.toml
+  - crates/rail-common/src/intent.rs
+  - crates/rail-common/src/lib.rs
+  - crates/rail-common/src/wire.rs
+  - packages/generated-types/src/index.ts
+  - scripts/ci-suite.sh
+  - scripts/generate-wire.py
+  - scripts/validate-spec.py
+  - spec/SHA256SUMS
+  - spec/compatibility.md
+  - spec/contract-events.yaml
+  - spec/domain-types.yaml
+  - spec/errors.yaml
+  - spec/event-schemas/transition.schema.json
+  - spec/fixtures/intent-v2/golden.json
+  - spec/fixtures/split-5_4.json
+  - spec/openapi.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  - tests/lead/risk.json
+  - evidence/r4/tasks/F00.json
+  accept: Run generate twice with no diff. Prove exact 62 baseline operations, new operation inventory, old decoding and changed
+    vector denial. Bump validator lockstep.
+  stage: A
+  gate: G1
+  journeys:
+  - J01
+  - J02
+  - J03
+  - J04
+  - J05
+  - J06
+  - J07
+  - J08
+  - J09
+  - J10
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py && bash scripts/check-schema.sh && bash scripts/test-classifier.sh
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - H0
+  evidence: evidence/r4/tasks/F00.json
+F01:
+  id: F01
+  lane: E01
+  hours: 6
+  requires:
+  - F00
+  features:
+  - GOV-09
+  - SET-15
+  outcome: Bind immutable approval bytes and units before reserve
+  paths:
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/intent.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-A.rs
+  - evidence/r4/tasks/F01.json
+  - evidence/r4/cases/SET-15.json
+  - evidence/r4/cases/GOV-09.json
+  accept: Compare v1 and v2 vectors. One altered fee, payee or route invalidates all approvals. Refuse dust and overflow.
+  stage: A
+  gate: G2
+  journeys:
+  - J02
+  - J03
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F00
+  evidence: evidence/r4/tasks/F01.json
+F02:
+  id: F02
+  lane: E02
+  hours: 6
+  requires:
+  - F00
+  features:
+  - SET-07
+  - EVD-02
+  outcome: Unify claim eligibility and one-leg receipt projection
+  paths:
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-B.t.sol
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/F02.json
+  - evidence/r4/cases/SET-07.json
+  - evidence/r4/cases/EVD-02.json
+  accept: Run CAPACITY, generic revert, 86399/86400, wrong wallet, competing execute and reclaim. One balance delta. Preserve
+    v1 bytecode.
+  stage: A
+  gate: G2
+  journeys:
+  - J04
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F00
+  evidence: evidence/r4/tasks/F02.json
+F03:
+  id: F03
+  lane: E03
+  hours: 6
+  requires:
+  - F00
+  features:
+  - SET-16
+  - REL-12
+  outcome: Validate Circle direction, forwarded recipient, attestation and transaction identity
+  paths:
+  - crates/rail-cctp/src/message.rs
+  - crates/rail-cctp/src/observe.rs
+  - crates/rail-cctp/src/prepare.rs
+  - tests/e03/E03-A.rs
+  - evidence/r4/tasks/F03.json
+  - evidence/r4/cases/SET-16.json
+  accept: Change forwarder or domain and fail. Lost response lookup returns original identity. No second burn.
+  stage: A
+  gate: G2
+  journeys:
+  - J05
+  - J06
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E03
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F00
+  evidence: evidence/r4/tasks/F03.json
+F04:
+  id: F04
+  lane: E04
+  hours: 4
+  requires:
+  - F00
+  features:
+  - SET-16
+  outcome: Constrain ORBLZ to directed OFT transfer and verify peer and mint
+  paths:
+  - crates/rail-layerzero/src/observe.rs
+  - crates/rail-layerzero/src/packet.rs
+  - tests/e04/E04-A.rs
+  - evidence/r4/tasks/F04.json
+  accept: Match GUID, peer, amount and final destination token delta. Reject compose, recovery, reverse, dust and USDC.
+  stage: A
+  gate: G2
+  journeys:
+  - J06
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E04
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F00
+  - F03
+  evidence: evidence/r4/tasks/F04.json
+F05:
+  id: F05
+  lane: E05
+  hours: 4
+  requires:
+  - F00
+  features:
+  - SET-16
+  outcome: Constrain ORBAX to ITS transfer with manager, token and trusted chains
+  paths:
+  - crates/rail-axelar/src/observe.rs
+  - crates/rail-axelar/src/registration.rs
+  - tests/e05/E05-A.rs
+  - evidence/r4/tasks/F05.json
+  accept: Match ITS token ID and mint. Reject GMP alone, stale epoch, reverse, recovery and USDC.
+  stage: A
+  gate: G2
+  journeys:
+  - J06
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E05
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F00
+  - F03
+  evidence: evidence/r4/tasks/F05.json
+F06:
+  id: F06
+  lane: E06
+  hours: 4
+  requires:
+  - F00
+  features:
+  - GOV-09
+  - REL-12
+  outcome: Reproduce T-020 reset, correct HTTP fixture and assert tenant isolation
+  paths:
+  - tests/e06/E06-A.rs
+  - evidence/r4/tasks/F06.json
+  accept: Run cargo test --locked -p orbitra-api t_020_auth_roles_csrf_org_isolation_and_all_48_h_routes three times. Require
+    no suppressed read errors or weaker assertions.
+  stage: A
+  gate: G2
+  journeys:
+  - J01
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F00
+  evidence: evidence/r4/tasks/F06.json
+F07:
+  id: F07
+  lane: E07
+  hours: 5
+  requires:
+  - F00
+  features:
+  - REL-07
+  outcome: Publish typed client parity and exact preview reasons
+  paths:
+  - crates/sdk/src/lib.rs
+  - crates/sdk/src/r3.rs
+  - packages/sdk/src/index.ts
+  - packages/sdk/src/r3.ts
+  - tests/e07/E07-A.rs
+  - evidence/r4/tasks/F07.json
+  - evidence/r4/cases/REL-07.json
+  accept: Cross-check every F00 vector including unavailable simulation and altered signer. No SDK signer custody.
+  stage: A
+  gate: G2
+  journeys:
+  - J02
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F00
+  evidence: evidence/r4/tasks/F07.json
+F08:
+  id: F08
+  lane: E08
+  hours: 6
+  requires:
+  - F00
+  features:
+  - B2B-04
+  - SET-07
+  outcome: Expose permission-aware navigation and responsive state components against fixtures
+  paths:
+  - apps/web/app/orbitra-ui.css
+  - apps/web/src/controls.tsx
+  - apps/web/src/ui/app-shell.tsx
+  - apps/web/src/ui/primitives.tsx
+  - apps/web/src/ui/views/accounts.tsx
+  - apps/web/src/ui/views/agents.tsx
+  - apps/web/src/ui/views/new-policy.tsx
+  - apps/web/src/ui/views/onboarding.tsx
+  - apps/web/src/ui/views/overview.tsx
+  - apps/web/src/ui/views/policies.tsx
+  - apps/web/src/ui/views/settings.tsx
+  - apps/web/src/ui/views/transfers.tsx
+  - apps/web/src/ui/views/treasuries.tsx
+  - tests/e08/E08-B.spec.ts
+  - evidence/r4/tasks/F08.json
+  accept: Move from invoice to approval, exception and evidence at all five widths. No fixture shown as testnet.
+  stage: A
+  gate: G2
+  journeys:
+  - J03
+  - J04
+  - J05
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F00
+  evidence: evidence/r4/tasks/F08.json
+A11:
+  id: A11
+  lane: E01
+  hours: 6
+  requires:
+  - F01
+  features:
+  - GOV-04
+  - GOV-05
+  outcome: Bind rail identities and guardian-only pause scope, preserve legacy recovery
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - tests/e01/E01-B.rs
+  - tests/e01/E01-C.rs
+  - evidence/r4/tasks/A11.json
+  - evidence/r4/cases/GOV-04.json
+  - evidence/r4/cases/GOV-05.json
+  accept: Pause route 1 only. Reject guardian dispatch, redirect and unpause. Other policy-authorized route stays usable.
+  stage: A
+  gate: G2
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F01
+  evidence: evidence/r4/tasks/A11.json
+A12:
+  id: A12
+  lane: E01
+  hours: 6
+  requires:
+  - A11
+  features:
+  - AGT-04
+  - AGT-09
+  - SET-09
+  outcome: Make grant reservation and dispatch checks cumulative under concurrent load
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - tests/e01/E01-C.rs
+  - evidence/r4/tasks/A12.json
+  - evidence/r4/cases/AGT-04.json
+  - evidence/r4/cases/AGT-09.json
+  accept: Two competing last-unit requests yield one reservation. Revoke between reserve and submit. Expire and release exactly
+    once. Verify CCTP balance delta and checked allowance reset in storage.rs with A31 vectors.
+  stage: A
+  gate: G2
+  journeys:
+  - J02
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - A11
+  - A31
+  evidence: evidence/r4/tasks/A12.json
+A13:
+  id: A13
+  lane: E01
+  hours: 6
+  requires:
+  - A12
+  features:
+  - REL-10
+  outcome: Verify persistent storage restoration and bounded TTL extension
+  paths:
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/A13.json
+  - evidence/r4/cases/REL-10.json
+  accept: Archive an outstanding hold in a controlled ledger. Restore before spending, replay on restart and prove no duplicate
+    grant or lost claim.
+  stage: A
+  gate: G2
+  journeys:
+  - J05
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - A12
+  evidence: evidence/r4/tasks/A13.json
+A21:
+  id: A21
+  lane: E02
+  hours: 6
+  requires:
+  - F02
+  features:
+  - RISK-01
+  outcome: Use checked per-asset journals, exposure partitions and adjustment links
+  paths:
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/reconcile.rs
+  - tests/e02/E02-A.rs
+  - evidence/r4/tasks/A21.json
+  - evidence/r4/cases/RISK-01.json
+  accept: Duplicate identical event is inert. Conflicting repeat fails atomically. Test two treasuries sharing asset, delayed
+    funding and beneficiary receipt.
+  stage: A
+  gate: G2
+  journeys:
+  - J03
+  - J04
+  - J05
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F02
+  evidence: evidence/r4/tasks/A21.json
+A22:
+  id: A22
+  lane: E02
+  hours: 6
+  requires:
+  - A21
+  features:
+  - REL-04
+  - REL-05
+  outcome: Replay adversarial orderings and preserve invariant failures with reproducible seeds
+  paths:
+  - tests/e02/E02-A.rs
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/A22.json
+  - evidence/r4/cases/REL-04.json
+  - evidence/r4/cases/REL-05.json
+  accept: Exercise all 34 legacy invariants across positive and negative cases. Seeded duplicate, shuffled and missing evidence
+    cannot increase available balance.
+  stage: A
+  gate: G2
+  journeys:
+  - J04
+  - J05
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - A21
+  evidence: evidence/r4/tasks/A22.json
+A31:
+  id: A31
+  lane: E03
+  hours: 6
+  requires:
+  - F03
+  features:
+  - SET-09
+  outcome: Separate exact fee components, allowance clearing and actual burn delta
+  paths:
+  - contracts/stellar/rail-cctp/src/lib.rs
+  - crates/rail-cctp/src/prepare.rs
+  - tests/e03/E03-B.rs
+  - evidence/r4/tasks/A31.json
+  - evidence/r4/cases/SET-09.json
+  accept: Reject one atom above signed cap, stale quote, residual approval and missing burn. Reconcile fee once in declared
+    units.
+  stage: A
+  gate: G2
+  journeys:
+  - J03
+  - J06
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E03
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F03
+  evidence: evidence/r4/tasks/A31.json
+A61:
+  id: A61
+  lane: E06
+  hours: 6
+  requires:
+  - F06
+  features:
+  - REL-11
+  - REL-12
+  outcome: Restore durable inbox, cursor, submission identity, rewind and transactional outbox
+  paths:
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - crates/indexer/src/ingest.rs
+  - crates/indexer/src/outbox.rs
+  - crates/indexer/src/pg.rs
+  - crates/indexer/src/rpc.rs
+  - migrations/0008_r4_evidence.sql
+  - tests/e06/E06-B.rs
+  - evidence/r4/tasks/A61.json
+  - evidence/r4/cases/REL-11.json
+  - evidence/r4/cases/REL-12.json
+  accept: Kill after send and after observation. Replay duplicate events, simulate reorg, verify one original transaction
+    and append-only corrections across two DB clients.
+  stage: A
+  gate: G2
+  journeys:
+  - J05
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06 && ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F06
+  evidence: evidence/r4/tasks/A61.json
+A62:
+  id: A62
+  lane: E06
+  hours: 6
+  requires:
+  - F06
+  - F01
+  - A31
+  - A12
+  features:
+  - SET-08
+  - RISK-09
+  - RISK-11
+  - SET-09
+  - GOV-09
+  outcome: Fail closed at quote, approval and preparation, including inbound digest and authority
+  paths:
+  - crates/api/src/intents.rs
+  - crates/api/src/prep_r3.rs
+  - crates/api/src/rails.rs
+  - crates/api/src/treasury.rs
+  - tests/e06/E06-C.rs
+  - evidence/r4/tasks/A62.json
+  - evidence/r4/cases/SET-08.json
+  - evidence/r4/cases/RISK-09.json
+  - evidence/r4/cases/RISK-11.json
+  accept: Exercise all A-FIX-02 through 04. Reject missing flags, wrong network, stale quote, nil delegated grant, unavailable
+    RPC and payload mismatch before wallet request.
+  stage: A
+  gate: G2
+  journeys:
+  - J02
+  - J03
+  - J06
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F06
+  - F01
+  - A31
+  - A12
+  evidence: evidence/r4/tasks/A62.json
+A63:
+  id: A63
+  lane: E06
+  hours: 6
+  requires:
+  - A61
+  features:
+  - B2B-01
+  - B2B-02
+  - B2B-03
+  outcome: Add organization-scoped supplier versions, destination verification and private attachment access
+  paths:
+  - crates/api/src/auth.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - crates/api/src/suppliers.rs
+  - migrations/0009_r4_suppliers.sql
+  - tests/e06/E06-A.rs
+  - evidence/r4/tasks/A63.json
+  - evidence/r4/cases/B2B-01.json
+  - evidence/r4/cases/B2B-02.json
+  - evidence/r4/cases/B2B-03.json
+  accept: Reject self-verification, reused proof, unauthorized download and stale payee after rotation. Detached signed challenge
+    has no spending effect.
+  stage: A
+  gate: G2
+  journeys:
+  - J03
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - A61
+  evidence: evidence/r4/tasks/A63.json
+A64:
+  id: A64
+  lane: E06
+  hours: 6
+  requires:
+  - A63
+  - A21
+  features:
+  - B2B-04
+  - B2B-05
+  - GOV-09
+  outcome: Create invoices, deduplicate across channels and reserve versioned payment allocations
+  paths:
+  - crates/api/src/intents.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - crates/api/src/suppliers.rs
+  - migrations/0010_r4_obligations.sql
+  - tests/e06/E06-B.rs
+  - evidence/r4/tasks/A64.json
+  - evidence/r4/cases/B2B-04.json
+  - evidence/r4/cases/B2B-05.json
+  accept: Race UI and CSV with API. One obligation persists. Pending acceptance blocks duplicate allocations. Stale approval
+    after destination change returns conflict.
+  stage: A
+  gate: G2
+  journeys:
+  - J03
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06 && ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - A63
+  - A21
+  evidence: evidence/r4/tasks/A64.json
+A65:
+  id: A65
+  lane: E06
+  hours: 6
+  requires:
+  - A61
+  - F02
+  - A64
+  features:
+  - REL-12
+  - SET-07
+  - EVD-02
+  outcome: Project effective vault claims and canonical attempt state through API
+  paths:
+  - crates/api/src/intents.rs
+  - crates/api/src/treasury.rs
+  - crates/indexer/src/ingest.rs
+  - tests/e06/E06-C.rs
+  - evidence/r4/tasks/A65.json
+  accept: Run F02 vectors across indexed projection, recovery GET and both POSTs. Admin cannot substitute for beneficiary.
+    Unknown broadcast suppresses another attempt.
+  stage: A
+  gate: G2
+  journeys:
+  - J04
+  - J05
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - A61
+  - F02
+  - A64
+  evidence: evidence/r4/tasks/A65.json
+A66:
+  id: A66
+  lane: E06
+  hours: 6
+  requires:
+  - A64
+  - A65
+  features:
+  - B2B-15
+  - SET-07
+  - RISK-01
+  - B2B-05
+  outcome: Post balanced settlements, finance decisions and complete snapshot exports
+  paths:
+  - crates/api/src/intents.rs
+  - crates/api/src/pg.rs
+  - crates/api/src/reports.rs
+  - crates/api/src/suppliers.rs
+  - crates/api/src/treasury.rs
+  - migrations/0011_r4_acceptance.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/A66.json
+  - evidence/r4/cases/B2B-15.json
+  accept: Reconcile three pages under concurrent writes. Reject changed posting and own acceptance. Accept partial net once,
+    dispute remainder, keep custody separate.
+  stage: A
+  gate: G2
+  journeys:
+  - J03
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06 && ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - A64
+  - A65
+  evidence: evidence/r4/tasks/A66.json
+A67:
+  id: A67
+  lane: E06
+  hours: 6
+  requires:
+  - A61
+  - A66
+  features:
+  - RISK-14
+  - RISK-16
+  - REL-13
+  outcome: Persist incidents, TTL checks, health timers and rate-limited escalation
+  paths:
+  - crates/api/src/health.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - crates/indexer/src/daemon.rs
+  - migrations/0012_r4_incidents.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/A67.json
+  - evidence/r4/cases/RISK-14.json
+  - evidence/r4/cases/RISK-16.json
+  - evidence/r4/cases/REL-13.json
+  accept: Stale probe returns unknown. Assign one case per incident. Keep recovery visible while affected dispatch is closed.
+    Verify audited reset.
+  stage: A
+  gate: G2
+  journeys:
+  - J05
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - A61
+  - A66
+  evidence: evidence/r4/tasks/A67.json
+A68:
+  id: A68
+  lane: E06
+  hours: 6
+  requires:
+  - A67
+  features:
+  - EVD-13
+  outcome: Exchange recipient-scoped share tokens and strip private evidence
+  paths:
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - crates/api/src/reports.rs
+  - migrations/0013_r4_shares.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/A68.json
+  - evidence/r4/cases/EVD-13.json
+  accept: Deny unauthenticated bundle access, identifier guessing, expired consent and post-revocation reads. Search export
+    for forbidden fields.
+  stage: A
+  gate: G2
+  journeys:
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - A67
+  evidence: evidence/r4/tasks/A68.json
+A71:
+  id: A71
+  lane: E07
+  hours: 6
+  requires:
+  - F07
+  features:
+  - AGT-01
+  - AGT-07
+  - AGT-14
+  outcome: Share canonical bounded proposal checks, signer separation and history
+  paths:
+  - crates/agent/src/grants.rs
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-B.rs
+  - evidence/r4/tasks/A71.json
+  - evidence/r4/cases/AGT-01.json
+  - evidence/r4/cases/AGT-07.json
+  - evidence/r4/cases/AGT-14.json
+  accept: Compare planner and manual quote for revoked, expired and over-limit cases. No direct submit capability. Trace actor
+    through final evidence.
+  stage: A
+  gate: G2
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F07
+  evidence: evidence/r4/tasks/A71.json
+A72:
+  id: A72
+  lane: E07
+  hours: 6
+  requires:
+  - F07
+  - F02
+  features:
+  - EVD-01
+  - EVD-03
+  - REL-18
+  outcome: Implement offline receipt checks and fresh network verification as distinct commands
+  paths:
+  - crates/sdk/src/bin/orbitra-verify.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/A72.json
+  - evidence/r4/cases/EVD-01.json
+  - evidence/r4/cases/EVD-03.json
+  - evidence/r4/cases/REL-18.json
+  accept: Reconstruct from independent evidence, mutate amount, recipient and finality. Offline must decline current finality.
+    RPC timeout is unknown.
+  stage: A
+  gate: G2
+  journeys:
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F07
+  - F02
+  evidence: evidence/r4/tasks/A72.json
+A73:
+  id: A73
+  lane: E07
+  hours: 6
+  requires:
+  - A71
+  - A12
+  features:
+  - RISK-12
+  - RISK-18
+  outcome: Version verdict inputs and expose exact holds across clients
+  paths:
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-B.rs
+  - evidence/r4/tasks/A73.json
+  - evidence/r4/cases/RISK-12.json
+  - evidence/r4/cases/RISK-18.json
+  accept: Replay with changed config using original versions. Assert rule, threshold, observation age and allowed next step.
+    No stale overrides.
+  stage: A
+  gate: G2
+  journeys:
+  - J02
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - A71
+  - A12
+  evidence: evidence/r4/tasks/A73.json
+A81:
+  id: A81
+  lane: E08
+  hours: 6
+  requires:
+  - F08
+  features:
+  - REL-01
+  - REL-02
+  - REL-03
+  outcome: Build deterministic Lab and sanitized replay, with failure controls isolated from signing
+  paths:
+  - apps/web/app/demo/page.tsx
+  - apps/web/src/ui/demo/replay.tsx
+  - tests/e08/E08-B.spec.ts
+  - evidence/r4/tasks/A81.json
+  - evidence/r4/cases/REL-01.json
+  - evidence/r4/cases/REL-02.json
+  - evidence/r4/cases/REL-03.json
+  accept: Reset all simulated state. Exercise role switch, provider lag, lost response, stale quote, rejection and historical
+    replay. No live network mutation.
+  stage: A
+  gate: G2
+  journeys:
+  - J04
+  - J05
+  - J07
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F08
+  evidence: evidence/r4/tasks/A81.json
+A82:
+  id: A82
+  lane: E08
+  hours: 6
+  requires:
+  - F08
+  features:
+  - B2B-04
+  - B2B-05
+  outcome: Bind supplier, invoice, verification and approval views to typed service contracts
+  paths:
+  - apps/web/app/app/invoices/page.tsx
+  - apps/web/app/app/suppliers/page.tsx
+  - apps/web/src/client.ts
+  - apps/web/src/ui/views/approvals.tsx
+  - apps/web/src/ui/views/transfer-form.tsx
+  - tests/e08/E08-C.spec.ts
+  - evidence/r4/tasks/A82.json
+  accept: Test duplicate invoice, independent review, stale payee, expiry, partial acceptance and wallet refusal.
+  stage: A
+  gate: G2
+  journeys:
+  - J03
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F08
+  evidence: evidence/r4/tasks/A82.json
+A83:
+  id: A83
+  lane: E08
+  hours: 6
+  requires:
+  - A82
+  features:
+  - SET-16
+  - SET-07
+  outcome: Surface effective claim, interrupted signing and supported directions
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/components/r3-funding-wizard.tsx
+  - apps/web/src/session.ts
+  - apps/web/src/ui/views/recovery.tsx
+  - apps/web/src/ui/views/transfer-detail.tsx
+  - tests/e08/E08-C.spec.ts
+  - evidence/r4/tasks/A83.json
+  accept: Resume on another device with no queued duplicate. Exercise F02 matrix, blocked wrong wallet and stale authorization.
+  stage: A
+  gate: G2
+  journeys:
+  - J04
+  - J05
+  - J06
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - A82
+  evidence: evidence/r4/tasks/A83.json
+A84:
+  id: A84
+  lane: E08
+  hours: 6
+  requires:
+  - A81
+  features:
+  - REL-20
+  outcome: Align public site, environment, status, typography rights, docs and incidents to proof
+  paths:
+  - apps/web/app/about/page.tsx
+  - apps/web/app/app/incidents/page.tsx
+  - apps/web/app/developers/page.tsx
+  - apps/web/app/error.tsx
+  - apps/web/app/how-it-works/page.tsx
+  - apps/web/app/integrations/page.tsx
+  - apps/web/app/not-found.tsx
+  - apps/web/app/page.tsx
+  - apps/web/app/privacy/page.tsx
+  - apps/web/app/product/page.tsx
+  - apps/web/app/security/page.tsx
+  - apps/web/app/status/page.tsx
+  - apps/web/app/terms/page.tsx
+  - apps/web/public/fonts/NOTICE.txt
+  - apps/web/src/docs.ts
+  - apps/web/src/ui/marketing/status-console.tsx
+  - docs/RECOVERY.md
+  - docs/SUPPORTED_ROUTES.md
+  - docs/hackathon/proof-index.md
+  - tests/e08/E08-D.spec.ts
+  - evidence/r4/tasks/A84.json
+  accept: Remove static timestamps and ungrounded proof. Reproduce all public links, inspect font distribution and verify
+    no unsupported controls.
+  stage: A
+  gate: G2
+  journeys:
+  - J06
+  - J09
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - A81
+  evidence: evidence/r4/tasks/A84.json
+A85:
+  id: A85
+  lane: E08
+  hours: 6
+  requires:
+  - A83
+  - A84
+  features:
+  - EVD-02
+  - RISK-01
+  - EVD-01
+  - EVD-13
+  - B2B-15
+  outcome: Show ledger, scoped audit and public verification from immutable snapshots
+  paths:
+  - apps/web/app/verify/[receiptId]/page.tsx
+  - apps/web/src/client.ts
+  - apps/web/src/ui/views/audit.tsx
+  - apps/web/src/ui/views/ledger.tsx
+  - tests/e08/E08-E.spec.ts
+  - evidence/r4/tasks/A85.json
+  accept: Verify three pages, stale export, revoked share, redaction and offline limitations. Browser totals equal API and
+    journal.
+  stage: A
+  gate: G2
+  journeys:
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - A83
+  - A84
+  evidence: evidence/r4/tasks/A85.json
+A01:
+  id: A01
+  lane: L0
+  hours: 6
+  requires:
+  - F00
+  features:
+  - REL-16
+  - RISK-10
+  - EVD-01
+  outcome: Bind build, code, proof and configuration versions
+  paths:
+  - evidence/proof-matrix.json
+  - scripts/proof-matrix.mjs
+  - scripts/release-check.sh
+  - scripts/verify-evidence-r3.mjs
+  - tests/lead/provenance.mjs
+  - evidence/r4/tasks/A01.json
+  - evidence/r4/cases/RISK-10.json
+  - evidence/r4/cases/REL-16.json
+  accept: Substitute one byte in each artifact and fail. Fetch independent finality using released SDK during integration.
+    Separate partial and historical.
+  stage: A
+  gate: G2
+  journeys:
+  - J10
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - F00
+  evidence: evidence/r4/tasks/A01.json
+A02:
+  id: A02
+  lane: L0
+  hours: 6
+  requires:
+  - A01
+  - A61
+  features:
+  - REL-09
+  - REL-17
+  outcome: Exercise local pause, restore and operator handover
+  paths:
+  - evidence/lead/r4/incident.md
+  - evidence/lead/r4/restore.md
+  - evidence/r4/tasks/A02.json
+  - evidence/r4/cases/REL-09.json
+  - evidence/r4/cases/REL-17.json
+  accept: Restore isolated backup. Reconcile unknown submissions before restart. Record RPO, RTO and disabled capabilities.
+  stage: A
+  gate: G2
+  journeys:
+  - J05
+  - J09
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - A01
+  - A61
+  evidence: evidence/r4/tasks/A02.json
+I01:
+  id: I01
+  lane: E06
+  hours: 8
+  requires:
+  - A11
+  - A12
+  - A22
+  - A62
+  - A66
+  - A71
+  - A73
+  features:
+  - REL-12
+  - AGT-07
+  - SET-07
+  - B2B-05
+  - B2B-15
+  - EVD-02
+  outcome: Integrate actual policy, supplier payment, planner, indexer and finance service
+  paths:
+  - crates/api/src/intents.rs
+  - crates/api/src/main.rs
+  - crates/api/src/suppliers.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/I01.json
+  accept: Run J01–J05 with real local DB and contracts. Verify idempotent replay, one leg and independently accepted amount.
+    Never substitute a live proof.
+  stage: A
+  gate: G3
+  journeys:
+  - J01
+  - J02
+  - J03
+  - J04
+  - J05
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06 && ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - A11
+  - A12
+  - A22
+  - A62
+  - A66
+  - A71
+  - A73
+  evidence: evidence/r4/tasks/I01.json
+I02:
+  id: I02
+  lane: E08
+  hours: 8
+  requires:
+  - I01
+  - A72
+  - A73
+  - A85
+  - A68
+  features:
+  - SET-07
+  - SET-08
+  - SET-09
+  - SET-15
+  - SET-16
+  - GOV-04
+  - GOV-05
+  - GOV-09
+  - RISK-01
+  - RISK-09
+  - RISK-10
+  - RISK-11
+  - RISK-12
+  - RISK-14
+  - RISK-16
+  - RISK-18
+  - AGT-01
+  - AGT-04
+  - AGT-07
+  - AGT-09
+  - AGT-14
+  - B2B-01
+  - B2B-02
+  - B2B-03
+  - B2B-04
+  - B2B-05
+  - B2B-15
+  - EVD-01
+  - EVD-02
+  - EVD-03
+  - EVD-13
+  - REL-01
+  - REL-02
+  - REL-03
+  - REL-04
+  - REL-05
+  - REL-07
+  - REL-09
+  - REL-10
+  - REL-11
+  - REL-12
+  - REL-13
+  - REL-16
+  - REL-17
+  - REL-18
+  - REL-20
+  outcome: Wire actual wallet, app flows, incident actions and responsive tests
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/session.ts
+  - tests/e08/playwright-e2e.mjs
+  - tests/e08/playwright-e2e.py
+  - evidence/r4/tasks/I02.json
+  accept: Run J01–J10 with J07 labeled Lab. Real wallet steps require operator release. No mock fallback in testnet or cached
+    signing across networks.
+  stage: A
+  gate: G5
+  journeys:
+  - J01
+  - J02
+  - J03
+  - J04
+  - J05
+  - J06
+  - J07
+  - J08
+  - J09
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08 && pnpm --filter @orbitra/web test:e2e
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - I01
+  - A72
+  - A73
+  - A85
+  - A68
+  evidence: evidence/r4/tasks/I02.json
+I03:
+  id: I03
+  lane: L0
+  hours: 6
+  requires:
+  - I02
+  - F04
+  - F05
+  - A02
+  - A13
+  - A67
+  - A68
+  - A01
+  features:
+  - REL-20
+  - SET-07
+  - SET-08
+  - SET-09
+  - SET-15
+  - SET-16
+  - GOV-04
+  - GOV-05
+  - GOV-09
+  - RISK-01
+  - RISK-09
+  - RISK-10
+  - RISK-11
+  - RISK-12
+  - RISK-14
+  - RISK-16
+  - RISK-18
+  - AGT-01
+  - AGT-04
+  - AGT-07
+  - AGT-09
+  - AGT-14
+  - B2B-01
+  - B2B-02
+  - B2B-03
+  - B2B-04
+  - B2B-05
+  - B2B-15
+  - EVD-01
+  - EVD-02
+  - EVD-03
+  - EVD-13
+  - REL-01
+  - REL-02
+  - REL-03
+  - REL-04
+  - REL-05
+  - REL-07
+  - REL-09
+  - REL-10
+  - REL-11
+  - REL-12
+  - REL-13
+  - REL-16
+  - REL-17
+  - REL-18
+  outcome: Reconcile all routes, independent proof, support and signed candidate review
+  paths:
+  - evidence/lead/r4/release.md
+  - evidence/lead/r4/review.json
+  - evidence/proof-matrix.json
+  - evidence/r4/tasks/I03.json
+  - evidence/r4/cases/REL-20.json
+  accept: Reproduce denial, funding, completed action, failed action, reclaim and restart. All enabled claims require fresh
+    evidence. No publication from this task.
+  stage: A
+  gate: G6
+  journeys:
+  - J01
+  - J02
+  - J03
+  - J04
+  - J05
+  - J06
+  - J07
+  - J08
+  - J09
+  - J10
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - I02
+  - F04
+  - F05
+  - A02
+  - A13
+  - A67
+  - A68
+  - A01
+  evidence: evidence/r4/tasks/I03.json
+T-GOV01:
+  id: T-GOV01
+  lane: E01
+  hours: 6
+  requires:
+  - TRIAL
+  features:
+  - GOV-01
+  outcome: Independent critical admin quorum distinct from payment approval.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-GOV01.json
+  - evidence/r4/cases/GOV-01.json
+  accept: Two of three named admins sign one config digest. One admin plus a payment-only approver fails. Same human twice
+    contributes once.
+  stage: B
+  gate: B01
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - TRIAL
+  evidence: evidence/r4/tasks/T-GOV01.json
+T-GOV02:
+  id: T-GOV02
+  lane: E01
+  hours: 6
+  requires:
+  - TRIAL
+  - T-GOV01
+  features:
+  - GOV-02
+  outcome: Delay loosening. Show pending diff, activation time, cancellation and veto rights.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-GOV02.json
+  - evidence/r4/cases/GOV-02.json
+  accept: Queue loosened cap at T with 86400s delay. Deny T+86399, allow T+86400 after quorum unless vetoed. Mixed changes
+    count as loosening.
+  stage: B
+  gate: B01
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - TRIAL
+  - T-GOV01
+  evidence: evidence/r4/tasks/T-GOV02.json
+T-GOV03:
+  id: T-GOV03
+  lane: E01
+  hours: 6
+  requires:
+  - TRIAL
+  - T-GOV02
+  features:
+  - GOV-03
+  outcome: Tighten promptly after approval. Revalidate pending work, preserve funded claims.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-GOV03.json
+  - evidence/r4/cases/GOV-03.json
+  accept: Tighten cap after independent quorum immediately. Hold exceeding new ceiling becomes unusable. Existing funded claim
+    retains beneficiary and balance.
+  stage: B
+  gate: B01
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - TRIAL
+  - T-GOV02
+  evidence: evidence/r4/tasks/T-GOV03.json
+T-GOV06:
+  id: T-GOV06
+  lane: E01
+  hours: 6
+  requires:
+  - TRIAL
+  - T-GOV03
+  features:
+  - GOV-06
+  outcome: Pause asset across routes. Prove others unaffected.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-GOV06.json
+  - evidence/r4/cases/GOV-06.json
+  accept: Pause the identified USDC asset across every applicable treasury route and keep other issuers usable. Deny ticker-only
+    selection.
+  stage: B
+  gate: B01
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - TRIAL
+  - T-GOV03
+  evidence: evidence/r4/tasks/T-GOV06.json
+T-GOV07:
+  id: T-GOV07
+  lane: E01
+  hours: 6
+  requires:
+  - TRIAL
+  - T-GOV06
+  features:
+  - GOV-07
+  outcome: Disable faulty adapter, preserve safe withdrawal or authorized recovery.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-GOV07.json
+  - evidence/r4/cases/GOV-07.json
+  accept: Disable an adapter between funding and execute. Suppress new deposits and retry against it. Reclaim remains reachable
+    under original vault rules.
+  stage: B
+  gate: B01
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - TRIAL
+  - T-GOV06
+  evidence: evidence/r4/tasks/T-GOV07.json
+T-GOV08:
+  id: T-GOV08
+  lane: E01
+  hours: 6
+  requires:
+  - TRIAL
+  - T-GOV07
+  features:
+  - GOV-08
+  outcome: Rotate signers preserving quorum and auditable effective versions. Revoke removed keys.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-GOV08.json
+  - evidence/r4/cases/GOV-08.json
+  accept: Rotate one key in 2 of 3, reject a resulting 1-key set. Removed signer cannot complete old approvals or reactivate
+    an expired proposal.
+  stage: B
+  gate: B01
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - TRIAL
+  - T-GOV07
+  evidence: evidence/r4/tasks/T-GOV08.json
+T-GOV20:
+  id: T-GOV20
+  lane: E01
+  hours: 6
+  requires:
+  - TRIAL
+  - T-GOV08
+  features:
+  - GOV-20
+  outcome: Bind upgrade to reviewed artifact, config and rehearsal. Service old liabilities.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-GOV20.json
+  - evidence/r4/cases/GOV-20.json
+  accept: Replay accepted state before code change. Compare immutable claims and authorization. Mismatched artifact or altered
+    permission blocks change.
+  stage: B
+  gate: B01
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - TRIAL
+  - T-GOV08
+  evidence: evidence/r4/tasks/T-GOV20.json
+T-REL08:
+  id: T-REL08
+  lane: E01
+  hours: 6
+  requires:
+  - TRIAL
+  - T-GOV20
+  features:
+  - REL-08
+  outcome: Rehearse historical upgrade. Compare authorization, events, balances, unresolved claims and storage.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-REL08.json
+  - evidence/r4/cases/REL-08.json
+  accept: Replay previous deployed history on isolated fork, compare storage, auth decisions, balances and claim recovery.
+    Block unexplained change.
+  stage: B
+  gate: B01
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - TRIAL
+  - T-GOV20
+  evidence: evidence/r4/tasks/T-REL08.json
+T-GOV10:
+  id: T-GOV10
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B01
+  features:
+  - GOV-10
+  outcome: Define organization, treasury and role inheritance. Negative-test tenant/object boundaries.
+  paths:
+  - crates/api/src/b02.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-GOV10.json
+  - evidence/r4/cases/GOV-10.json
+  accept: Member of org A guessing org B object receives 404. A treasury viewer cannot inherit signer powers from organization
+    membership.
+  stage: B
+  gate: B02
+  journeys:
+  - J02
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B01
+  evidence: evidence/r4/tasks/T-GOV10.json
+T-GOV11:
+  id: T-GOV11
+  lane: E01
+  hours: 6
+  requires:
+  - GATE-B01
+  - T-GOV10
+  features:
+  - GOV-11
+  outcome: Enforce department allocations under treasury ceiling. Show both remaining balances.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-GOV11.json
+  - evidence/r4/cases/GOV-11.json
+  accept: Treasury 100, department 40, used 35. Reserve 5 once. Next atom fails department even with spare parent budget.
+  stage: B
+  gate: B02
+  journeys:
+  - J02
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B01
+  - T-GOV10
+  evidence: evidence/r4/tasks/T-GOV11.json
+T-GOV12:
+  id: T-GOV12
+  lane: E01
+  hours: 6
+  requires:
+  - GATE-B01
+  - T-GOV11
+  features:
+  - GOV-12
+  outcome: Rolling 24h spend includes reservations. Test exact edge.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-GOV12.json
+  - evidence/r4/cases/GOV-12.json
+  accept: Count dispatches in (now−86400,now] and active holds once. Exclude exact left boundary. Race a hold at midnight
+    against a prior-day spend.
+  stage: B
+  gate: B02
+  journeys:
+  - J02
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B01
+  - T-GOV11
+  evidence: evidence/r4/tasks/T-GOV12.json
+T-GOV14:
+  id: T-GOV14
+  lane: E01
+  hours: 6
+  requires:
+  - GATE-B01
+  - T-GOV12
+  features:
+  - GOV-14
+  outcome: Aggregate beneficiary exposure across aliases and split payments.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-GOV14.json
+  - evidence/r4/cases/GOV-14.json
+  accept: Aliases map to one verified supplier identity. Two 60 payments exceed 100 aggregate. Missing identity blocks beneficiary-dependent
+    approval.
+  stage: B
+  gate: B02
+  journeys:
+  - J02
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B01
+  - T-GOV12
+  evidence: evidence/r4/tasks/T-GOV14.json
+T-GOV15:
+  id: T-GOV15
+  lane: E01
+  hours: 6
+  requires:
+  - GATE-B01
+  - T-GOV14
+  features:
+  - GOV-15
+  outcome: Share delegate parent cap. Concurrent requests cannot exceed it.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-GOV15.json
+  - evidence/r4/cases/GOV-15.json
+  accept: Two delegates share parent 100. Reserve 60 then reject 41, including parallel proposals with individual caps above
+    41.
+  stage: B
+  gate: B02
+  journeys:
+  - J02
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B01
+  - T-GOV14
+  evidence: evidence/r4/tasks/T-GOV15.json
+T-GOV16:
+  id: T-GOV16
+  lane: E01
+  hours: 6
+  requires:
+  - GATE-B01
+  - T-GOV15
+  features:
+  - GOV-16
+  outcome: Quorum by amount/risk. Test boundaries and cumulative split evasion.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-GOV16.json
+  - evidence/r4/cases/GOV-16.json
+  accept: Require heightened quorum at cumulative 100. Split 60+40 triggers the same threshold as 100. Recheck immediately
+    before dispatch.
+  stage: B
+  gate: B02
+  journeys:
+  - J02
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B01
+  - T-GOV15
+  evidence: evidence/r4/tasks/T-GOV16.json
+T-GOV17:
+  id: T-GOV17
+  lane: E01
+  hours: 6
+  requires:
+  - GATE-B01
+  - T-GOV16
+  features:
+  - GOV-17
+  outcome: Reserve, partially capture, release and expire holds. Reconcile uncaptured amount once.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-GOV17.json
+  - evidence/r4/cases/GOV-17.json
+  accept: Hold 100, capture 40, expire 60 once. Reject capture of 61 and duplicate release. Unknown dispatch prevents expiry
+    release.
+  stage: B
+  gate: B02
+  journeys:
+  - J02
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B01
+  - T-GOV16
+  evidence: evidence/r4/tasks/T-GOV17.json
+T-GOV18:
+  id: T-GOV18
+  lane: E01
+  hours: 6
+  requires:
+  - GATE-B01
+  - T-GOV17
+  features:
+  - GOV-18
+  outcome: Two independent approvals per exact expiring single-use exception. Preserve hard bans.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-GOV18.json
+  - evidence/r4/cases/GOV-18.json
+  accept: Exception names one soft rule and exact digest. Two disjoint reviewers before expiry consume once. Never override
+    asset ban, wrong payee or insufficient funds.
+  stage: B
+  gate: B02
+  journeys:
+  - J02
+  - J09
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B01
+  - T-GOV17
+  evidence: evidence/r4/tasks/T-GOV18.json
+T-RISK02:
+  id: T-RISK02
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B02
+  features:
+  - RISK-02
+  outcome: Cap outstanding per route. Unresolved dispatch retains consumption.
+  paths:
+  - crates/api/src/b03.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-RISK02.json
+  - evidence/r4/cases/RISK-02.json
+  accept: With 22000 outstanding and 30000 cap, deny 9000. Lost response retains usage until proven resolution.
+  stage: B
+  gate: B03
+  journeys:
+  - J02
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B02
+  evidence: evidence/r4/tasks/T-RISK02.json
+T-RISK03:
+  id: T-RISK03
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B02
+  - T-RISK02
+  features:
+  - RISK-03
+  outcome: Aggregate network exposure across providers without duplication.
+  paths:
+  - crates/api/src/b03.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-RISK03.json
+  - evidence/r4/cases/RISK-03.json
+  accept: Two providers share a network. Aggregate unique intent exposure once per network. Duplicate receipt does not reduce
+    it twice.
+  stage: B
+  gate: B03
+  journeys:
+  - J02
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B02
+  - T-RISK02
+  evidence: evidence/r4/tasks/T-RISK03.json
+T-RISK04:
+  id: T-RISK04
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B02
+  - T-RISK03
+  features:
+  - RISK-04
+  outcome: Provider ceiling across routes. Show exact limiting constraint.
+  paths:
+  - crates/api/src/b03.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-RISK04.json
+  - evidence/r4/cases/RISK-04.json
+  accept: One provider across routes has 99 of 100 consumed. Deny 2 and return provider ID, used, requested and limit.
+  stage: B
+  gate: B03
+  journeys:
+  - J02
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B02
+  - T-RISK03
+  evidence: evidence/r4/tasks/T-RISK04.json
+T-RISK05:
+  id: T-RISK05
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B02
+  - T-RISK04
+  features:
+  - RISK-05
+  outcome: Bound supplier/counterparty exposure across outstanding invoices.
+  paths:
+  - crates/api/src/b03.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-RISK05.json
+  - evidence/r4/cases/RISK-05.json
+  accept: Two open invoices for one supplier share exposure. A disputed allocation cannot free room for a duplicate supplier
+    alias.
+  stage: B
+  gate: B03
+  journeys:
+  - J02
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B02
+  - T-RISK04
+  evidence: evidence/r4/tasks/T-RISK05.json
+T-RISK07:
+  id: T-RISK07
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B02
+  - T-RISK05
+  features:
+  - RISK-07
+  outcome: Set oracle age, source minimum and disagreement tolerance. Block dependent decisions if unknown.
+  paths:
+  - crates/api/src/b03.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-RISK07.json
+  - evidence/r4/cases/RISK-07.json
+  accept: Require two independent sources, age at most 60s and spread at most 50 bps of lower positive price. Fail stale,
+    correlated and divergent pairs.
+  stage: B
+  gate: B03
+  journeys:
+  - J02
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B02
+  - T-RISK05
+  evidence: evidence/r4/tasks/T-RISK07.json
+T-RISK08:
+  id: T-RISK08
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B02
+  - T-RISK07
+  features:
+  - RISK-08
+  outcome: Detect stablecoin deviation. Record response and test false-alarm recovery.
+  paths:
+  - crates/api/src/b03.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-RISK08.json
+  - evidence/r4/cases/RISK-08.json
+  accept: At 100 bps deviation hold dependent proposals. Three consecutive 30s samples within 50 bps plus operator acknowledgement
+    allow reevaluation.
+  stage: B
+  gate: B03
+  journeys:
+  - J02
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B02
+  - T-RISK07
+  evidence: evidence/r4/tasks/T-RISK08.json
+T-RISK13:
+  id: T-RISK13
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B02
+  - T-RISK08
+  features:
+  - RISK-13
+  outcome: Check external signed verdict scope, issuer, expiry and replay. Never override policy.
+  paths:
+  - crates/api/src/b03.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-RISK13.json
+  - evidence/r4/cases/RISK-13.json
+  accept: Replay a signed allow on another actor or quote. Reject expired, revoked and untrusted issuers. A valid verdict
+    cannot override local denial.
+  stage: B
+  gate: B03
+  journeys:
+  - J02
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B02
+  - T-RISK08
+  evidence: evidence/r4/tasks/T-RISK13.json
+T-RISK15:
+  id: T-RISK15
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B02
+  - T-RISK13
+  features:
+  - RISK-15
+  outcome: Define breaker trip/reset, hysteresis, cooldown and audited manual override.
+  paths:
+  - crates/api/src/b03.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-RISK15.json
+  - evidence/r4/cases/RISK-15.json
+  accept: Three consecutive failed probes trip breaker. Require 5 minutes quiet, three good probes and recorded admin reset.
+    Never suppress observation.
+  stage: B
+  gate: B03
+  journeys:
+  - J02
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B02
+  - T-RISK13
+  evidence: evidence/r4/tasks/T-RISK15.json
+T-AGT02:
+  id: T-AGT02
+  lane: E07
+  hours: 6
+  requires:
+  - GATE-B02
+  features:
+  - AGT-02
+  outcome: Show and enforce per-agent rolling spend and remaining allowance before submit.
+  paths:
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/T-AGT02.json
+  - evidence/r4/cases/AGT-02.json
+  accept: Window cap 1000 with 990 committed leaves 10. Reject 11. Released unused holds restore room, unresolved dispatch
+    remains consumed.
+  stage: B
+  gate: B04
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B02
+  evidence: evidence/r4/tasks/T-AGT02.json
+T-AGT03:
+  id: T-AGT03
+  lane: E07
+  hours: 6
+  requires:
+  - GATE-B02
+  - T-AGT02
+  features:
+  - AGT-03
+  outcome: Restrict merchants, assets, networks and actions. Reject unlisted recipient variant.
+  paths:
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/T-AGT03.json
+  - evidence/r4/cases/AGT-03.json
+  accept: Vary merchant alias, contract, chain and action separately. Reject unverified aliases and grants for the wrong asset.
+  stage: B
+  gate: B04
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B02
+  - T-AGT02
+  evidence: evidence/r4/tasks/T-AGT03.json
+T-AGT05:
+  id: T-AGT05
+  lane: E07
+  hours: 6
+  requires:
+  - GATE-B02
+  - T-AGT03
+  features:
+  - AGT-05
+  outcome: Bind one purchase to digest, cost ceiling and expiry. Reject reuse.
+  paths:
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/T-AGT05.json
+  - evidence/r4/cases/AGT-05.json
+  accept: Bind one order digest, maximum total debit and expiration. Consume once. Replay or a one-atom increase fails.
+  stage: B
+  gate: B04
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B02
+  - T-AGT03
+  evidence: evidence/r4/tasks/T-AGT05.json
+T-AGT06:
+  id: T-AGT06
+  lane: E07
+  hours: 6
+  requires:
+  - GATE-B02
+  - T-AGT05
+  features:
+  - AGT-06
+  outcome: Bind allow/hold/block to actor and intent. Reject forged/mismatched responses.
+  paths:
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/T-AGT06.json
+  - evidence/r4/cases/AGT-06.json
+  accept: Bind allow/hold/block to actor, rule revision and exact intent. Substituted actor, unsigned response or missing
+    decision fails closed.
+  stage: B
+  gate: B04
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B02
+  - T-AGT05
+  evidence: evidence/r4/tasks/T-AGT06.json
+T-AGT08:
+  id: T-AGT08
+  lane: E07
+  hours: 6
+  requires:
+  - GATE-B02
+  - T-AGT06
+  features:
+  - AGT-08
+  outcome: Shared department budget across human and automated spending.
+  paths:
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/T-AGT08.json
+  - evidence/r4/cases/AGT-08.json
+  accept: Human reserves last 20 of department limit. Agent for that department cannot consume the same amount concurrently.
+  stage: B
+  gate: B04
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B02
+  - T-AGT06
+  evidence: evidence/r4/tasks/T-AGT08.json
+T-AGT12:
+  id: T-AGT12
+  lane: E07
+  hours: 6
+  requires:
+  - GATE-B02
+  - T-AGT08
+  features:
+  - AGT-12
+  outcome: Preauthorized defense only. No arbitrary transfers, redirects or self-grants.
+  paths:
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/T-AGT12.json
+  - evidence/r4/cases/AGT-12.json
+  accept: Permit only preauthorized route freeze for named trigger and TTL. Reject arbitrary payout, unpause or changing own
+    mandate.
+  stage: B
+  gate: B04
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B02
+  - T-AGT08
+  evidence: evidence/r4/tasks/T-AGT12.json
+T-AGT13:
+  id: T-AGT13
+  lane: E07
+  hours: 6
+  requires:
+  - GATE-B02
+  - T-AGT12
+  features:
+  - AGT-13
+  outcome: Authenticate machine sequence, epoch and full order terms. Deduplicate delivery.
+  paths:
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/T-AGT13.json
+  - evidence/r4/cases/AGT-13.json
+  accept: Accept next sequence in signed epoch only. Duplicate returns prior result. Gap, old epoch or changed destination
+    is rejected.
+  stage: B
+  gate: B04
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B02
+  - T-AGT12
+  evidence: evidence/r4/tasks/T-AGT13.json
+T-SET01:
+  id: T-SET01
+  lane: E03
+  hours: 6
+  requires:
+  - TRIAL
+  features:
+  - SET-01
+  outcome: Govern inbound USDC after attribution. Quarantine unattributed funds.
+  paths:
+  - contracts/stellar/rail-cctp/src/attribution.rs
+  - contracts/stellar/rail-cctp/src/lib.rs
+  - crates/rail-cctp/src/observe.rs
+  - tests/e03/E03-B.rs
+  - evidence/r4/tasks/T-SET01.json
+  - evidence/r4/cases/SET-01.json
+  accept: Match one finalized burn nonce, forwarder mint and typed hook to one unused approved receiver. Unsolicited or two
+    matches quarantine the balance. Replay credits zero.
+  stage: B
+  gate: B05
+  journeys:
+  - J06
+  - J07
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E03
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - TRIAL
+  evidence: evidence/r4/tasks/T-SET01.json
+T-SET02:
+  id: T-SET02
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B05
+  - GATE-B01
+  features:
+  - SET-02
+  outcome: Commit ordered actions. Any leg/fee edit voids approval.
+  paths:
+  - contracts/external/settlement/OrbitraVaultV2.sol
+  - contracts/external/settlement/ReferenceDepositV2.sol
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-B.t.sol
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/T-SET02.json
+  - evidence/r4/cases/SET-02.json
+  accept: Swap leg 0 and 1 or raise sponsor by one atom. Require a new digest and zero inherited signatures.
+  stage: B
+  gate: B06
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B05
+  - GATE-B01
+  evidence: evidence/r4/tasks/T-SET02.json
+T-SET03:
+  id: T-SET03
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B05
+  - GATE-B01
+  - T-SET02
+  features:
+  - SET-03
+  outcome: Preview 1–5 validated recipients and total. Reject excess.
+  paths:
+  - contracts/external/settlement/OrbitraVaultV2.sol
+  - contracts/external/settlement/ReferenceDepositV2.sol
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-B.t.sol
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/T-SET03.json
+  - evidence/r4/cases/SET-03.json
+  accept: Preview 1 and 5 nonzero distinct recipients. Reject 0, 6, duplicate destinations and wrong networks before signing.
+  stage: B
+  gate: B06
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B05
+  - GATE-B01
+  - T-SET02
+  evidence: evidence/r4/tasks/T-SET03.json
+T-SET04:
+  id: T-SET04
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B05
+  - GATE-B01
+  - T-SET03
+  features:
+  - SET-04
+  outcome: Define fixed, basis-point and mixed allocation order and insufficient net.
+  paths:
+  - contracts/external/settlement/OrbitraVaultV2.sol
+  - contracts/external/settlement/ReferenceDepositV2.sol
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-B.t.sol
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/T-SET04.json
+  - evidence/r4/cases/SET-04.json
+  accept: On 101 atoms reserve 11 fixed, divide 90 by 6000/4000 to 54 and 36. Reject fixed above net or bps sum 9999.
+  stage: B
+  gate: B06
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B05
+  - GATE-B01
+  - T-SET03
+  evidence: evidence/r4/tasks/T-SET04.json
+T-SET05:
+  id: T-SET05
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B05
+  - GATE-B01
+  - T-SET04
+  features:
+  - SET-05
+  outcome: Derive stable leg IDs from plan and position. Reordering changes plan.
+  paths:
+  - contracts/external/settlement/OrbitraVaultV2.sol
+  - contracts/external/settlement/ReferenceDepositV2.sol
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-B.t.sol
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/T-SET05.json
+  - evidence/r4/cases/SET-05.json
+  accept: Hash positions 0 and 1 on the same plan. IDs differ, replay is stable and reordering invalidates both.
+  stage: B
+  gate: B06
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B05
+  - GATE-B01
+  - T-SET04
+  evidence: evidence/r4/tasks/T-SET05.json
+T-SET06:
+  id: T-SET06
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B05
+  - GATE-B01
+  - T-SET05
+  features:
+  - SET-06
+  outcome: Recover eligible legs independently. Never reexecute closed legs.
+  paths:
+  - contracts/external/settlement/OrbitraVaultV2.sol
+  - contracts/external/settlement/ReferenceDepositV2.sol
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-B.t.sol
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/T-SET06.json
+  - evidence/r4/cases/SET-06.json
+  accept: Apply A/B and reject C. Retry C concurrently with reclaim. Only one transfer of 999 succeeds and A/B remain immutable.
+  stage: B
+  gate: B06
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B05
+  - GATE-B01
+  - T-SET05
+  evidence: evidence/r4/tasks/T-SET06.json
+T-SET10:
+  id: T-SET10
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B05
+  - GATE-B01
+  - T-SET06
+  features:
+  - SET-10
+  outcome: Add bounded sponsorship. Explain payer, reserves, failures and self-pay fallback.
+  paths:
+  - contracts/external/settlement/OrbitraVaultV2.sol
+  - contracts/external/settlement/ReferenceDepositV2.sol
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-B.t.sol
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/T-SET10.json
+  - evidence/r4/cases/SET-10.json
+  accept: Reserve sponsor allowance once. Exhausted sponsor blocks submission. Switching to self-pay drops the old approval
+    and releases the unused reservation once.
+  stage: B
+  gate: B06
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B05
+  - GATE-B01
+  - T-SET06
+  evidence: evidence/r4/tasks/T-SET10.json
+T-SET11:
+  id: T-SET11
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B05
+  - GATE-B01
+  - T-SET10
+  features:
+  - SET-11
+  outcome: Register adapter identities, versions and operations. Removal blocks new use.
+  paths:
+  - contracts/external/settlement/OrbitraVaultV2.sol
+  - contracts/external/settlement/ReferenceDepositV2.sol
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-B.t.sol
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/T-SET11.json
+  - evidence/r4/cases/SET-11.json
+  accept: Bind address, code hash, version and operation. Unregister before dispatch and block new work. Preserve the old
+    beneficiary claim.
+  stage: B
+  gate: B06
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B05
+  - GATE-B01
+  - T-SET10
+  evidence: evidence/r4/tasks/T-SET11.json
+T-SET13:
+  id: T-SET13
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B05
+  - GATE-B01
+  - T-SET11
+  features:
+  - SET-13
+  outcome: Enforce minimum received or shares. Reject short pulls, wrong beneficiary and residual allowances.
+  paths:
+  - contracts/external/settlement/OrbitraVaultV2.sol
+  - contracts/external/settlement/ReferenceDepositV2.sol
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-B.t.sol
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/T-SET13.json
+  - evidence/r4/cases/SET-13.json
+  accept: Minimum 100 shares, observe 99, wrong owner, partial pull or residual allowance in separate trials. Roll action
+    back and preserve original claim.
+  stage: B
+  gate: B06
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B05
+  - GATE-B01
+  - T-SET11
+  evidence: evidence/r4/tasks/T-SET13.json
+T-SET14:
+  id: T-SET14
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B05
+  - GATE-B01
+  - T-SET13
+  features:
+  - SET-14
+  outcome: Amend only before irreversible execution. Invalidate old plan and reapprove.
+  paths:
+  - contracts/external/settlement/OrbitraVaultV2.sol
+  - contracts/external/settlement/ReferenceDepositV2.sol
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-B.t.sol
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/T-SET14.json
+  - evidence/r4/cases/SET-14.json
+  accept: Edit beneficiary before signing, discard hold after evidence and collect fresh quorum. Reject amendment once dispatch
+    could have occurred.
+  stage: B
+  gate: B06
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B05
+  - GATE-B01
+  - T-SET13
+  evidence: evidence/r4/tasks/T-SET14.json
+T-REL06:
+  id: T-REL06
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B05
+  - GATE-B01
+  - T-SET14
+  features:
+  - REL-06
+  outcome: Machine-check bounded fee, split and conservation math. Document limits and uncovered assumptions.
+  paths:
+  - contracts/external/settlement/OrbitraVaultV2.sol
+  - contracts/external/settlement/ReferenceDepositV2.sol
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-B.t.sol
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/T-REL06.json
+  - evidence/r4/cases/REL-06.json
+  accept: Check 1–5 legs, bps bounds, fees and conservation over exhaustive small values plus maximum integers. Publish range
+    and exclusions.
+  stage: B
+  gate: B06
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B05
+  - GATE-B01
+  - T-SET14
+  evidence: evidence/r4/tasks/T-REL06.json
+T-EVD04:
+  id: T-EVD04
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B01
+  features:
+  - EVD-04
+  outcome: Register sources, signing identities, field mappings, validity and revocation history.
+  paths:
+  - crates/api/src/b07.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-EVD04.json
+  - evidence/r4/cases/EVD-04.json
+  accept: Revoke source key at time T. Reject new verdicts after T and flag earlier contested evidence for human review without
+    deleting it.
+  stage: B
+  gate: B07
+  journeys:
+  - J08
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B01
+  evidence: evidence/r4/tasks/T-EVD04.json
+T-EVD05:
+  id: T-EVD05
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B01
+  - T-EVD04
+  features:
+  - EVD-05
+  outcome: Threshold of distinct eligible attestors. Identify correlated operators, reject duplicate weight.
+  paths:
+  - crates/api/src/b07.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-EVD05.json
+  - evidence/r4/cases/EVD-05.json
+  accept: Two keys controlled by one operator contribute one vote. Require two independent eligible operators over the same
+    evidence digest.
+  stage: B
+  gate: B07
+  journeys:
+  - J08
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B01
+  - T-EVD04
+  evidence: evidence/r4/tasks/T-EVD05.json
+T-EVD06:
+  id: T-EVD06
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B01
+  - T-EVD05
+  features:
+  - EVD-06
+  outcome: Consume stable external payment ID once across provider versions. Test concurrency.
+  paths:
+  - crates/api/src/b07.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-EVD06.json
+  - evidence/r4/cases/EVD-06.json
+  accept: Same stable payment via two provider versions concurrently creates one consumption row. Conflicting amount triggers
+    dispute.
+  stage: B
+  gate: B07
+  journeys:
+  - J08
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B01
+  - T-EVD05
+  evidence: evidence/r4/tasks/T-EVD06.json
+T-EVD07:
+  id: T-EVD07
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B01
+  - T-EVD06
+  features:
+  - EVD-07
+  outcome: Bind evidence rule version to obligation. Define revocation/dispute handling.
+  paths:
+  - crates/api/src/b07.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-EVD07.json
+  - evidence/r4/cases/EVD-07.json
+  accept: Pin rule revision at obligation creation. New rule does not rewrite acceptance. Later revocation opens review before
+    further credit.
+  stage: B
+  gate: B07
+  journeys:
+  - J08
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B01
+  - T-EVD06
+  evidence: evidence/r4/tasks/T-EVD07.json
+T-EVD08:
+  id: T-EVD08
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B01
+  - T-EVD07
+  features:
+  - EVD-08
+  outcome: Disclose selected fields. Explain independently verifiable claims.
+  paths:
+  - crates/api/src/b07.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-EVD08.json
+  - evidence/r4/cases/EVD-08.json
+  accept: Select status only. Verify disclosed signature and provenance while hidden values remain unverified. No private
+    field in payload or logs.
+  stage: B
+  gate: B07
+  journeys:
+  - J08
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B01
+  - T-EVD07
+  evidence: evidence/r4/tasks/T-EVD08.json
+T-EVD12:
+  id: T-EVD12
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B01
+  - T-EVD08
+  features:
+  - EVD-12
+  outcome: Scoped expiring auditor access with logs and revocation. Explain irreversible downloads.
+  paths:
+  - crates/api/src/b07.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-EVD12.json
+  - evidence/r4/cases/EVD-12.json
+  accept: Limit auditor to named objects and expiry. Revoke before second read, log refusal, disclose that existing copies
+    remain.
+  stage: B
+  gate: B07
+  journeys:
+  - J08
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B01
+  - T-EVD08
+  evidence: evidence/r4/tasks/T-EVD12.json
+T-B2B06:
+  id: T-B2B06
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B07
+  - GATE-B04
+  features:
+  - B2B-06
+  outcome: Supplier accepts/rejects exact terms. Reaccept edits.
+  paths:
+  - crates/api/src/b08.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-B2B06.json
+  - evidence/r4/cases/B2B-06.json
+  accept: Supplier signs exact order revision. Reject old acceptance after price, destination or delivery change. Explicit
+    rejection holds payment.
+  stage: B
+  gate: B08
+  journeys:
+  - J03
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B07
+  - GATE-B04
+  evidence: evidence/r4/tasks/T-B2B06.json
+T-B2B07:
+  id: T-B2B07
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B06
+  features:
+  - B2B-07
+  outcome: Match signed purchase order, invoice and accepted delivery. Show mismatches before release.
+  paths:
+  - crates/api/src/b08.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-B2B07.json
+  - evidence/r4/cases/B2B-07.json
+  accept: Compare authenticated order, invoice and accepted delivery by supplier, lines, quantities and currency. Any mismatch
+    blocks release.
+  stage: B
+  gate: B08
+  journeys:
+  - J03
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B06
+  evidence: evidence/r4/tasks/T-B2B07.json
+T-B2B08:
+  id: T-B2B08
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B07
+  features:
+  - B2B-08
+  outcome: Define milestone amounts, revisions and remainder. Reject cumulative overpayment.
+  paths:
+  - crates/api/src/b08.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-B2B08.json
+  - evidence/r4/cases/B2B-08.json
+  accept: Milestones 30+30+40 on 100. Refuse revision to 41 on last milestone. Preserve accepted installments on amendment.
+  stage: B
+  gate: B08
+  journeys:
+  - J03
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B07
+  evidence: evidence/r4/tasks/T-B2B08.json
+T-B2B09:
+  id: T-B2B09
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B08
+  features:
+  - B2B-09
+  outcome: Require configured evidence threshold for conditional milestones. Hold conflicts.
+  paths:
+  - crates/api/src/b08.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-B2B09.json
+  - evidence/r4/cases/B2B-09.json
+  accept: Require two eligible independent sources. Contradictory valid verdicts enter dispute even when count threshold is
+    met.
+  stage: B
+  gate: B08
+  journeys:
+  - J03
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B08
+  evidence: evidence/r4/tasks/T-B2B09.json
+T-B2B10:
+  id: T-B2B10
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B09
+  features:
+  - B2B-10
+  outcome: CSV dry run, row errors, deduplication, batch approval digest and per-row results.
+  paths:
+  - crates/api/src/b08.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-B2B10.json
+  - evidence/r4/cases/B2B-10.json
+  accept: Dry-run 3 CSV rows with invalid amount and duplicate. Return row numbers without writes. Change one valid row and
+    reject stale batch digest.
+  stage: B
+  gate: B08
+  journeys:
+  - J03
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B09
+  evidence: evidence/r4/tasks/T-B2B10.json
+T-B2B13:
+  id: T-B2B13
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B10
+  features:
+  - B2B-13
+  outcome: Handle disputes and pre-dispatch cancellation. Explain irreversible states and post-dispatch rights.
+  paths:
+  - crates/api/src/b08.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-B2B13.json
+  - evidence/r4/cases/B2B-13.json
+  accept: Cancel before handoff releases proven unused capacity once. Dispute after dispatch holds finance acceptance and
+    preserves beneficiary rights.
+  stage: B
+  gate: B08
+  journeys:
+  - J03
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B10
+  evidence: evidence/r4/tasks/T-B2B13.json
+T-B2B14:
+  id: T-B2B14
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B13
+  features:
+  - B2B-14
+  outcome: Separate acceptance, evidence, execution and recovery deadlines. Test exact boundaries.
+  paths:
+  - crates/api/src/b08.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-B2B14.json
+  - evidence/r4/cases/B2B-14.json
+  accept: For acceptance, evidence, execution and recovery, test one second before and exactly at each boundary. Deadlines
+    never extinguish funded rights.
+  stage: B
+  gate: B08
+  journeys:
+  - J03
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B07
+  - GATE-B04
+  - T-B2B13
+  evidence: evidence/r4/tasks/T-B2B14.json
+T-LIQ10:
+  id: T-LIQ10
+  lane: E07
+  hours: 6
+  requires:
+  - TRIAL
+  features:
+  - LIQ-10
+  outcome: Compare total cost/time only for equivalent asset, direction, action, finality and recovery.
+  paths:
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/T-LIQ10.json
+  - evidence/r4/cases/LIQ-10.json
+  accept: Compare only identical asset identity, direction, operation, finality and recovery class. Current dissimilar rails
+    return no comparable option.
+  stage: B
+  gate: B09
+  journeys:
+  - J06
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - TRIAL
+  evidence: evidence/r4/tasks/T-LIQ10.json
+T-LIQ11:
+  id: T-LIQ11
+  lane: E07
+  hours: 6
+  requires:
+  - TRIAL
+  - T-LIQ10
+  features:
+  - LIQ-11
+  outcome: Provider success, delay, unresolved count and recovery with window, sample size and explicit denominators.
+  paths:
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/T-LIQ11.json
+  - evidence/r4/cases/LIQ-11.json
+  accept: Over 30 days show submitted, delivered, action-complete, delayed, unresolved and recovered counts with explicit
+    denominator. Pending never success.
+  stage: B
+  gate: B09
+  journeys:
+  - J06
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - TRIAL
+  - T-LIQ10
+  evidence: evidence/r4/tasks/T-LIQ11.json
+T-REL15:
+  id: T-REL15
+  lane: E07
+  hours: 6
+  requires:
+  - TRIAL
+  - T-LIQ11
+  features:
+  - REL-15
+  outcome: Versioned SDK methods and runnable proposal-to-verified-receipt example with typed failures.
+  paths:
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/T-REL15.json
+  - evidence/r4/cases/REL-15.json
+  accept: Run versioned Rust and TS proposal-to-receipt examples on clean host. Typed stale, denied and incomplete results
+    match API.
+  stage: B
+  gate: B09
+  journeys:
+  - J06
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - TRIAL
+  - T-LIQ11
+  evidence: evidence/r4/tasks/T-REL15.json
+T-REL19:
+  id: T-REL19
+  lane: E07
+  hours: 6
+  requires:
+  - TRIAL
+  - T-REL15
+  features:
+  - REL-19
+  outcome: Isolated developer sandbox credentials or local fixtures, deterministic resets, no live signing.
+  paths:
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/T-REL19.json
+  - evidence/r4/cases/REL-19.json
+  accept: Reset isolated developer fixtures. Verify production credentials, live RPC and wallet calls are unreachable.
+  stage: B
+  gate: B09
+  journeys:
+  - J06
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - TRIAL
+  - T-REL15
+  evidence: evidence/r4/tasks/T-REL19.json
+T-SET12:
+  id: T-SET12
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B06
+  features:
+  - SET-12
+  outcome: Integrate one reviewed external deposit protocol. Prove beneficiary credit by balance delta.
+  paths:
+  - contracts/external/settlement/DepositAdapter.sol
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-B.t.sol
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/T-SET12.json
+  - evidence/r4/cases/SET-12.json
+  accept: Require one human-approved protocol deployment with independently queried beneficiary share increase. Missing authenticated
+    market or unchanged credit fails qualification.
+  stage: C
+  gate: C01
+  journeys:
+  - J06
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B06
+  evidence: evidence/r4/tasks/T-SET12.json
+T-SET17:
+  id: T-SET17
+  lane: E03
+  hours: 6
+  requires:
+  - GATE-B06
+  - T-SET12
+  features:
+  - SET-17
+  outcome: New USDC corridor needs official support, verified deployment, failure drills and fresh receipts.
+  paths:
+  - contracts/stellar/rail-cctp/src/lib.rs
+  - crates/rail-cctp/src/observe.rs
+  - tests/e03/E03-B.rs
+  - evidence/r4/tasks/T-SET17.json
+  - evidence/r4/cases/SET-17.json
+  accept: Reconcile official deployment, asset, fees, fresh mint, delay and beneficiary recovery drill on one proposed direction.
+    Fail gate on missing result.
+  stage: C
+  gate: C01
+  journeys:
+  - J06
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E03
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B06
+  - T-SET12
+  evidence: evidence/r4/tasks/T-SET17.json
+T-GOV13:
+  id: T-GOV13
+  lane: E01
+  hours: 6
+  requires:
+  - GATE-B03
+  features:
+  - GOV-13
+  outcome: Weekly/monthly limits specify timezone, reset and overlap.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-GOV13.json
+  - evidence/r4/cases/GOV-13.json
+  accept: Use UTC Monday 00:00 and first-of-month 00:00 inclusive resets. Intersect daily, weekly and monthly limits across
+    leap day.
+  stage: C
+  gate: C02
+  journeys:
+  - J02
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B03
+  evidence: evidence/r4/tasks/T-GOV13.json
+T-GOV19:
+  id: T-GOV19
+  lane: E01
+  hours: 6
+  requires:
+  - GATE-B03
+  - T-GOV13
+  features:
+  - GOV-19
+  outcome: Multi-asset issuer identity, units, valuation freshness and exposure conversion.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-GOV19.json
+  - evidence/r4/cases/GOV-19.json
+  accept: Two issuers share a ticker. Keep independent balances, convert liabilities upward with approved fresh observations
+    only. Stale price blocks dependent spend.
+  stage: C
+  gate: C02
+  journeys:
+  - J02
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B03
+  - T-GOV13
+  evidence: evidence/r4/tasks/T-GOV19.json
+T-RISK06:
+  id: T-RISK06
+  lane: E01
+  hours: 6
+  requires:
+  - GATE-B03
+  - T-GOV19
+  features:
+  - RISK-06
+  outcome: Define concentration denominator. Handle missing valuations and zero total.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-RISK06.json
+  - evidence/r4/cases/RISK-06.json
+  accept: Divide finalized exposure by valued total for same snapshot only. Zero total or unknown valuation yields unknown
+    and no dependent approval.
+  stage: C
+  gate: C02
+  journeys:
+  - J02
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B03
+  - T-GOV19
+  evidence: evidence/r4/tasks/T-RISK06.json
+T-RISK17:
+  id: T-RISK17
+  lane: E01
+  hours: 6
+  requires:
+  - GATE-B03
+  - T-RISK06
+  features:
+  - RISK-17
+  outcome: Stress delayed funds, fee spikes and simultaneous claims. Report liquid shortfalls.
+  paths:
+  - contracts/stellar/treasury-policy/src/dispatch.rs
+  - contracts/stellar/treasury-policy/src/lib.rs
+  - contracts/stellar/treasury-policy/src/storage.rs
+  - crates/domain/src/money.rs
+  - tests/e01/E01-B.rs
+  - evidence/r4/tasks/T-RISK17.json
+  - evidence/r4/cases/RISK-17.json
+  accept: Delay all receipts and double gas while all open claims execute. Report per-asset liquid shortfall, excluding unavailable
+    balances.
+  stage: C
+  gate: C02
+  journeys:
+  - J02
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E01
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B03
+  - T-RISK06
+  evidence: evidence/r4/tasks/T-RISK17.json
+T-AGT11:
+  id: T-AGT11
+  lane: E07
+  hours: 6
+  requires:
+  - GATE-B04
+  - GATE-B09
+  features:
+  - AGT-11
+  outcome: Scoped MCP read/proposal tools. Prevent prompt-driven escalation and secret leakage.
+  paths:
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/T-AGT11.json
+  - evidence/r4/cases/AGT-11.json
+  accept: Read/propose tools deny prompt-requested secret reads and privileged mutations. Verify no signer, filesystem or
+    general URL capability.
+  stage: C
+  gate: C03
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B04
+  - GATE-B09
+  evidence: evidence/r4/tasks/T-AGT11.json
+T-B2B11:
+  id: T-B2B11
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B08
+  features:
+  - B2B-11
+  outcome: Recurring proposals recheck budget, recipient and approval each cycle. Allow skip/stop.
+  paths:
+  - crates/api/src/c04.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-B2B11.json
+  - evidence/r4/cases/B2B-11.json
+  accept: Generate one proposal per period, skip next then stop. No automatic dispatch. Recheck supplier, funding and quorum
+    each period.
+  stage: C
+  gate: C04
+  journeys:
+  - J03
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B08
+  evidence: evidence/r4/tasks/T-B2B11.json
+T-B2B12:
+  id: T-B2B12
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B08
+  - GATE-R03
+  - T-B2B11
+  features:
+  - B2B-12
+  outcome: Role-isolated payroll rows, private payslips and reconciled employer summary.
+  paths:
+  - crates/api/src/c04.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-B2B12.json
+  - evidence/r4/cases/B2B-12.json
+  accept: Employee sees own payslip only. Administrator sees aggregate equal to sum of permitted rows. Reject another employee
+    ID and unauthorized export.
+  stage: C
+  gate: C04
+  journeys:
+  - J03
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B08
+  - GATE-R03
+  - T-B2B11
+  evidence: evidence/r4/tasks/T-B2B12.json
+T-B2B16:
+  id: T-B2B16
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B08
+  - T-B2B12
+  features:
+  - B2B-16
+  outcome: Authenticated ERP import, durable external IDs, idempotent status and reconciled events.
+  paths:
+  - crates/api/src/c04.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-B2B16.json
+  - evidence/r4/cases/B2B-16.json
+  accept: Replay same signed ERP ID and identical body to obtain existing obligation. Reject conflicting payload and reconcile
+    out-of-order events.
+  stage: C
+  gate: C04
+  journeys:
+  - J03
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B08
+  - T-B2B12
+  evidence: evidence/r4/tasks/T-B2B16.json
+T-REL14:
+  id: T-REL14
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B08
+  - T-B2B16
+  features:
+  - REL-14
+  outcome: Signed webhooks require endpoint ownership, SSRF review, replay rejection and repository 30-day retry exercise.
+  paths:
+  - crates/api/src/c04.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/T-REL14.json
+  - evidence/r4/cases/REL-14.json
+  accept: Verify endpoint ownership. Block local/private targets and redirects. Reject replayed signatures. Rehearse full
+    30-day retry policy with accelerated clock.
+  stage: C
+  gate: C04
+  journeys:
+  - J03
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B08
+  - T-B2B16
+  evidence: evidence/r4/tasks/T-REL14.json
+T-LIQ01:
+  id: T-LIQ01
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B06
+  - GATE-C02
+  features:
+  - LIQ-01
+  outcome: Authorize funding accounts under separate mandates. Recheck revocations.
+  paths:
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/T-LIQ01.json
+  - evidence/r4/cases/LIQ-01.json
+  accept: Mandates bind each exact source and asset. Revoked contributor cannot participate even after a successful preview.
+  stage: C
+  gate: C05
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B06
+  - GATE-C02
+  evidence: evidence/r4/tasks/T-LIQ01.json
+T-LIQ02:
+  id: T-LIQ02
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B06
+  - GATE-C02
+  - T-LIQ01
+  features:
+  - LIQ-02
+  outcome: Exact weighted contributions within balances, allowances and caps. Deterministic remainder.
+  paths:
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/T-LIQ02.json
+  - evidence/r4/cases/LIQ-02.json
+  accept: For weights 1:2 and amount 10 allocate 3 and 7 using bounded remainders. If cap 6 on second, raise uncovered 1 before
+    redistribution.
+  stage: C
+  gate: C05
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B06
+  - GATE-C02
+  - T-LIQ01
+  evidence: evidence/r4/tasks/T-LIQ02.json
+T-LIQ03:
+  id: T-LIQ03
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B06
+  - GATE-C02
+  - T-LIQ02
+  features:
+  - LIQ-03
+  outcome: Redistribute shortfall only with explicit consent and remaining capacity. Otherwise hold.
+  paths:
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/T-LIQ03.json
+  - evidence/r4/cases/LIQ-03.json
+  accept: Refuse shortfall transfer to another contributor without explicit redistribution permission and sufficient leftover
+    capacity.
+  stage: C
+  gate: C05
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B06
+  - GATE-C02
+  - T-LIQ02
+  evidence: evidence/r4/tasks/T-LIQ03.json
+T-LIQ04:
+  id: T-LIQ04
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B06
+  - GATE-C02
+  - T-LIQ03
+  features:
+  - LIQ-04
+  outcome: Return exact eligible unused funds to actual contributors. Distinguish destination reclaim.
+  paths:
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/T-LIQ04.json
+  - evidence/r4/cases/LIQ-04.json
+  accept: Return unused 3 to actual contributor in original asset with one refund event. Destination reclaim cannot satisfy
+    a source refund.
+  stage: C
+  gate: C05
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B06
+  - GATE-C02
+  - T-LIQ03
+  evidence: evidence/r4/tasks/T-LIQ04.json
+T-LIQ05:
+  id: T-LIQ05
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B06
+  - GATE-C02
+  - T-LIQ04
+  features:
+  - LIQ-05
+  outcome: Require funding threshold and deadline. Demonstrate safe partial unwind.
+  paths:
+  - crates/settlement/src/ledger.rs
+  - crates/settlement/src/lib.rs
+  - crates/settlement/src/recovery.rs
+  - tests/e02/E02-C.rs
+  - evidence/r4/tasks/T-LIQ05.json
+  - evidence/r4/cases/LIQ-05.json
+  accept: Threshold 100 by T. At T with 99, prevent dispatch and unwind eligible commitments once. Unknown submissions stay
+    held.
+  stage: C
+  gate: C05
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B06
+  - GATE-C02
+  - T-LIQ04
+  evidence: evidence/r4/tasks/T-LIQ05.json
+T-LIQ06:
+  id: T-LIQ06
+  lane: E07
+  hours: 6
+  requires:
+  - GATE-B06
+  - GATE-C02
+  - T-LIQ05
+  features:
+  - LIQ-06
+  outcome: Propose replenishment below reserve floor with policy, cooldown and duplicate suppression.
+  paths:
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/T-LIQ06.json
+  - evidence/r4/cases/LIQ-06.json
+  accept: Cross floor once to create proposal. Repeated probes within 3600s produce none. Revalidate policy and pending receipts.
+  stage: C
+  gate: C05
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B06
+  - GATE-C02
+  - T-LIQ05
+  evidence: evidence/r4/tasks/T-LIQ06.json
+T-LIQ09:
+  id: T-LIQ09
+  lane: E07
+  hours: 6
+  requires:
+  - GATE-B09
+  - GATE-B08
+  features:
+  - LIQ-09
+  outcome: Forecast from invoices, reservations and due dates. Compare errors to simple baseline.
+  paths:
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/T-LIQ09.json
+  - evidence/r4/cases/LIQ-09.json
+  accept: Forecast per asset from due invoices and unsettled allocations. Compare mean absolute error to unchanged-balance
+    baseline on held-out dates.
+  stage: C
+  gate: C06
+  journeys:
+  - J02
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B09
+  - GATE-B08
+  evidence: evidence/r4/tasks/T-LIQ09.json
+T-LIQ12:
+  id: T-LIQ12
+  lane: E07
+  hours: 6
+  requires:
+  - GATE-B09
+  - GATE-B08
+  - T-LIQ09
+  features:
+  - LIQ-12
+  outcome: Backtest against later outcomes. Abstain on weak evidence. Models never authorize spend.
+  paths:
+  - crates/agent/src/lib.rs
+  - crates/sdk/src/lib.rs
+  - packages/sdk/src/index.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/T-LIQ12.json
+  - evidence/r4/cases/LIQ-12.json
+  accept: Use later finalized outcomes for validation. Abstain under 30 comparable observations or without improvement on
+    baseline. No authorization input.
+  stage: C
+  gate: C06
+  journeys:
+  - J02
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B09
+  - GATE-B08
+  - T-LIQ09
+  evidence: evidence/r4/tasks/T-LIQ12.json
+T-SET18:
+  id: T-SET18
+  lane: E04
+  hours: 6
+  requires:
+  - TRIAL
+  features:
+  - SET-18
+  outcome: Research OFT and ITS recovery separately. Hide controls until each proven.
+  paths:
+  - docs/research/SET-18.md
+  - tests/e04/SET-18.json
+  - evidence/r4/tasks/T-SET18.json
+  - evidence/r4/cases/SET-18.json
+  accept: Produce separate OFT and ITS custody diagrams and failure traces. No-go if no authenticated isolated claim with
+    an exact one-time payout.
+  stage: R
+  gate: R01
+  journeys:
+  - J06
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E04 && python3 -m json.tool tests/e04/SET-18.json >/dev/null
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - TRIAL
+  evidence: evidence/r4/tasks/T-SET18.json
+T-ITS18:
+  id: T-ITS18
+  lane: E05
+  hours: 6
+  requires:
+  - TRIAL
+  features:
+  - SET-18
+  outcome: Independently assess ITS claim custody and failure evidence
+  paths:
+  - docs/research/ITS18.md
+  - tests/e05/ITS18.json
+  - evidence/r4/tasks/T-ITS18.json
+  accept: Reject GMP-only evidence. Require authenticated mint, isolated liability and replay-safe disposition on an owned
+    fixture.
+  stage: R
+  gate: R01
+  journeys:
+  - J06
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E05 && python3 -m json.tool tests/e05/ITS18.json >/dev/null
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - TRIAL
+  evidence: evidence/r4/tasks/T-ITS18.json
+T-AGT10:
+  id: T-AGT10
+  lane: E07
+  hours: 6
+  requires:
+  - GATE-B04
+  features:
+  - AGT-10
+  outcome: Isolated x402 sandbox with domain, price, replay and cumulative spend limits.
+  paths:
+  - docs/research/AGT-10.md
+  - tests/e07/AGT-10.json
+  - evidence/r4/tasks/T-AGT10.json
+  - evidence/r4/cases/AGT-10.json
+  accept: Local dummy merchant requests wrong domain, replay or one above allowance. No-go on any uncontrolled signing, cumulative
+    bypass or real network use.
+  stage: R
+  gate: R02
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07 && python3 -m json.tool tests/e07/AGT-10.json >/dev/null
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B04
+  evidence: evidence/r4/tasks/T-AGT10.json
+T-EVD09:
+  id: T-EVD09
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B07
+  features:
+  - EVD-09
+  outcome: Model payroll amount/timing leakage, linkability and revocation limits. No anonymity promise.
+  paths:
+  - docs/research/EVD-09.md
+  - tests/e06/EVD-09.json
+  - evidence/r4/tasks/T-EVD09.json
+  - evidence/r4/cases/EVD-09.json
+  accept: Measure linkage by timing, amount and graph against a declared synthetic baseline. No privacy release on persistent
+    linkage or missing review.
+  stage: R
+  gate: R03
+  journeys:
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06 && python3 -m json.tool tests/e06/EVD-09.json >/dev/null
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B07
+  evidence: evidence/r4/tasks/T-EVD09.json
+T-EVD10:
+  id: T-EVD10
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B07
+  features:
+  - EVD-10
+  outcome: Prototype recipient-bound expiring eligibility proofs with single-use claims and explicit trust assumptions.
+  paths:
+  - docs/research/EVD-10.md
+  - tests/e02/EVD-10.json
+  - evidence/r4/tasks/T-EVD10.json
+  - evidence/r4/cases/EVD-10.json
+  accept: Test synthetic recipient, expiry, approved eligibility root and unique nullifier. No-go on reuse, substitution,
+    censorship ambiguity or unavailable review.
+  stage: R
+  gate: R03
+  journeys:
+  - J10
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02 && python3 -m json.tool tests/e02/EVD-10.json >/dev/null
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B07
+  evidence: evidence/r4/tasks/T-EVD10.json
+T-EVD11:
+  id: T-EVD11
+  lane: E06
+  hours: 6
+  requires:
+  - GATE-B07
+  features:
+  - EVD-11
+  outcome: Compare zkTLS and signed provider evidence. Document limits proving real delivery.
+  paths:
+  - docs/research/EVD-11.md
+  - tests/e06/EVD-11.json
+  - evidence/r4/tasks/T-EVD11.json
+  - evidence/r4/cases/EVD-11.json
+  accept: Compare provider-signed and zkTLS fixture provenance against disputed delivery. Neither alone proves physical delivery.
+    No-go if dispute policy absent.
+  stage: R
+  gate: R03
+  journeys:
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06 && python3 -m json.tool tests/e06/EVD-11.json >/dev/null
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B07
+  evidence: evidence/r4/tasks/T-EVD11.json
+T-LIQ07:
+  id: T-LIQ07
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B08
+  features:
+  - LIQ-07
+  outcome: Evaluate opt-in multilateral netting with signed obligations, default handling and reproducible gross-to-net ledger.
+  paths:
+  - docs/research/LIQ-07.md
+  - tests/e02/LIQ-07.json
+  - evidence/r4/tasks/T-LIQ07.json
+  - evidence/r4/cases/LIQ-07.json
+  accept: Reproduce signed participant gross and net ledgers with zero per-asset residual. No-go if default loss allocation
+    or consent is ambiguous.
+  stage: R
+  gate: R04
+  journeys:
+  - J03
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02 && python3 -m json.tool tests/e02/LIQ-07.json >/dev/null
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B08
+  evidence: evidence/r4/tasks/T-LIQ07.json
+T-LIQ08:
+  id: T-LIQ08
+  lane: E02
+  hours: 6
+  requires:
+  - GATE-B08
+  features:
+  - LIQ-08
+  outcome: Evaluate bilateral FX with signed quotes, minimum output and expiry. Claim atomicity only within proven boundaries.
+  paths:
+  - docs/research/LIQ-08.md
+  - tests/e02/LIQ-08.json
+  - evidence/r4/tasks/T-LIQ08.json
+  - evidence/r4/cases/LIQ-08.json
+  accept: Compare both legs to signed minimums, deadlines and failure domains. No atomicity claim if either leg can commit
+    alone.
+  stage: R
+  gate: R04
+  journeys:
+  - J03
+  risk: C2
+  reviewer: E08
+  command: bash scripts/verify-worker.sh E02 && python3 -m json.tool tests/e02/LIQ-08.json >/dev/null
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - GATE-B08
+  evidence: evidence/r4/tasks/T-LIQ08.json
+TRIAL:
+  id: TRIAL
+  lane: L0
+  hours: 4
+  requires:
+  - I03
+  features:
+  - REL-20
+  outcome: Collect five anonymized operator walkthroughs after authorized G7
+  paths:
+  - evidence/lead/r4/trials.md
+  - evidence/r4/tasks/TRIAL.json
+  accept: At least four correct classifications including two investigated failures and zero false completions. Reopen defects
+    before enabling B.
+  stage: A
+  gate: POST-G7
+  journeys:
+  - J03
+  - J04
+  - J05
+  - J10
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - I03
+  evidence: evidence/r4/tasks/TRIAL.json
+B01-service:
+  id: B01-service
+  lane: E06
+  hours: 6
+  requires:
+  - T-GOV01
+  - T-GOV02
+  - T-GOV03
+  - T-GOV06
+  - T-GOV07
+  - T-GOV08
+  - T-GOV20
+  - T-REL08
+  features:
+  - GOV-01
+  - GOV-02
+  - GOV-03
+  - GOV-06
+  - GOV-07
+  - GOV-08
+  - GOV-20
+  - REL-08
+  outcome: Persist and enforce admin governance
+  paths:
+  - crates/api/src/b01.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - migrations/0014_r4_b01.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/B01-service.json
+  accept: Replay all group cases through the service. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B01
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-GOV01
+  - T-GOV02
+  - T-GOV03
+  - T-GOV06
+  - T-GOV07
+  - T-GOV08
+  - T-GOV20
+  - T-REL08
+  evidence: evidence/r4/tasks/B01-service.json
+B01-SDK:
+  id: B01-SDK
+  lane: E07
+  hours: 6
+  requires:
+  - B01-service
+  features:
+  - GOV-01
+  - GOV-02
+  - GOV-03
+  - GOV-06
+  - GOV-07
+  - GOV-08
+  - GOV-20
+  - REL-08
+  outcome: Bind typed client methods for admin governance
+  paths:
+  - crates/sdk/src/r3.rs
+  - packages/sdk/src/r3.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/B01-SDK.json
+  accept: Replay all group cases through the SDK. Compare exact rule, authoritative event, amount and blocked state to each
+    T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B01
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B01-service
+  evidence: evidence/r4/tasks/B01-SDK.json
+B01-screen:
+  id: B01-screen
+  lane: E08
+  hours: 6
+  requires:
+  - B01-SDK
+  features:
+  - GOV-01
+  - GOV-02
+  - GOV-03
+  - GOV-06
+  - GOV-07
+  - GOV-08
+  - GOV-20
+  - REL-08
+  outcome: Expose consent, limits and proof for admin governance
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/ui/app-shell.tsx
+  - apps/web/src/ui/views/b01.tsx
+  - docs/ROADMAP.md
+  - tests/e08/E08-E.spec.ts
+  - evidence/r4/tasks/B01-screen.json
+  accept: Replay all group cases through the screen. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B01
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B01-SDK
+  evidence: evidence/r4/tasks/B01-screen.json
+GATE-B01:
+  id: GATE-B01
+  lane: L0
+  hours: 3
+  requires:
+  - B01-screen
+  features:
+  - GOV-01
+  - GOV-02
+  - GOV-03
+  - GOV-06
+  - GOV-07
+  - GOV-08
+  - GOV-20
+  - REL-08
+  outcome: Review admin governance
+  paths:
+  - evidence/lead/r4/B01.md
+  - evidence/r4/tasks/GATE-B01.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: B
+  gate: B01
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B01-screen
+  evidence: evidence/r4/tasks/GATE-B01.json
+B02-service:
+  id: B02-service
+  lane: E06
+  hours: 6
+  requires:
+  - T-GOV10
+  - T-GOV11
+  - T-GOV12
+  - T-GOV14
+  - T-GOV15
+  - T-GOV16
+  - T-GOV17
+  - T-GOV18
+  features:
+  - GOV-10
+  - GOV-11
+  - GOV-12
+  - GOV-14
+  - GOV-15
+  - GOV-16
+  - GOV-17
+  - GOV-18
+  outcome: Persist and enforce limits and holds
+  paths:
+  - crates/api/src/b02.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - migrations/0015_r4_b02.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/B02-service.json
+  accept: Replay all group cases through the service. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B02
+  journeys:
+  - J02
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-GOV10
+  - T-GOV11
+  - T-GOV12
+  - T-GOV14
+  - T-GOV15
+  - T-GOV16
+  - T-GOV17
+  - T-GOV18
+  evidence: evidence/r4/tasks/B02-service.json
+B02-SDK:
+  id: B02-SDK
+  lane: E07
+  hours: 6
+  requires:
+  - B02-service
+  features:
+  - GOV-10
+  - GOV-11
+  - GOV-12
+  - GOV-14
+  - GOV-15
+  - GOV-16
+  - GOV-17
+  - GOV-18
+  outcome: Bind typed client methods for limits and holds
+  paths:
+  - crates/sdk/src/r3.rs
+  - packages/sdk/src/r3.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/B02-SDK.json
+  accept: Replay all group cases through the SDK. Compare exact rule, authoritative event, amount and blocked state to each
+    T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B02
+  journeys:
+  - J02
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B02-service
+  evidence: evidence/r4/tasks/B02-SDK.json
+B02-screen:
+  id: B02-screen
+  lane: E08
+  hours: 6
+  requires:
+  - B02-SDK
+  features:
+  - GOV-10
+  - GOV-11
+  - GOV-12
+  - GOV-14
+  - GOV-15
+  - GOV-16
+  - GOV-17
+  - GOV-18
+  outcome: Expose consent, limits and proof for limits and holds
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/ui/app-shell.tsx
+  - apps/web/src/ui/views/b02.tsx
+  - docs/ROADMAP.md
+  - tests/e08/E08-E.spec.ts
+  - evidence/r4/tasks/B02-screen.json
+  accept: Replay all group cases through the screen. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B02
+  journeys:
+  - J02
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B02-SDK
+  evidence: evidence/r4/tasks/B02-screen.json
+GATE-B02:
+  id: GATE-B02
+  lane: L0
+  hours: 3
+  requires:
+  - B02-screen
+  features:
+  - GOV-10
+  - GOV-11
+  - GOV-12
+  - GOV-14
+  - GOV-15
+  - GOV-16
+  - GOV-17
+  - GOV-18
+  outcome: Review limits and holds
+  paths:
+  - evidence/lead/r4/B02.md
+  - evidence/r4/tasks/GATE-B02.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: B
+  gate: B02
+  journeys:
+  - J02
+  - J09
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B02-screen
+  evidence: evidence/r4/tasks/GATE-B02.json
+B03-service:
+  id: B03-service
+  lane: E06
+  hours: 6
+  requires:
+  - T-RISK02
+  - T-RISK03
+  - T-RISK04
+  - T-RISK05
+  - T-RISK07
+  - T-RISK08
+  - T-RISK13
+  - T-RISK15
+  features:
+  - RISK-02
+  - RISK-03
+  - RISK-04
+  - RISK-05
+  - RISK-07
+  - RISK-08
+  - RISK-13
+  - RISK-15
+  outcome: Persist and enforce risk and exposures
+  paths:
+  - crates/api/src/b03.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - migrations/0016_r4_b03.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/B03-service.json
+  accept: Replay all group cases through the service. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B03
+  journeys:
+  - J02
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-RISK02
+  - T-RISK03
+  - T-RISK04
+  - T-RISK05
+  - T-RISK07
+  - T-RISK08
+  - T-RISK13
+  - T-RISK15
+  evidence: evidence/r4/tasks/B03-service.json
+B03-SDK:
+  id: B03-SDK
+  lane: E07
+  hours: 6
+  requires:
+  - B03-service
+  features:
+  - RISK-02
+  - RISK-03
+  - RISK-04
+  - RISK-05
+  - RISK-07
+  - RISK-08
+  - RISK-13
+  - RISK-15
+  outcome: Bind typed client methods for risk and exposures
+  paths:
+  - crates/sdk/src/r3.rs
+  - packages/sdk/src/r3.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/B03-SDK.json
+  accept: Replay all group cases through the SDK. Compare exact rule, authoritative event, amount and blocked state to each
+    T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B03
+  journeys:
+  - J02
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B03-service
+  evidence: evidence/r4/tasks/B03-SDK.json
+B03-screen:
+  id: B03-screen
+  lane: E08
+  hours: 6
+  requires:
+  - B03-SDK
+  features:
+  - RISK-02
+  - RISK-03
+  - RISK-04
+  - RISK-05
+  - RISK-07
+  - RISK-08
+  - RISK-13
+  - RISK-15
+  outcome: Expose consent, limits and proof for risk and exposures
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/ui/app-shell.tsx
+  - apps/web/src/ui/views/b03.tsx
+  - docs/ROADMAP.md
+  - tests/e08/E08-E.spec.ts
+  - evidence/r4/tasks/B03-screen.json
+  accept: Replay all group cases through the screen. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B03
+  journeys:
+  - J02
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B03-SDK
+  evidence: evidence/r4/tasks/B03-screen.json
+GATE-B03:
+  id: GATE-B03
+  lane: L0
+  hours: 3
+  requires:
+  - B03-screen
+  features:
+  - RISK-02
+  - RISK-03
+  - RISK-04
+  - RISK-05
+  - RISK-07
+  - RISK-08
+  - RISK-13
+  - RISK-15
+  outcome: Review risk and exposures
+  paths:
+  - evidence/lead/r4/B03.md
+  - evidence/r4/tasks/GATE-B03.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: B
+  gate: B03
+  journeys:
+  - J02
+  - J08
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B03-screen
+  evidence: evidence/r4/tasks/GATE-B03.json
+B04-service:
+  id: B04-service
+  lane: E06
+  hours: 6
+  requires:
+  - T-AGT02
+  - T-AGT03
+  - T-AGT05
+  - T-AGT06
+  - T-AGT08
+  - T-AGT12
+  - T-AGT13
+  features:
+  - AGT-02
+  - AGT-03
+  - AGT-05
+  - AGT-06
+  - AGT-08
+  - AGT-12
+  - AGT-13
+  outcome: Persist and enforce mandated orders
+  paths:
+  - crates/api/src/b04.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - migrations/0017_r4_b04.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/B04-service.json
+  accept: Replay all group cases through the service. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B04
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-AGT02
+  - T-AGT03
+  - T-AGT05
+  - T-AGT06
+  - T-AGT08
+  - T-AGT12
+  - T-AGT13
+  evidence: evidence/r4/tasks/B04-service.json
+B04-SDK:
+  id: B04-SDK
+  lane: E07
+  hours: 6
+  requires:
+  - B04-service
+  features:
+  - AGT-02
+  - AGT-03
+  - AGT-05
+  - AGT-06
+  - AGT-08
+  - AGT-12
+  - AGT-13
+  outcome: Bind typed client methods for mandated orders
+  paths:
+  - crates/sdk/src/r3.rs
+  - packages/sdk/src/r3.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/B04-SDK.json
+  accept: Replay all group cases through the SDK. Compare exact rule, authoritative event, amount and blocked state to each
+    T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B04
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B04-service
+  evidence: evidence/r4/tasks/B04-SDK.json
+B04-screen:
+  id: B04-screen
+  lane: E08
+  hours: 6
+  requires:
+  - B04-SDK
+  features:
+  - AGT-02
+  - AGT-03
+  - AGT-05
+  - AGT-06
+  - AGT-08
+  - AGT-12
+  - AGT-13
+  outcome: Expose consent, limits and proof for mandated orders
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/ui/app-shell.tsx
+  - apps/web/src/ui/views/b04.tsx
+  - docs/ROADMAP.md
+  - tests/e08/E08-E.spec.ts
+  - evidence/r4/tasks/B04-screen.json
+  accept: Replay all group cases through the screen. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B04
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B04-SDK
+  evidence: evidence/r4/tasks/B04-screen.json
+GATE-B04:
+  id: GATE-B04
+  lane: L0
+  hours: 3
+  requires:
+  - B04-screen
+  features:
+  - AGT-02
+  - AGT-03
+  - AGT-05
+  - AGT-06
+  - AGT-08
+  - AGT-12
+  - AGT-13
+  outcome: Review mandated orders
+  paths:
+  - evidence/lead/r4/B04.md
+  - evidence/r4/tasks/GATE-B04.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: B
+  gate: B04
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B04-screen
+  evidence: evidence/r4/tasks/GATE-B04.json
+B05-service:
+  id: B05-service
+  lane: E06
+  hours: 6
+  requires:
+  - T-SET01
+  features:
+  - SET-01
+  outcome: Persist and enforce inbound attribution
+  paths:
+  - crates/api/src/b05.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - migrations/0018_r4_b05.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/B05-service.json
+  accept: Replay all group cases through the service. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B05
+  journeys:
+  - J06
+  - J07
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-SET01
+  evidence: evidence/r4/tasks/B05-service.json
+B05-SDK:
+  id: B05-SDK
+  lane: E07
+  hours: 6
+  requires:
+  - B05-service
+  features:
+  - SET-01
+  outcome: Bind typed client methods for inbound attribution
+  paths:
+  - crates/sdk/src/r3.rs
+  - packages/sdk/src/r3.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/B05-SDK.json
+  accept: Replay all group cases through the SDK. Compare exact rule, authoritative event, amount and blocked state to each
+    T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B05
+  journeys:
+  - J06
+  - J07
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B05-service
+  evidence: evidence/r4/tasks/B05-SDK.json
+B05-screen:
+  id: B05-screen
+  lane: E08
+  hours: 6
+  requires:
+  - B05-SDK
+  features:
+  - SET-01
+  outcome: Expose consent, limits and proof for inbound attribution
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/ui/app-shell.tsx
+  - apps/web/src/ui/views/b05.tsx
+  - docs/ROADMAP.md
+  - tests/e08/E08-E.spec.ts
+  - evidence/r4/tasks/B05-screen.json
+  accept: Replay all group cases through the screen. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B05
+  journeys:
+  - J06
+  - J07
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B05-SDK
+  evidence: evidence/r4/tasks/B05-screen.json
+GATE-B05:
+  id: GATE-B05
+  lane: L0
+  hours: 3
+  requires:
+  - B05-screen
+  features:
+  - SET-01
+  outcome: Review inbound attribution
+  paths:
+  - evidence/lead/r4/B05.md
+  - evidence/r4/tasks/GATE-B05.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: B
+  gate: B05
+  journeys:
+  - J06
+  - J07
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B05-screen
+  evidence: evidence/r4/tasks/GATE-B05.json
+B06-service:
+  id: B06-service
+  lane: E06
+  hours: 6
+  requires:
+  - T-SET02
+  - T-SET03
+  - T-SET04
+  - T-SET05
+  - T-SET06
+  - T-SET10
+  - T-SET11
+  - T-SET13
+  - T-SET14
+  - T-REL06
+  features:
+  - SET-02
+  - SET-03
+  - SET-04
+  - SET-05
+  - SET-06
+  - SET-10
+  - SET-11
+  - SET-13
+  - SET-14
+  - REL-06
+  outcome: Persist and enforce segregated legs
+  paths:
+  - crates/api/src/b06.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - migrations/0019_r4_b06.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/B06-service.json
+  accept: Replay all group cases through the service. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B06
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-SET02
+  - T-SET03
+  - T-SET04
+  - T-SET05
+  - T-SET06
+  - T-SET10
+  - T-SET11
+  - T-SET13
+  - T-SET14
+  - T-REL06
+  evidence: evidence/r4/tasks/B06-service.json
+B06-SDK:
+  id: B06-SDK
+  lane: E07
+  hours: 6
+  requires:
+  - B06-service
+  features:
+  - SET-02
+  - SET-03
+  - SET-04
+  - SET-05
+  - SET-06
+  - SET-10
+  - SET-11
+  - SET-13
+  - SET-14
+  - REL-06
+  outcome: Bind typed client methods for segregated legs
+  paths:
+  - crates/sdk/src/r3.rs
+  - packages/sdk/src/r3.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/B06-SDK.json
+  accept: Replay all group cases through the SDK. Compare exact rule, authoritative event, amount and blocked state to each
+    T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B06
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B06-service
+  evidence: evidence/r4/tasks/B06-SDK.json
+B06-screen:
+  id: B06-screen
+  lane: E08
+  hours: 6
+  requires:
+  - B06-SDK
+  features:
+  - SET-02
+  - SET-03
+  - SET-04
+  - SET-05
+  - SET-06
+  - SET-10
+  - SET-11
+  - SET-13
+  - SET-14
+  - REL-06
+  outcome: Expose consent, limits and proof for segregated legs
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/ui/app-shell.tsx
+  - apps/web/src/ui/views/b06.tsx
+  - docs/ROADMAP.md
+  - tests/e08/E08-E.spec.ts
+  - evidence/r4/tasks/B06-screen.json
+  accept: Replay all group cases through the screen. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B06
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B06-SDK
+  evidence: evidence/r4/tasks/B06-screen.json
+GATE-B06:
+  id: GATE-B06
+  lane: L0
+  hours: 3
+  requires:
+  - B06-screen
+  features:
+  - SET-02
+  - SET-03
+  - SET-04
+  - SET-05
+  - SET-06
+  - SET-10
+  - SET-11
+  - SET-13
+  - SET-14
+  - REL-06
+  outcome: Review segregated legs
+  paths:
+  - evidence/lead/r4/B06.md
+  - evidence/r4/tasks/GATE-B06.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: B
+  gate: B06
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B06-screen
+  evidence: evidence/r4/tasks/GATE-B06.json
+B07-service:
+  id: B07-service
+  lane: E06
+  hours: 6
+  requires:
+  - T-EVD04
+  - T-EVD05
+  - T-EVD06
+  - T-EVD07
+  - T-EVD08
+  - T-EVD12
+  features:
+  - EVD-04
+  - EVD-05
+  - EVD-06
+  - EVD-07
+  - EVD-08
+  - EVD-12
+  outcome: Persist and enforce evidence and access
+  paths:
+  - crates/api/src/b07.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - migrations/0020_r4_b07.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/B07-service.json
+  accept: Replay all group cases through the service. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B07
+  journeys:
+  - J08
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-EVD04
+  - T-EVD05
+  - T-EVD06
+  - T-EVD07
+  - T-EVD08
+  - T-EVD12
+  evidence: evidence/r4/tasks/B07-service.json
+B07-SDK:
+  id: B07-SDK
+  lane: E07
+  hours: 6
+  requires:
+  - B07-service
+  features:
+  - EVD-04
+  - EVD-05
+  - EVD-06
+  - EVD-07
+  - EVD-08
+  - EVD-12
+  outcome: Bind typed client methods for evidence and access
+  paths:
+  - crates/sdk/src/r3.rs
+  - packages/sdk/src/r3.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/B07-SDK.json
+  accept: Replay all group cases through the SDK. Compare exact rule, authoritative event, amount and blocked state to each
+    T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B07
+  journeys:
+  - J08
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B07-service
+  evidence: evidence/r4/tasks/B07-SDK.json
+B07-screen:
+  id: B07-screen
+  lane: E08
+  hours: 6
+  requires:
+  - B07-SDK
+  features:
+  - EVD-04
+  - EVD-05
+  - EVD-06
+  - EVD-07
+  - EVD-08
+  - EVD-12
+  outcome: Expose consent, limits and proof for evidence and access
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/ui/app-shell.tsx
+  - apps/web/src/ui/views/b07.tsx
+  - docs/ROADMAP.md
+  - tests/e08/E08-E.spec.ts
+  - evidence/r4/tasks/B07-screen.json
+  accept: Replay all group cases through the screen. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B07
+  journeys:
+  - J08
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B07-SDK
+  evidence: evidence/r4/tasks/B07-screen.json
+GATE-B07:
+  id: GATE-B07
+  lane: L0
+  hours: 3
+  requires:
+  - B07-screen
+  features:
+  - EVD-04
+  - EVD-05
+  - EVD-06
+  - EVD-07
+  - EVD-08
+  - EVD-12
+  outcome: Review evidence and access
+  paths:
+  - evidence/lead/r4/B07.md
+  - evidence/r4/tasks/GATE-B07.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: B
+  gate: B07
+  journeys:
+  - J08
+  - J10
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B07-screen
+  evidence: evidence/r4/tasks/GATE-B07.json
+B08-service:
+  id: B08-service
+  lane: E06
+  hours: 6
+  requires:
+  - T-B2B06
+  - T-B2B07
+  - T-B2B08
+  - T-B2B09
+  - T-B2B10
+  - T-B2B13
+  - T-B2B14
+  features:
+  - B2B-06
+  - B2B-07
+  - B2B-08
+  - B2B-09
+  - B2B-10
+  - B2B-13
+  - B2B-14
+  outcome: Persist and enforce invoice controls
+  paths:
+  - crates/api/src/b08.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - migrations/0021_r4_b08.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/B08-service.json
+  accept: Replay all group cases through the service. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B08
+  journeys:
+  - J03
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-B2B06
+  - T-B2B07
+  - T-B2B08
+  - T-B2B09
+  - T-B2B10
+  - T-B2B13
+  - T-B2B14
+  evidence: evidence/r4/tasks/B08-service.json
+B08-SDK:
+  id: B08-SDK
+  lane: E07
+  hours: 6
+  requires:
+  - B08-service
+  features:
+  - B2B-06
+  - B2B-07
+  - B2B-08
+  - B2B-09
+  - B2B-10
+  - B2B-13
+  - B2B-14
+  outcome: Bind typed client methods for invoice controls
+  paths:
+  - crates/sdk/src/r3.rs
+  - packages/sdk/src/r3.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/B08-SDK.json
+  accept: Replay all group cases through the SDK. Compare exact rule, authoritative event, amount and blocked state to each
+    T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B08
+  journeys:
+  - J03
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B08-service
+  evidence: evidence/r4/tasks/B08-SDK.json
+B08-screen:
+  id: B08-screen
+  lane: E08
+  hours: 6
+  requires:
+  - B08-SDK
+  features:
+  - B2B-06
+  - B2B-07
+  - B2B-08
+  - B2B-09
+  - B2B-10
+  - B2B-13
+  - B2B-14
+  outcome: Expose consent, limits and proof for invoice controls
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/ui/app-shell.tsx
+  - apps/web/src/ui/views/b08.tsx
+  - docs/ROADMAP.md
+  - tests/e08/E08-E.spec.ts
+  - evidence/r4/tasks/B08-screen.json
+  accept: Replay all group cases through the screen. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B08
+  journeys:
+  - J03
+  - J08
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B08-SDK
+  evidence: evidence/r4/tasks/B08-screen.json
+GATE-B08:
+  id: GATE-B08
+  lane: L0
+  hours: 3
+  requires:
+  - B08-screen
+  features:
+  - B2B-06
+  - B2B-07
+  - B2B-08
+  - B2B-09
+  - B2B-10
+  - B2B-13
+  - B2B-14
+  outcome: Review invoice controls
+  paths:
+  - evidence/lead/r4/B08.md
+  - evidence/r4/tasks/GATE-B08.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: B
+  gate: B08
+  journeys:
+  - J03
+  - J08
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B08-screen
+  evidence: evidence/r4/tasks/GATE-B08.json
+B09-service:
+  id: B09-service
+  lane: E06
+  hours: 6
+  requires:
+  - T-LIQ10
+  - T-LIQ11
+  - T-REL15
+  - T-REL19
+  features:
+  - LIQ-10
+  - LIQ-11
+  - REL-15
+  - REL-19
+  outcome: Persist and enforce routing and SDK
+  paths:
+  - crates/api/src/b09.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - migrations/0022_r4_b09.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/B09-service.json
+  accept: Replay all group cases through the service. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B09
+  journeys:
+  - J06
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-LIQ10
+  - T-LIQ11
+  - T-REL15
+  - T-REL19
+  evidence: evidence/r4/tasks/B09-service.json
+B09-SDK:
+  id: B09-SDK
+  lane: E07
+  hours: 6
+  requires:
+  - B09-service
+  features:
+  - LIQ-10
+  - LIQ-11
+  - REL-15
+  - REL-19
+  outcome: Bind typed client methods for routing and SDK
+  paths:
+  - crates/sdk/src/r3.rs
+  - packages/sdk/src/r3.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/B09-SDK.json
+  accept: Replay all group cases through the SDK. Compare exact rule, authoritative event, amount and blocked state to each
+    T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B09
+  journeys:
+  - J06
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B09-service
+  evidence: evidence/r4/tasks/B09-SDK.json
+B09-screen:
+  id: B09-screen
+  lane: E08
+  hours: 6
+  requires:
+  - B09-SDK
+  features:
+  - LIQ-10
+  - LIQ-11
+  - REL-15
+  - REL-19
+  outcome: Expose consent, limits and proof for routing and SDK
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/ui/app-shell.tsx
+  - apps/web/src/ui/views/b09.tsx
+  - docs/ROADMAP.md
+  - tests/e08/E08-E.spec.ts
+  - evidence/r4/tasks/B09-screen.json
+  accept: Replay all group cases through the screen. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: B
+  gate: B09
+  journeys:
+  - J06
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B09-SDK
+  evidence: evidence/r4/tasks/B09-screen.json
+GATE-B09:
+  id: GATE-B09
+  lane: L0
+  hours: 3
+  requires:
+  - B09-screen
+  features:
+  - LIQ-10
+  - LIQ-11
+  - REL-15
+  - REL-19
+  outcome: Review routing and SDK
+  paths:
+  - evidence/lead/r4/B09.md
+  - evidence/r4/tasks/GATE-B09.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: B
+  gate: B09
+  journeys:
+  - J06
+  - J10
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - B09-screen
+  evidence: evidence/r4/tasks/GATE-B09.json
+C01-service:
+  id: C01-service
+  lane: E06
+  hours: 6
+  requires:
+  - T-SET12
+  - T-SET17
+  features:
+  - SET-12
+  - SET-17
+  outcome: Persist and enforce protocol and corridor
+  paths:
+  - crates/api/src/c01.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - migrations/0023_r4_c01.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/C01-service.json
+  accept: Replay all group cases through the service. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C01
+  journeys:
+  - J06
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-SET12
+  - T-SET17
+  evidence: evidence/r4/tasks/C01-service.json
+C01-SDK:
+  id: C01-SDK
+  lane: E07
+  hours: 6
+  requires:
+  - C01-service
+  features:
+  - SET-12
+  - SET-17
+  outcome: Bind typed client methods for protocol and corridor
+  paths:
+  - crates/sdk/src/r3.rs
+  - packages/sdk/src/r3.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/C01-SDK.json
+  accept: Replay all group cases through the SDK. Compare exact rule, authoritative event, amount and blocked state to each
+    T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C01
+  journeys:
+  - J06
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C01-service
+  evidence: evidence/r4/tasks/C01-SDK.json
+C01-screen:
+  id: C01-screen
+  lane: E08
+  hours: 6
+  requires:
+  - C01-SDK
+  features:
+  - SET-12
+  - SET-17
+  outcome: Expose consent, limits and proof for protocol and corridor
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/ui/app-shell.tsx
+  - apps/web/src/ui/views/c01.tsx
+  - docs/ROADMAP.md
+  - tests/e08/E08-E.spec.ts
+  - evidence/r4/tasks/C01-screen.json
+  accept: Replay all group cases through the screen. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C01
+  journeys:
+  - J06
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C01-SDK
+  evidence: evidence/r4/tasks/C01-screen.json
+GATE-C01:
+  id: GATE-C01
+  lane: L0
+  hours: 3
+  requires:
+  - C01-screen
+  features:
+  - SET-12
+  - SET-17
+  outcome: Review protocol and corridor
+  paths:
+  - evidence/lead/r4/C01.md
+  - evidence/r4/tasks/GATE-C01.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: C
+  gate: C01
+  journeys:
+  - J06
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C01-screen
+  evidence: evidence/r4/tasks/GATE-C01.json
+C02-service:
+  id: C02-service
+  lane: E06
+  hours: 6
+  requires:
+  - T-GOV13
+  - T-GOV19
+  - T-RISK06
+  - T-RISK17
+  features:
+  - GOV-13
+  - GOV-19
+  - RISK-06
+  - RISK-17
+  outcome: Persist and enforce valuation and stress
+  paths:
+  - crates/api/src/c02.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - migrations/0024_r4_c02.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/C02-service.json
+  accept: Replay all group cases through the service. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C02
+  journeys:
+  - J02
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-GOV13
+  - T-GOV19
+  - T-RISK06
+  - T-RISK17
+  evidence: evidence/r4/tasks/C02-service.json
+C02-SDK:
+  id: C02-SDK
+  lane: E07
+  hours: 6
+  requires:
+  - C02-service
+  features:
+  - GOV-13
+  - GOV-19
+  - RISK-06
+  - RISK-17
+  outcome: Bind typed client methods for valuation and stress
+  paths:
+  - crates/sdk/src/r3.rs
+  - packages/sdk/src/r3.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/C02-SDK.json
+  accept: Replay all group cases through the SDK. Compare exact rule, authoritative event, amount and blocked state to each
+    T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C02
+  journeys:
+  - J02
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C02-service
+  evidence: evidence/r4/tasks/C02-SDK.json
+C02-screen:
+  id: C02-screen
+  lane: E08
+  hours: 6
+  requires:
+  - C02-SDK
+  features:
+  - GOV-13
+  - GOV-19
+  - RISK-06
+  - RISK-17
+  outcome: Expose consent, limits and proof for valuation and stress
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/ui/app-shell.tsx
+  - apps/web/src/ui/views/c02.tsx
+  - docs/ROADMAP.md
+  - tests/e08/E08-E.spec.ts
+  - evidence/r4/tasks/C02-screen.json
+  accept: Replay all group cases through the screen. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C02
+  journeys:
+  - J02
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C02-SDK
+  evidence: evidence/r4/tasks/C02-screen.json
+GATE-C02:
+  id: GATE-C02
+  lane: L0
+  hours: 3
+  requires:
+  - C02-screen
+  features:
+  - GOV-13
+  - GOV-19
+  - RISK-06
+  - RISK-17
+  outcome: Review valuation and stress
+  paths:
+  - evidence/lead/r4/C02.md
+  - evidence/r4/tasks/GATE-C02.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: C
+  gate: C02
+  journeys:
+  - J02
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C02-screen
+  evidence: evidence/r4/tasks/GATE-C02.json
+C03-service:
+  id: C03-service
+  lane: E06
+  hours: 6
+  requires:
+  - T-AGT11
+  features:
+  - AGT-11
+  outcome: Persist and enforce proposal tools
+  paths:
+  - crates/api/src/c03.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - migrations/0025_r4_c03.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/C03-service.json
+  accept: Replay all group cases through the service. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C03
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-AGT11
+  evidence: evidence/r4/tasks/C03-service.json
+C03-SDK:
+  id: C03-SDK
+  lane: E07
+  hours: 6
+  requires:
+  - C03-service
+  features:
+  - AGT-11
+  outcome: Bind typed client methods for proposal tools
+  paths:
+  - crates/sdk/src/r3.rs
+  - packages/sdk/src/r3.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/C03-SDK.json
+  accept: Replay all group cases through the SDK. Compare exact rule, authoritative event, amount and blocked state to each
+    T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C03
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C03-service
+  evidence: evidence/r4/tasks/C03-SDK.json
+C03-screen:
+  id: C03-screen
+  lane: E08
+  hours: 6
+  requires:
+  - C03-SDK
+  features:
+  - AGT-11
+  outcome: Expose consent, limits and proof for proposal tools
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/ui/app-shell.tsx
+  - apps/web/src/ui/views/c03.tsx
+  - docs/ROADMAP.md
+  - tests/e08/E08-E.spec.ts
+  - evidence/r4/tasks/C03-screen.json
+  accept: Replay all group cases through the screen. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C03
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C03-SDK
+  evidence: evidence/r4/tasks/C03-screen.json
+GATE-C03:
+  id: GATE-C03
+  lane: L0
+  hours: 3
+  requires:
+  - C03-screen
+  features:
+  - AGT-11
+  outcome: Review proposal tools
+  paths:
+  - evidence/lead/r4/C03.md
+  - evidence/r4/tasks/GATE-C03.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: C
+  gate: C03
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C03-screen
+  evidence: evidence/r4/tasks/GATE-C03.json
+C04-service:
+  id: C04-service
+  lane: E06
+  hours: 6
+  requires:
+  - T-B2B11
+  - T-B2B12
+  - T-B2B16
+  - T-REL14
+  features:
+  - B2B-11
+  - B2B-12
+  - B2B-16
+  - REL-14
+  outcome: Persist and enforce enterprise imports
+  paths:
+  - crates/api/src/c04.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - migrations/0026_r4_c04.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/C04-service.json
+  accept: Replay all group cases through the service. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C04
+  journeys:
+  - J03
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-B2B11
+  - T-B2B12
+  - T-B2B16
+  - T-REL14
+  evidence: evidence/r4/tasks/C04-service.json
+C04-SDK:
+  id: C04-SDK
+  lane: E07
+  hours: 6
+  requires:
+  - C04-service
+  features:
+  - B2B-11
+  - B2B-12
+  - B2B-16
+  - REL-14
+  outcome: Bind typed client methods for enterprise imports
+  paths:
+  - crates/sdk/src/r3.rs
+  - packages/sdk/src/r3.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/C04-SDK.json
+  accept: Replay all group cases through the SDK. Compare exact rule, authoritative event, amount and blocked state to each
+    T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C04
+  journeys:
+  - J03
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C04-service
+  evidence: evidence/r4/tasks/C04-SDK.json
+C04-screen:
+  id: C04-screen
+  lane: E08
+  hours: 6
+  requires:
+  - C04-SDK
+  features:
+  - B2B-11
+  - B2B-12
+  - B2B-16
+  - REL-14
+  outcome: Expose consent, limits and proof for enterprise imports
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/ui/app-shell.tsx
+  - apps/web/src/ui/views/c04.tsx
+  - docs/ROADMAP.md
+  - tests/e08/E08-E.spec.ts
+  - evidence/r4/tasks/C04-screen.json
+  accept: Replay all group cases through the screen. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C04
+  journeys:
+  - J03
+  - J10
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C04-SDK
+  evidence: evidence/r4/tasks/C04-screen.json
+GATE-C04:
+  id: GATE-C04
+  lane: L0
+  hours: 3
+  requires:
+  - C04-screen
+  features:
+  - B2B-11
+  - B2B-12
+  - B2B-16
+  - REL-14
+  outcome: Review enterprise imports
+  paths:
+  - evidence/lead/r4/C04.md
+  - evidence/r4/tasks/GATE-C04.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: C
+  gate: C04
+  journeys:
+  - J03
+  - J10
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C04-screen
+  evidence: evidence/r4/tasks/GATE-C04.json
+C05-service:
+  id: C05-service
+  lane: E06
+  hours: 6
+  requires:
+  - T-LIQ01
+  - T-LIQ02
+  - T-LIQ03
+  - T-LIQ04
+  - T-LIQ05
+  - T-LIQ06
+  features:
+  - LIQ-01
+  - LIQ-02
+  - LIQ-03
+  - LIQ-04
+  - LIQ-05
+  - LIQ-06
+  outcome: Persist and enforce mandated funding
+  paths:
+  - crates/api/src/c05.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - migrations/0027_r4_c05.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/C05-service.json
+  accept: Replay all group cases through the service. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C05
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-LIQ01
+  - T-LIQ02
+  - T-LIQ03
+  - T-LIQ04
+  - T-LIQ05
+  - T-LIQ06
+  evidence: evidence/r4/tasks/C05-service.json
+C05-SDK:
+  id: C05-SDK
+  lane: E07
+  hours: 6
+  requires:
+  - C05-service
+  features:
+  - LIQ-01
+  - LIQ-02
+  - LIQ-03
+  - LIQ-04
+  - LIQ-05
+  - LIQ-06
+  outcome: Bind typed client methods for mandated funding
+  paths:
+  - crates/sdk/src/r3.rs
+  - packages/sdk/src/r3.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/C05-SDK.json
+  accept: Replay all group cases through the SDK. Compare exact rule, authoritative event, amount and blocked state to each
+    T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C05
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C05-service
+  evidence: evidence/r4/tasks/C05-SDK.json
+C05-screen:
+  id: C05-screen
+  lane: E08
+  hours: 6
+  requires:
+  - C05-SDK
+  features:
+  - LIQ-01
+  - LIQ-02
+  - LIQ-03
+  - LIQ-04
+  - LIQ-05
+  - LIQ-06
+  outcome: Expose consent, limits and proof for mandated funding
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/ui/app-shell.tsx
+  - apps/web/src/ui/views/c05.tsx
+  - docs/ROADMAP.md
+  - tests/e08/E08-E.spec.ts
+  - evidence/r4/tasks/C05-screen.json
+  accept: Replay all group cases through the screen. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C05
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C05-SDK
+  evidence: evidence/r4/tasks/C05-screen.json
+GATE-C05:
+  id: GATE-C05
+  lane: L0
+  hours: 3
+  requires:
+  - C05-screen
+  features:
+  - LIQ-01
+  - LIQ-02
+  - LIQ-03
+  - LIQ-04
+  - LIQ-05
+  - LIQ-06
+  outcome: Review mandated funding
+  paths:
+  - evidence/lead/r4/C05.md
+  - evidence/r4/tasks/GATE-C05.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: C
+  gate: C05
+  journeys:
+  - J07
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C05-screen
+  evidence: evidence/r4/tasks/GATE-C05.json
+C06-service:
+  id: C06-service
+  lane: E06
+  hours: 6
+  requires:
+  - T-LIQ09
+  - T-LIQ12
+  features:
+  - LIQ-09
+  - LIQ-12
+  outcome: Persist and enforce forecasting
+  paths:
+  - crates/api/src/c06.rs
+  - crates/api/src/main.rs
+  - crates/api/src/pg.rs
+  - migrations/0028_r4_c06.sql
+  - tests/e06/E06-D.rs
+  - evidence/r4/tasks/C06-service.json
+  accept: Replay all group cases through the service. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C06
+  journeys:
+  - J02
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E06
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-LIQ09
+  - T-LIQ12
+  evidence: evidence/r4/tasks/C06-service.json
+C06-SDK:
+  id: C06-SDK
+  lane: E07
+  hours: 6
+  requires:
+  - C06-service
+  features:
+  - LIQ-09
+  - LIQ-12
+  outcome: Bind typed client methods for forecasting
+  paths:
+  - crates/sdk/src/r3.rs
+  - packages/sdk/src/r3.ts
+  - tests/e07/E07-C.rs
+  - evidence/r4/tasks/C06-SDK.json
+  accept: Replay all group cases through the SDK. Compare exact rule, authoritative event, amount and blocked state to each
+    T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C06
+  journeys:
+  - J02
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E07
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C06-service
+  evidence: evidence/r4/tasks/C06-SDK.json
+C06-screen:
+  id: C06-screen
+  lane: E08
+  hours: 6
+  requires:
+  - C06-SDK
+  features:
+  - LIQ-09
+  - LIQ-12
+  outcome: Expose consent, limits and proof for forecasting
+  paths:
+  - apps/web/src/client.ts
+  - apps/web/src/ui/app-shell.tsx
+  - apps/web/src/ui/views/c06.tsx
+  - docs/ROADMAP.md
+  - tests/e08/E08-E.spec.ts
+  - evidence/r4/tasks/C06-screen.json
+  accept: Replay all group cases through the screen. Compare exact rule, authoritative event, amount and blocked state to
+    each T packet. Reject unavailable prerequisites.
+  stage: C
+  gate: C06
+  journeys:
+  - J02
+  risk: C2
+  reviewer: E01
+  command: bash scripts/verify-worker.sh E08
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C06-SDK
+  evidence: evidence/r4/tasks/C06-screen.json
+GATE-C06:
+  id: GATE-C06
+  lane: L0
+  hours: 3
+  requires:
+  - C06-screen
+  features:
+  - LIQ-09
+  - LIQ-12
+  outcome: Review forecasting
+  paths:
+  - evidence/lead/r4/C06.md
+  - evidence/r4/tasks/GATE-C06.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: C
+  gate: C06
+  journeys:
+  - J02
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - C06-screen
+  evidence: evidence/r4/tasks/GATE-C06.json
+GATE-R01:
+  id: GATE-R01
+  lane: L0
+  hours: 3
+  requires:
+  - T-SET18
+  - T-ITS18
+  features:
+  - SET-18
+  outcome: Review rail recovery
+  paths:
+  - evidence/lead/r4/R01.md
+  - evidence/r4/tasks/GATE-R01.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: R
+  gate: R01
+  journeys:
+  - J06
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-SET18
+  - T-ITS18
+  evidence: evidence/r4/tasks/GATE-R01.json
+GATE-R02:
+  id: GATE-R02
+  lane: L0
+  hours: 3
+  requires:
+  - T-AGT10
+  features:
+  - AGT-10
+  outcome: Review x402 sandbox
+  paths:
+  - evidence/lead/r4/R02.md
+  - evidence/r4/tasks/GATE-R02.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: R
+  gate: R02
+  journeys:
+  - J09
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-AGT10
+  evidence: evidence/r4/tasks/GATE-R02.json
+GATE-R03:
+  id: GATE-R03
+  lane: L0
+  hours: 3
+  requires:
+  - T-EVD09
+  - T-EVD10
+  - T-EVD11
+  features:
+  - EVD-09
+  - EVD-10
+  - EVD-11
+  outcome: Review privacy assessment
+  paths:
+  - evidence/lead/r4/R03.md
+  - evidence/r4/tasks/GATE-R03.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: R
+  gate: R03
+  journeys:
+  - J10
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-EVD09
+  - T-EVD10
+  - T-EVD11
+  evidence: evidence/r4/tasks/GATE-R03.json
+GATE-R04:
+  id: GATE-R04
+  lane: L0
+  hours: 3
+  requires:
+  - T-LIQ07
+  - T-LIQ08
+  features:
+  - LIQ-07
+  - LIQ-08
+  outcome: Review netting and FX
+  paths:
+  - evidence/lead/r4/R04.md
+  - evidence/r4/tasks/GATE-R04.json
+  accept: Independently reproduce each named case. Record denied and unknown outcomes. Research requires signed go/no-go and
+    never enables a route.
+  stage: R
+  gate: R04
+  journeys:
+  - J03
+  risk: C2
+  reviewer: E01
+  command: python3 planning/continuation/validate.py
+  read:
+  - planning/continuation/architecture/interfaces.md
+  - planning/continuation/verification/scenarios/cases.yaml
+  - spec/route-matrix.yaml
+  - spec/transitions.yaml
+  accept_after:
+  - T-LIQ07
+  - T-LIQ08
+  evidence: evidence/r4/tasks/GATE-R04.json

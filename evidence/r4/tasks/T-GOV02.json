@@ -1,0 +1,48 @@
+{
+ "task": "T-GOV02",
+ "mode": "LOCAL",
+ "generation": 1,
+ "baseSha": "2c6fc39",
+ "branch": "work/TE01/g1",
+ "authority": {
+  "lease": "LOCAL_ONLY per D-070/D-071 prompt; lease file not independently read"
+ },
+ "status": "local only, TRIAL pending, no live proof",
+ "liveProof": false,
+ "unavailable": [
+  "TRIAL gate",
+  "separate reproduction by peer E08",
+  "C2 CI on final candidate",
+  "live/testnet proof"
+ ],
+ "assertion": "Queue loosened cap at T with 86400s delay. Deny T+86399, allow T+86400 after quorum unless vetoed. Mixed changes count as loosening.",
+ "initialGap": "exec_activate applied any rules immediately with one admin; no queue, delay, veto or loosening classifier.",
+ "changedPaths": [
+  "contracts/stellar/treasury-policy/src/lib.rs",
+  "contracts/stellar/treasury-policy/src/storage.rs",
+  "tests/e01/E01-B.rs"
+ ],
+ "design": "PendingPolicy (version, rules, digest, queued_at, not_before, loosening, vetoed) in instance storage. queue_policy computes rules_loosen(current,new): fail-closed on asset change, wider window, higher caps, lower minimum/threshold, any new route/beneficiary/action/approver; mixed counts as loosening. Loosening not_before=T+86400, tightening=T. activate_pending needs not vetoed, time>=not_before and admin quorum on cfg digest (action 2, payload=policy digest); bumps cfg_seq. veto_pending/cancel_pending by any admin; pending() getter exposes diff source. Direct activate of loosening is refused only when cfg_threshold>1; threshold 1 keeps legacy single-test-admin mode (D-053) because E01-B/E01-C tests activate looser v2 directly and E01-C is outside this task's diff.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "32 pass, 0 fail"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS"
+  }
+ ],
+ "mutationChecks": [
+  "loosening classifier disabled: killed",
+  "daily cap term removed: killed",
+  "delay 86399: killed",
+  "veto ignored: killed",
+  "quorum check removed: killed"
+ ],
+ "openItems": [
+  "Legacy threshold-1 mode still allows immediate loosening; closing needs E01-C test update (not in diff).",
+  "No contract events emitted for queue/veto yet."
+ ],
+ "supersededTests": "none"
+}

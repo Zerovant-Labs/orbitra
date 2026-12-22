@@ -1,0 +1,28 @@
+{
+ "task": "GATE-C03",
+ "mode": "LOCAL",
+ "status": "local L0 disposition under D-079, not a signed human gate",
+ "revision": "2dd2051",
+ "verdict": "pending",
+ "record": "evidence/lead/r4/C03.md",
+ "cases": {
+  "AGT-11": "Local pass: exact tool list, secret, file path and URL requests denied, a proposal creates no intent."
+ },
+ "checks": [
+  "ORBITRA_SLOT=41 bash scripts/test-db.sh at 2dd2051: 107/107 tables, 78 live_pg passed; live_pg_c03_tools_read_and_propose_only passed",
+  "cargo test -p orbitra-sdk --test e07_suite agt_11: 2 passed",
+  "Code read of crates/api/src/c03.rs: reads are org and treasury scoped, no signer, file or URL capability"
+ ],
+ "defects": [],
+ "gaps": [
+  "screen cases not replayed through the UI against a running service; no browser walkthrough",
+  "no MCP transport exists; the case is proven for the HTTP tool route and the allowlist only",
+  "proposal asset string is not format-checked; it stays a note for a human"
+ ],
+ "unavailable": [
+  "independent reproduction by E01",
+  "signed human review",
+  "C2 CI on the final candidate",
+  "live or testnet proof"
+ ]
+}

@@ -14,6 +14,7 @@ axum = "=0.8.9"
 ed25519-dalek = "=3.0.0"
 getrandom = "=0.2.17"
 k256 = "=0.13.4"
+ring = "=0.17.14"
 reqwest = { version = "=0.13.5", default-features = false, features = ["native-tls", "json", "http2", "charset"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
@@ -24,6 +25,8 @@ stellar-xdr = { version = "=25.0.0", features = ["std", "curr", "base64"] }
 tokio = { version = "=1.54.2", features = ["macros", "net", "rt-multi-thread", "time"] }
 soroban-sdk = "=25.3.0"
 orbitra-agent = { path = "crates/agent" }
+orbitra-domain = { path = "crates/domain" }
+orbitra-settlement = { path = "crates/settlement" }
 orbitra-rail-axelar = { path = "crates/rail-axelar" }
 orbitra-rail-cctp = { path = "crates/rail-cctp" }
 orbitra-rail-common = { path = "crates/rail-common" }
