@@ -17,6 +17,7 @@ const MIGRATION_0007_SQL: &str = include_str!("../../../migrations/0007_r3_treas
 const MIGRATION_0008_SQL: &str = include_str!("../../../migrations/0008_r4_evidence.sql");
 const MIGRATION_0016_SQL: &str = include_str!("../../../migrations/0016_r4_burn_snapshot.sql");
 const MIGRATION_0015_SQL: &str = include_str!("../../../migrations/0015_r4_indexer_fixes.sql");
+const MIGRATION_0021_SQL: &str = include_str!("../../../migrations/0021_r4_b01_b02.sql");
 
 #[derive(Clone, Debug)]
 pub struct PgIndexerStore {
@@ -134,6 +135,11 @@ impl PgIndexerStore {
                     "public.orb_dead_letter",
                     MIGRATION_0005_SQL,
                     "0005_r3_observations.sql",
+                ),
+                (
+                    "public.orb_governance_proposal",
+                    MIGRATION_0021_SQL,
+                    "0021_r4_b01_b02.sql",
                 ),
             ] {
                 let present: Option<String> = sqlx::query_scalar("SELECT to_regclass($1)::text")

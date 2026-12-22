@@ -1,0 +1,11 @@
+{
+  "task": "OBS2",
+  "mode": "LOCAL",
+  "status": "local only, fixture tests, no live proof",
+  "done": "B01: indexer records the finalized getTransaction result of each governance proposal tx hash in orb_chain_transaction (envelope hash checked). No migration. No authority granted.",
+  "blocked": {
+    "b05::observe": "no Orbitra contract event for a forwarder mint; system.md holds SET-01 until the attribution predicate is proven",
+    "b06::observe_leg": "no multi-leg contract or event; dispatch lock prepares no transaction",
+    "c05 COMMITTED/SUBMISSION_UNKNOWN": "no funding-pool contract, event or transaction; treasury-policy set_pool is the GOV budget pool, not C05"
+  }
+}
