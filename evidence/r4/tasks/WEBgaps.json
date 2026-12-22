@@ -1,0 +1,1 @@
+{"task":"WEBgaps","branch":"work/WEBgaps/g1","changes":["nav entries invoices/suppliers/incidents (HUMAN)","sitemap lastModified only from env","funding wizard calls checkRouteRequest","invoices/suppliers views split from approvals.tsx","incidents kept as honest empty state: SDK has no incidents method"],"checks":{"typecheck":"pass","verify-worker E08":"pass"}}

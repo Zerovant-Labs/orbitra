@@ -85,6 +85,9 @@ export const APP_NAV_GROUPS: readonly { label: string; items: readonly AppNavIte
       { label: "Transfers", href: "/app/transfers", permission: "MEMBER", icon: "transfer" },
       { label: "Approvals", href: "/app/approvals", permission: "HUMAN", icon: "checkcircle" },
       { label: "Recovery", href: "/app/recovery", permission: "HUMAN", icon: "recovery" },
+      { label: "Invoices", href: "/app/invoices", permission: "HUMAN", icon: "ledger" },
+      { label: "Suppliers", href: "/app/suppliers", permission: "HUMAN", icon: "users" },
+      { label: "Incidents", href: "/app/incidents", permission: "HUMAN", icon: "audit" },
     ],
   },
   {
