@@ -4922,3 +4922,118 @@ mod b2b_b08 {
         );
     }
 }
+
+// ---- R4 enterprise rules (T-B2B11, 12, 16, T-REL14) ----
+mod ent_c04 {
+    use crate::c04::*;
+
+    fn facts() -> CycleFacts {
+        CycleFacts {
+            supplier_active: Some(true),
+            verified_payee_version: Some(3),
+            available: Some(500),
+            approval_threshold: Some(2),
+            eligible_approvers: ["ann", "bob", "maker"].map(String::from).into(),
+        }
+    }
+
+    fn schedule() -> Recurring {
+        let terms = Template {
+            supplier_id: "sup-1".into(),
+            payee_version: 3,
+            asset: "USDC".into(),
+            amount: 500,
+            maker: "maker".into(),
+        };
+        Recurring::new("rec-1", terms, vec![1_000, 2_000, 3_000, 4_000, 5_000]).unwrap()
+    }
+
+    fn proposed(c: Cycle) -> Proposal {
+        match c {
+            Cycle::Proposed(p) => p,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn b2b_11_one_proposal_per_period_then_skip_then_stop() {
+        let mut r = schedule();
+        assert_eq!(r.tick(999, &facts()), Ok(Cycle::NothingDue));
+        let first = proposed(r.tick(1_000, &facts()).unwrap());
+        for now in [1_000, 1_001, 1_999] {
+            assert_eq!(r.tick(now, &facts()), Ok(Cycle::NothingDue));
+        }
+        assert_eq!(r.skip_next(1_500), Ok(2_000));
+        assert_eq!(r.skip_next(1_500), Err(SkipError::AlreadySkipped));
+        assert_eq!(r.tick(2_000, &facts()), Ok(Cycle::Skipped { due: 2_000 }));
+        assert_eq!(r.tick(2_500, &facts()), Ok(Cycle::NothingDue));
+        let third = proposed(r.tick(3_000, &facts()).unwrap());
+        assert_ne!(first.id, third.id);
+        assert_eq!((third.due, third.missed_periods), (3_000, 0));
+        r.stop();
+        assert_eq!(r.tick(4_000, &facts()), Ok(Cycle::Stopped));
+        assert_eq!(r.skip_next(4_000), Err(SkipError::Stopped));
+    }
+
+    #[test]
+    fn b2b_11_supplier_funding_and_quorum_are_read_again_each_period() {
+        let mut r = schedule();
+        proposed(r.tick(1_000, &facts()).unwrap());
+        type Edit = fn(&mut CycleFacts);
+        let cases: [(Edit, CycleRefusal); 9] = [
+            (
+                |f| f.supplier_active = Some(false),
+                CycleRefusal::SupplierNotActive,
+            ),
+            (
+                |f| f.supplier_active = None,
+                CycleRefusal::SupplierNotActive,
+            ),
+            (
+                |f| f.verified_payee_version = Some(4),
+                CycleRefusal::PayeeChanged,
+            ),
+            (
+                |f| f.verified_payee_version = None,
+                CycleRefusal::PayeeChanged,
+            ),
+            (
+                |f| f.available = Some(499),
+                CycleRefusal::InsufficientFunding,
+            ),
+            (|f| f.available = None, CycleRefusal::InsufficientFunding),
+            (
+                |f| f.approval_threshold = Some(3),
+                CycleRefusal::QuorumUnreachable,
+            ),
+            (
+                |f| f.approval_threshold = Some(0),
+                CycleRefusal::QuorumUnreachable,
+            ),
+            (
+                |f| f.approval_threshold = None,
+                CycleRefusal::QuorumUnreachable,
+            ),
+        ];
+        for (edit, want) in cases {
+            let mut f = facts();
+            edit(&mut f);
+            assert_eq!(r.tick(2_000, &f), Err(want));
+        }
+        let p = proposed(r.tick(2_000, &facts()).unwrap());
+        assert_eq!(p.due, 2_000, "a refusal does not use up the period");
+    }
+
+    #[test]
+    fn b2b_11_missed_periods_are_reported_and_never_proposed_later() {
+        let mut r = schedule();
+        let p = proposed(r.tick(4_500, &facts()).unwrap());
+        assert_eq!((p.due, p.missed_periods), (4_000, 3));
+        assert_eq!(r.tick(4_999, &facts()), Ok(Cycle::NothingDue));
+        proposed(r.tick(5_000, &facts()).unwrap());
+        assert_eq!(r.skip_next(5_000), Err(SkipError::NoPeriodLeft));
+        let t = proposed(schedule().tick(1_000, &facts()).unwrap()).terms;
+        assert!(Recurring::new("x", t.clone(), vec![2, 2]).is_none());
+        assert!(Recurring::new("x", t, vec![]).is_none());
+    }
+}

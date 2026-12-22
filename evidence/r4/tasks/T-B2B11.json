@@ -1,0 +1,57 @@
+{
+ "task": "T-B2B11",
+ "lane": "E06",
+ "mode": "LOCAL",
+ "status": "LOCAL_ONLY_TRIAL_PENDING",
+ "liveProof": false,
+ "note": "local only, TRIAL pending, no live proof; gate start-dependencies waived by D-071/D-072, not verified",
+ "changedPaths": [
+  "crates/api/src/c04.rs",
+  "tests/e06/E06-D.rs",
+  "crates/api/src/main.rs"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test --locked -p orbitra-api b2b_11",
+   "result": "pass: test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 149 filtered out; finished in 0.00s"
+  },
+  {
+   "cmd": "cargo clippy --locked -p orbitra-api --all-targets -- -D warnings",
+   "result": "pass"
+  },
+  {
+   "cmd": "mutation check: more than one proposal per period allowed",
+   "result": "fails under mutation: b2b_11_missed_periods_are_reported_and_never_proposed_later, b2b_11_one_proposal_per_period_then_skip_then_stop; restored"
+  },
+  {
+   "cmd": "mutation check: per-period recheck removed",
+   "result": "fails under mutation: b2b_11_supplier_funding_and_quorum_are_read_again_each_period; restored"
+  },
+  {
+   "cmd": "mutation check: maker counted toward quorum",
+   "result": "fails under mutation: b2b_11_supplier_funding_and_quorum_are_read_again_each_period; restored"
+  },
+  {
+   "cmd": "mutation check: skip ignored",
+   "result": "fails under mutation: b2b_11_one_proposal_per_period_then_skip_then_stop; restored"
+  }
+ ],
+ "reasonCodes": [
+  "SupplierNotActive",
+  "PayeeChanged",
+  "InsufficientFunding",
+  "QuorumUnreachable",
+  "AlreadySkipped",
+  "NoPeriodLeft",
+  "Stopped"
+ ],
+ "limits": [
+  "no scheduler calls tick; nothing runs by itself",
+  "the caller must supply the period start dates; no calendar rule is computed",
+  "funding is a read at proposal time, not a reservation; policy and reservation are checked again in the intent workflow",
+  "pure rule logic: not wired to an API handler and not persisted; C04-service does both",
+  "no migration, no table or route change",
+  "deferred: development stage, external verification pending (independent reproduction, peer review, live proof)",
+  "verify-worker.sh E06 and workspace check run once at the end of the batch, see final report"
+ ]
+}
