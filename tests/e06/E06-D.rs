@@ -4619,4 +4619,83 @@ mod b2b_b08 {
         assert_eq!(p.items()[0].accepted, 30);
         assert_eq!(p.due(), 60);
     }
+
+    fn sources() -> (crate::b07::SourceRegistry, crate::b07::AttestorSet) {
+        let mut reg = crate::b07::SourceRegistry::default();
+        let mut set = crate::b07::AttestorSet::default();
+        // lab-c is registered but never enrolled; lab-b2 is a second key of operator B.
+        for (n, (src, op)) in [
+            ("lab-a", Some("A")),
+            ("lab-b", Some("B")),
+            ("lab-b2", Some("B")),
+            ("lab-d", Some("D")),
+            ("lab-c", None),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            reg.register_source(src, &[]);
+            reg.register_key(src, "k", key(10 + n as u8).verifying_key(), 0)
+                .unwrap();
+            if let Some(op) = op {
+                set.enroll(&attestor_id(src, "k"), op);
+            }
+        }
+        (reg, set)
+    }
+
+    fn verdict(id: &str, src: &str, seed: u8, rev: u32, pass: bool) -> SignedVerdict {
+        SignedVerdict {
+            evidence_id: id.into(),
+            source: src.into(),
+            key_id: "k".into(),
+            pass,
+            signed_at: 50,
+            signature: key(seed)
+                .sign(&verdict_message("ob-1", "m-1", rev, pass))
+                .to_bytes(),
+        }
+    }
+
+    #[test]
+    fn b2b_09_two_independent_eligible_sources_are_required() {
+        use crate::b07::RegistryError;
+        assert!(MilestoneEvidence::new("ob-1", "m-1", 1, 1).is_none());
+        let (mut reg, set) = sources();
+        let mut m = MilestoneEvidence::new("ob-1", "m-1", 1, 2).unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::Pending { votes: 0 });
+        assert_eq!(
+            m.submit(&mut reg, &set, &verdict("e0", "lab-c", 14, 1, true), 60),
+            Err(VerdictError::NotEligible)
+        );
+        assert_eq!(
+            m.submit(&mut reg, &set, &verdict("e0", "lab-a", 10, 2, true), 60),
+            Err(VerdictError::Registry(RegistryError::BadSignature)),
+            "a verdict for another revision does not count"
+        );
+        m.submit(&mut reg, &set, &verdict("e1", "lab-b", 11, 1, true), 60)
+            .unwrap();
+        m.submit(&mut reg, &set, &verdict("e2", "lab-b2", 12, 1, true), 60)
+            .unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::Pending { votes: 1 });
+        m.submit(&mut reg, &set, &verdict("e3", "lab-a", 10, 1, true), 60)
+            .unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::Satisfied);
+        reg.revoke("lab-a", "k", 40).unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::UnderReview);
+    }
+
+    #[test]
+    fn b2b_09_contradiction_is_a_dispute_even_above_the_threshold() {
+        let (mut reg, set) = sources();
+        let mut m = MilestoneEvidence::new("ob-1", "m-1", 1, 2).unwrap();
+        m.submit(&mut reg, &set, &verdict("e1", "lab-d", 13, 1, false), 60)
+            .unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::NotMet);
+        m.submit(&mut reg, &set, &verdict("e2", "lab-a", 10, 1, true), 60)
+            .unwrap();
+        m.submit(&mut reg, &set, &verdict("e3", "lab-b", 11, 1, true), 60)
+            .unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::Dispute);
+    }
 }

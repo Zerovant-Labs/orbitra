@@ -3,6 +3,7 @@
 //! signature, decision, proof or time holds payment.
 #![allow(dead_code)]
 
+use crate::b07::{Attestation, AttestorSet, Claim, RegistryError, SourceRegistry};
 use ed25519_dalek::{Signature, VerifyingKey};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -494,5 +495,135 @@ impl MilestonePlan {
             .ok_or(MilestoneError::Overpayment)?;
         self.revision = revision;
         Ok(())
+    }
+}
+
+// ---- B2B-09: evidence threshold for a conditional milestone -------------------------------------
+
+/// What a source signs: one verdict on one revision of one milestone.
+pub fn verdict_message(obligation: &str, milestone: &str, revision: u32, pass: bool) -> [u8; 32] {
+    digest(
+        "orbitra/milestone-verdict/v1",
+        &[
+            obligation.as_bytes(),
+            milestone.as_bytes(),
+            &revision.to_be_bytes(),
+            &[u8::from(pass)],
+        ],
+    )
+}
+
+#[derive(Debug, Clone)]
+pub struct SignedVerdict {
+    pub evidence_id: String,
+    pub source: String,
+    pub key_id: String,
+    pub pass: bool,
+    pub signed_at: u64,
+    pub signature: [u8; 64],
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum VerdictError {
+    /// Valid or not, this source has no vote on conditional milestones.
+    NotEligible,
+    Registry(RegistryError),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EvidenceGate {
+    Pending {
+        votes: usize,
+    },
+    Satisfied,
+    /// Eligible sources report the condition as not met.
+    NotMet,
+    /// Eligible sources contradict each other. The vote count does not matter.
+    Dispute,
+    /// A signing key behind counted evidence was later revoked.
+    UnderReview,
+}
+
+/// Collects verdicts for one milestone revision. A resolved dispute continues under a new revision;
+/// verdicts here are never removed.
+#[derive(Debug)]
+pub struct MilestoneEvidence {
+    obligation: String,
+    milestone: String,
+    revision: u32,
+    threshold: usize,
+    verdicts: Vec<(String, Attestation)>,
+}
+
+/// Attestor enrolment name of a registry key. Quoting keeps the pair unambiguous.
+pub fn attestor_id(source: &str, key_id: &str) -> String {
+    format!("{source:?}/{key_id:?}")
+}
+
+impl MilestoneEvidence {
+    /// None when the configured threshold is below two independent sources.
+    pub fn new(obligation: &str, milestone: &str, revision: u32, threshold: usize) -> Option<Self> {
+        (threshold >= 2).then(|| Self {
+            obligation: obligation.to_owned(),
+            milestone: milestone.to_owned(),
+            revision,
+            threshold,
+            verdicts: Vec::new(),
+        })
+    }
+
+    fn message(&self, pass: bool) -> [u8; 32] {
+        verdict_message(&self.obligation, &self.milestone, self.revision, pass)
+    }
+
+    pub fn submit(
+        &mut self,
+        registry: &mut SourceRegistry,
+        attestors: &AttestorSet,
+        v: &SignedVerdict,
+        now: u64,
+    ) -> Result<(), VerdictError> {
+        let att = Attestation {
+            key_id: attestor_id(&v.source, &v.key_id),
+            evidence_digest: self.message(v.pass),
+        };
+        if attestors.independent_votes(std::slice::from_ref(&att), &att.evidence_digest) != 1 {
+            return Err(VerdictError::NotEligible);
+        }
+        registry
+            .accept(
+                &Claim {
+                    evidence_id: &v.evidence_id,
+                    source: &v.source,
+                    key_id: &v.key_id,
+                    msg: &att.evidence_digest,
+                    sig: &v.signature,
+                    signed_at: v.signed_at,
+                },
+                now,
+            )
+            .map_err(VerdictError::Registry)?;
+        self.verdicts.push((v.evidence_id.clone(), att));
+        Ok(())
+    }
+
+    pub fn gate(&self, registry: &SourceRegistry, attestors: &AttestorSet) -> EvidenceGate {
+        if self
+            .verdicts
+            .iter()
+            .any(|(id, _)| registry.review.contains(id))
+        {
+            return EvidenceGate::UnderReview;
+        }
+        let atts: Vec<Attestation> = self.verdicts.iter().map(|(_, a)| a.clone()).collect();
+        let yes = attestors.independent_votes(&atts, &self.message(true));
+        let no = attestors.independent_votes(&atts, &self.message(false));
+        match (yes, no) {
+            (0, 0) => EvidenceGate::Pending { votes: 0 },
+            (0, _) => EvidenceGate::NotMet,
+            (_, 1..) => EvidenceGate::Dispute,
+            (n, 0) if n >= self.threshold => EvidenceGate::Satisfied,
+            (votes, 0) => EvidenceGate::Pending { votes },
+        }
     }
 }
