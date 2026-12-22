@@ -30,6 +30,7 @@ const MIGRATION_0009_SQL: &str = include_str!("../../../migrations/0009_r4_suppl
 const MIGRATION_0010_SQL: &str = include_str!("../../../migrations/0010_r4_obligations.sql");
 const MIGRATION_0011_SQL: &str = include_str!("../../../migrations/0011_r4_acceptance.sql");
 const MIGRATION_0012_SQL: &str = include_str!("../../../migrations/0012_r4_incidents.sql");
+const MIGRATION_0014_SQL: &str = include_str!("../../../migrations/0014_r4_review_fixes.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -733,6 +734,11 @@ impl PgStore {
                     .await
                     .map_err(|e| format!("apply 0012_r4_incidents.sql failed: {e}"))?;
             }
+            // 0014 is idempotent (DROP/CREATE IF [NOT] EXISTS), so it simply runs each start.
+            sqlx::raw_sql(MIGRATION_0014_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0014_r4_review_fixes.sql failed: {e}"))?;
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
                 .execute(&mut *conn)
@@ -861,12 +867,13 @@ impl PgStore {
         }
         for i in &d.invoices {
             let x = &i.invoice;
-            sqlx::query(
+            let done = sqlx::query(
                 "INSERT INTO orb_invoice (id, org_id, treasury_id, supplier_id, invoice_number, dedupe_key, asset, scale, amount, \
                    outstanding, due_at, attachment_id, attachment_digest, state, revision, created_by) \
                  VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9::numeric, $10::numeric, $11::timestamptz, \
                    $12::uuid, $13, $14, $15, $16::uuid) \
-                 ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, outstanding = EXCLUDED.outstanding, revision = EXCLUDED.revision",
+                 ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, outstanding = EXCLUDED.outstanding, revision = EXCLUDED.revision \
+                   WHERE orb_invoice.revision = EXCLUDED.revision - 1",
             )
             .bind(&x.id)
             .bind(org_id)
@@ -887,15 +894,20 @@ impl PgStore {
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("invoice upsert: {e}"))?;
+            // Compare-and-swap lost: a stale cache must not regress the stored revision.
+            if done.rows_affected() != 1 {
+                return Err("invoice upsert: stale revision".to_owned());
+            }
         }
         // Released/accepted rows first so the one-HELD partial unique index never sees two at once.
         let mut allocs: Vec<&crate::suppliers::AllocRec> = d.allocations.iter().collect();
         allocs.sort_by_key(|a| a.state == crate::suppliers::AllocState::Held);
         for a in allocs {
-            sqlx::query(
+            let done = sqlx::query(
                 "INSERT INTO orb_allocation (id, org_id, treasury_id, invoice_id, payee_id, fact_id, leg_id, amount, accepted_amount, state, created_by) \
                  VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6, $7, $8::numeric, $9::numeric, $10, $11::uuid) \
-                 ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, accepted_amount = EXCLUDED.accepted_amount",
+                 ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, accepted_amount = EXCLUDED.accepted_amount \
+                   WHERE orb_allocation.state = 'HELD' OR orb_allocation.state = EXCLUDED.state",
             )
             .bind(&a.id)
             .bind(org_id)
@@ -911,6 +923,9 @@ impl PgStore {
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("allocation upsert: {e}"))?;
+            if done.rows_affected() != 1 {
+                return Err("allocation upsert: stale state".to_owned());
+            }
         }
         for x in &d.decisions {
             sqlx::query(
@@ -4330,6 +4345,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0010_SQL,
         MIGRATION_0011_SQL,
         MIGRATION_0012_SQL,
+        MIGRATION_0014_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
