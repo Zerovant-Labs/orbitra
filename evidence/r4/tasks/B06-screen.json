@@ -1,0 +1,23 @@
+{
+  "packet": "B06-screen",
+  "lane": "E08",
+  "base_sha": "0ae4f6b074801fedcbf46f5f8057eb2ca6fa7692",
+  "commands": [
+    {
+      "cmd": "bash scripts/verify-worker.sh E08",
+      "result": "rc=0 (typecheck, production build, web tests including tests/e08/SCRNc.spec.ts)"
+    }
+  ],
+  "route_added": "/app/settlement",
+  "migration": "None. New screen only; old readers unaffected.",
+  "limitations": [
+    "No list route for plans: ids are entered by hand."
+  ],
+  "unavailable": [
+    "Named cases (Stage A set) not replayed through the screen against a live service",
+    "browser walkthrough",
+    "separate-session peer reproduction",
+    "C2 CI on final candidate"
+  ],
+  "start_gate": "waived for local work (D-072)"
+}
