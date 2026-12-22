@@ -43,6 +43,7 @@ contract OrbitraTestOFT {
     error ZeroAmount();
     error InsufficientBalance();
     error InsufficientAllowance();
+    error NativeValueForbidden();
 
     event Transfer(address indexed from, address indexed to, uint256 value);
     event Approval(address indexed owner, address indexed spender, uint256 value);
@@ -65,6 +66,9 @@ contract OrbitraTestOFT {
                 abi.encodeWithSignature("setDelegate(address)", _delegate)
             );
             if (!ok) revert InvalidEndpoint();
+        } else if (_endpoint != SEPOLIA_ENDPOINT) {
+            // An endpoint without code could be a key holder able to mint without backing.
+            revert InvalidEndpoint();
         }
     }
 
@@ -107,6 +111,8 @@ contract OrbitraTestOFT {
         bytes calldata
     ) external payable {
         if (msg.sender != endpoint) revert InvalidEndpoint();
+        // Orbitra options request zero value and nothing here can pay native funds out.
+        if (msg.value != 0) revert NativeValueForbidden();
         if (_origin.srcEid != STELLAR_EID) revert InvalidSrcEid();
         if (peerStellar == bytes32(0) || _origin.sender != peerStellar) revert InvalidPeer();
         if (
