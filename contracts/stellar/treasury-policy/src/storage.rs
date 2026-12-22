@@ -99,6 +99,52 @@ pub struct Rules {
     pub approvers: Vec<Address>,
 }
 
+/// GOV-02: a queued policy version. Loosening waits `LOOSEN_DELAY_SECS`; tightening is immediate
+/// once the admin quorum signs. Any admin may veto, which blocks activation until cancelled.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PendingPolicy {
+    pub version: u32,
+    pub rules: Rules,
+    pub digest: BytesN<32>,
+    pub queued_at: u64,
+    pub not_before: u64,
+    pub loosening: bool,
+    pub vetoed: bool,
+}
+
+pub const LOOSEN_DELAY_SECS: u64 = 86_400;
+
+/// True unless `new` is provably no wider than `old` on every axis. Mixed changes count as
+/// loosening; anything not comparable (asset change) also fails closed to loosening.
+pub fn rules_loosen(old: &Rules, new: &Rules) -> bool {
+    fn superset<
+        T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>
+            + soroban_sdk::IntoVal<Env, soroban_sdk::Val>
+            + Clone
+            + PartialEq,
+    >(
+        old: &Vec<T>,
+        new: &Vec<T>,
+    ) -> bool {
+        new.iter().any(|x| !old.contains(&x))
+    }
+    new.asset != old.asset
+        || new.start < old.start
+        || new.end > old.end
+        || new.per_intent > old.per_intent
+        || new.daily > old.daily
+        || new.exposure > old.exposure
+        || new.fee_cap > old.fee_cap
+        || new.native_cap > old.native_cap
+        || new.minimum < old.minimum
+        || new.threshold < old.threshold
+        || superset(&old.routes, &new.routes)
+        || superset(&old.beneficiaries, &new.beneficiaries)
+        || superset(&old.actions, &new.actions)
+        || superset(&old.approvers, &new.approvers)
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Grant {
@@ -231,6 +277,7 @@ pub enum DataKey {
     HoldV2(BytesN<32>),
     CfgThreshold,
     CfgSeq,
+    Pending,
 }
 
 #[contractevent(topics = ["orb1", "Initialized"])]
@@ -452,6 +499,14 @@ pub trait PolicyBackend {
         Err(ContractError::State)
     }
     fn emit_route_pause_changed(&mut self, _route: u32, _paused: bool) {}
+
+    // GOV-02: queued policy. Defaults model a legacy backend with no queue.
+    fn get_pending(&self) -> Result<Option<PendingPolicy>, ContractError> {
+        Ok(None)
+    }
+    fn set_pending(&mut self, _pending: Option<&PendingPolicy>) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
 
     // GOV-01: admin quorum for critical config. Defaults model a legacy backend: threshold 1, no sequence.
     fn cfg_threshold(&self) -> Result<u32, ContractError> {
@@ -819,6 +874,18 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             .storage()
             .instance()
             .set(&DataKey::Guardians, guardians);
+        Ok(())
+    }
+
+    fn get_pending(&self) -> Result<Option<PendingPolicy>, ContractError> {
+        Ok(self.env.storage().instance().get(&DataKey::Pending))
+    }
+
+    fn set_pending(&mut self, pending: Option<&PendingPolicy>) -> Result<(), ContractError> {
+        match pending {
+            Some(p) => self.env.storage().instance().set(&DataKey::Pending, p),
+            None => self.env.storage().instance().remove(&DataKey::Pending),
+        }
         Ok(())
     }
 

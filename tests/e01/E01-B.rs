@@ -5,10 +5,11 @@ use crate::dispatch::{
     exec_pause_route, exec_set_cfg_threshold, exec_set_guardians, exec_set_pause, exec_set_rails,
     exec_unpause_route, CFG_ACTION_SET_THRESHOLD,
 };
+use crate::storage::rules_loosen;
 use crate::storage::{
     address_strkey_bytes, compute_intent_digest, compute_intent_digest_v2, compute_policy_digest,
-    BoundIntent, ContractError, DataKey, Grant, IntentV2Tail, LegV2, PolicyBackend, Rules,
-    StoredGrant, ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER, LEDGERS_PER_DAY,
+    BoundIntent, ContractError, DataKey, Grant, IntentV2Tail, LegV2, PendingPolicy, PolicyBackend,
+    Rules, StoredGrant, ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER, LEDGERS_PER_DAY,
     MAINNET_DISK_READ_BYTES_80, MAINNET_DISK_READ_ENTRIES_80, MAINNET_ENTRY_BYTES_80,
     MAINNET_EVENTS_BYTES_80, MAINNET_INSTRUCTIONS_80, MAINNET_KEY_BYTES_80, MAINNET_MEM_BYTES_80,
     MAINNET_WRITE_BYTES_80, MAINNET_WRITE_ENTRIES_80, OUTCOME_ABSENT, OUTCOME_HELD, OUTCOME_VOID,
@@ -19,6 +20,10 @@ use crate::{
     exec_activate, exec_approve, exec_approve_funding, exec_approve_v2, exec_budget,
     exec_constructor, exec_delegate, exec_expire, exec_outcome, exec_policy, exec_reserve,
     exec_reserve_v2, exec_void,
+};
+use crate::{
+    exec_activate_pending, exec_cancel_pending, exec_queue_policy, exec_veto_pending,
+    CFG_ACTION_ACTIVATE_POLICY,
 };
 use soroban_sdk::{Address, Bytes, BytesN, Env, Vec};
 use std::collections::{BTreeMap, BTreeSet};
@@ -144,6 +149,7 @@ impl SimKey {
             | DataKey::RoutePause
             | DataKey::CfgThreshold
             | DataKey::CfgSeq
+            | DataKey::Pending
             | DataKey::PrevWasm => panic!("instance keys are not stored in persistent storage"),
         }
     }
@@ -274,6 +280,7 @@ struct SimBackend {
     route_mask: u32,
     cfg_threshold: u32,
     cfg_seq: u64,
+    pending: Option<PendingPolicy>,
     hold_rails: BTreeMap<[u8; 32], u64>,
     epoch: Option<BytesN<32>>,
     current_version: u32,
@@ -312,6 +319,7 @@ impl SimBackend {
             route_mask: 0,
             cfg_threshold: 1,
             cfg_seq: 0,
+            pending: None,
             hold_rails: BTreeMap::new(),
             epoch: None,
             current_version: 0,
@@ -718,6 +726,15 @@ impl PolicyBackend for SimBackend {
 
     fn set_guardians(&mut self, guardians: &Vec<Address>) -> Result<(), ContractError> {
         self.guardians = Some(guardians.clone());
+        Ok(())
+    }
+
+    fn get_pending(&self) -> Result<Option<PendingPolicy>, ContractError> {
+        Ok(self.pending.clone())
+    }
+
+    fn set_pending(&mut self, pending: Option<&PendingPolicy>) -> Result<(), ContractError> {
+        self.pending = pending.cloned();
         Ok(())
     }
 
@@ -2696,4 +2713,126 @@ fn gov_01_expired_or_overlong_config_approval_is_refused() {
         exec_cfg_approve(&mut f.backend, f.admin1.clone(), d, NOW_TS + 8 * 86_400),
         Err(ContractError::Expired)
     );
+}
+
+// GOV-02: loosening waits 86400s, tightening does not, mixed counts as loosening, veto blocks.
+fn gov02_setup() -> (Fixture, Rules) {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let cur = f.backend.peek_policy(1).unwrap().unwrap();
+    // Two of two admins must sign activation.
+    let payload = f
+        .env
+        .crypto()
+        .sha256(&Bytes::from_array(&f.env, &2u32.to_be_bytes()))
+        .to_bytes();
+    let d = cfg_digest_for(&f.backend, CFG_ACTION_SET_THRESHOLD, &payload).unwrap();
+    exec_cfg_approve(&mut f.backend, f.admin1.clone(), d, NOW_TS + 3_600).unwrap();
+    exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), 2).unwrap();
+    (f, cur)
+}
+
+fn gov02_sign(f: &mut Fixture, pending_digest: &BytesN<32>) {
+    let d = cfg_digest_for(&f.backend, CFG_ACTION_ACTIVATE_POLICY, pending_digest).unwrap();
+    let until = f.backend.timestamp + 3 * 86_400;
+    exec_cfg_approve(&mut f.backend, f.admin1.clone(), d.clone(), until).unwrap();
+    exec_cfg_approve(&mut f.backend, f.admin2.clone(), d, until).unwrap();
+}
+
+#[test]
+fn gov_02_loosening_waits_86400_seconds_then_activates_after_quorum() {
+    let (mut f, cur) = gov02_setup();
+    let mut loose = cur.clone();
+    loose.per_intent += 1;
+    // Direct activation of a looser policy is refused: it must be queued.
+    assert_eq!(
+        exec_activate(&mut f.backend, f.admin1.clone(), 2, loose.clone()),
+        Err(ContractError::State)
+    );
+    exec_queue_policy(&mut f.backend, f.admin1.clone(), 2, loose).unwrap();
+    let p = f.backend.get_pending().unwrap().unwrap();
+    assert!(p.loosening);
+    assert_eq!(p.not_before, NOW_TS + 86_400);
+    gov02_sign(&mut f, &p.digest);
+
+    f.backend.timestamp = NOW_TS + 86_399;
+    assert_eq!(
+        exec_activate_pending(&mut f.backend, f.admin1.clone()),
+        Err(ContractError::State)
+    );
+    f.backend.timestamp = NOW_TS + 86_400;
+    exec_activate_pending(&mut f.backend, f.admin1.clone()).unwrap();
+    assert_eq!(f.backend.get_current_version().unwrap(), 2);
+    assert!(f.backend.get_pending().unwrap().is_none());
+}
+
+#[test]
+fn gov_02_activation_needs_quorum_even_after_delay() {
+    let (mut f, cur) = gov02_setup();
+    let mut loose = cur.clone();
+    loose.daily += 1;
+    exec_queue_policy(&mut f.backend, f.admin1.clone(), 2, loose).unwrap();
+    let p = f.backend.get_pending().unwrap().unwrap();
+    let d = cfg_digest_for(&f.backend, CFG_ACTION_ACTIVATE_POLICY, &p.digest).unwrap();
+    exec_cfg_approve(&mut f.backend, f.admin1.clone(), d, NOW_TS + 3 * 86_400).unwrap();
+    f.backend.timestamp = NOW_TS + 86_400;
+    assert_eq!(
+        exec_activate_pending(&mut f.backend, f.admin1.clone()),
+        Err(ContractError::Auth)
+    );
+}
+
+#[test]
+fn gov_02_mixed_change_is_loosening_and_tightening_is_immediate() {
+    let (mut f, cur) = gov02_setup();
+    let mut mixed = cur.clone();
+    mixed.per_intent -= 1; // tighter
+    mixed.daily += 1; // looser
+    assert!(rules_loosen(&cur, &mixed));
+    let mut tight = cur.clone();
+    tight.per_intent -= 1;
+    tight.minimum += 1;
+    assert!(!rules_loosen(&cur, &tight));
+    exec_queue_policy(&mut f.backend, f.admin1.clone(), 2, mixed).unwrap();
+    assert!(f.backend.get_pending().unwrap().unwrap().loosening);
+    exec_cancel_pending(&mut f.backend, f.admin2.clone()).unwrap();
+
+    exec_queue_policy(&mut f.backend, f.admin1.clone(), 2, tight).unwrap();
+    let p = f.backend.get_pending().unwrap().unwrap();
+    assert!(!p.loosening);
+    assert_eq!(p.not_before, NOW_TS);
+    gov02_sign(&mut f, &p.digest);
+    exec_activate_pending(&mut f.backend, f.admin1.clone()).unwrap();
+    assert_eq!(f.backend.get_current_version().unwrap(), 2);
+}
+
+#[test]
+fn gov_02_veto_blocks_activation_until_cancelled() {
+    let (mut f, cur) = gov02_setup();
+    let mut loose = cur.clone();
+    loose.fee_cap += 1;
+    let outsider = make_account(&f.env, 62);
+    exec_queue_policy(&mut f.backend, f.admin1.clone(), 2, loose.clone()).unwrap();
+    assert_eq!(
+        exec_veto_pending(&mut f.backend, outsider.clone()),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(
+        exec_cancel_pending(&mut f.backend, outsider),
+        Err(ContractError::Auth)
+    );
+    exec_veto_pending(&mut f.backend, f.admin2.clone()).unwrap();
+    let p = f.backend.get_pending().unwrap().unwrap();
+    gov02_sign(&mut f, &p.digest);
+    f.backend.timestamp = NOW_TS + 86_400;
+    assert_eq!(
+        exec_activate_pending(&mut f.backend, f.admin1.clone()),
+        Err(ContractError::State)
+    );
+    // A second queue is refused while one is pending; cancel clears it.
+    assert_eq!(
+        exec_queue_policy(&mut f.backend, f.admin1.clone(), 2, loose),
+        Err(ContractError::State)
+    );
+    exec_cancel_pending(&mut f.backend, f.admin1.clone()).unwrap();
+    assert!(f.backend.get_pending().unwrap().is_none());
 }
