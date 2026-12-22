@@ -12,6 +12,7 @@ use crate::treasury::{
     api_error, append_audit, auth_mutation, auth_read_fresh, check_treasury_exists,
     derive_scoped_hash, lookup_idem, parse_canonical_amount, parse_hex32,
     parse_rfc3339_utc_seconds, save_idem, state_conflict, AppState, AuthMutation, BackendState,
+    IdemClaim,
 };
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
@@ -645,6 +646,10 @@ pub(crate) fn refused_signature(e: &RegistryError, t: &str) -> ApiError {
     )
 }
 
+fn claim_error(e: &str, t: &str) -> ApiError {
+    crate::suppliers::idem_error(e, t).unwrap_or_else(|| ApiError::dependency_unavailable(t))
+}
+
 /// An authenticated, in-scope, not yet replayed mutation of one treasury.
 pub(crate) struct Write {
     pub ctx: AuthMutation,
@@ -694,6 +699,22 @@ pub(crate) async fn begin<T: serde::de::DeserializeOwned>(
 }
 
 impl Write {
+    /// The effect's transaction: the idempotency key commits or rolls back with it, so no other
+    /// instance can apply it again.
+    pub(crate) async fn tx(&self, state: &AppState, t: &str) -> Result<Tx, ApiError> {
+        let mut tx = org_tx(backend(state, t)?, &self.org, t).await?;
+        if let Some(claim) = self.claim(state) {
+            crate::pg::claim_idem(&mut tx, &claim)
+                .await
+                .map_err(|e| claim_error(&e, t))?;
+        }
+        Ok(tx)
+    }
+
+    fn claim(&self, state: &AppState) -> Option<IdemClaim> {
+        self.ctx.idem_claim(&state.auth, self.op)
+    }
+
     /// Called after the module's transaction committed: audit, remember the response, answer.
     pub(crate) fn finish(
         self,
@@ -940,7 +961,7 @@ async fn create_source(
         return Err(ApiError::invalid_request(t));
     }
     let id = state.auth.new_uuid();
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     let n = sqlx::query(
         "INSERT INTO orb_evidence_source (id, org_id, treasury_id, name, operator, correlation_group, field_map, created_by, created_at) \
          VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7::jsonb, $8::uuid, to_timestamp($9::double precision)) \
@@ -1073,7 +1094,7 @@ async fn create_key(
     if !is_valid_uuid_v4(&source) || !key_id_ok || !key_ok {
         return Err(ApiError::invalid_request(t));
     }
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     let known: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM orb_evidence_source WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND id = $3::uuid)",
     )
@@ -1153,7 +1174,7 @@ async fn revoke_key(
     if at > w.now || !text_ok(&body.reason, 200) {
         return Err(ApiError::invalid_request(t));
     }
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     lock_treasury(&mut tx, &treasury, t).await?;
     let key = load_key(&mut tx, &w.org, &treasury, &source, &key_id, t).await?;
     let mut reg = key.registry().map_err(|e| refused_signature(&e, t))?;
@@ -1317,7 +1338,7 @@ async fn submit_evidence(
     {
         return Err(ApiError::invalid_request(t));
     }
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     lock_treasury(&mut tx, &treasury, t).await?;
     let key = load_key(&mut tx, &w.org, &treasury, &body.source_id, &body.key_id, t).await?;
     key.check(external_id, &signed.root, &sig, signed_at, w.now)
@@ -1542,7 +1563,7 @@ async fn attest(
     };
     let sig = parse_signature(&body.signature, t)?;
     let signed_at = parse_time(&body.signed_at, t)?;
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     lock_treasury(&mut tx, &treasury, t).await?;
     let rec = load_record(&mut tx, &w.org, &treasury, &evidence, t).await?;
     let key = load_key(&mut tx, &w.org, &treasury, &body.source_id, &body.key_id, t).await?;
@@ -1842,7 +1863,7 @@ async fn review_evidence(
     if !text_ok(&body.reason, 200) {
         return Err(ApiError::invalid_request(t));
     }
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     lock_treasury(&mut tx, &treasury, t).await?;
     let rec = load_record(&mut tx, &w.org, &treasury, &evidence, t).await?;
     let (status, kind) = match body.action {
@@ -1918,7 +1939,7 @@ async fn publish_rule(
     if !(2..=10).contains(&body.threshold) {
         return Err(ApiError::invalid_request(t));
     }
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     lock_treasury(&mut tx, &treasury, t).await?;
     let current: i32 = sqlx::query_scalar(
         "SELECT coalesce(max(revision), 0) FROM orb_evidence_rule WHERE org_id = $1::uuid AND treasury_id = $2::uuid",
@@ -1996,7 +2017,7 @@ async fn accept_for_invoice(
     if !is_valid_uuid_v4(&invoice) {
         return Err(ApiError::invalid_request(t));
     }
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     lock_treasury(&mut tx, &treasury, t).await?;
     let (_, threshold, mut book) =
         load_obligations(&mut tx, &w.org, &treasury, Some(&invoice), None, t)
@@ -2159,14 +2180,21 @@ async fn consume_payment(
         b.pg.as_ref()
             .ok_or_else(|| ApiError::dependency_unavailable(t))?;
     let outcome = pg
-        .consume_payment(&w.org, payment, asset, amount, version)
+        .consume_payment(
+            &w.org,
+            payment,
+            asset,
+            amount,
+            version,
+            w.claim(&state).as_ref(),
+        )
         .await
-        .map_err(|_| ApiError::dependency_unavailable(t))?;
+        .map_err(|e| claim_error(&e, t))?;
     let outcome = match outcome {
         crate::pg::PaymentOutcome::Consumed => "CONSUMED",
         crate::pg::PaymentOutcome::Duplicate => "DUPLICATE",
         crate::pg::PaymentOutcome::Disputed => {
-            let mut tx = org_tx(b, &w.org, t).await?;
+            let mut tx = w.tx(&state, t).await?;
             lock_treasury(&mut tx, &treasury, t).await?;
             open_review(&mut tx, &w, &evidence, "PAYMENT_AMOUNT_CONFLICT", t).await?;
             tx.commit().await.map_err(db(t))?;
@@ -2462,7 +2490,7 @@ async fn create_grant(
         return Err(ApiError::invalid_request(t));
     }
     let ids: Vec<String> = ids.into_iter().collect();
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     lock_treasury(&mut tx, &treasury, t).await?;
     let known: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM orb_evidence_record WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND id = ANY($3::text[]::uuid[])",
@@ -2559,7 +2587,7 @@ async fn revoke_grant(
     if !is_valid_uuid_v4(&grant) || !text_ok(&body.reason, 200) {
         return Err(ApiError::invalid_request(t));
     }
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     lock_treasury(&mut tx, &treasury, t).await?;
     revoke_grants(&mut tx, &w, "id", &grant, t).await?;
     let at: Option<i64> = sqlx::query_scalar(

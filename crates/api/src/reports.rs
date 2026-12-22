@@ -909,9 +909,12 @@ pub async fn create_share(
         revoked: false,
     };
     if let Some(pg) = &backend.pg {
-        pg.insert_share(&rec)
+        pg.insert_share(&rec, ctx.idem_claim(auth, "createShare").as_ref())
             .await
-            .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+            .map_err(|e| {
+                crate::suppliers::idem_error(&e, trace_id)
+                    .unwrap_or_else(|| ApiError::dependency_unavailable(trace_id))
+            })?;
     } else {
         share_map(backend)
             .lock()
@@ -977,9 +980,13 @@ pub async fn revoke_share(
             receipt_id,
             &ctx.session.user.id,
             auth.now_secs(),
+            ctx.idem_claim(auth, "revokeShare").as_ref(),
         )
         .await
-        .map_err(|_| ApiError::dependency_unavailable(trace_id))?
+        .map_err(|e| {
+            crate::suppliers::idem_error(&e, trace_id)
+                .unwrap_or_else(|| ApiError::dependency_unavailable(trace_id))
+        })?
     } else {
         let m = share_map(backend);
         let mut g = m.lock().await;

@@ -133,7 +133,7 @@ async fn call(
                 return Err(ApiError::invalid_request(t));
             }
             let id = state.auth.new_uuid();
-            let mut tx = org_tx(b, &w.org, t).await?;
+            let mut tx = w.tx(&state, t).await?;
             sqlx::query(
                 "INSERT INTO orb_tool_proposal (id, org_id, treasury_id, actor_id, tool, args, created_at) \
                  VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6::jsonb, $7)",

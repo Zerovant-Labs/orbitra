@@ -615,6 +615,7 @@ impl PgStore {
         asset: &str,
         amount: &str,
         provider_version: &str,
+        claim: Option<&IdemClaim>,
     ) -> Result<PaymentOutcome, String> {
         let mut tx = self
             .pool
@@ -622,6 +623,9 @@ impl PgStore {
             .await
             .map_err(|e| format!("consume begin: {e}"))?;
         normalize_tx(&mut tx, org_id).await?;
+        if let Some(claim) = claim {
+            claim_idem(&mut tx, claim).await?;
+        }
         let inserted = sqlx::query(
             "INSERT INTO orb_payment_consumption (org_id, stable_payment_id, asset, amount, first_provider_version, state) \
              VALUES ($1::uuid, $2, $3, $4::numeric, $5, 'CONSUMED') ON CONFLICT (org_id, stable_payment_id) DO NOTHING",
@@ -757,13 +761,20 @@ impl PgStore {
     }
 
     /// Persist one operator-approved share. The token itself is never stored, only its digest.
-    pub async fn insert_share(&self, r: &crate::reports::ShareRec) -> Result<(), String> {
+    pub async fn insert_share(
+        &self,
+        r: &crate::reports::ShareRec,
+        claim: Option<&IdemClaim>,
+    ) -> Result<(), String> {
         let mut tx = self
             .pool
             .begin()
             .await
             .map_err(|e| format!("share begin: {e}"))?;
         normalize_tx(&mut tx, &r.org_id).await?;
+        if let Some(claim) = claim {
+            claim_idem(&mut tx, claim).await?;
+        }
         sqlx::query(
             "INSERT INTO orb_share (receipt_id, org_id, treasury_id, intent_id, token_digest, actor_id, \
                consent_id, projection, created_at, expires_at) \
@@ -794,6 +805,7 @@ impl PgStore {
         receipt_id: &str,
         actor_id: &str,
         now_secs: u64,
+        claim: Option<&IdemClaim>,
     ) -> Result<bool, String> {
         let mut tx = self
             .pool
@@ -801,6 +813,9 @@ impl PgStore {
             .await
             .map_err(|e| format!("revoke begin: {e}"))?;
         normalize_tx(&mut tx, org_id).await?;
+        if let Some(claim) = claim {
+            claim_idem(&mut tx, claim).await?;
+        }
         let n = sqlx::query(
             "UPDATE orb_share SET revoked_at = COALESCE(revoked_at, to_timestamp($4::double precision)), \
                revoked_by = COALESCE(revoked_by, $5::uuid) \
@@ -815,9 +830,12 @@ impl PgStore {
         .await
         .map_err(|e| format!("revoke share: {e}"))?
         .rows_affected();
-        tx.commit()
-            .await
-            .map_err(|e| format!("revoke commit: {e}"))?;
+        // Nothing revoked: roll the key back too, so a repeat gets the same answer.
+        if n == 1 {
+            tx.commit()
+                .await
+                .map_err(|e| format!("revoke commit: {e}"))?;
+        }
         Ok(n == 1)
     }
 
@@ -1181,6 +1199,23 @@ impl PgStore {
         normalize_tx(&mut tx, org_id).await?;
         if let Some(claim) = &d.claim {
             claim_idem(&mut tx, claim).await?;
+        }
+        if let Some(b) = &d.batch {
+            sqlx::query(
+                "INSERT INTO orb_invoice_batch (id, org_id, treasury_id, digest, results, created_by, \
+                 created_at) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb, $6::uuid, $7) \
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(&b.id)
+            .bind(org_id)
+            .bind(&b.treasury_id)
+            .bind(&b.digest)
+            .bind(&b.results)
+            .bind(&b.created_by)
+            .bind(b.created_at)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("invoice batch insert: {e}"))?;
         }
         for s in &d.suppliers {
             let x = &s.supplier;
@@ -4732,7 +4767,7 @@ pub(crate) const IDEM_MISMATCH: &str = "IDEMPOTENCY_MISMATCH";
 
 /// Claim the key inside the caller's transaction, so it commits or rolls back with the effect and no
 /// other process can apply it again.
-async fn claim_idem(
+pub(crate) async fn claim_idem(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     c: &IdemClaim,
 ) -> Result<(), String> {
