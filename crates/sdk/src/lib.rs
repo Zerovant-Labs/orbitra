@@ -55,6 +55,31 @@ pub enum FailureKind {
     Other,
 }
 
+/// Treasury policy contract error: its name and the API error code it means; mirrors CONTRACT_ERRORS in the TypeScript SDK.
+pub fn contract_error(code: u32) -> Option<(&'static str, ErrorCode)> {
+    Some(match code {
+        1 => ("Auth", ErrorCode::Forbidden),
+        2 => ("Version", ErrorCode::StateConflict),
+        3 => ("Paused", ErrorCode::StateConflict),
+        4 => ("Expired", ErrorCode::StateConflict),
+        5 => ("Route", ErrorCode::UnsupportedRoute),
+        6 => ("Amount", ErrorCode::InvalidAmount),
+        7 => ("Budget", ErrorCode::PolicyDenied),
+        8 => ("Approval", ErrorCode::Forbidden),
+        9 => ("Replay", ErrorCode::StateConflict),
+        10 => ("Recipient", ErrorCode::PolicyDenied),
+        11 => ("Fee", ErrorCode::PolicyDenied),
+        12 => ("Evidence", ErrorCode::InvalidProof),
+        13 => ("State", ErrorCode::StateConflict),
+        14 => ("Provider", ErrorCode::DependencyUnavailable),
+        15 => ("Capacity", ErrorCode::PolicyDenied),
+        16 => ("Resource", ErrorCode::DependencyUnavailable),
+        17 => ("Leg", ErrorCode::InvalidRequest),
+        18 => ("Quote", ErrorCode::StaleQuote),
+        _ => return None,
+    })
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HttpRequest {
     pub method: HttpMethod,
@@ -4495,6 +4520,27 @@ mod tests {
             "DEPENDENCY_UNAVAILABLE"
         );
         assert!(foundation_status().is_err());
+    }
+
+    #[test]
+    fn contract_errors_match_contract_enum() {
+        let src = include_str!("../../../contracts/stellar/treasury-policy/src/storage.rs");
+        let body = src.split("pub enum ContractError {").nth(1).expect("enum");
+        let want: Vec<(u32, &str)> = body
+            .split('}')
+            .next()
+            .expect("enum body")
+            .split(',')
+            .filter_map(|l| l.trim().split_once(" = "))
+            .map(|(name, code)| (code.parse().expect("code"), name))
+            .collect();
+        let got: Vec<(u32, &str)> = (0..=100)
+            .filter_map(|c| contract_error(c).map(|(name, _)| (c, name)))
+            .collect();
+        assert_eq!(got.len(), 18);
+        assert_eq!(got, want);
+        assert_eq!(contract_error(17), Some(("Leg", ErrorCode::InvalidRequest)));
+        assert_eq!(contract_error(18), Some(("Quote", ErrorCode::StaleQuote)));
     }
 
     #[test]

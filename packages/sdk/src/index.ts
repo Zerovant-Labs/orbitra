@@ -2199,6 +2199,28 @@ export function failureKind(code: string): FailureKind {
   }
 }
 
+/** Treasury policy contract error codes and the API error code each one means; mirrors contract_error() in the Rust SDK. */
+export const CONTRACT_ERRORS: Readonly<Record<number, { readonly name: string; readonly code: ErrorCode } | undefined>> = {
+  1: { name: "Auth", code: "FORBIDDEN" },
+  2: { name: "Version", code: "STATE_CONFLICT" },
+  3: { name: "Paused", code: "STATE_CONFLICT" },
+  4: { name: "Expired", code: "STATE_CONFLICT" },
+  5: { name: "Route", code: "UNSUPPORTED_ROUTE" },
+  6: { name: "Amount", code: "INVALID_AMOUNT" },
+  7: { name: "Budget", code: "POLICY_DENIED" },
+  8: { name: "Approval", code: "FORBIDDEN" },
+  9: { name: "Replay", code: "STATE_CONFLICT" },
+  10: { name: "Recipient", code: "POLICY_DENIED" },
+  11: { name: "Fee", code: "POLICY_DENIED" },
+  12: { name: "Evidence", code: "INVALID_PROOF" },
+  13: { name: "State", code: "STATE_CONFLICT" },
+  14: { name: "Provider", code: "DEPENDENCY_UNAVAILABLE" },
+  15: { name: "Capacity", code: "POLICY_DENIED" },
+  16: { name: "Resource", code: "DEPENDENCY_UNAVAILABLE" },
+  17: { name: "Leg", code: "INVALID_REQUEST" },
+  18: { name: "Quote", code: "STALE_QUOTE" },
+};
+
 /** Sandbox URL guard (REL-19): only sandbox:// is reachable; signing, wallet, RPC and credentialed requests are refused. */
 export function assertSandboxRequest(url: string, headers: Record<string, string> = {}): void {
   if (!url.startsWith("sandbox://")) throw new Error("Sandbox refuses non-sandbox URLs.");

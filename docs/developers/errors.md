@@ -24,7 +24,28 @@ All API failures return the canonical `Error` schema (`code`, `message`, `nextSt
 
 ## Expected result
 
-Contract errors `1..16` map deterministically into the same HTTP status codes.
+Treasury policy contract errors `1..18` map to API codes through `CONTRACT_ERRORS` in `@orbitra/sdk` and `contract_error` in `orbitra_sdk`. The API does not return contract codes itself.
+
+| Contract code | Name | API code |
+|---|---|---|
+| 1 | `Auth` | `FORBIDDEN` |
+| 2 | `Version` | `STATE_CONFLICT` |
+| 3 | `Paused` | `STATE_CONFLICT` |
+| 4 | `Expired` | `STATE_CONFLICT` |
+| 5 | `Route` | `UNSUPPORTED_ROUTE` |
+| 6 | `Amount` | `INVALID_AMOUNT` |
+| 7 | `Budget` | `POLICY_DENIED` |
+| 8 | `Approval` | `FORBIDDEN` |
+| 9 | `Replay` | `STATE_CONFLICT` |
+| 10 | `Recipient` | `POLICY_DENIED` |
+| 11 | `Fee` | `POLICY_DENIED` |
+| 12 | `Evidence` | `INVALID_PROOF` |
+| 13 | `State` | `STATE_CONFLICT` |
+| 14 | `Provider` | `DEPENDENCY_UNAVAILABLE` |
+| 15 | `Capacity` | `POLICY_DENIED` |
+| 16 | `Resource` | `DEPENDENCY_UNAVAILABLE` |
+| 17 | `Leg` | `INVALID_REQUEST` |
+| 18 | `Quote` | `STALE_QUOTE` |
 
 ## Failure path
 

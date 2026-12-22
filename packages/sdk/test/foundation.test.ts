@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  CONTRACT_ERRORS,
   DEFAULT_TERMINAL_STATUSES,
   IdempotencyGuard,
   IntentPoller,
@@ -174,4 +176,18 @@ test("pollIntent reaches TERMINAL, stops on RECOVERABLE when enabled, backs off,
   });
   assert.equal(timedOut.stopReason, "TIMEOUT");
   assert.ok(c5.elapsed() >= 12_000);
+});
+
+test("CONTRACT_ERRORS matches the treasury policy contract enum", () => {
+  const src = readFileSync(
+    new URL("../../../contracts/stellar/treasury-policy/src/storage.rs", import.meta.url),
+    "utf8",
+  );
+  const body = /pub enum ContractError \{([^}]*)\}/.exec(src)![1]!;
+  const want = [...body.matchAll(/(\w+) = (\d+),/g)].map((m) => [m[2], m[1]]);
+  assert.equal(want.length, 18);
+  assert.deepEqual(Object.entries(CONTRACT_ERRORS).map(([n, e]) => [n, e!.name]), want);
+  assert.equal(CONTRACT_ERRORS[17]?.code, "INVALID_REQUEST");
+  assert.equal(CONTRACT_ERRORS[18]?.code, "STALE_QUOTE");
+  assert.equal(CONTRACT_ERRORS[19], undefined);
 });
