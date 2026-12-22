@@ -5248,4 +5248,244 @@ mod ent_c04 {
             Err(ErpError::BadSignature)
         );
     }
+
+    const SECRET: [u8; 32] = [7; 32];
+    const CHALLENGE: [u8; 32] = [9; 32];
+    const DELIVERY: &str = "00000000-0000-4000-8000-0000000c0401";
+
+    fn endpoint() -> Endpoint {
+        Endpoint::register(
+            "https://hooks.example.com/in?t=tok",
+            SECRET,
+            CHALLENGE,
+            1_000,
+        )
+        .unwrap()
+    }
+
+    fn ips(list: &[&str]) -> Vec<std::net::IpAddr> {
+        list.iter().map(|s| s.parse().unwrap()).collect()
+    }
+
+    #[test]
+    fn rel_14_no_target_until_the_endpoint_proves_ownership_before_expiry() {
+        let good = ips(&["93.184.215.14"]);
+        let answer = ownership_answer(&SECRET, &CHALLENGE);
+        let mut e = endpoint();
+        assert_eq!(e.target(&good), Err(WebhookError::OwnershipNotProven));
+        let echo = crate::auth::hex_lower(&CHALLENGE);
+        for (status, body) in [
+            (200, echo.as_str()),
+            (200, ""),
+            (302, &answer),
+            (500, &answer),
+        ] {
+            assert_eq!(
+                e.verify_ownership(status, body, 1_001),
+                Err(WebhookError::OwnershipNotProven)
+            );
+        }
+        assert_eq!(
+            e.verify_ownership(200, &answer, 1_000 + CHALLENGE_TTL_SECS),
+            Err(WebhookError::ChallengeExpired)
+        );
+        assert!(e.target(&good).is_err());
+        e.verify_ownership(200, &answer, 999 + CHALLENGE_TTL_SECS)
+            .unwrap();
+        let (url, host, addr) = e.target(&good).unwrap();
+        assert_eq!(url, "https://hooks.example.com/in?t=tok");
+        assert_eq!(host, "hooks.example.com");
+        assert_eq!(addr.to_string(), "93.184.215.14:443");
+        let shown = format!("{e:?}");
+        assert!(!shown.contains("tok") && !shown.contains('7'), "{shown}");
+    }
+
+    #[test]
+    fn rel_14_private_local_metadata_and_mapped_targets_are_refused() {
+        for url in [
+            "http://hooks.example.com/",
+            "https://hooks.example.com:8443/",
+            "https://user:pw@hooks.example.com/",
+            "https://hooks.example.com/#x",
+            "https://127.0.0.1/",
+            "https://2130706433/",
+            "https://0x7f.1/",
+            "https://0177.0.0.1/",
+            "https://[::1]/",
+            "https://93.184.215.14/",
+            "ftp://hooks.example.com/",
+            "not a url",
+        ] {
+            assert_eq!(
+                Endpoint::register(url, SECRET, CHALLENGE, 0).unwrap_err(),
+                WebhookError::InvalidUrl,
+                "{url}"
+            );
+        }
+        for ip in [
+            "0.0.0.0",
+            "10.0.0.1",
+            "100.64.0.1",
+            "100.100.100.200",
+            "127.0.0.1",
+            "127.255.255.254",
+            "168.63.129.16",
+            "169.254.169.254",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.0.0.192",
+            "192.0.2.1",
+            "192.168.1.1",
+            "198.18.0.1",
+            "198.51.100.1",
+            "203.0.113.1",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::",
+            "::1",
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
+            "::ffff:93.184.215.14",
+            "::127.0.0.1",
+            "64:ff9b::a9fe:a9fe",
+            "fe80::1",
+            "fc00::1",
+            "fd00:ec2::254",
+            "fec0::1",
+            "ff02::1",
+            "2001::1",
+            "2001:db8::1",
+            "2002:7f00:1::",
+        ] {
+            assert_eq!(
+                pin(&ips(&[ip])),
+                Err(WebhookError::ForbiddenAddress),
+                "{ip}"
+            );
+        }
+        for ip in [
+            "93.184.215.14",
+            "172.32.0.1",
+            "100.128.0.1",
+            "2606:4700::1111",
+        ] {
+            assert!(pin(&ips(&[ip])).is_ok(), "{ip}");
+        }
+        assert_eq!(pin(&[]), Err(WebhookError::ForbiddenAddress));
+        assert_eq!(
+            pin(&ips(&["93.184.215.14", "10.0.0.1"])),
+            Err(WebhookError::ForbiddenAddress),
+            "one private answer refuses the whole set"
+        );
+    }
+
+    /// Loopback only. The name does not exist in DNS, so a hit proves the pinned address was used.
+    #[tokio::test]
+    async fn rel_14_client_uses_the_pinned_address_and_follows_no_redirect() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = hits.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf).await;
+                let _ = s
+                    .write_all(b"HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .await;
+            }
+        });
+        let status = pinned_client("hooks.invalid", addr)
+            .unwrap()
+            .get(format!("http://hooks.invalid:{}/", addr.port()))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16();
+        assert_eq!(status, 302);
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let mut d = Delivery::new(0);
+        d.record(0, Some(status));
+        assert_eq!(d.state(), DeliveryState::Pending { next_at: 60 });
+    }
+
+    #[test]
+    fn rel_14_replayed_stale_and_altered_signatures_are_refused() {
+        let e = endpoint();
+        let t = 10_000;
+        let sig = e.sign(DELIVERY, t, b"{}");
+        let mut g = ReplayGuard::default();
+        let mut check =
+            |ts, body: &[u8], sig: &str, now| g.check(&SECRET, DELIVERY, ts, body, sig, now);
+        assert_eq!(check(t, b"{ }", &sig, t), Err(WebhookError::BadSignature));
+        assert_eq!(
+            check(t + 1, b"{}", &sig, t),
+            Err(WebhookError::BadSignature)
+        );
+        for now in [t + SIGNATURE_TOLERANCE_SECS, t - SIGNATURE_TOLERANCE_SECS] {
+            assert_eq!(
+                check(t, b"{}", &sig, now),
+                Err(WebhookError::StaleTimestamp)
+            );
+        }
+        let last = t + SIGNATURE_TOLERANCE_SECS - 1;
+        assert_eq!(check(t, b"{}", &sig, last), Ok(Receipt::Fresh));
+        assert_eq!(check(t, b"{}", &sig, last), Err(WebhookError::Replayed));
+        assert_eq!(
+            check(t, b"{}", &sig, last + 1),
+            Err(WebhookError::StaleTimestamp)
+        );
+        let retry = e.sign(DELIVERY, last, b"{}");
+        assert_eq!(
+            check(last, b"{}", &retry, last),
+            Ok(Receipt::AlreadyProcessed)
+        );
+        assert_eq!(
+            g.check(&SECRET, "a.1", t, b"{}", &e.sign("a.1", t, b"{}"), t),
+            Err(WebhookError::MalformedId)
+        );
+        assert_eq!(
+            g.check(&[8; 32], DELIVERY, t, b"{}", &sig, t),
+            Err(WebhookError::BadSignature)
+        );
+    }
+
+    #[test]
+    fn rel_14_thirty_day_retry_policy_on_a_simulated_clock() {
+        let start = 1_000_000;
+        let end = start + RETRY_WINDOW_SECS;
+        let mut d = Delivery::new(start);
+        let mut at = Vec::new();
+        // One poll per simulated minute, two days past the window.
+        for now in (start..end + 2 * 86_400).step_by(60) {
+            if d.due(now) {
+                at.push(now - start);
+                d.record(now, Some(503));
+            }
+        }
+        assert_eq!(d.state(), DeliveryState::DeadLetter);
+        assert_eq!(at[..7], [0, 60, 360, 2_160, 9_360, 30_960, 74_160]);
+        assert!(at[6..].windows(2).all(|w| w[1] - w[0] == 86_400));
+        assert_eq!(at.len(), 36);
+        assert_eq!(d.attempts(), 36);
+        let last = at[35];
+        assert!(last < RETRY_WINDOW_SECS && last + 86_400 >= RETRY_WINDOW_SECS);
+
+        let mut late = Delivery::new(start);
+        late.record(start, None);
+        assert!(late.clone().due(end - 1));
+        assert!(!late.due(end));
+        assert_eq!(late.state(), DeliveryState::DeadLetter);
+
+        let mut ok = Delivery::new(start);
+        ok.record(start, None);
+        assert!(!ok.due(start + 59) && ok.due(start + 60));
+        ok.record(start + 60, Some(204));
+        ok.record(start + 61, Some(500));
+        assert_eq!(ok.state(), DeliveryState::Delivered);
+        assert!(!ok.due(end - 1));
+    }
 }

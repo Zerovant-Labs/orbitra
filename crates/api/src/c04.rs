@@ -3,9 +3,11 @@
 //! both). No function here dispatches a payment or sends a webhook.
 #![allow(dead_code)]
 
+use crate::auth::{ct_eq, hex_lower, hmac_sha256};
 use crate::b08::{digest, signed_by};
 use ed25519_dalek::VerifyingKey;
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::{IpAddr, SocketAddr};
 
 // ---- B2B-11: recurring proposals ----------------------------------------------------------------
 
@@ -518,5 +520,289 @@ impl ErpInbox {
                 || gap
                 || matches!(status, Some(ErpStatus::OnHold | ErpStatus::Cancelled)),
         })
+    }
+}
+
+// ---- REL-14: outgoing webhooks ------------------------------------------------------------------
+
+pub const CHALLENGE_TTL_SECS: u64 = 600;
+pub const SIGNATURE_TOLERANCE_SECS: u64 = 300;
+pub const RETRY_WINDOW_SECS: u64 = 30 * 86_400;
+/// Delay after each failed attempt. The last value repeats until the window ends.
+const BACKOFF_SECS: [u64; 7] = [60, 300, 1_800, 7_200, 21_600, 43_200, 86_400];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebhookError {
+    /// Not a plain `https` URL with a DNS name on port 443 and no credentials or fragment.
+    InvalidUrl,
+    /// No address was resolved, or at least one is not a public internet address.
+    ForbiddenAddress,
+    ChallengeExpired,
+    OwnershipNotProven,
+    MalformedId,
+    BadSignature,
+    StaleTimestamp,
+    Replayed,
+}
+
+/// True only for public unicast addresses. IPv6 is an allow list (2000::/3 minus special blocks), so
+/// mapped, NAT64, unique-local, link-local and loopback forms are all refused.
+pub fn is_public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, c, _] = v4.octets();
+            !(matches!(a, 0 | 10 | 127 | 224..)
+                || (a == 100 && (64..128).contains(&b))
+                || (a == 169 && b == 254)
+                || (a == 172 && (16..32).contains(&b))
+                || (a == 192 && b == 168)
+                || (a == 198 && (b == 18 || b == 19))
+                || matches!(
+                    (a, b, c),
+                    (192, 0, 0) | (192, 0, 2) | (192, 88, 99) | (198, 51, 100) | (203, 0, 113)
+                )
+                // Azure platform endpoint: metadata and host services on a public address.
+                || v4.octets() == [168, 63, 129, 16])
+        }
+        IpAddr::V6(v6) => {
+            let s = v6.segments();
+            (s[0] & 0xe000) == 0x2000
+                && !(s[0] == 0x2001 && s[1] < 0x0200)
+                && !(s[0] == 0x2001 && s[1] == 0x0db8)
+                && s[0] != 0x2002
+                && !(s[0] == 0x3fff && s[1] < 0x1000)
+        }
+    }
+}
+
+/// The one address to connect to. A single non-public answer refuses the whole set.
+pub fn pin(resolved: &[IpAddr]) -> Result<SocketAddr, WebhookError> {
+    match resolved.first() {
+        Some(ip) if resolved.iter().all(|ip| is_public(*ip)) => Ok(SocketAddr::new(*ip, 443)),
+        _ => Err(WebhookError::ForbiddenAddress),
+    }
+}
+
+/// Client that connects to the pinned address whatever DNS says later, and follows no redirect.
+/// Build it for one attempt from a fresh `pin`, then discard it.
+pub fn pinned_client(host: &str, addr: SocketAddr) -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .resolve(host, addr)
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+}
+
+pub struct Endpoint {
+    url: String,
+    host: String,
+    secret: [u8; 32],
+    challenge: [u8; 32],
+    challenge_expires_at: u64,
+    verified: bool,
+}
+
+/// Never prints the secret, the challenge or the URL, which may hold a token.
+impl std::fmt::Debug for Endpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Endpoint{{verified:{}}}", self.verified)
+    }
+}
+
+/// The answer the endpoint must return. Only the holder of the signing secret can compute it, so a
+/// third-party server that echoes requests does not pass.
+pub fn ownership_answer(secret: &[u8; 32], challenge: &[u8; 32]) -> String {
+    let mut m = b"orbitra/webhook-ownership/v1\0".to_vec();
+    m.extend_from_slice(challenge);
+    hex_lower(&hmac_sha256(secret, &m))
+}
+
+impl Endpoint {
+    /// `secret` and `challenge` must be fresh random bytes.
+    pub fn register(
+        url: &str,
+        secret: [u8; 32],
+        challenge: [u8; 32],
+        now: u64,
+    ) -> Result<Self, WebhookError> {
+        let u = reqwest::Url::parse(url).map_err(|_| WebhookError::InvalidUrl)?;
+        // `domain()` is None for every IP literal, including short, octal and hex IPv4 forms.
+        let host = u.domain().ok_or(WebhookError::InvalidUrl)?.to_owned();
+        if u.scheme() != "https"
+            || u.port().is_some()
+            || !u.username().is_empty()
+            || u.password().is_some()
+            || u.fragment().is_some()
+        {
+            return Err(WebhookError::InvalidUrl);
+        }
+        Ok(Self {
+            url: u.into(),
+            host,
+            secret,
+            challenge,
+            challenge_expires_at: now.saturating_add(CHALLENGE_TTL_SECS),
+            verified: false,
+        })
+    }
+
+    pub fn verify_ownership(
+        &mut self,
+        status: u16,
+        answer: &str,
+        now: u64,
+    ) -> Result<(), WebhookError> {
+        if now >= self.challenge_expires_at {
+            return Err(WebhookError::ChallengeExpired);
+        }
+        let want = ownership_answer(&self.secret, &self.challenge);
+        if status != 200 || !ct_eq(answer.trim().as_bytes(), want.as_bytes()) {
+            return Err(WebhookError::OwnershipNotProven);
+        }
+        self.verified = true;
+        Ok(())
+    }
+
+    /// URL, host and address for one attempt. Call again with a fresh DNS answer for each retry.
+    pub fn target(&self, resolved: &[IpAddr]) -> Result<(&str, &str, SocketAddr), WebhookError> {
+        if !self.verified {
+            return Err(WebhookError::OwnershipNotProven);
+        }
+        Ok((&self.url, &self.host, pin(resolved)?))
+    }
+
+    /// Signature header value for one attempt.
+    pub fn sign(&self, id: &str, timestamp: u64, body: &[u8]) -> String {
+        signature(&self.secret, id, timestamp, body)
+    }
+}
+
+fn signature(secret: &[u8; 32], id: &str, timestamp: u64, body: &[u8]) -> String {
+    let mut m = format!("v1.{id}.{timestamp}.").into_bytes();
+    m.extend_from_slice(body);
+    format!("v1={}", hex_lower(&hmac_sha256(secret, &m)))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Receipt {
+    Fresh,
+    /// A genuine retry of a delivery already processed. Answer 200 and do nothing.
+    AlreadyProcessed,
+}
+
+/// Reference receiver check. Each attempt has a new timestamp and signature, so a repeated signature
+/// is a replay while a repeated delivery ID under a new signature is a retry.
+#[derive(Debug, Default)]
+pub struct ReplayGuard {
+    signatures: BTreeMap<String, u64>,
+    deliveries: BTreeMap<String, u64>,
+}
+
+impl ReplayGuard {
+    pub fn check(
+        &mut self,
+        secret: &[u8; 32],
+        id: &str,
+        timestamp: u64,
+        body: &[u8],
+        sig: &str,
+        now: u64,
+    ) -> Result<Receipt, WebhookError> {
+        // A UUID holds no dot, so the signed string splits in one way only.
+        if !crate::auth::is_valid_uuid_v4(id) {
+            return Err(WebhookError::MalformedId);
+        }
+        if !ct_eq(
+            sig.as_bytes(),
+            signature(secret, id, timestamp, body).as_bytes(),
+        ) {
+            return Err(WebhookError::BadSignature);
+        }
+        if now.abs_diff(timestamp) >= SIGNATURE_TOLERANCE_SECS {
+            return Err(WebhookError::StaleTimestamp);
+        }
+        self.signatures
+            .retain(|_, t| now < t.saturating_add(SIGNATURE_TOLERANCE_SECS));
+        self.deliveries
+            .retain(|_, t| now < t.saturating_add(RETRY_WINDOW_SECS + SIGNATURE_TOLERANCE_SECS));
+        if self.signatures.insert(sig.to_owned(), timestamp).is_some() {
+            return Err(WebhookError::Replayed);
+        }
+        Ok(match self.deliveries.insert(id.to_owned(), now) {
+            Some(_) => Receipt::AlreadyProcessed,
+            None => Receipt::Fresh,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeliveryState {
+    Pending {
+        next_at: u64,
+    },
+    Delivered,
+    /// The 30-day window ended. An operator must act; nothing retries.
+    DeadLetter,
+}
+
+#[derive(Debug, Clone)]
+pub struct Delivery {
+    created_at: u64,
+    attempts: u32,
+    state: DeliveryState,
+}
+
+impl Delivery {
+    pub fn new(created_at: u64) -> Self {
+        Self {
+            created_at,
+            attempts: 0,
+            state: DeliveryState::Pending {
+                next_at: created_at,
+            },
+        }
+    }
+
+    pub fn state(&self) -> DeliveryState {
+        self.state
+    }
+
+    pub fn attempts(&self) -> u32 {
+        self.attempts
+    }
+
+    fn ends_at(&self) -> u64 {
+        self.created_at.saturating_add(RETRY_WINDOW_SECS)
+    }
+
+    /// True when an attempt may start now. A sender that was down past the window gets no attempt.
+    pub fn due(&mut self, now: u64) -> bool {
+        let DeliveryState::Pending { next_at } = self.state else {
+            return false;
+        };
+        if now >= self.ends_at() {
+            self.state = DeliveryState::DeadLetter;
+            return false;
+        }
+        now >= next_at
+    }
+
+    /// Record the attempt result. Only 2xx delivers; a redirect is a failure like any other. `None`
+    /// is a transport error or a refused address.
+    pub fn record(&mut self, now: u64, status: Option<u16>) {
+        if !matches!(self.state, DeliveryState::Pending { .. }) {
+            return;
+        }
+        let step = (self.attempts as usize).min(BACKOFF_SECS.len() - 1);
+        self.attempts = self.attempts.saturating_add(1);
+        let next_at = now.saturating_add(BACKOFF_SECS[step]);
+        self.state = if status.is_some_and(|s| (200..300).contains(&s)) {
+            DeliveryState::Delivered
+        } else if next_at >= self.ends_at() {
+            DeliveryState::DeadLetter
+        } else {
+            DeliveryState::Pending { next_at }
+        };
     }
 }
