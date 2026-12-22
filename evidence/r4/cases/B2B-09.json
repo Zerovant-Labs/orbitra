@@ -1,0 +1,18 @@
+{
+ "case": "V-B2B-09",
+ "task": "T-B2B09",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "integratedProof": "not done: deferred: development stage, external verification pending",
+ "assertions": [
+  {
+   "text": "Two eligible independent sources are required. Contradictory valid verdicts enter dispute even when the count threshold is met.",
+   "tests": [
+    "b2b_09_contradiction_is_a_dispute_even_above_the_threshold",
+    "b2b_09_two_independent_eligible_sources_are_required"
+   ],
+   "result": "pass"
+  }
+ ]
+}

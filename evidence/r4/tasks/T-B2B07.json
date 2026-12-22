@@ -1,0 +1,55 @@
+{
+ "task": "T-B2B07",
+ "lane": "E06",
+ "mode": "LOCAL",
+ "status": "LOCAL_ONLY_TRIAL_PENDING",
+ "liveProof": false,
+ "note": "local only, TRIAL pending, no live proof; gate start-dependencies waived by D-071/D-072, not verified",
+ "changedPaths": [
+  "crates/api/src/b08.rs",
+  "tests/e06/E06-D.rs"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test --locked -p orbitra-api b2b_07",
+   "result": "pass: test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 136 filtered out; finished in 0.03s"
+  },
+  {
+   "cmd": "cargo clippy --locked -p orbitra-api --all-targets -- -D warnings",
+   "result": "pass"
+  },
+  {
+   "cmd": "mutation check: delivery quantity comparison removed",
+   "result": "fails under mutation: b2b_07_equal_documents_release_and_each_mismatch_blocks_with_values; restored"
+  },
+  {
+   "cmd": "mutation check: delivery identity and currency comparison removed",
+   "result": "fails under mutation: b2b_07_equal_documents_release_and_each_mismatch_blocks_with_values; restored"
+  },
+  {
+   "cmd": "mutation check: document signature check removed",
+   "result": "fails under mutation: b2b_07_unauthenticated_swapped_repeated_or_unaccepted_documents_never_release; restored"
+  }
+ ],
+ "reasonCodes": [
+  "orderAcceptance",
+  "documentKind",
+  "organization",
+  "order",
+  "supplier",
+  "currency",
+  "lines",
+  "quantity",
+  "unitPrice",
+  "total"
+ ],
+ "limits": [
+  "partial deliveries block; no tolerance setting exists",
+  "which key may sign an invoice or a delivery receipt is decided by the caller",
+  "no user interface shows the mismatch list yet",
+  "pure rule logic: not wired to an API handler and not persisted; B08-service does both",
+  "no migration, no table or route change",
+  "deferred: development stage, external verification pending (independent reproduction, peer review, live proof)",
+  "verify-worker.sh E06 and workspace check run once at the end of the batch, see final report"
+ ]
+}

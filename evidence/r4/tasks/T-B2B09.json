@@ -1,0 +1,52 @@
+{
+ "task": "T-B2B09",
+ "lane": "E06",
+ "mode": "LOCAL",
+ "status": "LOCAL_ONLY_TRIAL_PENDING",
+ "liveProof": false,
+ "note": "local only, TRIAL pending, no live proof; gate start-dependencies waived by D-071/D-072, not verified",
+ "changedPaths": [
+  "crates/api/src/b08.rs",
+  "tests/e06/E06-D.rs"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test --locked -p orbitra-api b2b_09",
+   "result": "pass: test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 140 filtered out; finished in 0.01s"
+  },
+  {
+   "cmd": "cargo clippy --locked -p orbitra-api --all-targets -- -D warnings",
+   "result": "pass"
+  },
+  {
+   "cmd": "mutation check: threshold wins over contradiction",
+   "result": "fails under mutation: b2b_09_contradiction_is_a_dispute_even_above_the_threshold; restored"
+  },
+  {
+   "cmd": "mutation check: single-source threshold allowed",
+   "result": "fails under mutation: b2b_09_two_independent_eligible_sources_are_required; restored"
+  },
+  {
+   "cmd": "mutation check: eligibility check removed",
+   "result": "fails under mutation: b2b_09_two_independent_eligible_sources_are_required; restored"
+  }
+ ],
+ "reasonCodes": [
+  "NotEligible",
+  "Registry(BadSignature)",
+  "Pending",
+  "NotMet",
+  "Dispute",
+  "UnderReview",
+  "Satisfied"
+ ],
+ "limits": [
+  "reuses the b07 source registry and attestor set, which are in memory",
+  "operator independence is configuration data; it is not proven by this code",
+  "a resolved dispute needs a new milestone revision and new verdicts",
+  "pure rule logic: not wired to an API handler and not persisted; B08-service does both",
+  "no migration, no table or route change",
+  "deferred: development stage, external verification pending (independent reproduction, peer review, live proof)",
+  "verify-worker.sh E06 and workspace check run once at the end of the batch, see final report"
+ ]
+}

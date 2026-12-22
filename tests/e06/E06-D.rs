@@ -4354,3 +4354,1138 @@ async fn live_pg_evd_06_stable_payment_id_is_consumed_once_across_provider_versi
         )]
     );
 }
+
+// ---- R4 invoice controls (T-B2B06..14) ----
+mod b2b_b08 {
+    use crate::b08::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    fn key(seed: u8) -> SigningKey {
+        SigningKey::from_bytes(&[seed; 32])
+    }
+
+    fn line(sku: &str, quantity: u128, unit_price: u128) -> Line {
+        Line {
+            sku: sku.into(),
+            quantity,
+            unit_price,
+        }
+    }
+
+    fn terms() -> OrderTerms {
+        OrderTerms {
+            org_id: "org-1".into(),
+            order_id: "PO-7".into(),
+            supplier_id: "sup-1".into(),
+            revision: 1,
+            currency: "USDC".into(),
+            lines: vec![line("bolt", 10, 5_000_000), line("nut", 20, 2_500_000)],
+            destination: "GDEST".into(),
+            deliver_by: 5_000,
+        }
+    }
+
+    fn decision(t: &OrderTerms, verdict: Verdict, at: u64, k: &SigningKey) -> SupplierDecision {
+        let terms_digest = t.digest();
+        SupplierDecision {
+            terms_digest,
+            verdict,
+            signed_at: at,
+            signature: k
+                .sign(&decision_message(&terms_digest, verdict, at))
+                .to_bytes(),
+        }
+    }
+
+    fn accepted_order() -> Order {
+        let mut o = Order::new(terms(), key(1).verifying_key());
+        o.decide(decision(&terms(), Verdict::Accept, 100, &key(1)), 100)
+            .unwrap();
+        o
+    }
+
+    #[test]
+    fn b2b_06_acceptance_is_void_after_price_destination_or_delivery_change() {
+        type Edit = fn(&mut OrderTerms);
+        let edits: [Edit; 4] = [
+            |t| t.lines[0].unit_price += 1,
+            |t| t.destination = "GOTHER".into(),
+            |t| t.deliver_by += 1,
+            |t| t.lines[1].quantity += 1,
+        ];
+        for edit in edits {
+            let mut o = accepted_order();
+            assert_eq!(o.gate(), OrderGate::Accepted);
+            let mut next = terms();
+            next.revision = 2;
+            edit(&mut next);
+            o.amend(next.clone()).unwrap();
+            assert_eq!(o.gate(), OrderGate::AwaitingSupplier);
+            assert_eq!(
+                o.decide(decision(&terms(), Verdict::Accept, 100, &key(1)), 200),
+                Err(OrderError::StaleTerms)
+            );
+            assert_eq!(o.gate(), OrderGate::AwaitingSupplier);
+            assert!(o.history[0].1.is_some(), "old acceptance is retained");
+            o.decide(decision(&next, Verdict::Accept, 200, &key(1)), 200)
+                .unwrap();
+            assert_eq!(o.gate(), OrderGate::Accepted);
+        }
+    }
+
+    #[test]
+    fn b2b_06_rejection_holds_and_only_the_supplier_key_decides() {
+        let mut o = Order::new(terms(), key(1).verifying_key());
+        assert_eq!(o.gate(), OrderGate::AwaitingSupplier);
+        assert_eq!(
+            o.decide(decision(&terms(), Verdict::Accept, 100, &key(2)), 100),
+            Err(OrderError::BadSignature)
+        );
+        let mut flipped = decision(&terms(), Verdict::Reject, 100, &key(1));
+        flipped.verdict = Verdict::Accept;
+        assert_eq!(o.decide(flipped, 100), Err(OrderError::BadSignature));
+        assert_eq!(
+            o.decide(decision(&terms(), Verdict::Reject, 101, &key(1)), 100),
+            Err(OrderError::SignedInFuture)
+        );
+        let no = decision(&terms(), Verdict::Reject, 100, &key(1));
+        o.decide(no.clone(), 100).unwrap();
+        o.decide(no, 101).unwrap();
+        assert_eq!(o.gate(), OrderGate::RejectedBySupplier);
+        assert_eq!(
+            o.decide(decision(&terms(), Verdict::Accept, 102, &key(1)), 102),
+            Err(OrderError::AlreadyDecided)
+        );
+        assert_eq!(o.gate(), OrderGate::RejectedBySupplier);
+        let mut skip = terms();
+        skip.revision = 3;
+        assert_eq!(o.amend(skip), Err(OrderError::BadRevision));
+        let mut other = terms();
+        other.revision = 2;
+        other.supplier_id = "sup-2".into();
+        assert_eq!(o.amend(other), Err(OrderError::BadRevision));
+    }
+
+    fn doc(kind: DocKind) -> Document {
+        let t = terms();
+        Document {
+            kind,
+            org_id: t.org_id,
+            order_id: t.order_id,
+            supplier_id: t.supplier_id,
+            currency: t.currency,
+            lines: t.lines,
+        }
+    }
+
+    fn auth_doc(d: Document) -> Authenticated {
+        let k = key(1);
+        let sig = k.sign(&d.digest()).to_bytes();
+        d.authenticate(&k.verifying_key(), &sig).unwrap()
+    }
+
+    const PAYABLE: u128 = 100_000_000;
+
+    #[test]
+    fn b2b_07_equal_documents_release_and_each_mismatch_blocks_with_values() {
+        let o = accepted_order();
+        let inv = auth_doc(doc(DocKind::Invoice));
+        let del = auth_doc(doc(DocKind::Delivery));
+        assert_eq!(three_way_match(&o, &inv, &del, PAYABLE), Ok(PAYABLE));
+
+        type Edit = fn(&mut Document);
+        let cases: [(Edit, &str); 6] = [
+            (|d| d.supplier_id = "sup-2".into(), "supplier"),
+            (|d| d.currency = "EURC".into(), "currency"),
+            (|d| d.order_id = "PO-8".into(), "order"),
+            (|d| d.org_id = "org-2".into(), "organization"),
+            (|d| d.lines[0].quantity = 9, "quantity"),
+            (|d| d.lines[1].sku = "washer".into(), "quantity"),
+        ];
+        for (edit, field) in cases {
+            for kind in [DocKind::Invoice, DocKind::Delivery] {
+                let mut bad = doc(kind);
+                edit(&mut bad);
+                let bad = auth_doc(bad);
+                let r = match kind {
+                    DocKind::Invoice => three_way_match(&o, &bad, &del, PAYABLE),
+                    DocKind::Delivery => three_way_match(&o, &inv, &bad, PAYABLE),
+                };
+                assert!(r.unwrap_err().iter().any(|m| m.field == field), "{field}");
+            }
+        }
+        let mut short = doc(DocKind::Delivery);
+        short.lines[0].quantity = 9;
+        assert_eq!(
+            three_way_match(&o, &inv, &auth_doc(short), PAYABLE).unwrap_err(),
+            vec![Mismatch {
+                field: "quantity",
+                sku: Some("bolt".into()),
+                order: "10".into(),
+                invoice: "10".into(),
+                delivery: "9".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn b2b_07_unauthenticated_swapped_repeated_or_unaccepted_documents_never_release() {
+        let o = accepted_order();
+        let inv = auth_doc(doc(DocKind::Invoice));
+        let del = auth_doc(doc(DocKind::Delivery));
+        let sig = key(1).sign(&doc(DocKind::Invoice).digest()).to_bytes();
+        assert!(doc(DocKind::Delivery)
+            .authenticate(&key(1).verifying_key(), &sig)
+            .is_none());
+        assert!(doc(DocKind::Invoice)
+            .authenticate(&key(2).verifying_key(), &sig)
+            .is_none());
+        assert!(three_way_match(&o, &del, &inv, PAYABLE).is_err());
+
+        let mut twice = doc(DocKind::Invoice);
+        twice.lines.push(line("bolt", 10, 5_000_000));
+        assert!(three_way_match(&o, &auth_doc(twice), &del, PAYABLE).is_err());
+        let mut price = doc(DocKind::Invoice);
+        price.lines[0].unit_price += 1;
+        let m = three_way_match(&o, &auth_doc(price), &del, PAYABLE).unwrap_err();
+        assert!(m.iter().any(|m| m.field == "unitPrice"));
+        assert!(m.iter().any(|m| m.field == "total"));
+        let mut huge = doc(DocKind::Invoice);
+        huge.lines[0].unit_price = u128::MAX;
+        assert!(three_way_match(&o, &auth_doc(huge), &del, PAYABLE).is_err());
+        assert_eq!(
+            three_way_match(&o, &inv, &del, PAYABLE + 1).unwrap_err()[0].field,
+            "total"
+        );
+
+        let undecided = Order::new(terms(), key(1).verifying_key());
+        assert_eq!(
+            three_way_match(&undecided, &inv, &del, PAYABLE).unwrap_err()[0].field,
+            "orderAcceptance"
+        );
+    }
+
+    const U: u128 = 1_000_000;
+
+    #[test]
+    fn b2b_08_last_milestone_cannot_grow_past_the_face() {
+        let mut p =
+            MilestonePlan::new(100 * U, &[("a", 30 * U), ("b", 30 * U), ("c", 40 * U)]).unwrap();
+        assert_eq!((p.remainder(), p.due(), p.revision()), (0, 100 * U, 1));
+        let before = p.clone();
+        for last in [41 * U, 40 * U + 1, u128::MAX] {
+            assert_eq!(
+                p.amend(1, 100 * U, &[("a", 30 * U), ("b", 30 * U), ("c", last)]),
+                Err(MilestoneError::Overpayment)
+            );
+        }
+        assert_eq!(p, before, "a refused amendment changes nothing");
+        p.amend(1, 100 * U, &[("a", 30 * U), ("b", 30 * U), ("c", 39 * U)])
+            .unwrap();
+        assert_eq!(p.remainder(), U);
+        assert_eq!(
+            p.amend(1, 100 * U, &[("a", 30 * U)]),
+            Err(MilestoneError::StaleRevision)
+        );
+        assert_eq!(
+            MilestonePlan::new(100, &[("a", 50), ("a", 50)]),
+            Err(MilestoneError::DuplicateMilestone)
+        );
+        assert_eq!(
+            MilestonePlan::new(100, &[("a", 0)]),
+            Err(MilestoneError::InvalidAmount)
+        );
+    }
+
+    #[test]
+    fn b2b_08_accepted_installments_survive_amendment_and_never_overpay() {
+        let mut p = MilestonePlan::new(100, &[("a", 30), ("b", 30), ("c", 40)]).unwrap();
+        p.accept(1, "a", 30).unwrap();
+        assert_eq!(p.accept(1, "b", 1), Err(MilestoneError::StaleRevision));
+        assert_eq!(p.accept(2, "a", 1), Err(MilestoneError::Overpayment));
+        assert_eq!(p.accept(2, "b", 31), Err(MilestoneError::Overpayment));
+        assert_eq!(p.accept(2, "z", 1), Err(MilestoneError::UnknownMilestone));
+        for items in [&[("a", 29), ("b", 71)][..], &[("b", 60), ("c", 40)]] {
+            assert_eq!(
+                p.amend(2, 100, items),
+                Err(MilestoneError::AcceptedInstallment)
+            );
+        }
+        assert_eq!(
+            p.amend(2, 29, &[("a", 30)]),
+            Err(MilestoneError::Overpayment)
+        );
+        p.amend(2, 90, &[("a", 30), ("b", 60)]).unwrap();
+        assert_eq!(p.items()[0].accepted, 30);
+        assert_eq!(p.due(), 60);
+    }
+
+    fn sources() -> (crate::b07::SourceRegistry, crate::b07::AttestorSet) {
+        let mut reg = crate::b07::SourceRegistry::default();
+        let mut set = crate::b07::AttestorSet::default();
+        // lab-c is registered but never enrolled; lab-b2 is a second key of operator B.
+        for (n, (src, op)) in [
+            ("lab-a", Some("A")),
+            ("lab-b", Some("B")),
+            ("lab-b2", Some("B")),
+            ("lab-d", Some("D")),
+            ("lab-c", None),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            reg.register_source(src, &[]);
+            reg.register_key(src, "k", key(10 + n as u8).verifying_key(), 0)
+                .unwrap();
+            if let Some(op) = op {
+                set.enroll(&attestor_id(src, "k"), op);
+            }
+        }
+        (reg, set)
+    }
+
+    fn verdict(id: &str, src: &str, seed: u8, rev: u32, pass: bool) -> SignedVerdict {
+        SignedVerdict {
+            evidence_id: id.into(),
+            source: src.into(),
+            key_id: "k".into(),
+            pass,
+            signed_at: 50,
+            signature: key(seed)
+                .sign(&verdict_message("ob-1", "m-1", rev, pass))
+                .to_bytes(),
+        }
+    }
+
+    #[test]
+    fn b2b_09_two_independent_eligible_sources_are_required() {
+        use crate::b07::RegistryError;
+        assert!(MilestoneEvidence::new("ob-1", "m-1", 1, 1).is_none());
+        let (mut reg, set) = sources();
+        let mut m = MilestoneEvidence::new("ob-1", "m-1", 1, 2).unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::Pending { votes: 0 });
+        assert_eq!(
+            m.submit(&mut reg, &set, &verdict("e0", "lab-c", 14, 1, true), 60),
+            Err(VerdictError::NotEligible)
+        );
+        assert_eq!(
+            m.submit(&mut reg, &set, &verdict("e0", "lab-a", 10, 2, true), 60),
+            Err(VerdictError::Registry(RegistryError::BadSignature)),
+            "a verdict for another revision does not count"
+        );
+        m.submit(&mut reg, &set, &verdict("e1", "lab-b", 11, 1, true), 60)
+            .unwrap();
+        m.submit(&mut reg, &set, &verdict("e2", "lab-b2", 12, 1, true), 60)
+            .unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::Pending { votes: 1 });
+        m.submit(&mut reg, &set, &verdict("e3", "lab-a", 10, 1, true), 60)
+            .unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::Satisfied);
+        reg.revoke("lab-a", "k", 40).unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::UnderReview);
+    }
+
+    #[test]
+    fn b2b_09_contradiction_is_a_dispute_even_above_the_threshold() {
+        let (mut reg, set) = sources();
+        let mut m = MilestoneEvidence::new("ob-1", "m-1", 1, 2).unwrap();
+        m.submit(&mut reg, &set, &verdict("e1", "lab-d", 13, 1, false), 60)
+            .unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::NotMet);
+        m.submit(&mut reg, &set, &verdict("e2", "lab-a", 10, 1, true), 60)
+            .unwrap();
+        m.submit(&mut reg, &set, &verdict("e3", "lab-b", 11, 1, true), 60)
+            .unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::Dispute);
+    }
+
+    fn csv(rows: &[(&str, &str)]) -> String {
+        let mut s = CSV_HEADER.join(",");
+        for (number, amount) in rows {
+            s += &format!(
+                "\r\nsup-1,{number},USDC,7,{amount},2027-01-31T00:00:00Z,file-1,0x{}",
+                "a".repeat(64)
+            );
+        }
+        s
+    }
+
+    fn all_new(_: &orbitra_rail_common::CreateInvoiceInput) -> Result<Placement, &'static str> {
+        Ok(Placement::New)
+    }
+
+    fn reasons(b: &Batch) -> Vec<(usize, &'static str)> {
+        b.results.iter().map(|r| (r.row, r.reason)).collect()
+    }
+
+    #[test]
+    fn b2b_10_dry_run_numbers_each_row_and_a_changed_row_makes_the_approval_stale() {
+        let file = csv(&[("INV-1", "100"), ("INV-2", "1.5"), ("\"inv 1\"", "100")]);
+        let b = dry_run("org", "t", &file, all_new).unwrap();
+        assert_eq!(
+            reasons(&b),
+            [(1, "WOULD_CREATE"), (2, "INVALID_AMOUNT"), (3, "DUPLICATE")]
+        );
+        assert_eq!(b.accepted.len(), 1);
+
+        let edited = csv(&[("INV-1", "101"), ("INV-2", "1.5"), ("\"inv 1\"", "101")]);
+        assert_eq!(
+            confirm("org", "t", &edited, &b.digest, all_new).unwrap_err(),
+            BatchError::StaleDigest
+        );
+        assert_eq!(
+            confirm("other-org", "t", &file, &b.digest, all_new).unwrap_err(),
+            BatchError::StaleDigest
+        );
+        // The row was valid at approval but another path stored it before confirmation.
+        assert_eq!(
+            confirm("org", "t", &file, &b.digest, |_| Ok(Placement::Duplicate)).unwrap_err(),
+            BatchError::StaleDigest
+        );
+        let done = confirm("org", "t", &file, &b.digest, all_new).unwrap();
+        assert_eq!(
+            reasons(&done),
+            [(1, "CREATED"), (2, "INVALID_AMOUNT"), (3, "DUPLICATE")]
+        );
+        assert_eq!(done.accepted[0].amount, "100");
+    }
+
+    #[test]
+    fn b2b_10_conflicts_placement_errors_and_malformed_files_are_refused() {
+        let b = dry_run(
+            "o",
+            "t",
+            &csv(&[("INV-1", "100"), ("INV1", "101"), ("INV-3", "0")]),
+            all_new,
+        )
+        .unwrap();
+        assert_eq!(
+            reasons(&b),
+            [
+                (1, "WOULD_CREATE"),
+                (2, "DUPLICATE_CONFLICT"),
+                (3, "INVALID_AMOUNT")
+            ]
+        );
+        let b = dry_run("o", "t", &csv(&[("INV-1", "100")]), |_| {
+            Err("SUPPLIER_SUSPENDED")
+        })
+        .unwrap();
+        assert_eq!(reasons(&b), [(1, "SUPPLIER_SUSPENDED")]);
+        assert!(b.accepted.is_empty());
+
+        let run = |s: &str| dry_run("o", "t", s, all_new).map(|b| b.results[0].reason);
+        assert_eq!(run(""), Err(BatchError::WrongHeader));
+        assert_eq!(run("a,b\n1,2"), Err(BatchError::WrongHeader));
+        assert_eq!(run(&csv(&[])), Err(BatchError::RowCount));
+        assert_eq!(
+            run(&csv(&[("\"INV-1", "1")])),
+            Err(BatchError::MalformedCsv)
+        );
+        assert_eq!(
+            run(&csv(&[("\"INV\"-1", "1")])),
+            Err(BatchError::MalformedCsv)
+        );
+        assert_eq!(
+            run(&csv(&[("INV-1", "1,000")])),
+            Ok("WRONG_COLUMN_COUNT"),
+            "an unquoted thousands separator never shifts cells"
+        );
+        assert_eq!(
+            run(&csv(&vec![("INV-1", "1"); 501])),
+            Err(BatchError::RowCount)
+        );
+    }
+
+    #[test]
+    fn b2b_13_cancel_before_handoff_releases_capacity_exactly_once() {
+        let mut cap = Capacity {
+            available: 10,
+            held: 0,
+        };
+        let mut p = Payment::reserve(&mut cap, 6).unwrap();
+        let reserved = Capacity {
+            available: 4,
+            held: 6,
+        };
+        assert_eq!(cap, reserved);
+        assert_eq!(
+            Payment::reserve(&mut cap, 5).unwrap_err(),
+            PaymentError::InsufficientCapacity
+        );
+        assert_eq!(p.cancel(&mut cap, None), Err(PaymentError::NoProof));
+        assert_eq!(cap, reserved);
+        let proof = Some(UnusedProof::NeverHandedOff);
+        p.cancel(&mut cap, proof).unwrap();
+        let free = Capacity {
+            available: 10,
+            held: 0,
+        };
+        assert_eq!(cap, free);
+        assert_eq!(
+            p.cancel(&mut cap, proof),
+            Err(PaymentError::AlreadyReleased)
+        );
+        assert_eq!(cap, free);
+        assert_eq!(p.hand_off(), Err(PaymentError::WrongStage));
+    }
+
+    #[test]
+    fn b2b_13_after_handoff_only_a_finalized_failure_releases() {
+        let mut cap = Capacity {
+            available: 10,
+            held: 0,
+        };
+        let mut p = Payment::reserve(&mut cap, 6).unwrap();
+        p.hand_off().unwrap();
+        for proof in [None, Some(UnusedProof::NeverHandedOff)] {
+            assert_eq!(p.cancel(&mut cap, proof), Err(PaymentError::NoProof));
+        }
+        assert_eq!(cap.held, 6);
+        p.cancel(&mut cap, Some(UnusedProof::FinalizedFailure))
+            .unwrap();
+        assert_eq!(cap.available, 10);
+    }
+
+    #[test]
+    fn b2b_13_dispute_after_dispatch_holds_finance_and_keeps_beneficiary_rights() {
+        let mut cap = Capacity {
+            available: 10,
+            held: 0,
+        };
+        let mut p = Payment::reserve(&mut cap, 6).unwrap();
+        p.dispute("maker").unwrap();
+        assert_eq!(p.hand_off(), Err(PaymentError::DisputeOpen));
+        p.resolve_dispute("investigator").unwrap();
+        p.hand_off().unwrap();
+        p.debit_finalized(&mut cap).unwrap();
+        assert_eq!((cap.available, cap.held), (4, 0));
+        p.dispute("finance").unwrap();
+        assert_eq!(
+            p.cancel(&mut cap, Some(UnusedProof::FinalizedFailure)),
+            Err(PaymentError::Irreversible)
+        );
+        p.funded().unwrap();
+        p.beneficiary_settles().unwrap();
+        assert_eq!(p.finance_may_accept(), Err(PaymentError::DisputeOpen));
+        assert_eq!(
+            p.resolve_dispute("finance"),
+            Err(PaymentError::DutyConflict)
+        );
+        p.resolve_dispute("investigator").unwrap();
+        assert_eq!(p.finance_may_accept(), Ok(()));
+        assert_eq!((cap.available, cap.held), (4, 0));
+        assert!(Stage::InFlight.explain().contains("cannot be cancelled"));
+        assert!(Stage::Funded.explain().contains("beneficiary"));
+    }
+
+    #[test]
+    fn b2b_14_each_deadline_is_open_one_second_before_and_closed_exactly_at_it() {
+        let d = Deadlines::new(1_000, 2_000, 3_000).unwrap();
+        for (step, at) in [
+            (Step::Acceptance, 1_000),
+            (Step::Evidence, 2_000),
+            (Step::Execution, 3_000),
+        ] {
+            assert!(d.open(step, at - 1), "{step:?} one second before");
+            assert!(!d.open(step, at), "{step:?} exactly at");
+        }
+        assert!(
+            d.open(Step::Execution, 2_000),
+            "one deadline does not close another"
+        );
+        assert_eq!(Deadlines::new(1_000, 1_000, 3_000), None);
+        assert_eq!(Deadlines::new(1_000, 3_000, 2_000), None);
+    }
+
+    #[test]
+    fn b2b_14_recovery_opens_at_the_boundary_and_no_deadline_ends_a_funded_right() {
+        use BeneficiaryRight as R;
+        let funded = 2_999;
+        let opens = funded + RECLAIM_DELAY_SECS;
+        let at = |now| beneficiary_right(Some(funded), false, false, now);
+        assert_eq!(at(opens - 1), R::Execute);
+        assert_eq!(at(opens), R::ExecuteOrReclaim);
+        let d = Deadlines::new(1_000, 2_000, 3_000).unwrap();
+        assert!(!d.open(Step::Execution, 3_000));
+        assert_eq!(at(3_000), R::Execute, "the execution deadline passed");
+        assert_eq!(at(u64::MAX), R::ExecuteOrReclaim);
+        assert_eq!(
+            beneficiary_right(Some(funded), false, true, funded),
+            R::ExecuteOrReclaim
+        );
+        assert_eq!(beneficiary_right(Some(funded), true, false, opens), R::None);
+        assert_eq!(beneficiary_right(None, false, true, u64::MAX), R::None);
+        assert_eq!(
+            beneficiary_right(Some(u64::MAX), false, false, u64::MAX),
+            R::Execute
+        );
+    }
+}
+
+// ---- R4 enterprise rules (T-B2B11, 12, 16, T-REL14) ----
+mod ent_c04 {
+    use crate::c04::*;
+
+    fn facts() -> CycleFacts {
+        CycleFacts {
+            supplier_active: Some(true),
+            verified_payee_version: Some(3),
+            available: Some(500),
+            approval_threshold: Some(2),
+            eligible_approvers: ["ann", "bob", "maker"].map(String::from).into(),
+        }
+    }
+
+    fn schedule() -> Recurring {
+        let terms = Template {
+            supplier_id: "sup-1".into(),
+            payee_version: 3,
+            asset: "USDC".into(),
+            amount: 500,
+            maker: "maker".into(),
+        };
+        Recurring::new("rec-1", terms, vec![1_000, 2_000, 3_000, 4_000, 5_000]).unwrap()
+    }
+
+    fn proposed(c: Cycle) -> Proposal {
+        match c {
+            Cycle::Proposed(p) => p,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn b2b_11_one_proposal_per_period_then_skip_then_stop() {
+        let mut r = schedule();
+        assert_eq!(r.tick(999, &facts()), Ok(Cycle::NothingDue));
+        let first = proposed(r.tick(1_000, &facts()).unwrap());
+        for now in [1_000, 1_001, 1_999] {
+            assert_eq!(r.tick(now, &facts()), Ok(Cycle::NothingDue));
+        }
+        assert_eq!(r.skip_next(1_500), Ok(2_000));
+        assert_eq!(r.skip_next(1_500), Err(SkipError::AlreadySkipped));
+        assert_eq!(r.tick(2_000, &facts()), Ok(Cycle::Skipped { due: 2_000 }));
+        assert_eq!(r.tick(2_500, &facts()), Ok(Cycle::NothingDue));
+        let third = proposed(r.tick(3_000, &facts()).unwrap());
+        assert_ne!(first.id, third.id);
+        assert_eq!((third.due, third.missed_periods), (3_000, 0));
+        r.stop();
+        assert_eq!(r.tick(4_000, &facts()), Ok(Cycle::Stopped));
+        assert_eq!(r.skip_next(4_000), Err(SkipError::Stopped));
+    }
+
+    #[test]
+    fn b2b_11_supplier_funding_and_quorum_are_read_again_each_period() {
+        let mut r = schedule();
+        proposed(r.tick(1_000, &facts()).unwrap());
+        type Edit = fn(&mut CycleFacts);
+        let cases: [(Edit, CycleRefusal); 9] = [
+            (
+                |f| f.supplier_active = Some(false),
+                CycleRefusal::SupplierNotActive,
+            ),
+            (
+                |f| f.supplier_active = None,
+                CycleRefusal::SupplierNotActive,
+            ),
+            (
+                |f| f.verified_payee_version = Some(4),
+                CycleRefusal::PayeeChanged,
+            ),
+            (
+                |f| f.verified_payee_version = None,
+                CycleRefusal::PayeeChanged,
+            ),
+            (
+                |f| f.available = Some(499),
+                CycleRefusal::InsufficientFunding,
+            ),
+            (|f| f.available = None, CycleRefusal::InsufficientFunding),
+            (
+                |f| f.approval_threshold = Some(3),
+                CycleRefusal::QuorumUnreachable,
+            ),
+            (
+                |f| f.approval_threshold = Some(0),
+                CycleRefusal::QuorumUnreachable,
+            ),
+            (
+                |f| f.approval_threshold = None,
+                CycleRefusal::QuorumUnreachable,
+            ),
+        ];
+        for (edit, want) in cases {
+            let mut f = facts();
+            edit(&mut f);
+            assert_eq!(r.tick(2_000, &f), Err(want));
+        }
+        let p = proposed(r.tick(2_000, &facts()).unwrap());
+        assert_eq!(p.due, 2_000, "a refusal does not use up the period");
+    }
+
+    #[test]
+    fn b2b_11_missed_periods_are_reported_and_never_proposed_later() {
+        let mut r = schedule();
+        let p = proposed(r.tick(4_500, &facts()).unwrap());
+        assert_eq!((p.due, p.missed_periods), (4_000, 3));
+        assert_eq!(r.tick(4_999, &facts()), Ok(Cycle::NothingDue));
+        proposed(r.tick(5_000, &facts()).unwrap());
+        assert_eq!(r.skip_next(5_000), Err(SkipError::NoPeriodLeft));
+        let t = proposed(schedule().tick(1_000, &facts()).unwrap()).terms;
+        assert!(Recurring::new("x", t.clone(), vec![2, 2]).is_none());
+        assert!(Recurring::new("x", t, vec![]).is_none());
+    }
+
+    fn pay(id: &str, gross: u128, deductions: u128) -> PayRow {
+        PayRow {
+            employee_id: id.into(),
+            gross,
+            deductions,
+            net: gross - deductions,
+        }
+    }
+
+    fn run() -> PayrollRun {
+        PayrollRun::new(vec![
+            pay("emp-ann", 7_301, 301),
+            pay("emp-bob", 5_102, 102),
+            pay("emp-cyd", 9_403, 403),
+        ])
+        .unwrap()
+    }
+
+    #[test]
+    fn b2b_12_employee_reads_only_their_own_payslip() {
+        let r = run();
+        let ann = Viewer::Employee {
+            employee_id: "emp-ann",
+        };
+        assert_eq!(r.payslip(&ann, "emp-ann").unwrap().net, 7_000);
+        for other in ["emp-bob", "emp-none", ""] {
+            assert_eq!(r.payslip(&ann, other), Err(PayrollRefused));
+        }
+        assert_eq!(r.summary(&ann), Err(PayrollRefused));
+        assert_eq!(r.export(&ann), Err(PayrollRefused));
+        let gone = Viewer::Employee {
+            employee_id: "emp-none",
+        };
+        assert_eq!(r.payslip(&gone, "emp-none"), Err(PayrollRefused));
+    }
+
+    #[test]
+    fn b2b_12_administrator_total_equals_permitted_rows_and_export_needs_its_own_right() {
+        let r = run();
+        let permitted = ["emp-ann", "emp-cyd"].map(String::from).into();
+        let admin = |may_export| Viewer::Administrator {
+            permitted: &permitted,
+            may_export,
+        };
+        let s = r.summary(&admin(false)).unwrap();
+        assert_eq!(
+            (s.employees, s.gross, s.deductions, s.net),
+            (2, 16_704, 704, 16_000)
+        );
+        assert!(s.reconciles(16_000) && !s.reconciles(15_999));
+        assert_eq!(r.payslip(&admin(true), "emp-ann"), Err(PayrollRefused));
+        assert_eq!(r.export(&admin(false)), Err(PayrollRefused));
+        let rows = r.export(&admin(true)).unwrap();
+        assert_eq!(rows.iter().map(|r| r.net).sum::<u128>(), s.net);
+        assert!(rows.iter().all(|r| r.employee_id != "emp-bob"));
+        let none = Default::default();
+        let empty = Viewer::Administrator {
+            permitted: &none,
+            may_export: true,
+        };
+        assert_eq!(r.summary(&empty), Err(PayrollRefused));
+    }
+
+    #[test]
+    fn b2b_12_debug_and_errors_carry_no_name_or_amount() {
+        let r = run();
+        let permitted = ["emp-ann"].map(String::from).into();
+        let admin = Viewer::Administrator {
+            permitted: &permitted,
+            may_export: true,
+        };
+        let mut bad = pay("emp-dee", 6_004, 4);
+        bad.net += 1;
+        let twice = PayrollRun::new(vec![pay("emp-dee", 6_004, 4), pay("emp-dee", 6_004, 4)]);
+        let huge = PayrollRun::new(vec![pay("a", u128::MAX, 0), pay("b", 1, 0)]);
+        assert_eq!(huge.as_ref().unwrap_err(), &PayrollInvalid::TotalOverflow);
+        let bad = PayrollRun::new(vec![bad]);
+        assert_eq!(bad.as_ref().unwrap_err(), &PayrollInvalid::BadRow(1));
+        assert_eq!(
+            twice.as_ref().unwrap_err(),
+            &PayrollInvalid::DuplicateEmployee(2)
+        );
+        let out = format!(
+            "{r:?}{:?}{:?}{:?}{bad:?}{twice:?}{huge:?}",
+            r.summary(&admin),
+            r.export(&admin),
+            r.payslip(&admin, "emp-bob")
+        );
+        for secret in ["emp", "7301", "7000", "6004", "6000", "340282"] {
+            assert!(!out.contains(secret), "{secret} in {out}");
+        }
+    }
+
+    fn erp_key(seed: u8) -> ed25519_dalek::SigningKey {
+        ed25519_dalek::SigningKey::from_bytes(&[seed; 32])
+    }
+
+    fn inbox() -> ErpInbox {
+        let mut i = ErpInbox::new("org-1");
+        i.connect("sap", erp_key(21).verifying_key());
+        i.connect("odoo", erp_key(22).verifying_key());
+        i
+    }
+
+    fn sign_import(seed: u8, org: &str, conn: &str, ext: &str, body: &[u8]) -> [u8; 64] {
+        use ed25519_dalek::Signer;
+        erp_key(seed)
+            .sign(&import_message(org, conn, ext, body))
+            .to_bytes()
+    }
+
+    #[test]
+    fn b2b_16_identical_replay_returns_the_first_obligation_and_a_changed_body_conflicts() {
+        let mut i = inbox();
+        let (a, b) = (b"{\"amount\":\"100\"}", b"{\"amount\":\"101\"}");
+        let sa = sign_import(21, "org-1", "sap", "E-1", a);
+        let first = i.import("sap", "E-1", a, &sa, |_| Ok("ob-1".into()));
+        assert_eq!(first, Ok(Imported::Created("ob-1".into())));
+        let again = i.import("sap", "E-1", a, &sa, |_| panic!("created twice"));
+        assert_eq!(again, Ok(Imported::Existing("ob-1".into())));
+        let sb = sign_import(21, "org-1", "sap", "E-1", b);
+        let changed = i.import("sap", "E-1", b, &sb, |_| panic!("created twice"));
+        assert_eq!(changed, Err(ErpError::Conflict));
+        assert_eq!(
+            i.view("sap", "E-1").unwrap().obligation_id.as_deref(),
+            Some("ob-1")
+        );
+
+        let never = |_: &[u8]| -> Result<String, &'static str> { panic!("unauthenticated") };
+        for (conn, ext, body, sig) in [
+            ("sap", "E-2", &a[..], sa),
+            ("sap", "E-1", &b[..], sa),
+            ("odoo", "E-1", &a[..], sa),
+            (
+                "sap",
+                "E-1",
+                &a[..],
+                sign_import(21, "org-2", "sap", "E-1", a),
+            ),
+            (
+                "sap",
+                "E-1",
+                &a[..],
+                sign_import(22, "org-1", "sap", "E-1", a),
+            ),
+        ] {
+            assert_eq!(
+                i.import(conn, ext, body, &sig, never),
+                Err(ErpError::BadSignature)
+            );
+        }
+        assert_eq!(
+            i.import("other", "E-1", a, &sa, never),
+            Err(ErpError::UnknownConnection)
+        );
+        // A refused create stores nothing, so the ERP can send the same ID again.
+        let s3 = sign_import(21, "org-1", "sap", "E-3", a);
+        assert_eq!(
+            i.import("sap", "E-3", a, &s3, |_| Err("SUPPLIER_SUSPENDED")),
+            Err(ErpError::Refused("SUPPLIER_SUSPENDED"))
+        );
+        assert_eq!(
+            i.import("sap", "E-3", a, &s3, |_| Ok("ob-3".into())),
+            Ok(Imported::Created("ob-3".into()))
+        );
+    }
+
+    #[test]
+    fn b2b_16_events_in_any_order_reach_the_same_view_and_a_gap_holds() {
+        use ed25519_dalek::Signer;
+        use ErpStatus::{OnHold, Posted};
+        let send = |i: &mut ErpInbox, seq, st| {
+            let m = event_message("org-1", "sap", "E-1", seq, st);
+            i.event("sap", "E-1", seq, st, &erp_key(21).sign(&m).to_bytes())
+        };
+        let facts = [(1, Posted), (2, OnHold), (3, Posted)];
+        let orders = [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ];
+        for order in orders {
+            let mut i = inbox();
+            for n in order {
+                send(&mut i, facts[n].0, facts[n].1).unwrap();
+                send(&mut i, facts[n].0, facts[n].1).unwrap();
+            }
+            let v = i.view("sap", "E-1").unwrap();
+            assert_eq!((v.applied_seq, v.status), (3, Some(Posted)));
+            assert!(!v.gap && !v.holds_payment);
+        }
+        let mut i = inbox();
+        assert_eq!(i.view("sap", "E-1"), None);
+        send(&mut i, 3, Posted).unwrap();
+        let v = i.view("sap", "E-1").unwrap();
+        assert_eq!((v.applied_seq, v.status, v.obligation_id), (0, None, None));
+        assert!(v.gap && v.holds_payment);
+        send(&mut i, 1, Posted).unwrap();
+        send(&mut i, 2, OnHold).unwrap();
+        assert_eq!(send(&mut i, 2, Posted), Err(ErpError::Conflict));
+        let v = i.view("sap", "E-1").unwrap();
+        assert!(!v.gap && v.holds_payment, "contradiction holds");
+        assert_eq!(send(&mut i, 0, Posted), Err(ErpError::Conflict));
+        assert_eq!(
+            i.event("sap", "E-1", 4, Posted, &[0; 64]),
+            Err(ErpError::BadSignature)
+        );
+    }
+
+    const SECRET: [u8; 32] = [7; 32];
+    const CHALLENGE: [u8; 32] = [9; 32];
+    const DELIVERY: &str = "00000000-0000-4000-8000-0000000c0401";
+
+    fn endpoint() -> Endpoint {
+        Endpoint::register(
+            "https://hooks.example.com/in?t=tok",
+            SECRET,
+            CHALLENGE,
+            1_000,
+        )
+        .unwrap()
+    }
+
+    fn ips(list: &[&str]) -> Vec<std::net::IpAddr> {
+        list.iter().map(|s| s.parse().unwrap()).collect()
+    }
+
+    #[test]
+    fn rel_14_no_target_until_the_endpoint_proves_ownership_before_expiry() {
+        let good = ips(&["93.184.215.14"]);
+        let answer = ownership_answer(&SECRET, &CHALLENGE);
+        let mut e = endpoint();
+        assert_eq!(e.target(&good), Err(WebhookError::OwnershipNotProven));
+        let echo = crate::auth::hex_lower(&CHALLENGE);
+        for (status, body) in [
+            (200, echo.as_str()),
+            (200, ""),
+            (302, &answer),
+            (500, &answer),
+        ] {
+            assert_eq!(
+                e.verify_ownership(status, body, 1_001),
+                Err(WebhookError::OwnershipNotProven)
+            );
+        }
+        assert_eq!(
+            e.verify_ownership(200, &answer, 1_000 + CHALLENGE_TTL_SECS),
+            Err(WebhookError::ChallengeExpired)
+        );
+        assert!(e.target(&good).is_err());
+        e.verify_ownership(200, &answer, 999 + CHALLENGE_TTL_SECS)
+            .unwrap();
+        let (url, host, addr) = e.target(&good).unwrap();
+        assert_eq!(url, "https://hooks.example.com/in?t=tok");
+        assert_eq!(host, "hooks.example.com");
+        assert_eq!(addr.to_string(), "93.184.215.14:443");
+        let shown = format!("{e:?}");
+        assert!(!shown.contains("tok") && !shown.contains('7'), "{shown}");
+    }
+
+    #[test]
+    fn rel_14_private_local_metadata_and_mapped_targets_are_refused() {
+        for url in [
+            "http://hooks.example.com/",
+            "https://hooks.example.com:8443/",
+            "https://user:pw@hooks.example.com/",
+            "https://hooks.example.com/#x",
+            "https://127.0.0.1/",
+            "https://2130706433/",
+            "https://0x7f.1/",
+            "https://0177.0.0.1/",
+            "https://[::1]/",
+            "https://93.184.215.14/",
+            "ftp://hooks.example.com/",
+            "not a url",
+        ] {
+            assert_eq!(
+                Endpoint::register(url, SECRET, CHALLENGE, 0).unwrap_err(),
+                WebhookError::InvalidUrl,
+                "{url}"
+            );
+        }
+        for ip in [
+            "0.0.0.0",
+            "10.0.0.1",
+            "100.64.0.1",
+            "100.100.100.200",
+            "127.0.0.1",
+            "127.255.255.254",
+            "168.63.129.16",
+            "169.254.169.254",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.0.0.192",
+            "192.0.2.1",
+            "192.168.1.1",
+            "198.18.0.1",
+            "198.51.100.1",
+            "203.0.113.1",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::",
+            "::1",
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
+            "::ffff:93.184.215.14",
+            "::127.0.0.1",
+            "64:ff9b::a9fe:a9fe",
+            "fe80::1",
+            "fc00::1",
+            "fd00:ec2::254",
+            "fec0::1",
+            "ff02::1",
+            "2001::1",
+            "2001:db8::1",
+            "2002:7f00:1::",
+        ] {
+            assert_eq!(
+                pin(&ips(&[ip])),
+                Err(WebhookError::ForbiddenAddress),
+                "{ip}"
+            );
+        }
+        for ip in [
+            "93.184.215.14",
+            "172.32.0.1",
+            "100.128.0.1",
+            "2606:4700::1111",
+        ] {
+            assert!(pin(&ips(&[ip])).is_ok(), "{ip}");
+        }
+        assert_eq!(pin(&[]), Err(WebhookError::ForbiddenAddress));
+        assert_eq!(
+            pin(&ips(&["93.184.215.14", "10.0.0.1"])),
+            Err(WebhookError::ForbiddenAddress),
+            "one private answer refuses the whole set"
+        );
+    }
+
+    /// Loopback only. The name does not exist in DNS, so a hit proves the pinned address was used.
+    #[tokio::test]
+    async fn rel_14_client_uses_the_pinned_address_and_follows_no_redirect() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = hits.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf).await;
+                let _ = s
+                    .write_all(b"HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .await;
+            }
+        });
+        let status = pinned_client("hooks.invalid", addr)
+            .unwrap()
+            .get(format!("http://hooks.invalid:{}/", addr.port()))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16();
+        assert_eq!(status, 302);
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let mut d = Delivery::new(0);
+        d.record(0, Some(status));
+        assert_eq!(d.state(), DeliveryState::Pending { next_at: 60 });
+    }
+
+    #[test]
+    fn rel_14_replayed_stale_and_altered_signatures_are_refused() {
+        let e = endpoint();
+        let t = 10_000;
+        let sig = e.sign(DELIVERY, t, b"{}");
+        let mut g = ReplayGuard::default();
+        let mut check =
+            |ts, body: &[u8], sig: &str, now| g.check(&SECRET, DELIVERY, ts, body, sig, now);
+        assert_eq!(check(t, b"{ }", &sig, t), Err(WebhookError::BadSignature));
+        assert_eq!(
+            check(t + 1, b"{}", &sig, t),
+            Err(WebhookError::BadSignature)
+        );
+        for now in [t + SIGNATURE_TOLERANCE_SECS, t - SIGNATURE_TOLERANCE_SECS] {
+            assert_eq!(
+                check(t, b"{}", &sig, now),
+                Err(WebhookError::StaleTimestamp)
+            );
+        }
+        let last = t + SIGNATURE_TOLERANCE_SECS - 1;
+        assert_eq!(check(t, b"{}", &sig, last), Ok(Receipt::Fresh));
+        assert_eq!(check(t, b"{}", &sig, last), Err(WebhookError::Replayed));
+        assert_eq!(
+            check(t, b"{}", &sig, last + 1),
+            Err(WebhookError::StaleTimestamp)
+        );
+        let retry = e.sign(DELIVERY, last, b"{}");
+        assert_eq!(
+            check(last, b"{}", &retry, last),
+            Ok(Receipt::AlreadyProcessed)
+        );
+        assert_eq!(
+            g.check(&SECRET, "a.1", t, b"{}", &e.sign("a.1", t, b"{}"), t),
+            Err(WebhookError::MalformedId)
+        );
+        assert_eq!(
+            g.check(&[8; 32], DELIVERY, t, b"{}", &sig, t),
+            Err(WebhookError::BadSignature)
+        );
+    }
+
+    #[test]
+    fn rel_14_thirty_day_retry_policy_on_a_simulated_clock() {
+        let start = 1_000_000;
+        let end = start + RETRY_WINDOW_SECS;
+        let mut d = Delivery::new(start);
+        let mut at = Vec::new();
+        // One poll per simulated minute, two days past the window.
+        for now in (start..end + 2 * 86_400).step_by(60) {
+            if d.due(now) {
+                at.push(now - start);
+                d.record(now, Some(503));
+            }
+        }
+        assert_eq!(d.state(), DeliveryState::DeadLetter);
+        assert_eq!(at[..7], [0, 60, 360, 2_160, 9_360, 30_960, 74_160]);
+        assert!(at[6..].windows(2).all(|w| w[1] - w[0] == 86_400));
+        assert_eq!(at.len(), 36);
+        assert_eq!(d.attempts(), 36);
+        let last = at[35];
+        assert!(last < RETRY_WINDOW_SECS && last + 86_400 >= RETRY_WINDOW_SECS);
+
+        let mut late = Delivery::new(start);
+        late.record(start, None);
+        assert!(late.clone().due(end - 1));
+        assert!(!late.due(end));
+        assert_eq!(late.state(), DeliveryState::DeadLetter);
+
+        let mut ok = Delivery::new(start);
+        ok.record(start, None);
+        assert!(!ok.due(start + 59) && ok.due(start + 60));
+        ok.record(start + 60, Some(204));
+        ok.record(start + 61, Some(500));
+        assert_eq!(ok.state(), DeliveryState::Delivered);
+        assert!(!ok.due(end - 1));
+    }
+}

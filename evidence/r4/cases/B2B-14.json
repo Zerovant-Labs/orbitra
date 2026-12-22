@@ -1,0 +1,18 @@
+{
+ "case": "V-B2B-14",
+ "task": "T-B2B14",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "integratedProof": "not done: deferred: development stage, external verification pending",
+ "assertions": [
+  {
+   "text": "Acceptance, evidence, execution and recovery are each tested one second before and exactly at the boundary. Deadlines never extinguish funded rights.",
+   "tests": [
+    "b2b_14_recovery_opens_at_the_boundary_and_no_deadline_ends_a_funded_right",
+    "b2b_14_each_deadline_is_open_one_second_before_and_closed_exactly_at_it"
+   ],
+   "result": "pass"
+  }
+ ]
+}

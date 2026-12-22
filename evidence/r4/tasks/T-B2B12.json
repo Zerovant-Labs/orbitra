@@ -1,0 +1,55 @@
+{
+ "task": "T-B2B12",
+ "lane": "E06",
+ "mode": "LOCAL",
+ "status": "LOCAL_ONLY_TRIAL_PENDING",
+ "liveProof": false,
+ "note": "local only, TRIAL pending, no live proof; gate start-dependencies waived by D-071/D-072, not verified",
+ "changedPaths": [
+  "crates/api/src/c04.rs",
+  "tests/e06/E06-D.rs"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test --locked -p orbitra-api b2b_12",
+   "result": "pass: test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 152 filtered out; finished in 0.00s"
+  },
+  {
+   "cmd": "cargo clippy --locked -p orbitra-api --all-targets -- -D warnings",
+   "result": "pass"
+  },
+  {
+   "cmd": "mutation check: own-payslip check removed",
+   "result": "fails under mutation: b2b_12_employee_reads_only_their_own_payslip; restored"
+  },
+  {
+   "cmd": "mutation check: permitted-row filter removed",
+   "result": "fails under mutation: b2b_12_administrator_total_equals_permitted_rows_and_export_needs_its_own_right; restored"
+  },
+  {
+   "cmd": "mutation check: export right ignored",
+   "result": "fails under mutation: b2b_12_administrator_total_equals_permitted_rows_and_export_needs_its_own_right; restored"
+  },
+  {
+   "cmd": "mutation check: amount printed in debug output",
+   "result": "fails under mutation: b2b_12_debug_and_errors_carry_no_name_or_amount; restored"
+  }
+ ],
+ "reasonCodes": [
+  "PayrollRefused",
+  "PayrollInvalid::Empty",
+  "PayrollInvalid::BadRow",
+  "PayrollInvalid::DuplicateEmployee",
+  "PayrollInvalid::TotalOverflow"
+ ],
+ "limits": [
+  "a summary over one permitted employee, or the difference of two summaries, reveals an individual amount to that administrator",
+  "refused reads are returned but not logged here; the service must write the audit entry without names or amounts",
+  "payments on a public ledger stay visible; see docs/research/EVD-09.md in T-EVD09",
+  "types do not implement Serialize; the service must choose the response fields",
+  "pure rule logic: not wired to an API handler and not persisted; C04-service does both",
+  "no migration, no table or route change",
+  "deferred: development stage, external verification pending (independent reproduction, peer review, live proof)",
+  "verify-worker.sh E06 and workspace check run once at the end of the batch, see final report"
+ ]
+}

@@ -1,0 +1,21 @@
+{
+ "case": "V-REL-14",
+ "task": "T-REL14",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "integratedProof": "not done: deferred: development stage, external verification pending",
+ "assertions": [
+  {
+   "text": "Endpoint ownership is required. Local, private, metadata and mapped targets and redirects are blocked. Replayed signatures are rejected. The full 30-day retry policy runs on a simulated clock.",
+   "tests": [
+    "rel_14_thirty_day_retry_policy_on_a_simulated_clock",
+    "rel_14_private_local_metadata_and_mapped_targets_are_refused",
+    "rel_14_no_target_until_the_endpoint_proves_ownership_before_expiry",
+    "rel_14_replayed_stale_and_altered_signatures_are_refused",
+    "rel_14_client_uses_the_pinned_address_and_follows_no_redirect"
+   ],
+   "result": "pass"
+  }
+ ]
+}

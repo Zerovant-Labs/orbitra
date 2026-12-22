@@ -1,0 +1,118 @@
+{
+ "case": "V-EVD-11",
+ "synthetic": true,
+ "liveProof": false,
+ "signatureStandIn": "HMAC-SHA256",
+ "cases": [
+  {
+   "name": "carrier-signed record only",
+   "parcelArrived": true,
+   "validItems": [
+    "signed"
+   ],
+   "decision": "INSUFFICIENT"
+  },
+  {
+   "name": "zkTLS record of the carrier page only",
+   "parcelArrived": true,
+   "validItems": [
+    "zktls"
+   ],
+   "decision": "INSUFFICIENT"
+  },
+  {
+   "name": "both, from one carrier database",
+   "parcelArrived": true,
+   "validItems": [
+    "signed",
+    "zktls"
+   ],
+   "decision": "INSUFFICIENT"
+  },
+  {
+   "name": "carrier-signed record only",
+   "parcelArrived": false,
+   "validItems": [
+    "signed"
+   ],
+   "decision": "INSUFFICIENT"
+  },
+  {
+   "name": "zkTLS record of the carrier page only",
+   "parcelArrived": false,
+   "validItems": [
+    "zktls"
+   ],
+   "decision": "INSUFFICIENT"
+  },
+  {
+   "name": "both, from one carrier database",
+   "parcelArrived": false,
+   "validItems": [
+    "signed",
+    "zktls"
+   ],
+   "decision": "INSUFFICIENT"
+  },
+  {
+   "name": "both, and the receiver denies delivery",
+   "parcelArrived": false,
+   "validItems": [
+    "signed",
+    "zktls",
+    "receipt"
+   ],
+   "decision": "DISPUTE"
+  },
+  {
+   "name": "carrier record and receiver receipt",
+   "parcelArrived": true,
+   "validItems": [
+    "signed",
+    "receipt"
+   ],
+   "decision": "THRESHOLD_MET"
+  },
+  {
+   "name": "carrier and receiver collude",
+   "parcelArrived": false,
+   "validItems": [
+    "signed",
+    "receipt"
+   ],
+   "decision": "THRESHOLD_MET"
+  },
+  {
+   "name": "carrier record altered after signing",
+   "parcelArrived": false,
+   "validItems": [],
+   "decision": "INSUFFICIENT"
+  },
+  {
+   "name": "prover and one notary collude, one notary required",
+   "parcelArrived": false,
+   "validItems": [
+    "zktls"
+   ],
+   "decision": "INSUFFICIENT"
+  },
+  {
+   "name": "prover and one notary collude, two notaries required",
+   "parcelArrived": false,
+   "validItems": [],
+   "decision": "INSUFFICIENT"
+  },
+  {
+   "name": "carrier record and receiver receipt, no dispute policy",
+   "parcelArrived": true,
+   "validItems": [
+    "signed",
+    "receipt"
+   ],
+   "decision": "NO_GO"
+  }
+ ],
+ "sameEvidenceWhetherOrNotTheParcelArrived": true,
+ "approvedDisputePolicy": false,
+ "release": "NO_GO"
+}

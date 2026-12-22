@@ -1,0 +1,66 @@
+{
+ "case": "V-EVD-09",
+ "synthetic": true,
+ "liveProof": false,
+ "baseline": {
+  "employees": 40,
+  "periods": 12,
+  "seed": 20261222,
+  "blindGuessBps": 250,
+  "persistentLinkageRule": "linkBps above twice the blind guess"
+ },
+ "linkage": [
+  {
+   "observer": "stable address (the verified payee model)",
+   "linkBps": 10000,
+   "persistentLinkage": true
+  },
+  {
+   "observer": "new address, exact amount visible",
+   "linkBps": 6724,
+   "persistentLinkage": true
+  },
+  {
+   "observer": "new address, amount in 500 USDC bands",
+   "linkBps": 2499,
+   "persistentLinkage": true
+  },
+  {
+   "observer": "new address, amount hidden, fixed order, 2 s jitter",
+   "linkBps": 10000,
+   "persistentLinkage": true
+  },
+  {
+   "observer": "new address, amount hidden, fixed order, 60 s jitter",
+   "linkBps": 1000,
+   "persistentLinkage": true
+  },
+  {
+   "observer": "new address, amount hidden, random order",
+   "linkBps": 250,
+   "persistentLinkage": false
+  },
+  {
+   "observer": "as above, half sweep to a fixed address",
+   "linkBps": 5250,
+   "persistentLinkage": true
+  },
+  {
+   "observer": "nothing visible",
+   "linkBps": 250,
+   "persistentLinkage": false
+  }
+ ],
+ "revokedReader": [
+  {
+   "period": 1,
+   "namedByAmountBps": 6431
+  },
+  {
+   "period": 11,
+   "namedByAmountBps": 7037
+  }
+ ],
+ "independentReview": false,
+ "privacyRelease": "NO_GO"
+}
