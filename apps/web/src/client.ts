@@ -2846,7 +2846,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       if (!g.allowed) {
         return { guard: g };
       }
-      const policy = state.policies.find((p) => p.id === policyId);
+      const policy = state.policies.find(
+        (p) => p.id === policyId && p.treasuryId === state.activeTreasuryId
+      );
       if (!policy) {
         return {
           guard: {
@@ -2873,9 +2875,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }
       const client = getSessionClient();
       if (state.backendReachable && state.sessionAuthenticated && client) {
-        const account =
-          state.accounts.find((a) => a.treasuryId === state.activeTreasuryId && a.enabled) ??
-          state.accounts[0];
+        const account = state.accounts.find(
+          (a) => a.treasuryId === state.activeTreasuryId && a.enabled
+        );
         if (account) {
           void (async () => {
             try {
@@ -2930,7 +2932,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       if (!g.allowed) {
         return g;
       }
-      const pol = state.policies.find((p) => p.id === policyId);
+      const pol = state.policies.find(
+        (p) => p.id === policyId && p.treasuryId === state.activeTreasuryId
+      );
       const client = getSessionClient();
       if (state.backendReachable && state.sessionAuthenticated && client && pol) {
         void (async () => {
@@ -3392,7 +3396,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       if (!g.allowed) {
         return { guard: g };
       }
-      const bundle = state.intents.find((i) => i.intent.id === intentId);
+      const bundle = state.intents.find(
+        (i) => i.intent.id === intentId && i.intent.treasuryId === state.activeTreasuryId
+      );
       if (!bundle) {
         return {
           guard: {
@@ -3433,7 +3439,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         })();
         return { guard: g };
       }
-      const policy = state.policies.find((p) => p.id === bundle.intent.policyId);
+      const policy = state.policies.find(
+        (p) => p.id === bundle.intent.policyId && p.treasuryId === state.activeTreasuryId
+      );
       const allowed = policy ? BigInt(bundle.sourceGross) <= BigInt(policy.rules.perIntent) : false;
       const nextStatus: IntentStatus = allowed ? "AWAITING_APPROVAL" : "DENIED";
       setState((prev) => ({
@@ -3474,7 +3482,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
 
   const prepareIntentOperation = useCallback(
     (intentId: string, phase: Phase, approveDecision = true): ActionGuardResult => {
-      const bundle = state.intents.find((i) => i.intent.id === intentId);
+      const bundle = state.intents.find(
+        (i) => i.intent.id === intentId && i.intent.treasuryId === state.activeTreasuryId
+      );
       const op: OperationId =
         phase === "APPROVE"
           ? "approve"
@@ -3561,7 +3571,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
 
   const cancelTransferIntent = useCallback(
     (intentId: string, reason: string): ActionGuardResult => {
-      const bundle = state.intents.find((i) => i.intent.id === intentId);
+      const bundle = state.intents.find(
+        (i) => i.intent.id === intentId && i.intent.treasuryId === state.activeTreasuryId
+      );
       const g = guard("cancel", {
         hasUnknownSubmission: bundle?.intent.status === "SUBMISSION_UNKNOWN",
       });
@@ -3632,7 +3644,6 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         const treasuryId = state.activeTreasuryId;
         const digest =
           state.policies.find((p) => p.treasuryId === treasuryId && p.state === "ACTIVE")?.digest ??
-          state.policies[0]?.digest ??
           FIXTURE_IDS.zeroHash;
         void (async () => {
           try {

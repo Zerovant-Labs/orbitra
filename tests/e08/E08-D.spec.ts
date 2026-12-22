@@ -224,4 +224,9 @@ test("A84: status has no static timestamp, incidents page is honest, fonts carry
   for (const r of ["cctp-stellar-sepolia-usdc-v1", "cctp-sepolia-stellar-usdc-v1", "oft-stellar-sepolia-orblz-v1", "its-stellar-sepolia-orbax-v1"]) {
     assert.ok(matrix.includes(`\`${r}\``), `proof matrix must cover ${r}`);
   }
+
+  const verifyPage = read("apps/web/app/verify/[receiptId]/page.tsx");
+  assert.match(verifyPage, /robots:\s*\{\s*index:\s*false,\s*follow:\s*false\s*\}/);
+  assert.match(verifyPage, /referrer:\s*"no-referrer"/);
+  assert.doesNotMatch(read("apps/web/app/developers/page.tsx"), /nip\.io/);
 });

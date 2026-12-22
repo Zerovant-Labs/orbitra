@@ -1,6 +1,6 @@
 # SET-18 OFT and ITS recovery, researched separately
 
-Basis: repo-pinned designs (planning/integrations/layerzero.md, axelar.md) and a synthetic trace model (tests/e04/SET-18.json). Local only, TRIAL pending, no live proof; no provider behaviour was observed.
+Basis: repo-pinned integration designs (LayerZero and Axelar docs/architecture) and a synthetic trace model (tests/e04/SET-18.json). Local only, TRIAL pending, no live proof; no provider behaviour was observed.
 
 ## OFT (LayerZero LockUnlock, Stellar <-> Sepolia)
 Custody: source escrow locks 10.000000 ORBLZ at send; destination supply is minted only inside `lzReceive`.

@@ -74,7 +74,9 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
   const [cancelReason, setCancelReason] = useState("Superseded prior to dispatch");
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
 
-  const bundle = state.intents.find((i) => i.intent.id === intentId);
+  const bundle = state.intents.find(
+    (i) => i.intent.id === intentId && i.intent.treasuryId === state.activeTreasuryId,
+  );
   const title = "Transfer details";
   const description = "Follow source finality, receipt and destination action separately.";
   const back = (
@@ -119,7 +121,9 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
   const resume = planSigningResume({
     status: bundle.intent.status,
     activeWallet: state.activeAddress,
-    expectedWallet: state.accounts.find((a) => a.network === expectedPrepNetwork)?.address ?? "",
+    expectedWallet:
+      state.accounts.find((a) => a.network === expectedPrepNetwork && a.treasuryId === state.activeTreasuryId)?.address ??
+      "",
     approvalExpiresAt: bundle.intent.deadline,
     nowMs: Date.now(),
   });

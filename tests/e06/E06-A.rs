@@ -2043,16 +2043,73 @@ mod a63 {
         async fn upload(&self, s: &Sess, ct: &str, body: Vec<u8>) -> (u16, Value) {
             let k = self.n.get() + 1;
             self.n.set(k);
+            let idem = format!("44444444-4444-4444-8444-{k:012}");
+            if body.len() > 1024 {
+                // Use HTTP/1.1 100-continue for large uploads so early 413 rejects close cleanly on Windows.
+                let addr: std::net::SocketAddr =
+                    self.base.trim_start_matches("http://").parse().unwrap();
+                let cookie = s.cookie.clone();
+                let csrf = s.csrf.clone();
+                let ct_owned = ct.to_owned();
+                let r = tokio::task::spawn_blocking(move || {
+                    use std::io::{Read, Write};
+                    let mut stream =
+                        std::net::TcpStream::connect(addr).expect("connect upload server");
+                    stream
+                        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                        .expect("set read timeout");
+                    let head = format!(
+                        "POST /api/v1/treasuries/{TRE}/attachments HTTP/1.1\r\n\
+                         Host: 127.0.0.1\r\n\
+                         Connection: close\r\n\
+                         Origin: {ORIGIN}\r\n\
+                         Cookie: {cookie}\r\n\
+                         {CSRF_HEADER}: {csrf}\r\n\
+                         Idempotency-Key: {idem}\r\n\
+                         Content-Type: {ct_owned}\r\n\
+                         Expect: 100-continue\r\n\
+                         Content-Length: {}\r\n\r\n",
+                        body.len()
+                    );
+                    stream
+                        .write_all(head.as_bytes())
+                        .expect("write upload head");
+                    stream.flush().expect("flush upload head");
+                    let mut first = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    loop {
+                        let n = stream.read(&mut chunk).expect("read continue or error");
+                        if n == 0 {
+                            return super::parse_http_response(&first);
+                        }
+                        first.extend_from_slice(&chunk[..n]);
+                        if let Some(pos) = first.windows(4).position(|w| w == b"\r\n\r\n") {
+                            if first.starts_with(b"HTTP/1.1 100") {
+                                let mut rest = first.split_off(pos + 4);
+                                stream.write_all(&body).expect("write upload body");
+                                stream.flush().expect("flush upload body");
+                                stream.read_to_end(&mut rest).expect("read upload response");
+                                return super::parse_http_response(&rest);
+                            }
+                            stream
+                                .read_to_end(&mut first)
+                                .expect("read early upload response");
+                            return super::parse_http_response(&first);
+                        }
+                    }
+                })
+                .await
+                .expect("spawn_blocking upload");
+                let st = r.status.as_u16();
+                return (st, serde_json::from_slice(&r.body).unwrap_or(Value::Null));
+            }
             let r = self
                 .c
                 .post(format!("{}/api/v1/treasuries/{TRE}/attachments", self.base))
                 .header("Origin", ORIGIN)
                 .header("Cookie", &s.cookie)
                 .header(CSRF_HEADER, &s.csrf)
-                .header(
-                    "idempotency-key",
-                    format!("44444444-4444-4444-8444-{k:012}"),
-                )
+                .header("idempotency-key", &idem)
                 .header("Content-Type", ct)
                 .body(body)
                 .send()

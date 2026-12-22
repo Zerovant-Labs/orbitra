@@ -709,6 +709,16 @@ describe("BROWSER-UI-14..BROWSER-UI-28 rendered Next.js private routes verificat
     assert.equal(unknownDetailRes.status, 200);
     const unknownDetailPlain = decodeHtmlText(await unknownDetailRes.text());
     assert.ok(unknownDetailPlain.includes("Back to transfers"));
+
+    // Public share verification route (/verify/[receiptId]) renders cleanly with noindex and no-referrer
+    const verifyPath = "/verify/00000000-0000-4000-8000-000000000001";
+    const verifyRes = await fetch(`${baseUrl}${verifyPath}`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(verifyRes.status, 200);
+    const verifyHtml = await verifyRes.text();
+    assert.ok(verifyHtml.includes("noindex"), "/verify/[receiptId] must set noindex");
+    assert.ok(verifyHtml.includes("no-referrer"), "/verify/[receiptId] must set no-referrer");
   });
 });
 
@@ -723,11 +733,16 @@ describe("F08 SET-07 treasury isolation (source level)", () => {
       "agents.tsx": [/d\.treasuryId === state\.activeTreasuryId/, /p\.treasuryId === state\.activeTreasuryId/],
       "policies.tsx": [/p\.treasuryId === state\.activeTreasuryId/],
       "treasuries.tsx": [/a\.treasuryId === state\.activeTreasuryId/],
+      "transfer-form.tsx": [/a\.treasuryId === state\.activeTreasuryId && a\.enabled/, /p\.treasuryId === state\.activeTreasuryId && p\.state === "ACTIVE"/],
+      "transfer-detail.tsx": [/i\.intent\.treasuryId === state\.activeTreasuryId/, /a\.treasuryId === state\.activeTreasuryId/],
     };
     for (const [file, res] of Object.entries(scoped)) {
       const src = read(`src/ui/views/${file}`);
       for (const re of res) assert.match(src, re, `${file} must filter by active treasury`);
     }
+    const tfSrc = read("src/ui/views/transfer-form.tsx");
+    assert.doesNotMatch(tfSrc, /\?\?\s*state\.accounts\[0\]/);
+    assert.doesNotMatch(tfSrc, /\?\?\s*state\.policies\[0\]/);
   });
 
   test("agent proposal rejects a source account outside the active treasury", () => {

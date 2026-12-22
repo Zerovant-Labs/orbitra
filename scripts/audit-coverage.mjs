@@ -228,6 +228,24 @@ function parseSqlMigrations(rootDir) {
     while ((m = forceRlsRe.exec(cleaned)) !== null) {
       rlsTables.add(m[1].toLowerCase());
     }
+    const foreachRe =
+      /\bFOREACH\s+([a-zA-Z_][a-zA-Z0-9_]*)\s+IN\s+ARRAY\s+ARRAY\s*\[([\s\S]*?)\]\s*LOOP([\s\S]*?)\bEND\s+LOOP\b/gi;
+    while ((m = foreachRe.exec(cleaned)) !== null) {
+      const loopVar = m[1].trim();
+      const arrayBody = m[2];
+      const loopBody = m[3];
+      const dynamicForceRe = new RegExp(
+        `\\bEXECUTE\\s+format\\s*\\(\\s*'[^']*\\bFORCE\\s+ROW\\s+LEVEL\\s+SECURITY\\b[^']*'\\s*,\\s*${loopVar}\\s*\\)`,
+        "i"
+      );
+      if (dynamicForceRe.test(loopBody)) {
+        const strRe = /'([a-zA-Z_][a-zA-Z0-9_]*)'/g;
+        let itemMatch;
+        while ((itemMatch = strRe.exec(arrayBody)) !== null) {
+          rlsTables.add(itemMatch[1].toLowerCase());
+        }
+      }
+    }
     while ((m = createViewRe.exec(cleaned)) !== null) {
       views.add(m[1].toLowerCase());
     }
