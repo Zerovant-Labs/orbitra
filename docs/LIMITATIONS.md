@@ -39,3 +39,11 @@ Orbitra is an unaudited prototype built for cross-chain treasury workflows betwe
 - **Off-chain database non-authoritative:** PostgreSQL 17 with forced RLS tracks accounting reservations, projections, and reconciliation state, and never authorizes token movement on-chain.
 - **No independent audit or mainnet support:** Mainnet deployment, real-value stablecoins, and arbitrary smart contract custody are excluded.
 
+## 4. R4 Local Work
+
+R4 code is not released or deployed, has no live proof and has no independent review. Per-area gaps are in the [Roadmap](ROADMAP.md). Cross-cutting limits:
+
+- No example has run on a clean host. Sandbox isolation is not verified.
+- CCTP burn observation cannot see outflows made by signers outside Orbitra preparations. Without a pre-burn snapshot it stays pending.
+- Webhooks are stored but never delivered.
+- Migration `0029` erases plaintext webhook secrets and disables those endpoints. Register them again.

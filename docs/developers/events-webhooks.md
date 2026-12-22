@@ -5,7 +5,7 @@ Orbitra records state changes using canonical transition events validated by `tr
 ## Prerequisites
 
 - Transition records carry `id`, `orgId`, `subjectId`, `machine`, `prior`, `next`, `actor`, `type`, `revision`, `evidenceId`, `attempt`, `effectiveAt`, and `observedAt`.
-- Outbound webhook subscriptions (`POST /webhooks`) are **Tier P only** and unavailable in the H prototype.
+- The deployed release has no outbound webhooks. `/capabilities` reports `webhooks: false`.
 
 ## Worked example
 
@@ -26,7 +26,15 @@ Clients poll `GET /api/v1/intents/{intentId}/timeline` in H to inspect ordered e
 
 ## Failure path
 
-Requests to webhook management endpoints in H are absent or rejected without exposing external callbacks.
+Requests to webhook management endpoints in the deployed release are absent or rejected without exposing external callbacks.
+
+## R4 webhook endpoints (local only)
+
+R4 registers endpoints and signing secrets but **never sends a delivery**.
+
+- Secrets are sealed at rest with `ORBITRA_WEBHOOK_SECRET_KEY` (64 hex characters). If it is unset or malformed, every secret operation is refused.
+- Changing the key orphans stored secrets.
+- Migration `0029` erases secrets that were stored in plaintext and disables their endpoints. Treat them as exposed and register the endpoints again. The previous binary cannot read sealed secrets.
 
 ## Related evidence
 
