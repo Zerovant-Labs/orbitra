@@ -8,7 +8,10 @@ pub mod b06;
 pub mod b07;
 pub mod b08;
 pub mod b09;
+pub mod c01;
+pub mod c02;
 pub mod c04;
+pub mod c05;
 pub mod c06;
 pub mod health;
 pub mod identity_r3;
@@ -2717,7 +2720,10 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .merge(b05::router().merge(b06::router()))
         .merge(b07::routes())
         .merge(b08::routes())
+        .merge(c01::routes())
+        .merge(c02::routes())
         .merge(c04::routes())
+        .merge(c05::routes())
         .merge(b09::routes())
         .merge(c06::routes())
         .fallback(fallback_not_found)
@@ -3794,3 +3800,15 @@ mod e06_b09_tests;
 #[cfg(test)]
 #[path = "../../../tests/e06/C06.rs"]
 mod e06_c06_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/C01.rs"]
+mod e06_c01_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/C02.rs"]
+mod e06_c02_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/C05.rs"]
+mod e06_c05_tests;

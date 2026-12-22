@@ -1,0 +1,53 @@
+{
+ "task": "C01-service",
+ "mode": "LOCAL",
+ "branch": "work/C010205/g1",
+ "status": "local only, TRIAL pending, no live proof",
+ "deferred": "development stage, external verification pending",
+ "liveProof": false,
+ "commands": [
+  {
+   "cmd": "cargo fmt --check",
+   "result": "clean"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-api -p orbitra-agent --all-targets -- -D warnings",
+   "result": "clean"
+  },
+  {
+   "cmd": "cargo test -p orbitra-api -p orbitra-agent",
+   "result": "pass"
+  },
+  {
+   "cmd": "bash scripts/test-db.sh",
+   "result": "95/95 tables, 52 live_pg passed"
+  },
+  {
+   "cmd": "bash scripts/restore-check.sh",
+   "result": "pass 95/95"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E06",
+   "result": "pass"
+  }
+ ],
+ "unavailable": [
+  "separate peer reproduction",
+  "C2 CI on final candidate",
+  "live/testnet proof",
+  "spec, SDK and screens (D-078: after service merge)"
+ ],
+ "rollback": "stop routing the module; rows stay",
+ "migration": "none: no durable state",
+ "cases": {
+  "SET-12": "BLOCKED: PROTOCOL_NOT_APPROVED (T-SET12 NO-GO, D-076)",
+  "SET-17": "BLOCKED: CORRIDOR_OFFICIAL_SUPPORT (no live corridor evidence)"
+ },
+ "routes": [
+  "GET qualifications"
+ ],
+ "open": [
+  "SET-12",
+  "SET-17"
+ ]
+}

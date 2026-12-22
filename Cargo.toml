@@ -24,6 +24,8 @@ stellar-xdr = { version = "=25.0.0", features = ["std", "curr", "base64"] }
 tokio = { version = "=1.54.2", features = ["macros", "net", "rt-multi-thread", "time"] }
 soroban-sdk = "=25.3.0"
 orbitra-agent = { path = "crates/agent" }
+orbitra-domain = { path = "crates/domain" }
+orbitra-settlement = { path = "crates/settlement" }
 orbitra-rail-axelar = { path = "crates/rail-axelar" }
 orbitra-rail-cctp = { path = "crates/rail-cctp" }
 orbitra-rail-common = { path = "crates/rail-common" }

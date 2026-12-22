@@ -2048,6 +2048,11 @@ pub mod replenish {
             Self::default()
         }
 
+        /// A gate restored from the last stored proposal time.
+        pub fn after(last_proposed_at: Option<u64>) -> Self {
+            Self { last_proposed_at }
+        }
+
         /// Returns the shortfall to propose, or None. Policy is revalidated on every probe; pending receipts count toward cover.
         pub fn probe(
             &mut self,

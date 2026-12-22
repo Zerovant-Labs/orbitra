@@ -1,0 +1,62 @@
+{
+ "task": "C05-service",
+ "mode": "LOCAL",
+ "branch": "work/C010205/g1",
+ "status": "local only, TRIAL pending, no live proof",
+ "deferred": "development stage, external verification pending",
+ "liveProof": false,
+ "commands": [
+  {
+   "cmd": "cargo fmt --check",
+   "result": "clean"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-api -p orbitra-agent --all-targets -- -D warnings",
+   "result": "clean"
+  },
+  {
+   "cmd": "cargo test -p orbitra-api -p orbitra-agent",
+   "result": "pass"
+  },
+  {
+   "cmd": "bash scripts/test-db.sh",
+   "result": "95/95 tables, 52 live_pg passed"
+  },
+  {
+   "cmd": "bash scripts/restore-check.sh",
+   "result": "pass 95/95"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E06",
+   "result": "pass"
+  }
+ ],
+ "unavailable": [
+  "separate peer reproduction",
+  "C2 CI on final candidate",
+  "live/testnet proof",
+  "spec, SDK and screens (D-078: after service merge)"
+ ],
+ "rollback": "stop routing the module; rows stay",
+ "migration": "0027 funding mandate, pool, commitment, refund, replenishment",
+ "cases": {
+  "LIQ-01": "mandate binds account and asset; revocation rechecked at evaluate",
+  "LIQ-02": "weighted split with cap",
+  "LIQ-03": "redistribution only with mandate consent, else 409",
+  "LIQ-04": "one refund row per unwound committed share; partial-use refund not implemented (no usage observation)",
+  "LIQ-05": "deadline unwind once; SUBMISSION_UNKNOWN held",
+  "LIQ-06": "one proposal per 3600s, needs ACTIVE policy and unpaused treasury, pending receipts counted"
+ },
+ "routes": [
+  "POST funding-mandates",
+  "POST funding-mandates/{id}/revoke",
+  "POST funding-pools",
+  "POST funding-pools/{id}/evaluate",
+  "POST replenishments"
+ ],
+ "open": [
+  "no observer writes COMMITTED or SUBMISSION_UNKNOWN yet; only tests do",
+  "allowance is the mandate's stated value, not observed on chain"
+ ],
+ "outsidePacket": "crates/agent: added replenish::Gate::after to restore cooldown from storage"
+}

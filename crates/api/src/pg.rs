@@ -42,6 +42,7 @@ const MIGRATION_0022_SQL: &str = include_str!("../../../migrations/0022_r4_b03_b
 const MIGRATION_0023_SQL: &str = include_str!("../../../migrations/0023_r4_b08_c04.sql");
 const MIGRATION_0025_SQL: &str = include_str!("../../../migrations/0025_r4_b05_b06.sql");
 const MIGRATION_0026_SQL: &str = include_str!("../../../migrations/0026_r4_b09_c06.sql");
+const MIGRATION_0027_SQL: &str = include_str!("../../../migrations/0027_r4_c01_c02_c05.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -1088,6 +1089,17 @@ impl PgStore {
                     .execute(&mut *conn)
                     .await
                     .map_err(|e| format!("apply 0026_r4_b09_c06.sql failed: {e}"))?;
+            }
+            let has_pools: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_funding_pool')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0027 failed: {e}"))?;
+            if has_pools.is_none() {
+                sqlx::raw_sql(MIGRATION_0027_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0027_r4_c01_c02_c05.sql failed: {e}"))?;
             }
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
@@ -4706,6 +4718,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0023_SQL,
         MIGRATION_0025_SQL,
         MIGRATION_0026_SQL,
+        MIGRATION_0027_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
@@ -4725,7 +4738,7 @@ mod tests {
 
     #[test]
     fn migration_bundles_contain_all_88_tables_and_enum_roundtrips() {
-        assert_eq!(distinct_table_count_in_migrations(), 95);
+        assert_eq!(distinct_table_count_in_migrations(), 101);
         let status_s = enum_to_db_str(&Status::AwaitingApproval).expect("status encode");
         assert_eq!(status_s, "AWAITING_APPROVAL");
         assert_eq!(
