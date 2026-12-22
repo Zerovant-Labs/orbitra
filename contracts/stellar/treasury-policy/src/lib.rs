@@ -114,6 +114,20 @@ impl TreasuryPolicy {
         dispatch::exec_set_guardians(&mut backend, admin, guardians)
     }
 
+    /// GOV-08: rotate the admin set with the current quorum's consent.
+    pub fn rotate_admins(
+        env: Env,
+        caller: Address,
+        new_admins: Vec<Address>,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_rotate_admins(&mut backend, caller, new_admins)
+    }
+
+    pub fn admins_version(env: Env) -> u32 {
+        SorobanBackend::new(&env).admins_version().unwrap_or(0)
+    }
+
     pub fn pause_asset(env: Env, caller: Address, asset: Bytes) -> Result<(), ContractError> {
         let mut backend = SorobanBackend::new(&env);
         dispatch::exec_pause_asset(&mut backend, caller, asset)

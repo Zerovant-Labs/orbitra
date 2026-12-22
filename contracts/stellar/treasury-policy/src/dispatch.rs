@@ -1,12 +1,13 @@
+use crate::storage::MAX_ADMINS;
 use soroban_sdk::{Address, Bytes, BytesN, Vec};
 
 use crate::storage::{
     asset_is_paused, asset_key_is_canonical, compute_cfg_digest, compute_intent_digest,
-    compute_intent_digest_v2, ensure_disjoint, estimate_intent_bytes, is_zero_b32, route_is_paused,
-    validate_intent_with_backend, validate_proposer_and_grant_with_backend, validate_tail,
-    validate_unique_set, BoundIntent, ContractError, IntentV2Tail, PolicyBackend, MAX_GUARDIANS,
-    MAX_PAUSED_ASSETS, MAX_RAILS, OUTCOME_DISPATCHED, OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT,
-    ROUTE_OFT_OUT, SECONDS_PER_DAY,
+    compute_intent_digest_v2, ensure_disjoint, estimate_intent_bytes, is_zero_b32, push_address,
+    route_is_paused, validate_intent_with_backend, validate_proposer_and_grant_with_backend,
+    validate_tail, validate_unique_set, BoundIntent, ContractError, IntentV2Tail, PolicyBackend,
+    MAX_GUARDIANS, MAX_PAUSED_ASSETS, MAX_RAILS, OUTCOME_DISPATCHED, OUTCOME_HELD, ROUTE_CCTP_OUT,
+    ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY,
 };
 
 pub const CFG_ACTION_SET_THRESHOLD: u32 = 1;
@@ -98,6 +99,63 @@ pub fn exec_set_cfg_threshold<B: PolicyBackend>(
     let digest = cfg_digest_for(backend, CFG_ACTION_SET_THRESHOLD, &payload)?;
     cfg_quorum_check(backend, &digest)?;
     backend.set_cfg_threshold(threshold)?;
+    backend.bump_cfg_seq()?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+pub const CFG_ACTION_ROTATE_ADMINS: u32 = 3;
+
+/// GOV-08: replace the admin set with the current quorum's consent. The new set must stay disjoint
+/// from other roles, keep at least max(threshold, 2) keys and still cover the active policy's
+/// approval threshold. Approvals are single-use (cfg_seq bump), a pending policy queued under the
+/// old set is dropped, and the effective admin-set version increments for audit.
+pub fn exec_rotate_admins<B: PolicyBackend>(
+    backend: &mut B,
+    caller: Address,
+    new_admins: Vec<Address>,
+) -> Result<(), ContractError> {
+    let admins = backend.get_admins()?;
+    if !admins.contains(&caller) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&caller)?;
+    validate_unique_set(&new_admins, 1, MAX_ADMINS, ContractError::Auth)?;
+    if new_admins.len() < backend.cfg_threshold()?.max(2) {
+        return Err(ContractError::Auth);
+    }
+    ensure_disjoint(&new_admins, &backend.get_operators()?, ContractError::Auth)?;
+    ensure_disjoint(&new_admins, &backend.get_rails()?, ContractError::Auth)?;
+    ensure_disjoint(&new_admins, &backend.get_guardians()?, ContractError::Auth)?;
+    if new_admins.contains(backend.current_contract_address()) {
+        return Err(ContractError::Auth);
+    }
+    let current = backend.get_current_version()?;
+    if current > 0 {
+        let rules = backend
+            .peek_policy(current)?
+            .ok_or(ContractError::Version)?;
+        let kept = rules
+            .approvers
+            .iter()
+            .filter(|a| new_admins.contains(a))
+            .count() as u32;
+        if kept < rules.threshold {
+            return Err(ContractError::Approval);
+        }
+    }
+
+    let mut buf = Bytes::new(backend.env());
+    for a in new_admins.iter() {
+        push_address(&mut buf, &a);
+    }
+    let payload = backend.env().crypto().sha256(&buf).to_bytes();
+    let digest = cfg_digest_for(backend, CFG_ACTION_ROTATE_ADMINS, &payload)?;
+    cfg_quorum_check(backend, &digest)?;
+
+    backend.set_admins(&new_admins)?;
+    backend.set_pending(None)?;
+    backend.bump_admins_version()?;
     backend.bump_cfg_seq()?;
     backend.extend_instance_ttl();
     Ok(())

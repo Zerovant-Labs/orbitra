@@ -279,6 +279,7 @@ pub enum DataKey {
     CfgSeq,
     Pending,
     PausedAssets,
+    AdminsVer,
 }
 
 #[contractevent(topics = ["orb1", "Initialized"])]
@@ -500,6 +501,14 @@ pub trait PolicyBackend {
         Err(ContractError::State)
     }
     fn emit_route_pause_changed(&mut self, _route: u32, _paused: bool) {}
+
+    // GOV-08: monotonic effective version of the admin set. Default models a legacy backend.
+    fn admins_version(&self) -> Result<u32, ContractError> {
+        Ok(0)
+    }
+    fn bump_admins_version(&mut self) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
 
     // GOV-06: per-asset pause by canonical identity. Defaults model a backend with none.
     fn get_paused_assets(&self) -> Result<Vec<Bytes>, ContractError> {
@@ -883,6 +892,27 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             .storage()
             .instance()
             .set(&DataKey::Guardians, guardians);
+        Ok(())
+    }
+
+    fn admins_version(&self) -> Result<u32, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::AdminsVer)
+            .unwrap_or(0))
+    }
+
+    fn bump_admins_version(&mut self) -> Result<(), ContractError> {
+        let next = self
+            .admins_version()?
+            .checked_add(1)
+            .ok_or(ContractError::State)?;
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::AdminsVer, &next);
         Ok(())
     }
 

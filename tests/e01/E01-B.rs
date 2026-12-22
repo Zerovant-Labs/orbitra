@@ -5,7 +5,9 @@ use crate::dispatch::{
     exec_pause_route, exec_set_cfg_threshold, exec_set_guardians, exec_set_pause, exec_set_rails,
     exec_unpause_route, CFG_ACTION_SET_THRESHOLD,
 };
-use crate::dispatch::{exec_pause_asset, exec_unpause_asset};
+use crate::dispatch::{
+    exec_pause_asset, exec_rotate_admins, exec_unpause_asset, CFG_ACTION_ROTATE_ADMINS,
+};
 use crate::exec_release_stale;
 use crate::storage::rules_loosen;
 use crate::storage::{
@@ -153,6 +155,7 @@ impl SimKey {
             | DataKey::CfgSeq
             | DataKey::Pending
             | DataKey::PausedAssets
+            | DataKey::AdminsVer
             | DataKey::PrevWasm => panic!("instance keys are not stored in persistent storage"),
         }
     }
@@ -285,6 +288,7 @@ struct SimBackend {
     cfg_seq: u64,
     pending: Option<PendingPolicy>,
     paused_assets: Option<Vec<Bytes>>,
+    admins_ver: u32,
     hold_rails: BTreeMap<[u8; 32], u64>,
     epoch: Option<BytesN<32>>,
     current_version: u32,
@@ -325,6 +329,7 @@ impl SimBackend {
             cfg_seq: 0,
             pending: None,
             paused_assets: None,
+            admins_ver: 0,
             hold_rails: BTreeMap::new(),
             epoch: None,
             current_version: 0,
@@ -731,6 +736,15 @@ impl PolicyBackend for SimBackend {
 
     fn set_guardians(&mut self, guardians: &Vec<Address>) -> Result<(), ContractError> {
         self.guardians = Some(guardians.clone());
+        Ok(())
+    }
+
+    fn admins_version(&self) -> Result<u32, ContractError> {
+        Ok(self.admins_ver)
+    }
+
+    fn bump_admins_version(&mut self) -> Result<(), ContractError> {
+        self.admins_ver += 1;
         Ok(())
     }
 
@@ -3041,4 +3055,158 @@ fn gov_07_disabled_adapter_blocks_new_risk_but_recovery_stays_reachable() {
     assert_eq!(f.backend.peek_outcome(&digest).unwrap(), OUTCOME_VOID);
     assert!(f.backend.has_funding_used(&funded).unwrap());
     assert!(f.backend.has_funding_approval(&funded, &f.admin1).unwrap());
+}
+
+// GOV-08: rotate signers under quorum, keep at least a quorum, retire removed keys.
+fn sorted_set(env: &Env, mut v: StdVec<Address>) -> Vec<Address> {
+    v.sort_by_key(address_strkey_bytes);
+    Vec::from_slice(env, &v)
+}
+
+fn rotation_digest(f: &Fixture, set: &Vec<Address>) -> BytesN<32> {
+    let mut buf = Bytes::new(&f.env);
+    for a in set.iter() {
+        crate::storage::push_address(&mut buf, &a);
+    }
+    let payload = f.env.crypto().sha256(&buf).to_bytes();
+    cfg_digest_for(&f.backend, CFG_ACTION_ROTATE_ADMINS, &payload).unwrap()
+}
+
+fn sign_all(f: &mut Fixture, digest: &BytesN<32>, who: &[&Address]) {
+    for a in who {
+        exec_cfg_approve(
+            &mut f.backend,
+            (*a).clone(),
+            digest.clone(),
+            NOW_TS + 3 * 86_400,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn gov_08_rotate_one_key_in_two_of_three_and_reject_single_key_set() {
+    let (mut f, _cur) = gov02_setup();
+    let a1 = f.admin1.clone();
+    let a2 = f.admin2.clone();
+    let a3 = make_account(&f.env, 12);
+    let a4 = make_account(&f.env, 71);
+    f.backend
+        .set_admins(&sorted_set(
+            &f.env,
+            std::vec![a1.clone(), a2.clone(), a3.clone()],
+        ))
+        .unwrap();
+    assert_eq!(f.backend.admins_version().unwrap(), 0);
+
+    // A resulting single-key set is refused, even with full signatures.
+    let one = sorted_set(&f.env, std::vec![a1.clone()]);
+    let d = rotation_digest(&f, &one);
+    sign_all(&mut f, &d, &[&a1, &a2]);
+    assert_eq!(
+        exec_rotate_admins(&mut f.backend, a1.clone(), one),
+        Err(ContractError::Auth)
+    );
+
+    // One signature is not enough for a valid rotation.
+    let next = sorted_set(&f.env, std::vec![a1.clone(), a2.clone(), a4.clone()]);
+    let d = rotation_digest(&f, &next);
+    sign_all(&mut f, &d, &[&a3]);
+    assert_eq!(
+        exec_rotate_admins(&mut f.backend, a1.clone(), next.clone()),
+        Err(ContractError::Auth)
+    );
+    // Two of three (a3 leaving plus a1) rotate a3 out for a4.
+    sign_all(&mut f, &d, &[&a1]);
+    exec_rotate_admins(&mut f.backend, a1.clone(), next).unwrap();
+    assert_eq!(f.backend.admins_version().unwrap(), 1);
+    assert!(!f.backend.get_admins().unwrap().contains(&a3));
+    assert!(f.backend.get_admins().unwrap().contains(&a4));
+
+    // The removed signer is rejected everywhere.
+    let d2 = cfg_digest_for(
+        &f.backend,
+        CFG_ACTION_ROTATE_ADMINS,
+        &BytesN::from_array(&f.env, &[1; 32]),
+    )
+    .unwrap();
+    assert_eq!(
+        exec_cfg_approve(&mut f.backend, a3.clone(), d2, NOW_TS + 3_600),
+        Err(ContractError::Auth)
+    );
+    let rules1 = f.backend.peek_policy(1).unwrap().unwrap();
+    assert_eq!(
+        exec_queue_policy(&mut f.backend, a3.clone(), 2, rules1),
+        Err(ContractError::Auth)
+    );
+}
+
+#[test]
+fn gov_08_removed_signer_cannot_complete_old_approvals_or_revive_proposal() {
+    let (mut f, cur) = gov02_setup();
+    let a1 = f.admin1.clone();
+    let a2 = f.admin2.clone();
+    let a3 = make_account(&f.env, 12);
+    let a4 = make_account(&f.env, 71);
+    f.backend
+        .set_admins(&sorted_set(
+            &f.env,
+            std::vec![a1.clone(), a2.clone(), a3.clone()],
+        ))
+        .unwrap();
+
+    // a3 and a1 queue and sign a tightening activation.
+    let mut tight = cur.clone();
+    tight.per_intent -= 1;
+    exec_queue_policy(&mut f.backend, a3.clone(), 2, tight.clone()).unwrap();
+    let p = f.backend.get_pending().unwrap().unwrap();
+    let d = cfg_digest_for(&f.backend, CFG_ACTION_ACTIVATE_POLICY, &p.digest).unwrap();
+    sign_all(&mut f, &d, &[&a3, &a1]);
+
+    // Rotate a3 out. The rotation itself consumes the quorum and drops the proposal.
+    let next = sorted_set(&f.env, std::vec![a1.clone(), a2.clone(), a4.clone()]);
+    let rd = rotation_digest(&f, &next);
+    sign_all(&mut f, &rd, &[&a1, &a2]);
+    exec_rotate_admins(&mut f.backend, a1.clone(), next).unwrap();
+    assert!(f.backend.get_pending().unwrap().is_none());
+    assert_eq!(
+        exec_activate_pending(&mut f.backend, a1.clone()),
+        Err(ContractError::State)
+    );
+
+    // Re-queueing the same policy: a3's old approval is dead (sequence moved) and a3 cannot sign anew.
+    exec_queue_policy(&mut f.backend, a1.clone(), 2, tight).unwrap();
+    assert_eq!(
+        exec_activate_pending(&mut f.backend, a1.clone()),
+        Err(ContractError::Auth)
+    );
+    let p2 = f.backend.get_pending().unwrap().unwrap();
+    let d2 = cfg_digest_for(&f.backend, CFG_ACTION_ACTIVATE_POLICY, &p2.digest).unwrap();
+    assert_eq!(
+        exec_cfg_approve(&mut f.backend, a3.clone(), d2.clone(), NOW_TS + 3_600),
+        Err(ContractError::Auth)
+    );
+    // a1's pre-rotation signature must not carry over: a2 alone is one signer short.
+    sign_all(&mut f, &d2, &[&a2]);
+    assert_eq!(
+        exec_activate_pending(&mut f.backend, a1.clone()),
+        Err(ContractError::Auth)
+    );
+}
+
+#[test]
+fn gov_08_rotation_cannot_strand_the_policy_approvers() {
+    let (mut f, _cur) = gov02_setup();
+    let a1 = f.admin1.clone();
+    let a2 = f.admin2.clone();
+    let a4 = make_account(&f.env, 71);
+    let a5 = make_account(&f.env, 72);
+    // Active policy approvers are admin1/admin2; a set without either leaves nobody to approve.
+    let next = sorted_set(&f.env, std::vec![a4, a5]);
+    let d = rotation_digest(&f, &next);
+    sign_all(&mut f, &d, &[&a1, &a2]);
+    assert_eq!(
+        exec_rotate_admins(&mut f.backend, a1, next),
+        Err(ContractError::Approval)
+    );
 }
