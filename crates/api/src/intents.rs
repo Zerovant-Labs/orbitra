@@ -133,6 +133,27 @@ pub fn bound_beneficiary(address: &str) -> [u8; 20] {
     })
 }
 
+/// Derived from stored quote fields only, so a reload reproduces the bound hash.
+pub fn compute_quote_hash(quote: &Quote) -> String {
+    derive_scoped_hash(
+        b"ORBITRA/QUOTE_HASH/1",
+        &[
+            &quote.id,
+            &quote.treasury_id,
+            &quote.account_id,
+            &route_code(&quote.route).to_string(),
+            &quote.asset,
+            &quote.gross,
+            &quote.beneficiary,
+            &action_code(&quote.action).to_string(),
+            &quote.destination_asset,
+            &quote.fee,
+            &quote.minimum,
+            &quote.expires_at,
+        ],
+    )
+}
+
 pub fn compute_intent_digest(bound: &BoundIntent) -> String {
     let mut pre = Vec::with_capacity(512);
     pre.extend_from_slice(b"ORBITRA/INTENT/1\0");
@@ -325,23 +346,7 @@ fn build_quote_for_request(
         expires_at: expires_at.clone(),
         snapshot,
     };
-    let quote_hash = derive_scoped_hash(
-        b"ORBITRA/QUOTE_HASH/1",
-        &[
-            &quote.id,
-            &quote.treasury_id,
-            &quote.account_id,
-            &route_code(&quote.route).to_string(),
-            &quote.asset,
-            &quote.gross,
-            &quote.beneficiary,
-            &action_code(&quote.action).to_string(),
-            &quote.destination_asset,
-            &quote.fee,
-            &quote.minimum,
-            &quote.expires_at,
-        ],
-    );
+    let quote_hash = compute_quote_hash(&quote);
     Ok(QuoteRow {
         row_no: 0,
         quote,
