@@ -1,0 +1,10 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "case": "LIQ-09",
+  "result": "PASS (local sim)",
+  "test": "liq_09_forecast_uses_invoices_and_allocations,liq_09_mae_vs_unchanged_baseline_per_asset",
+  "expected": "per-asset forecast from due invoices and unsettled allocations; MAE compared with unchanged-balance baseline on held-out cases",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; no live proof."
+}

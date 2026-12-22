@@ -1,0 +1,10 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "case": "AGT-11",
+  "result": "PASS (local sim)",
+  "test": "agt_11_read_and_propose_tools_allowed,agt_11_privileged_signer_fs_url_and_secret_requests_denied",
+  "expected": "exact read/propose allowlist; secret, signer, filesystem and URL requests denied",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; no live proof."
+}

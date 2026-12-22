@@ -1,0 +1,10 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "case": "LIQ-12",
+  "result": "PASS (local sim)",
+  "test": "liq_12_abstains_under_30_observations_or_without_improvement,liq_12_improving_enough_sample_is_advisory_only",
+  "expected": "abstain under 30 observations or without improvement on baseline; advisory only, never an authorization input",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; no live proof."
+}

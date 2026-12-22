@@ -1,0 +1,10 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "case": "AGT-08",
+  "result": "PASS (local sim)",
+  "test": "agt_08_human_reserves_last_20_agent_cannot_take_same_amount,agt_08_agent_first_leaves_human_only_remainder_and_release_restores",
+  "expected": "human and agent draw from one department pool; human last-20 reserve blocks agent",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; no live proof."
+}

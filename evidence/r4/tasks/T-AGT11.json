@@ -1,0 +1,24 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "task": "AGT11",
+  "case": "AGT-11",
+  "result": "PASS (local only)",
+  "status": "local only, TRIAL pending, no live proof",
+  "tests": [
+    "agt_11_read_and_propose_tools_allowed",
+    "agt_11_privileged_signer_fs_url_and_secret_requests_denied"
+  ],
+  "expected": "exact read/propose allowlist; secret, signer, filesystem and URL requests denied",
+  "mutationCheck": "2 mutants killed (allowlist off, absolute-path value check)",
+  "commands": [
+    "cargo test -p orbitra-sdk --test e07_suite"
+  ],
+  "unavailable": [
+    "integrated API/live proof",
+    "separate peer reproduction (E01)",
+    "CI C2 gate on final candidate"
+  ],
+  "migration": "additive only; old readers unchanged",
+  "note": "authorization gate only; no MCP server transport implemented or exercised; denylist of arg keys is heuristic defence in depth, the exact tool allowlist is the real control"
+}

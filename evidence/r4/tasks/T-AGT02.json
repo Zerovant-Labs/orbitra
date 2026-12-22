@@ -1,0 +1,24 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "task": "AGT02",
+  "case": "AGT-02",
+  "result": "PASS (local only)",
+  "status": "local only, TRIAL pending, no live proof",
+  "tests": [
+    "agt_02_rolling_allowance_cap_1000_with_990_leaves_10",
+    "agt_02_released_hold_restores_room_unresolved_stays_consumed"
+  ],
+  "expected": "cap 1000 with 990 committed leaves 10; 11 rejected; released hold restores room; unresolved dispatch stays consumed",
+  "mutationCheck": "2 mutants killed (remaining bound off-by-one; unresolved windowed)",
+  "commands": [
+    "cargo test -p orbitra-sdk --test e07_suite"
+  ],
+  "unavailable": [
+    "integrated API/live proof",
+    "separate peer reproduction (E01)",
+    "CI C2 gate on final candidate"
+  ],
+  "migration": "additive only; old readers unchanged",
+  "note": "TS mirror (remainingAllowance/assertWithinAllowance) smoke-run via node strip-types only; pnpm/tsc typecheck unavailable (no node_modules, no network install)"
+}

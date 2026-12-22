@@ -36,6 +36,21 @@ impl HttpMethod {
     }
 }
 
+/// Public SDK method-set version (R4). Bump on any breaking change to a public method or typed result.
+pub const SDK_API_VERSION: &str = "1.1.0";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FailureKind {
+    /// Quote or observation expired: re-quote.
+    Stale,
+    /// Rejected by policy or authority: do not retry unchanged.
+    Denied,
+    /// Outcome unknown or evidence incomplete: never treat as success or failure; reconcile.
+    Incomplete,
+    Unavailable,
+    Other,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HttpRequest {
     pub method: HttpMethod,
@@ -53,6 +68,70 @@ pub struct HttpResponse {
 
 pub trait Transport {
     fn send(&self, request: HttpRequest) -> Result<HttpResponse, OrbitraError>;
+}
+
+/// Developer sandbox transport: serves only registered local fixtures, never the network.
+/// Production credentials, non-sandbox hosts and wallet/signing paths are refused before any fixture lookup.
+#[derive(Debug, Default)]
+pub struct SandboxTransport {
+    fixtures: std::collections::BTreeMap<(String, String), HttpResponse>,
+    calls: std::cell::RefCell<Vec<String>>,
+}
+
+impl SandboxTransport {
+    pub const HOST_PREFIX: &'static str = "sandbox://";
+
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `path` is the part after `sandbox://`, e.g. `api/v1/capabilities`.
+    pub fn with_fixture(mut self, method: HttpMethod, path: &str, response: HttpResponse) -> Self {
+        self.fixtures
+            .insert((format!("{method:?}"), path.to_owned()), response);
+        self
+    }
+
+    /// Deterministic reset: forgets recorded calls; fixtures are immutable so replay is identical.
+    pub fn reset(&self) {
+        self.calls.borrow_mut().clear();
+    }
+
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.borrow().clone()
+    }
+}
+
+impl Transport for SandboxTransport {
+    fn send(&self, request: HttpRequest) -> Result<HttpResponse, OrbitraError> {
+        let Some(path) = request.url.strip_prefix(Self::HOST_PREFIX) else {
+            return Err(OrbitraError::invalid_request(
+                "Sandbox refuses non-sandbox URLs.",
+            ));
+        };
+        let lower = path.to_ascii_lowercase();
+        if lower.contains("sign") || lower.contains("wallet") || lower.contains("rpc") {
+            return Err(OrbitraError::invalid_request(
+                "Sandbox has no signing, wallet or RPC access.",
+            ));
+        }
+        if request
+            .headers
+            .keys()
+            .any(|k| k.eq_ignore_ascii_case("authorization"))
+        {
+            return Err(OrbitraError::invalid_request(
+                "Sandbox refuses real credentials.",
+            ));
+        }
+        self.calls
+            .borrow_mut()
+            .push(format!("{:?} {path}", request.method));
+        self.fixtures
+            .get(&(format!("{:?}", request.method), path.to_owned()))
+            .cloned()
+            .ok_or_else(|| OrbitraError::invalid_request("No sandbox fixture for request."))
+    }
 }
 
 impl<T: Transport + ?Sized> Transport for &T {
@@ -128,6 +207,22 @@ impl OrbitraError {
 
     pub fn is_unavailable(&self) -> bool {
         self.status == 503 || self.error.code == ErrorCode::DependencyUnavailable
+    }
+
+    /// Coarse typed outcome so callers can branch without matching every wire code.
+    pub fn kind(&self) -> FailureKind {
+        match self.error.code {
+            ErrorCode::StaleQuote | ErrorCode::PayeeStale => FailureKind::Stale,
+            ErrorCode::PolicyDenied
+            | ErrorCode::Forbidden
+            | ErrorCode::UnsupportedRoute
+            | ErrorCode::DutyConflict => FailureKind::Denied,
+            ErrorCode::EvidenceIncomplete
+            | ErrorCode::AcceptancePending
+            | ErrorCode::SubmissionUnknown => FailureKind::Incomplete,
+            ErrorCode::DependencyUnavailable | ErrorCode::RateLimited => FailureKind::Unavailable,
+            _ => FailureKind::Other,
+        }
     }
 }
 

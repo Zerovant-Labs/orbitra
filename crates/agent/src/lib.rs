@@ -1513,3 +1513,692 @@ mod tests {
 #[cfg(test)]
 #[path = "../../../tests/e07/E07-A.rs"]
 mod e07_a_tests;
+
+/// R4 AGT-02: per-agent rolling allowance, enforced before submit.
+pub mod allowance {
+    use super::{parse_amount, PlannerError};
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum HoldState {
+        Committed,
+        Held,
+        /// Dispatch outcome unknown: stays consumed regardless of window age.
+        UnresolvedDispatch,
+        /// Unused hold given back: frees room.
+        Released,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Entry {
+        pub amount: String,
+        pub at_secs: u64,
+        pub state: HoldState,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct AllowanceView {
+        pub cap: u128,
+        pub consumed: u128,
+        pub remaining: u128,
+    }
+
+    pub fn view(
+        cap: &str,
+        window_secs: u64,
+        now_secs: u64,
+        entries: &[Entry],
+    ) -> Result<AllowanceView, PlannerError> {
+        let cap = parse_amount(cap, "allowance.cap")?;
+        let mut consumed: u128 = 0;
+        for e in entries {
+            let in_window = e.at_secs <= now_secs && now_secs - e.at_secs < window_secs;
+            let counts = match e.state {
+                HoldState::Released => false,
+                HoldState::UnresolvedDispatch => true,
+                HoldState::Committed | HoldState::Held => in_window,
+            };
+            if counts {
+                consumed = consumed
+                    .checked_add(parse_amount(&e.amount, "allowance.entry")?)
+                    .ok_or_else(|| PlannerError::invalid_amount("Allowance sum overflow."))?;
+            }
+        }
+        Ok(AllowanceView {
+            cap,
+            consumed,
+            remaining: cap.saturating_sub(consumed),
+        })
+    }
+
+    /// Fails closed when `amount` exceeds the remaining allowance.
+    pub fn enforce(view: &AllowanceView, amount: &str) -> Result<(), PlannerError> {
+        let amount = parse_amount(amount, "allowance.amount")?;
+        if amount == 0 || amount > view.remaining {
+            return Err(PlannerError::policy_denied(format!(
+                "Agent allowance exceeded: requested {amount}, remaining {}.",
+                view.remaining
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// R4 AGT-03: exact-match merchant/asset/network/action scope.
+pub mod scope {
+    use super::PlannerError;
+    use orbitra_rail_common::{Action, NetworkId};
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Merchant {
+        pub alias: String,
+        pub recipient: String,
+        pub verified: bool,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Mandate {
+        pub merchants: Vec<Merchant>,
+        pub assets: Vec<String>,
+        pub networks: Vec<NetworkId>,
+        pub actions: Vec<Action>,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Spend {
+        pub merchant_alias: String,
+        pub recipient: String,
+        pub asset: String,
+        pub network: NetworkId,
+        pub action: Action,
+        /// Asset the grant was issued for.
+        pub grant_asset: String,
+    }
+
+    /// Byte-exact matching: case, whitespace or checksum variants of a recipient are different recipients.
+    pub fn check(m: &Mandate, s: &Spend) -> Result<(), PlannerError> {
+        let merchant = m
+            .merchants
+            .iter()
+            .find(|x| x.alias == s.merchant_alias)
+            .ok_or_else(|| PlannerError::policy_denied("Merchant alias is not listed."))?;
+        if !merchant.verified {
+            return Err(PlannerError::policy_denied("Merchant alias is unverified."));
+        }
+        if merchant.recipient != s.recipient {
+            return Err(PlannerError::policy_denied(
+                "Recipient does not exactly match the listed merchant recipient.",
+            ));
+        }
+        if !m.assets.contains(&s.asset) {
+            return Err(PlannerError::policy_denied("Asset is not allowlisted."));
+        }
+        if s.grant_asset != s.asset {
+            return Err(PlannerError::policy_denied(
+                "Grant is for a different asset.",
+            ));
+        }
+        if !m.networks.contains(&s.network) {
+            return Err(PlannerError::policy_denied("Network is not allowlisted."));
+        }
+        if !m.actions.contains(&s.action) {
+            return Err(PlannerError::policy_denied("Action is not allowlisted."));
+        }
+        Ok(())
+    }
+}
+
+/// R4 AGT-05: one purchase bound to order digest, max total debit and expiry; single use.
+pub mod purchase {
+    use super::{parse_amount, PlannerError};
+    use std::collections::BTreeSet;
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Binding {
+        pub order_digest: String,
+        pub max_total_debit: String,
+        pub expires_at_secs: u64,
+    }
+
+    #[derive(Debug, Default)]
+    pub struct Ledger {
+        consumed: BTreeSet<String>,
+    }
+
+    impl Ledger {
+        pub fn new() -> Self {
+            Self::default()
+        }
+
+        /// Consumes the binding once. Digest, ceiling and expiry are all checked before it is marked used.
+        pub fn consume(
+            &mut self,
+            b: &Binding,
+            order_digest: &str,
+            total_debit: &str,
+            now_secs: u64,
+        ) -> Result<(), PlannerError> {
+            if b.order_digest != order_digest {
+                return Err(PlannerError::policy_denied(
+                    "Order digest does not match binding.",
+                ));
+            }
+            if now_secs >= b.expires_at_secs {
+                return Err(PlannerError::policy_denied("Purchase binding has expired."));
+            }
+            if parse_amount(total_debit, "purchase.totalDebit")?
+                > parse_amount(&b.max_total_debit, "purchase.maxTotalDebit")?
+            {
+                return Err(PlannerError::policy_denied(
+                    "Total debit exceeds bound ceiling.",
+                ));
+            }
+            if !self.consumed.insert(b.order_digest.clone()) {
+                return Err(PlannerError::policy_denied(
+                    "Purchase binding already consumed.",
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
+/// R4 AGT-06: allow/hold/block decisions bound to actor, rule revision and exact intent.
+pub mod decision {
+    use super::{sha256_hex, PlannerError};
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Verdict {
+        Allow,
+        Hold,
+        Block,
+    }
+
+    impl Verdict {
+        fn as_str(self) -> &'static str {
+            match self {
+                Self::Allow => "allow",
+                Self::Hold => "hold",
+                Self::Block => "block",
+            }
+        }
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Response {
+        pub actor: String,
+        pub rule_revision: u64,
+        pub intent_digest: String,
+        pub verdict: Verdict,
+        pub tag: String,
+    }
+
+    // shortcut: keyed SHA-256 tag stands in for the decision signer's signature; swap for the real verifier when the signer boundary is signed off.
+    pub fn tag(key: &[u8], actor: &str, rev: u64, intent: &str, v: Verdict) -> String {
+        let mut buf = key.to_vec();
+        buf.extend_from_slice(format!("|{actor}|{rev}|{intent}|{}", v.as_str()).as_bytes());
+        sha256_hex(&buf)
+    }
+
+    /// Missing, mismatched or unauthentic decisions fail closed (error) — never Allow.
+    pub fn verify(
+        key: &[u8],
+        actor: &str,
+        rule_revision: u64,
+        intent_digest: &str,
+        resp: Option<&Response>,
+    ) -> Result<Verdict, PlannerError> {
+        let r = resp.ok_or_else(|| PlannerError::policy_denied("Missing decision; blocked."))?;
+        if r.actor != actor || r.rule_revision != rule_revision || r.intent_digest != intent_digest
+        {
+            return Err(PlannerError::policy_denied(
+                "Decision actor, rule revision or intent does not match.",
+            ));
+        }
+        if r.tag != tag(key, &r.actor, r.rule_revision, &r.intent_digest, r.verdict) {
+            return Err(PlannerError::policy_denied(
+                "Decision is unsigned or forged.",
+            ));
+        }
+        Ok(r.verdict)
+    }
+}
+
+/// R4 AGT-08: department budget shared by human and agent spending; one atomic reserve path.
+pub mod department {
+    use super::{parse_amount, PlannerError};
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Spender {
+        Human,
+        Agent,
+    }
+
+    #[derive(Debug)]
+    pub struct Budget {
+        limit: u128,
+        reserved: u128,
+    }
+
+    impl Budget {
+        pub fn new(limit: &str) -> Result<Self, PlannerError> {
+            Ok(Self {
+                limit: parse_amount(limit, "department.limit")?,
+                reserved: 0,
+            })
+        }
+
+        pub fn remaining(&self) -> u128 {
+            self.limit - self.reserved
+        }
+
+        /// Both spender kinds draw from the same pool; the &mut receiver serialises concurrent callers.
+        pub fn reserve(&mut self, _who: Spender, amount: &str) -> Result<(), PlannerError> {
+            let a = parse_amount(amount, "department.amount")?;
+            if a == 0 || a > self.remaining() {
+                return Err(PlannerError::policy_denied("Department budget exhausted."));
+            }
+            self.reserved += a;
+            Ok(())
+        }
+
+        pub fn release(&mut self, amount: &str) -> Result<(), PlannerError> {
+            let a = parse_amount(amount, "department.amount")?;
+            self.reserved = self
+                .reserved
+                .checked_sub(a)
+                .ok_or_else(|| PlannerError::invalid_amount("Release exceeds reserved."))?;
+            Ok(())
+        }
+    }
+}
+
+/// R4 AGT-12: the only autonomous defense is a preauthorized route freeze for a named trigger within TTL.
+pub mod defense {
+    use super::PlannerError;
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Grant {
+        pub route: String,
+        pub trigger: String,
+        pub granted_at_secs: u64,
+        pub ttl_secs: u64,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub enum Action {
+        FreezeRoute { route: String, trigger: String },
+        Payout,
+        Unpause,
+        ChangeOwnMandate,
+    }
+
+    pub fn authorize(g: &Grant, a: &Action, now_secs: u64) -> Result<(), PlannerError> {
+        match a {
+            Action::FreezeRoute { route, trigger } => {
+                if *route != g.route || *trigger != g.trigger {
+                    return Err(PlannerError::policy_denied(
+                        "Freeze route or trigger not preauthorized.",
+                    ));
+                }
+                if now_secs < g.granted_at_secs || now_secs - g.granted_at_secs >= g.ttl_secs {
+                    return Err(PlannerError::policy_denied("Defense grant expired."));
+                }
+                Ok(())
+            }
+            _ => Err(PlannerError::policy_denied(
+                "Action is outside preauthorized defense.",
+            )),
+        }
+    }
+}
+
+/// R4 AGT-13: machine messages carry (epoch, sequence, destination, terms) under one tag; strict next-sequence.
+pub mod sequence {
+    use super::{sha256_hex, PlannerError};
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Message {
+        pub epoch: u64,
+        pub seq: u64,
+        pub destination: String,
+        pub terms_digest: String,
+        pub tag: String,
+    }
+
+    // shortcut: keyed SHA-256 tag stands in for the machine signer's signature; replace with real verification at the signer boundary.
+    pub fn tag(key: &[u8], epoch: u64, seq: u64, destination: &str, terms: &str) -> String {
+        let mut buf = key.to_vec();
+        buf.extend_from_slice(format!("|{epoch}|{seq}|{destination}|{terms}").as_bytes());
+        sha256_hex(&buf)
+    }
+
+    pub struct Gate {
+        key: Vec<u8>,
+        epoch: u64,
+        destination: String,
+        next_seq: u64,
+        last: Option<(Message, String)>,
+    }
+
+    impl Gate {
+        pub fn new(key: &[u8], epoch: u64, destination: &str) -> Self {
+            Self {
+                key: key.to_vec(),
+                epoch,
+                destination: destination.to_owned(),
+                next_seq: 1,
+                last: None,
+            }
+        }
+
+        /// Returns the result for the message; an exact duplicate of the last accepted message returns the prior result.
+        pub fn accept(&mut self, m: &Message, result: &str) -> Result<String, PlannerError> {
+            if m.tag != tag(&self.key, m.epoch, m.seq, &m.destination, &m.terms_digest) {
+                return Err(PlannerError::policy_denied("Message is unauthenticated."));
+            }
+            if m.epoch != self.epoch {
+                return Err(PlannerError::policy_denied("Message epoch is not current."));
+            }
+            if m.destination != self.destination {
+                return Err(PlannerError::policy_denied("Destination changed."));
+            }
+            if let Some((prev, prior)) = &self.last {
+                if prev.seq == m.seq {
+                    if prev == m {
+                        return Ok(prior.clone());
+                    }
+                    return Err(PlannerError::policy_denied(
+                        "Sequence reused with different terms.",
+                    ));
+                }
+            }
+            if m.seq != self.next_seq {
+                return Err(PlannerError::policy_denied("Sequence gap or regression."));
+            }
+            self.next_seq += 1;
+            self.last = Some((m.clone(), result.to_owned()));
+            Ok(result.to_owned())
+        }
+    }
+}
+
+/// R4 LIQ-10: rails are compared only inside an identical (asset, direction, action, finality, recovery) class.
+pub mod compare {
+    use std::collections::BTreeMap;
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct RailOption {
+        pub rail: String,
+        pub asset: String,
+        pub direction: String,
+        pub action: String,
+        pub finality: String,
+        pub recovery_class: String,
+        pub total_cost: u128,
+        pub secs: u64,
+    }
+
+    type Key = (String, String, String, String, String);
+
+    /// Groups with fewer than two options are not comparable and are omitted. Each group sorts by cost, then time, then rail.
+    pub fn comparable(opts: &[RailOption]) -> Vec<Vec<RailOption>> {
+        let mut groups: BTreeMap<Key, Vec<RailOption>> = BTreeMap::new();
+        for o in opts {
+            groups
+                .entry((
+                    o.asset.clone(),
+                    o.direction.clone(),
+                    o.action.clone(),
+                    o.finality.clone(),
+                    o.recovery_class.clone(),
+                ))
+                .or_default()
+                .push(o.clone());
+        }
+        groups
+            .into_values()
+            .filter(|g| g.len() >= 2)
+            .map(|mut g| {
+                g.sort_by(|a, b| {
+                    (a.total_cost, a.secs, &a.rail).cmp(&(b.total_cost, b.secs, &b.rail))
+                });
+                g
+            })
+            .collect()
+    }
+}
+
+/// R4 LIQ-11: provider reliability counts with explicit window, sample size and denominator.
+pub mod provider_stats {
+    pub const WINDOW_SECS: u64 = 30 * 86_400;
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Outcome {
+        /// Not yet delivered: never counted as success.
+        Pending,
+        Delivered,
+        ActionComplete,
+        Unresolved,
+        Recovered,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Row {
+        pub provider: String,
+        pub submitted_at_secs: u64,
+        pub outcome: Outcome,
+        pub delayed: bool,
+    }
+
+    #[derive(Clone, Debug, Default, Eq, PartialEq)]
+    pub struct Stats {
+        pub window_secs: u64,
+        /// Denominator: every submission in the window, whatever its outcome.
+        pub submitted: u64,
+        pub delivered: u64,
+        pub action_complete: u64,
+        pub delayed: u64,
+        pub unresolved: u64,
+        pub recovered: u64,
+        pub pending: u64,
+    }
+
+    pub fn stats(provider: &str, rows: &[Row], now_secs: u64) -> Stats {
+        let mut s = Stats {
+            window_secs: WINDOW_SECS,
+            ..Stats::default()
+        };
+        for r in rows.iter().filter(|r| {
+            r.provider == provider
+                && r.submitted_at_secs <= now_secs
+                && now_secs - r.submitted_at_secs < WINDOW_SECS
+        }) {
+            s.submitted += 1;
+            if r.delayed {
+                s.delayed += 1;
+            }
+            match r.outcome {
+                Outcome::Pending => s.pending += 1,
+                Outcome::Delivered => s.delivered += 1,
+                Outcome::ActionComplete => {
+                    s.delivered += 1;
+                    s.action_complete += 1;
+                }
+                Outcome::Unresolved => s.unresolved += 1,
+                Outcome::Recovered => s.recovered += 1,
+            }
+        }
+        s
+    }
+}
+
+/// R4 LIQ-06: replenishment proposal when balance (net of pending receipts) is below the reserve floor.
+pub mod replenish {
+    use super::{parse_amount, PlannerError};
+
+    pub const COOLDOWN_SECS: u64 = 3_600;
+
+    #[derive(Debug, Default)]
+    pub struct Gate {
+        last_proposed_at: Option<u64>,
+    }
+
+    impl Gate {
+        pub fn new() -> Self {
+            Self::default()
+        }
+
+        /// Returns the shortfall to propose, or None. Policy is revalidated on every probe; pending receipts count toward cover.
+        pub fn probe(
+            &mut self,
+            balance: &str,
+            pending_receipts: &str,
+            floor: &str,
+            policy_ok: bool,
+            now_secs: u64,
+        ) -> Result<Option<u128>, PlannerError> {
+            let covered = parse_amount(balance, "replenish.balance")?
+                .checked_add(parse_amount(pending_receipts, "replenish.pending")?)
+                .ok_or_else(|| PlannerError::invalid_amount("Cover overflow."))?;
+            let floor = parse_amount(floor, "replenish.floor")?;
+            if !policy_ok || covered >= floor {
+                return Ok(None);
+            }
+            if let Some(t) = self.last_proposed_at {
+                if now_secs < t.saturating_add(COOLDOWN_SECS) {
+                    return Ok(None);
+                }
+            }
+            self.last_proposed_at = Some(now_secs);
+            Ok(Some(floor - covered))
+        }
+    }
+}
+
+/// R4 LIQ-09: per-asset balance forecast from due invoices and unsettled allocations, scored against "unchanged balance".
+pub mod forecast {
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Case {
+        pub asset: String,
+        pub balance: i128,
+        pub due_invoices: i128,
+        pub unsettled_allocations: i128,
+        /// Finalized balance on the held-out date.
+        pub actual: i128,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Score {
+        pub n: u64,
+        pub model_abs_err: u128,
+        pub baseline_abs_err: u128,
+    }
+
+    /// Outflows (due invoices) reduce the balance; unsettled allocations are inbound.
+    pub fn predict(c: &Case) -> i128 {
+        c.balance - c.due_invoices + c.unsettled_allocations
+    }
+
+    /// Sums of absolute errors (MAE = sum / n); integers keep the comparison exact. Cases of other assets are ignored.
+    pub fn score(asset: &str, cases: &[Case]) -> Score {
+        let mut s = Score {
+            n: 0,
+            model_abs_err: 0,
+            baseline_abs_err: 0,
+        };
+        for c in cases.iter().filter(|c| c.asset == asset) {
+            s.n += 1;
+            s.model_abs_err += predict(c).abs_diff(c.actual);
+            s.baseline_abs_err += c.balance.abs_diff(c.actual);
+        }
+        s
+    }
+
+    impl Score {
+        /// model MAE < baseline MAE, compared without division.
+        pub fn beats_baseline(&self) -> bool {
+            self.n > 0 && self.model_abs_err < self.baseline_abs_err
+        }
+    }
+}
+
+/// R4 LIQ-12: a forecast is advisory display data only. It is never an input to `Planner` evaluation or any authorization path.
+pub mod backtest {
+    use super::forecast::Score;
+
+    pub const MIN_OBSERVATIONS: u64 = 30;
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub enum Verdict {
+        Abstain(&'static str),
+        /// Advisory only; carries no spend authority.
+        Advisory(Score),
+    }
+
+    pub fn judge(score: Score) -> Verdict {
+        if score.n < MIN_OBSERVATIONS {
+            return Verdict::Abstain("fewer than 30 comparable observations");
+        }
+        if !score.beats_baseline() {
+            return Verdict::Abstain("no improvement over unchanged-balance baseline");
+        }
+        Verdict::Advisory(score)
+    }
+}
+
+/// R4 AGT-11: MCP tool surface limited to named read/propose tools; no signer, filesystem, URL or secret access.
+pub mod mcp {
+    use super::PlannerError;
+
+    pub const TOOLS: &[&str] = &[
+        "read_balances",
+        "read_policy",
+        "read_intent",
+        "propose_transfer",
+        "propose_replenishment",
+    ];
+
+    const FORBIDDEN_ARG_KEYS: &[&str] = &[
+        "secret",
+        "private_key",
+        "seed",
+        "mnemonic",
+        "password",
+        "token",
+        "api_key",
+        "path",
+        "file",
+        "url",
+        "uri",
+        "command",
+    ];
+
+    /// Authorizes one tool call. Tool names are an exact allowlist; argument keys naming secrets, files or URLs are refused,
+    /// as are values that look like URLs or file paths. Prompt text cannot widen this list.
+    pub fn authorize(tool: &str, args: &[(&str, &str)]) -> Result<(), PlannerError> {
+        if !TOOLS.contains(&tool) {
+            return Err(PlannerError::policy_denied(
+                "Tool is not in the read/propose allowlist.",
+            ));
+        }
+        for (k, v) in args {
+            let key = k.to_ascii_lowercase();
+            if FORBIDDEN_ARG_KEYS.iter().any(|f| key.contains(f)) {
+                return Err(PlannerError::policy_denied(
+                    "Argument names a secret, file or URL capability.",
+                ));
+            }
+            let val = v.to_ascii_lowercase();
+            if val.contains("://")
+                || val.starts_with('/')
+                || val.starts_with("~/")
+                || val.contains("..")
+            {
+                return Err(PlannerError::policy_denied(
+                    "Argument value looks like a URL or file path.",
+                ));
+            }
+        }
+        Ok(())
+    }
+}

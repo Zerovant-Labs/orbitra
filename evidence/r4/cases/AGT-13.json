@@ -1,0 +1,10 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "case": "AGT-13",
+  "result": "PASS (local sim)",
+  "test": "agt_13_next_sequence_accepted_duplicate_returns_prior_result,agt_13_gap_old_epoch_changed_destination_terms_and_forgery_rejected",
+  "expected": "next sequence in signed epoch only; duplicate returns prior result; gap, old epoch, changed destination rejected",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; no live proof."
+}

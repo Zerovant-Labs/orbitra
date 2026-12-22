@@ -1,0 +1,10 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "case": "AGT-06",
+  "result": "PASS (local sim)",
+  "test": "agt_06_bound_decision_accepted_for_each_verdict,agt_06_substituted_actor_revision_intent_unsigned_forged_and_missing_fail_closed",
+  "expected": "decision bound to actor, rule revision, exact intent; substitution, unsigned, forged, missing all fail closed",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; no live proof."
+}

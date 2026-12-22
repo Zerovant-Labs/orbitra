@@ -2090,3 +2090,52 @@ export async function recheckReceipt(b: ReceiptBundle, endpoints: readonly strin
   else outcome = "PENDING";
   return { outcome, endpoints: results };
 }
+
+/** Pre-submit allowance guard (AGT-02). Mirrors orbitra_agent::allowance::enforce; atomic-unit strings. */
+export function remainingAllowance(cap: string, consumed: string): string {
+  const c = BigInt(cap);
+  const u = BigInt(consumed);
+  return (u >= c ? 0n : c - u).toString();
+}
+
+export function assertWithinAllowance(remaining: string, amount: string): void {
+  const a = BigInt(amount);
+  if (a <= 0n || a > BigInt(remaining)) {
+    throw new Error(`Agent allowance exceeded: requested ${amount}, remaining ${remaining}.`);
+  }
+}
+
+/** Public SDK method-set version (R4); mirrors SDK_API_VERSION in orbitra-sdk. */
+export const SDK_API_VERSION = "1.1.0";
+
+export type FailureKind = "stale" | "denied" | "incomplete" | "unavailable" | "other";
+
+/** Typed failure classification; mirrors OrbitraError::kind() in the Rust SDK. */
+export function failureKind(code: string): FailureKind {
+  switch (code) {
+    case "STALE_QUOTE":
+    case "PAYEE_STALE":
+      return "stale";
+    case "POLICY_DENIED":
+    case "FORBIDDEN":
+    case "UNSUPPORTED_ROUTE":
+    case "DUTY_CONFLICT":
+      return "denied";
+    case "EVIDENCE_INCOMPLETE":
+    case "ACCEPTANCE_PENDING":
+    case "SUBMISSION_UNKNOWN":
+      return "incomplete";
+    case "DEPENDENCY_UNAVAILABLE":
+    case "RATE_LIMITED":
+      return "unavailable";
+    default:
+      return "other";
+  }
+}
+
+/** Sandbox URL guard (REL-19): only sandbox:// is reachable; signing, wallet, RPC and credentialed requests are refused. */
+export function assertSandboxRequest(url: string, headers: Record<string, string> = {}): void {
+  if (!url.startsWith("sandbox://")) throw new Error("Sandbox refuses non-sandbox URLs.");
+  if (/sign|wallet|rpc/i.test(url.slice("sandbox://".length))) throw new Error("Sandbox has no signing, wallet or RPC access.");
+  if (Object.keys(headers).some((k) => k.toLowerCase() === "authorization")) throw new Error("Sandbox refuses real credentials.");
+}
