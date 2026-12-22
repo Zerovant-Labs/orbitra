@@ -35,6 +35,16 @@ pub enum RegistryError {
     DuplicateEvidence,
 }
 
+/// One signed verdict presented for acceptance.
+pub struct Claim<'a> {
+    pub evidence_id: &'a str,
+    pub source: &'a str,
+    pub key_id: &'a str,
+    pub msg: &'a [u8],
+    pub sig: &'a [u8; 64],
+    pub signed_at: u64,
+}
+
 #[derive(Debug, Default)]
 pub struct SourceRegistry {
     keys: BTreeMap<(String, String), KeyRecord>,
@@ -84,16 +94,9 @@ impl SourceRegistry {
 
     /// Accept one signed verdict. Refused when the key is unknown, not yet valid, revoked at or
     /// before the acceptance time, or when the claim was signed at/after the revocation time.
-    pub fn accept(
-        &mut self,
-        evidence_id: &str,
-        source: &str,
-        key_id: &str,
-        msg: &[u8],
-        sig: &[u8; 64],
-        signed_at: u64,
-        now: u64,
-    ) -> Result<(), RegistryError> {
+    pub fn accept(&mut self, c: &Claim<'_>, now: u64) -> Result<(), RegistryError> {
+        let (evidence_id, source, key_id, msg, sig, signed_at) =
+            (c.evidence_id, c.source, c.key_id, c.msg, c.sig, c.signed_at);
         let rec = self
             .keys
             .get(&(source.to_owned(), key_id.to_owned()))

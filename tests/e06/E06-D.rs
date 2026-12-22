@@ -3885,23 +3885,73 @@ mod evd_b07 {
         );
         let sig = sk.sign(b"v1").to_bytes();
         assert_eq!(
-            r.accept("e0", "bank-feed", "k1", b"v1", &sig, 50, 60),
+            r.accept(
+                &Claim {
+                    evidence_id: "e0",
+                    source: "bank-feed",
+                    key_id: "k1",
+                    msg: b"v1",
+                    sig: &sig,
+                    signed_at: 50
+                },
+                60
+            ),
             Err(RegistryError::NotYetValid)
         );
         assert_eq!(
-            r.accept("e1", "bank-feed", "kX", b"v1", &sig, 150, 160),
+            r.accept(
+                &Claim {
+                    evidence_id: "e1",
+                    source: "bank-feed",
+                    key_id: "kX",
+                    msg: b"v1",
+                    sig: &sig,
+                    signed_at: 150
+                },
+                160
+            ),
             Err(RegistryError::UnknownKey)
         );
         assert_eq!(
-            r.accept("e1", "bank-feed", "k1", b"v2", &sig, 150, 160),
+            r.accept(
+                &Claim {
+                    evidence_id: "e1",
+                    source: "bank-feed",
+                    key_id: "k1",
+                    msg: b"v2",
+                    sig: &sig,
+                    signed_at: 150
+                },
+                160
+            ),
             Err(RegistryError::BadSignature)
         );
         assert_eq!(
-            r.accept("e1", "bank-feed", "k1", b"v1", &sig, 150, 160),
+            r.accept(
+                &Claim {
+                    evidence_id: "e1",
+                    source: "bank-feed",
+                    key_id: "k1",
+                    msg: b"v1",
+                    sig: &sig,
+                    signed_at: 150
+                },
+                160
+            ),
             Ok(())
         );
         assert_eq!(
-            r.accept("e1", "bank-feed", "k1", b"v1", &sig, 150, 161),
+            r.accept(
+                &Claim {
+                    evidence_id: "e1",
+                    source: "bank-feed",
+                    key_id: "k1",
+                    msg: b"v1",
+                    sig: &sig,
+                    signed_at: 150
+                },
+                161
+            ),
             Err(RegistryError::DuplicateEvidence)
         );
     }
@@ -3912,22 +3962,62 @@ mod evd_b07 {
         let m = |s: &str| (s.as_bytes().to_vec(), sk.sign(s.as_bytes()).to_bytes());
         let (m1, s1) = m("old");
         let (m2, s2) = m("contested");
-        r.accept("e-old", "bank-feed", "k1", &m1, &s1, 150, 160)
-            .unwrap();
-        r.accept("e-late", "bank-feed", "k1", &m2, &s2, 400, 410)
-            .unwrap(); // claims to be signed after T
+        r.accept(
+            &Claim {
+                evidence_id: "e-old",
+                source: "bank-feed",
+                key_id: "k1",
+                msg: &m1,
+                sig: &s1,
+                signed_at: 150,
+            },
+            160,
+        )
+        .unwrap();
+        r.accept(
+            &Claim {
+                evidence_id: "e-late",
+                source: "bank-feed",
+                key_id: "k1",
+                msg: &m2,
+                sig: &s2,
+                signed_at: 400,
+            },
+            410,
+        )
+        .unwrap(); // claims to be signed after T
         let flagged = r.revoke("bank-feed", "k1", 300).unwrap();
         assert_eq!(flagged, vec!["e-late".to_string()]);
         assert!(r.review.contains("e-late") && !r.review.contains("e-old"));
         assert_eq!(r.accepted().len(), 2, "nothing is deleted");
         let (m3, s3) = m("new");
         assert_eq!(
-            r.accept("e-new", "bank-feed", "k1", &m3, &s3, 299, 301),
+            r.accept(
+                &Claim {
+                    evidence_id: "e-new",
+                    source: "bank-feed",
+                    key_id: "k1",
+                    msg: &m3,
+                    sig: &s3,
+                    signed_at: 299
+                },
+                301
+            ),
             Err(RegistryError::RevokedKey),
             "accepted after T"
         );
         assert_eq!(
-            r.accept("e-new", "bank-feed", "k1", &m3, &s3, 300, 299),
+            r.accept(
+                &Claim {
+                    evidence_id: "e-new",
+                    source: "bank-feed",
+                    key_id: "k1",
+                    msg: &m3,
+                    sig: &s3,
+                    signed_at: 300
+                },
+                299
+            ),
             Err(RegistryError::RevokedKey),
             "signed at T"
         );
