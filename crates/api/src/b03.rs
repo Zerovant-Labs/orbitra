@@ -209,3 +209,69 @@ impl SupplierBook {
 pub fn supplier_cap_check(book: &SupplierBook, supplier: &str, cap: u128, requested: u128) -> Result<(), Denial> {
     within(&book.resolve(supplier), "SUPPLIER_EXPOSURE_CAP", book.exposure(supplier), requested, cap)
 }
+
+// ---- RISK-07: oracle freshness, independence and agreement -------------------------------------
+
+pub const ORACLE_MAX_AGE_SECS: u64 = 60;
+pub const ORACLE_MIN_SOURCES: usize = 2;
+pub const ORACLE_MAX_SPREAD_BPS: u128 = 50;
+
+#[derive(Debug, Clone)]
+pub struct PriceObs {
+    pub source: String,
+    /// Upstream the source derives from. Two sources with the same upstream are correlated, not independent.
+    pub upstream: String,
+    /// Positive integer price in fixed scale; zero or negative is never representable.
+    pub price: u128,
+    pub observed_at: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OracleBlock {
+    /// Nothing known: dependent decisions block.
+    Unknown,
+    Stale,
+    InsufficientIndependentSources,
+    Divergent,
+    InvalidPrice,
+}
+
+/// Returns the lower of the agreeing prices (conservative) or the reason dependent decisions block.
+pub fn oracle_decide(obs: &[PriceObs], now: u64) -> Result<u128, OracleBlock> {
+    if obs.is_empty() {
+        return Err(OracleBlock::Unknown);
+    }
+    if obs.iter().any(|o| o.price == 0) {
+        return Err(OracleBlock::InvalidPrice);
+    }
+    // future-dated observations are not fresh evidence either
+    let fresh: Vec<&PriceObs> = obs
+        .iter()
+        .filter(|o| o.observed_at <= now && now - o.observed_at <= ORACLE_MAX_AGE_SECS)
+        .collect();
+    if fresh.is_empty() {
+        return Err(OracleBlock::Stale);
+    }
+    let sources: BTreeSet<&str> = fresh.iter().map(|o| o.source.as_str()).collect();
+    let upstreams: BTreeSet<&str> = fresh.iter().map(|o| o.upstream.as_str()).collect();
+    if sources.len() < ORACLE_MIN_SOURCES || upstreams.len() < ORACLE_MIN_SOURCES {
+        return Err(if fresh.len() < obs.len() && sources.len() < ORACLE_MIN_SOURCES {
+            OracleBlock::Stale
+        } else {
+            OracleBlock::InsufficientIndependentSources
+        });
+    }
+    let lo = fresh.iter().map(|o| o.price).min().unwrap_or(0);
+    let hi = fresh.iter().map(|o| o.price).max().unwrap_or(0);
+    // spread <= 50 bps of the lower positive price; checked_mul: overflow is divergence.
+    let ok = hi
+        .checked_sub(lo)
+        .and_then(|d| d.checked_mul(10_000))
+        .zip(lo.checked_mul(ORACLE_MAX_SPREAD_BPS))
+        .is_some_and(|(l, r)| l <= r);
+    if ok {
+        Ok(lo)
+    } else {
+        Err(OracleBlock::Divergent)
+    }
+}

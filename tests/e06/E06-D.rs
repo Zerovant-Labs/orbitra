@@ -3461,4 +3461,47 @@ mod risk_b03 {
         assert_eq!(b.bind_alias("sup-evil", "acme ltd"), Err(BookError::Conflict));
         assert_eq!(normalize_alias("  A.C.M.E  Ltd "), "acme ltd");
     }
+
+    fn obs(src: &str, up: &str, price: u128, at: u64) -> PriceObs {
+        PriceObs { source: src.to_owned(), upstream: up.to_owned(), price, observed_at: at }
+    }
+
+    #[test]
+    fn risk_07_two_independent_fresh_agreeing_sources_decide_at_the_lower_price() {
+        let now = 1_000;
+        let v = oracle_decide(&[obs("a", "ua", 1_000_000, 990), obs("b", "ub", 1_005_000, 940)], now);
+        assert_eq!(v, Ok(1_000_000), "age exactly 60s and spread exactly 50 bps pass");
+    }
+
+    #[test]
+    fn risk_07_stale_correlated_divergent_unknown_and_invalid_all_block() {
+        let now = 1_000;
+        assert_eq!(oracle_decide(&[], now), Err(OracleBlock::Unknown));
+        assert_eq!(oracle_decide(&[obs("a", "ua", 1_000_000, 900), obs("b", "ub", 1_000_000, 939)], now), Err(OracleBlock::Stale));
+        assert_eq!(
+            oracle_decide(&[obs("a", "ua", 1_000_000, 990), obs("b", "ub", 1_000_000, 900)], now),
+            Err(OracleBlock::Stale),
+            "one stale source leaves a single fresh source"
+        );
+        assert_eq!(
+            oracle_decide(&[obs("a", "same", 1_000_000, 990), obs("b", "same", 1_000_000, 990)], now),
+            Err(OracleBlock::InsufficientIndependentSources)
+        );
+        assert_eq!(
+            oracle_decide(&[obs("a", "ua", 1_000_000, 990), obs("a", "ub", 1_000_000, 990)], now),
+            Err(OracleBlock::InsufficientIndependentSources)
+        );
+        assert_eq!(
+            oracle_decide(&[obs("a", "ua", 1_000_000, 990), obs("b", "ub", 1_005_001, 990)], now),
+            Err(OracleBlock::Divergent),
+            "50.0001 bps"
+        );
+        assert_eq!(oracle_decide(&[obs("a", "ua", 0, 990), obs("b", "ub", 1, 990)], now), Err(OracleBlock::InvalidPrice));
+        assert_eq!(
+            oracle_decide(&[obs("a", "ua", u128::MAX, 990), obs("b", "ub", 1, 990)], now),
+            Err(OracleBlock::Divergent),
+            "overflow is divergence"
+        );
+        assert!(oracle_decide(&[obs("a", "ua", 1, 2_000), obs("b", "ub", 1, 2_000)], now).is_err(), "future-dated");
+    }
 }
