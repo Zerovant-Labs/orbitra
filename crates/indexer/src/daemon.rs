@@ -37,8 +37,6 @@ const ZERO_HASH64: &str = "0x000000000000000000000000000000000000000000000000000
 const BOOTSTRAP_SENTINEL_ORG_ID: &str = "00000000-0000-4000-8000-000000000000";
 const MAX_DISCOVERED_ORGS: i64 = 4096;
 const DISCOVERY_PAGE_SIZE: i64 = 256;
-const DEFAULT_LOCAL_VAULT_EVM: [u8; 20] = [0x22; 20];
-const DEFAULT_REFERENCE_DEPOSIT_EVM: [u8; 20] = [0x34; 20];
 const DEFAULT_LZ_ENDPOINT_STELLAR: &str =
     "CALTBA5S6GRJEHAXFP45LGGLKWWAF7HTZCPNUBUJF2HWWRRLQNV35AIV";
 const DEFAULT_AXELAR_ITS_STELLAR: &str = "CC7LAC4S7KAPIM26WKWFSOXWLNLSG7EXTC2EVY2H2UPKSTX3Z2A7M5YP";
@@ -56,6 +54,7 @@ pub struct DaemonConfig {
     pub iris_base_url: String,
     pub lz_scan_base_url: String,
     pub axelarscan_base_url: String,
+    /// Zero = unset: a CCTP mint is never credited. Same for `reference_deposit_evm`.
     pub vault_evm: [u8; 20],
     pub reference_deposit_evm: [u8; 20],
     pub lz_oft_contract: String,
@@ -143,14 +142,6 @@ impl DaemonConfig {
             return Err("at least one --org <uuid> or ORBITRA_ORG_ID is required".to_owned());
         }
 
-        let vault_evm = env_non_empty("ORBITRA_VAULT_EVM")
-            .and_then(|v| parse_evm_address_hex(&v).ok())
-            .filter(|v| *v != [0u8; 20])
-            .unwrap_or(DEFAULT_LOCAL_VAULT_EVM);
-        let reference_deposit_evm = env_non_empty("ORBITRA_REFERENCE_DEPOSIT_EVM")
-            .and_then(|v| parse_evm_address_hex(&v).ok())
-            .filter(|v| *v != [0u8; 20])
-            .unwrap_or(DEFAULT_REFERENCE_DEPOSIT_EVM);
         let lz_oft_contract = env_non_empty("ORBITRA_LZ_OFT_CONTRACT").unwrap_or_default();
         let lz_stellar_endpoint = env_non_empty("ORBITRA_LZ_ENDPOINT")
             .unwrap_or_else(|| DEFAULT_LZ_ENDPOINT_STELLAR.to_owned());
@@ -177,8 +168,8 @@ impl DaemonConfig {
                 .unwrap_or_else(|| DEFAULT_LZ_SCAN_SANDBOX_URL.to_owned()),
             axelarscan_base_url: env_non_empty("ORBITRA_AXELARSCAN_URL")
                 .unwrap_or_else(|| DEFAULT_AXELARSCAN_TESTNET_URL.to_owned()),
-            vault_evm,
-            reference_deposit_evm,
+            vault_evm: strict.vault_evm,
+            reference_deposit_evm: strict.reference_deposit_evm,
             lz_oft_contract,
             lz_stellar_endpoint,
             axelar_its_gateway,
@@ -5024,6 +5015,8 @@ async fn insert_inbox_event(
 }
 
 struct StrictRailEnv {
+    vault_evm: [u8; 20],
+    reference_deposit_evm: [u8; 20],
     lz_sepolia_oft: String,
     axelar_epoch: [u8; 32],
     axelar_registration: Option<ManagerVerificationReport>,
@@ -5078,7 +5071,13 @@ fn parse_strict_rail_env(
         }
         _ => return Err("Axelar registration env set must be complete (SALT, STELLAR_TOKEN, STELLAR_MANAGER, SEPOLIA_TOKEN, SEPOLIA_MANAGER)".to_owned()),
     };
+    let nonzero20 = |k: &str| match evm20(k)? {
+        Some(a) if a == [0u8; 20] => Err(format!("{k} must not be the zero address")),
+        a => Ok(a.unwrap_or_default()),
+    };
     Ok(StrictRailEnv {
+        vault_evm: nonzero20("ORBITRA_VAULT_EVM")?,
+        reference_deposit_evm: nonzero20("ORBITRA_REFERENCE_DEPOSIT_EVM")?,
         lz_sepolia_oft,
         axelar_epoch,
         axelar_registration,
@@ -5479,8 +5478,8 @@ mod tests {
             iris_base_url: String::new(),
             lz_scan_base_url: String::new(),
             axelarscan_base_url: String::new(),
-            vault_evm: DEFAULT_LOCAL_VAULT_EVM,
-            reference_deposit_evm: DEFAULT_REFERENCE_DEPOSIT_EVM,
+            vault_evm: [0x22; 20],
+            reference_deposit_evm: [0x34; 20],
             lz_oft_contract: String::new(),
             lz_stellar_endpoint: DEFAULT_LZ_ENDPOINT_STELLAR.to_owned(),
             axelar_its_gateway: DEFAULT_AXELAR_ITS_STELLAR.to_owned(),
@@ -5557,8 +5556,8 @@ mod tests {
             iris_base_url: base.clone(),
             lz_scan_base_url: base.clone(),
             axelarscan_base_url: base.clone(),
-            vault_evm: DEFAULT_LOCAL_VAULT_EVM,
-            reference_deposit_evm: DEFAULT_REFERENCE_DEPOSIT_EVM,
+            vault_evm: [0x22; 20],
+            reference_deposit_evm: [0x34; 20],
             lz_oft_contract: "CDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAF7D".to_owned(),
             lz_stellar_endpoint: DEFAULT_LZ_ENDPOINT_STELLAR.to_owned(),
             axelar_its_gateway: DEFAULT_AXELAR_ITS_STELLAR.to_owned(),
@@ -5702,8 +5701,8 @@ mod tests {
             iris_base_url: String::new(),
             lz_scan_base_url: String::new(),
             axelarscan_base_url: String::new(),
-            vault_evm: DEFAULT_LOCAL_VAULT_EVM,
-            reference_deposit_evm: DEFAULT_REFERENCE_DEPOSIT_EVM,
+            vault_evm: [0x22; 20],
+            reference_deposit_evm: [0x34; 20],
             lz_oft_contract: String::new(),
             lz_stellar_endpoint: DEFAULT_LZ_ENDPOINT_STELLAR.to_owned(),
             axelar_its_gateway: DEFAULT_AXELAR_ITS_STELLAR.to_owned(),
@@ -6770,5 +6769,16 @@ mod tests {
             load_pre_burn_evidence(pg.pool(), &src).await.unwrap(),
             Some(PreBurn::Snapshot { .. })
         ));
+    }
+
+    #[test]
+    fn unset_vault_is_zero_and_malformed_vault_is_an_error() {
+        let r = parse_strict_rail_env(&env_of(&[]), [0u8; 32]).unwrap();
+        assert_eq!((r.vault_evm, r.reference_deposit_evm), ([0; 20], [0; 20]));
+        for k in ["ORBITRA_VAULT_EVM", "ORBITRA_REFERENCE_DEPOSIT_EVM"] {
+            for v in ["0x12".to_owned(), format!("0x{}", "0".repeat(40))] {
+                assert!(parse_strict_rail_env(&env_of(&[(k, v)]), [0u8; 32]).is_err());
+            }
+        }
     }
 }
