@@ -1276,7 +1276,7 @@ impl Call {
                 tre: tre.to_owned(),
                 t,
                 op,
-                claim: state.auth.new_uuid(),
+                claim: ctx.claim.clone(),
                 ctx: Some(ctx),
             },
             body,
@@ -3174,7 +3174,8 @@ async fn batch_commit(
         .ok_or_else(|| ApiError::invalid_request(&**t))?;
     let approved: [u8; 32] = unhex(text).ok_or_else(|| ApiError::invalid_request(&**t))?;
     let mut st = crate::suppliers::lock_state(&c.backend, &c.org, t).await?;
-    let mut tx = c.tx().await?;
+    // Reads only: the key is claimed with the batch row, so a failed commit can be retried.
+    let mut tx = tx(&c.backend, &c.org, t).await?;
     let stored: Option<String> = db(
         sqlx::query_scalar(
             "SELECT results::text FROM orb_invoice_batch \

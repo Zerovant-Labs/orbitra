@@ -2,8 +2,9 @@ use crate::auth::{format_utc_rfc3339, format_uuid_v4, hex_prefixed, sha256};
 use crate::treasury::{
     action_code, derive_scoped_hash, network_str, parse_canonical_amount, parse_hex32,
     parse_rfc3339_utc_seconds, route_code, AccountRow, AuditRow, BackendState, BackendStore,
-    BalanceObsRow, DelegationRow, GovernanceAction, IntentAggregate, IssuedLinkChallenge,
-    LedgerRow, PolicyRow, PreparationRecord, ProposalRow, QuoteRow, TreasuryRow, SECONDS_PER_DAY,
+    BalanceObsRow, DelegationRow, GovernanceAction, IdemClaim, IntentAggregate,
+    IssuedLinkChallenge, LedgerRow, PolicyRow, PreparationRecord, ProposalRow, QuoteRow,
+    TreasuryRow, SECONDS_PER_DAY,
 };
 use orbitra_rail_common::{
     AccountBinding, Action, AgentProposal, Approval, ApprovalState, AttemptState, AuditEvent,
@@ -1178,6 +1179,9 @@ impl PgStore {
             .await
             .map_err(|e| format!("supplier begin: {e}"))?;
         normalize_tx(&mut tx, org_id).await?;
+        if let Some(claim) = &d.claim {
+            claim_idem(&mut tx, claim).await?;
+        }
         for s in &d.suppliers {
             let x = &s.supplier;
             sqlx::query(
@@ -2027,6 +2031,9 @@ impl PgStore {
     }
 
     pub async fn sync_from_backend(&self, backend: &BackendState) -> Result<(), String> {
+        // One sync at a time, so a snapshot never misses the re-chaining of the one before it.
+        static SYNC: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _sync = SYNC.lock().await;
         let (orgs, users, snapshot_by_org) = {
             let guard = backend
                 .store
@@ -2048,12 +2055,32 @@ impl PgStore {
             self.bootstrap_user(user).await?;
         }
         for (org_id, snap) in snapshot_by_org {
-            self.sync_org_snapshot(&org_id, &snap).await?;
+            let rechained = self.sync_org_snapshot(&org_id, &snap).await?;
+            let mut s = backend
+                .store
+                .write()
+                .map_err(|_| "backend write lock poisoned".to_owned())?;
+            s.pending_claims
+                .retain(|c| !snap.claims.iter().any(|done| done.claim == c.claim));
+            for (old, event) in rechained {
+                let head = (event.org_id.clone(), event.treasury_id.clone());
+                if s.audit_heads.get(&head) == Some(&old) {
+                    s.audit_heads.insert(head, event.digest.clone());
+                }
+                if let Some(row) = s.audit.iter_mut().find(|r| r.event.digest == old) {
+                    row.event = event;
+                }
+            }
         }
         Ok(())
     }
 
-    async fn sync_org_snapshot(&self, org_id: &str, snap: &OrgSnapshot) -> Result<(), String> {
+    /// Returns the audit events that had to be re-chained, each with its in-memory digest.
+    async fn sync_org_snapshot(
+        &self,
+        org_id: &str,
+        snap: &OrgSnapshot,
+    ) -> Result<Vec<(String, AuditEvent)>, String> {
         let known_applied_prep_ids: Vec<String> = snap
             .preparations
             .iter()
@@ -2067,6 +2094,10 @@ impl PgStore {
             .await
             .map_err(|e| format!("begin sync tx: {e}"))?;
         normalize_tx(&mut tx, org_id).await?;
+        // First, so a key that was already applied aborts before any effect is written.
+        for claim in &snap.claims {
+            claim_idem(&mut tx, claim).await?;
+        }
 
         for row in &snap.treasuries {
             let t = &row.treasury;
@@ -2573,29 +2604,71 @@ impl PgStore {
             .iter()
             .map(|t| t.treasury.id.as_str())
             .collect();
-        for row in &snap.audit {
-            let ae = &row.event;
-            if !synced_treasury_ids.contains(ae.treasury_id.as_str()) {
-                continue;
-            }
-            sqlx::query(
-                "INSERT INTO orb_audit_event (id, org_id, treasury_id, actor, kind, evidence_id, previous, digest, trace_id, occurred_at) \
-                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9::uuid, $10::timestamptz) \
-                 ON CONFLICT (id) DO NOTHING",
+        let mut rechained = Vec::new();
+        let audited: BTreeSet<&str> = snap
+            .audit
+            .iter()
+            .map(|r| r.event.treasury_id.as_str())
+            .filter(|t| synced_treasury_ids.contains(t))
+            .collect();
+        for treasury_id in audited {
+            // The indexer's audit lock: the stored head cannot move until this transaction ends.
+            sqlx::query("SET LOCAL lock_timeout = '5s'")
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("audit lock timeout: {e}"))?;
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))")
+                .bind(org_id)
+                .bind(treasury_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("lock audit head: {e}"))?;
+            let stored: Vec<(String, String)> = sqlx::query_as(
+                "SELECT previous, digest FROM orb_audit_event \
+                 WHERE org_id = $1::uuid AND treasury_id = $2::uuid ORDER BY row_no",
             )
-            .bind(&ae.id)
-            .bind(&ae.org_id)
-            .bind(&ae.treasury_id)
-            .bind(&ae.actor)
-            .bind(&ae.kind)
-            .bind(ensure_hex32_str(&ae.evidence_id, b"AUDIT_EVIDENCE"))
-            .bind(ensure_hex32_str(&ae.previous, b"AUDIT_PREV"))
-            .bind(ensure_hex32_str(&ae.digest, b"AUDIT_DIGEST"))
-            .bind(&ae.trace_id)
-            .bind(&ae.occurred_at)
-            .execute(&mut *tx)
+            .bind(org_id)
+            .bind(treasury_id)
+            .fetch_all(&mut *tx)
             .await
-            .map_err(|e| format!("insert orb_audit_event {}: {e}", ae.id))?;
+            .map_err(|e| format!("read audit chain: {e}"))?;
+            let linked: BTreeSet<&str> = stored.iter().map(|r| r.0.as_str()).collect();
+            let known: BTreeSet<&str> = stored.iter().map(|r| r.1.as_str()).collect();
+            let mut head = stored
+                .iter()
+                .rev()
+                .find(|r| !linked.contains(r.1.as_str()))
+                .map_or_else(|| crate::treasury::ZERO_HASH.to_owned(), |r| r.1.clone());
+            for row in &snap.audit {
+                if row.event.treasury_id != treasury_id || known.contains(row.event.digest.as_str())
+                {
+                    continue;
+                }
+                let mut ae = row.event.clone();
+                if ae.previous != head {
+                    ae.previous = head.clone();
+                    crate::treasury::seal_audit(&mut ae, row.row_no);
+                    rechained.push((row.event.digest.clone(), ae.clone()));
+                }
+                head = ae.digest.clone();
+                sqlx::query(
+                    "INSERT INTO orb_audit_event (id, org_id, treasury_id, actor, kind, evidence_id, previous, digest, trace_id, occurred_at) \
+                     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9::uuid, $10::timestamptz)",
+                )
+                .bind(&ae.id)
+                .bind(&ae.org_id)
+                .bind(&ae.treasury_id)
+                .bind(&ae.actor)
+                .bind(&ae.kind)
+                .bind(ensure_hex32_str(&ae.evidence_id, b"AUDIT_EVIDENCE"))
+                .bind(ensure_hex32_str(&ae.previous, b"AUDIT_PREV"))
+                .bind(ensure_hex32_str(&ae.digest, b"AUDIT_DIGEST"))
+                .bind(&ae.trace_id)
+                .bind(&ae.occurred_at)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("insert orb_audit_event {}: {e}", ae.id))?;
+            }
         }
 
         for prep in &snap.preparations {
@@ -2813,7 +2886,7 @@ impl PgStore {
         if pg_has_unseen_applied {
             crate::treasury::invalidate_org_refresh_cache(org_id);
         }
-        Ok(())
+        Ok(rechained)
     }
 
     async fn load_org_projection_tx(
@@ -4507,6 +4580,7 @@ struct OrgSnapshot {
     invitations: Vec<crate::treasury::InvitationRecord>,
     broadcast_leases: Vec<crate::treasury::BroadcastLeaseRecord>,
     outbox_subjects: Vec<(String, String, String)>,
+    claims: Vec<IdemClaim>,
 }
 
 impl OrgSnapshot {
@@ -4642,8 +4716,60 @@ impl OrgSnapshot {
             invitations,
             broadcast_leases,
             outbox_subjects,
+            claims: store
+                .pending_claims
+                .iter()
+                .filter(|c| c.org_id == org_id)
+                .cloned()
+                .collect(),
         }
     }
+}
+
+/// Stable prefixes of the errors a taken idempotency key produces.
+pub(crate) const IDEM_APPLIED: &str = "IDEMPOTENCY_APPLIED";
+pub(crate) const IDEM_MISMATCH: &str = "IDEMPOTENCY_MISMATCH";
+
+/// Claim the key inside the caller's transaction, so it commits or rolls back with the effect and no
+/// other process can apply it again.
+async fn claim_idem(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    c: &IdemClaim,
+) -> Result<(), String> {
+    let failed = |e: sqlx::Error| format!("claim orb_idempotency: {e}");
+    sqlx::query(
+        "INSERT INTO orb_idempotency (id, org_id, user_id, operation, key, body_hash, result_id, expires_at) \
+         VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3, $4::uuid, $5, $6::uuid, $7::timestamptz) \
+         ON CONFLICT (org_id, user_id, operation, key) DO NOTHING",
+    )
+    .bind(&c.org_id)
+    .bind(&c.user_id)
+    .bind(&c.op)
+    .bind(&c.key)
+    .bind(&c.body_hash)
+    .bind(&c.claim)
+    .bind(crate::auth::format_utc_rfc3339(c.expires_at))
+    .execute(&mut **tx)
+    .await
+    .map_err(failed)?;
+    let (claim, body_hash): (String, String) = sqlx::query_as(
+        "SELECT result_id::text, body_hash FROM orb_idempotency \
+         WHERE org_id = $1::uuid AND user_id = $2::uuid AND operation = $3 AND key = $4::uuid",
+    )
+    .bind(&c.org_id)
+    .bind(&c.user_id)
+    .bind(&c.op)
+    .bind(&c.key)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(failed)?;
+    if body_hash != c.body_hash {
+        return Err(IDEM_MISMATCH.to_owned());
+    }
+    if claim != c.claim {
+        return Err(IDEM_APPLIED.to_owned());
+    }
+    Ok(())
 }
 
 /// Stand-in for a row with no usable binding. Every authority field is zero, so approval and

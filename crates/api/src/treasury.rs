@@ -366,6 +366,8 @@ pub struct BackendStore {
     pub proposals: Vec<ProposalRow>,
     pub outbox_subjects: Vec<(String, String, String)>,
     pub idempotency: BTreeMap<(String, String, String, String), IdempotencyRecord>,
+    /// Keys whose effect is still only in memory; the snapshot transaction commits both together.
+    pub pending_claims: Vec<IdemClaim>,
 }
 
 impl BackendStore {
@@ -1723,47 +1725,58 @@ pub fn append_audit(
         .cloned()
         .unwrap_or_else(|| ZERO_HASH.to_owned());
     let row_no = s.alloc_row_no();
-    let id = derive_scoped_uuid(
-        b"ORBITRA/AUDIT_ID/1",
-        &[org_id, treasury_id, &previous, kind, &row_no.to_string()],
-    );
     let trace_uuid = if is_valid_uuid_v4(trace_id) {
         trace_id.to_owned()
     } else {
         derive_scoped_uuid(b"ORBITRA/TRACE/1", &[org_id, treasury_id, trace_id])
     };
-    let digest = derive_scoped_hash(
-        b"ORBITRA/AUDIT/1",
-        &[
-            &id,
-            org_id,
-            treasury_id,
-            actor,
-            kind,
-            evidence_id,
-            &previous,
-            &trace_uuid,
-            occurred_at,
-        ],
-    );
-    let event = AuditEvent {
-        id,
+    let mut event = AuditEvent {
+        id: String::new(),
         org_id: org_id.to_owned(),
         treasury_id: treasury_id.to_owned(),
         actor: actor.to_owned(),
         kind: kind.to_owned(),
         evidence_id: evidence_id.to_owned(),
         previous,
-        digest: digest.clone(),
+        digest: String::new(),
         trace_id: trace_uuid,
         occurred_at: occurred_at.to_owned(),
     };
-    s.audit_heads.insert(head_key, digest);
+    seal_audit(&mut event, row_no);
+    s.audit_heads.insert(head_key, event.digest.clone());
     s.audit.push(AuditRow {
         row_no,
         event: event.clone(),
     });
     event
+}
+
+/// Derive the event's id and digest from its content and `previous` link.
+pub(crate) fn seal_audit(e: &mut AuditEvent, row_no: u64) {
+    e.id = derive_scoped_uuid(
+        b"ORBITRA/AUDIT_ID/1",
+        &[
+            &e.org_id,
+            &e.treasury_id,
+            &e.previous,
+            &e.kind,
+            &row_no.to_string(),
+        ],
+    );
+    e.digest = derive_scoped_hash(
+        b"ORBITRA/AUDIT/1",
+        &[
+            &e.id,
+            &e.org_id,
+            &e.treasury_id,
+            &e.actor,
+            &e.kind,
+            &e.evidence_id,
+            &e.previous,
+            &e.trace_id,
+            &e.occurred_at,
+        ],
+    );
 }
 
 // ---- Shared error constructors, query/cursor snapshot pagination, and idempotency helpers ----
@@ -2010,6 +2023,34 @@ pub struct AuthMutation {
     pub idem_key: Option<String>,
     pub body_bytes: axum::body::Bytes,
     pub fingerprint: [u8; 32],
+    /// Names this request's own orb_idempotency row, so its later transactions do not conflict.
+    pub claim: String,
+}
+
+/// One idempotency key, to be written in the same transaction as the effect it guards.
+#[derive(Clone, Debug)]
+pub struct IdemClaim {
+    pub org_id: String,
+    pub user_id: String,
+    pub op: String,
+    pub key: String,
+    pub body_hash: String,
+    pub claim: String,
+    pub expires_at: u64,
+}
+
+impl AuthMutation {
+    pub fn idem_claim(&self, auth: &AuthState, op: &str) -> Option<IdemClaim> {
+        Some(IdemClaim {
+            org_id: self.session.user.org_id.clone(),
+            user_id: self.session.user.id.clone(),
+            op: op.to_owned(),
+            key: self.idem_key.clone()?,
+            body_hash: format!("0x{}", crate::auth::hex_lower(&self.fingerprint)),
+            claim: self.claim.clone(),
+            expires_at: auth.now_secs().saturating_add(IDEMPOTENCY_TTL_SECS),
+        })
+    }
 }
 
 pub fn auth_read(
@@ -2100,6 +2141,7 @@ pub async fn auth_mutation(
         idem_key,
         body_bytes,
         fingerprint,
+        claim: state.new_uuid(),
     })
 }
 
@@ -2180,6 +2222,9 @@ pub fn save_idem(
         ),
         rec,
     );
+    if backend.pg.is_some() {
+        s.pending_claims.extend(ctx.idem_claim(auth, op_name));
+    }
 }
 
 pub fn check_treasury_exists(

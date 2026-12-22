@@ -1821,7 +1821,8 @@ async fn erp_import(
     let (c, b): (Call, ImportInput) = write_call!(state, tre, req, HumanWrite, "erpImport");
     let t = &c.t;
     let mut st = crate::suppliers::lock_state(&c.backend, &c.org, t).await?;
-    let mut tx = c.tx().await?;
+    // The key is claimed after the invoice exists, so a failed import can be retried.
+    let mut tx = tx(&c.backend, &c.org, t).await?;
     let key = connection_key(&c, &mut tx, &connection).await?;
     let msg = import_message(&c.org, &connection, &b.external_id, b.body.as_bytes());
     let sig: [u8; 64] = unhex(&b.signature).ok_or_else(|| ApiError::invalid_request(&**t))?;
@@ -1903,6 +1904,7 @@ async fn erp_import(
         )
         .await?;
     }
+    db(c.tx().await?.commit().await, t)?;
     c.audit("ERP_IMPORTED", &planned);
     Ok(c.reply(status, json!({"obligationId": planned, "result": result})))
 }
@@ -2086,13 +2088,19 @@ async fn enqueue(
     let body = json!({"type": kind, "data": data}).to_string();
     let now = c.now();
     for e in endpoints {
-        let secret = open_secret(
-            &webhook_key(&c.auth, &c.t)?,
-            &c.org,
-            &e.get::<String, _>("id"),
-            &e.get::<String, _>("secret"),
-        )
-        .ok_or_else(|| stored(&c.t))?;
+        let endpoint = e.get::<String, _>("id");
+        // An unset or rotated key costs this delivery, never the event that raised it.
+        let Some(secret) = c
+            .auth
+            .webhook_key()
+            .and_then(|k| open_secret(&k, &c.org, &endpoint, &e.get::<String, _>("secret")))
+        else {
+            eprintln!(
+                "orbitra-api webhook delivery skipped, no usable key trace_id={} endpoint={endpoint}",
+                c.t
+            );
+            continue;
+        };
         let id = c.auth.new_uuid();
         db(
             sqlx::query(
