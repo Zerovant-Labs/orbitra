@@ -231,7 +231,7 @@ export async function runScreens({ check, shot, vp, data, open, signIn, go, main
   });
 
   await screen("enterprise: an ERP connection is created, an unknown object is named, operator refused", async () => {
-    await visit(admin, "/enterprise", ["ERP connection", "Webhook sending is disabled"]);
+    await visit(admin, "/enterprise", ["ERP connection", "Webhook delivery"]);
     const values = { publicKey: hexKey() };
     const r = await post(admin.page, "erp-new", values);
     ok(r);

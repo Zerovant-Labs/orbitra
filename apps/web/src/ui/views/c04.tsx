@@ -67,11 +67,11 @@ export function EnterpriseView() {
           run={(c, t, v) => api.erpObject(c, t, v.connectionId, v.externalId)}
           after={(o) => <AlertBox title={o.holdsPayment ? "Payment held by ERP state" : "No ERP hold"} tone={o.holdsPayment ? "warn" : ""} />} />
 
-        <AlertBox title="Webhook sending is disabled" desc="No delivery leaves the service. A deployed environment cannot verify an endpoint yet." tone="warn" />
+        <AlertBox title="Webhook delivery" desc="Signed events are sent to verified endpoints, and retried for 30 days. The service needs its webhook key configured." />
         <ActionForm id="wh-new" title="Register webhook endpoint" desc="Admin only. Public HTTPS hosts only." op="createSupplier" submitLabel="Register" fields={[ID("url", "URL")]}
           run={(c, t, v) => api.registerWebhook(c, t, v.url)}
           after={(r) => (r.secret ? <AlertBox title="Copy the signing secret now" desc="It is shown only in this first reply." tone="warn" /> : null)} />
-        <ActionForm id="wh-ver" title="Ownership answer" desc="Accepted only from a local loopback deployment." op="createSupplier" submitLabel="Verify"
+        <ActionForm id="wh-ver" title="Ownership answer" desc="Status 0 and an empty answer make the server probe the URL. A relayed answer is accepted only from a local loopback deployment." op="createSupplier" submitLabel="Verify"
           fields={[...webhook, ID("status", "HTTP status the endpoint returned"), ID("answer", "Answer the endpoint returned")]}
           run={(c, t, v: Values) => api.verifyWebhook(c, t, v.webhookId, { status: Number(v.status), answer: v.answer })} />
         <ActionForm id="wh-del" title="Delivery log" op="createSupplier" write={false} submitLabel="Read deliveries" fields={webhook}

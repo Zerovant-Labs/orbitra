@@ -1156,7 +1156,7 @@ impl<T: Transport> Client<T> {
         )
     }
 
-    /// `GET /api/v1/treasuries/{treasuryId}/webhook-endpoints/{webhookId}/deliveries`. Sending is disabled.
+    /// `GET /api/v1/treasuries/{treasuryId}/webhook-endpoints/{webhookId}/deliveries`. `sending` says whether the service sends.
     pub fn list_webhook_deliveries(
         &self,
         treasury_id: &str,
