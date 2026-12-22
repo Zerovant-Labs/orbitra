@@ -1587,6 +1587,7 @@ impl<T: Transport> Client<T> {
     }
 
     /// Read-only operator cases (`GET /treasuries/{id}/incidents`, operationId `incidents`).
+    /// Specified, but not served by this release: the API answers 404.
     pub fn incidents(
         &self,
         req: TreasuryPageRequest,
