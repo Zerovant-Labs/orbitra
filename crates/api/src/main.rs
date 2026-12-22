@@ -2711,6 +2711,7 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .merge(b02::router())
         .merge(b03::routes())
         .merge(b07::routes())
+        .merge(b08::routes())
         .fallback(fallback_not_found)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -3769,3 +3770,7 @@ mod b07_tests;
 #[cfg(test)]
 #[path = "../../../tests/e06/B03.rs"]
 mod b03_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/B08.rs"]
+mod e06_b08_tests;
