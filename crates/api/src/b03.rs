@@ -1382,7 +1382,7 @@ macro_rules! begin_write {
 }
 
 async fn write_tx(state: &AppState, w: &Write, t: &str) -> Result<Tx, ApiError> {
-    let mut tx = org_tx(crate::b07::backend(state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(state, t).await?;
     lock_treasury(&mut tx, &w.treasury, t).await?;
     Ok(tx)
 }

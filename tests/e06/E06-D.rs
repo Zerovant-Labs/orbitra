@@ -3732,7 +3732,7 @@ mod a68_share_pg_tests {
             expires_at_secs: 2_000,
             revoked: false,
         };
-        pg.insert_share(&rec).await.unwrap();
+        pg.insert_share(&rec, None).await.unwrap();
         let hit = pg
             .lookup_share(rid, &dig, 1_500)
             .await
@@ -3782,17 +3782,18 @@ mod a68_share_pg_tests {
                 "00000000-0000-4000-8000-0000000a68ff",
                 rid,
                 rec.actor_id.as_str(),
-                1_600
+                1_600,
+                None
             )
             .await
             .unwrap());
         assert!(pg.lookup_share(rid, &dig, 1_601).await.unwrap().is_some());
         assert!(pg
-            .revoke_share(org, tre, rid, rec.actor_id.as_str(), 1_602)
+            .revoke_share(org, tre, rid, rec.actor_id.as_str(), 1_602, None)
             .await
             .unwrap());
         assert!(pg
-            .revoke_share(org, tre, rid, rec.actor_id.as_str(), 1_700)
+            .revoke_share(org, tre, rid, rec.actor_id.as_str(), 1_700, None)
             .await
             .unwrap());
         assert!(pg.lookup_share(rid, &dig, 1_603).await.unwrap().is_none());
@@ -4884,6 +4885,7 @@ async fn live_pg_evd_06_stable_payment_id_is_consumed_once_across_provider_versi
                 "USDC",
                 "1000000",
                 &format!("provider-v{}", v % 3),
+                None,
             )
             .await
         }));
@@ -4900,20 +4902,20 @@ async fn live_pg_evd_06_stable_payment_id_is_consumed_once_across_provider_versi
     assert_eq!(out.iter().filter(|o| **o == Duplicate).count(), 7);
     // same id, different org: independent
     assert_eq!(
-        pg.consume_payment(other, &pay, "USDC", "1000000", "provider-v0")
+        pg.consume_payment(other, &pay, "USDC", "1000000", "provider-v0", None)
             .await
             .unwrap(),
         Consumed
     );
     // conflicting amount via another provider version: dispute, first amount kept, nothing new consumed
     assert_eq!(
-        pg.consume_payment(org, &pay, "USDC", "1000001", "provider-v9")
+        pg.consume_payment(org, &pay, "USDC", "1000001", "provider-v9", None)
             .await
             .unwrap(),
         Disputed
     );
     assert_eq!(
-        pg.consume_payment(org, &pay, "EURC", "1000000", "provider-v9")
+        pg.consume_payment(org, &pay, "EURC", "1000000", "provider-v9", None)
             .await
             .unwrap(),
         Disputed,

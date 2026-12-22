@@ -3193,7 +3193,7 @@ async fn batch_commit(
         .ok_or_else(|| ApiError::invalid_request(&**t))?;
     let approved: [u8; 32] = unhex(text).ok_or_else(|| ApiError::invalid_request(&**t))?;
     let mut st = crate::suppliers::lock_state(&c.backend, &c.org, t).await?;
-    // Reads only: the key is claimed with the batch row, so a failed commit can be retried.
+    // Reads only: the key is claimed with the invoices and the batch row, so a failure can be retried.
     let mut tx = tx(&c.backend, &c.org, t).await?;
     let stored: Option<String> = db(
         sqlx::query_scalar(
@@ -3225,11 +3225,8 @@ async fn batch_commit(
         .iter()
         .map(|r| (c.auth.new_uuid(), r.clone()))
         .collect();
-    let ids = crate::suppliers::create_rows(
-        &c.auth, &c.backend, &mut st, &c.org, &c.tre, &c.user.id, &planned, t,
-    )
-    .await?;
-    let mut ids = ids.into_iter();
+    // `confirm` accepts only new rows, so each keeps its planned id.
+    let mut ids = planned.iter().map(|(id, _)| id.clone());
     let rows: Value = batch
         .results
         .iter()
@@ -3239,25 +3236,22 @@ async fn batch_commit(
         })
         .collect();
     let id = c.auth.new_uuid();
-    let mut tx = c.tx().await?;
-    db(
-        sqlx::query(
-            "INSERT INTO orb_invoice_batch (id, org_id, treasury_id, digest, results, created_by, \
-             created_at) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb, $6::uuid, $7) \
-             ON CONFLICT DO NOTHING",
-        )
-        .bind(&id)
-        .bind(&c.org)
-        .bind(&c.tre)
-        .bind(hash(&approved))
-        .bind(rows.to_string())
-        .bind(&c.user.id)
-        .bind(secs(c.now(), t)?)
-        .execute(&mut *tx)
-        .await,
-        t,
-    )?;
-    db(tx.commit().await, t)?;
+    let d = crate::suppliers::Delta {
+        claim: c.ctx.as_ref().and_then(|ctx| ctx.idem_claim(&c.auth, c.op)),
+        batch: Some(crate::suppliers::BatchRow {
+            id: id.clone(),
+            treasury_id: c.tre.clone(),
+            digest: hash(&approved),
+            results: rows.to_string(),
+            created_by: c.user.id.clone(),
+            created_at: secs(c.now(), t)?,
+        }),
+        ..Default::default()
+    };
+    crate::suppliers::create_rows(
+        &c.auth, &c.backend, &mut st, &c.org, &c.tre, &c.user.id, &planned, d, t,
+    )
+    .await?;
     c.audit("INVOICE_BATCH_COMMITTED", &id);
     Ok(c.reply(
         StatusCode::CREATED,

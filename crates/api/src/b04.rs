@@ -434,7 +434,7 @@ async fn create_department(
         return Err(ApiError::invalid_request(t));
     }
     let id = state.auth.new_uuid();
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     sqlx::query(
         "INSERT INTO orb_department_budget (id, org_id, treasury_id, name, asset, limit_atomic, created_by, created_at) \
          VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7::uuid, $8)",
@@ -520,7 +520,7 @@ async fn human_hold(
         return Err(ApiError::invalid_request(t));
     }
     let id = state.auth.new_uuid();
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     lock_treasury(&mut tx, &treasury, t).await?;
     let (_, limit, used) = department(&mut tx, &w.org, &treasury, &dept, w.now, t).await?;
     if amount > limit.saturating_sub(used) {
@@ -633,7 +633,7 @@ async fn create_mandate(
         ));
     }
     let id = state.auth.new_uuid();
-    let mut tx = org_tx(b, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     lock_treasury(&mut tx, &treasury, t).await?;
     if let Some(d) = &body.department_id {
         let (asset, ..) = department(&mut tx, &w.org, &treasury, d, w.now, t).await?;
@@ -710,7 +710,7 @@ async fn revoke_mandate(
     let t = &state.auth.next_trace_id();
     let (w, _): (Write, Empty) =
         start!(state, treasury, req, Permission::Admin, "revokeMandate", t);
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     lock_treasury(&mut tx, &treasury, t).await?;
     load_mandate(&mut tx, &w.org, &treasury, &id, t).await?;
     sqlx::query(
@@ -890,7 +890,7 @@ async fn place_order(
         "placeMandateOrder",
         t
     );
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     lock_treasury(&mut tx, &treasury, t).await?;
     let m = load_mandate(&mut tx, &w.org, &treasury, &mandate, t).await?;
     own(&w, Some(&m.agent), t)?;
@@ -942,7 +942,7 @@ async fn machine_order(
         "placeMachineOrder",
         t
     );
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     lock_treasury(&mut tx, &treasury, t).await?;
     let m = load_mandate(&mut tx, &w.org, &treasury, &mandate, t).await?;
     own(&w, Some(&m.agent), t)?;
@@ -1115,7 +1115,7 @@ async fn decide(
     if !matches!(body.verdict.as_str(), "ALLOW" | "HOLD" | "BLOCK") {
         return Err(ApiError::invalid_request(t));
     }
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     lock_treasury(&mut tx, &treasury, t).await?;
     let h = load_order(&mut tx, &w.org, &treasury, &order, t).await?;
     let mandate = h.mandate.as_deref().ok_or_else(|| ApiError::not_found(t))?;
@@ -1187,7 +1187,7 @@ async fn release(
         t
     );
     let b = backend(&state, t)?;
-    let mut tx = org_tx(b, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     lock_treasury(&mut tx, &treasury, t).await?;
     let h = load_order(&mut tx, &w.org, &treasury, &order, t).await?;
     let agent = match &h.mandate {
@@ -1254,7 +1254,7 @@ async fn defend(
         "mandateDefense",
         t
     );
-    let mut tx = org_tx(backend(&state, t)?, &w.org, t).await?;
+    let mut tx = w.tx(&state, t).await?;
     lock_treasury(&mut tx, &treasury, t).await?;
     let m = load_mandate(&mut tx, &w.org, &treasury, &mandate, t).await?;
     own(&w, Some(&m.agent), t)?;

@@ -124,6 +124,17 @@ pub struct Delta {
     pub decisions: Vec<DecisionRec>,
     /// The request's idempotency key, written in the same transaction as these rows.
     pub claim: Option<IdemClaim>,
+    /// The CSV batch these invoices belong to: both exist or neither does.
+    pub batch: Option<BatchRow>,
+}
+
+pub struct BatchRow {
+    pub id: String,
+    pub treasury_id: String,
+    pub digest: String,
+    pub results: String,
+    pub created_by: String,
+    pub created_at: i64,
 }
 
 pub type SupplierStore = Arc<Mutex<SupplierState>>;
@@ -1465,6 +1476,7 @@ pub(crate) async fn create_rows(
     treasury_id: &str,
     user: &str,
     rows: &[(String, CreateInvoiceInput)],
+    mut d: Delta,
     trace_id: &str,
 ) -> Result<Vec<String>, ApiError> {
     let mut pending: Vec<InvoiceRec> = Vec::new();
@@ -1481,11 +1493,8 @@ pub(crate) async fn create_rows(
         }
     }
     let created: Vec<String> = pending.iter().map(|r| r.invoice.id.clone()).collect();
-    if !pending.is_empty() {
-        let d = Delta {
-            invoices: pending,
-            ..Delta::default()
-        };
+    if !pending.is_empty() || d.batch.is_some() {
+        d.invoices = pending;
         commit(backend, st, org, d, trace_id).await?;
     }
     for id in created {

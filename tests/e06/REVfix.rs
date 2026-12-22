@@ -311,19 +311,19 @@ async fn live_pg_hafix_narrowing_is_serialized_across_processes() {
     assert_eq!(got.0, 403, "{}", got.1);
 }
 
-/// Every invoice insert of this organization fails until the returned trigger is dropped.
-async fn break_invoices(e: &Env, on: bool) {
+/// Every insert into `table` for this organization fails until the trigger is dropped.
+async fn refuse_inserts(e: &Env, table: &str, on: bool) {
     let name = format!("hafix_refuse_{}", e.k);
     let sql = if on {
         format!(
             "CREATE OR REPLACE FUNCTION hafix_refuse() RETURNS trigger LANGUAGE plpgsql \
              AS 'BEGIN RAISE EXCEPTION ''injected''; END'; \
-             CREATE TRIGGER {name} BEFORE INSERT ON orb_invoice FOR EACH ROW \
+             CREATE TRIGGER {name} BEFORE INSERT ON {table} FOR EACH ROW \
              WHEN (NEW.org_id = '{}') EXECUTE FUNCTION hafix_refuse()",
             e.org
         )
     } else {
-        format!("DROP TRIGGER {name} ON orb_invoice")
+        format!("DROP TRIGGER {name} ON {table}")
     };
     sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
         .execute(e.backend.pg.as_ref().unwrap().pool())
@@ -367,9 +367,9 @@ async fn live_pg_hafix_failed_batch_and_import_can_retry_the_same_key() {
     ];
     for (n, (path, body)) in calls.iter().enumerate() {
         let k = e.auth.new_uuid();
-        break_invoices(&e, true).await;
+        refuse_inserts(&e, "orb_invoice", true).await;
         let (st, v) = keyed(&e, &e.admin, path, &k, body).await;
-        break_invoices(&e, false).await;
+        refuse_inserts(&e, "orb_invoice", false).await;
         assert_eq!(st, 503, "{path}: {v}");
         let (st, v) = keyed(&e, &e.admin, path, &k, body).await;
         assert!(st == 200 || st == 201, "{path}: {st} {v}");
@@ -431,4 +431,107 @@ async fn live_pg_hafix_supplier_lock_wait_is_bounded() {
     .await
     .expect("the wait never ended");
     assert!(got.is_err());
+}
+
+// ---- IDEMfix: the key commits with the effect ---------------------------------------------------
+// Each test fails the step after the effect, as a crash there would, then repeats the request.
+
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_idemfix_direct_route_key_commits_with_its_row() {
+    let a = env(0xed).await;
+    let b = env(0xed).await;
+    let body = json!({"name": "Ops", "asset": STELLAR_USDC_ASSET_ID, "limit": "100"});
+    let k = a.auth.new_uuid();
+    // The snapshot sync that used to store the key fails; the route's own transaction does not.
+    refuse_inserts(&a, "orb_audit_event", true).await;
+    let (st, v) = keyed(&a, &a.admin, "/departments", &k, &body).await;
+    refuse_inserts(&a, "orb_audit_event", false).await;
+    assert_eq!(st, 503, "{v}");
+    let (st, v) = keyed(&b, &b.admin, "/departments", &k, &body).await;
+    assert_eq!(st, 409, "{v}");
+    let mut tx = crate::b08::tx(&a.backend, &a.org, "t").await.expect("tx");
+    let rows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM orb_department_budget WHERE treasury_id = $1::uuid",
+    )
+    .bind(&a.tre)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("count");
+    assert_eq!(rows, 1);
+}
+
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_idemfix_store_method_key_commits_with_its_row() {
+    let a = env(0xee).await;
+    let b = env(0xee).await;
+    let receipt = a.auth.new_uuid();
+    a.backend
+        .pg
+        .as_ref()
+        .unwrap()
+        .insert_share(
+            &crate::reports::ShareRec {
+                receipt_id: receipt.clone(),
+                org_id: a.org.clone(),
+                treasury_id: a.tre.clone(),
+                intent_id: a.auth.new_uuid(),
+                token_digest: format!("0x{}", "ee".repeat(32)),
+                actor_id: a.admin.id.clone(),
+                consent_id: a.auth.new_uuid(),
+                projection: json!({}),
+                created_at_secs: NOW,
+                expires_at_secs: NOW + 100,
+                revoked: false,
+            },
+            None,
+        )
+        .await
+        .expect("share");
+    let k = a.auth.new_uuid();
+    let revoke = |e: &Env| {
+        e.http
+            .delete(format!("{}/shares/{receipt}", e.base))
+            .header("Origin", ORIGIN)
+            .header("Cookie", &e.op.cookie)
+            .header(CSRF_HEADER, &e.op.csrf)
+            .header("idempotency-key", &k)
+            .send()
+    };
+    refuse_inserts(&a, "orb_audit_event", true).await;
+    let first = revoke(&a).await.unwrap().status().as_u16();
+    refuse_inserts(&a, "orb_audit_event", false).await;
+    assert_eq!(first, 503);
+    assert_eq!(revoke(&b).await.unwrap().status().as_u16(), 409);
+}
+
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_idemfix_batch_invoices_commit_with_the_batch_row() {
+    let e = env(0xef).await;
+    let (sid, _) = e.supplier().await;
+    let att = e.upload().await;
+    let (a, d) = (att["id"].as_str().unwrap(), att["digest"].as_str().unwrap());
+    let csv = format!(
+        "{}\n{sid},ID-1,{STELLAR_USDC_ASSET_ID},7,100,{DUE},{a},{d}\n",
+        crate::b08::CSV_HEADER.join(",")
+    );
+    let dry = e
+        .ok(&e.admin, "/invoice-batches/dry-run", json!({"csv": csv}))
+        .await;
+    let body = json!({"csv": csv, "digest": dry["digest"]});
+    let k = e.auth.new_uuid();
+    refuse_inserts(&e, "orb_invoice_batch", true).await;
+    let (st, v) = keyed(&e, &e.admin, "/invoice-batches", &k, &body).await;
+    refuse_inserts(&e, "orb_invoice_batch", false).await;
+    assert_eq!(st, 503, "{v}");
+    assert_eq!(
+        e.invoice_count().await,
+        0,
+        "no invoice without its batch row"
+    );
+    let (st, v) = keyed(&e, &e.admin, "/invoice-batches", &k, &body).await;
+    assert_eq!(st, 201, "{v}");
+    assert_eq!(e.invoice_count().await, 1);
 }
