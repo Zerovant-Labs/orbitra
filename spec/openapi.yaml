@@ -15448,6 +15448,357 @@ paths:
                 retryable: true
                 traceId: 00000000-0000-4000-8000-000000000001
       description: 'Dispatch-time re-check, never cached. 200 when the allocation is still HELD and its payee approvable. 409: PAYEE_STALE (destination changed) or STATE_CONFLICT (hold released or accepted).'
+  /api/v1/treasuries/{treasuryId}/members:
+    get:
+      operationId: listTreasuryMembers
+      summary: list treasury members
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      security:
+      - session: []
+      x-actor: ADMIN
+      x-tier: H
+      x-boundary: snapshot
+      x-test: API-93
+      x-authority: list treasury members
+      x-consumers:
+      - sdk.listTreasuryMembers
+      - web via SDK
+      x-roles:
+      - treasury_admin
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TreasuryMember'
+                required:
+                - items
+                additionalProperties: false
+              example:
+                items:
+                - userId: 00000000-0000-4000-8000-000000000001
+                  role: AUDITOR
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INVALID_REQUEST
+                message: Check the highlighted fields.
+                nextStep: Edit the request.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: SESSION_REQUIRED
+                message: Your session has ended.
+                nextStep: Connect your wallet again.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: You lack the required permission.
+                nextStep: Ask a treasury administrator.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: NOT_FOUND
+                message: This record is unavailable.
+                nextStep: Check the treasury and identifier.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: DEPENDENCY_UNAVAILABLE
+                message: A required service is unavailable.
+                nextStep: Check status before continuing.
+                retryable: true
+                traceId: 00000000-0000-4000-8000-000000000001
+      description: 'Lists only organization users narrowed to a read-only AUDITOR view of this treasury. A user without an entry keeps the organization role here, so an empty list does not mean nobody has access. The list is complete: there is no cursor, next or asOf.'
+  /api/v1/treasuries/{treasuryId}/members/{userId}:
+    put:
+      operationId: putTreasuryMember
+      summary: narrow treasury member
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: userId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Hash'
+        in: header
+      security:
+      - session: []
+      x-actor: ADMIN
+      x-tier: H
+      x-boundary: single transaction plus durable observation when asynchronous
+      x-test: API-94
+      x-authority: narrow treasury member
+      x-consumers:
+      - sdk.putTreasuryMember
+      - web via SDK
+      x-roles:
+      - treasury_admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TreasuryMemberInput'
+            example:
+              role: AUDITOR
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TreasuryMemberChange'
+              example:
+                userId: 00000000-0000-4000-8000-000000000001
+                role: AUDITOR
+                changed: true
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INVALID_REQUEST
+                message: Check the highlighted fields.
+                nextStep: Edit the request.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: SESSION_REQUIRED
+                message: Your session has ended.
+                nextStep: Connect your wallet again.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: You lack the required permission.
+                nextStep: Ask a treasury administrator.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: NOT_FOUND
+                message: This record is unavailable.
+                nextStep: Check the treasury and identifier.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: TOO_LARGE
+                message: Request exceeds the limit.
+                nextStep: Reduce the request size.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: DEPENDENCY_UNAVAILABLE
+                message: A required service is unavailable.
+                nextStep: Check status before continuing.
+                retryable: true
+                traceId: 00000000-0000-4000-8000-000000000001
+      description: 'Narrows one organization user to read-only on this treasury. It never widens the organization role. Idempotency-Key must be one UUIDv4 but is only format-checked: no result is stored under it and IDEMPOTENCY_MISMATCH is never returned. Repeating the call reaches the same state. 400 covers a malformed id, key, body or role, and a user whose organization role is not ADMIN, OPERATOR or AUDITOR. 403 covers a missing or wrong CSRF token, a cross-site origin, a non-ADMIN session and a caller who is narrowed on this treasury. 404 covers a treasury or user outside the caller organization. Extra body fields are ignored. changed is true on every durable grant, even when the user was already narrowed, and is absent when the server runs without a database.'
+    delete:
+      operationId: deleteTreasuryMember
+      summary: restore treasury member
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: userId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Hash'
+        in: header
+      security:
+      - session: []
+      x-actor: ADMIN
+      x-tier: H
+      x-boundary: single transaction plus durable observation when asynchronous
+      x-test: API-95
+      x-authority: restore treasury member
+      x-consumers:
+      - sdk.deleteTreasuryMember
+      - web via SDK
+      x-roles:
+      - treasury_admin
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TreasuryMemberChange'
+              example:
+                userId: 00000000-0000-4000-8000-000000000001
+                role: NONE
+                changed: true
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INVALID_REQUEST
+                message: Check the highlighted fields.
+                nextStep: Edit the request.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: SESSION_REQUIRED
+                message: Your session has ended.
+                nextStep: Connect your wallet again.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: You lack the required permission.
+                nextStep: Ask a treasury administrator.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: NOT_FOUND
+                message: This record is unavailable.
+                nextStep: Check the treasury and identifier.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: TOO_LARGE
+                message: Request exceeds the limit.
+                nextStep: Reduce the request size.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: DEPENDENCY_UNAVAILABLE
+                message: A required service is unavailable.
+                nextStep: Check status before continuing.
+                retryable: true
+                traceId: 00000000-0000-4000-8000-000000000001
+      description: 'Removes the narrowing, so the user has the full organization role on this treasury again. This does not remove access. Any request body is ignored. Idempotency-Key must be one UUIDv4 but is only format-checked: no result is stored under it and IDEMPOTENCY_MISMATCH is never returned. Repeating the call reaches the same state. 400 covers a malformed id or key. 403 covers a missing or wrong CSRF token, a cross-site origin, a non-ADMIN session and a caller who is narrowed on this treasury. 404 covers a treasury or user outside the caller organization. role is NONE, meaning no narrowing. changed is false when no narrowing was active and is absent when the server runs without a database.'
 components:
   schemas:
     Id:
@@ -18327,6 +18678,47 @@ components:
       - amount
       - state
       additionalProperties: false
+    TreasuryMember:
+      type: object
+      properties:
+        userId:
+          $ref: '#/components/schemas/Id'
+        role:
+          $ref: '#/components/schemas/TreasuryGrantRole'
+      required:
+      - userId
+      - role
+      additionalProperties: false
+    TreasuryMemberInput:
+      type: object
+      properties:
+        role:
+          $ref: '#/components/schemas/TreasuryGrantRole'
+      required:
+      - role
+      additionalProperties: false
+    TreasuryMemberChange:
+      type: object
+      properties:
+        userId:
+          $ref: '#/components/schemas/Id'
+        role:
+          $ref: '#/components/schemas/TreasuryMemberState'
+        changed:
+          $ref: '#/components/schemas/Flag'
+      required:
+      - userId
+      - role
+      additionalProperties: false
+    TreasuryGrantRole:
+      type: string
+      enum:
+      - AUDITOR
+    TreasuryMemberState:
+      type: string
+      enum:
+      - AUDITOR
+      - NONE
   securitySchemes:
     session:
       type: apiKey

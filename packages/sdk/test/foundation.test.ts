@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  CONTRACT_ERRORS,
   DEFAULT_TERMINAL_STATUSES,
   IdempotencyGuard,
   IntentPoller,
@@ -174,4 +176,65 @@ test("pollIntent reaches TERMINAL, stops on RECOVERABLE when enabled, backs off,
   });
   assert.equal(timedOut.stopReason, "TIMEOUT");
   assert.ok(c5.elapsed() >= 12_000);
+});
+
+test("CONTRACT_ERRORS matches the treasury policy contract enum", () => {
+  const src = readFileSync(
+    new URL("../../../contracts/stellar/treasury-policy/src/storage.rs", import.meta.url),
+    "utf8",
+  );
+  const body = /pub enum ContractError \{([^}]*)\}/.exec(src)![1]!;
+  const want = [...body.matchAll(/(\w+) = (\d+),/g)].map((m) => [m[2], m[1]]);
+  assert.equal(want.length, 18);
+  assert.deepEqual(Object.entries(CONTRACT_ERRORS).map(([n, e]) => [n, e!.name]), want);
+  assert.equal(CONTRACT_ERRORS[17]?.code, "INVALID_REQUEST");
+  assert.equal(CONTRACT_ERRORS[18]?.code, "STALE_QUOTE");
+  assert.equal(CONTRACT_ERRORS[19], undefined);
+});
+
+test("incident methods match spec fixtures, send mutation headers and map errors", async () => {
+  const fixtures = JSON.parse(readFileSync(new URL("../../../spec/fixtures/http.json", import.meta.url), "utf8"));
+  const id = "00000000-0000-4000-8000-000000000001";
+  const headers = fixtures.assignIncident.headers;
+  let op = "";
+  let query = "";
+  let fail: { status: number; code: string } | undefined;
+  const client = new Orbitra({
+    baseUrl: "http://127.0.0.1:18087",
+    sleep: async () => {},
+    fetch: async (input, init) => {
+      const fx = fixtures[op];
+      const url = new URL(String(input));
+      const h = new Headers(init?.headers);
+      assert.equal(init?.method, fx.method);
+      assert.equal(url.pathname, fx.path);
+      assert.equal(url.search, query);
+      assert.equal(h.get("idempotency-key"), fx.headers["Idempotency-Key"] ?? null);
+      assert.equal(h.get("x-orbitra-csrf"), fx.headers["X-Orbitra-CSRF"] ?? null);
+      if (init?.method === "POST") assert.deepEqual(JSON.parse(String(init.body)), fx.body);
+      return fail
+        ? jsonResp(fail.status, { code: fail.code, message: "m", nextStep: "n", retryable: false, traceId: id })
+        : jsonResp(fx.status, fx.response);
+    },
+  });
+  const calls: Record<string, () => Promise<unknown>> = {
+    incidents: () => client.incidents({ path: { treasuryId: id }, query: { cursor: "c1", q: "open" } }),
+    assignIncident: () =>
+      client.assignIncident({ path: { treasuryId: id }, headers, body: fixtures.assignIncident.body }),
+    resolveIncident: () =>
+      client.resolveIncident({ path: { treasuryId: id, incidentId: id }, headers, body: fixtures.resolveIncident.body }),
+  };
+  for (const [name, call] of Object.entries(calls)) {
+    op = name;
+    query = name === "incidents" ? "?cursor=c1&q=open" : "";
+    fail = undefined;
+    assert.deepEqual(await call(), fixtures[name].response);
+    fail = { status: 409, code: "STATE_CONFLICT" };
+    await assert.rejects(
+      call,
+      (e: unknown) => e instanceof OrbitraError && e.status === 409 && e.code === "STATE_CONFLICT" && e.traceId === id,
+    );
+    fail = { status: 503, code: "DEPENDENCY_UNAVAILABLE" };
+    await assert.rejects(call, OrbitraUnavailableError);
+  }
 });

@@ -1382,6 +1382,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/treasuries/{treasuryId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * list treasury members
+         * @description Lists only organization users narrowed to a read-only AUDITOR view of this treasury. A user without an entry keeps the organization role here, so an empty list does not mean nobody has access. The list is complete: there is no cursor, next or asOf.
+         */
+        get: operations["listTreasuryMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/treasuries/{treasuryId}/members/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * narrow treasury member
+         * @description Narrows one organization user to read-only on this treasury. It never widens the organization role. Idempotency-Key must be one UUIDv4 but is only format-checked: no result is stored under it and IDEMPOTENCY_MISMATCH is never returned. Repeating the call reaches the same state. 400 covers a malformed id, key, body or role, and a user whose organization role is not ADMIN, OPERATOR or AUDITOR. 403 covers a missing or wrong CSRF token, a cross-site origin, a non-ADMIN session and a caller who is narrowed on this treasury. 404 covers a treasury or user outside the caller organization. Extra body fields are ignored. changed is true on every durable grant, even when the user was already narrowed, and is absent when the server runs without a database.
+         */
+        put: operations["putTreasuryMember"];
+        post?: never;
+        /**
+         * restore treasury member
+         * @description Removes the narrowing, so the user has the full organization role on this treasury again. This does not remove access. Any request body is ignored. Idempotency-Key must be one UUIDv4 but is only format-checked: no result is stored under it and IDEMPOTENCY_MISMATCH is never returned. Repeating the call reaches the same state. 400 covers a malformed id or key. 403 covers a missing or wrong CSRF token, a cross-site origin, a non-ADMIN session and a caller who is narrowed on this treasury. 404 covers a treasury or user outside the caller organization. role is NONE, meaning no narrowing. changed is false when no narrowing was active and is absent when the server runs without a database.
+         */
+        delete: operations["deleteTreasuryMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2326,6 +2370,22 @@ export interface components {
             /** @enum {string} */
             state: "HELD" | "ACCEPTED" | "RELEASED";
         };
+        TreasuryMember: {
+            userId: components["schemas"]["Id"];
+            role: components["schemas"]["TreasuryGrantRole"];
+        };
+        TreasuryMemberInput: {
+            role: components["schemas"]["TreasuryGrantRole"];
+        };
+        TreasuryMemberChange: {
+            userId: components["schemas"]["Id"];
+            role: components["schemas"]["TreasuryMemberState"];
+            changed?: components["schemas"]["Flag"];
+        };
+        /** @enum {string} */
+        TreasuryGrantRole: "AUDITOR";
+        /** @enum {string} */
+        TreasuryMemberState: "AUDITOR" | "NONE";
     };
     responses: never;
     parameters: never;
@@ -22060,6 +22120,421 @@ export interface operations {
                      *       "message": "Too many requests.",
                      *       "nextStep": "Wait for Retry-After.",
                      *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listTreasuryMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                treasuryId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "userId": "00000000-0000-4000-8000-000000000001",
+                     *           "role": "AUDITOR"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": {
+                        items: components["schemas"]["TreasuryMember"][];
+                    };
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    putTreasuryMember: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                userId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "role": "AUDITOR"
+                 *     }
+                 */
+                "application/json": components["schemas"]["TreasuryMemberInput"];
+            };
+        };
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "userId": "00000000-0000-4000-8000-000000000001",
+                     *       "role": "AUDITOR",
+                     *       "changed": true
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TreasuryMemberChange"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable dependency */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DEPENDENCY_UNAVAILABLE",
+                     *       "message": "A required service is unavailable.",
+                     *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    deleteTreasuryMember: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["schemas"]["Id"];
+                "X-Orbitra-CSRF": components["schemas"]["Hash"];
+            };
+            path: {
+                treasuryId: components["schemas"]["Id"];
+                userId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "userId": "00000000-0000-4000-8000-000000000001",
+                     *       "role": "NONE",
+                     *       "changed": true
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TreasuryMemberChange"];
+                };
+            };
+            /** @description Malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SESSION_REQUIRED",
+                     *       "message": "Your session has ended.",
+                     *       "nextStep": "Connect your wallet again.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "You lack the required permission.",
+                     *       "nextStep": "Ask a treasury administrator.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unavailable object */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "This record is unavailable.",
+                     *       "nextStep": "Check the treasury and identifier.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Oversize */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "TOO_LARGE",
+                     *       "message": "Request exceeds the limit.",
+                     *       "nextStep": "Reduce the request size.",
+                     *       "retryable": false,
                      *       "traceId": "00000000-0000-4000-8000-000000000001"
                      *     }
                      */
