@@ -1,26 +1,39 @@
 extern crate std;
 
 use crate::dispatch::{
-    exec_dispatch, exec_dispatch_v2, exec_pause_route, exec_set_guardians, exec_set_pause,
-    exec_set_rails, exec_unpause_route,
+    cfg_digest_for, cfg_quorum_check, exec_cfg_approve, exec_dispatch, exec_dispatch_v2,
+    exec_pause_route, exec_set_cfg_threshold, exec_set_guardians, exec_set_pause, exec_set_rails,
+    exec_unpause_route, CFG_ACTION_SET_THRESHOLD,
 };
+use crate::dispatch::{
+    exec_pause_asset, exec_rotate_admins, exec_unpause_asset, CFG_ACTION_ROTATE_ADMINS,
+};
+use crate::dispatch::{exec_pin_wasm, exec_upgrade, exec_upgrade_bound, upgrade_digest};
+use crate::dispatch::{exec_set_pool, exec_set_rolling};
+use crate::exec_release_stale;
 use crate::storage::{
     address_strkey_bytes, compute_intent_digest, compute_intent_digest_v2, compute_policy_digest,
-    BoundIntent, ContractError, DataKey, Grant, IntentV2Tail, LegV2, PolicyBackend, Rules,
-    StoredGrant, ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER, LEDGERS_PER_DAY,
+    BoundIntent, ContractError, DataKey, Grant, IntentV2Tail, LegV2, PendingPolicy, PolicyBackend,
+    Rules, StoredGrant, ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER, LEDGERS_PER_DAY,
     MAINNET_DISK_READ_BYTES_80, MAINNET_DISK_READ_ENTRIES_80, MAINNET_ENTRY_BYTES_80,
     MAINNET_EVENTS_BYTES_80, MAINNET_INSTRUCTIONS_80, MAINNET_KEY_BYTES_80, MAINNET_MEM_BYTES_80,
     MAINNET_WRITE_BYTES_80, MAINNET_WRITE_ENTRIES_80, OUTCOME_ABSENT, OUTCOME_HELD, OUTCOME_VOID,
     ROUTE_CCTP_IN, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SEPOLIA_CHAIN_ID,
     TTL_EXTEND_TO_LEDGERS, TTL_THRESHOLD_LEDGERS,
 };
+use crate::storage::{pool_status, rules_loosen, PoolDef, RollEntry};
 use crate::{
     exec_activate, exec_approve, exec_approve_funding, exec_approve_v2, exec_budget,
     exec_constructor, exec_delegate, exec_expire, exec_outcome, exec_policy, exec_reserve,
     exec_reserve_v2, exec_void,
 };
+use crate::{
+    exec_activate_pending, exec_cancel_pending, exec_queue_policy, exec_veto_pending,
+    CFG_ACTION_ACTIVATE_POLICY,
+};
 use soroban_sdk::{Address, Bytes, BytesN, Env, Vec};
 use std::collections::{BTreeMap, BTreeSet};
+use std::format;
 use std::string::{String, ToString};
 use std::vec::Vec as StdVec;
 
@@ -141,12 +154,20 @@ impl SimKey {
             | DataKey::HoldRails(_)
             | DataKey::Guardians
             | DataKey::RoutePause
+            | DataKey::CfgThreshold
+            | DataKey::CfgSeq
+            | DataKey::Pending
+            | DataKey::PausedAssets
+            | DataKey::AdminsVer
+            | DataKey::Pools
+            | DataKey::RollOn
+            | DataKey::RollLog
             | DataKey::PrevWasm => panic!("instance keys are not stored in persistent storage"),
         }
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 enum SimVal {
     Rules(Rules),
     Bytes32(BytesN<32>),
@@ -269,6 +290,14 @@ struct SimBackend {
     rails_rev: u64,
     guardians: Option<Vec<Address>>,
     route_mask: u32,
+    cfg_threshold: u32,
+    cfg_seq: u64,
+    pending: Option<PendingPolicy>,
+    paused_assets: Option<Vec<Bytes>>,
+    admins_ver: u32,
+    pools: Option<Vec<PoolDef>>,
+    roll_on: bool,
+    roll_log: Option<Vec<RollEntry>>,
     hold_rails: BTreeMap<[u8; 32], u64>,
     epoch: Option<BytesN<32>>,
     current_version: u32,
@@ -305,6 +334,14 @@ impl SimBackend {
             rails_rev: 0,
             guardians: None,
             route_mask: 0,
+            cfg_threshold: 1,
+            cfg_seq: 0,
+            pending: None,
+            paused_assets: None,
+            admins_ver: 0,
+            pools: None,
+            roll_on: false,
+            roll_log: None,
             hold_rails: BTreeMap::new(),
             epoch: None,
             current_version: 0,
@@ -711,6 +748,81 @@ impl PolicyBackend for SimBackend {
 
     fn set_guardians(&mut self, guardians: &Vec<Address>) -> Result<(), ContractError> {
         self.guardians = Some(guardians.clone());
+        Ok(())
+    }
+
+    fn rolling_on(&self) -> Result<bool, ContractError> {
+        Ok(self.roll_on)
+    }
+
+    fn set_rolling_on(&mut self, on: bool) -> Result<(), ContractError> {
+        self.roll_on = on;
+        Ok(())
+    }
+
+    fn get_roll_log(&self) -> Result<Vec<RollEntry>, ContractError> {
+        Ok(self.roll_log.clone().unwrap_or_else(|| Vec::new(&self.env)))
+    }
+
+    fn set_roll_log(&mut self, log: &Vec<RollEntry>) -> Result<(), ContractError> {
+        self.roll_log = Some(log.clone());
+        Ok(())
+    }
+
+    fn get_pools(&self) -> Result<Vec<PoolDef>, ContractError> {
+        Ok(self.pools.clone().unwrap_or_else(|| Vec::new(&self.env)))
+    }
+
+    fn set_pools(&mut self, pools: &Vec<PoolDef>) -> Result<(), ContractError> {
+        self.pools = Some(pools.clone());
+        Ok(())
+    }
+
+    fn admins_version(&self) -> Result<u32, ContractError> {
+        Ok(self.admins_ver)
+    }
+
+    fn bump_admins_version(&mut self) -> Result<(), ContractError> {
+        self.admins_ver += 1;
+        Ok(())
+    }
+
+    fn get_paused_assets(&self) -> Result<Vec<Bytes>, ContractError> {
+        Ok(self
+            .paused_assets
+            .clone()
+            .unwrap_or_else(|| Vec::new(&self.env)))
+    }
+
+    fn set_paused_assets(&mut self, assets: &Vec<Bytes>) -> Result<(), ContractError> {
+        self.paused_assets = Some(assets.clone());
+        Ok(())
+    }
+
+    fn get_pending(&self) -> Result<Option<PendingPolicy>, ContractError> {
+        Ok(self.pending.clone())
+    }
+
+    fn set_pending(&mut self, pending: Option<&PendingPolicy>) -> Result<(), ContractError> {
+        self.pending = pending.cloned();
+        Ok(())
+    }
+
+    fn cfg_threshold(&self) -> Result<u32, ContractError> {
+        Ok(self.cfg_threshold)
+    }
+
+    fn set_cfg_threshold(&mut self, threshold: u32) -> Result<(), ContractError> {
+        self.cfg_threshold = threshold;
+        Ok(())
+    }
+
+    fn cfg_seq(&self) -> Result<u64, ContractError> {
+        Ok(self.cfg_seq)
+    }
+
+    fn bump_cfg_seq(&mut self) -> Result<(), ContractError> {
+        self.cfg_seq += 1;
         Ok(())
     }
 
@@ -2574,4 +2686,1130 @@ fn v2_contract_digest_matches_domain_golden_vectors() {
         checked += 1;
     }
     assert_eq!(checked, 8);
+}
+
+// GOV-01: critical admin quorum is distinct from payment approval.
+#[test]
+fn gov_01_two_of_three_admins_sign_one_config_digest() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let admin3 = make_account(&f.env, 12);
+    let payment_only = make_account(&f.env, 61); // payment approver, never an admin
+    let admins = Vec::from_array(&f.env, [f.admin1.clone(), f.admin2.clone(), admin3.clone()]);
+    f.backend.set_admins(&admins).unwrap();
+    let until = NOW_TS + 3_600;
+
+    // Bootstrap: legacy threshold 1 lets one admin raise it to 2 of 3.
+    let payload = |f: &Fixture, t: u32| {
+        f.env
+            .crypto()
+            .sha256(&soroban_sdk::Bytes::from_array(&f.env, &t.to_be_bytes()))
+            .to_bytes()
+    };
+    let d0 = cfg_digest_for(&f.backend, CFG_ACTION_SET_THRESHOLD, &payload(&f, 2)).unwrap();
+    exec_cfg_approve(&mut f.backend, f.admin1.clone(), d0.clone(), until).unwrap();
+    exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), 2).unwrap();
+    assert_eq!(f.backend.cfg_threshold().unwrap(), 2);
+    // Out-of-range thresholds are refused.
+    for bad in [0u32, 4] {
+        assert_eq!(
+            exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), bad),
+            Err(ContractError::State)
+        );
+    }
+
+    // Next change (back to 3) is signed against the bumped sequence; the old digest is dead.
+    let d1 = cfg_digest_for(&f.backend, CFG_ACTION_SET_THRESHOLD, &payload(&f, 3)).unwrap();
+    assert_ne!(d0, d1);
+
+    // A payment-only approver cannot sign, even alongside one admin: one admin is below quorum.
+    assert_eq!(
+        exec_cfg_approve(&mut f.backend, payment_only, d1.clone(), until),
+        Err(ContractError::Auth)
+    );
+    exec_cfg_approve(&mut f.backend, f.admin1.clone(), d1.clone(), until).unwrap();
+    assert_eq!(
+        cfg_quorum_check(&mut f.backend, &d1),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(
+        exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), 3),
+        Err(ContractError::Auth)
+    );
+
+    // The same human twice still counts once.
+    exec_cfg_approve(&mut f.backend, f.admin1.clone(), d1.clone(), until).unwrap();
+    assert_eq!(
+        exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), 3),
+        Err(ContractError::Auth)
+    );
+
+    // A second distinct admin reaches 2 of 3. Approving a different payload does not help.
+    exec_cfg_approve(&mut f.backend, admin3.clone(), d1.clone(), until).unwrap();
+    assert_eq!(
+        exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), 2),
+        Err(ContractError::Auth)
+    );
+    exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), 3).unwrap();
+    assert_eq!(f.backend.cfg_threshold().unwrap(), 3);
+
+    // Lower back to 2 with all three admins; replaying the old, still-unexpired "set 3" approvals
+    // must fail because the sequence moved on.
+    let d2 = cfg_digest_for(&f.backend, CFG_ACTION_SET_THRESHOLD, &payload(&f, 2)).unwrap();
+    for a in [f.admin1.clone(), f.admin2.clone(), admin3.clone()] {
+        exec_cfg_approve(&mut f.backend, a, d2.clone(), until).unwrap();
+    }
+    exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), 2).unwrap();
+    assert_eq!(
+        exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), 3),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(f.backend.cfg_threshold().unwrap(), 2);
+}
+
+#[test]
+fn gov_01_expired_or_overlong_config_approval_is_refused() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let d = cfg_digest_for(
+        &f.backend,
+        CFG_ACTION_SET_THRESHOLD,
+        &BytesN::from_array(&f.env, &[7; 32]),
+    )
+    .unwrap();
+    assert_eq!(
+        exec_cfg_approve(&mut f.backend, f.admin1.clone(), d.clone(), NOW_TS),
+        Err(ContractError::Expired)
+    );
+    assert_eq!(
+        exec_cfg_approve(&mut f.backend, f.admin1.clone(), d, NOW_TS + 8 * 86_400),
+        Err(ContractError::Expired)
+    );
+}
+
+// GOV-02: loosening waits 86400s, tightening does not, mixed counts as loosening, veto blocks.
+fn gov02_setup() -> (Fixture, Rules) {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let cur = f.backend.peek_policy(1).unwrap().unwrap();
+    // Two of two admins must sign activation.
+    let payload = f
+        .env
+        .crypto()
+        .sha256(&Bytes::from_array(&f.env, &2u32.to_be_bytes()))
+        .to_bytes();
+    let d = cfg_digest_for(&f.backend, CFG_ACTION_SET_THRESHOLD, &payload).unwrap();
+    exec_cfg_approve(&mut f.backend, f.admin1.clone(), d, NOW_TS + 3_600).unwrap();
+    exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), 2).unwrap();
+    (f, cur)
+}
+
+fn gov02_sign(f: &mut Fixture, pending_digest: &BytesN<32>) {
+    let d = cfg_digest_for(&f.backend, CFG_ACTION_ACTIVATE_POLICY, pending_digest).unwrap();
+    let until = f.backend.timestamp + 3 * 86_400;
+    exec_cfg_approve(&mut f.backend, f.admin1.clone(), d.clone(), until).unwrap();
+    exec_cfg_approve(&mut f.backend, f.admin2.clone(), d, until).unwrap();
+}
+
+#[test]
+fn gov_02_loosening_waits_86400_seconds_then_activates_after_quorum() {
+    let (mut f, cur) = gov02_setup();
+    let mut loose = cur.clone();
+    loose.per_intent += 1;
+    // Direct activation of a looser policy is refused: it must be queued.
+    assert_eq!(
+        exec_activate(&mut f.backend, f.admin1.clone(), 2, loose.clone()),
+        Err(ContractError::State)
+    );
+    exec_queue_policy(&mut f.backend, f.admin1.clone(), 2, loose).unwrap();
+    let p = f.backend.get_pending().unwrap().unwrap();
+    assert!(p.loosening);
+    assert_eq!(p.not_before, NOW_TS + 86_400);
+    gov02_sign(&mut f, &p.digest);
+
+    f.backend.timestamp = NOW_TS + 86_399;
+    assert_eq!(
+        exec_activate_pending(&mut f.backend, f.admin1.clone()),
+        Err(ContractError::State)
+    );
+    f.backend.timestamp = NOW_TS + 86_400;
+    exec_activate_pending(&mut f.backend, f.admin1.clone()).unwrap();
+    assert_eq!(f.backend.get_current_version().unwrap(), 2);
+    assert!(f.backend.get_pending().unwrap().is_none());
+}
+
+#[test]
+fn gov_02_activation_needs_quorum_even_after_delay() {
+    let (mut f, cur) = gov02_setup();
+    let mut loose = cur.clone();
+    loose.daily += 1;
+    exec_queue_policy(&mut f.backend, f.admin1.clone(), 2, loose).unwrap();
+    let p = f.backend.get_pending().unwrap().unwrap();
+    let d = cfg_digest_for(&f.backend, CFG_ACTION_ACTIVATE_POLICY, &p.digest).unwrap();
+    exec_cfg_approve(&mut f.backend, f.admin1.clone(), d, NOW_TS + 3 * 86_400).unwrap();
+    f.backend.timestamp = NOW_TS + 86_400;
+    assert_eq!(
+        exec_activate_pending(&mut f.backend, f.admin1.clone()),
+        Err(ContractError::Auth)
+    );
+}
+
+#[test]
+fn gov_02_mixed_change_is_loosening_and_tightening_is_immediate() {
+    let (mut f, cur) = gov02_setup();
+    let mut mixed = cur.clone();
+    mixed.per_intent -= 1; // tighter
+    mixed.daily += 1; // looser
+    assert!(rules_loosen(&cur, &mixed));
+    let mut tight = cur.clone();
+    tight.per_intent -= 1;
+    tight.minimum += 1;
+    assert!(!rules_loosen(&cur, &tight));
+    exec_queue_policy(&mut f.backend, f.admin1.clone(), 2, mixed).unwrap();
+    assert!(f.backend.get_pending().unwrap().unwrap().loosening);
+    exec_cancel_pending(&mut f.backend, f.admin2.clone()).unwrap();
+
+    exec_queue_policy(&mut f.backend, f.admin1.clone(), 2, tight).unwrap();
+    let p = f.backend.get_pending().unwrap().unwrap();
+    assert!(!p.loosening);
+    assert_eq!(p.not_before, NOW_TS);
+    gov02_sign(&mut f, &p.digest);
+    exec_activate_pending(&mut f.backend, f.admin1.clone()).unwrap();
+    assert_eq!(f.backend.get_current_version().unwrap(), 2);
+}
+
+#[test]
+fn gov_02_veto_blocks_activation_until_cancelled() {
+    let (mut f, cur) = gov02_setup();
+    let mut loose = cur.clone();
+    loose.fee_cap += 1;
+    let outsider = make_account(&f.env, 62);
+    exec_queue_policy(&mut f.backend, f.admin1.clone(), 2, loose.clone()).unwrap();
+    assert_eq!(
+        exec_veto_pending(&mut f.backend, outsider.clone()),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(
+        exec_cancel_pending(&mut f.backend, outsider),
+        Err(ContractError::Auth)
+    );
+    exec_veto_pending(&mut f.backend, f.admin2.clone()).unwrap();
+    let p = f.backend.get_pending().unwrap().unwrap();
+    gov02_sign(&mut f, &p.digest);
+    f.backend.timestamp = NOW_TS + 86_400;
+    assert_eq!(
+        exec_activate_pending(&mut f.backend, f.admin1.clone()),
+        Err(ContractError::State)
+    );
+    // A second queue is refused while one is pending; cancel clears it.
+    assert_eq!(
+        exec_queue_policy(&mut f.backend, f.admin1.clone(), 2, loose),
+        Err(ContractError::State)
+    );
+    exec_cancel_pending(&mut f.backend, f.admin1.clone()).unwrap();
+    assert!(f.backend.get_pending().unwrap().is_none());
+}
+
+// GOV-03: tighten promptly after quorum; over-ceiling hold becomes unusable; funded claim stays.
+#[test]
+fn gov_03_tightening_voids_over_ceiling_hold_and_keeps_funded_claim() {
+    let (mut f, cur) = gov02_setup();
+    let deadline = NOW_TS + 120;
+    let intent = make_intent(&f, 70, 10_000_000, deadline);
+    let digest = compute_intent_digest(&f.env, &intent).unwrap();
+    call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline).unwrap();
+    call_approve(&mut f.backend, f.admin2.clone(), intent.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), intent.clone()).unwrap();
+    // A funded claim made before the change (separate digest).
+    let funded = BytesN::from_array(&f.env, &[0x77; 32]);
+    let funded_until = NOW_TS + 600;
+    exec_approve_funding(
+        &mut f.backend,
+        f.admin1.clone(),
+        funded.clone(),
+        funded_until,
+    )
+    .unwrap();
+    // While the hold is still valid under the current policy nobody can release it.
+    assert_eq!(
+        exec_release_stale(&mut f.backend, digest.clone()),
+        Err(ContractError::State)
+    );
+
+    let mut tight = cur.clone();
+    tight.per_intent = 5_000_000; // below the 10_000_000 hold
+    exec_queue_policy(&mut f.backend, f.admin1.clone(), 2, tight).unwrap();
+    let p = f.backend.get_pending().unwrap().unwrap();
+    assert!(!p.loosening);
+    // One admin cannot tighten alone; the quorum can, with no delay.
+    assert_eq!(
+        exec_activate_pending(&mut f.backend, f.admin1.clone()),
+        Err(ContractError::Auth)
+    );
+    gov02_sign(&mut f, &p.digest);
+    exec_activate_pending(&mut f.backend, f.admin1.clone()).unwrap();
+
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), intent.clone()),
+        Err(ContractError::Version)
+    );
+    let (_, held_before, _) = (0, f.backend.peek_held(&f.asset).unwrap(), 0);
+    assert_eq!(held_before, 10_000_000);
+    exec_release_stale(&mut f.backend, digest.clone()).unwrap();
+    assert_eq!(f.backend.peek_held(&f.asset).unwrap(), 0);
+    assert_eq!(f.backend.peek_outcome(&digest).unwrap(), OUTCOME_VOID);
+    // Releasing twice is refused (no double release).
+    assert_eq!(
+        exec_release_stale(&mut f.backend, digest),
+        Err(ContractError::State)
+    );
+
+    // The funded claim is untouched: still recorded as used, same expiry, cannot be re-funded.
+    assert!(f.backend.has_funding_used(&funded).unwrap());
+    assert!(f.backend.has_funding_approval(&funded, &f.admin1).unwrap());
+    assert_eq!(
+        exec_approve_funding(&mut f.backend, f.admin1.clone(), funded, funded_until),
+        Err(ContractError::Replay)
+    );
+}
+
+// GOV-06: pause one canonical asset across every route; other issuers and tickers are untouched.
+#[test]
+fn gov_06_asset_pause_blocks_every_route_for_that_issuer_only() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let guardian = make_account(&f.env, 50);
+    exec_set_guardians(
+        &mut f.backend,
+        f.admin1.clone(),
+        Vec::from_array(&f.env, [guardian.clone()]),
+    )
+    .unwrap();
+    let deadline = NOW_TS + 120;
+
+    // A bare ticker is not an identity.
+    let ticker = Bytes::from_slice(&f.env, b"USDC");
+    assert_eq!(
+        exec_pause_asset(&mut f.backend, f.admin1.clone(), ticker),
+        Err(ContractError::Evidence)
+    );
+    // Strangers cannot pause.
+    let stranger = make_account(&f.env, 52);
+    assert_eq!(
+        exec_pause_asset(&mut f.backend, stranger, f.asset.clone()),
+        Err(ContractError::Auth)
+    );
+
+    // A different issuer's identical-ticker asset being paused does not affect ours.
+    let other = Bytes::from_slice(&f.env, b"stellar:testnet/credit/USDC:GOTHERISSUER");
+    exec_pause_asset(&mut f.backend, guardian.clone(), other.clone()).unwrap();
+    let open = make_intent(&f, 80, 10_000_000, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), open, deadline).unwrap();
+
+    // Hold an intent, then pause our asset: dispatch is blocked as well as new approvals.
+    let held = make_intent(&f, 81, 10_000_000, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), held.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), held.clone()).unwrap();
+    exec_pause_asset(&mut f.backend, guardian.clone(), f.asset.clone()).unwrap();
+    assert_eq!(
+        exec_pause_asset(&mut f.backend, f.admin1.clone(), f.asset.clone()),
+        Err(ContractError::State)
+    );
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), held.clone()),
+        Err(ContractError::Paused)
+    );
+    for (i, route) in [ROUTE_CCTP_OUT, ROUTE_OFT_OUT, ROUTE_ITS_OUT]
+        .into_iter()
+        .enumerate()
+    {
+        let mut intent = make_intent(&f, 90 + i as u8, 10_000_000, deadline);
+        intent.route = route;
+        assert_eq!(
+            call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline),
+            Err(ContractError::Paused)
+        );
+        assert_eq!(
+            call_reserve(&mut f.backend, f.operator1.clone(), intent),
+            Err(ContractError::Paused)
+        );
+    }
+
+    // Guardians never lift a pause; an admin does, and the other issuer's pause stays.
+    assert_eq!(
+        exec_unpause_asset(&mut f.backend, guardian, f.asset.clone()),
+        Err(ContractError::Auth)
+    );
+    exec_unpause_asset(&mut f.backend, f.admin1.clone(), f.asset.clone()).unwrap();
+    assert_eq!(
+        exec_unpause_asset(&mut f.backend, f.admin1.clone(), f.asset.clone()),
+        Err(ContractError::State)
+    );
+    assert!(f.backend.get_paused_assets().unwrap().contains(&other));
+    exec_dispatch(&mut f.backend, f.operator1.clone(), held).unwrap();
+}
+
+// GOV-07: disabling an adapter (route) between funding and execute suppresses deposits and retries
+// but leaves recovery of the held capacity and the funded claim reachable.
+#[test]
+fn gov_07_disabled_adapter_blocks_new_risk_but_recovery_stays_reachable() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let guardian = make_account(&f.env, 50);
+    exec_set_guardians(
+        &mut f.backend,
+        f.admin1.clone(),
+        Vec::from_array(&f.env, [guardian.clone()]),
+    )
+    .unwrap();
+    let deadline = NOW_TS + 120;
+
+    let funded = BytesN::from_array(&f.env, &[0x78; 32]);
+    exec_approve_funding(
+        &mut f.backend,
+        f.admin1.clone(),
+        funded.clone(),
+        NOW_TS + 600,
+    )
+    .unwrap();
+    let held = make_intent(&f, 100, 10_000_000, deadline);
+    let digest = compute_intent_digest(&f.env, &held).unwrap();
+    call_approve(&mut f.backend, f.admin1.clone(), held.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), held.clone()).unwrap();
+
+    // Adapter disabled after funding, before execute.
+    exec_pause_route(&mut f.backend, guardian.clone(), held.route).unwrap();
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), held.clone()),
+        Err(ContractError::Paused)
+    );
+    let fresh = make_intent(&f, 101, 10_000_000, deadline);
+    assert_eq!(
+        call_approve(&mut f.backend, f.admin1.clone(), fresh.clone(), deadline),
+        Err(ContractError::Paused)
+    );
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), fresh),
+        Err(ContractError::Paused)
+    );
+    // Recovery is not gated by the pause: the admin releases the hold, the funded claim stays.
+    assert_eq!(f.backend.peek_held(&f.asset).unwrap(), 10_000_000);
+    exec_void(&mut f.backend, f.admin1.clone(), digest.clone()).unwrap();
+    assert_eq!(f.backend.peek_held(&f.asset).unwrap(), 0);
+    assert_eq!(f.backend.peek_outcome(&digest).unwrap(), OUTCOME_VOID);
+    assert!(f.backend.has_funding_used(&funded).unwrap());
+    assert!(f.backend.has_funding_approval(&funded, &f.admin1).unwrap());
+}
+
+// GOV-08: rotate signers under quorum, keep at least a quorum, retire removed keys.
+fn sorted_set(env: &Env, mut v: StdVec<Address>) -> Vec<Address> {
+    v.sort_by_key(address_strkey_bytes);
+    Vec::from_slice(env, &v)
+}
+
+fn rotation_digest(f: &Fixture, set: &Vec<Address>) -> BytesN<32> {
+    let mut buf = Bytes::new(&f.env);
+    for a in set.iter() {
+        crate::storage::push_address(&mut buf, &a);
+    }
+    let payload = f.env.crypto().sha256(&buf).to_bytes();
+    cfg_digest_for(&f.backend, CFG_ACTION_ROTATE_ADMINS, &payload).unwrap()
+}
+
+fn sign_all(f: &mut Fixture, digest: &BytesN<32>, who: &[&Address]) {
+    for a in who {
+        exec_cfg_approve(
+            &mut f.backend,
+            (*a).clone(),
+            digest.clone(),
+            NOW_TS + 3 * 86_400,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn gov_08_rotate_one_key_in_two_of_three_and_reject_single_key_set() {
+    let (mut f, _cur) = gov02_setup();
+    let a1 = f.admin1.clone();
+    let a2 = f.admin2.clone();
+    let a3 = make_account(&f.env, 12);
+    let a4 = make_account(&f.env, 71);
+    f.backend
+        .set_admins(&sorted_set(
+            &f.env,
+            std::vec![a1.clone(), a2.clone(), a3.clone()],
+        ))
+        .unwrap();
+    assert_eq!(f.backend.admins_version().unwrap(), 0);
+
+    // A resulting single-key set is refused, even with full signatures.
+    let one = sorted_set(&f.env, std::vec![a1.clone()]);
+    let d = rotation_digest(&f, &one);
+    sign_all(&mut f, &d, &[&a1, &a2]);
+    assert_eq!(
+        exec_rotate_admins(&mut f.backend, a1.clone(), one),
+        Err(ContractError::Auth)
+    );
+
+    // One signature is not enough for a valid rotation.
+    let next = sorted_set(&f.env, std::vec![a1.clone(), a2.clone(), a4.clone()]);
+    let d = rotation_digest(&f, &next);
+    sign_all(&mut f, &d, &[&a3]);
+    assert_eq!(
+        exec_rotate_admins(&mut f.backend, a1.clone(), next.clone()),
+        Err(ContractError::Auth)
+    );
+    // Two of three (a3 leaving plus a1) rotate a3 out for a4.
+    sign_all(&mut f, &d, &[&a1]);
+    exec_rotate_admins(&mut f.backend, a1.clone(), next).unwrap();
+    assert_eq!(f.backend.admins_version().unwrap(), 1);
+    assert!(!f.backend.get_admins().unwrap().contains(&a3));
+    assert!(f.backend.get_admins().unwrap().contains(&a4));
+
+    // The removed signer is rejected everywhere.
+    let d2 = cfg_digest_for(
+        &f.backend,
+        CFG_ACTION_ROTATE_ADMINS,
+        &BytesN::from_array(&f.env, &[1; 32]),
+    )
+    .unwrap();
+    assert_eq!(
+        exec_cfg_approve(&mut f.backend, a3.clone(), d2, NOW_TS + 3_600),
+        Err(ContractError::Auth)
+    );
+    let rules1 = f.backend.peek_policy(1).unwrap().unwrap();
+    assert_eq!(
+        exec_queue_policy(&mut f.backend, a3.clone(), 2, rules1),
+        Err(ContractError::Auth)
+    );
+}
+
+#[test]
+fn gov_08_removed_signer_cannot_complete_old_approvals_or_revive_proposal() {
+    let (mut f, cur) = gov02_setup();
+    let a1 = f.admin1.clone();
+    let a2 = f.admin2.clone();
+    let a3 = make_account(&f.env, 12);
+    let a4 = make_account(&f.env, 71);
+    f.backend
+        .set_admins(&sorted_set(
+            &f.env,
+            std::vec![a1.clone(), a2.clone(), a3.clone()],
+        ))
+        .unwrap();
+
+    // a3 and a1 queue and sign a tightening activation.
+    let mut tight = cur.clone();
+    tight.per_intent -= 1;
+    exec_queue_policy(&mut f.backend, a3.clone(), 2, tight.clone()).unwrap();
+    let p = f.backend.get_pending().unwrap().unwrap();
+    let d = cfg_digest_for(&f.backend, CFG_ACTION_ACTIVATE_POLICY, &p.digest).unwrap();
+    sign_all(&mut f, &d, &[&a3, &a1]);
+
+    // Rotate a3 out. The rotation itself consumes the quorum and drops the proposal.
+    let next = sorted_set(&f.env, std::vec![a1.clone(), a2.clone(), a4.clone()]);
+    let rd = rotation_digest(&f, &next);
+    sign_all(&mut f, &rd, &[&a1, &a2]);
+    exec_rotate_admins(&mut f.backend, a1.clone(), next).unwrap();
+    assert!(f.backend.get_pending().unwrap().is_none());
+    assert_eq!(
+        exec_activate_pending(&mut f.backend, a1.clone()),
+        Err(ContractError::State)
+    );
+
+    // Re-queueing the same policy: a3's old approval is dead (sequence moved) and a3 cannot sign anew.
+    exec_queue_policy(&mut f.backend, a1.clone(), 2, tight).unwrap();
+    assert_eq!(
+        exec_activate_pending(&mut f.backend, a1.clone()),
+        Err(ContractError::Auth)
+    );
+    let p2 = f.backend.get_pending().unwrap().unwrap();
+    let d2 = cfg_digest_for(&f.backend, CFG_ACTION_ACTIVATE_POLICY, &p2.digest).unwrap();
+    assert_eq!(
+        exec_cfg_approve(&mut f.backend, a3.clone(), d2.clone(), NOW_TS + 3_600),
+        Err(ContractError::Auth)
+    );
+    // a1's pre-rotation signature must not carry over: a2 alone is one signer short.
+    sign_all(&mut f, &d2, &[&a2]);
+    assert_eq!(
+        exec_activate_pending(&mut f.backend, a1.clone()),
+        Err(ContractError::Auth)
+    );
+}
+
+#[test]
+fn gov_08_rotation_cannot_strand_the_policy_approvers() {
+    let (mut f, _cur) = gov02_setup();
+    let a1 = f.admin1.clone();
+    let a2 = f.admin2.clone();
+    let a4 = make_account(&f.env, 71);
+    let a5 = make_account(&f.env, 72);
+    // Active policy approvers are admin1/admin2; a set without either leaves nobody to approve.
+    let next = sorted_set(&f.env, std::vec![a4, a5]);
+    let d = rotation_digest(&f, &next);
+    sign_all(&mut f, &d, &[&a1, &a2]);
+    assert_eq!(
+        exec_rotate_admins(&mut f.backend, a1, next),
+        Err(ContractError::Approval)
+    );
+}
+
+// GOV-20: upgrade bound to the reviewed artifact and the rehearsed authority/policy state.
+fn gov20_ready() -> (Fixture, BytesN<32>) {
+    let (mut f, _cur) = gov02_setup();
+    let a = BytesN::from_array(&f.env, &[0xAA; 32]);
+    exec_pin_wasm(&mut f.backend, f.admin1.clone(), a).unwrap();
+    let c = crate::storage::compute_state_commitment(&mut f.backend).unwrap();
+    (f, c)
+}
+
+#[test]
+fn gov_20_bound_upgrade_services_existing_liabilities() {
+    let (mut f, c) = gov20_ready();
+    let deadline = NOW_TS + 120;
+    let intent = make_intent(&f, 110, 10_000_000, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline).unwrap();
+    call_approve(&mut f.backend, f.admin2.clone(), intent.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), intent.clone()).unwrap();
+
+    let b = BytesN::from_array(&f.env, &[0xBB; 32]);
+    let d = upgrade_digest(&f.backend, &b, &c).unwrap();
+    let (s1, s2) = (f.admin1.clone(), f.admin2.clone());
+    sign_all(&mut f, &d, &[&s1, &s2]);
+    exec_upgrade_bound(&mut f.backend, f.admin1.clone(), b.clone(), c.clone()).unwrap();
+    assert_eq!(f.backend.get_active_wasm().unwrap(), Some(b.clone()));
+    assert_eq!(f.backend.wasm_updates, std::vec![b.to_array()]);
+
+    // The liability that predates the upgrade is still serviceable.
+    exec_dispatch(&mut f.backend, f.operator1.clone(), intent).unwrap();
+    // The approvals are single-use: after a rollback the same signed upgrade cannot be replayed.
+    crate::dispatch::exec_rollback(&mut f.backend, f.admin1.clone()).unwrap();
+    assert_eq!(
+        exec_upgrade_bound(&mut f.backend, f.admin1.clone(), b, c),
+        Err(ContractError::Auth)
+    );
+}
+
+#[test]
+fn gov_20_wrong_artifact_altered_permission_or_missing_quorum_blocks_upgrade() {
+    let (mut f, c) = gov20_ready();
+    let a1 = f.admin1.clone();
+    let a2 = f.admin2.clone();
+    let b = BytesN::from_array(&f.env, &[0xBB; 32]);
+    let other = BytesN::from_array(&f.env, &[0xDD; 32]);
+    let d = upgrade_digest(&f.backend, &b, &c).unwrap();
+
+    // Single-admin upgrade is closed once a quorum exists.
+    assert_eq!(
+        exec_upgrade(&mut f.backend, a1.clone(), b.clone()),
+        Err(ContractError::State)
+    );
+    // One signature is below quorum.
+    sign_all(&mut f, &d, &[&a1]);
+    assert_eq!(
+        exec_upgrade_bound(&mut f.backend, a1.clone(), b.clone(), c.clone()),
+        Err(ContractError::Auth)
+    );
+    sign_all(&mut f, &d, &[&a2]);
+    // Signed artifact is B: a different artifact does not ride the same approvals.
+    assert_eq!(
+        exec_upgrade_bound(&mut f.backend, a1.clone(), other, c.clone()),
+        Err(ContractError::Auth)
+    );
+
+    // A permission change after the rehearsal (new guardian) invalidates the rehearsed state.
+    let guardian = make_account(&f.env, 50);
+    exec_set_guardians(
+        &mut f.backend,
+        a1.clone(),
+        Vec::from_array(&f.env, [guardian]),
+    )
+    .unwrap();
+    assert_eq!(
+        exec_upgrade_bound(&mut f.backend, a1.clone(), b.clone(), c),
+        Err(ContractError::Evidence)
+    );
+    assert_eq!(
+        f.backend.get_active_wasm().unwrap(),
+        Some(BytesN::from_array(&f.env, &[0xAA; 32]))
+    );
+    assert!(f.backend.wasm_updates.is_empty());
+
+    // Re-rehearse against the new state, sign again, and it passes.
+    let c2 = crate::storage::compute_state_commitment(&mut f.backend).unwrap();
+    let d2 = upgrade_digest(&f.backend, &b, &c2).unwrap();
+    sign_all(&mut f, &d2, &[&a1, &a2]);
+    exec_upgrade_bound(&mut f.backend, a1, b, c2).unwrap();
+}
+
+// REL-08: rehearse an upgrade on an isolated copy of the accepted history and block any change
+// that is not explained by the upgrade itself.
+fn rehearsal_snapshot(b: &SimBackend, asset: &Bytes) -> BTreeMap<String, String> {
+    let list = |v: &Option<Vec<Address>>| {
+        format!(
+            "{:?}",
+            v.as_ref().map(|l| l
+                .iter()
+                .map(|a| a.to_string().to_string())
+                .collect::<StdVec<_>>())
+        )
+    };
+    let mut m = BTreeMap::new();
+    m.insert("admins".into(), list(&b.admins));
+    m.insert("operators".into(), list(&b.operators));
+    m.insert("rails".into(), list(&b.rails));
+    m.insert("guardians".into(), list(&b.guardians));
+    m.insert("rails_rev".into(), b.rails_rev.to_string());
+    m.insert("route_mask".into(), b.route_mask.to_string());
+    m.insert("cfg_threshold".into(), b.cfg_threshold.to_string());
+    m.insert("cfg_seq".into(), b.cfg_seq.to_string());
+    m.insert("admins_ver".into(), b.admins_ver.to_string());
+    m.insert("current_version".into(), b.current_version.to_string());
+    m.insert("paused".into(), b.paused.to_string());
+    m.insert(
+        "active_wasm".into(),
+        format!("{:?}", b.active_wasm.as_ref().map(|h| h.to_array())),
+    );
+    m.insert(
+        "prev_wasm".into(),
+        format!("{:?}", b.prev_wasm.as_ref().map(|h| h.to_array())),
+    );
+    m.insert("wasm_updates".into(), format!("{:?}", b.wasm_updates));
+    m.insert("held".into(), b.peek_held(asset).unwrap().to_string());
+    m.insert(
+        "used_today".into(),
+        b.peek_used(asset, DAY_INDEX).unwrap().to_string(),
+    );
+    m.insert(
+        "lifetime".into(),
+        b.peek_lifetime(asset).unwrap().to_string(),
+    );
+    m.insert("events_len".into(), b.events.len().to_string());
+    for (k, e) in b.persistent.iter() {
+        m.insert(format!("p:{:?}", k), format!("{:?}", e.val));
+    }
+    m
+}
+
+/// Keys whose change the upgrade itself explains; anything else is unexplained and blocks.
+fn unexplained_changes(
+    before: &BTreeMap<String, String>,
+    after: &BTreeMap<String, String>,
+) -> StdVec<String> {
+    const EXPLAINED: [&str; 5] = [
+        "active_wasm",
+        "prev_wasm",
+        "wasm_updates",
+        "cfg_seq",
+        "events_len",
+    ];
+    let mut out = StdVec::new();
+    for k in before.keys().chain(after.keys()).collect::<BTreeSet<_>>() {
+        if before.get(k) != after.get(k) && !EXPLAINED.contains(&k.as_str()) {
+            out.push(k.clone());
+        }
+    }
+    out
+}
+
+fn auth_probe(f: &mut Fixture, held: &BoundIntent) -> StdVec<String> {
+    let stranger = make_account(&f.env, 91);
+    let digest = BytesN::from_array(&f.env, &[0x31; 32]);
+    let r = [
+        format!(
+            "{:?}",
+            exec_cfg_approve(
+                &mut f.backend,
+                stranger.clone(),
+                digest.clone(),
+                NOW_TS + 60
+            )
+        ),
+        format!(
+            "{:?}",
+            exec_pause_route(&mut f.backend, stranger.clone(), ROUTE_CCTP_OUT)
+        ),
+        format!(
+            "{:?}",
+            exec_unpause_asset(&mut f.backend, stranger.clone(), f.asset.clone())
+        ),
+        format!("{:?}", exec_veto_pending(&mut f.backend, stranger.clone())),
+        format!(
+            "{:?}",
+            exec_dispatch(&mut f.backend, stranger, held.clone())
+        ),
+        format!("{:?}", exec_release_stale(&mut f.backend, digest)),
+    ];
+    r.into()
+}
+
+fn rehearsal_history() -> (Fixture, BoundIntent, BytesN<32>, BytesN<32>) {
+    let (mut f, c) = gov20_ready();
+    let deadline = NOW_TS + 120;
+    let funded = BytesN::from_array(&f.env, &[0x79; 32]);
+    exec_approve_funding(
+        &mut f.backend,
+        f.admin1.clone(),
+        funded.clone(),
+        NOW_TS + 600,
+    )
+    .unwrap();
+    let held = make_intent(&f, 120, 10_000_000, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), held.clone(), deadline).unwrap();
+    call_approve(&mut f.backend, f.admin2.clone(), held.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), held.clone()).unwrap();
+    let done = make_intent(&f, 121, 10_000_000, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), done.clone(), deadline).unwrap();
+    call_approve(&mut f.backend, f.admin2.clone(), done.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), done.clone()).unwrap();
+    exec_dispatch(&mut f.backend, f.operator1.clone(), done).unwrap();
+    (f, held, funded, c)
+}
+
+#[test]
+fn rel_08_rehearsal_of_accepted_history_shows_only_upgrade_explained_changes() {
+    let (mut f, held, funded, c) = rehearsal_history();
+    let b = BytesN::from_array(&f.env, &[0xBB; 32]);
+    let d = upgrade_digest(&f.backend, &b, &c).unwrap();
+    let (s1, s2) = (f.admin1.clone(), f.admin2.clone());
+    sign_all(&mut f, &d, &[&s1, &s2]);
+    let before = rehearsal_snapshot(&f.backend, &f.asset);
+    let auth_before = auth_probe(&mut f, &held);
+    assert_eq!(before["held"], "10000000");
+
+    exec_upgrade_bound(&mut f.backend, f.admin1.clone(), b, c).unwrap();
+
+    let after = rehearsal_snapshot(&f.backend, &f.asset);
+    assert_eq!(
+        unexplained_changes(&before, &after),
+        StdVec::<String>::new()
+    );
+    // Exactly one new event: Upgraded. Authorization decisions are unchanged.
+    assert_eq!(
+        f.backend.events.len(),
+        before["events_len"].parse::<usize>().unwrap() + 1
+    );
+    assert_eq!(f.backend.events.last().unwrap().1, "Upgraded");
+    assert_eq!(auth_probe(&mut f, &held), auth_before);
+
+    // Balances and unresolved claims recover as before: funded record kept, held hold voidable.
+    assert!(f.backend.has_funding_used(&funded).unwrap());
+    let digest = compute_intent_digest(&f.env, &held).unwrap();
+    exec_void(&mut f.backend, f.admin1.clone(), digest).unwrap();
+    assert_eq!(f.backend.peek_held(&f.asset).unwrap(), 0);
+}
+
+#[test]
+fn rel_08_rehearsal_blocks_an_upgrade_that_silently_changes_state() {
+    let (mut f, held, _funded, c) = rehearsal_history();
+    let before = rehearsal_snapshot(&f.backend, &f.asset);
+    let b = BytesN::from_array(&f.env, &[0xBB; 32]);
+    let d = upgrade_digest(&f.backend, &b, &c).unwrap();
+    let (s1, s2) = (f.admin1.clone(), f.admin2.clone());
+    sign_all(&mut f, &d, &[&s1, &s2]);
+    exec_upgrade_bound(&mut f.backend, f.admin1.clone(), b, c).unwrap();
+
+    // Simulated faulty new code: widens permission and drops a hold.
+    let rogue = make_account(&f.env, 92);
+    f.backend.admins = Some(sorted_set(
+        &f.env,
+        std::vec![f.admin1.clone(), f.admin2.clone(), rogue],
+    ));
+    let digest = compute_intent_digest(&f.env, &held).unwrap();
+    f.backend
+        .persistent
+        .remove(&SimKey::Hold(digest.to_array()));
+    let unexplained = unexplained_changes(&before, &rehearsal_snapshot(&f.backend, &f.asset));
+    assert!(
+        unexplained.contains(&"admins".to_string()),
+        "{unexplained:?}"
+    );
+    assert!(
+        unexplained.iter().any(|k| k.starts_with("p:Hold")),
+        "{unexplained:?}"
+    );
+}
+
+// GOV-11 / GOV-15: shared pools under the treasury ceiling.
+fn pool_id(f: &Fixture, b: u8) -> BytesN<32> {
+    BytesN::from_array(&f.env, &[b; 32])
+}
+
+fn reserve_for(
+    f: &mut Fixture,
+    nonce: u8,
+    gross: i128,
+    who: &Address,
+    grant: Option<&BytesN<32>>,
+) -> Result<(), ContractError> {
+    let deadline = NOW_TS + 120;
+    let mut i = make_intent(f, nonce, gross, deadline);
+    i.proposer = who.clone();
+    if let Some(g) = grant {
+        i.grant_id = g.clone();
+    }
+    call_approve(&mut f.backend, f.admin1.clone(), i.clone(), deadline)?;
+    call_reserve(&mut f.backend, f.operator1.clone(), i)
+}
+
+#[test]
+fn gov_11_department_allocation_binds_below_treasury_ceiling() {
+    let mut f = setup_fixture(1, 500_000_000, 1_000_000_000, 1_000_000_000);
+    let dept = pool_id(&f, 0xD1);
+    let members = Vec::from_array(&f.env, [f.operator1.clone()]);
+    // Allocations may not exceed the treasury exposure ceiling (100).
+    assert_eq!(
+        exec_set_pool(
+            &mut f.backend,
+            f.admin1.clone(),
+            dept.clone(),
+            1_010_000_000,
+            members.clone()
+        ),
+        Err(ContractError::Budget)
+    );
+    exec_set_pool(
+        &mut f.backend,
+        f.admin1.clone(),
+        dept.clone(),
+        400_000_000,
+        members,
+    )
+    .unwrap();
+
+    let op = f.operator1.clone();
+    reserve_for(&mut f, 130, 350_000_000, &op, None).unwrap();
+    assert_eq!(
+        pool_status(&mut f.backend, &dept).unwrap(),
+        (400_000_000, 350_000_000, 50_000_000)
+    );
+    // The remaining 5 reserves once...
+    reserve_for(&mut f, 131, 50_000_000, &op, None).unwrap();
+    assert_eq!(
+        pool_status(&mut f.backend, &dept).unwrap(),
+        (400_000_000, 400_000_000, 0)
+    );
+    // ...and the next atom of spend fails the department although the treasury has 60 spare.
+    assert_eq!(
+        reserve_for(&mut f, 132, 100_000_000, &op, None),
+        Err(ContractError::Budget)
+    );
+    assert_eq!(f.backend.peek_held(&f.asset).unwrap(), 400_000_000);
+
+    // Voiding a hold returns its amount to the department exactly once.
+    let deadline = NOW_TS + 120;
+    let i = make_intent(&f, 131, 50_000_000, deadline);
+    let d = compute_intent_digest(&f.env, &i).unwrap();
+    exec_void(&mut f.backend, f.admin1.clone(), d.clone()).unwrap();
+    assert_eq!(
+        pool_status(&mut f.backend, &dept).unwrap(),
+        (400_000_000, 350_000_000, 50_000_000)
+    );
+    assert_eq!(
+        exec_void(&mut f.backend, f.admin1.clone(), d),
+        Err(ContractError::State)
+    );
+    assert_eq!(pool_status(&mut f.backend, &dept).unwrap().1, 350_000_000);
+}
+
+#[test]
+fn gov_11_membership_is_exclusive_and_frozen_while_committed() {
+    let mut f = setup_fixture(1, 500_000_000, 1_000_000_000, 1_000_000_000);
+    let (a, b) = (pool_id(&f, 0xD1), pool_id(&f, 0xD2));
+    let op1 = f.operator1.clone();
+    let op2 = f.operator2.clone();
+    exec_set_pool(
+        &mut f.backend,
+        f.admin1.clone(),
+        a.clone(),
+        400_000_000,
+        Vec::from_array(&f.env, [op1.clone()]),
+    )
+    .unwrap();
+    // One proposer cannot sit in two pools; the sum of caps stays under the ceiling.
+    assert_eq!(
+        exec_set_pool(
+            &mut f.backend,
+            f.admin1.clone(),
+            b.clone(),
+            100_000_000,
+            Vec::from_array(&f.env, [op1.clone()])
+        ),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(
+        exec_set_pool(
+            &mut f.backend,
+            f.admin1.clone(),
+            b.clone(),
+            610_000_000,
+            Vec::from_array(&f.env, [op2.clone()])
+        ),
+        Err(ContractError::Budget)
+    );
+    reserve_for(&mut f, 140, 100_000_000, &op1, None).unwrap();
+    // Members cannot be swapped while amounts are committed, but the cap may be tightened.
+    assert_eq!(
+        exec_set_pool(
+            &mut f.backend,
+            f.admin1.clone(),
+            a.clone(),
+            400_000_000,
+            Vec::from_array(&f.env, [op2])
+        ),
+        Err(ContractError::State)
+    );
+    exec_set_pool(
+        &mut f.backend,
+        f.admin1.clone(),
+        a.clone(),
+        120_000_000,
+        Vec::from_array(&f.env, [op1.clone()]),
+    )
+    .unwrap();
+    assert_eq!(
+        reserve_for(&mut f, 141, 30_000_000, &op1, None),
+        Err(ContractError::Budget)
+    );
+    let outsider = stranger_of(&f);
+    assert_eq!(
+        exec_set_pool(
+            &mut f.backend,
+            outsider,
+            a,
+            1,
+            Vec::from_array(&f.env, [op1])
+        ),
+        Err(ContractError::Auth)
+    );
+}
+
+fn stranger_of(f: &Fixture) -> Address {
+    make_account(&f.env, 93)
+}
+
+#[test]
+fn gov_15_delegates_share_one_parent_cap() {
+    let mut f = setup_fixture(1, 1_000_000_000, 2_000_000_000, 2_000_000_000);
+    let agent_b = make_account(&f.env, 80);
+    let agent_a = f.agent.clone();
+    let deadline = NOW_TS + 120;
+    let (ga, gb) = (pool_id(&f, 0xA1), pool_id(&f, 0xA2));
+    for (g, ag) in [(&ga, &agent_a), (&gb, &agent_b)] {
+        call_delegate(
+            &mut f.backend,
+            f.admin1.clone(),
+            Grant {
+                id: g.clone(),
+                agent: ag.clone(),
+                route: ROUTE_CCTP_OUT,
+                asset: f.asset.clone(),
+                cap: 900_000_000,
+                until: deadline,
+            },
+        )
+        .unwrap();
+    }
+    let parent = pool_id(&f, 0xAA);
+    exec_set_pool(
+        &mut f.backend,
+        f.admin1.clone(),
+        parent.clone(),
+        1_000_000_000,
+        Vec::from_array(&f.env, [agent_a.clone(), agent_b.clone()]),
+    )
+    .unwrap();
+
+    reserve_for(&mut f, 150, 600_000_000, &agent_a, Some(&ga)).unwrap();
+    // Individual caps (90) would allow 41, the shared parent (100) does not; order does not matter.
+    assert_eq!(
+        reserve_for(&mut f, 151, 410_000_000, &agent_b, Some(&gb)),
+        Err(ContractError::Budget)
+    );
+    assert_eq!(
+        reserve_for(&mut f, 152, 410_000_000, &agent_a, Some(&ga)),
+        Err(ContractError::Budget)
+    );
+    reserve_for(&mut f, 153, 400_000_000, &agent_b, Some(&gb)).unwrap();
+    assert_eq!(
+        pool_status(&mut f.backend, &parent).unwrap(),
+        (1_000_000_000, 1_000_000_000, 0)
+    );
+}
+
+// GOV-12: rolling 24h spend counts dispatches in (now-86400, now] and holds once.
+fn extend_policy_window(f: &mut Fixture) {
+    let mut r = f.backend.peek_policy(1).unwrap().unwrap();
+    r.end += 5 * 86_400;
+    f.backend.set_policy(1, &r).unwrap();
+    let h = compute_policy_digest(&f.env, &f.epoch, &f.treasury, 1, &r);
+    f.backend.set_policy_hash(1, &h).unwrap();
+}
+
+fn hold_at(f: &mut Fixture, nonce: u8, gross: i128) -> Result<BoundIntent, ContractError> {
+    let deadline = f.backend.timestamp + 120;
+    let i = make_intent(f, nonce, gross, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), i.clone(), deadline)?;
+    call_reserve(&mut f.backend, f.operator1.clone(), i.clone())?;
+    Ok(i)
+}
+
+#[test]
+fn gov_12_rolling_window_counts_dispatch_and_holds_with_exclusive_left_edge() {
+    let mut f = setup_fixture(1, 700_000_000, 1_000_000_000, 5_000_000_000);
+    extend_policy_window(&mut f);
+    exec_set_rolling(&mut f.backend, f.admin1.clone(), true).unwrap();
+
+    // 600 dispatched at T0.
+    let a = hold_at(&mut f, 160, 600_000_000).unwrap();
+    exec_dispatch(&mut f.backend, f.operator1.clone(), a).unwrap();
+
+    // One second before the window closes (new UTC day): 600 + 500 > 1000 although the UTC-day
+    // counter is empty. 400 fits, and a further hold sees it exactly once.
+    f.backend.timestamp = NOW_TS + 86_399;
+    assert_ne!(f.backend.timestamp / 86_400, NOW_TS / 86_400);
+    assert_eq!(
+        hold_at(&mut f, 161, 500_000_000).err(),
+        Some(ContractError::Budget)
+    );
+    let b = hold_at(&mut f, 162, 400_000_000).unwrap();
+    assert_eq!(
+        hold_at(&mut f, 163, 100_000_000).err(),
+        Some(ContractError::Budget)
+    );
+
+    // Exactly 86400s after the dispatch the left boundary is excluded: that 600 no longer counts.
+    exec_void(
+        &mut f.backend,
+        f.admin1.clone(),
+        compute_intent_digest(&f.env, &b).unwrap(),
+    )
+    .unwrap();
+    f.backend.timestamp = NOW_TS + 86_400;
+    let c = hold_at(&mut f, 164, 500_000_000).unwrap();
+    exec_dispatch(&mut f.backend, f.operator1.clone(), c).unwrap();
+    // And the new dispatch now counts: 500 spent + 500 hold fits, +10 more does not.
+    hold_at(&mut f, 165, 500_000_000).unwrap();
+    assert_eq!(
+        hold_at(&mut f, 166, 100_000_000).err(),
+        Some(ContractError::Budget)
+    );
+}
+
+#[test]
+fn gov_12_without_the_rolling_window_the_utc_day_reset_applies() {
+    let mut f = setup_fixture(1, 700_000_000, 1_000_000_000, 5_000_000_000);
+    extend_policy_window(&mut f);
+    let a = hold_at(&mut f, 170, 600_000_000).unwrap();
+    exec_dispatch(&mut f.backend, f.operator1.clone(), a).unwrap();
+    f.backend.timestamp = NOW_TS + 86_399; // next UTC day
+    hold_at(&mut f, 171, 500_000_000).unwrap();
+}
+
+#[test]
+fn gov_12_disabling_the_window_needs_the_quorum_once_configured() {
+    let (mut f, _cur) = gov02_setup();
+    let a1 = f.admin1.clone();
+    exec_set_rolling(&mut f.backend, a1.clone(), true).unwrap();
+    assert_eq!(
+        exec_set_rolling(&mut f.backend, a1.clone(), false),
+        Err(ContractError::Auth)
+    );
+    assert!(f.backend.rolling_on().unwrap());
 }

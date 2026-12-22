@@ -1,0 +1,17 @@
+{
+ "case": "GOV-15",
+ "task": "T-GOV15",
+ "level": "local boundary only",
+ "status": "local only, TRIAL pending, no live proof",
+ "assertion": "Two delegates share parent 100. Reserve 60 then reject 41, including parallel proposals with individual caps above 41.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy gov_15",
+   "result": "1 pass (covered by full run 45 pass)"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS"
+  }
+ ]
+}

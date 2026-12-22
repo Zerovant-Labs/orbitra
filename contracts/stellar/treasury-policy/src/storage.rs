@@ -51,6 +51,8 @@ pub const ACTION_REFERENCE_DEPOSIT: u32 = 1;
 
 const DOMAIN_INTENT: &[u8] = b"ORBITRA/INTENT/1\0";
 const DOMAIN_INTENT_V2: &[u8] = b"ORBITRA/INTENT/2\0";
+const DOMAIN_CFG: &[u8] = b"ORBITRA/CFG/1\0";
+const DOMAIN_STATE: &[u8] = b"ORBITRA/STATE/1\0";
 const DOMAIN_LEGS: &[u8] = b"ORBITRA/LEGS/1\0";
 pub const MAX_LEGS: u32 = 5;
 const DOMAIN_POLICY: &[u8] = b"ORBITRA/POLICY/1\0";
@@ -96,6 +98,87 @@ pub struct Rules {
     pub minimum: i128,
     pub threshold: u32,
     pub approvers: Vec<Address>,
+}
+
+/// GOV-02: a queued policy version. Loosening waits `LOOSEN_DELAY_SECS`; tightening is immediate
+/// once the admin quorum signs. Any admin may veto, which blocks activation until cancelled.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PendingPolicy {
+    pub version: u32,
+    pub rules: Rules,
+    pub digest: BytesN<32>,
+    pub queued_at: u64,
+    pub not_before: u64,
+    pub loosening: bool,
+    pub vetoed: bool,
+}
+
+pub const LOOSEN_DELAY_SECS: u64 = 86_400;
+
+/// GOV-11/15: a shared budget pool. Members (department staff or sibling delegate agents) draw
+/// from one cap; the pool sits under the policy exposure ceiling (sum of caps <= exposure).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PoolDef {
+    pub id: BytesN<32>,
+    pub cap: i128,
+    pub members: Vec<Address>,
+}
+
+/// GOV-12: one dispatched spend inside the rolling 24h window.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RollEntry {
+    pub ts: u64,
+    pub amount: i128,
+}
+
+pub const ROLL_WINDOW_SECS: u64 = 86_400;
+pub const MAX_ROLL_ENTRIES: u32 = 128;
+
+/// Sum of dispatched spends in the window (now - 86400, now]; the exact left boundary is excluded.
+pub fn roll_sum(log: &Vec<RollEntry>, now: u64) -> Result<i128, ContractError> {
+    let mut sum: i128 = 0;
+    for e in log.iter() {
+        if e.ts <= now && e.ts.saturating_add(ROLL_WINDOW_SECS) > now {
+            sum = sum.checked_add(e.amount).ok_or(ContractError::Budget)?;
+        }
+    }
+    Ok(sum)
+}
+
+pub const MAX_POOLS: u32 = 8;
+pub const MAX_POOL_MEMBERS: u32 = 8;
+
+/// True unless `new` is provably no wider than `old` on every axis. Mixed changes count as
+/// loosening; anything not comparable (asset change) also fails closed to loosening.
+pub fn rules_loosen(old: &Rules, new: &Rules) -> bool {
+    fn superset<
+        T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>
+            + soroban_sdk::IntoVal<Env, soroban_sdk::Val>
+            + Clone
+            + PartialEq,
+    >(
+        old: &Vec<T>,
+        new: &Vec<T>,
+    ) -> bool {
+        new.iter().any(|x| !old.contains(&x))
+    }
+    new.asset != old.asset
+        || new.start < old.start
+        || new.end > old.end
+        || new.per_intent > old.per_intent
+        || new.daily > old.daily
+        || new.exposure > old.exposure
+        || new.fee_cap > old.fee_cap
+        || new.native_cap > old.native_cap
+        || new.minimum < old.minimum
+        || new.threshold < old.threshold
+        || superset(&old.routes, &new.routes)
+        || superset(&old.beneficiaries, &new.beneficiaries)
+        || superset(&old.actions, &new.actions)
+        || superset(&old.approvers, &new.approvers)
 }
 
 #[contracttype]
@@ -228,6 +311,14 @@ pub enum DataKey {
     Guardians,
     RoutePause,
     HoldV2(BytesN<32>),
+    CfgThreshold,
+    CfgSeq,
+    Pending,
+    PausedAssets,
+    AdminsVer,
+    Pools,
+    RollOn,
+    RollLog,
 }
 
 #[contractevent(topics = ["orb1", "Initialized"])]
@@ -449,6 +540,66 @@ pub trait PolicyBackend {
         Err(ContractError::State)
     }
     fn emit_route_pause_changed(&mut self, _route: u32, _paused: bool) {}
+
+    // GOV-12: rolling 24h spend log. Defaults model a backend with the window disabled.
+    fn rolling_on(&self) -> Result<bool, ContractError> {
+        Ok(false)
+    }
+    fn set_rolling_on(&mut self, _on: bool) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+    fn get_roll_log(&self) -> Result<Vec<RollEntry>, ContractError> {
+        Ok(Vec::new(self.env()))
+    }
+    fn set_roll_log(&mut self, _log: &Vec<RollEntry>) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+
+    // GOV-11/15: shared pools. Defaults model a backend with none.
+    fn get_pools(&self) -> Result<Vec<PoolDef>, ContractError> {
+        Ok(Vec::new(self.env()))
+    }
+    fn set_pools(&mut self, _pools: &Vec<PoolDef>) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+
+    // GOV-08: monotonic effective version of the admin set. Default models a legacy backend.
+    fn admins_version(&self) -> Result<u32, ContractError> {
+        Ok(0)
+    }
+    fn bump_admins_version(&mut self) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+
+    // GOV-06: per-asset pause by canonical identity. Defaults model a backend with none.
+    fn get_paused_assets(&self) -> Result<Vec<Bytes>, ContractError> {
+        Ok(Vec::new(self.env()))
+    }
+    fn set_paused_assets(&mut self, _assets: &Vec<Bytes>) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+
+    // GOV-02: queued policy. Defaults model a legacy backend with no queue.
+    fn get_pending(&self) -> Result<Option<PendingPolicy>, ContractError> {
+        Ok(None)
+    }
+    fn set_pending(&mut self, _pending: Option<&PendingPolicy>) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+
+    // GOV-01: admin quorum for critical config. Defaults model a legacy backend: threshold 1, no sequence.
+    fn cfg_threshold(&self) -> Result<u32, ContractError> {
+        Ok(1)
+    }
+    fn set_cfg_threshold(&mut self, _threshold: u32) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+    fn cfg_seq(&self) -> Result<u64, ContractError> {
+        Ok(0)
+    }
+    fn bump_cfg_seq(&mut self) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
 
     fn has_nonce(&mut self, nonce: &BytesN<32>) -> Result<bool, ContractError>;
     fn set_nonce(&mut self, nonce: &BytesN<32>, digest: &BytesN<32>) -> Result<(), ContractError>;
@@ -802,6 +953,130 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             .storage()
             .instance()
             .set(&DataKey::Guardians, guardians);
+        Ok(())
+    }
+
+    fn rolling_on(&self) -> Result<bool, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::RollOn)
+            .unwrap_or(false))
+    }
+
+    fn set_rolling_on(&mut self, on: bool) -> Result<(), ContractError> {
+        self.env.storage().instance().set(&DataKey::RollOn, &on);
+        Ok(())
+    }
+
+    fn get_roll_log(&self) -> Result<Vec<RollEntry>, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::RollLog)
+            .unwrap_or_else(|| Vec::new(self.env)))
+    }
+
+    fn set_roll_log(&mut self, log: &Vec<RollEntry>) -> Result<(), ContractError> {
+        self.env.storage().instance().set(&DataKey::RollLog, log);
+        Ok(())
+    }
+
+    fn get_pools(&self) -> Result<Vec<PoolDef>, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::Pools)
+            .unwrap_or_else(|| Vec::new(self.env)))
+    }
+
+    fn set_pools(&mut self, pools: &Vec<PoolDef>) -> Result<(), ContractError> {
+        self.env.storage().instance().set(&DataKey::Pools, pools);
+        Ok(())
+    }
+
+    fn admins_version(&self) -> Result<u32, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::AdminsVer)
+            .unwrap_or(0))
+    }
+
+    fn bump_admins_version(&mut self) -> Result<(), ContractError> {
+        let next = self
+            .admins_version()?
+            .checked_add(1)
+            .ok_or(ContractError::State)?;
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::AdminsVer, &next);
+        Ok(())
+    }
+
+    fn get_paused_assets(&self) -> Result<Vec<Bytes>, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::PausedAssets)
+            .unwrap_or_else(|| Vec::new(self.env)))
+    }
+
+    fn set_paused_assets(&mut self, assets: &Vec<Bytes>) -> Result<(), ContractError> {
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::PausedAssets, assets);
+        Ok(())
+    }
+
+    fn get_pending(&self) -> Result<Option<PendingPolicy>, ContractError> {
+        Ok(self.env.storage().instance().get(&DataKey::Pending))
+    }
+
+    fn set_pending(&mut self, pending: Option<&PendingPolicy>) -> Result<(), ContractError> {
+        match pending {
+            Some(p) => self.env.storage().instance().set(&DataKey::Pending, p),
+            None => self.env.storage().instance().remove(&DataKey::Pending),
+        }
+        Ok(())
+    }
+
+    fn cfg_threshold(&self) -> Result<u32, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::CfgThreshold)
+            .unwrap_or(1))
+    }
+
+    fn set_cfg_threshold(&mut self, threshold: u32) -> Result<(), ContractError> {
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::CfgThreshold, &threshold);
+        Ok(())
+    }
+
+    fn cfg_seq(&self) -> Result<u64, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::CfgSeq)
+            .unwrap_or(0))
+    }
+
+    fn bump_cfg_seq(&mut self) -> Result<(), ContractError> {
+        let next = self.cfg_seq()?.checked_add(1).ok_or(ContractError::State)?;
+        self.env.storage().instance().set(&DataKey::CfgSeq, &next);
         Ok(())
     }
 
@@ -1493,6 +1768,28 @@ pub fn compute_legs_digest(env: &Env, legs: &Vec<LegV2>) -> Result<BytesN<32>, C
 
 /// `ORBITRA/INTENT/2` digest; byte-identical to `orbitra_domain::IntentV2::digest_v2`.
 /// Any altered v1 body field, fee, payee, leg, quote or route commitment changes it.
+/// GOV-01: digest an admin quorum signs. Domain-separated from intent digests and bound to
+/// epoch, network, contract, a per-contract sequence (replay) and the action payload hash.
+pub fn compute_cfg_digest(
+    env: &Env,
+    epoch: &BytesN<32>,
+    network_id: &BytesN<32>,
+    contract: &Address,
+    seq: u64,
+    action: u32,
+    payload_hash: &BytesN<32>,
+) -> BytesN<32> {
+    let mut buf = Bytes::new(env);
+    buf.extend_from_slice(DOMAIN_CFG);
+    buf.extend_from_array(&epoch.to_array());
+    buf.extend_from_array(&network_id.to_array());
+    push_address(&mut buf, contract);
+    buf.extend_from_array(&seq.to_be_bytes());
+    buf.extend_from_array(&action.to_be_bytes());
+    buf.extend_from_array(&payload_hash.to_array());
+    env.crypto().sha256(&buf).to_bytes()
+}
+
 pub fn compute_intent_digest_v2(
     env: &Env,
     intent: &BoundIntent,
@@ -1649,6 +1946,63 @@ impl BytesN32Ext for BytesN<32> {
 }
 
 /// True when `route` (1..=4) has its pause bit set. Routes outside 1..=31 are never paused.
+pub const MAX_PAUSED_ASSETS: u32 = 16;
+
+/// GOV-20: commitment to everything an upgrade must not silently change: who may act (admins,
+/// operators, guardians, rails and their revision, quorum threshold, admin-set version) and which
+/// policy version and hash are active. A rehearsal records it; the upgrade recomputes and compares.
+pub fn compute_state_commitment<B: PolicyBackend>(
+    backend: &mut B,
+) -> Result<BytesN<32>, ContractError> {
+    let env = backend.env().clone();
+    let mut buf = Bytes::new(&env);
+    buf.extend_from_slice(DOMAIN_STATE);
+    for list in [
+        backend.get_admins()?,
+        backend.get_operators()?,
+        backend.get_guardians()?,
+        backend.get_rails()?,
+    ] {
+        buf.extend_from_array(&list.len().to_be_bytes());
+        for a in list.iter() {
+            push_address(&mut buf, &a);
+        }
+    }
+    buf.extend_from_array(&backend.cfg_threshold()?.to_be_bytes());
+    buf.extend_from_array(&backend.admins_version()?.to_be_bytes());
+    buf.extend_from_array(&backend.rails_rev()?.to_be_bytes());
+    let current = backend.get_current_version()?;
+    buf.extend_from_array(&current.to_be_bytes());
+    if let Some(h) = backend.get_policy_hash(current)? {
+        buf.extend_from_array(&h.to_array());
+    }
+    Ok(env.crypto().sha256(&buf).to_bytes())
+}
+
+/// GOV-06: a canonical asset key is `<chain-namespace>:<ref>/<kind>/<id>` (issuer or contract).
+/// A bare ticker like `USDC` is not an identity and is refused.
+pub fn asset_key_is_canonical(asset: &Bytes) -> bool {
+    if asset.is_empty() || asset.len() > MAX_ASSET_BYTES {
+        return false;
+    }
+    let (mut colon, mut slashes) = (false, 0u32);
+    for b in asset.iter() {
+        if b == b':' {
+            colon = true;
+        } else if b == b'/' {
+            slashes += 1;
+        }
+    }
+    colon && slashes >= 2
+}
+
+pub fn asset_is_paused<B: PolicyBackend>(
+    backend: &B,
+    asset: &Bytes,
+) -> Result<bool, ContractError> {
+    Ok(backend.get_paused_assets()?.contains(asset))
+}
+
 pub fn route_is_paused<B: PolicyBackend>(backend: &B, route: u32) -> Result<bool, ContractError> {
     if route == 0 || route > 31 {
         return Ok(false);
@@ -2012,6 +2366,87 @@ pub fn grant_reserve_amount<B: PolicyBackend>(
         return Err(ContractError::Budget);
     }
     Ok(Some(next))
+}
+
+fn pool_slot<B: PolicyBackend>(backend: &B, id: &BytesN<32>) -> Bytes {
+    let mut b = Bytes::from_slice(backend.env(), b"POOL");
+    b.extend_from_array(&id.to_array());
+    b
+}
+
+pub fn pool_of<B: PolicyBackend>(
+    backend: &B,
+    who: &Address,
+) -> Result<Option<PoolDef>, ContractError> {
+    for p in backend.get_pools()?.iter() {
+        if p.members.contains(who) {
+            return Ok(Some(p));
+        }
+    }
+    Ok(None)
+}
+
+pub fn pool_committed<B: PolicyBackend>(
+    backend: &mut B,
+    id: &BytesN<32>,
+) -> Result<i128, ContractError> {
+    let slot = pool_slot(backend, id);
+    backend.get_used(&slot, GRANT_SLOT_DAY)
+}
+
+/// (cap, committed, remaining) for one pool.
+pub fn pool_status<B: PolicyBackend>(
+    backend: &mut B,
+    id: &BytesN<32>,
+) -> Result<(i128, i128, i128), ContractError> {
+    let pool = backend
+        .get_pools()?
+        .iter()
+        .find(|p| &p.id == id)
+        .ok_or(ContractError::State)?;
+    let committed = pool_committed(backend, id)?;
+    Ok((pool.cap, committed, pool.cap.saturating_sub(committed)))
+}
+
+/// Reserve side: the proposer's pool must have room for the gross. Returns the new committed total.
+pub fn pool_reserve_amount<B: PolicyBackend>(
+    backend: &mut B,
+    intent: &BoundIntent,
+) -> Result<Option<(BytesN<32>, i128)>, ContractError> {
+    let Some(pool) = pool_of(backend, &intent.proposer)? else {
+        return Ok(None);
+    };
+    let next = pool_committed(backend, &pool.id)?
+        .checked_add(intent.gross)
+        .ok_or(ContractError::Budget)?;
+    if next > pool.cap {
+        return Err(ContractError::Budget);
+    }
+    Ok(Some((pool.id, next)))
+}
+
+pub fn pool_set_committed<B: PolicyBackend>(
+    backend: &mut B,
+    id: &BytesN<32>,
+    value: i128,
+) -> Result<(), ContractError> {
+    let slot = pool_slot(backend, id);
+    backend.set_used(&slot, GRANT_SLOT_DAY, value)
+}
+
+/// Void/expire side: give a held intent's gross back to its pool exactly once.
+// shortcut: holds reserved before their pool existed never committed, so clamp at 0; drop with the next storage migration.
+pub fn pool_release<B: PolicyBackend>(
+    backend: &mut B,
+    intent: &BoundIntent,
+) -> Result<(), ContractError> {
+    let Some(pool) = pool_of(backend, &intent.proposer)? else {
+        return Ok(());
+    };
+    let next = pool_committed(backend, &pool.id)?
+        .saturating_sub(intent.gross)
+        .max(0);
+    pool_set_committed(backend, &pool.id, next)
 }
 
 /// Void/expire side: give a held intent's gross back to its grant exactly once.

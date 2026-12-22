@@ -1,0 +1,21 @@
+{
+ "case": "GOV-08",
+ "task": "T-GOV08",
+ "level": "local boundary only",
+ "status": "local only, TRIAL pending, no live proof",
+ "assertion": "Rotate one key in 2 of 3, reject a resulting 1-key set. Removed signer cannot complete old approvals or reactivate an expired proposal.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "38 pass, 0 fail"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-treasury-policy --all-targets",
+   "result": "0 warnings"
+  }
+ ]
+}

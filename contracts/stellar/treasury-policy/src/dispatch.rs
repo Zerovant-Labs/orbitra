@@ -1,12 +1,255 @@
-use soroban_sdk::{Address, BytesN, Vec};
+use crate::storage::{
+    pool_committed, roll_sum, PoolDef, RollEntry, MAX_ADMINS, MAX_POOLS, MAX_POOL_MEMBERS,
+    MAX_ROLL_ENTRIES, ROLL_WINDOW_SECS,
+};
+use soroban_sdk::{Address, Bytes, BytesN, Vec};
 
 use crate::storage::{
-    compute_intent_digest, compute_intent_digest_v2, ensure_disjoint, estimate_intent_bytes,
-    is_zero_b32, route_is_paused, validate_intent_with_backend,
+    asset_is_paused, asset_key_is_canonical, compute_cfg_digest, compute_intent_digest,
+    compute_intent_digest_v2, compute_state_commitment, ensure_disjoint, estimate_intent_bytes,
+    is_zero_b32, push_address, route_is_paused, validate_intent_with_backend,
     validate_proposer_and_grant_with_backend, validate_tail, validate_unique_set, BoundIntent,
-    ContractError, IntentV2Tail, PolicyBackend, MAX_GUARDIANS, MAX_RAILS, OUTCOME_DISPATCHED,
-    OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY,
+    ContractError, IntentV2Tail, PolicyBackend, MAX_GUARDIANS, MAX_PAUSED_ASSETS, MAX_RAILS,
+    OUTCOME_DISPATCHED, OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT,
+    SECONDS_PER_DAY,
 };
+
+pub const CFG_ACTION_SET_THRESHOLD: u32 = 1;
+/// A config approval lives at most 7 days so a stale signature cannot be banked.
+pub const CFG_APPROVAL_MAX_SECS: u64 = 7 * SECONDS_PER_DAY;
+
+/// GOV-01: the digest the current admin set must sign for the next critical config change.
+pub fn cfg_digest_for<B: PolicyBackend>(
+    backend: &B,
+    action: u32,
+    payload_hash: &BytesN<32>,
+) -> Result<BytesN<32>, ContractError> {
+    Ok(compute_cfg_digest(
+        backend.env(),
+        &backend.get_epoch()?,
+        &backend.network_id(),
+        &backend.current_contract_address(),
+        backend.cfg_seq()?,
+        action,
+        payload_hash,
+    ))
+}
+
+/// An admin signs one config digest. Payment approvers who are not admins are rejected; a repeat
+/// by the same admin is a no-op so one human contributes once.
+pub fn exec_cfg_approve<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    digest: BytesN<32>,
+    until: u64,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    backend.check_resource_bounds(64, 96)?;
+    let now = backend.ledger_timestamp();
+    if until <= now || until > now.saturating_add(CFG_APPROVAL_MAX_SECS) {
+        return Err(ContractError::Expired);
+    }
+    if backend.has_approval(&digest, &admin)? {
+        return Ok(());
+    }
+    backend.set_approval(&digest, &admin, until)?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+/// Count distinct current admins holding an unexpired approval for `digest`; fail below the threshold.
+pub fn cfg_quorum_check<B: PolicyBackend>(
+    backend: &mut B,
+    digest: &BytesN<32>,
+) -> Result<(), ContractError> {
+    let now = backend.ledger_timestamp();
+    let mut valid: u32 = 0;
+    for admin in backend.get_admins()?.iter() {
+        if let Some(until) = backend.get_approval(digest, &admin)? {
+            if until > now {
+                valid = valid.saturating_add(1);
+            }
+        }
+    }
+    if valid < backend.cfg_threshold()? {
+        return Err(ContractError::Auth);
+    }
+    Ok(())
+}
+
+/// Change the quorum threshold. Needs the current quorum on the digest for (seq, new threshold);
+/// the sequence bump makes the approvals single-use.
+pub fn exec_set_cfg_threshold<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    threshold: u32,
+) -> Result<(), ContractError> {
+    let admins = backend.get_admins()?;
+    if !admins.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    if threshold == 0 || threshold > admins.len() {
+        return Err(ContractError::State);
+    }
+    let payload = backend
+        .env()
+        .crypto()
+        .sha256(&Bytes::from_array(backend.env(), &threshold.to_be_bytes()))
+        .to_bytes();
+    let digest = cfg_digest_for(backend, CFG_ACTION_SET_THRESHOLD, &payload)?;
+    cfg_quorum_check(backend, &digest)?;
+    backend.set_cfg_threshold(threshold)?;
+    backend.bump_cfg_seq()?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+pub const CFG_ACTION_ROTATE_ADMINS: u32 = 3;
+
+/// GOV-08: replace the admin set with the current quorum's consent. The new set must stay disjoint
+/// from other roles, keep at least max(threshold, 2) keys and still cover the active policy's
+/// approval threshold. Approvals are single-use (cfg_seq bump), a pending policy queued under the
+/// old set is dropped, and the effective admin-set version increments for audit.
+pub fn exec_rotate_admins<B: PolicyBackend>(
+    backend: &mut B,
+    caller: Address,
+    new_admins: Vec<Address>,
+) -> Result<(), ContractError> {
+    let admins = backend.get_admins()?;
+    if !admins.contains(&caller) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&caller)?;
+    validate_unique_set(&new_admins, 1, MAX_ADMINS, ContractError::Auth)?;
+    if new_admins.len() < backend.cfg_threshold()?.max(2) {
+        return Err(ContractError::Auth);
+    }
+    ensure_disjoint(&new_admins, &backend.get_operators()?, ContractError::Auth)?;
+    ensure_disjoint(&new_admins, &backend.get_rails()?, ContractError::Auth)?;
+    ensure_disjoint(&new_admins, &backend.get_guardians()?, ContractError::Auth)?;
+    if new_admins.contains(backend.current_contract_address()) {
+        return Err(ContractError::Auth);
+    }
+    let current = backend.get_current_version()?;
+    if current > 0 {
+        let rules = backend
+            .peek_policy(current)?
+            .ok_or(ContractError::Version)?;
+        let kept = rules
+            .approvers
+            .iter()
+            .filter(|a| new_admins.contains(a))
+            .count() as u32;
+        if kept < rules.threshold {
+            return Err(ContractError::Approval);
+        }
+    }
+
+    let mut buf = Bytes::new(backend.env());
+    for a in new_admins.iter() {
+        push_address(&mut buf, &a);
+    }
+    let payload = backend.env().crypto().sha256(&buf).to_bytes();
+    let digest = cfg_digest_for(backend, CFG_ACTION_ROTATE_ADMINS, &payload)?;
+    cfg_quorum_check(backend, &digest)?;
+
+    backend.set_admins(&new_admins)?;
+    backend.set_pending(None)?;
+    backend.bump_admins_version()?;
+    backend.bump_cfg_seq()?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+/// GOV-11/15: define or resize a shared pool. The caps of all pools stay within the active
+/// policy's exposure ceiling, a proposer sits in at most one pool, and members cannot change while
+/// the pool has committed amount (so a release always finds the pool that was charged).
+pub fn exec_set_pool<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    id: BytesN<32>,
+    cap: i128,
+    members: Vec<Address>,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    backend.check_resource_bounds(48, members.len().saturating_mul(64).saturating_add(96))?;
+    if is_zero_b32(&id) || cap <= 0 {
+        return Err(ContractError::State);
+    }
+    validate_unique_set(&members, 1, MAX_POOL_MEMBERS, ContractError::Auth)?;
+    let pools = backend.get_pools()?;
+    let mut next = Vec::new(backend.env());
+    let mut total = cap;
+    let mut existing = None;
+    for p in pools.iter() {
+        if p.id == id {
+            existing = Some(p);
+            continue;
+        }
+        for m in members.iter() {
+            if p.members.contains(&m) {
+                return Err(ContractError::Auth);
+            }
+        }
+        total = total.checked_add(p.cap).ok_or(ContractError::Budget)?;
+        next.push_back(p);
+    }
+    if let Some(old) = &existing {
+        if old.members != members && pool_committed(backend, &id)? > 0 {
+            return Err(ContractError::State);
+        }
+    } else if pools.len() >= MAX_POOLS {
+        return Err(ContractError::State);
+    }
+    let current = backend.get_current_version()?;
+    if current > 0 {
+        let rules = backend
+            .peek_policy(current)?
+            .ok_or(ContractError::Version)?;
+        if total > rules.exposure {
+            return Err(ContractError::Budget);
+        }
+    }
+    next.push_back(PoolDef { id, cap, members });
+    backend.set_pools(&next)?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+/// GOV-12: switch the rolling 24h spend window on or off. Enabling is a tightening, disabling is
+/// a loosening and therefore needs the admin quorum when one is configured.
+pub fn exec_set_rolling<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    on: bool,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    if !on && backend.cfg_threshold()? > 1 {
+        let payload = backend
+            .env()
+            .crypto()
+            .sha256(&Bytes::from_array(backend.env(), &[0u8]))
+            .to_bytes();
+        let digest = cfg_digest_for(backend, CFG_ACTION_ROLLING_OFF, &payload)?;
+        cfg_quorum_check(backend, &digest)?;
+        backend.bump_cfg_seq()?;
+    }
+    backend.set_rolling_on(on)?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+pub const CFG_ACTION_ROLLING_OFF: u32 = 5;
 
 pub fn exec_set_pause<B: PolicyBackend>(
     backend: &mut B,
@@ -82,6 +325,49 @@ pub fn exec_pause_route<B: PolicyBackend>(
     backend.set_route_pause_mask(mask | bit)?;
     backend.extend_instance_ttl();
     backend.emit_route_pause_changed(route, true);
+    Ok(())
+}
+
+/// GOV-06: an admin or guardian pauses new risk on one canonical asset across every route.
+pub fn exec_pause_asset<B: PolicyBackend>(
+    backend: &mut B,
+    caller: Address,
+    asset: Bytes,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&caller) && !backend.get_guardians()?.contains(&caller) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&caller)?;
+    backend.check_resource_bounds(32, 256)?;
+    if !asset_key_is_canonical(&asset) {
+        return Err(ContractError::Evidence);
+    }
+    let mut list = backend.get_paused_assets()?;
+    if list.contains(&asset) || list.len() >= MAX_PAUSED_ASSETS {
+        return Err(ContractError::State);
+    }
+    list.push_back(asset.clone());
+    backend.set_paused_assets(&list)?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+/// Only an admin lifts an asset pause; guardians can never unpause.
+pub fn exec_unpause_asset<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    asset: Bytes,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    let list = backend.get_paused_assets()?;
+    let idx = list.first_index_of(&asset).ok_or(ContractError::State)?;
+    let mut next = list;
+    next.remove(idx);
+    backend.set_paused_assets(&next)?;
+    backend.extend_instance_ttl();
     Ok(())
 }
 
@@ -193,6 +479,17 @@ pub fn exec_upgrade<B: PolicyBackend>(
         return Err(ContractError::Auth);
     }
     backend.require_auth(&admin)?;
+    // GOV-20: once an admin quorum is configured, upgrades go through exec_upgrade_bound.
+    if backend.cfg_threshold()? > 1 {
+        return Err(ContractError::State);
+    }
+    upgrade_inner(backend, new_wasm_hash)
+}
+
+fn upgrade_inner<B: PolicyBackend>(
+    backend: &mut B,
+    new_wasm_hash: BytesN<32>,
+) -> Result<(), ContractError> {
     backend.check_resource_bounds(32, 64)?;
 
     if is_zero_b32(&new_wasm_hash) {
@@ -210,6 +507,44 @@ pub fn exec_upgrade<B: PolicyBackend>(
     backend.extend_instance_ttl();
     backend.emit_upgraded(new_wasm_hash);
     Ok(())
+}
+
+pub const CFG_ACTION_UPGRADE: u32 = 4;
+
+/// GOV-20: the quorum signs (wasm hash, rehearsed state commitment). A different artifact breaks
+/// the signed digest (Auth); any change to authority, rails or policy since the rehearsal breaks the
+/// commitment (Evidence). Existing holds and claims are untouched by the code swap.
+pub fn exec_upgrade_bound<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    new_wasm_hash: BytesN<32>,
+    rehearsed_state: BytesN<32>,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    if compute_state_commitment(backend)? != rehearsed_state {
+        return Err(ContractError::Evidence);
+    }
+    let digest = upgrade_digest(backend, &new_wasm_hash, &rehearsed_state)?;
+    cfg_quorum_check(backend, &digest)?;
+    upgrade_inner(backend, new_wasm_hash)?;
+    backend.bump_cfg_seq()?;
+    Ok(())
+}
+
+/// The digest the admin quorum signs for `exec_upgrade_bound`.
+pub fn upgrade_digest<B: PolicyBackend>(
+    backend: &B,
+    new_wasm_hash: &BytesN<32>,
+    rehearsed_state: &BytesN<32>,
+) -> Result<BytesN<32>, ContractError> {
+    let mut buf = Bytes::new(backend.env());
+    buf.extend_from_array(&new_wasm_hash.to_array());
+    buf.extend_from_array(&rehearsed_state.to_array());
+    let payload = backend.env().crypto().sha256(&buf).to_bytes();
+    cfg_digest_for(backend, CFG_ACTION_UPGRADE, &payload)
 }
 
 pub fn exec_rollback<B: PolicyBackend>(
@@ -297,7 +632,10 @@ fn dispatch_inner<B: PolicyBackend>(
     let asset_key_bytes = 24u32.saturating_add(intent.source_asset.len());
     backend.check_resource_bounds(asset_key_bytes, estimate_intent_bytes(&intent))?;
 
-    if backend.is_paused()? || route_is_paused(backend, intent.route)? {
+    if backend.is_paused()?
+        || route_is_paused(backend, intent.route)?
+        || asset_is_paused(backend, &intent.source_asset)?
+    {
         return Err(ContractError::Paused);
     }
 
@@ -401,6 +739,35 @@ fn dispatch_inner<B: PolicyBackend>(
         return Err(ContractError::Budget);
     }
 
+    // GOV-12: with the rolling window on, dispatched spend in (now-86400, now] plus holds must fit.
+    let roll_before = backend.get_roll_log()?;
+    let mut roll_after = None;
+    if backend.rolling_on()? {
+        let spent = roll_sum(&roll_before, now)?;
+        if spent
+            .checked_add(intent.gross)
+            .and_then(|v| v.checked_add(new_held))
+            .ok_or(ContractError::Budget)?
+            > rules.daily
+        {
+            return Err(ContractError::Budget);
+        }
+        let mut log = Vec::new(backend.env());
+        for e in roll_before.iter() {
+            if e.ts.saturating_add(ROLL_WINDOW_SECS) > now {
+                log.push_back(e);
+            }
+        }
+        if log.len() >= MAX_ROLL_ENTRIES {
+            return Err(ContractError::Capacity);
+        }
+        log.push_back(RollEntry {
+            ts: now,
+            amount: intent.gross,
+        });
+        roll_after = Some(log);
+    }
+
     let lifetime = backend.get_lifetime(&asset)?;
     let new_lifetime = lifetime
         .checked_add(intent.gross)
@@ -420,6 +787,9 @@ fn dispatch_inner<B: PolicyBackend>(
     backend.set_held(&asset, new_held)?;
     backend.set_used(&asset, day, new_used)?;
     backend.set_lifetime(&asset, new_lifetime)?;
+    if let Some(log) = &roll_after {
+        backend.set_roll_log(log)?;
+    }
 
     if let Err(err) = backend.dispatch_rail(&rail, &operator, &intent) {
         let _ = backend.set_hold(&digest, &intent);
@@ -427,6 +797,9 @@ fn dispatch_inner<B: PolicyBackend>(
         let _ = backend.set_held(&asset, held);
         let _ = backend.set_used(&asset, day, used);
         let _ = backend.set_lifetime(&asset, lifetime);
+        if roll_after.is_some() {
+            let _ = backend.set_roll_log(&roll_before);
+        }
         return Err(err);
     }
 

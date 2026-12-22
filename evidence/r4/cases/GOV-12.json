@@ -1,0 +1,21 @@
+{
+ "case": "GOV-12",
+ "task": "T-GOV12",
+ "level": "local boundary only",
+ "status": "local only, TRIAL pending, no live proof",
+ "assertion": "Count dispatches in (now-86400,now] and active holds once. Exclude exact left boundary. Race a hold at midnight against a prior-day spend.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "48 pass, 0 fail"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-treasury-policy --all-targets",
+   "result": "0 warnings"
+  }
+ ]
+}

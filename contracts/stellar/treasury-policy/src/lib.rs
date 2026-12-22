@@ -3,17 +3,19 @@
 pub mod dispatch;
 pub mod storage;
 
+use crate::storage::{pool_release, pool_reserve_amount, pool_set_committed};
 use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, Vec};
 
 use crate::storage::{
-    compute_intent_digest, compute_intent_digest_v2, compute_policy_digest, ensure_disjoint,
-    estimate_intent_bytes, estimate_rules_bytes, grant_release, grant_reserve_amount, is_zero_b32,
-    route_is_paused, set_grant_committed, validate_intent_with_backend,
-    validate_proposer_and_grant_with_backend, validate_rules_with_admins, validate_tail,
-    validate_unique_set, BoundIntent, ContractError, Grant, IntentV2Tail, PolicyBackend, Rules,
-    SorobanBackend, StoredGrant, MAX_ADMINS, MAX_ASSET_BYTES, MAX_ATOMIC_I128, MAX_OPERATORS,
-    MAX_RAILS, OUTCOME_ABSENT, OUTCOME_HELD, OUTCOME_VOID, ROUTE_CCTP_OUT, ROUTE_ITS_OUT,
-    ROUTE_OFT_OUT, SECONDS_PER_DAY,
+    asset_is_paused, compute_intent_digest, compute_intent_digest_v2, compute_policy_digest,
+    ensure_disjoint, estimate_intent_bytes, estimate_rules_bytes, grant_release,
+    grant_reserve_amount, is_zero_b32, route_is_paused, rules_loosen, set_grant_committed,
+    validate_intent_with_backend, validate_proposer_and_grant_with_backend,
+    validate_rules_with_admins, validate_tail, validate_unique_set, BoundIntent, ContractError,
+    Grant, IntentV2Tail, PendingPolicy, PolicyBackend, Rules, SorobanBackend, StoredGrant,
+    LOOSEN_DELAY_SECS, MAX_ADMINS, MAX_ASSET_BYTES, MAX_ATOMIC_I128, MAX_OPERATORS, MAX_RAILS,
+    OUTCOME_ABSENT, OUTCOME_HELD, OUTCOME_VOID, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT,
+    SECONDS_PER_DAY,
 };
 
 #[contract]
@@ -47,6 +49,63 @@ impl TreasuryPolicy {
         dispatch::exec_set_pause(&mut backend, admin, paused)
     }
 
+    /// GOV-03: free capacity of a hold made unusable by a policy change; no authority needed.
+    pub fn release_stale(env: Env, digest: BytesN<32>) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        exec_release_stale(&mut backend, digest)
+    }
+
+    pub fn queue_policy(
+        env: Env,
+        admin: Address,
+        version: u32,
+        rules: Rules,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        exec_queue_policy(&mut backend, admin, version, rules)
+    }
+
+    pub fn veto_pending(env: Env, admin: Address) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        exec_veto_pending(&mut backend, admin)
+    }
+
+    pub fn cancel_pending(env: Env, admin: Address) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        exec_cancel_pending(&mut backend, admin)
+    }
+
+    pub fn activate_pending(env: Env, admin: Address) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        exec_activate_pending(&mut backend, admin)
+    }
+
+    /// Pending diff source for review: queued rules, activation time, veto flag.
+    pub fn pending(env: Env) -> Option<PendingPolicy> {
+        SorobanBackend::new(&env).get_pending().ok().flatten()
+    }
+
+    /// GOV-01: sign one critical-config digest as an admin.
+    pub fn cfg_approve(
+        env: Env,
+        admin: Address,
+        digest: BytesN<32>,
+        until: u64,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_cfg_approve(&mut backend, admin, digest, until)
+    }
+
+    /// GOV-01: change the admin quorum threshold once the current quorum has signed the digest.
+    pub fn set_cfg_threshold(
+        env: Env,
+        admin: Address,
+        threshold: u32,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_set_cfg_threshold(&mut backend, admin, threshold)
+    }
+
     pub fn set_guardians(
         env: Env,
         admin: Address,
@@ -54,6 +113,69 @@ impl TreasuryPolicy {
     ) -> Result<(), ContractError> {
         let mut backend = SorobanBackend::new(&env);
         dispatch::exec_set_guardians(&mut backend, admin, guardians)
+    }
+
+    /// GOV-08: rotate the admin set with the current quorum's consent.
+    pub fn rotate_admins(
+        env: Env,
+        caller: Address,
+        new_admins: Vec<Address>,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_rotate_admins(&mut backend, caller, new_admins)
+    }
+
+    pub fn admins_version(env: Env) -> u32 {
+        SorobanBackend::new(&env).admins_version().unwrap_or(0)
+    }
+
+    pub fn state_commitment(env: Env) -> Result<BytesN<32>, ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        storage::compute_state_commitment(&mut backend)
+    }
+
+    pub fn upgrade_bound(
+        env: Env,
+        admin: Address,
+        new_wasm_hash: BytesN<32>,
+        rehearsed_state: BytesN<32>,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_upgrade_bound(&mut backend, admin, new_wasm_hash, rehearsed_state)
+    }
+
+    /// GOV-11/15: define or resize a shared budget pool (department or delegate parent cap).
+    pub fn set_pool(
+        env: Env,
+        admin: Address,
+        id: BytesN<32>,
+        cap: i128,
+        members: Vec<Address>,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_set_pool(&mut backend, admin, id, cap, members)
+    }
+
+    /// (cap, committed, remaining) of one pool.
+    pub fn pool_status(env: Env, id: BytesN<32>) -> Result<(i128, i128, i128), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        storage::pool_status(&mut backend, &id)
+    }
+
+    /// GOV-12: toggle the rolling 24h spend window.
+    pub fn set_rolling(env: Env, admin: Address, on: bool) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_set_rolling(&mut backend, admin, on)
+    }
+
+    pub fn pause_asset(env: Env, caller: Address, asset: Bytes) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_pause_asset(&mut backend, caller, asset)
+    }
+
+    pub fn unpause_asset(env: Env, admin: Address, asset: Bytes) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_unpause_asset(&mut backend, admin, asset)
     }
 
     pub fn pause_route(env: Env, caller: Address, route: u32) -> Result<(), ContractError> {
@@ -260,25 +382,151 @@ pub fn exec_activate<B: PolicyBackend>(
 
     backend.check_resource_bounds(40, estimate_rules_bytes(&rules))?;
 
+    // GOV-02: once an admin quorum is configured (threshold > 1) a loosening change may only
+    // arrive through queue_policy and its delay. Threshold 1 is the legacy single-test-admin mode
+    // (D-053): direct activation stays so existing deployments and E01-C keep working.
+    let current = backend.get_current_version()?;
+    if current > 0 && backend.cfg_threshold()? > 1 {
+        if let Some(old) = backend.peek_policy(current)? {
+            if rules_loosen(&old, &rules) {
+                return Err(ContractError::State);
+            }
+        }
+    }
+    activate_core(backend, &admins, version, &rules)
+}
+
+fn activate_core<B: PolicyBackend>(
+    backend: &mut B,
+    admins: &Vec<Address>,
+    version: u32,
+    rules: &Rules,
+) -> Result<(), ContractError> {
     let current = backend.get_current_version()?;
     let expected = current.checked_add(1).ok_or(ContractError::Version)?;
     if version != expected || backend.has_policy(version)? {
         return Err(ContractError::Version);
     }
 
-    validate_rules_with_admins(&rules, &admins)?;
+    validate_rules_with_admins(rules, admins)?;
 
     let epoch = backend.get_epoch()?;
     let treasury = backend.current_contract_address();
-    let digest = compute_policy_digest(backend.env(), &epoch, &treasury, version, &rules);
+    let digest = compute_policy_digest(backend.env(), &epoch, &treasury, version, rules);
 
-    backend.set_policy(version, &rules)?;
+    backend.set_policy(version, rules)?;
     backend.set_policy_hash(version, &digest)?;
     backend.set_revoked(version, false)?;
     backend.set_current_version(version)?;
     backend.extend_instance_ttl();
 
     backend.emit_activated(version, digest);
+    Ok(())
+}
+
+pub const CFG_ACTION_ACTIVATE_POLICY: u32 = 2;
+
+/// GOV-02: queue the next policy version. Loosening (including mixed changes) waits 86400s.
+pub fn exec_queue_policy<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    version: u32,
+    rules: Rules,
+) -> Result<(), ContractError> {
+    let admins = backend.get_admins()?;
+    if !admins.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    backend.check_resource_bounds(40, estimate_rules_bytes(&rules))?;
+    if backend.get_pending()?.is_some() {
+        return Err(ContractError::State);
+    }
+    let current = backend.get_current_version()?;
+    if Some(version) != current.checked_add(1) || backend.has_policy(version)? {
+        return Err(ContractError::Version);
+    }
+    validate_rules_with_admins(&rules, &admins)?;
+    let loosening = match backend.peek_policy(current)? {
+        Some(old) if current > 0 => rules_loosen(&old, &rules),
+        _ => false,
+    };
+    let now = backend.ledger_timestamp();
+    let digest = compute_policy_digest(
+        backend.env(),
+        &backend.get_epoch()?,
+        &backend.current_contract_address(),
+        version,
+        &rules,
+    );
+    let not_before = if loosening {
+        now.saturating_add(LOOSEN_DELAY_SECS)
+    } else {
+        now
+    };
+    backend.set_pending(Some(&PendingPolicy {
+        version,
+        rules,
+        digest,
+        queued_at: now,
+        not_before,
+        loosening,
+        vetoed: false,
+    }))?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+/// Any admin may veto the pending policy; it then cannot activate until cancelled and re-queued.
+pub fn exec_veto_pending<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    let mut p = backend.get_pending()?.ok_or(ContractError::State)?;
+    p.vetoed = true;
+    backend.set_pending(Some(&p))?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+pub fn exec_cancel_pending<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    backend.get_pending()?.ok_or(ContractError::State)?;
+    backend.set_pending(None)?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+/// Activate the queued policy once its delay has elapsed, it is not vetoed, and the admin quorum
+/// signed the activation digest for this exact policy.
+pub fn exec_activate_pending<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+) -> Result<(), ContractError> {
+    let admins = backend.get_admins()?;
+    if !admins.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    let p = backend.get_pending()?.ok_or(ContractError::State)?;
+    if p.vetoed || backend.ledger_timestamp() < p.not_before {
+        return Err(ContractError::State);
+    }
+    let digest = crate::dispatch::cfg_digest_for(backend, CFG_ACTION_ACTIVATE_POLICY, &p.digest)?;
+    crate::dispatch::cfg_quorum_check(backend, &digest)?;
+    activate_core(backend, &admins, p.version, &p.rules)?;
+    backend.set_pending(None)?;
+    backend.bump_cfg_seq()?;
     Ok(())
 }
 
@@ -294,7 +542,10 @@ pub fn exec_delegate<B: PolicyBackend>(
 
     backend.check_resource_bounds(44, 160u32.saturating_add(grant.asset.len()))?;
 
-    if backend.is_paused()? || route_is_paused(backend, grant.route)? {
+    if backend.is_paused()?
+        || route_is_paused(backend, grant.route)?
+        || asset_is_paused(backend, &grant.asset)?
+    {
         return Err(ContractError::Paused);
     }
     if is_zero_b32(&grant.id) {
@@ -384,7 +635,10 @@ fn approve_inner<B: PolicyBackend>(
 
     backend.check_resource_bounds(112, estimate_intent_bytes(&intent))?;
 
-    if backend.is_paused()? || route_is_paused(backend, intent.route)? {
+    if backend.is_paused()?
+        || route_is_paused(backend, intent.route)?
+        || asset_is_paused(backend, &intent.source_asset)?
+    {
         return Err(ContractError::Paused);
     }
     if admin == intent.proposer {
@@ -507,7 +761,10 @@ fn reserve_inner<B: PolicyBackend>(
     let asset_key_bytes = 24u32.saturating_add(intent.source_asset.len());
     backend.check_resource_bounds(asset_key_bytes, estimate_intent_bytes(&intent))?;
 
-    if backend.is_paused()? || route_is_paused(backend, intent.route)? {
+    if backend.is_paused()?
+        || route_is_paused(backend, intent.route)?
+        || asset_is_paused(backend, &intent.source_asset)?
+    {
         return Err(ContractError::Paused);
     }
 
@@ -582,6 +839,13 @@ fn reserve_inner<B: PolicyBackend>(
     if new_daily > rules.daily {
         return Err(ContractError::Budget);
     }
+    // GOV-12: rolling 24h window counts dispatched spend in (now-86400, now] plus every active hold once.
+    if backend.rolling_on()? {
+        let spent = storage::roll_sum(&backend.get_roll_log()?, now)?;
+        if spent.checked_add(new_held).ok_or(ContractError::Budget)? > rules.daily {
+            return Err(ContractError::Budget);
+        }
+    }
     let new_lifetime = lifetime
         .checked_add(new_held)
         .ok_or(ContractError::Budget)?;
@@ -590,12 +854,16 @@ fn reserve_inner<B: PolicyBackend>(
     }
 
     let grant_next = grant_reserve_amount(backend, &intent)?;
+    let pool_next = pool_reserve_amount(backend, &intent)?;
 
     let gross = intent.gross;
     let asset = intent.source_asset.clone();
     let nonce = intent.nonce.clone();
     if let Some(next) = grant_next {
         set_grant_committed(backend, &intent.grant_id, next)?;
+    }
+    if let Some((id, next)) = pool_next {
+        pool_set_committed(backend, &id, next)?;
     }
     backend.set_hold(&digest, &intent)?;
     if let Some(t) = tail {
@@ -631,6 +899,7 @@ pub fn exec_void<B: PolicyBackend>(
         let held = backend.get_held(&hold.source_asset)?;
         let new_held = held.checked_sub(hold.gross).ok_or(ContractError::State)?;
         grant_release(backend, &hold)?;
+        pool_release(backend, &hold)?;
         backend.remove_hold(&digest)?;
         backend.set_held(&hold.source_asset, new_held)?;
         backend.extend_nonce_ttl(&hold.nonce)?;
@@ -663,6 +932,41 @@ pub fn exec_void<B: PolicyBackend>(
     Err(ContractError::State)
 }
 
+/// GOV-03: after a policy change anyone may release a hold that can no longer dispatch (bound to
+/// a superseded version, or above the current per-intent ceiling). Only the hold's reserved
+/// capacity is freed; funding approvals and used-funding records are untouched.
+pub fn exec_release_stale<B: PolicyBackend>(
+    backend: &mut B,
+    digest: BytesN<32>,
+) -> Result<(), ContractError> {
+    backend.check_resource_bounds(64, 128)?;
+    if backend.get_outcome(&digest)? != OUTCOME_HELD {
+        return Err(ContractError::State);
+    }
+    let hold = backend.get_hold(&digest)?.ok_or(ContractError::State)?;
+    let current = backend.get_current_version()?;
+    let over_ceiling = match backend.peek_policy(current)? {
+        Some(r) => hold.gross > r.per_intent,
+        None => true,
+    };
+    if hold.version == current && !over_ceiling {
+        return Err(ContractError::State);
+    }
+    let new_held = backend
+        .get_held(&hold.source_asset)?
+        .checked_sub(hold.gross)
+        .ok_or(ContractError::State)?;
+    grant_release(backend, &hold)?;
+    pool_release(backend, &hold)?;
+    backend.remove_hold(&digest)?;
+    backend.set_held(&hold.source_asset, new_held)?;
+    backend.extend_nonce_ttl(&hold.nonce)?;
+    backend.set_outcome(&digest, OUTCOME_VOID)?;
+    backend.extend_instance_ttl();
+    backend.emit_released(digest);
+    Ok(())
+}
+
 pub fn exec_expire<B: PolicyBackend>(
     backend: &mut B,
     digest: BytesN<32>,
@@ -681,6 +985,7 @@ pub fn exec_expire<B: PolicyBackend>(
     let held = backend.get_held(&hold.source_asset)?;
     let new_held = held.checked_sub(hold.gross).ok_or(ContractError::State)?;
     grant_release(backend, &hold)?;
+    pool_release(backend, &hold)?;
     backend.remove_hold(&digest)?;
     backend.set_held(&hold.source_asset, new_held)?;
     backend.extend_nonce_ttl(&hold.nonce)?;
