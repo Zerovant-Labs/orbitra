@@ -1403,6 +1403,127 @@ fn place_row(
     }))
 }
 
+/// The loaded supplier state of one organization, held locked. Used by b08 and c04; always take this
+/// lock before opening their database transaction.
+pub(crate) async fn lock_state(
+    backend: &BackendState,
+    org_id: &str,
+    trace_id: &str,
+) -> Result<tokio::sync::OwnedMutexGuard<SupplierState>, ApiError> {
+    let mut st = supplier_store(backend).lock_owned().await;
+    ensure_loaded(backend, &mut st, org_id, trace_id).await?;
+    Ok(st)
+}
+
+/// Read-only placement of one row: the id of the identical stored obligation, or None when new.
+pub(crate) fn preview_row(
+    st: &SupplierState,
+    org: &str,
+    treasury_id: &str,
+    row: &CreateInvoiceInput,
+) -> Result<Option<String>, &'static str> {
+    match place_row(st, &[], org, treasury_id, "", String::new, row)? {
+        Placed::Created(_) => Ok(None),
+        Placed::Duplicate(r) => Ok(Some(r.invoice.id)),
+    }
+}
+
+/// Create obligations with the same rules as `create_invoice`, all in one commit. Each row names the
+/// id to use. Returns the id each row resolved to; any refused row writes nothing.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn create_rows(
+    auth: &AuthState,
+    backend: &BackendState,
+    st: &mut SupplierState,
+    org: &str,
+    treasury_id: &str,
+    user: &str,
+    rows: &[(String, CreateInvoiceInput)],
+    trace_id: &str,
+) -> Result<Vec<String>, ApiError> {
+    let mut pending: Vec<InvoiceRec> = Vec::new();
+    let mut ids = Vec::with_capacity(rows.len());
+    for (id, row) in rows {
+        let placed = place_row(st, &pending, org, treasury_id, user, || id.clone(), row)
+            .map_err(|r| row_error(r, trace_id))?;
+        match placed {
+            Placed::Created(rec) => {
+                ids.push(rec.invoice.id.clone());
+                pending.push(rec);
+            }
+            Placed::Duplicate(rec) => ids.push(rec.invoice.id),
+        }
+    }
+    let created: Vec<String> = pending.iter().map(|r| r.invoice.id.clone()).collect();
+    if !pending.is_empty() {
+        let d = Delta {
+            invoices: pending,
+            ..Delta::default()
+        };
+        commit(backend, st, org, d, trace_id).await?;
+    }
+    for id in created {
+        audit(
+            backend,
+            auth,
+            org,
+            treasury_id,
+            user,
+            "INVOICE_CREATED",
+            &id,
+            trace_id,
+        );
+    }
+    Ok(ids)
+}
+
+/// Release one held allocation. The caller has already proven from signing state that its payment
+/// never left (b08::signing_stage).
+pub(crate) async fn release_allocation(
+    backend: &BackendState,
+    st: &mut SupplierState,
+    org: &str,
+    allocation_id: &str,
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    let mut a = st
+        .allocations
+        .get(allocation_id)
+        .filter(|a| a.org_id == org && a.state == AllocState::Held)
+        .cloned()
+        .ok_or_else(|| state_conflict(trace_id))?;
+    let mut rec = st
+        .invoices
+        .get(&a.invoice_id)
+        .filter(|i| i.org_id == org)
+        .cloned()
+        .ok_or_else(|| ApiError::not_found(trace_id))?;
+    let others_held = st
+        .allocations
+        .values()
+        .any(|o| o.invoice_id == a.invoice_id && o.state == AllocState::Held && o.id != a.id);
+    if !others_held
+        && matches!(
+            rec.invoice.state,
+            InvoiceState::Reserved | InvoiceState::FinanceAcceptancePending
+        )
+    {
+        rec.invoice.state = if rec.invoice.outstanding == rec.invoice.amount {
+            InvoiceState::Open
+        } else {
+            InvoiceState::Partial
+        };
+    }
+    rec.invoice.revision += 1;
+    a.state = AllocState::Released;
+    let d = Delta {
+        invoices: vec![rec],
+        allocations: vec![a],
+        ..Delta::default()
+    };
+    commit(backend, st, org, d, trace_id).await
+}
+
 fn row_error(reason: &str, trace_id: &str) -> ApiError {
     match reason {
         "SUPPLIER_NOT_FOUND" | "ATTACHMENT_NOT_FOUND" => ApiError::not_found(trace_id),
@@ -1855,6 +1976,7 @@ pub async fn decide_invoice(
                     ));
                 }
             }
+            crate::b08::gate_accept(backend, &st, &rec, &alloc, accepted, trace_id).await?;
             decided = accepted;
             let left = rec
                 .invoice
@@ -2040,6 +2162,10 @@ pub async fn reserve_allocation(
         return Err(state_conflict(trace_id));
     }
     check_payee_approvable(&st, org_id, payee_id, trace_id)?;
+    crate::b08::gate_reserve(
+        backend, auth, &st, &rec, payee_id, fact_id, amount, trace_id,
+    )
+    .await?;
     let a = AllocRec {
         id: auth.new_uuid(),
         org_id: org_id.to_owned(),
@@ -2144,7 +2270,9 @@ pub async fn check_allocation_dispatchable(
     let store = supplier_store(backend);
     let mut st = store.lock().await;
     ensure_loaded(backend, &mut st, org_id, trace_id).await?;
-    dispatchable(&st, org_id, None, allocation_id, trace_id)
+    dispatchable(&st, org_id, None, allocation_id, trace_id)?;
+    let now = crate::b08::system_secs();
+    crate::b08::gate_dispatch(backend, &st, org_id, allocation_id, now, trace_id).await
 }
 
 /// Re-check at intent dispatch. An allocation is bound to an intent through its leg id, which equals the
@@ -2169,6 +2297,8 @@ pub async fn check_dispatch_for_leg(
         .collect();
     for id in bound {
         dispatchable(&st, org_id, None, &id, trace_id)?;
+        let now = crate::b08::system_secs();
+        crate::b08::gate_dispatch(backend, &st, org_id, &id, now, trace_id).await?;
     }
     Ok(())
 }
@@ -2183,6 +2313,8 @@ struct ReserveAllocationInput {
     #[serde(rename = "factId")]
     fact_id: String,
     amount: String,
+    #[serde(rename = "milestoneId", default)]
+    milestone_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -2240,6 +2372,10 @@ pub async fn reserve_allocation_route(
             .get(invoice_id)
             .filter(|i| i.org_id == org && i.treasury_id == treasury_id)
             .ok_or_else(|| ApiError::not_found(trace_id))?;
+        if let Some(m) = &body.milestone_id {
+            crate::b08::bind_milestone(backend, &st, &org, invoice_id, &body.fact_id, m, trace_id)
+                .await?;
+        }
     }
     let a = reserve_allocation(
         auth,
@@ -2304,6 +2440,8 @@ pub async fn check_allocation_route(
     let mut st = store.lock().await;
     ensure_loaded(backend, &mut st, &org, trace_id).await?;
     dispatchable(&st, &org, Some(treasury_id), allocation_id, trace_id)?;
+    let now = auth.now_secs();
+    crate::b08::gate_dispatch(backend, &st, &org, allocation_id, now, trace_id).await?;
     drop(st);
     let ack = orbitra_rail_common::Ack {
         id: allocation_id.to_owned(),
@@ -2627,6 +2765,18 @@ pub async fn bind_plan_route(
     for (l, amount) in rec.plan.legs.iter().zip(&rec.amounts) {
         check_payee_approvable(&st, &org, &l.payee_version_id, trace_id)?;
         let pos = [u8::try_from(l.position).map_err(|_| ApiError::invalid_request(trace_id))?];
+        // A plan leg names no milestone, so an invoice with milestones is refused here.
+        crate::b08::gate_reserve(
+            backend,
+            auth,
+            &st,
+            &inv,
+            &l.payee_version_id,
+            "",
+            *amount,
+            trace_id,
+        )
+        .await?;
         allocs.push(AllocRec {
             id: auth.new_uuid(),
             org_id: org.clone(),
