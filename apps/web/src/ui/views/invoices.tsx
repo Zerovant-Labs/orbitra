@@ -51,7 +51,7 @@ const randHash = () => Array.from(globalThis.crypto.getRandomValues(new Uint8Arr
 function AllocatePanel({ dir }: { dir: ReturnType<typeof useSupplierDirectory> }) {
   const { guard, getSessionClient } = useTreasury();
   const g = guard("reserveAllocation", { isWrite: true });
-  const [f, setF] = useState({ invoiceId: "", payeeId: "", quoteId: "", policyId: "", deadline: "", legId: "", amount: "" });
+  const [f, setF] = useState({ invoiceId: "", payeeId: "", quoteId: "", policyId: "", deadline: "", legId: "", amount: "", milestoneId: "" });
   const [msg, setMsg] = useState<string | null>(null);
   const [alloc, setAlloc] = useState<Allocation | null>(null);
   const [preview, setPreview] = useState<DispatchPreview | null>(null);
@@ -71,6 +71,7 @@ function AllocatePanel({ dir }: { dir: ReturnType<typeof useSupplierDirectory> }
       nonce: randHash(),
       payeeId: payee.id,
       legId: f.legId,
+      milestoneId: f.milestoneId,
       factId: randHash(),
       amount: f.amount,
     });
@@ -104,6 +105,7 @@ function AllocatePanel({ dir }: { dir: ReturnType<typeof useSupplierDirectory> }
         <Field label="Policy ID" htmlFor="al-pol"><input id="al-pol" value={f.policyId} onChange={set("policyId")} /></Field>
         <Field label="Deadline (UTC, ends in Z)" htmlFor="al-dl"><input id="al-dl" value={f.deadline} onChange={set("deadline")} /></Field>
         <Field label="Leg ID (64 hex)" htmlFor="al-leg"><input id="al-leg" value={f.legId} onChange={set("legId")} /></Field>
+        <Field label="Milestone ID (required if the invoice has milestones)" htmlFor="al-ms"><input id="al-ms" value={f.milestoneId} onChange={set("milestoneId")} /></Field>
       </div>
       <div className="flex wraprow">
         <button type="button" className="btn primary" disabled={!g.allowed || busy || !f.invoiceId || !f.payeeId || !isValidHash(f.legId)} onClick={() => void allocate()}>{busy ? "Working..." : "Hold allocation"}</button>

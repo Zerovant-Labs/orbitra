@@ -4848,7 +4848,7 @@ export type AllocateResult =
 export async function allocateInvoice(
   c: OrbitraSessionClient,
   tid: string,
-  a: { invoiceId: string; plan: CreatePlanInput; nonce: string; payeeId: string; legId: string; factId: string; amount: string },
+  a: { invoiceId: string; plan: CreatePlanInput; nonce: string; payeeId: string; legId: string; factId: string; amount: string; milestoneId?: string },
 ): Promise<AllocateResult> {
   let plan: Plan;
   try {
@@ -4863,7 +4863,7 @@ export async function allocateInvoice(
     return { ok: false, stage: "bind", error: describeServiceError(e), plan };
   }
   try {
-    const allocation = await allocationService.reserve(c, tid, a.invoiceId, { payeeId: a.payeeId, legId: a.legId, factId: a.factId, amount: a.amount });
+    const allocation = await allocationService.reserve(c, tid, a.invoiceId, { payeeId: a.payeeId, legId: a.legId, factId: a.factId, amount: a.amount, ...(a.milestoneId ? { milestoneId: a.milestoneId } : {}) });
     return { ok: true, plan, bound, allocation };
   } catch (e) {
     return { ok: false, stage: "reserve", error: describeServiceError(e), plan, bound };
@@ -5330,4 +5330,92 @@ export const shareService = {
     (await c.requestJson<components["schemas"]["Share"]>("POST", `${treasuryBase(tid)}/intents/${encodeURIComponent(intentId)}/shares`, { body, requiresCsrf: true, idempotencyKey: key })).data,
   revoke: async (c: OrbitraSessionClient, tid: string, receiptId: string, key = newKey()) =>
     (await c.requestJson<components["schemas"]["RevisionAck"]>("DELETE", `${treasuryBase(tid)}/shares/${encodeURIComponent(receiptId)}`, { requiresCsrf: true, idempotencyKey: key })).data,
+};
+
+/* ---- B08 invoice controls and C04 enterprise imports. Only server replies are shown. ---- */
+
+type Schema = components["schemas"];
+
+/** A write is "definitely refused" only on a 4xx; anything else may have been applied. */
+export function isOutcomeUnknown(e: unknown): boolean {
+  return !(e instanceof SessionError && e.status >= 400 && e.status < 500);
+}
+
+const unresolvedKeys = new Map<string, string>();
+
+/** Same request after an unknown outcome reuses its idempotency key, so a resubmit cannot apply twice. */
+async function tradeCall<T>(c: OrbitraSessionClient, method: "GET" | "POST" | "PUT" | "DELETE", tid: string, path: string, body?: unknown): Promise<T> {
+  const url = `${treasuryBase(tid)}${path}`;
+  if (method === "GET") return (await c.requestJson<T>(method, url)).data;
+  const id = `${method} ${url} ${JSON.stringify(body ?? null)}`;
+  const key = unresolvedKeys.get(id) ?? newKey();
+  unresolvedKeys.set(id, key);
+  try {
+    const r = await c.requestJson<T>(method, url, { body, requiresCsrf: true, idempotencyKey: key });
+    unresolvedKeys.delete(id);
+    return r.data;
+  } catch (e) {
+    if (!isOutcomeUnknown(e)) unresolvedKeys.delete(id);
+    throw e;
+  }
+}
+
+/** UTC time ending in Z to epoch seconds. */
+export function epochSeconds(iso: string): number {
+  const ms = parseTimestampMs(iso.trim());
+  if (ms === null || !/Z$/.test(iso.trim())) throw new Error(`Time must be UTC ending in Z, for example 2026-12-31T00:00:00Z. Got "${iso}".`);
+  return Math.floor(ms / 1000);
+}
+
+/** One record per non-empty line, comma separated. Trailing optional cells may be absent. */
+export function parseLines(text: string, keys: readonly string[], optional = 0): Record<string, string>[] {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  if (!lines.length) throw new Error(`Enter at least one line: ${keys.join(",")}`);
+  return lines.map((line, i) => {
+    const cells = line.split(",").map((x) => x.trim());
+    if (cells.length > keys.length || cells.length < keys.length - optional || cells.some((x) => !x)) {
+      throw new Error(`Line ${i + 1} must be: ${keys.join(",")}`);
+    }
+    return Object.fromEntries(cells.map((v, k) => [keys[k], v]));
+  });
+}
+
+const seg = encodeURIComponent;
+
+export const tradeService = {
+  createOrder: (c: OrbitraSessionClient, t: string, b: Schema["OrderTermsInput"]) => tradeCall<Schema["OrderRevision"]>(c, "POST", t, "/orders", b),
+  order: (c: OrbitraSessionClient, t: string, id: string) => tradeCall<Schema["Order"]>(c, "GET", t, `/orders/${seg(id)}`),
+  reviseOrder: (c: OrbitraSessionClient, t: string, id: string, b: Schema["OrderTermsInput"]) => tradeCall<Schema["OrderRevision"]>(c, "POST", t, `/orders/${seg(id)}/revisions`, b),
+  decideOrder: (c: OrbitraSessionClient, t: string, id: string, b: Schema["OrderDecisionInput"]) => tradeCall<Schema["OrderDecision"]>(c, "POST", t, `/orders/${seg(id)}/decision`, b),
+  linkInvoice: (c: OrbitraSessionClient, t: string, id: string, b: Schema["OrderInvoiceInput"]) => tradeCall<Schema["OrderInvoiceLink"]>(c, "POST", t, `/orders/${seg(id)}/invoice`, b),
+  addDocument: (c: OrbitraSessionClient, t: string, id: string, b: Schema["OrderDocumentInput"]) => tradeCall<Schema["OrderDocument"]>(c, "POST", t, `/orders/${seg(id)}/documents`, b),
+  milestones: (c: OrbitraSessionClient, t: string, inv: string) => tradeCall<Schema["Milestones"]>(c, "GET", t, `/invoices/${seg(inv)}/milestones`),
+  setMilestones: (c: OrbitraSessionClient, t: string, inv: string, b: Schema["MilestonesInput"]) => tradeCall<Schema["MilestonesRevision"]>(c, "POST", t, `/invoices/${seg(inv)}/milestones`, b),
+  addVerdict: (c: OrbitraSessionClient, t: string, inv: string, m: string, b: Schema["MilestoneVerdictInput"]) => tradeCall<Schema["MilestoneVerdict"]>(c, "POST", t, `/invoices/${seg(inv)}/milestones/${seg(m)}/verdicts`, b),
+  addSource: (c: OrbitraSessionClient, t: string, b: Schema["MilestoneSourceInput"]) => tradeCall<Schema["CreatedRecord"]>(c, "POST", t, "/milestone-sources", b),
+  revokeSource: (c: OrbitraSessionClient, t: string, id: string) => tradeCall<Schema["MilestoneSourceRevocation"]>(c, "POST", t, `/milestone-sources/${seg(id)}/revoke`),
+  checkBatch: (c: OrbitraSessionClient, t: string, csv: string) => tradeCall<Schema["InvoiceBatchPreview"]>(c, "POST", t, "/invoice-batches/dry-run", { csv }),
+  importBatch: (c: OrbitraSessionClient, t: string, csv: string, digest: string) => tradeCall<Schema["InvoiceBatchResult"]>(c, "POST", t, "/invoice-batches", { csv, digest }),
+  rights: (c: OrbitraSessionClient, t: string, a: string) => tradeCall<Schema["AllocationRights"]>(c, "GET", t, `/allocations/${seg(a)}/rights`),
+  cancelAllocation: (c: OrbitraSessionClient, t: string, a: string) => tradeCall<Schema["AllocationCancellation"]>(c, "POST", t, `/allocations/${seg(a)}/cancel`),
+  dispute: (c: OrbitraSessionClient, t: string, a: string, reason: string) => tradeCall<Schema["PaymentDispute"]>(c, "POST", t, `/allocations/${seg(a)}/disputes`, { reason }),
+  resolveDispute: (c: OrbitraSessionClient, t: string, d: string, resolution: string) => tradeCall<Schema["PaymentDisputeResolution"]>(c, "POST", t, `/disputes/${seg(d)}/resolve`, { resolution }),
+  createRecurring: (c: OrbitraSessionClient, t: string, b: Schema["RecurringInput"]) => tradeCall<Schema["CreatedRecord"]>(c, "POST", t, "/recurring", b),
+  recurring: (c: OrbitraSessionClient, t: string, id: string) => tradeCall<Schema["RecurringSchedule"]>(c, "GET", t, `/recurring/${seg(id)}`),
+  runRecurring: (c: OrbitraSessionClient, t: string, id: string) => tradeCall<Schema["RecurringRun"]>(c, "POST", t, `/recurring/${seg(id)}/run`),
+  skipRecurring: (c: OrbitraSessionClient, t: string, id: string) => tradeCall<Schema["RecurringSkip"]>(c, "POST", t, `/recurring/${seg(id)}/skip`),
+  stopRecurring: (c: OrbitraSessionClient, t: string, id: string) => tradeCall<Schema["RecurringStop"]>(c, "POST", t, `/recurring/${seg(id)}/stop`),
+  createPayroll: (c: OrbitraSessionClient, t: string, b: { period: string; asset: string; rows: Schema["PayrollExport"]["rows"] }) => tradeCall<Schema["PayrollRun"]>(c, "POST", t, "/payroll-runs", b),
+  payrollSummary: (c: OrbitraSessionClient, t: string, r: string) => tradeCall<Schema["PayrollSummary"]>(c, "GET", t, `/payroll-runs/${seg(r)}/summary`),
+  payrollExport: (c: OrbitraSessionClient, t: string, r: string) => tradeCall<Schema["PayrollExport"]>(c, "GET", t, `/payroll-runs/${seg(r)}/export`),
+  payslip: (c: OrbitraSessionClient, t: string, r: string, e: string) => tradeCall<Schema["Payslip"]>(c, "GET", t, `/payroll-runs/${seg(r)}/payslips/${seg(e)}`),
+  setExportRight: (c: OrbitraSessionClient, t: string, user: string, allow: boolean) => tradeCall<Schema["PayrollRight"]>(c, allow ? "PUT" : "DELETE", t, `/payroll-rights/${seg(user)}`),
+  createErp: (c: OrbitraSessionClient, t: string, publicKey: string) => tradeCall<Schema["CreatedRecord"]>(c, "POST", t, "/erp-connections", { publicKey }),
+  erpImport: (c: OrbitraSessionClient, t: string, con: string, b: Schema["ErpImportInput"]) => tradeCall<Schema["ErpImportResult"]>(c, "POST", t, `/erp-connections/${seg(con)}/imports`, b),
+  erpEvent: (c: OrbitraSessionClient, t: string, con: string, b: Schema["ErpEventInput"]) => tradeCall<Schema["ErpObject"]>(c, "POST", t, `/erp-connections/${seg(con)}/events`, b),
+  erpObject: (c: OrbitraSessionClient, t: string, con: string, ext: string) => tradeCall<Schema["ErpObject"]>(c, "GET", t, `/erp-connections/${seg(con)}/objects/${seg(ext)}`),
+  registerWebhook: (c: OrbitraSessionClient, t: string, url: string) => tradeCall<Schema["WebhookEndpoint"]>(c, "POST", t, "/webhook-endpoints", { url }),
+  verifyWebhook: (c: OrbitraSessionClient, t: string, id: string, b: Schema["WebhookVerifyInput"]) => tradeCall<Schema["WebhookVerification"]>(c, "POST", t, `/webhook-endpoints/${seg(id)}/verify`, b),
+  disableWebhook: (c: OrbitraSessionClient, t: string, id: string) => tradeCall<Schema["WebhookDisabled"]>(c, "DELETE", t, `/webhook-endpoints/${seg(id)}`),
+  webhookDeliveries: (c: OrbitraSessionClient, t: string, id: string) => tradeCall<Schema["WebhookDeliveryList"]>(c, "GET", t, `/webhook-endpoints/${seg(id)}/deliveries`),
 };
