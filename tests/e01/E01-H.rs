@@ -131,7 +131,10 @@ impl Host {
                 admins.clone(),
                 Vec::from_array(&env, [operator.clone()]),
                 BytesN::from_array(&env, &[7; 32]),
-                Vec::from_array(&env, [rail.clone()]),
+                crate::RailSlots {
+                    cctp: Some(rail.clone()),
+                    ..Default::default()
+                },
             ),
         );
         env.set_auths(&[]);

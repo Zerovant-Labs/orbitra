@@ -34209,16 +34209,17 @@ components:
       - type: object
         required:
         - action
-        - rails
         properties:
           action:
             type: string
             enum:
             - SET_RAILS
-          rails:
-            type: array
-            items:
-              type: string
+          cctp:
+            type: string
+          oft:
+            type: string
+          its:
+            type: string
         additionalProperties: false
       - type: object
         required:

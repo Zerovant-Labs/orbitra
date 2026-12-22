@@ -83,6 +83,24 @@ pub fn sc_addresses(list: &[String], trace: &str) -> Result<Vec<u8>, ApiError> {
     ))
 }
 
+/// The contract's `RailSlots` struct; an empty slot is `SCV_VOID`.
+pub fn sc_rail_slots(
+    cctp: &Option<String>,
+    oft: &Option<String>,
+    its: &Option<String>,
+    trace: &str,
+) -> Result<Vec<u8>, ApiError> {
+    let slot = |a: &Option<String>| match a {
+        Some(a) => encode_sc_address(a).ok_or_else(|| ApiError::invalid_request(trace)),
+        None => Ok(1u32.to_be_bytes().to_vec()),
+    };
+    Ok(sc_map(&[
+        ("cctp", slot(cctp)?),
+        ("its", slot(its)?),
+        ("oft", slot(oft)?),
+    ]))
+}
+
 /// Unique Stellar addresses within the contract's bounds, never the policy contract itself.
 pub fn check_addresses(
     list: &[String],
@@ -831,7 +849,9 @@ enum GovernanceRequest {
         admins: Vec<String>,
     },
     SetRails {
-        rails: Vec<String>,
+        cctp: Option<String>,
+        oft: Option<String>,
+        its: Option<String>,
     },
     UpgradeBound {
         wasm_hash: String,
@@ -1003,9 +1023,10 @@ async fn build(b: &Begun, req: GovernanceRequest) -> Result<Call, ApiError> {
             )
             .quorum(3, sha256(&buf), "ALWAYS")
         }
-        G::SetRails { rails } => {
-            check_addresses(&rails, 1, 4, contract, t)?;
-            let arg = sc_addresses(&rails, t)?;
+        G::SetRails { cctp, oft, its } => {
+            let wired: Vec<String> = [&cctp, &oft, &its].into_iter().flatten().cloned().collect();
+            check_addresses(&wired, 1, 3, contract, t)?;
+            let arg = sc_rail_slots(&cctp, &oft, &its, t)?;
             let payload = sha256(&arg);
             Call::admin("SET_RAILS", "set_rails", vec![arg]).quorum(
                 7,

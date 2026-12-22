@@ -130,7 +130,8 @@ def routes(source):
         yield from ((x.upper(),path) for x in methods)
 # Axum binds path parameters by position, so their names are not part of the wire contract.
 def shape(ops_): return {(m,re.sub(r"\{[^}]*\}","{}",path)) for m,path in ops_}
-sources={f.stem:f.read_text() for f in (root/"crates/api/src").rglob("*.rs")}
+# Unit tests build mock servers with their own routes; only shipped code counts.
+sources={f.stem:re.split(r"\n#\[cfg\(test\)\]\n(?:pub(?:\(crate\))? )?mod \w+ \{",f.read_text())[0] for f in (root/"crates/api/src").rglob("*.rs")}
 merged=set(re.findall(r"\b(\w+)::routes?r?\(\)",sources["main"].split("pub fn router_with_backend(")[1].split(".fallback(")[0]))
 assert merged=={k for k,v in sources.items() if k!="main" and ".route(" in v}, ("router not merged or not found",merged)
 registered={op for text in sources.values() for op in routes(text)}

@@ -1,5 +1,6 @@
 extern crate std;
 
+use crate::RailSlots;
 use soroban_sdk::{Address, Bytes, BytesN, Env, String as SorobanString, Vec};
 use std::collections::{BTreeMap, BTreeSet};
 use std::prelude::rust_2021::*;
@@ -37,7 +38,7 @@ struct IsolatedBackend {
     timestamp: u64,
     admins: Vec<Address>,
     operators: Vec<Address>,
-    rails: Vec<Address>,
+    rails: RailSlots,
     epoch: BytesN<32>,
     current_version: u32,
     paused: bool,
@@ -78,7 +79,7 @@ impl IsolatedBackend {
             .to_bytes();
         let admins = Vec::new(&env);
         let operators = Vec::new(&env);
-        let rails = Vec::new(&env);
+        let rails = RailSlots::default();
         let epoch = BytesN::from_array(&env, &[0u8; 32]);
         Self {
             env,
@@ -172,10 +173,10 @@ impl PolicyBackend for IsolatedBackend {
         self.operators = operators.clone();
         Ok(())
     }
-    fn get_rails(&self) -> Result<Vec<Address>, ContractError> {
+    fn get_rails(&self) -> Result<RailSlots, ContractError> {
         Ok(self.rails.clone())
     }
-    fn set_rails(&mut self, rails: &Vec<Address>) -> Result<(), ContractError> {
+    fn set_rails(&mut self, rails: &RailSlots) -> Result<(), ContractError> {
         self.rails = rails.clone();
         Ok(())
     }
@@ -568,7 +569,10 @@ fn setup_harness() -> (
     let mut backend = IsolatedBackend::new(env.clone(), treasury);
     let admins = Vec::from_array(&env, [admin1.clone(), admin2.clone()]);
     let operators = Vec::from_array(&env, [op1.clone()]);
-    let rails = Vec::from_array(&env, [rail_cctp]);
+    let rails = RailSlots {
+        cctp: Some(rail_cctp),
+        ..Default::default()
+    };
     let epoch = BytesN::from_array(&env, &[0x01u8; 32]);
     exec_constructor(&mut backend, admins, operators, epoch, rails).unwrap();
 
@@ -924,71 +928,49 @@ fn t007_admin_set_rails_and_multi_rail_dispatch() {
         "CC7LAC4S7KAPIM26WKWFSOXWLNLSG7EXTC2EVY2H2UPKSTX3Z2A7M5YP",
     );
 
+    let slots = |cctp: &Address, oft: &Address| RailSlots {
+        cctp: Some(cctp.clone()),
+        oft: Some(oft.clone()),
+        its: Some(rail_its.clone()),
+    };
+    let good = slots(&rail_cctp, &rail_oft);
     assert_eq!(
-        exec_set_rails(
-            &mut backend,
-            op1.clone(),
-            Vec::from_array(
-                &env,
-                [rail_cctp.clone(), rail_oft.clone(), rail_its.clone()]
-            ),
-        ),
+        exec_set_rails(&mut backend, op1.clone(), good.clone()),
         Err(ContractError::Auth)
     );
 
     backend.mock_all_auths = false;
     assert_eq!(
-        exec_set_rails(
-            &mut backend,
-            admin1.clone(),
-            Vec::from_array(
-                &env,
-                [rail_cctp.clone(), rail_oft.clone(), rail_its.clone()]
-            ),
-        ),
+        exec_set_rails(&mut backend, admin1.clone(), good.clone()),
         Err(ContractError::Auth)
     );
     backend.mock_all_auths = true;
 
-    assert_eq!(
-        exec_set_rails(
-            &mut backend,
-            admin1.clone(),
-            Vec::from_array(&env, [rail_cctp.clone(), rail_cctp.clone()]),
-        ),
-        Err(ContractError::Route)
-    );
-    assert_eq!(
-        exec_set_rails(
-            &mut backend,
-            admin1.clone(),
-            Vec::from_array(&env, [rail_cctp.clone(), op1.clone()]),
-        ),
-        Err(ContractError::Auth)
-    );
     let treasury_addr = backend.current_contract_address();
-    assert_eq!(
-        exec_set_rails(
-            &mut backend,
-            admin1.clone(),
-            Vec::from_array(&env, [treasury_addr]),
-        ),
-        Err(ContractError::Route)
-    );
+    for (bad, err) in [
+        (slots(&rail_cctp, &rail_cctp), ContractError::Route),
+        (slots(&rail_cctp, &op1), ContractError::Auth),
+        (slots(&rail_cctp, &treasury_addr), ContractError::Route),
+        (RailSlots::default(), ContractError::Route),
+    ] {
+        assert_eq!(exec_set_rails(&mut backend, admin1.clone(), bad), Err(err));
+    }
 
-    let updated = Vec::from_array(
-        &env,
-        [rail_cctp.clone(), rail_oft.clone(), rail_its.clone()],
-    );
-    exec_set_rails(&mut backend, admin1.clone(), updated.clone()).unwrap();
-    assert_eq!(backend.rails, updated);
+    exec_set_rails(&mut backend, admin1.clone(), good.clone()).unwrap();
+    assert_eq!(backend.rails, good);
     assert_eq!(backend.events.last().copied(), Some("RailsUpdated"));
-    assert_eq!(
-        resolve_rail(&updated, ROUTE_CCTP_OUT),
-        Ok(rail_cctp.clone())
-    );
-    assert_eq!(resolve_rail(&updated, ROUTE_OFT_OUT), Ok(rail_oft.clone()));
-    assert_eq!(resolve_rail(&updated, ROUTE_ITS_OUT), Ok(rail_its.clone()));
+    assert_eq!(resolve_rail(&good, ROUTE_CCTP_OUT), Ok(rail_cctp.clone()));
+    assert_eq!(resolve_rail(&good, ROUTE_OFT_OUT), Ok(rail_oft.clone()));
+    assert_eq!(resolve_rail(&good, ROUTE_ITS_OUT), Ok(rail_its.clone()));
+    // AUD-37: a rail serves only the route it is wired to; an empty slot never falls back.
+    let only_its = RailSlots {
+        its: Some(rail_its.clone()),
+        ..Default::default()
+    };
+    assert_eq!(resolve_rail(&only_its, ROUTE_ITS_OUT), Ok(rail_its.clone()));
+    for route in [ROUTE_CCTP_OUT, ROUTE_OFT_OUT] {
+        assert_eq!(resolve_rail(&only_its, route), Err(ContractError::Route));
+    }
 
     let orblz_asset = Bytes::from_slice(&env, b"runtime:ORBLZ:SAC");
     let orbax_asset = Bytes::from_slice(&env, b"runtime:ORBAX:ITS");

@@ -66,7 +66,11 @@ function Governance({ r3, treasuryId, role }: R4Ctx) {
     propose("SET_THRESHOLD", "Set admin quorum", [{ name: "threshold", label: "Threshold (1 to 8)", type: "int" }]),
     propose("SET_GUARDIANS", "Set guardians", [{ name: "guardians", label: "Guardian addresses (0 to 4)", type: "list", optional: true }]),
     propose("ROTATE_ADMINS", "Rotate admins", [{ name: "admins", label: "Admin addresses (2 to 8)", type: "list" }], "A set of one key is refused."),
-    propose("SET_RAILS", "Set rails", [{ name: "rails", label: "Rail addresses (1 to 4)", type: "list" }]),
+    propose("SET_RAILS", "Set rails", [
+      { name: "cctp", label: "CCTP rail address", optional: true },
+      { name: "oft", label: "OFT rail address", optional: true },
+      { name: "its", label: "ITS rail address", optional: true },
+    ], "Fill at least one. An empty route has no rail."),
     propose("UPGRADE_BOUND", "Upgrade to reviewed WASM", [
       { name: "wasmHash", label: "Reviewed WASM hash" },
       { name: "rehearsedState", label: "Rehearsed state digest" },

@@ -4349,7 +4349,9 @@ export interface components {
         } | {
             /** @enum {string} */
             action: "SET_RAILS";
-            rails: string[];
+            cctp?: string;
+            oft?: string;
+            its?: string;
         } | {
             /** @enum {string} */
             action: "UPGRADE_BOUND";

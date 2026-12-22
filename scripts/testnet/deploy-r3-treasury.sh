@@ -127,8 +127,8 @@ Isolated Rail Options:
   --axelar-token-id-hex <HEX64>  Axelar token_id metadata (default: PENDING_DEPLOYMENT)
   --rail-axelar-id <C_ADDR>      Use an already-deployed isolated rail-axelar for THIS treasury
 
-  --rails-json <JSON>            Explicit JSON array of isolated rail C-addresses (validated disjoint)
-  --allow-empty-rails            Permit TreasuryPolicy deployment with rails=[]
+  --rails-json <JSON>            Explicit rail slots: {"cctp":C..,"oft":C..,"its":C..} (validated disjoint)
+  --allow-empty-rails            Permit a run with every rail slot null
   --orbitra-vault-evm <0xADDR>   Dedicated Sepolia OrbitraVault address (default: PENDING_DEPLOYMENT)
   --orbitra-test-oft-evm <0x>    Dedicated Sepolia OrbitraTestOFT address (default: PENDING_DEPLOYMENT)
 
@@ -490,11 +490,12 @@ if [[ "$DEPLOY_RAIL_AXELAR" -eq 1 ]]; then
 fi
 
 if [[ -n "$CUSTOM_RAILS_JSON" ]]; then
-  validate_json_address_array "$CUSTOM_RAILS_JSON" "--rails-json"
+  jq -e 'type == "object" and (keys - ["cctp", "its", "oft"] == [])' <<<"$CUSTOM_RAILS_JSON" >/dev/null || \
+    die "--rails-json must be an object with only cctp, oft and its"
   while IFS= read -r r; do
     validate_stellar_contract_id "$r" "--rails-json entry"
     assert_not_reused "$r" "--rails-json entry"
-  done < <(jq -r '.[]' <<<"$CUSTOM_RAILS_JSON")
+  done < <(jq -r '.[] // empty' <<<"$CUSTOM_RAILS_JSON")
 fi
 
 POLICY_WASM_HASH="$(upload_wasm_if_needed "$POLICY_WASM" "$POLICY_WASM_HASH" "treasury-policy")"
@@ -590,16 +591,17 @@ elif [[ -n "$RAIL_AXELAR_ID" ]]; then
   COLLECTED_RAILS+=("$DEPLOYED_AXELAR_ID")
 fi
 
+# Each rail goes to its own typed slot; the manifest keeps the flat allowlist.
+SLOTS_JSON="$(jq -cn --arg cctp "$DEPLOYED_CCTP_ID" --arg oft "$DEPLOYED_LZ_ID" --arg its "$DEPLOYED_AXELAR_ID" \
+  '{cctp: $cctp, oft: $oft, its: $its} | map_values(if . == "null" then null else . end)')"
 if [[ ${#COLLECTED_RAILS[@]} -gt 0 ]]; then
   [[ -z "$CUSTOM_RAILS_JSON" ]] || die "Do not combine --rails-json with per-rail flags"
-  FINAL_RAILS_JSON="$(printf '%s\n' "${COLLECTED_RAILS[@]}" | jq -R . | jq -s -c .)"
 elif [[ -n "$CUSTOM_RAILS_JSON" ]]; then
-  FINAL_RAILS_JSON="$CUSTOM_RAILS_JSON"
-elif [[ "$ALLOW_EMPTY_RAILS" -eq 1 ]]; then
-  FINAL_RAILS_JSON="[]"
-else
+  SLOTS_JSON="$(jq -c '{cctp: .cctp, oft: .oft, its: .its}' <<<"$CUSTOM_RAILS_JSON")"
+elif [[ "$ALLOW_EMPTY_RAILS" -ne 1 ]]; then
   die "No isolated rails configured. Pass --deploy-rail-* / --rail-*-id / --rails-json / --allow-empty-rails."
 fi
+FINAL_RAILS_JSON="$(jq -c '[.cctp, .oft, .its | select(. != null)]' <<<"$SLOTS_JSON")"
 
 if [[ "$EXECUTE" -eq 1 ]]; then
   DEPLOYED_POLICY_ID="$(stellar contract deploy \
@@ -612,14 +614,14 @@ if [[ "$EXECUTE" -eq 1 ]]; then
     --admins "$ADMINS_JSON" \
     --operators "$OPERATORS_JSON" \
     --epoch "$EPOCH_HEX" \
-    --rails "$FINAL_RAILS_JSON" | tail -n1 | tr -d '[:space:]')"
+    --rails "$SLOTS_JSON" | tail -n1 | tr -d '[:space:]')"
   validate_stellar_contract_id "$DEPLOYED_POLICY_ID" "deployed TreasuryPolicy"
   assert_not_reused "$DEPLOYED_POLICY_ID" "deployed TreasuryPolicy"
   ENTRY_STATUS="DEPLOYED"
 else
   DEPLOYED_POLICY_ID="PENDING_DEPLOYMENT"
   ENTRY_STATUS="PENDING_DEPLOYMENT"
-  echo "[DRY-RUN] stellar contract deploy --wasm-hash ${POLICY_WASM_HASH} --salt ${POLICY_SALT} --source-account ${SOURCE_ACCOUNT:-<SOURCE_ACCOUNT>} -- --admins '${ADMINS_JSON}' --operators '${OPERATORS_JSON}' --epoch ${EPOCH_HEX} --rails '${FINAL_RAILS_JSON}'" >&2
+  echo "[DRY-RUN] stellar contract deploy --wasm-hash ${POLICY_WASM_HASH} --salt ${POLICY_SALT} --source-account ${SOURCE_ACCOUNT:-<SOURCE_ACCOUNT>} -- --admins '${ADMINS_JSON}' --operators '${OPERATORS_JSON}' --epoch ${EPOCH_HEX} --rails '${SLOTS_JSON}'" >&2
 fi
 
 CCTP_ENABLED=false; [[ "$DEPLOYED_CCTP_ID" != "null" ]] && CCTP_ENABLED=true

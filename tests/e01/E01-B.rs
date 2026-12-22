@@ -31,6 +31,7 @@ use crate::storage::{
     month_start_day, payee_committed, pool_status, rules_loosen, week_start_day, Limits,
     PayeeGroup, PoolDef, RollEntry, RuleException, SOFT_MONTHLY, SOFT_PAYEE_CAP, SOFT_WEEKLY,
 };
+use crate::RailSlots;
 use crate::{
     exec_activate, exec_approve, exec_approve_funding, exec_approve_v2, exec_budget,
     exec_constructor, exec_delegate, exec_expire, exec_outcome, exec_policy, exec_reserve,
@@ -301,7 +302,7 @@ struct SimBackend {
     authorized: BTreeSet<String>,
     admins: Option<Vec<Address>>,
     operators: Option<Vec<Address>>,
-    rails: Option<Vec<Address>>,
+    rails: Option<RailSlots>,
     rails_rev: u64,
     guardians: Option<Vec<Address>>,
     route_mask: u32,
@@ -358,7 +359,7 @@ impl SimBackend {
             paused_assets: None,
             admins_ver: 0,
             pools: None,
-            roll_on: false,
+            roll_on: true,
             roll_log: None,
             limits: None,
             exceptions: BTreeMap::new(),
@@ -565,11 +566,11 @@ impl PolicyBackend for SimBackend {
         Ok(())
     }
 
-    fn get_rails(&self) -> Result<Vec<Address>, ContractError> {
-        Ok(self.rails.clone().unwrap_or_else(|| Vec::new(&self.env)))
+    fn get_rails(&self) -> Result<RailSlots, ContractError> {
+        Ok(self.rails.clone().unwrap_or_default())
     }
 
-    fn set_rails(&mut self, rails: &Vec<Address>) -> Result<(), ContractError> {
+    fn set_rails(&mut self, rails: &RailSlots) -> Result<(), ContractError> {
         self.rails = Some(rails.clone());
         Ok(())
     }
@@ -1353,7 +1354,10 @@ fn setup_fixture(threshold: u32, per_intent: i128, daily: i128, exposure: i128) 
     let mut backend = SimBackend::new(env.clone(), treasury.clone());
     let admins = Vec::from_array(&env, [admin1.clone(), admin2.clone()]);
     let operators = Vec::from_array(&env, [operator1.clone(), operator2.clone()]);
-    let rails = Vec::from_array(&env, [rail]);
+    let rails = RailSlots {
+        cctp: Some(rail),
+        ..Default::default()
+    };
 
     backend.reset_call_meter();
     exec_constructor(&mut backend, admins, operators, epoch.clone(), rails).unwrap();
@@ -1457,7 +1461,10 @@ fn e01_b1_constructor_validation_auth_and_events() {
             Vec::from_array(&env, [admin.clone()]),
             Vec::from_array(&env, [operator.clone()]),
             epoch.clone(),
-            Vec::from_array(&env, [rail.clone()]),
+            RailSlots {
+                cctp: Some(rail.clone()),
+                ..Default::default()
+            },
         ),
         Err(ContractError::Auth)
     );
@@ -1469,7 +1476,10 @@ fn e01_b1_constructor_validation_auth_and_events() {
         Vec::from_array(&env, [admin.clone()]),
         Vec::from_array(&env, [operator.clone()]),
         epoch.clone(),
-        Vec::from_array(&env, [rail.clone()]),
+        RailSlots {
+            cctp: Some(rail.clone()),
+            ..Default::default()
+        },
     )
     .unwrap();
     assert_eq!(backend.events.len(), 1);
@@ -1490,7 +1500,10 @@ fn e01_b1_constructor_validation_auth_and_events() {
             Vec::new(&env),
             Vec::from_array(&env, [operator.clone()]),
             epoch.clone(),
-            Vec::from_array(&env, [rail.clone()]),
+            RailSlots {
+                cctp: Some(rail.clone()),
+                ..Default::default()
+            },
         ),
         Err(ContractError::Auth)
     );
@@ -1500,7 +1513,10 @@ fn e01_b1_constructor_validation_auth_and_events() {
             Vec::from_array(&env, [admin.clone()]),
             Vec::from_array(&env, [admin.clone()]),
             epoch.clone(),
-            Vec::from_array(&env, [rail.clone()]),
+            RailSlots {
+                cctp: Some(rail.clone()),
+                ..Default::default()
+            },
         ),
         Err(ContractError::Auth)
     );
@@ -1510,12 +1526,15 @@ fn e01_b1_constructor_validation_auth_and_events() {
             Vec::from_array(&env, [admin.clone(), admin.clone()]),
             Vec::from_array(&env, [operator.clone()]),
             epoch.clone(),
-            Vec::from_array(&env, [rail.clone()]),
+            RailSlots {
+                cctp: Some(rail.clone()),
+                ..Default::default()
+            },
         ),
         Err(ContractError::Auth)
     );
 
-    // >8 admins or >4 rails rejected
+    // >8 admins or no rails rejected
     let nine_admins = Vec::from_array(
         &env,
         [
@@ -1536,7 +1555,10 @@ fn e01_b1_constructor_validation_auth_and_events() {
             nine_admins,
             Vec::from_array(&env, [operator]),
             epoch,
-            Vec::from_array(&env, [rail]),
+            RailSlots {
+                cctp: Some(rail),
+                ..Default::default()
+            },
         ),
         Err(ContractError::Auth)
     );
@@ -1866,7 +1888,10 @@ fn gov_09_rail_swap_after_approval_voids_dispatch() {
     exec_set_rails(
         &mut f.backend,
         f.admin1.clone(),
-        Vec::from_array(&f.env, [new_rail]),
+        RailSlots {
+            cctp: Some(new_rail),
+            ..Default::default()
+        },
     )
     .unwrap();
     assert_eq!(
@@ -1883,7 +1908,10 @@ fn gov_09_rail_swap_between_approval_and_reserve_blocks_reserve() {
     let deadline = NOW_TS + 120;
     let intent = make_intent(&f, 12, 10_000_000, deadline);
     call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline).unwrap();
-    let rails = Vec::from_array(&f.env, [make_contract_addr(&f.env, 77)]);
+    let rails = RailSlots {
+        cctp: Some(make_contract_addr(&f.env, 77)),
+        ..Default::default()
+    };
     exec_set_rails(&mut f.backend, f.admin1.clone(), rails).unwrap();
     // A later approval cannot join one given for the old rails.
     assert_eq!(
@@ -1894,7 +1922,10 @@ fn gov_09_rail_swap_between_approval_and_reserve_blocks_reserve() {
     let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
     let intent = make_intent(&f, 13, 10_000_000, deadline);
     call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline).unwrap();
-    let rails = Vec::from_array(&f.env, [make_contract_addr(&f.env, 77)]);
+    let rails = RailSlots {
+        cctp: Some(make_contract_addr(&f.env, 77)),
+        ..Default::default()
+    };
     exec_set_rails(&mut f.backend, f.admin1.clone(), rails).unwrap();
     assert_eq!(
         call_reserve(&mut f.backend, f.operator1.clone(), intent),
@@ -1906,7 +1937,10 @@ fn gov_09_rail_swap_between_approval_and_reserve_blocks_reserve() {
 fn gov_09_rail_swap_needs_the_configured_quorum() {
     let (mut f, _) = gov02_setup();
     let (a1, a2) = (f.admin1.clone(), f.admin2.clone());
-    let rails = Vec::from_array(&f.env, [make_contract_addr(&f.env, 77)]);
+    let rails = RailSlots {
+        cctp: Some(make_contract_addr(&f.env, 77)),
+        ..Default::default()
+    };
     assert_eq!(
         exec_set_rails(&mut f.backend, a1.clone(), rails.clone()),
         Err(ContractError::Auth)
@@ -1970,7 +2004,10 @@ fn gov_04_guardian_pauses_one_route_and_nothing_else() {
         exec_set_rails(
             &mut f.backend,
             guardian.clone(),
-            Vec::from_array(&f.env, [make_contract_addr(&f.env, 77)])
+            RailSlots {
+                cctp: Some(make_contract_addr(&f.env, 77)),
+                ..Default::default()
+            }
         ),
         Err(ContractError::Auth)
     );
@@ -2034,13 +2071,11 @@ fn gov_05_route_pause_blocks_new_risk_on_that_route_only() {
     exec_set_rails(
         &mut f.backend,
         f.admin1.clone(),
-        Vec::from_array(
-            &f.env,
-            [
-                make_contract_addr(&f.env, 40),
-                make_contract_addr(&f.env, 41),
-            ],
-        ),
+        RailSlots {
+            cctp: Some(make_contract_addr(&f.env, 40)),
+            oft: Some(make_contract_addr(&f.env, 41)),
+            its: None,
+        },
     )
     .unwrap();
 
@@ -2395,14 +2430,20 @@ fn a11_set_rails_rejects_guardian_as_rail() {
         exec_set_rails(
             &mut f.backend,
             f.admin1.clone(),
-            Vec::from_array(&f.env, [guardian])
+            RailSlots {
+                cctp: Some(guardian),
+                ..Default::default()
+            }
         ),
         Err(ContractError::Auth)
     );
     exec_set_rails(
         &mut f.backend,
         f.admin1.clone(),
-        Vec::from_array(&f.env, [rail]),
+        RailSlots {
+            cctp: Some(rail),
+            ..Default::default()
+        },
     )
     .unwrap();
 }
@@ -3505,7 +3546,7 @@ fn rehearsal_snapshot(b: &SimBackend, asset: &Bytes) -> BTreeMap<String, String>
     let mut m = BTreeMap::new();
     m.insert("admins".into(), list(&b.admins));
     m.insert("operators".into(), list(&b.operators));
-    m.insert("rails".into(), list(&b.rails));
+    m.insert("rails".into(), format!("{:?}", b.rails));
     m.insert("guardians".into(), list(&b.guardians));
     m.insert("rails_rev".into(), b.rails_rev.to_string());
     m.insert("route_mask".into(), b.route_mask.to_string());
@@ -3944,10 +3985,25 @@ fn gov_12_rolling_window_counts_dispatch_and_holds_with_exclusive_left_edge() {
     );
 }
 
+// AUD-38 / D-079(a): a new treasury has the window on; midnight does not reset the daily cap.
 #[test]
-fn gov_12_without_the_rolling_window_the_utc_day_reset_applies() {
+fn aud_38_the_rolling_window_is_on_by_default_at_reserve_and_dispatch() {
     let mut f = setup_fixture(1, 700_000_000, 1_000_000_000, 5_000_000_000);
     extend_policy_window(&mut f);
+    let a = hold_at(&mut f, 170, 600_000_000).unwrap();
+    exec_dispatch(&mut f.backend, f.operator1.clone(), a).unwrap();
+    f.backend.timestamp = NOW_TS + 86_399; // next UTC day
+    assert_eq!(
+        hold_at(&mut f, 171, 500_000_000).err(),
+        Some(ContractError::Budget)
+    );
+}
+
+#[test]
+fn gov_12_with_the_window_switched_off_the_utc_day_reset_applies() {
+    let mut f = setup_fixture(1, 700_000_000, 1_000_000_000, 5_000_000_000);
+    extend_policy_window(&mut f);
+    exec_set_rolling(&mut f.backend, f.admin1.clone(), false).unwrap();
     let a = hold_at(&mut f, 170, 600_000_000).unwrap();
     exec_dispatch(&mut f.backend, f.operator1.clone(), a).unwrap();
     f.backend.timestamp = NOW_TS + 86_399; // next UTC day
@@ -4256,7 +4312,8 @@ fn risk_fixture() -> Fixture {
         weekly: 0,
         monthly: 0,
     };
-    // Refused until the rolling window is on.
+    // Refused while the rolling window is off.
+    exec_set_rolling(&mut f.backend, f.admin1.clone(), false).unwrap();
     assert_eq!(apply_limits(&mut f, &limits), Err(ContractError::State));
     exec_set_rolling(&mut f.backend, f.admin1.clone(), true).unwrap();
     apply_limits(&mut f, &limits).unwrap();
@@ -4670,4 +4727,44 @@ fn rotated_out_admin_approvals_stop_counting() {
         exec_dispatch(&mut f.backend, f.operator1.clone(), held),
         Err(ContractError::Approval)
     );
+}
+
+// AUD-38: the on-chain backend itself, not the mock, defaults the window on.
+#[test]
+fn aud_38_a_newly_constructed_contract_has_the_rolling_window_on() {
+    use crate::storage::SorobanBackend;
+    use crate::TreasuryPolicy;
+    let env = Env::default();
+    env.mock_all_auths();
+    let admins = Vec::from_array(&env, [make_account(&env, 1)]);
+    let operators = Vec::from_array(&env, [make_account(&env, 2)]);
+    let epoch = BytesN::from_array(&env, &[7u8; 32]);
+    let rails = RailSlots {
+        cctp: Some(make_contract_addr(&env, 9)),
+        ..Default::default()
+    };
+    let id = env.register(TreasuryPolicy, (admins, operators, epoch, rails));
+    env.as_contract(&id, || {
+        assert!(SorobanBackend::new(&env).rolling_on().unwrap());
+    });
+}
+
+// AUD-37: the quorum payload the API signs over is this XDR (see tests/e06/B01.rs).
+#[test]
+fn aud_37_rail_slots_xdr_matches_the_api_encoding() {
+    let env = Env::default();
+    let rail = Address::from_str(
+        &env,
+        "CAEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQTD2L",
+    );
+    let slots = RailSlots {
+        oft: Some(rail),
+        ..Default::default()
+    };
+    let hex: String = slots
+        .to_xdr(&env)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(hex, "0000001100000001000000030000000f0000000463637470000000010000000f0000000369747300000000010000000f000000036f66740000000012000000010909090909090909090909090909090909090909090909090909090909090909");
 }

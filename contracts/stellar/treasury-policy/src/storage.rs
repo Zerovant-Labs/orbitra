@@ -2,13 +2,13 @@ use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     contracterror, contractevent, contracttype, symbol_short,
     token::TokenClient,
+    xdr::ToXdr,
     Address, Bytes, BytesN, Env, IntoVal, InvokeError, Symbol, Val, Vec,
 };
 
 pub const MAX_ADMINS: u32 = 8;
 pub const MAX_OPERATORS: u32 = 8;
 pub const MAX_GUARDIANS: u32 = 4;
-pub const MAX_RAILS: u32 = 4;
 pub const MAX_LIST_ENTRIES: u32 = 8;
 pub const MAX_ASSET_BYTES: u32 = 150;
 pub const MAX_BENEFICIARY_BYTES: u32 = 64;
@@ -98,6 +98,27 @@ pub struct Rules {
     pub minimum: i128,
     pub threshold: u32,
     pub approvers: Vec<Address>,
+}
+
+/// AUD-37: one optional rail contract per outbound route, so a rail can never move to another route
+/// by its position in a list.
+#[contracttype]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RailSlots {
+    pub cctp: Option<Address>,
+    pub oft: Option<Address>,
+    pub its: Option<Address>,
+}
+
+impl RailSlots {
+    /// The wired rail contracts, for the uniqueness and role-separation checks.
+    pub fn wired(&self, env: &Env) -> Vec<Address> {
+        let mut out = Vec::new(env);
+        for rail in [&self.cctp, &self.oft, &self.its].into_iter().flatten() {
+            out.push_back(rail.clone());
+        }
+        out
+    }
 }
 
 /// GOV-02: a queued policy version. Loosening waits `LOOSEN_DELAY_SECS`; tightening is immediate
@@ -518,8 +539,8 @@ pub trait PolicyBackend {
     fn set_admins(&mut self, admins: &Vec<Address>) -> Result<(), ContractError>;
     fn get_operators(&self) -> Result<Vec<Address>, ContractError>;
     fn set_operators(&mut self, operators: &Vec<Address>) -> Result<(), ContractError>;
-    fn get_rails(&self) -> Result<Vec<Address>, ContractError>;
-    fn set_rails(&mut self, rails: &Vec<Address>) -> Result<(), ContractError>;
+    fn get_rails(&self) -> Result<RailSlots, ContractError>;
+    fn set_rails(&mut self, rails: &RailSlots) -> Result<(), ContractError>;
     fn get_epoch(&self) -> Result<BytesN<32>, ContractError>;
     fn set_epoch(&mut self, epoch: &BytesN<32>) -> Result<(), ContractError>;
     fn get_current_version(&self) -> Result<u32, ContractError>;
@@ -831,11 +852,11 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
         Ok(())
     }
 
-    fn get_rails(&self) -> Result<Vec<Address>, ContractError> {
+    fn get_rails(&self) -> Result<RailSlots, ContractError> {
         Ok(get_rails(self.env))
     }
 
-    fn set_rails(&mut self, rails: &Vec<Address>) -> Result<(), ContractError> {
+    fn set_rails(&mut self, rails: &RailSlots) -> Result<(), ContractError> {
         self.env.storage().instance().set(&DataKey::Rails, rails);
         Ok(())
     }
@@ -1057,7 +1078,7 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             .storage()
             .instance()
             .get(&DataKey::RollOn)
-            .unwrap_or(false))
+            .unwrap_or(true))
     }
 
     fn set_rolling_on(&mut self, on: bool) -> Result<(), ContractError> {
@@ -1598,11 +1619,11 @@ pub fn get_operators(env: &Env) -> Vec<Address> {
         .unwrap_or_else(|| Vec::new(env))
 }
 
-pub fn get_rails(env: &Env) -> Vec<Address> {
+pub fn get_rails(env: &Env) -> RailSlots {
     env.storage()
         .instance()
         .get(&DataKey::Rails)
-        .unwrap_or_else(|| Vec::new(env))
+        .unwrap_or_default()
 }
 
 pub fn get_epoch(env: &Env) -> BytesN<32> {
@@ -2100,13 +2121,14 @@ pub fn compute_state_commitment<B: PolicyBackend>(
         backend.get_admins()?,
         backend.get_operators()?,
         backend.get_guardians()?,
-        backend.get_rails()?,
     ] {
         buf.extend_from_array(&list.len().to_be_bytes());
         for a in list.iter() {
             push_address(&mut buf, &a);
         }
     }
+    // The slot struct, not a list, so moving a rail to another route changes the commitment.
+    buf.append(&backend.get_rails()?.to_xdr(&env));
     buf.extend_from_array(&backend.cfg_threshold()?.to_be_bytes());
     buf.extend_from_array(&backend.admins_version()?.to_be_bytes());
     buf.extend_from_array(&backend.rails_rev()?.to_be_bytes());
