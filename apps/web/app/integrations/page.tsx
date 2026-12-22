@@ -44,7 +44,7 @@ export default function IntegrationsPage() {
     .filter((r): r is NonNullable<typeof r> => Boolean(r));
 
   return (
-    <main id="main-content" tabIndex={-1}>
+    <div>
       <PubSub
         kicker="Integrations"
         badges={
@@ -177,6 +177,6 @@ export default function IntegrationsPage() {
           </AlertBox>
         )}
       </div>
-    </main>
+    </div>
   );
 }

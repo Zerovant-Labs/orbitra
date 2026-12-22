@@ -191,7 +191,9 @@ export function AppFrame({
     openWalletPicker,
     closeWalletPicker,
   } = useTreasury();
-  const dataPending = false;
+  // Onboarding keeps its forms mounted; every other screen waits for the first answer from the API.
+  const dataPending = state.load.status === "loading" && pathname !== "/app/onboarding";
+  const loadFailed = state.load.status === "error" && pathname !== "/app/onboarding";
 
   const roleSelectId = useId();
   const netSelectId = useId();
@@ -244,7 +246,7 @@ export function AppFrame({
           type="button"
           className="workspace-picker"
           onClick={() => setPickerOpen(true)}
-          aria-label="Switch treasury"
+          aria-label={`${treasuryName} ${isLocal ? "Fixture workspace" : "Testnet workspace"}, switch treasury`}
         >
           <span className="workspace-letter">{treasuryName.slice(0, 1).toUpperCase()}</span>
           <div>
@@ -342,7 +344,7 @@ export function AppFrame({
               className="avatar"
               aria-label={
                 state.walletConnected
-                  ? `Wallet status: ${state.activeNetwork}`
+                  ? `${state.role.slice(0, 2)}, wallet status: ${state.activeNetwork}`
                   : "Wallet status: disconnected"
               }
               onClick={() => router.push("/app/settings")}
@@ -465,7 +467,7 @@ export function AppFrame({
                 <div className="between wraprow">
                   <div className="flex wraprow">
                     <Pill tone="brand">TESTNET</Pill>
-                    <span className="small">
+                    <span className="small" style={{ overflowWrap: "anywhere" }}>
                       {state.sessionAuthenticated
                         ? `Signed in as ${state.activeAddress} (${state.role})`
                         : "Sign in with Varial (formerly Freighter) or MetaMask to access live treasury state."}
@@ -494,9 +496,27 @@ export function AppFrame({
                 }
               />
             ) : null}
+            {state.load.failed.length > 0 ? (
+              <FeedbackBanner
+                stateKey="partial"
+                nextStep={`Could not load: ${state.load.failed.join(", ")}. Those records may be missing or out of date. Refresh before relying on them.`}
+              />
+            ) : null}
+            {state.load.forbidden.length > 0 ? (
+              <FeedbackBanner stateKey="forbidden" nextStep={`Your role cannot read: ${state.load.forbidden.join(", ")}.`} />
+            ) : null}
           </div>
 
-          {requireMembership && !membershipValid ? (
+          {dataPending ? (
+            <PageSkeleton label={SCREEN_STATES.loading} stats={pathname === "/app"} />
+          ) : loadFailed ? (
+            <section className="card stack">
+              <FeedbackBanner stateKey="error" nextStep="The Orbitra service did not answer. Retry or check Service status." />
+              <div>
+                <Button onClick={() => window.location.reload()}>Try again</Button>
+              </div>
+            </section>
+          ) : requireMembership && !membershipValid ? (
             <section className="card" aria-labelledby="membership-gate-h">
               <div className="empty">
                 <div className="iconbox">
@@ -535,8 +555,8 @@ export function AppFrame({
                 </ButtonLink>
               </div>
             </section>
-          ) : state.simulatedState === "loading" || dataPending ? (
-            <PageSkeleton label={dataPending ? SCREEN_STATES.loading : undefined} stats={pathname === "/app"} />
+          ) : state.simulatedState === "loading" ? (
+            <PageSkeleton stats={pathname === "/app"} />
           ) : state.simulatedState === "error" ? (
             <section className="card stack">
               <FeedbackBanner stateKey="error" nextStep="Retry loading or check /status for service health." />
@@ -582,6 +602,7 @@ export function AppFrame({
                   e.preventDefault();
                   switchTreasury(t.id);
                   setPickerOpen(false);
+                  setDrawerOpen(false);
                 }}
                 aria-current={t.id === state.activeTreasuryId ? "true" : undefined}
               >

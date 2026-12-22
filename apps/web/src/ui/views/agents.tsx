@@ -88,7 +88,7 @@ export function AgentsView() {
         <div className="stack">
 {state.simulatedState === "stale" ? <StatusNotice kind="stale" nextStep="Refresh before signing." /> : null}
 {state.role === "PUBLIC" && state.walletConnected ? <StatusNotice kind="denied" nextStep="Ask an administrator for a role that can change this screen.">Your role is read-only here.</StatusNotice> : null}
-{unknownSubmission ? <StatusNotice kind="interrupted">A submission for this treasury is unresolved (LOCAL fixture).</StatusNotice> : null}
+{unknownSubmission ? <StatusNotice kind="interrupted">A submission for this treasury is unresolved{state.mode === "LOCAL" ? " (LOCAL fixture)" : ""}.</StatusNotice> : null}
 {recoverableCount > 0 ? <StatusNotice kind="recovery">{recoverableCount} funded claim(s) remain recoverable by their beneficiary.</StatusNotice> : null}
           {feedback && !feedback.allowed ? <GuardedNotice guardResult={feedback} /> : null}
 

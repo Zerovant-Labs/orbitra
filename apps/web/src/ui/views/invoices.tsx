@@ -216,7 +216,7 @@ export function InvoicesView() {
           </button>
         </Card>
         <Card labelledBy="inv-import-h">
-          <CardHead title="Import (CSV)" id="inv-import-h" desc={`Columns: ${CSV_COLUMNS.join(",")}. Rows match existing payables by normalized supplier and invoice number.`} />
+          <CardHead title="Import (CSV)" id="inv-import-h" desc={`Columns: ${CSV_COLUMNS.join(", ")}. Rows match existing payables by normalized supplier and invoice number.`} />
           <label htmlFor="inv-csv" className="small">CSV rows</label>
           <textarea id="inv-csv" rows={4} value={csv} onChange={(e) => setCsv(e.target.value)} />
           <div className="flex wraprow" style={{ marginTop: 8 }}>

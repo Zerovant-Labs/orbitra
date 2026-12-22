@@ -339,7 +339,7 @@ export function AlertBox({
 }
 
 const STATUS_NOTICE: Record<"stale" | "interrupted" | "recovery" | "denied", { title: string; tone: "warn" | "error" | ""; role: "status" | "alert" }> = {
-  stale: { title: "Data may be stale (LOCAL fixture)", tone: "warn", role: "status" },
+  stale: { title: "Data may be stale", tone: "warn", role: "status" },
   interrupted: { title: "Checking the original transaction", tone: "warn", role: "status" },
   recovery: { title: "Recovery in progress", tone: "", role: "status" },
   denied: { title: "Access denied", tone: "error", role: "alert" },

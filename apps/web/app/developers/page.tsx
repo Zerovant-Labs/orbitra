@@ -40,7 +40,7 @@ export default function DevelopersPage() {
   const isTestnet = mode === "TESTNET";
 
   return (
-    <main id="main-content" tabIndex={-1}>
+    <div>
       <PubSub
         kicker="Developers"
         badges={
@@ -145,6 +145,6 @@ export default function DevelopersPage() {
           </Card>
         </section>
       </div>
-    </main>
+    </div>
   );
 }

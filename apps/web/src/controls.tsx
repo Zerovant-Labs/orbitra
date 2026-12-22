@@ -667,11 +667,11 @@ export function WorkspaceConfirmationHost() {
       }}
       assetLabel={intentBundle ? `${intentDisplayMeta?.symbol ?? "USDC"} (${intentBundle.asset})` : undefined}
       amountDisplay={
-        intentBundle && intentDisplayMeta
+        intentBundle?.sourceGross && intentDisplayMeta
           ? `${formatAtomicAmount(intentBundle.sourceGross, intentDisplayMeta.decimals)} ${intentDisplayMeta.symbol} (${intentBundle.sourceGross})`
           : undefined
       }
-      beneficiaryDisplay={intentBundle?.beneficiary}
+      beneficiaryDisplay={intentBundle?.beneficiary || undefined}
       eip1193Provider={evmProvider}
       existingUnknownTxHash={state.unknownTxHashes[prepared.id] ?? null}
       signAndBroadcast={signAndBroadcastPrepared}

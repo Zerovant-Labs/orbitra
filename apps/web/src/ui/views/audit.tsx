@@ -158,7 +158,7 @@ export function PublicVerifyView({ receiptId }: { receiptId: string }) {
   const kind = typeof outcome === "string" ? outcome : outcome.kind;
   const shown = typeof outcome === "object" && outcome.kind === "SHOWN" ? outcome.projection : null;
   return (
-    <main className="stack" style={{ maxWidth: 640, margin: "48px auto", padding: "0 20px" }}>
+    <div className="stack" style={{ maxWidth: 640, margin: "48px auto", padding: "0 20px" }}>
       <h1>Receipt verification</h1>
       <p role="status">{VERIFY_COPY[kind]}</p>
       {shown ? (
@@ -182,6 +182,6 @@ export function PublicVerifyView({ receiptId }: { receiptId: string }) {
         </dl>
       ) : null}
       <p className="small">Transactions on public chains are visible to anyone who knows where to look. This view hides names, invoice details and links, but it cannot hide on-chain activity.</p>
-    </main>
+    </div>
   );
 }

@@ -61,7 +61,7 @@ export default function HowItWorksPage() {
     .filter((r): r is NonNullable<typeof r> => Boolean(r));
 
   return (
-    <main id="main-content" tabIndex={-1}>
+    <div>
       <PubSub
         kicker="How it works"
         badges={
@@ -115,6 +115,6 @@ export default function HowItWorksPage() {
           </div>
         </div>
       </div>
-    </main>
+    </div>
   );
 }

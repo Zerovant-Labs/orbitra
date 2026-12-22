@@ -11,8 +11,10 @@ import {
   useTreasury,
   type ActionGuardResult,
   type NetworkId,
+  NOT_REPORTED,
+  shownStatus,
 } from "../../client";
-import { planSigningResume } from "../../session";
+import { DEFAULT_TERMINAL_STATUSES, planSigningResume } from "../../session";
 import { AppFrame } from "../app-shell";
 import {
   AlertBox,
@@ -103,6 +105,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
   }
 
   const isUnknown = bundle.intent.status === "SUBMISSION_UNKNOWN";
+  const isFinal = DEFAULT_TERMINAL_STATUSES.has(bundle.intent.status);
   const routeMeta = getRouteMeta(bundle.route);
   const assetDisplay = resolveAssetDisplay(bundle.asset, bundle.route);
   const nextPhase = bundle.intent.status === "AUTHORIZED" ? "RESERVE" : "DISPATCH";
@@ -151,13 +154,17 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
         ) : null}
 
         <div className="app-headerline" style={{ marginBottom: 0 }}>
-          <Badge status={bundle.intent.status} />
+          <Badge status={shownStatus(bundle)} />
           <span className="mono">{bundle.intent.id}</span>
         </div>
 
         <Card labelledBy="td-amount-h">
           <CardHead title="Amount" id="td-amount-h" />
-          <RawAmount amount={bundle.sourceGross} decimals={assetDisplay.decimals} symbol={assetDisplay.symbol} />
+          {bundle.sourceGross ? (
+            <RawAmount amount={bundle.sourceGross} decimals={assetDisplay.decimals} symbol={assetDisplay.symbol} />
+          ) : (
+            <p className="small">{NOT_REPORTED}</p>
+          )}
           <div style={{ marginTop: 12 }}>
             <Kv label="Actual fee">
               <span className="num">
@@ -278,7 +285,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
             <Card labelledBy="td-action-h">
               <CardHead title="Action" id="td-action-h" />
               <Kv label="Action"><code>{bundle.action}</code></Kv>
-              <Kv label="Beneficiary"><code>{bundle.beneficiary}</code></Kv>
+              <Kv label="Beneficiary"><code>{bundle.beneficiary || NOT_REPORTED}</code></Kv>
             </Card>
 
             <Card>
@@ -290,7 +297,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                 <button
                   type="button"
                   className="btn primary"
-                  disabled={!prepGuard.allowed || isUnknown}
+                  disabled={!prepGuard.allowed || isUnknown || isFinal}
                   onClick={() => setFeedback(prepareIntentOperation(bundle.intent.id, nextPhase))}
                 >
                   Prepare transaction
@@ -298,7 +305,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                 <button
                   type="button"
                   className="btn"
-                  disabled={!submitGuard.allowed || isUnknown}
+                  disabled={!submitGuard.allowed || isUnknown || isFinal}
                   onClick={() => setFeedback(prepareIntentOperation(bundle.intent.id, "DISPATCH"))}
                 >
                   Submit reference
@@ -306,7 +313,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                 <button
                   type="button"
                   className="btn danger"
-                  disabled={!cancelGuard.allowed || isUnknown}
+                  disabled={!cancelGuard.allowed || isUnknown || isFinal}
                   onClick={() => setFeedback(cancelTransferIntent(bundle.intent.id, cancelReason))}
                 >
                   Cancel intent

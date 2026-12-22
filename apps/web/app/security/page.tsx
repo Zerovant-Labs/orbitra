@@ -24,7 +24,7 @@ export default function SecurityPage() {
   const mode = getOrbitraMode();
 
   return (
-    <main id="main-content" tabIndex={-1}>
+    <div>
       <PubSub
         kicker="Security"
         badges={
@@ -100,6 +100,6 @@ export default function SecurityPage() {
           </div>
         </Card>
       </div>
-    </main>
+    </div>
   );
 }

@@ -15,7 +15,7 @@ export default function Status() {
   const mode = getOrbitraMode();
   const routes = getCanonicalRoutes(mode);
   return (
-    <main id="main-content" tabIndex={-1}>
+    <div>
       <PubSub
         kicker="Service status"
         title="Service status"
@@ -23,6 +23,6 @@ export default function Status() {
         actions={<BtnLink href="/demo">Published proof records</BtnLink>}
       />
       <StatusConsole mode={mode} routes={routes} />
-    </main>
+    </div>
   );
 }
