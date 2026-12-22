@@ -1633,7 +1633,9 @@ pub mod scope {
             return Err(PlannerError::policy_denied("Asset is not allowlisted."));
         }
         if s.grant_asset != s.asset {
-            return Err(PlannerError::policy_denied("Grant is for a different asset."));
+            return Err(PlannerError::policy_denied(
+                "Grant is for a different asset.",
+            ));
         }
         if !m.networks.contains(&s.network) {
             return Err(PlannerError::policy_denied("Network is not allowlisted."));
@@ -1676,7 +1678,9 @@ pub mod purchase {
             now_secs: u64,
         ) -> Result<(), PlannerError> {
             if b.order_digest != order_digest {
-                return Err(PlannerError::policy_denied("Order digest does not match binding."));
+                return Err(PlannerError::policy_denied(
+                    "Order digest does not match binding.",
+                ));
             }
             if now_secs >= b.expires_at_secs {
                 return Err(PlannerError::policy_denied("Purchase binding has expired."));
@@ -1684,10 +1688,14 @@ pub mod purchase {
             if parse_amount(total_debit, "purchase.totalDebit")?
                 > parse_amount(&b.max_total_debit, "purchase.maxTotalDebit")?
             {
-                return Err(PlannerError::policy_denied("Total debit exceeds bound ceiling."));
+                return Err(PlannerError::policy_denied(
+                    "Total debit exceeds bound ceiling.",
+                ));
             }
             if !self.consumed.insert(b.order_digest.clone()) {
-                return Err(PlannerError::policy_denied("Purchase binding already consumed."));
+                return Err(PlannerError::policy_denied(
+                    "Purchase binding already consumed.",
+                ));
             }
             Ok(())
         }
@@ -1740,13 +1748,16 @@ pub mod decision {
         resp: Option<&Response>,
     ) -> Result<Verdict, PlannerError> {
         let r = resp.ok_or_else(|| PlannerError::policy_denied("Missing decision; blocked."))?;
-        if r.actor != actor || r.rule_revision != rule_revision || r.intent_digest != intent_digest {
+        if r.actor != actor || r.rule_revision != rule_revision || r.intent_digest != intent_digest
+        {
             return Err(PlannerError::policy_denied(
                 "Decision actor, rule revision or intent does not match.",
             ));
         }
         if r.tag != tag(key, &r.actor, r.rule_revision, &r.intent_digest, r.verdict) {
-            return Err(PlannerError::policy_denied("Decision is unsigned or forged."));
+            return Err(PlannerError::policy_denied(
+                "Decision is unsigned or forged.",
+            ));
         }
         Ok(r.verdict)
     }
@@ -1770,7 +1781,10 @@ pub mod department {
 
     impl Budget {
         pub fn new(limit: &str) -> Result<Self, PlannerError> {
-            Ok(Self { limit: parse_amount(limit, "department.limit")?, reserved: 0 })
+            Ok(Self {
+                limit: parse_amount(limit, "department.limit")?,
+                reserved: 0,
+            })
         }
 
         pub fn remaining(&self) -> u128 {
@@ -1822,14 +1836,18 @@ pub mod defense {
         match a {
             Action::FreezeRoute { route, trigger } => {
                 if *route != g.route || *trigger != g.trigger {
-                    return Err(PlannerError::policy_denied("Freeze route or trigger not preauthorized."));
+                    return Err(PlannerError::policy_denied(
+                        "Freeze route or trigger not preauthorized.",
+                    ));
                 }
                 if now_secs < g.granted_at_secs || now_secs - g.granted_at_secs >= g.ttl_secs {
                     return Err(PlannerError::policy_denied("Defense grant expired."));
                 }
                 Ok(())
             }
-            _ => Err(PlannerError::policy_denied("Action is outside preauthorized defense.")),
+            _ => Err(PlannerError::policy_denied(
+                "Action is outside preauthorized defense.",
+            )),
         }
     }
 }
@@ -1864,7 +1882,13 @@ pub mod sequence {
 
     impl Gate {
         pub fn new(key: &[u8], epoch: u64, destination: &str) -> Self {
-            Self { key: key.to_vec(), epoch, destination: destination.to_owned(), next_seq: 1, last: None }
+            Self {
+                key: key.to_vec(),
+                epoch,
+                destination: destination.to_owned(),
+                next_seq: 1,
+                last: None,
+            }
         }
 
         /// Returns the result for the message; an exact duplicate of the last accepted message returns the prior result.
@@ -1883,7 +1907,9 @@ pub mod sequence {
                     if prev == m {
                         return Ok(prior.clone());
                     }
-                    return Err(PlannerError::policy_denied("Sequence reused with different terms."));
+                    return Err(PlannerError::policy_denied(
+                        "Sequence reused with different terms.",
+                    ));
                 }
             }
             if m.seq != self.next_seq {
@@ -1919,7 +1945,13 @@ pub mod compare {
         let mut groups: BTreeMap<Key, Vec<RailOption>> = BTreeMap::new();
         for o in opts {
             groups
-                .entry((o.asset.clone(), o.direction.clone(), o.action.clone(), o.finality.clone(), o.recovery_class.clone()))
+                .entry((
+                    o.asset.clone(),
+                    o.direction.clone(),
+                    o.action.clone(),
+                    o.finality.clone(),
+                    o.recovery_class.clone(),
+                ))
                 .or_default()
                 .push(o.clone());
         }
@@ -1927,7 +1959,9 @@ pub mod compare {
             .into_values()
             .filter(|g| g.len() >= 2)
             .map(|mut g| {
-                g.sort_by(|a, b| (a.total_cost, a.secs, &a.rail).cmp(&(b.total_cost, b.secs, &b.rail)));
+                g.sort_by(|a, b| {
+                    (a.total_cost, a.secs, &a.rail).cmp(&(b.total_cost, b.secs, &b.rail))
+                });
                 g
             })
             .collect()
@@ -1970,9 +2004,14 @@ pub mod provider_stats {
     }
 
     pub fn stats(provider: &str, rows: &[Row], now_secs: u64) -> Stats {
-        let mut s = Stats { window_secs: WINDOW_SECS, ..Stats::default() };
+        let mut s = Stats {
+            window_secs: WINDOW_SECS,
+            ..Stats::default()
+        };
         for r in rows.iter().filter(|r| {
-            r.provider == provider && r.submitted_at_secs <= now_secs && now_secs - r.submitted_at_secs < WINDOW_SECS
+            r.provider == provider
+                && r.submitted_at_secs <= now_secs
+                && now_secs - r.submitted_at_secs < WINDOW_SECS
         }) {
             s.submitted += 1;
             if r.delayed {
@@ -2062,7 +2101,11 @@ pub mod forecast {
 
     /// Sums of absolute errors (MAE = sum / n); integers keep the comparison exact. Cases of other assets are ignored.
     pub fn score(asset: &str, cases: &[Case]) -> Score {
-        let mut s = Score { n: 0, model_abs_err: 0, baseline_abs_err: 0 };
+        let mut s = Score {
+            n: 0,
+            model_abs_err: 0,
+            baseline_abs_err: 0,
+        };
         for c in cases.iter().filter(|c| c.asset == asset) {
             s.n += 1;
             s.model_abs_err += predict(c).abs_diff(c.actual);
@@ -2116,23 +2159,44 @@ pub mod mcp {
     ];
 
     const FORBIDDEN_ARG_KEYS: &[&str] = &[
-        "secret", "private_key", "seed", "mnemonic", "password", "token", "api_key", "path", "file", "url", "uri", "command",
+        "secret",
+        "private_key",
+        "seed",
+        "mnemonic",
+        "password",
+        "token",
+        "api_key",
+        "path",
+        "file",
+        "url",
+        "uri",
+        "command",
     ];
 
     /// Authorizes one tool call. Tool names are an exact allowlist; argument keys naming secrets, files or URLs are refused,
     /// as are values that look like URLs or file paths. Prompt text cannot widen this list.
     pub fn authorize(tool: &str, args: &[(&str, &str)]) -> Result<(), PlannerError> {
         if !TOOLS.contains(&tool) {
-            return Err(PlannerError::policy_denied("Tool is not in the read/propose allowlist."));
+            return Err(PlannerError::policy_denied(
+                "Tool is not in the read/propose allowlist.",
+            ));
         }
         for (k, v) in args {
             let key = k.to_ascii_lowercase();
             if FORBIDDEN_ARG_KEYS.iter().any(|f| key.contains(f)) {
-                return Err(PlannerError::policy_denied("Argument names a secret, file or URL capability."));
+                return Err(PlannerError::policy_denied(
+                    "Argument names a secret, file or URL capability.",
+                ));
             }
             let val = v.to_ascii_lowercase();
-            if val.contains("://") || val.starts_with('/') || val.starts_with("~/") || val.contains("..") {
-                return Err(PlannerError::policy_denied("Argument value looks like a URL or file path."));
+            if val.contains("://")
+                || val.starts_with('/')
+                || val.starts_with("~/")
+                || val.contains("..")
+            {
+                return Err(PlannerError::policy_denied(
+                    "Argument value looks like a URL or file path.",
+                ));
             }
         }
         Ok(())

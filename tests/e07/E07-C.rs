@@ -748,13 +748,23 @@ mod agt02 {
     use orbitra_agent::allowance::{enforce, view, Entry, HoldState};
 
     fn e(amount: &str, at: u64, state: HoldState) -> Entry {
-        Entry { amount: amount.into(), at_secs: at, state }
+        Entry {
+            amount: amount.into(),
+            at_secs: at,
+            state,
+        }
     }
 
     #[test]
     fn agt_02_rolling_allowance_cap_1000_with_990_leaves_10() {
         let now = 100_000;
-        let v = view("1000", 86_400, now, &[e("990", now - 10, HoldState::Committed)]).unwrap();
+        let v = view(
+            "1000",
+            86_400,
+            now,
+            &[e("990", now - 10, HoldState::Committed)],
+        )
+        .unwrap();
         assert_eq!(v.remaining, 10);
         assert!(enforce(&v, "10").is_ok());
         assert!(enforce(&v, "11").is_err());
@@ -787,7 +797,11 @@ mod agt03 {
 
     fn mandate(verified: bool) -> Mandate {
         Mandate {
-            merchants: vec![Merchant { alias: "acme".into(), recipient: R.into(), verified }],
+            merchants: vec![Merchant {
+                alias: "acme".into(),
+                recipient: R.into(),
+                verified,
+            }],
             assets: vec!["usdc".into()],
             networks: vec![NetworkId::Eip15511155111],
             actions: vec![Action::Transfer],
@@ -808,18 +822,32 @@ mod agt03 {
     fn agt_03_each_dimension_varied_separately_is_rejected() {
         let m = mandate(true);
         assert!(check(&m, &ok()).is_ok());
-        let mut s = ok(); s.merchant_alias = "acme2".into(); assert!(check(&m, &s).is_err());
-        let mut s = ok(); s.recipient = R.to_uppercase().replace("0X", "0x"); assert!(check(&m, &s).is_err());
-        let mut s = ok(); s.recipient = format!("{R} "); assert!(check(&m, &s).is_err());
-        let mut s = ok(); s.asset = "usdt".into(); s.grant_asset = "usdt".into(); assert!(check(&m, &s).is_err());
-        let mut s = ok(); s.network = NetworkId::StellarTestnet; assert!(check(&m, &s).is_err());
-        let mut s = ok(); s.action = Action::ReferenceDeposit; assert!(check(&m, &s).is_err());
+        let mut s = ok();
+        s.merchant_alias = "acme2".into();
+        assert!(check(&m, &s).is_err());
+        let mut s = ok();
+        s.recipient = R.to_uppercase().replace("0X", "0x");
+        assert!(check(&m, &s).is_err());
+        let mut s = ok();
+        s.recipient = format!("{R} ");
+        assert!(check(&m, &s).is_err());
+        let mut s = ok();
+        s.asset = "usdt".into();
+        s.grant_asset = "usdt".into();
+        assert!(check(&m, &s).is_err());
+        let mut s = ok();
+        s.network = NetworkId::StellarTestnet;
+        assert!(check(&m, &s).is_err());
+        let mut s = ok();
+        s.action = Action::ReferenceDeposit;
+        assert!(check(&m, &s).is_err());
     }
 
     #[test]
     fn agt_03_unverified_alias_and_wrong_asset_grant_rejected() {
         assert!(check(&mandate(false), &ok()).is_err());
-        let mut s = ok(); s.grant_asset = "usdt".into();
+        let mut s = ok();
+        s.grant_asset = "usdt".into();
         assert!(check(&mandate(true), &s).is_err());
     }
 }
@@ -828,7 +856,11 @@ mod agt05 {
     use orbitra_agent::purchase::{Binding, Ledger};
 
     fn b() -> Binding {
-        Binding { order_digest: "0xaa".into(), max_total_debit: "1000".into(), expires_at_secs: 500 }
+        Binding {
+            order_digest: "0xaa".into(),
+            max_total_debit: "1000".into(),
+            expires_at_secs: 500,
+        }
     }
 
     #[test]
@@ -854,7 +886,13 @@ mod agt06 {
 
     const K: &[u8] = b"test-key";
     fn resp(v: Verdict) -> Response {
-        Response { actor: "a1".into(), rule_revision: 7, intent_digest: "0xdd".into(), verdict: v, tag: tag(K, "a1", 7, "0xdd", v) }
+        Response {
+            actor: "a1".into(),
+            rule_revision: 7,
+            intent_digest: "0xdd".into(),
+            verdict: v,
+            tag: tag(K, "a1", 7, "0xdd", v),
+        }
     }
 
     #[test]
@@ -870,10 +908,12 @@ mod agt06 {
         assert!(verify(K, "a2", 7, "0xdd", Some(&r)).is_err());
         assert!(verify(K, "a1", 8, "0xdd", Some(&r)).is_err());
         assert!(verify(K, "a1", 7, "0xee", Some(&r)).is_err());
-        let mut unsigned = r.clone(); unsigned.tag = String::new();
+        let mut unsigned = r.clone();
+        unsigned.tag = String::new();
         assert!(verify(K, "a1", 7, "0xdd", Some(&unsigned)).is_err());
         // verdict flipped Block->Allow keeping the Block tag
-        let mut forged = resp(Verdict::Block); forged.verdict = Verdict::Allow;
+        let mut forged = resp(Verdict::Block);
+        forged.verdict = Verdict::Allow;
         assert!(verify(K, "a1", 7, "0xdd", Some(&forged)).is_err());
         assert!(verify(b"other", "a1", 7, "0xdd", Some(&r)).is_err());
         assert!(verify(K, "a1", 7, "0xdd", None).is_err());
@@ -909,10 +949,18 @@ mod agt12 {
     use orbitra_agent::defense::{authorize, Action, Grant};
 
     fn g() -> Grant {
-        Grant { route: "r1".into(), trigger: "provider_degraded".into(), granted_at_secs: 100, ttl_secs: 60 }
+        Grant {
+            route: "r1".into(),
+            trigger: "provider_degraded".into(),
+            granted_at_secs: 100,
+            ttl_secs: 60,
+        }
     }
     fn freeze(r: &str, t: &str) -> Action {
-        Action::FreezeRoute { route: r.into(), trigger: t.into() }
+        Action::FreezeRoute {
+            route: r.into(),
+            trigger: t.into(),
+        }
     }
 
     #[test]
@@ -937,7 +985,13 @@ mod agt13 {
 
     const K: &[u8] = b"k";
     fn m(epoch: u64, seq: u64, dest: &str, terms: &str) -> Message {
-        Message { epoch, seq, destination: dest.into(), terms_digest: terms.into(), tag: tag(K, epoch, seq, dest, terms) }
+        Message {
+            epoch,
+            seq,
+            destination: dest.into(),
+            terms_digest: terms.into(),
+            tag: tag(K, epoch, seq, dest, terms),
+        }
     }
 
     #[test]
@@ -954,7 +1008,9 @@ mod agt13 {
         assert!(g.accept(&m(3, 2, "D", "t"), "x").is_err());
         assert!(g.accept(&m(2, 1, "D", "t"), "x").is_err());
         assert!(g.accept(&m(3, 1, "E", "t"), "x").is_err());
-        let mut forged = m(3, 1, "D", "t"); forged.destination = "D".into(); forged.terms_digest = "t2".into();
+        let mut forged = m(3, 1, "D", "t");
+        forged.destination = "D".into();
+        forged.terms_digest = "t2".into();
         assert!(g.accept(&forged, "x").is_err());
         g.accept(&m(3, 1, "D", "t"), "r1").unwrap();
         assert!(g.accept(&m(3, 1, "D", "t-changed"), "x").is_err());
@@ -966,7 +1022,16 @@ mod liq10 {
     use orbitra_agent::compare::{comparable, RailOption};
 
     fn o(rail: &str, asset: &str, fin: &str, rec: &str, cost: u128, secs: u64) -> RailOption {
-        RailOption { rail: rail.into(), asset: asset.into(), direction: "out".into(), action: "TRANSFER".into(), finality: fin.into(), recovery_class: rec.into(), total_cost: cost, secs }
+        RailOption {
+            rail: rail.into(),
+            asset: asset.into(),
+            direction: "out".into(),
+            action: "TRANSFER".into(),
+            finality: fin.into(),
+            recovery_class: rec.into(),
+            total_cost: cost,
+            secs,
+        }
     }
 
     #[test]
@@ -998,7 +1063,12 @@ mod liq11 {
     use orbitra_agent::provider_stats::{stats, Outcome, Row, WINDOW_SECS};
 
     fn r(p: &str, age: u64, o: Outcome, delayed: bool) -> Row {
-        Row { provider: p.into(), submitted_at_secs: 10_000_000 - age, outcome: o, delayed }
+        Row {
+            provider: p.into(),
+            submitted_at_secs: 10_000_000 - age,
+            outcome: o,
+            delayed,
+        }
     }
 
     #[test]
@@ -1014,7 +1084,10 @@ mod liq11 {
         ];
         let s = stats("cctp", &rows, now);
         assert_eq!((s.submitted, s.delivered, s.action_complete), (5, 2, 1));
-        assert_eq!((s.delayed, s.unresolved, s.recovered, s.pending), (2, 1, 1, 1));
+        assert_eq!(
+            (s.delayed, s.unresolved, s.recovered, s.pending),
+            (2, 1, 1, 1)
+        );
         assert_eq!(s.window_secs, WINDOW_SECS);
         assert!(s.delivered + s.unresolved + s.recovered + s.pending == s.submitted);
     }
@@ -1022,7 +1095,10 @@ mod liq11 {
     #[test]
     fn liq_11_rows_outside_30_day_window_excluded() {
         let now = 10_000_000;
-        let rows = [r("cctp", WINDOW_SECS - 1, Outcome::Delivered, false), r("cctp", WINDOW_SECS, Outcome::Delivered, false)];
+        let rows = [
+            r("cctp", WINDOW_SECS - 1, Outcome::Delivered, false),
+            r("cctp", WINDOW_SECS, Outcome::Delivered, false),
+        ];
         assert_eq!(stats("cctp", &rows, now).submitted, 1);
     }
 }
@@ -1036,8 +1112,15 @@ mod liq06 {
         assert_eq!(g.probe("100", "0", "100", true, 0).unwrap(), None);
         assert_eq!(g.probe("99", "0", "100", true, 10).unwrap(), Some(1));
         assert_eq!(g.probe("90", "0", "100", true, 11).unwrap(), None);
-        assert_eq!(g.probe("90", "0", "100", true, 10 + COOLDOWN_SECS - 1).unwrap(), None);
-        assert_eq!(g.probe("90", "0", "100", true, 10 + COOLDOWN_SECS).unwrap(), Some(10));
+        assert_eq!(
+            g.probe("90", "0", "100", true, 10 + COOLDOWN_SECS - 1)
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            g.probe("90", "0", "100", true, 10 + COOLDOWN_SECS).unwrap(),
+            Some(10)
+        );
     }
 
     #[test]
@@ -1055,7 +1138,13 @@ mod liq09 {
     use orbitra_agent::forecast::{predict, score, Case};
 
     fn c(asset: &str, bal: i128, due: i128, alloc: i128, actual: i128) -> Case {
-        Case { asset: asset.into(), balance: bal, due_invoices: due, unsettled_allocations: alloc, actual }
+        Case {
+            asset: asset.into(),
+            balance: bal,
+            due_invoices: due,
+            unsettled_allocations: alloc,
+            actual,
+        }
     }
 
     #[test]
@@ -1065,7 +1154,11 @@ mod liq09 {
 
     #[test]
     fn liq_09_mae_vs_unchanged_baseline_per_asset() {
-        let cases = [c("u", 100, 30, 0, 70), c("u", 100, 20, 5, 90), c("v", 10, 0, 0, 500)];
+        let cases = [
+            c("u", 100, 30, 0, 70),
+            c("u", 100, 20, 5, 90),
+            c("v", 10, 0, 0, 500),
+        ];
         let s = score("u", &cases);
         assert_eq!((s.n, s.model_abs_err, s.baseline_abs_err), (2, 5, 40));
         assert!(s.beats_baseline());
@@ -1080,7 +1173,11 @@ mod liq12 {
     use orbitra_agent::forecast::Score;
 
     fn s(n: u64, m: u128, b: u128) -> Score {
-        Score { n, model_abs_err: m, baseline_abs_err: b }
+        Score {
+            n,
+            model_abs_err: m,
+            baseline_abs_err: b,
+        }
     }
 
     #[test]
@@ -1109,7 +1206,17 @@ mod agt11 {
 
     #[test]
     fn agt_11_privileged_signer_fs_url_and_secret_requests_denied() {
-        for t in ["approve_intent", "sign_transaction", "submit_intent", "pause_treasury", "read_file", "fetch_url", "read_secret", "grant_delegation", ""] {
+        for t in [
+            "approve_intent",
+            "sign_transaction",
+            "submit_intent",
+            "pause_treasury",
+            "read_file",
+            "fetch_url",
+            "read_secret",
+            "grant_delegation",
+            "",
+        ] {
             assert!(authorize(t, &[]).is_err(), "{t}");
         }
         assert!(authorize("read_balances", &[("private_key", "x")]).is_err());
@@ -1125,54 +1232,111 @@ mod rel15 {
     use orbitra_sdk::{FailureKind, OrbitraError, SDK_API_VERSION};
 
     fn err(status: u16, code: ErrorCode) -> OrbitraError {
-        OrbitraError::new(status, Error { code, message: "m".into(), next_step: "n".into(), retryable: false, trace_id: "t".into() })
+        OrbitraError::new(
+            status,
+            Error {
+                code,
+                message: "m".into(),
+                next_step: "n".into(),
+                retryable: false,
+                trace_id: "t".into(),
+            },
+        )
     }
 
     #[test]
     fn rel_15_typed_stale_denied_incomplete_match_api_codes() {
         assert_eq!(err(409, ErrorCode::StaleQuote).kind(), FailureKind::Stale);
-        assert_eq!(err(422, ErrorCode::PolicyDenied).kind(), FailureKind::Denied);
+        assert_eq!(
+            err(422, ErrorCode::PolicyDenied).kind(),
+            FailureKind::Denied
+        );
         assert_eq!(err(403, ErrorCode::Forbidden).kind(), FailureKind::Denied);
-        assert_eq!(err(409, ErrorCode::EvidenceIncomplete).kind(), FailureKind::Incomplete);
-        assert_eq!(err(202, ErrorCode::SubmissionUnknown).kind(), FailureKind::Incomplete);
-        assert_eq!(err(503, ErrorCode::DependencyUnavailable).kind(), FailureKind::Unavailable);
+        assert_eq!(
+            err(409, ErrorCode::EvidenceIncomplete).kind(),
+            FailureKind::Incomplete
+        );
+        assert_eq!(
+            err(202, ErrorCode::SubmissionUnknown).kind(),
+            FailureKind::Incomplete
+        );
+        assert_eq!(
+            err(503, ErrorCode::DependencyUnavailable).kind(),
+            FailureKind::Unavailable
+        );
         assert_eq!(err(500, ErrorCode::Internal).kind(), FailureKind::Other);
     }
 
     #[test]
     fn rel_15_rust_and_ts_versions_agree() {
-        let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../packages/sdk/src/index.ts")).unwrap();
+        let ts = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../packages/sdk/src/index.ts"
+        ))
+        .unwrap();
         assert!(ts.contains(&format!("SDK_API_VERSION = \"{SDK_API_VERSION}\"")));
     }
 }
 
 mod rel19 {
-    use std::collections::BTreeMap;
     use orbitra_sdk::{HttpMethod, HttpRequest, HttpResponse, SandboxTransport, Transport};
+    use std::collections::BTreeMap;
 
     fn req(url: &str, auth: bool) -> HttpRequest {
         let mut headers = BTreeMap::new();
-        if auth { headers.insert("Authorization".to_owned(), "Bearer prod".to_owned()); }
-        HttpRequest { method: HttpMethod::Get, url: url.into(), headers, body: None }
+        if auth {
+            headers.insert("Authorization".to_owned(), "Bearer prod".to_owned());
+        }
+        HttpRequest {
+            method: HttpMethod::Get,
+            url: url.into(),
+            headers,
+            body: None,
+        }
     }
     fn sb() -> SandboxTransport {
-        SandboxTransport::new().with_fixture(HttpMethod::Get, "api/v1/capabilities", HttpResponse { status: 200, headers: BTreeMap::new(), body: "{}".into() })
+        SandboxTransport::new().with_fixture(
+            HttpMethod::Get,
+            "api/v1/capabilities",
+            HttpResponse {
+                status: 200,
+                headers: BTreeMap::new(),
+                body: "{}".into(),
+            },
+        )
     }
 
     #[test]
     fn rel_19_fixture_served_and_reset_is_deterministic() {
         let t = sb();
-        assert_eq!(t.send(req("sandbox://api/v1/capabilities", false)).unwrap().status, 200);
+        assert_eq!(
+            t.send(req("sandbox://api/v1/capabilities", false))
+                .unwrap()
+                .status,
+            200
+        );
         assert_eq!(t.calls().len(), 1);
         t.reset();
         assert!(t.calls().is_empty());
-        assert_eq!(t.send(req("sandbox://api/v1/capabilities", false)).unwrap().body, "{}");
+        assert_eq!(
+            t.send(req("sandbox://api/v1/capabilities", false))
+                .unwrap()
+                .body,
+            "{}"
+        );
     }
 
     #[test]
     fn rel_19_live_hosts_credentials_wallet_signing_and_rpc_unreachable() {
         let t = sb();
-        for u in ["https://api.orbitra.example/api/v1/capabilities", "http://127.0.0.1:8080/x", "https://soroban-testnet.stellar.org", "sandbox://wallet/connect", "sandbox://api/v1/intents/1/sign", "sandbox://rpc/send"] {
+        for u in [
+            "https://api.orbitra.example/api/v1/capabilities",
+            "http://127.0.0.1:8080/x",
+            "https://soroban-testnet.stellar.org",
+            "sandbox://wallet/connect",
+            "sandbox://api/v1/intents/1/sign",
+            "sandbox://rpc/send",
+        ] {
             assert!(t.send(req(u, false)).is_err(), "{u}");
         }
         assert!(t.send(req("sandbox://api/v1/capabilities", true)).is_err());

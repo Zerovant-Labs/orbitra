@@ -87,7 +87,8 @@ impl SandboxTransport {
 
     /// `path` is the part after `sandbox://`, e.g. `api/v1/capabilities`.
     pub fn with_fixture(mut self, method: HttpMethod, path: &str, response: HttpResponse) -> Self {
-        self.fixtures.insert((format!("{method:?}"), path.to_owned()), response);
+        self.fixtures
+            .insert((format!("{method:?}"), path.to_owned()), response);
         self
     }
 
@@ -104,16 +105,28 @@ impl SandboxTransport {
 impl Transport for SandboxTransport {
     fn send(&self, request: HttpRequest) -> Result<HttpResponse, OrbitraError> {
         let Some(path) = request.url.strip_prefix(Self::HOST_PREFIX) else {
-            return Err(OrbitraError::invalid_request("Sandbox refuses non-sandbox URLs."));
+            return Err(OrbitraError::invalid_request(
+                "Sandbox refuses non-sandbox URLs.",
+            ));
         };
         let lower = path.to_ascii_lowercase();
         if lower.contains("sign") || lower.contains("wallet") || lower.contains("rpc") {
-            return Err(OrbitraError::invalid_request("Sandbox has no signing, wallet or RPC access."));
+            return Err(OrbitraError::invalid_request(
+                "Sandbox has no signing, wallet or RPC access.",
+            ));
         }
-        if request.headers.keys().any(|k| k.eq_ignore_ascii_case("authorization")) {
-            return Err(OrbitraError::invalid_request("Sandbox refuses real credentials."));
+        if request
+            .headers
+            .keys()
+            .any(|k| k.eq_ignore_ascii_case("authorization"))
+        {
+            return Err(OrbitraError::invalid_request(
+                "Sandbox refuses real credentials.",
+            ));
         }
-        self.calls.borrow_mut().push(format!("{:?} {path}", request.method));
+        self.calls
+            .borrow_mut()
+            .push(format!("{:?} {path}", request.method));
         self.fixtures
             .get(&(format!("{:?}", request.method), path.to_owned()))
             .cloned()
