@@ -240,12 +240,19 @@ pub struct BroadcastClaimRow {
 
 #[derive(Clone, Debug)]
 pub enum BroadcastClaimOutcome {
-    Claimed { treasury_id: Option<String> },
-    IdemReplay { http_status: u16, body_json: String },
+    Claimed {
+        treasury_id: Option<String>,
+    },
+    IdemReplay {
+        http_status: u16,
+        body_json: String,
+    },
     IdemConflict,
     NotFound,
     Conflict,
     Forbidden,
+    /// The dispatch route was frozen after the preparation was issued.
+    Frozen,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4432,6 +4439,25 @@ impl PgStore {
         {
             let _ = tx.rollback().await;
             return Ok(BroadcastClaimOutcome::Conflict);
+        }
+
+        // The freeze may postdate the preparation, so it is checked again before anything is sent.
+        let frozen: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM orb_preparation p \
+             JOIN orb_intent i ON i.org_id = p.org_id AND i.id = p.subject_id \
+             JOIN orb_quote q ON q.org_id = i.org_id AND q.id = i.quote_id \
+             JOIN orb_defense_freeze f ON f.org_id = i.org_id AND f.treasury_id = i.treasury_id AND f.route = q.route \
+             WHERE p.org_id = $1::uuid AND p.id = $2::uuid AND p.phase = 'DISPATCH' AND f.expires_at > $3)",
+        )
+        .bind(org_id)
+        .bind(prep_id)
+        .bind(now_secs as i64)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| format!("check route freeze: {e}"))?;
+        if frozen {
+            let _ = tx.rollback().await;
+            return Ok(BroadcastClaimOutcome::Frozen);
         }
 
         let inserted = sqlx::query(

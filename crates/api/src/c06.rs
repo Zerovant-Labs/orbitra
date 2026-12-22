@@ -81,8 +81,9 @@ async fn create(
     let rows = db(
         sqlx::query(
             "SELECT DISTINCT ON (account_id) account_id::text AS account, observed::text AS observed, \
-             extract(epoch FROM observed_at)::bigint AS at FROM orb_balance_observation \
+             extract(epoch FROM observed_at)::bigint AS at FROM orb_balance_observation o \
              WHERE treasury_id = $1::uuid AND asset = $2 AND observed_at <= to_timestamp($3) \
+             AND EXISTS (SELECT 1 FROM orb_account_binding a WHERE a.id = o.account_id AND a.enabled) \
              ORDER BY account_id, observed_at DESC, height DESC",
         )
         .bind(&c.tre)

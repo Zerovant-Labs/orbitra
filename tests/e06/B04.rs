@@ -1,6 +1,7 @@
 //! B04-service: mandated orders through the router over Postgres, plus the dispatch gate.
 use super::b03_tests::intent_by;
 use super::b07_tests::{env, hex32, iso, login, uid, Env, Sess, NOW};
+use crate::pg::BroadcastClaimOutcome;
 use crate::treasury::{SEPOLIA_USDC_ASSET_ID as SEPOLIA, STELLAR_USDC_ASSET_ID as STELLAR};
 use ed25519_dalek::{Signer, SigningKey};
 use orbitra_rail_common::{Approval, ApprovalState, Role, RouteId, Status, User};
@@ -167,6 +168,49 @@ async fn gate(e: &Env, b: usize, intent: &str) -> Result<(), String> {
     crate::b04::gate_dispatch(&e.backends[b], &e.org, intent, e.auth.now_secs(), "t")
         .await
         .map_err(|x| x.body.message)
+}
+
+/// A stored DISPATCH preparation for `intent`, signed by nobody: only the claim is exercised.
+async fn prepared(e: &Env, intent: &str) -> String {
+    let id = e.auth.new_uuid();
+    let mut tx = crate::b08::tx(&e.backends[0], &e.org, "t")
+        .await
+        .expect("tx");
+    sqlx::query(
+        "INSERT INTO orb_preparation (id, org_id, subject_id, phase, signer, network, nonce, digest, unsigned_bytes, \
+         expires_at) VALUES ($1::uuid, $2::uuid, $3::uuid, 'DISPATCH', 'G', 'stellar:testnet', $1, '\\x00', '\\x00', \
+         to_timestamp($4))",
+    )
+    .bind(&id)
+    .bind(&e.org)
+    .bind(intent)
+    .bind((NOW + 3000) as i64)
+    .execute(&mut *tx)
+    .await
+    .expect("preparation");
+    tx.commit().await.expect("commit");
+    id
+}
+
+async fn claim(e: &Env, prep: &str, now: u64) -> BroadcastClaimOutcome {
+    e.pg.claim_broadcast_lease_tx(
+        &e.org,
+        prep,
+        &e.admin_id,
+        "G",
+        "stellar:testnet",
+        &hex32(&[0xf0; 32]),
+        &hex32(&[0xf1; 32]),
+        &e.auth.new_uuid(),
+        30,
+        &e.auth.new_uuid(),
+        &e.auth.new_uuid(),
+        &e.auth.new_uuid(),
+        &hex32(&[0xf2; 32]),
+        now,
+    )
+    .await
+    .expect("claim")
 }
 
 fn code(v: &Value, want: &str) -> bool {
@@ -416,6 +460,16 @@ async fn live_pg_b04_department_defense_and_machine_sequence() {
         .await
         .unwrap_err()
         .contains("ROUTE_FROZEN"));
+    // A preparation issued before the freeze cannot be broadcast.
+    let prep = prepared(&e, &human_intent.0).await;
+    assert!(matches!(
+        claim(&e, &prep, NOW).await,
+        BroadcastClaimOutcome::Frozen
+    ));
+    assert!(matches!(
+        claim(&e, &prep, NOW + 61).await,
+        BroadcastClaimOutcome::Claimed { .. }
+    ));
     e.auth.set_fixed_now_secs(NOW + 61);
     gate(&e, 0, &human_intent.0).await.expect("freeze expired");
     let (st, v) = e.post(&ag, &defend, freeze(ROUTE, "DEPEG")).await;
