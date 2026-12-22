@@ -1833,3 +1833,65 @@ pub mod defense {
         }
     }
 }
+
+/// R4 AGT-13: machine messages carry (epoch, sequence, destination, terms) under one tag; strict next-sequence.
+pub mod sequence {
+    use super::{sha256_hex, PlannerError};
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Message {
+        pub epoch: u64,
+        pub seq: u64,
+        pub destination: String,
+        pub terms_digest: String,
+        pub tag: String,
+    }
+
+    // shortcut: keyed SHA-256 tag stands in for the machine signer's signature; replace with real verification at the signer boundary.
+    pub fn tag(key: &[u8], epoch: u64, seq: u64, destination: &str, terms: &str) -> String {
+        let mut buf = key.to_vec();
+        buf.extend_from_slice(format!("|{epoch}|{seq}|{destination}|{terms}").as_bytes());
+        sha256_hex(&buf)
+    }
+
+    pub struct Gate {
+        key: Vec<u8>,
+        epoch: u64,
+        destination: String,
+        next_seq: u64,
+        last: Option<(Message, String)>,
+    }
+
+    impl Gate {
+        pub fn new(key: &[u8], epoch: u64, destination: &str) -> Self {
+            Self { key: key.to_vec(), epoch, destination: destination.to_owned(), next_seq: 1, last: None }
+        }
+
+        /// Returns the result for the message; an exact duplicate of the last accepted message returns the prior result.
+        pub fn accept(&mut self, m: &Message, result: &str) -> Result<String, PlannerError> {
+            if m.tag != tag(&self.key, m.epoch, m.seq, &m.destination, &m.terms_digest) {
+                return Err(PlannerError::policy_denied("Message is unauthenticated."));
+            }
+            if m.epoch != self.epoch {
+                return Err(PlannerError::policy_denied("Message epoch is not current."));
+            }
+            if m.destination != self.destination {
+                return Err(PlannerError::policy_denied("Destination changed."));
+            }
+            if let Some((prev, prior)) = &self.last {
+                if prev.seq == m.seq {
+                    if prev == m {
+                        return Ok(prior.clone());
+                    }
+                    return Err(PlannerError::policy_denied("Sequence reused with different terms."));
+                }
+            }
+            if m.seq != self.next_seq {
+                return Err(PlannerError::policy_denied("Sequence gap or regression."));
+            }
+            self.next_seq += 1;
+            self.last = Some((m.clone(), result.to_owned()));
+            Ok(result.to_owned())
+        }
+    }
+}

@@ -931,3 +931,33 @@ mod agt12 {
         }
     }
 }
+
+mod agt13 {
+    use orbitra_agent::sequence::{tag, Gate, Message};
+
+    const K: &[u8] = b"k";
+    fn m(epoch: u64, seq: u64, dest: &str, terms: &str) -> Message {
+        Message { epoch, seq, destination: dest.into(), terms_digest: terms.into(), tag: tag(K, epoch, seq, dest, terms) }
+    }
+
+    #[test]
+    fn agt_13_next_sequence_accepted_duplicate_returns_prior_result() {
+        let mut g = Gate::new(K, 3, "D");
+        assert_eq!(g.accept(&m(3, 1, "D", "t1"), "r1").unwrap(), "r1");
+        assert_eq!(g.accept(&m(3, 1, "D", "t1"), "other").unwrap(), "r1");
+        assert_eq!(g.accept(&m(3, 2, "D", "t2"), "r2").unwrap(), "r2");
+    }
+
+    #[test]
+    fn agt_13_gap_old_epoch_changed_destination_terms_and_forgery_rejected() {
+        let mut g = Gate::new(K, 3, "D");
+        assert!(g.accept(&m(3, 2, "D", "t"), "x").is_err());
+        assert!(g.accept(&m(2, 1, "D", "t"), "x").is_err());
+        assert!(g.accept(&m(3, 1, "E", "t"), "x").is_err());
+        let mut forged = m(3, 1, "D", "t"); forged.destination = "D".into(); forged.terms_digest = "t2".into();
+        assert!(g.accept(&forged, "x").is_err());
+        g.accept(&m(3, 1, "D", "t"), "r1").unwrap();
+        assert!(g.accept(&m(3, 1, "D", "t-changed"), "x").is_err());
+        assert!(g.accept(&m(3, 1, "D", "t"), "x").is_ok());
+    }
+}

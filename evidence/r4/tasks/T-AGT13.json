@@ -1,0 +1,24 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "task": "AGT13",
+  "case": "AGT-13",
+  "result": "PASS (local only)",
+  "status": "local only, TRIAL pending, no live proof",
+  "tests": [
+    "agt_13_next_sequence_accepted_duplicate_returns_prior_result",
+    "agt_13_gap_old_epoch_changed_destination_terms_and_forgery_rejected"
+  ],
+  "expected": "next sequence in signed epoch only; duplicate returns prior result; gap, old epoch, changed destination rejected",
+  "mutationCheck": "2 mutants killed (gap check, destination check)",
+  "commands": [
+    "cargo test -p orbitra-sdk --test e07_suite"
+  ],
+  "unavailable": [
+    "integrated API/live proof",
+    "separate peer reproduction (E01)",
+    "CI C2 gate on final candidate"
+  ],
+  "migration": "additive only; old readers unchanged",
+  "note": "SHORTCUT: keyed SHA-256 tag stands in for machine signature; only last-message dedup kept (single in-flight window)"
+}
