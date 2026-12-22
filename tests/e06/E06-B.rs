@@ -1621,6 +1621,74 @@ mod a64 {
     }
 
     #[tokio::test]
+    async fn plan_create_and_bind_hold_one_allocation_per_leg() {
+        let e = env().await;
+        let sid = supplier(&e, "Acme Ltd").await;
+        let att = e.upload(pdf(3)).await;
+        let (_, inv) = e
+            .post(&e.admin, &inv_path(), row(&sid, "INV-5000", "100", &att))
+            .await;
+        let (iid, rev) = (
+            inv["id"].as_str().unwrap().to_owned(),
+            inv["revision"].clone(),
+        );
+        let pid = verified_payee(&e, &sid, 10, 1).await;
+        let addr = g_addr(10).1;
+        let plans = format!("/api/v1/treasuries/{TRE}/invoices/{iid}/plans");
+        let leg = |p: u32, k: &str, v: Value| json!({"position": p, "beneficiary": addr, "payeeVersionId": pid, "minimum": "1", k: v});
+        let body = |legs: Value| {
+            json!({"revision": rev, "quoteId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9",
+                "policyId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8", "legs": legs,
+                "deadline": "2099-01-01T00:00:00Z"})
+        };
+        // bps must sum to 10000; fixed cannot exceed the amount owed
+        let (st, v) = e
+            .post(&e.admin, &plans, body(json!([leg(0, "bps", json!(9999))])))
+            .await;
+        assert_eq!(
+            (st, v["code"].as_str()),
+            (422, Some("INVALID_REQUEST")),
+            "{v}"
+        );
+        let (st, _) = e
+            .post(
+                &e.admin,
+                &plans,
+                body(json!([leg(0, "fixed", json!("101"))])),
+            )
+            .await;
+        assert_eq!(st, 422);
+        let legs = json!([leg(0, "bps", json!(6000)), leg(1, "bps", json!(4000))]);
+        let (st, plan) = e.post(&e.admin, &plans, body(legs)).await;
+        assert_eq!((st, plan["state"].as_str()), (201, Some("DRAFT")), "{plan}");
+        let bind = format!(
+            "/api/v1/treasuries/{TRE}/plans/{}/intents",
+            plan["id"].as_str().unwrap()
+        );
+        let h = |d: &str| format!("0x{}", d.repeat(64));
+        let (st, _) = e
+            .post(
+                &e.admin,
+                &bind,
+                json!({"revision": rev, "digest": h("1"), "nonce": h("2")}),
+            )
+            .await;
+        assert_eq!(st, 409, "digest must match the plan");
+        let ok = json!({"revision": rev, "digest": plan["digest"], "nonce": h("2")});
+        let (st, v) = e.post(&e.admin, &bind, ok.clone()).await;
+        assert_eq!(st, 201, "{v}");
+        assert_eq!(
+            e.get(&e.admin, &inv_path()).await.1["items"][0]["state"],
+            "RESERVED"
+        );
+        assert_eq!(
+            e.post(&e.admin, &bind, ok).await.0,
+            409,
+            "a locked plan cannot bind twice"
+        );
+    }
+
+    #[tokio::test]
     async fn b2b_05_one_obligation_across_ui_csv_api_and_partial_allocations() {
         let e = env().await;
         let sid = supplier(&e, "Acme Ltd").await;

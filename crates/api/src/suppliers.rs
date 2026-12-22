@@ -14,10 +14,10 @@ use axum::{
 };
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use orbitra_rail_common::{
-    Challenge, CreateInvoiceInput, CreateSupplierInput, DecideInvoiceInput,
-    DecideInvoiceInputDecision, ErrorCode, File, ImportInvoicesInput, Invoice, InvoiceState, Mode,
-    NetworkId, Payee, PayeeChallengeInput, PayeeState, ProofKind, RevisePayeeInput, Role, Supplier,
-    SupplierStatus, VerifyPayeeInput,
+    BindPlanInput, Challenge, CreateInvoiceInput, CreatePlanInput, CreateSupplierInput,
+    DecideInvoiceInput, DecideInvoiceInputDecision, ErrorCode, File, ImportInvoicesInput, Invoice,
+    InvoiceState, Leg, Mode, NetworkId, Payee, PayeeChallengeInput, PayeeState, Plan, PlanState,
+    ProofKind, RevisePayeeInput, RevisionAck, Role, Supplier, SupplierStatus, VerifyPayeeInput,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -105,6 +105,9 @@ pub struct SupplierState {
     pub files: BTreeMap<String, FileRec>,
     pub invoices: BTreeMap<String, InvoiceRec>,
     pub allocations: BTreeMap<String, AllocRec>,
+    /// shortcut: plans are in memory only (DRAFT is cheap to recreate); bindPlan persists the allocations.
+    /// Upgrade with an orb_plan table when plans must survive a restart.
+    pub plans: BTreeMap<String, PlanRec>,
     /// Append-only finance decisions in decision order (index = export sequence).
     pub decisions: Vec<DecisionRec>,
     pub loaded_orgs: BTreeSet<String>,
@@ -2269,4 +2272,363 @@ pub async fn decisions_snapshot(
         })
         .collect();
     Ok((cut, rows))
+}
+
+/// A plan as created: the legs with the amounts they resolve to against the invoice outstanding.
+#[derive(Clone, Debug)]
+pub struct PlanRec {
+    pub plan: Plan,
+    pub org_id: String,
+    pub treasury_id: String,
+    pub invoice_id: String,
+    pub policy_id: String,
+    pub amounts: Vec<u128>,
+}
+
+fn keccak(parts: &[&[u8]]) -> [u8; 32] {
+    use sha3::{Digest, Keccak256};
+    let mut h = Keccak256::new();
+    for p in parts {
+        h.update((p.len() as u32).to_be_bytes());
+        h.update(p);
+    }
+    h.finalize().into()
+}
+
+/// Fixed legs take their amount; bps legs split the rest by largest remainder (ties to the lower position).
+fn resolve_leg_amounts(legs: &[Leg], outstanding: u128) -> Option<Vec<u128>> {
+    let fixed: u128 = legs
+        .iter()
+        .filter_map(|l| l.fixed.as_ref()?.parse::<u128>().ok())
+        .sum();
+    let rest = outstanding.checked_sub(fixed)?;
+    let mut out = Vec::with_capacity(legs.len());
+    let mut rems = Vec::new();
+    for (i, l) in legs.iter().enumerate() {
+        match (&l.fixed, l.bps) {
+            (Some(f), _) => out.push(f.parse().ok()?),
+            (None, Some(b)) => {
+                let n = rest.checked_mul(u128::from(b))?;
+                out.push(n / 10_000);
+                rems.push((n % 10_000, i));
+            }
+            _ => return None,
+        }
+    }
+    let mut left = rest.checked_sub(
+        legs.iter()
+            .zip(&out)
+            .filter(|(l, _)| l.bps.is_some())
+            .map(|(_, a)| *a)
+            .sum(),
+    )?;
+    rems.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    for (_, i) in rems {
+        if left == 0 {
+            break;
+        }
+        out[i] += 1;
+        left -= 1;
+    }
+    out.iter().all(|a| *a > 0).then_some(out)
+}
+
+/// POST /treasuries/{treasuryId}/invoices/{invoiceId}/plans: draft the legs that will pay an obligation.
+pub async fn create_plan_route(
+    auth: &AuthState,
+    backend: &BackendState,
+    treasury_id: &str,
+    invoice_id: &str,
+    req: Request,
+    trace_id: &str,
+) -> Result<Response, ApiError> {
+    let ctx = auth_mutation(
+        auth,
+        backend,
+        req,
+        Permission::HumanWrite,
+        true,
+        Some(treasury_id),
+        trace_id,
+    )
+    .await?;
+    let org = ctx.session.user.org_id.clone();
+    check_treasury_exists(backend, &org, treasury_id, trace_id)?;
+    if !is_valid_uuid_v4(invoice_id) {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+    let body: CreatePlanInput = parse_json_body(&ctx.headers, &ctx.body_bytes, trace_id).await?;
+    if !is_valid_uuid_v4(&body.quote_id) || !is_valid_uuid_v4(&body.policy_id) {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+    let deadline = crate::treasury::parse_rfc3339_utc_seconds(&body.deadline)
+        .map_err(|_| ApiError::invalid_request(trace_id))?;
+    if deadline <= auth.now_secs() {
+        return Err(unprocessable(
+            ErrorCode::StaleQuote,
+            "The plan deadline has passed.",
+            "Choose a later deadline.",
+            trace_id,
+        ));
+    }
+    if let Some(cached) = lookup_idem(auth, backend, &ctx, "createPlan", trace_id)? {
+        return Ok(cached);
+    }
+    let store = supplier_store(backend);
+    let mut st = store.lock().await;
+    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let inv = st
+        .invoices
+        .get(invoice_id)
+        .filter(|i| i.org_id == org && i.treasury_id == treasury_id)
+        .ok_or_else(|| ApiError::not_found(trace_id))?;
+    if inv.invoice.revision != body.revision
+        || !matches!(
+            inv.invoice.state,
+            InvoiceState::Open | InvoiceState::Partial
+        )
+    {
+        return Err(state_conflict(trace_id));
+    }
+    let outstanding = inv.invoice.outstanding.parse::<u128>().unwrap_or(0);
+    orbitra_rail_common::validate_legs(&body.legs, outstanding, 0).map_err(|code| {
+        let code = serde_json::from_value(serde_json::Value::String(code.to_owned()))
+            .unwrap_or(ErrorCode::InvalidRequest);
+        unprocessable(
+            code,
+            "The legs do not add up.",
+            "Fix the leg amounts.",
+            trace_id,
+        )
+    })?;
+    for l in &body.legs {
+        let p = st
+            .payees
+            .get(&l.payee_version_id)
+            .filter(|p| p.org_id == org && p.payee.supplier_id == inv.invoice.supplier_id)
+            .ok_or_else(|| ApiError::not_found(trace_id))?;
+        if p.payee.address != l.beneficiary || p.payee.asset != inv.invoice.asset {
+            return Err(state_conflict(trace_id));
+        }
+        check_payee_approvable(&st, &org, &l.payee_version_id, trace_id)?;
+    }
+    let amounts = resolve_leg_amounts(&body.legs, outstanding).ok_or_else(|| {
+        unprocessable(
+            ErrorCode::InvalidAmount,
+            "The legs cannot be paid from the amount owed.",
+            "Allocate no more than the outstanding amount.",
+            trace_id,
+        )
+    })?;
+    let mut enc: Vec<Vec<u8>> = vec![
+        invoice_id.into(),
+        body.revision.to_be_bytes().to_vec(),
+        body.quote_id.clone().into(),
+        body.policy_id.clone().into(),
+        body.deadline.clone().into(),
+    ];
+    for (l, a) in body.legs.iter().zip(&amounts) {
+        enc.push(
+            format!(
+                "{}|{}|{}|{}|{}",
+                l.position, l.beneficiary, l.payee_version_id, l.minimum, a
+            )
+            .into(),
+        );
+    }
+    let refs: Vec<&[u8]> = std::iter::once(b"ORBITRA/PLAN/1".as_slice())
+        .chain(enc.iter().map(Vec::as_slice))
+        .collect();
+    let plan = Plan {
+        id: auth.new_uuid(),
+        obligation_id: invoice_id.to_owned(),
+        revision: body.revision,
+        legs: body.legs,
+        digest: format!("0x{}", hex_lower(&keccak(&refs))),
+        quote_id: body.quote_id,
+        deadline: body.deadline,
+        state: PlanState::Draft,
+    };
+    st.plans.insert(
+        plan.id.clone(),
+        PlanRec {
+            plan: plan.clone(),
+            org_id: org.clone(),
+            treasury_id: treasury_id.to_owned(),
+            invoice_id: invoice_id.to_owned(),
+            policy_id: body.policy_id,
+            amounts,
+        },
+    );
+    drop(st);
+    audit(
+        backend,
+        auth,
+        &org,
+        treasury_id,
+        &ctx.session.user.id,
+        "PLAN_CREATED",
+        &plan.id,
+        trace_id,
+    );
+    let json = serialize_json_str(&plan, trace_id).await?;
+    save_idem(
+        auth,
+        backend,
+        &ctx,
+        "createPlan",
+        StatusCode::CREATED,
+        json.clone(),
+    );
+    Ok(json_cached_response(StatusCode::CREATED, json))
+}
+
+/// POST /treasuries/{treasuryId}/plans/{planId}/intents: lock the plan and hold one allocation per leg,
+/// atomically. A leg's id is keyed like the settlement ledger (keccak over the plan digest and position).
+/// shortcut: stops at the held allocations; the per-leg intents are created from them by the dispatch path.
+pub async fn bind_plan_route(
+    auth: &AuthState,
+    backend: &BackendState,
+    treasury_id: &str,
+    plan_id: &str,
+    req: Request,
+    trace_id: &str,
+) -> Result<Response, ApiError> {
+    let ctx = auth_mutation(
+        auth,
+        backend,
+        req,
+        Permission::HumanWrite,
+        true,
+        Some(treasury_id),
+        trace_id,
+    )
+    .await?;
+    let org = ctx.session.user.org_id.clone();
+    check_treasury_exists(backend, &org, treasury_id, trace_id)?;
+    if !is_valid_uuid_v4(plan_id) {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+    let body: BindPlanInput = parse_json_body(&ctx.headers, &ctx.body_bytes, trace_id).await?;
+    if !is_hash(&body.digest) || !is_hash(&body.nonce) {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+    if let Some(cached) = lookup_idem(auth, backend, &ctx, "bindPlan", trace_id)? {
+        return Ok(cached);
+    }
+    let store = supplier_store(backend);
+    let mut st = store.lock().await;
+    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let rec = st
+        .plans
+        .get(plan_id)
+        .filter(|p| p.org_id == org && p.treasury_id == treasury_id)
+        .cloned()
+        .ok_or_else(|| ApiError::not_found(trace_id))?;
+    if rec.plan.state != PlanState::Draft
+        || rec.plan.digest != body.digest
+        || rec.plan.revision != body.revision
+        || crate::treasury::parse_rfc3339_utc_seconds(&rec.plan.deadline).unwrap_or(0)
+            <= auth.now_secs()
+    {
+        return Err(state_conflict(trace_id));
+    }
+    let mut inv = st
+        .invoices
+        .get(&rec.invoice_id)
+        .cloned()
+        .ok_or_else(|| ApiError::not_found(trace_id))?;
+    if inv.invoice.revision != rec.plan.revision
+        || !matches!(
+            inv.invoice.state,
+            InvoiceState::Open | InvoiceState::Partial
+        )
+    {
+        return Err(state_conflict(trace_id));
+    }
+    let digest = decode_hex(rec.plan.digest.trim_start_matches("0x"))
+        .ok_or_else(|| ApiError::invalid_request(trace_id))?;
+    let nonce = decode_hex(body.nonce.trim_start_matches("0x"))
+        .ok_or_else(|| ApiError::invalid_request(trace_id))?;
+    let mut allocs = Vec::new();
+    for (l, amount) in rec.plan.legs.iter().zip(&rec.amounts) {
+        check_payee_approvable(&st, &org, &l.payee_version_id, trace_id)?;
+        let pos = [u8::try_from(l.position).map_err(|_| ApiError::invalid_request(trace_id))?];
+        allocs.push(AllocRec {
+            id: auth.new_uuid(),
+            org_id: org.clone(),
+            treasury_id: treasury_id.to_owned(),
+            invoice_id: rec.invoice_id.clone(),
+            payee_id: l.payee_version_id.clone(),
+            fact_id: format!(
+                "0x{}",
+                hex_lower(&keccak(&[b"ORBITRA/FACT/1", &digest, &nonce, &pos]))
+            ),
+            leg_id: format!(
+                "0x{}",
+                hex_lower(&keccak(&[b"ORBITRA/LEG/1", &digest, &pos]))
+            ),
+            amount: *amount,
+            accepted: None,
+            state: AllocState::Held,
+            created_by: ctx.session.user.id.clone(),
+        });
+    }
+    inv.invoice.state = InvoiceState::Reserved;
+    inv.invoice.revision += 1;
+    let revision = inv.invoice.revision;
+    commit(
+        backend,
+        &mut st,
+        &org,
+        Delta {
+            invoices: vec![inv],
+            allocations: allocs,
+            ..Delta::default()
+        },
+        trace_id,
+    )
+    .await?;
+    if let Some(p) = st.plans.get_mut(plan_id) {
+        p.plan.state = PlanState::Locked;
+    }
+    drop(st);
+    audit(
+        backend,
+        auth,
+        &org,
+        treasury_id,
+        &ctx.session.user.id,
+        "PLAN_BOUND",
+        plan_id,
+        trace_id,
+    );
+    let json = serialize_json_str(
+        &RevisionAck {
+            id: plan_id.to_owned(),
+            revision,
+        },
+        trace_id,
+    )
+    .await?;
+    save_idem(
+        auth,
+        backend,
+        &ctx,
+        "bindPlan",
+        StatusCode::CREATED,
+        json.clone(),
+    );
+    Ok(json_cached_response(StatusCode::CREATED, json))
+}
+
+fn decode_hex(h: &str) -> Option<Vec<u8>> {
+    (h.len().is_multiple_of(2) && h.is_ascii())
+        .then(|| {
+            (0..h.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&h[i..i + 2], 16).ok())
+                .collect()
+        })
+        .flatten()
 }

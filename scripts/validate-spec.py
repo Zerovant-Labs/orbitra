@@ -246,8 +246,8 @@ def main() -> int:
     assert domain["scalars"].items() <= schemas.items()
     for name, fields in domain["fields"].items():
         decl = schemas[name]
-        assert list(fields) == decl["required"], (name, list(fields), decl["required"])
-        for field, value_type in fields.items():
+        assert [f for f in fields if not f.endswith("?")] == decl["required"], (name, list(fields), decl["required"])
+        for field, value_type in ((f.rstrip("?"), t) for f, t in fields.items()):
             prop = decl["properties"][field]
             assert prop.get("items", prop)["$ref"].split("/")[-1] == value_type.lstrip("*"), (
                 name,
@@ -353,8 +353,8 @@ def main() -> int:
     assert not orphans, f"Orphan spec files: {orphans}"
 
     tier_counts = dict(Counter(op["x-tier"] for op in ops.values()))
-    # Lockstep with the R4 inventory: 62 baseline H + 25 additions, 3 P, 56 transitions.
-    assert tier_counts == {"H": 87, "P": 3}, tier_counts
+    # Lockstep with the R4 inventory: 62 baseline H + 27 additions, 3 P, 56 transitions.
+    assert tier_counts == {"H": 89, "P": 3}, tier_counts
     assert len(fsm) == 56, len(fsm)
     print(
         f"Spec validation passed: ops={tier_counts} transitions={len(fsm)} "

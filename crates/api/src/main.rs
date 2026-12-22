@@ -2255,6 +2255,34 @@ async fn invoice_decide(
     .await
 }
 
+async fn plan_create(
+    State(state): State<AppState>,
+    Path((treasury_id, invoice_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::create_plan_route(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &invoice_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn plan_bind(
+    State(state): State<AppState>,
+    Path((treasury_id, plan_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::bind_plan_route(&state.auth, backend, &treasury_id, &plan_id, req, &trace_id).await
+}
+
 async fn allocation_reserve(
     State(state): State<AppState>,
     Path((treasury_id, invoice_id)): Path<(String, String)>,
@@ -2583,6 +2611,14 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .route(
             "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/allocations",
             post(allocation_reserve),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/plans",
+            post(plan_create),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/plans/{planId}/intents",
+            post(plan_bind),
         )
         .route(
             "/api/v1/treasuries/{treasuryId}/allocations/{allocationId}/dispatch-check",
