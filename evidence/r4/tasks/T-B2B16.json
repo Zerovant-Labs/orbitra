@@ -1,0 +1,55 @@
+{
+ "task": "T-B2B16",
+ "lane": "E06",
+ "mode": "LOCAL",
+ "status": "LOCAL_ONLY_TRIAL_PENDING",
+ "liveProof": false,
+ "note": "local only, TRIAL pending, no live proof; gate start-dependencies waived by D-071/D-072, not verified",
+ "changedPaths": [
+  "crates/api/src/c04.rs",
+  "tests/e06/E06-D.rs"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test --locked -p orbitra-api b2b_16",
+   "result": "pass: test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 155 filtered out; finished in 0.03s"
+  },
+  {
+   "cmd": "cargo clippy --locked -p orbitra-api --all-targets -- -D warnings",
+   "result": "pass"
+  },
+  {
+   "cmd": "mutation check: conflicting body returns the existing obligation",
+   "result": "fails under mutation: b2b_16_identical_replay_returns_the_first_obligation_and_a_changed_body_conflicts; restored"
+  },
+  {
+   "cmd": "mutation check: signature check removed",
+   "result": "fails under mutation: b2b_16_events_in_any_order_reach_the_same_view_and_a_gap_holds, b2b_16_identical_replay_returns_the_first_obligation_and_a_changed_body_conflicts; restored"
+  },
+  {
+   "cmd": "mutation check: contradictory event does not hold",
+   "result": "fails under mutation: b2b_16_events_in_any_order_reach_the_same_view_and_a_gap_holds; restored"
+  },
+  {
+   "cmd": "mutation check: gap ignored",
+   "result": "fails under mutation: b2b_16_events_in_any_order_reach_the_same_view_and_a_gap_holds; restored"
+  }
+ ],
+ "reasonCodes": [
+  "UnknownConnection",
+  "BadSignature",
+  "InvalidExternalId",
+  "Conflict",
+  "Refused"
+ ],
+ "limits": [
+  "external IDs are held in memory only; durability across a restart is not provided until C04-service stores them under a unique key",
+  "no limit on events that wait for a missing sequence number; the service must cap stored rows per connection",
+  "a contradictory event keeps the hold; clearing it needs an operator flow that does not exist yet",
+  "no real ERP system was connected",
+  "pure rule logic: not wired to an API handler and not persisted; C04-service does both",
+  "no migration, no table or route change",
+  "deferred: development stage, external verification pending (independent reproduction, peer review, live proof)",
+  "verify-worker.sh E06 and workspace check run once at the end of the batch, see final report"
+ ]
+}

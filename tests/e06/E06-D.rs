@@ -5129,4 +5129,123 @@ mod ent_c04 {
             assert!(!out.contains(secret), "{secret} in {out}");
         }
     }
+
+    fn erp_key(seed: u8) -> ed25519_dalek::SigningKey {
+        ed25519_dalek::SigningKey::from_bytes(&[seed; 32])
+    }
+
+    fn inbox() -> ErpInbox {
+        let mut i = ErpInbox::new("org-1");
+        i.connect("sap", erp_key(21).verifying_key());
+        i.connect("odoo", erp_key(22).verifying_key());
+        i
+    }
+
+    fn sign_import(seed: u8, org: &str, conn: &str, ext: &str, body: &[u8]) -> [u8; 64] {
+        use ed25519_dalek::Signer;
+        erp_key(seed)
+            .sign(&import_message(org, conn, ext, body))
+            .to_bytes()
+    }
+
+    #[test]
+    fn b2b_16_identical_replay_returns_the_first_obligation_and_a_changed_body_conflicts() {
+        let mut i = inbox();
+        let (a, b) = (b"{\"amount\":\"100\"}", b"{\"amount\":\"101\"}");
+        let sa = sign_import(21, "org-1", "sap", "E-1", a);
+        let first = i.import("sap", "E-1", a, &sa, |_| Ok("ob-1".into()));
+        assert_eq!(first, Ok(Imported::Created("ob-1".into())));
+        let again = i.import("sap", "E-1", a, &sa, |_| panic!("created twice"));
+        assert_eq!(again, Ok(Imported::Existing("ob-1".into())));
+        let sb = sign_import(21, "org-1", "sap", "E-1", b);
+        let changed = i.import("sap", "E-1", b, &sb, |_| panic!("created twice"));
+        assert_eq!(changed, Err(ErpError::Conflict));
+        assert_eq!(
+            i.view("sap", "E-1").unwrap().obligation_id.as_deref(),
+            Some("ob-1")
+        );
+
+        let never = |_: &[u8]| -> Result<String, &'static str> { panic!("unauthenticated") };
+        for (conn, ext, body, sig) in [
+            ("sap", "E-2", &a[..], sa),
+            ("sap", "E-1", &b[..], sa),
+            ("odoo", "E-1", &a[..], sa),
+            (
+                "sap",
+                "E-1",
+                &a[..],
+                sign_import(21, "org-2", "sap", "E-1", a),
+            ),
+            (
+                "sap",
+                "E-1",
+                &a[..],
+                sign_import(22, "org-1", "sap", "E-1", a),
+            ),
+        ] {
+            assert_eq!(
+                i.import(conn, ext, body, &sig, never),
+                Err(ErpError::BadSignature)
+            );
+        }
+        assert_eq!(
+            i.import("other", "E-1", a, &sa, never),
+            Err(ErpError::UnknownConnection)
+        );
+        // A refused create stores nothing, so the ERP can send the same ID again.
+        let s3 = sign_import(21, "org-1", "sap", "E-3", a);
+        assert_eq!(
+            i.import("sap", "E-3", a, &s3, |_| Err("SUPPLIER_SUSPENDED")),
+            Err(ErpError::Refused("SUPPLIER_SUSPENDED"))
+        );
+        assert_eq!(
+            i.import("sap", "E-3", a, &s3, |_| Ok("ob-3".into())),
+            Ok(Imported::Created("ob-3".into()))
+        );
+    }
+
+    #[test]
+    fn b2b_16_events_in_any_order_reach_the_same_view_and_a_gap_holds() {
+        use ed25519_dalek::Signer;
+        use ErpStatus::{OnHold, Posted};
+        let send = |i: &mut ErpInbox, seq, st| {
+            let m = event_message("org-1", "sap", "E-1", seq, st);
+            i.event("sap", "E-1", seq, st, &erp_key(21).sign(&m).to_bytes())
+        };
+        let facts = [(1, Posted), (2, OnHold), (3, Posted)];
+        let orders = [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ];
+        for order in orders {
+            let mut i = inbox();
+            for n in order {
+                send(&mut i, facts[n].0, facts[n].1).unwrap();
+                send(&mut i, facts[n].0, facts[n].1).unwrap();
+            }
+            let v = i.view("sap", "E-1").unwrap();
+            assert_eq!((v.applied_seq, v.status), (3, Some(Posted)));
+            assert!(!v.gap && !v.holds_payment);
+        }
+        let mut i = inbox();
+        assert_eq!(i.view("sap", "E-1"), None);
+        send(&mut i, 3, Posted).unwrap();
+        let v = i.view("sap", "E-1").unwrap();
+        assert_eq!((v.applied_seq, v.status, v.obligation_id), (0, None, None));
+        assert!(v.gap && v.holds_payment);
+        send(&mut i, 1, Posted).unwrap();
+        send(&mut i, 2, OnHold).unwrap();
+        assert_eq!(send(&mut i, 2, Posted), Err(ErpError::Conflict));
+        let v = i.view("sap", "E-1").unwrap();
+        assert!(!v.gap && v.holds_payment, "contradiction holds");
+        assert_eq!(send(&mut i, 0, Posted), Err(ErpError::Conflict));
+        assert_eq!(
+            i.event("sap", "E-1", 4, Posted, &[0; 64]),
+            Err(ErpError::BadSignature)
+        );
+    }
 }

@@ -3,8 +3,9 @@
 //! both). No function here dispatches a payment or sends a webhook.
 #![allow(dead_code)]
 
-use crate::b08::digest;
-use std::collections::BTreeSet;
+use crate::b08::{digest, signed_by};
+use ed25519_dalek::VerifyingKey;
+use std::collections::{BTreeMap, BTreeSet};
 
 // ---- B2B-11: recurring proposals ----------------------------------------------------------------
 
@@ -317,5 +318,205 @@ impl PayrollSummary {
     /// True only when finalized debits for these employees equal the net total exactly.
     pub fn reconciles(&self, finalized_debits: u128) -> bool {
         self.net == finalized_debits
+    }
+}
+
+// ---- B2B-16: authenticated ERP import and events ------------------------------------------------
+
+/// Signed by the ERP connection key. Binds the organization, connection, external ID and exact body.
+pub fn import_message(org: &str, connection: &str, external_id: &str, body: &[u8]) -> [u8; 32] {
+    digest(
+        "orbitra/erp-import/v1",
+        &[
+            org.as_bytes(),
+            connection.as_bytes(),
+            external_id.as_bytes(),
+            body,
+        ],
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErpStatus {
+    Posted,
+    OnHold,
+    Cancelled,
+}
+
+pub fn event_message(
+    org: &str,
+    connection: &str,
+    external_id: &str,
+    seq: u64,
+    status: ErpStatus,
+) -> [u8; 32] {
+    let s: &[u8] = match status {
+        ErpStatus::Posted => b"POSTED",
+        ErpStatus::OnHold => b"ON_HOLD",
+        ErpStatus::Cancelled => b"CANCELLED",
+    };
+    digest(
+        "orbitra/erp-event/v1",
+        &[
+            org.as_bytes(),
+            connection.as_bytes(),
+            external_id.as_bytes(),
+            &seq.to_be_bytes(),
+            s,
+        ],
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErpError {
+    UnknownConnection,
+    BadSignature,
+    InvalidExternalId,
+    /// The external ID or sequence number already carries different content.
+    Conflict,
+    /// The body is authentic but the obligation rule refused it.
+    Refused(&'static str),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Imported {
+    Created(String),
+    Existing(String),
+}
+
+#[derive(Debug, Clone, Default)]
+struct ErpObject {
+    /// Digest of the first accepted body and the obligation it created.
+    obligation: Option<([u8; 32], String)>,
+    events: BTreeMap<u64, ErpStatus>,
+    conflicted: bool,
+}
+
+/// What the ERP events say. This can hold a payment; it never approves, accepts or closes one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ErpView {
+    pub obligation_id: Option<String>,
+    /// Status after the last event with no gap before it.
+    pub status: Option<ErpStatus>,
+    pub applied_seq: u64,
+    /// Later events arrived and wait for a missing one.
+    pub gap: bool,
+    pub holds_payment: bool,
+}
+
+/// Inbox of one organization. External IDs are unique per connection and never reassigned.
+#[derive(Debug)]
+pub struct ErpInbox {
+    org: String,
+    keys: BTreeMap<String, VerifyingKey>,
+    objects: BTreeMap<(String, String), ErpObject>,
+}
+
+impl ErpInbox {
+    pub fn new(org: &str) -> Self {
+        Self {
+            org: org.to_owned(),
+            keys: BTreeMap::new(),
+            objects: BTreeMap::new(),
+        }
+    }
+
+    pub fn connect(&mut self, connection: &str, key: VerifyingKey) {
+        self.keys.insert(connection.to_owned(), key);
+    }
+
+    fn authenticate(
+        &self,
+        connection: &str,
+        external_id: &str,
+        msg: &[u8; 32],
+        sig: &[u8; 64],
+    ) -> Result<(String, String), ErpError> {
+        let key = self
+            .keys
+            .get(connection)
+            .ok_or(ErpError::UnknownConnection)?;
+        if !signed_by(key, msg, sig) {
+            return Err(ErpError::BadSignature);
+        }
+        if external_id.is_empty() || external_id.len() > 128 {
+            return Err(ErpError::InvalidExternalId);
+        }
+        Ok((connection.to_owned(), external_id.to_owned()))
+    }
+
+    /// `create` runs at most once per external ID. The same signed body returns the first obligation.
+    pub fn import(
+        &mut self,
+        connection: &str,
+        external_id: &str,
+        body: &[u8],
+        sig: &[u8; 64],
+        create: impl FnOnce(&[u8]) -> Result<String, &'static str>,
+    ) -> Result<Imported, ErpError> {
+        let msg = import_message(&self.org, connection, external_id, body);
+        let key = self.authenticate(connection, external_id, &msg, sig)?;
+        if let Some((first, id)) = self.objects.get(&key).and_then(|o| o.obligation.as_ref()) {
+            return if *first == msg {
+                Ok(Imported::Existing(id.clone()))
+            } else {
+                Err(ErpError::Conflict)
+            };
+        }
+        let id = create(body).map_err(ErpError::Refused)?;
+        self.objects.entry(key).or_default().obligation = Some((msg, id.clone()));
+        Ok(Imported::Created(id))
+    }
+
+    /// Store one event. Order of arrival does not matter; `seq` starts at 1.
+    pub fn event(
+        &mut self,
+        connection: &str,
+        external_id: &str,
+        seq: u64,
+        status: ErpStatus,
+        sig: &[u8; 64],
+    ) -> Result<(), ErpError> {
+        let msg = event_message(&self.org, connection, external_id, seq, status);
+        let key = self.authenticate(connection, external_id, &msg, sig)?;
+        if seq == 0 {
+            return Err(ErpError::Conflict);
+        }
+        let o = self.objects.entry(key).or_default();
+        if *o.events.entry(seq).or_insert(status) != status {
+            // Two authentic but different facts for one position: keep the first and hold.
+            o.conflicted = true;
+            return Err(ErpError::Conflict);
+        }
+        Ok(())
+    }
+
+    /// None when nothing with this external ID was ever received.
+    pub fn view(&self, connection: &str, external_id: &str) -> Option<ErpView> {
+        let o = self
+            .objects
+            .get(&(connection.to_owned(), external_id.to_owned()))?;
+        let prefix = o
+            .events
+            .iter()
+            .zip(1u64..)
+            .take_while(|((s, _), n)| *s == n);
+        let (applied_seq, status) = prefix
+            .last()
+            .map_or((0, None), |((s, v), _)| (*s, Some(*v)));
+        let gap = o
+            .events
+            .keys()
+            .next_back()
+            .is_some_and(|l| *l > applied_seq);
+        Some(ErpView {
+            obligation_id: o.obligation.as_ref().map(|(_, id)| id.clone()),
+            status,
+            applied_seq,
+            gap,
+            holds_payment: o.conflicted
+                || gap
+                || matches!(status, Some(ErpStatus::OnHold | ErpStatus::Cancelled)),
+        })
     }
 }
