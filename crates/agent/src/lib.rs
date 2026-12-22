@@ -1644,3 +1644,52 @@ pub mod scope {
         Ok(())
     }
 }
+
+/// R4 AGT-05: one purchase bound to order digest, max total debit and expiry; single use.
+pub mod purchase {
+    use super::{parse_amount, PlannerError};
+    use std::collections::BTreeSet;
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Binding {
+        pub order_digest: String,
+        pub max_total_debit: String,
+        pub expires_at_secs: u64,
+    }
+
+    #[derive(Debug, Default)]
+    pub struct Ledger {
+        consumed: BTreeSet<String>,
+    }
+
+    impl Ledger {
+        pub fn new() -> Self {
+            Self::default()
+        }
+
+        /// Consumes the binding once. Digest, ceiling and expiry are all checked before it is marked used.
+        pub fn consume(
+            &mut self,
+            b: &Binding,
+            order_digest: &str,
+            total_debit: &str,
+            now_secs: u64,
+        ) -> Result<(), PlannerError> {
+            if b.order_digest != order_digest {
+                return Err(PlannerError::policy_denied("Order digest does not match binding."));
+            }
+            if now_secs >= b.expires_at_secs {
+                return Err(PlannerError::policy_denied("Purchase binding has expired."));
+            }
+            if parse_amount(total_debit, "purchase.totalDebit")?
+                > parse_amount(&b.max_total_debit, "purchase.maxTotalDebit")?
+            {
+                return Err(PlannerError::policy_denied("Total debit exceeds bound ceiling."));
+            }
+            if !self.consumed.insert(b.order_digest.clone()) {
+                return Err(PlannerError::policy_denied("Purchase binding already consumed."));
+            }
+            Ok(())
+        }
+    }
+}

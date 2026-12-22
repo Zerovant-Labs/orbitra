@@ -823,3 +823,28 @@ mod agt03 {
         assert!(check(&mandate(true), &s).is_err());
     }
 }
+
+mod agt05 {
+    use orbitra_agent::purchase::{Binding, Ledger};
+
+    fn b() -> Binding {
+        Binding { order_digest: "0xaa".into(), max_total_debit: "1000".into(), expires_at_secs: 500 }
+    }
+
+    #[test]
+    fn agt_05_consume_once_then_replay_fails() {
+        let mut l = Ledger::new();
+        assert!(l.consume(&b(), "0xaa", "1000", 100).is_ok());
+        assert!(l.consume(&b(), "0xaa", "1000", 101).is_err());
+    }
+
+    #[test]
+    fn agt_05_one_atom_increase_wrong_digest_and_expiry_fail_without_consuming() {
+        let mut l = Ledger::new();
+        assert!(l.consume(&b(), "0xaa", "1001", 100).is_err());
+        assert!(l.consume(&b(), "0xbb", "1000", 100).is_err());
+        assert!(l.consume(&b(), "0xaa", "1000", 500).is_err());
+        // failed attempts never burned the binding
+        assert!(l.consume(&b(), "0xaa", "999", 499).is_ok());
+    }
+}

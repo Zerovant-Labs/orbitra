@@ -1,0 +1,24 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "task": "AGT05",
+  "case": "AGT-05",
+  "result": "PASS (local only)",
+  "status": "local only, TRIAL pending, no live proof",
+  "tests": [
+    "agt_05_consume_once_then_replay_fails",
+    "agt_05_one_atom_increase_wrong_digest_and_expiry_fail_without_consuming"
+  ],
+  "expected": "order digest + max debit + expiry bound; consume once; replay and +1 atom fail",
+  "mutationCheck": "3 mutants killed (ceiling +1, replay guard off, expiry boundary)",
+  "commands": [
+    "cargo test -p orbitra-sdk --test e07_suite"
+  ],
+  "unavailable": [
+    "integrated API/live proof",
+    "separate peer reproduction (E01)",
+    "CI C2 gate on final candidate"
+  ],
+  "migration": "additive only; old readers unchanged",
+  "note": "agent-side only"
+}
