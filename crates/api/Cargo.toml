@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 orbitra-agent.workspace = true
+orbitra-domain.workspace = true
+orbitra-settlement.workspace = true
 orbitra-rail-axelar.workspace = true
 orbitra-rail-cctp.workspace = true
 orbitra-rail-common.workspace = true

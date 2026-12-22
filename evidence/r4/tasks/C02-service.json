@@ -1,0 +1,58 @@
+{
+ "task": "C02-service",
+ "mode": "LOCAL",
+ "branch": "work/C010205/g1",
+ "status": "local only, TRIAL pending, no live proof",
+ "deferred": "development stage, external verification pending",
+ "liveProof": false,
+ "commands": [
+  {
+   "cmd": "cargo fmt --check",
+   "result": "clean"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-api -p orbitra-agent --all-targets -- -D warnings",
+   "result": "clean"
+  },
+  {
+   "cmd": "cargo test -p orbitra-api -p orbitra-agent",
+   "result": "pass"
+  },
+  {
+   "cmd": "bash scripts/test-db.sh",
+   "result": "95/95 tables, 52 live_pg passed"
+  },
+  {
+   "cmd": "bash scripts/restore-check.sh",
+   "result": "pass 95/95"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E06",
+   "result": "pass"
+  }
+ ],
+ "unavailable": [
+  "separate peer reproduction",
+  "C2 CI on final candidate",
+  "live/testnet proof",
+  "spec, SDK and screens (D-078: after service merge)"
+ ],
+ "rollback": "stop routing the module; rows stay",
+ "migration": "0027 orb_valuation",
+ "cases": {
+  "GOV-13": "not replayed here: enforced by the policy contract (T-GOV13)",
+  "GOV-19": "admin-approved append-only prices, 3600s max age, upward conversion per issuer",
+  "RISK-06": "per-asset share of finalized balances; unpriced, stale, zero total or mixed observation times give null",
+  "RISK-17": "per-asset shortfall; unpaid invoices plus unspent recovery claims, doubled caller-supplied gas, ambiguous debits excluded"
+ },
+ "routes": [
+  "POST valuations",
+  "GET exposure",
+  "GET stress"
+ ],
+ "open": [
+  "no approval path consumes concentration or stress",
+  "multi-network snapshots read as unknown unless observed_at matches exactly",
+  "recovery-claim join not exercised by a test"
+ ]
+}
