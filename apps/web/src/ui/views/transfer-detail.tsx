@@ -6,6 +6,7 @@ import {
   SCREEN_STATES,
   formatAtomicAmount,
   getRouteMeta,
+  receiptLegsView,
   resolveAssetDisplay,
   useTreasury,
   type ActionGuardResult,
@@ -249,6 +250,19 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
               ) : (
                 <p className="small">{SCREEN_STATES.partial}</p>
               )}
+              {bundle.receipt ? (() => {
+                const v = receiptLegsView(bundle.receipt);
+                return (
+                  <div>
+                    <p className="small">{v.label}</p>
+                    {v.rows.map((r) => (
+                      <p key={r.legId} className="small num">
+                        Leg <code>{r.legId}</code> · {r.state} · finality {r.finality} · event {r.eventRef ? <code>{r.eventRef}</code> : "no event reference yet"}
+                      </p>
+                    ))}
+                  </div>
+                );
+              })() : null}
             </Card>
           </div>
 

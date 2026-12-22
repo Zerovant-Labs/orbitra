@@ -213,7 +213,8 @@ export type OperationId =
   | "invoices"
   | "createInvoice"
   | "importInvoices"
-  | "decideInvoice";
+  | "decideInvoice"
+  | "reserveAllocation";
 
 export type PermissionGroup =
   | "PUBLIC"
@@ -281,6 +282,7 @@ export const OPERATION_PERMISSION: Record<OperationId, PermissionGroup> = {
   createInvoice: "HUMAN",
   importInvoices: "HUMAN",
   decideInvoice: "SIGNER",
+  reserveAllocation: "HUMAN",
 };
 
 export function canRoleSatisfyPermission(
@@ -4709,6 +4711,118 @@ export function describeServiceError(e: unknown): ApiError {
     return { code: e.code, message: e.message, nextStep: e.nextStep, retryable: e.retryable, traceId: e.traceId };
   }
   return { code: "INTERNAL", message: e instanceof Error ? e.message : "Unexpected error.", nextStep: "Retry or check /status.", retryable: false, traceId: "00000000-0000-4000-8000-000000000000" };
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Supplier payment allocation: createPlan -> bindPlan -> reserveAllocation (HELD), then a
+ * dispatch-check preview. The API is authoritative; nothing here marks settlement.
+ * ------------------------------------------------------------------------------------------ */
+
+export type Plan = components["schemas"]["Plan"];
+export type Leg = components["schemas"]["Leg"];
+export type CreatePlanInput = components["schemas"]["CreatePlanInput"];
+export type BindPlanInput = components["schemas"]["BindPlanInput"];
+export type ReserveAllocationInput = components["schemas"]["ReserveAllocationInput"];
+export type Allocation = components["schemas"]["Allocation"];
+export type RevisionAck = components["schemas"]["RevisionAck"];
+
+export const allocationService = {
+  createPlan: async (c: OrbitraSessionClient, tid: string, invoiceId: string, body: CreatePlanInput, key = newKey()) =>
+    (await c.requestJson<Plan>("POST", `${treasuryBase(tid)}/invoices/${encodeURIComponent(invoiceId)}/plans`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  bindPlan: async (c: OrbitraSessionClient, tid: string, planId: string, body: BindPlanInput, key = newKey()) =>
+    (await c.requestJson<RevisionAck>("POST", `${treasuryBase(tid)}/plans/${encodeURIComponent(planId)}/intents`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  reserve: async (c: OrbitraSessionClient, tid: string, invoiceId: string, body: ReserveAllocationInput, key = newKey()) =>
+    (await c.requestJson<Allocation>("POST", `${treasuryBase(tid)}/invoices/${encodeURIComponent(invoiceId)}/allocations`, { body, requiresCsrf: true, idempotencyKey: key })).data,
+  checkDispatchable: async (c: OrbitraSessionClient, tid: string, allocationId: string, key = newKey()) =>
+    (await c.requestJson<components["schemas"]["Ack"]>("POST", `${treasuryBase(tid)}/allocations/${encodeURIComponent(allocationId)}/dispatch-check`, { requiresCsrf: true, idempotencyKey: key })).data,
+};
+
+export type AllocateStage = "plan" | "bind" | "reserve";
+export type AllocateResult =
+  | { ok: true; plan: Plan; bound: RevisionAck; allocation: Allocation }
+  | { ok: false; stage: AllocateStage; error: ApiError; plan?: Plan; bound?: RevisionAck };
+
+/** plan -> bind -> reserve. Stops at the first failure; never retries a later stage after an earlier one failed. */
+export async function allocateInvoice(
+  c: OrbitraSessionClient,
+  tid: string,
+  a: { invoiceId: string; plan: CreatePlanInput; nonce: string; payeeId: string; legId: string; factId: string; amount: string },
+): Promise<AllocateResult> {
+  let plan: Plan;
+  try {
+    plan = await allocationService.createPlan(c, tid, a.invoiceId, a.plan);
+  } catch (e) {
+    return { ok: false, stage: "plan", error: describeServiceError(e) };
+  }
+  let bound: RevisionAck;
+  try {
+    bound = await allocationService.bindPlan(c, tid, plan.id, { revision: plan.revision, digest: plan.digest, nonce: a.nonce });
+  } catch (e) {
+    return { ok: false, stage: "bind", error: describeServiceError(e), plan };
+  }
+  try {
+    const allocation = await allocationService.reserve(c, tid, a.invoiceId, { payeeId: a.payeeId, legId: a.legId, factId: a.factId, amount: a.amount });
+    return { ok: true, plan, bound, allocation };
+  } catch (e) {
+    return { ok: false, stage: "reserve", error: describeServiceError(e), plan, bound };
+  }
+}
+
+const DISPATCH_BLOCK_COPY: Partial<Record<string, { reason: string; nextStep: string }>> = {
+  PAYEE_STALE: { reason: "The payee changed or is no longer verified.", nextStep: "Verify the latest payee version, then check again." },
+  STATE_CONFLICT: { reason: "The allocation or invoice is not in a state that can dispatch.", nextStep: "Refresh the invoice and review the allocation state." },
+  SUBMISSION_UNKNOWN: { reason: "An earlier submission has no confirmed outcome.", nextStep: "Do not resend. Wait for reconciliation to establish the outcome." },
+  DUTY_CONFLICT: { reason: "You cannot release a payment you prepared or own.", nextStep: "Ask an independent operator to release it." },
+};
+
+export interface DispatchPreview {
+  dispatchable: boolean;
+  code?: string;
+  reason: string;
+  nextStep: string;
+}
+
+/** Preview only: an accepted check is permission to attempt dispatch, never evidence of payment. */
+export async function previewDispatch(c: OrbitraSessionClient, tid: string, allocationId: string): Promise<DispatchPreview> {
+  try {
+    const ack = await allocationService.checkDispatchable(c, tid, allocationId);
+    if (ack.accepted === true) {
+      return { dispatchable: true, reason: "Checks passed. Nothing has been sent yet.", nextStep: "Dispatch to submit; settlement is shown only after evidence arrives." };
+    }
+    return { dispatchable: false, reason: "The dispatch check did not accept this allocation.", nextStep: "Review the allocation before trying again." };
+  } catch (e) {
+    const err = describeServiceError(e);
+    const copy = DISPATCH_BLOCK_COPY[err.code];
+    return { dispatchable: false, code: err.code, reason: copy?.reason ?? err.message, nextStep: copy?.nextStep ?? err.nextStep };
+  }
+}
+
+export interface ReceiptLegRow {
+  legId: string;
+  beneficiary: string;
+  net: string;
+  state: ReceiptLeg["state"];
+  finality: ReceiptLeg["finality"];
+  /** Event reference, or null when none is recorded. */
+  eventRef: string | null;
+  evidenced: boolean;
+}
+
+/** Per-leg rows from Receipt.legs. Absent or empty legs yield no rows and `evidenced: false`; never "completed". */
+export function receiptLegsView(receipt: Pick<Receipt, "legs"> | null | undefined): { rows: ReceiptLegRow[]; evidenced: boolean; label: string } {
+  const legs = receipt?.legs ?? [];
+  if (legs.length === 0) return { rows: [], evidenced: false, label: "Not yet evidenced" };
+  const rows = legs.map((l) => ({
+    legId: l.legId,
+    beneficiary: l.beneficiary,
+    net: l.net,
+    state: l.state,
+    finality: l.finality,
+    eventRef: l.factId ?? null,
+    evidenced: l.state === "APPLIED" && l.finality === "FINAL" && !!l.factId,
+  }));
+  const all = rows.every((r) => r.evidenced);
+  return { rows, evidenced: all, label: all ? "Every leg applied with final evidence" : "Not yet evidenced for every leg" };
 }
 
 export interface SupplierDirectory {
