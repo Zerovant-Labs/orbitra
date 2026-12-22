@@ -1,0 +1,16 @@
+{
+ "case": "RISK-06",
+ "task": "T-RISK06",
+ "level": "local unit only",
+ "status": "local only, TRIAL pending, no live proof",
+ "assertion": "Divide finalized exposure by valued total for same snapshot only. Zero total or unknown valuation yields unknown and no dependent approval.",
+ "tests": [
+  "risk_06_*"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-domain",
+   "result": "27 pass, 0 fail"
+  }
+ ]
+}

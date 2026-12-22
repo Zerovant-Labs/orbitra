@@ -1,0 +1,16 @@
+{
+ "case": "GOV-19",
+ "task": "T-GOV19",
+ "level": "local unit only",
+ "status": "local only, TRIAL pending, no live proof",
+ "assertion": "Two issuers share a ticker. Keep independent balances, convert liabilities upward with approved fresh observations only. Stale price blocks dependent spend.",
+ "tests": [
+  "gov_19_*"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-domain",
+   "result": "27 pass, 0 fail"
+  }
+ ]
+}
