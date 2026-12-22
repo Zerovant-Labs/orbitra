@@ -5036,4 +5036,97 @@ mod ent_c04 {
         assert!(Recurring::new("x", t.clone(), vec![2, 2]).is_none());
         assert!(Recurring::new("x", t, vec![]).is_none());
     }
+
+    fn pay(id: &str, gross: u128, deductions: u128) -> PayRow {
+        PayRow {
+            employee_id: id.into(),
+            gross,
+            deductions,
+            net: gross - deductions,
+        }
+    }
+
+    fn run() -> PayrollRun {
+        PayrollRun::new(vec![
+            pay("emp-ann", 7_301, 301),
+            pay("emp-bob", 5_102, 102),
+            pay("emp-cyd", 9_403, 403),
+        ])
+        .unwrap()
+    }
+
+    #[test]
+    fn b2b_12_employee_reads_only_their_own_payslip() {
+        let r = run();
+        let ann = Viewer::Employee {
+            employee_id: "emp-ann",
+        };
+        assert_eq!(r.payslip(&ann, "emp-ann").unwrap().net, 7_000);
+        for other in ["emp-bob", "emp-none", ""] {
+            assert_eq!(r.payslip(&ann, other), Err(PayrollRefused));
+        }
+        assert_eq!(r.summary(&ann), Err(PayrollRefused));
+        assert_eq!(r.export(&ann), Err(PayrollRefused));
+        let gone = Viewer::Employee {
+            employee_id: "emp-none",
+        };
+        assert_eq!(r.payslip(&gone, "emp-none"), Err(PayrollRefused));
+    }
+
+    #[test]
+    fn b2b_12_administrator_total_equals_permitted_rows_and_export_needs_its_own_right() {
+        let r = run();
+        let permitted = ["emp-ann", "emp-cyd"].map(String::from).into();
+        let admin = |may_export| Viewer::Administrator {
+            permitted: &permitted,
+            may_export,
+        };
+        let s = r.summary(&admin(false)).unwrap();
+        assert_eq!(
+            (s.employees, s.gross, s.deductions, s.net),
+            (2, 16_704, 704, 16_000)
+        );
+        assert!(s.reconciles(16_000) && !s.reconciles(15_999));
+        assert_eq!(r.payslip(&admin(true), "emp-ann"), Err(PayrollRefused));
+        assert_eq!(r.export(&admin(false)), Err(PayrollRefused));
+        let rows = r.export(&admin(true)).unwrap();
+        assert_eq!(rows.iter().map(|r| r.net).sum::<u128>(), s.net);
+        assert!(rows.iter().all(|r| r.employee_id != "emp-bob"));
+        let none = Default::default();
+        let empty = Viewer::Administrator {
+            permitted: &none,
+            may_export: true,
+        };
+        assert_eq!(r.summary(&empty), Err(PayrollRefused));
+    }
+
+    #[test]
+    fn b2b_12_debug_and_errors_carry_no_name_or_amount() {
+        let r = run();
+        let permitted = ["emp-ann"].map(String::from).into();
+        let admin = Viewer::Administrator {
+            permitted: &permitted,
+            may_export: true,
+        };
+        let mut bad = pay("emp-dee", 6_004, 4);
+        bad.net += 1;
+        let twice = PayrollRun::new(vec![pay("emp-dee", 6_004, 4), pay("emp-dee", 6_004, 4)]);
+        let huge = PayrollRun::new(vec![pay("a", u128::MAX, 0), pay("b", 1, 0)]);
+        assert_eq!(huge.as_ref().unwrap_err(), &PayrollInvalid::TotalOverflow);
+        let bad = PayrollRun::new(vec![bad]);
+        assert_eq!(bad.as_ref().unwrap_err(), &PayrollInvalid::BadRow(1));
+        assert_eq!(
+            twice.as_ref().unwrap_err(),
+            &PayrollInvalid::DuplicateEmployee(2)
+        );
+        let out = format!(
+            "{r:?}{:?}{:?}{:?}{bad:?}{twice:?}{huge:?}",
+            r.summary(&admin),
+            r.export(&admin),
+            r.payslip(&admin, "emp-bob")
+        );
+        for secret in ["emp", "7301", "7000", "6004", "6000", "340282"] {
+            assert!(!out.contains(secret), "{secret} in {out}");
+        }
+    }
 }

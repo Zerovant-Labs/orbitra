@@ -1,0 +1,19 @@
+{
+ "case": "V-B2B-12",
+ "task": "T-B2B12",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "integratedProof": "not done: deferred: development stage, external verification pending",
+ "assertions": [
+  {
+   "text": "Employee sees own payslip only. Administrator total equals the sum of permitted rows. Another employee ID and unauthorized export are refused. Debug output and errors carry no name or amount.",
+   "tests": [
+    "b2b_12_employee_reads_only_their_own_payslip",
+    "b2b_12_administrator_total_equals_permitted_rows_and_export_needs_its_own_right",
+    "b2b_12_debug_and_errors_carry_no_name_or_amount"
+   ],
+   "result": "pass"
+  }
+ ]
+}

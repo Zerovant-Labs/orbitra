@@ -167,3 +167,155 @@ impl Recurring {
         Ok(())
     }
 }
+
+// ---- B2B-12: role-isolated payroll --------------------------------------------------------------
+
+/// Amounts are smallest units of the run's single asset. No `Debug` output shows an amount or a name.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PayRow {
+    pub employee_id: String,
+    pub gross: u128,
+    pub deductions: u128,
+    pub net: u128,
+}
+
+impl std::fmt::Debug for PayRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PayRow{redacted}")
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct PayrollSummary {
+    pub employees: usize,
+    pub gross: u128,
+    pub deductions: u128,
+    pub net: u128,
+}
+
+impl std::fmt::Debug for PayrollSummary {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PayrollSummary{redacted}")
+    }
+}
+
+/// Who asks. The service builds this from the session and stored rights, never from the request.
+pub enum Viewer<'a> {
+    Employee {
+        employee_id: &'a str,
+    },
+    Administrator {
+        permitted: &'a BTreeSet<String>,
+        may_export: bool,
+    },
+}
+
+/// One answer for every denied or unknown read, so a caller cannot probe which employees exist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PayrollRefused;
+
+/// Row numbers start at 1. No amount or name appears.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PayrollInvalid {
+    Empty,
+    BadRow(usize),
+    DuplicateEmployee(usize),
+    TotalOverflow,
+}
+
+pub struct PayrollRun {
+    rows: Vec<PayRow>,
+}
+
+impl std::fmt::Debug for PayrollRun {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PayrollRun{redacted}")
+    }
+}
+
+fn sum_rows<'a>(mut rows: impl Iterator<Item = &'a PayRow>) -> Option<PayrollSummary> {
+    let zero = PayrollSummary {
+        employees: 0,
+        gross: 0,
+        deductions: 0,
+        net: 0,
+    };
+    rows.try_fold(zero, |s, r| {
+        Some(PayrollSummary {
+            employees: s.employees + 1,
+            gross: s.gross.checked_add(r.gross)?,
+            deductions: s.deductions.checked_add(r.deductions)?,
+            net: s.net.checked_add(r.net)?,
+        })
+    })
+}
+
+impl PayrollRun {
+    pub fn new(rows: Vec<PayRow>) -> Result<Self, PayrollInvalid> {
+        if rows.is_empty() {
+            return Err(PayrollInvalid::Empty);
+        }
+        let mut seen = BTreeSet::new();
+        for (i, r) in rows.iter().enumerate() {
+            let net = r.gross.checked_sub(r.deductions);
+            if r.employee_id.is_empty() || r.net == 0 || net != Some(r.net) {
+                return Err(PayrollInvalid::BadRow(i + 1));
+            }
+            if !seen.insert(r.employee_id.as_str()) {
+                return Err(PayrollInvalid::DuplicateEmployee(i + 1));
+            }
+        }
+        sum_rows(rows.iter()).ok_or(PayrollInvalid::TotalOverflow)?;
+        Ok(Self { rows })
+    }
+
+    /// An employee reads their own payslip only. An administrator gets totals, not payslips.
+    pub fn payslip(
+        &self,
+        viewer: &Viewer<'_>,
+        employee_id: &str,
+    ) -> Result<&PayRow, PayrollRefused> {
+        match viewer {
+            Viewer::Employee { employee_id: own } if *own == employee_id => self
+                .rows
+                .iter()
+                .find(|r| r.employee_id == employee_id)
+                .ok_or(PayrollRefused),
+            _ => Err(PayrollRefused),
+        }
+    }
+
+    fn permitted(&self, permitted: &BTreeSet<String>) -> Vec<&PayRow> {
+        self.rows
+            .iter()
+            .filter(|r| permitted.contains(&r.employee_id))
+            .collect()
+    }
+
+    pub fn summary(&self, viewer: &Viewer<'_>) -> Result<PayrollSummary, PayrollRefused> {
+        let Viewer::Administrator { permitted, .. } = viewer else {
+            return Err(PayrollRefused);
+        };
+        sum_rows(self.permitted(permitted).into_iter())
+            .filter(|s| s.employees > 0)
+            .ok_or(PayrollRefused)
+    }
+
+    /// Row export needs the separate export right and still covers permitted rows only.
+    pub fn export(&self, viewer: &Viewer<'_>) -> Result<Vec<&PayRow>, PayrollRefused> {
+        match viewer {
+            Viewer::Administrator {
+                permitted,
+                may_export: true,
+            } => Ok(self.permitted(permitted)),
+            _ => Err(PayrollRefused),
+        }
+    }
+}
+
+impl PayrollSummary {
+    /// True only when finalized debits for these employees equal the net total exactly.
+    pub fn reconciles(&self, finalized_debits: u128) -> bool {
+        self.net == finalized_debits
+    }
+}
