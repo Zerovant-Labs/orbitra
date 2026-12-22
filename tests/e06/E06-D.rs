@@ -4465,4 +4465,103 @@ mod b2b_b08 {
         other.supplier_id = "sup-2".into();
         assert_eq!(o.amend(other), Err(OrderError::BadRevision));
     }
+
+    fn doc(kind: DocKind) -> Document {
+        let t = terms();
+        Document {
+            kind,
+            org_id: t.org_id,
+            order_id: t.order_id,
+            supplier_id: t.supplier_id,
+            currency: t.currency,
+            lines: t.lines,
+        }
+    }
+
+    fn auth_doc(d: Document) -> Authenticated {
+        let k = key(1);
+        let sig = k.sign(&d.digest()).to_bytes();
+        d.authenticate(&k.verifying_key(), &sig).unwrap()
+    }
+
+    const PAYABLE: u128 = 100_000_000;
+
+    #[test]
+    fn b2b_07_equal_documents_release_and_each_mismatch_blocks_with_values() {
+        let o = accepted_order();
+        let inv = auth_doc(doc(DocKind::Invoice));
+        let del = auth_doc(doc(DocKind::Delivery));
+        assert_eq!(three_way_match(&o, &inv, &del, PAYABLE), Ok(PAYABLE));
+
+        type Edit = fn(&mut Document);
+        let cases: [(Edit, &str); 6] = [
+            (|d| d.supplier_id = "sup-2".into(), "supplier"),
+            (|d| d.currency = "EURC".into(), "currency"),
+            (|d| d.order_id = "PO-8".into(), "order"),
+            (|d| d.org_id = "org-2".into(), "organization"),
+            (|d| d.lines[0].quantity = 9, "quantity"),
+            (|d| d.lines[1].sku = "washer".into(), "quantity"),
+        ];
+        for (edit, field) in cases {
+            for kind in [DocKind::Invoice, DocKind::Delivery] {
+                let mut bad = doc(kind);
+                edit(&mut bad);
+                let bad = auth_doc(bad);
+                let r = match kind {
+                    DocKind::Invoice => three_way_match(&o, &bad, &del, PAYABLE),
+                    DocKind::Delivery => three_way_match(&o, &inv, &bad, PAYABLE),
+                };
+                assert!(r.unwrap_err().iter().any(|m| m.field == field), "{field}");
+            }
+        }
+        let mut short = doc(DocKind::Delivery);
+        short.lines[0].quantity = 9;
+        assert_eq!(
+            three_way_match(&o, &inv, &auth_doc(short), PAYABLE).unwrap_err(),
+            vec![Mismatch {
+                field: "quantity",
+                sku: Some("bolt".into()),
+                order: "10".into(),
+                invoice: "10".into(),
+                delivery: "9".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn b2b_07_unauthenticated_swapped_repeated_or_unaccepted_documents_never_release() {
+        let o = accepted_order();
+        let inv = auth_doc(doc(DocKind::Invoice));
+        let del = auth_doc(doc(DocKind::Delivery));
+        let sig = key(1).sign(&doc(DocKind::Invoice).digest()).to_bytes();
+        assert!(doc(DocKind::Delivery)
+            .authenticate(&key(1).verifying_key(), &sig)
+            .is_none());
+        assert!(doc(DocKind::Invoice)
+            .authenticate(&key(2).verifying_key(), &sig)
+            .is_none());
+        assert!(three_way_match(&o, &del, &inv, PAYABLE).is_err());
+
+        let mut twice = doc(DocKind::Invoice);
+        twice.lines.push(line("bolt", 10, 5_000_000));
+        assert!(three_way_match(&o, &auth_doc(twice), &del, PAYABLE).is_err());
+        let mut price = doc(DocKind::Invoice);
+        price.lines[0].unit_price += 1;
+        let m = three_way_match(&o, &auth_doc(price), &del, PAYABLE).unwrap_err();
+        assert!(m.iter().any(|m| m.field == "unitPrice"));
+        assert!(m.iter().any(|m| m.field == "total"));
+        let mut huge = doc(DocKind::Invoice);
+        huge.lines[0].unit_price = u128::MAX;
+        assert!(three_way_match(&o, &auth_doc(huge), &del, PAYABLE).is_err());
+        assert_eq!(
+            three_way_match(&o, &inv, &del, PAYABLE + 1).unwrap_err()[0].field,
+            "total"
+        );
+
+        let undecided = Order::new(terms(), key(1).verifying_key());
+        assert_eq!(
+            three_way_match(&undecided, &inv, &del, PAYABLE).unwrap_err()[0].field,
+            "orderAcceptance"
+        );
+    }
 }

@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 use ed25519_dalek::{Signature, VerifyingKey};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// SHA-256 over a domain and length-prefixed fields, so two different field lists never share bytes.
 pub fn digest(domain: &str, fields: &[&[u8]]) -> [u8; 32] {
@@ -188,5 +189,169 @@ impl Order {
             Some(Verdict::Reject) => OrderGate::RejectedBySupplier,
             Some(Verdict::Accept) => OrderGate::Accepted,
         }
+    }
+}
+
+// ---- B2B-07: three-way match of order, invoice and accepted delivery ----------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocKind {
+    Invoice,
+    /// Goods receipt signed by the buyer's receiver. Its unit prices are not compared.
+    Delivery,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Document {
+    pub kind: DocKind,
+    pub org_id: String,
+    pub order_id: String,
+    pub supplier_id: String,
+    pub currency: String,
+    pub lines: Vec<Line>,
+}
+
+/// A document whose signature was checked. Only `Document::authenticate` builds one, so an
+/// unauthenticated document cannot reach the match.
+#[derive(Debug, Clone)]
+pub struct Authenticated(Document);
+
+impl Document {
+    /// Binds the kind, so a signed invoice cannot be presented as a delivery.
+    pub fn digest(&self) -> [u8; 32] {
+        let kind: &[u8] = match self.kind {
+            DocKind::Invoice => b"INVOICE",
+            DocKind::Delivery => b"DELIVERY",
+        };
+        let mut f = vec![kind.to_vec()];
+        for s in [
+            &self.org_id,
+            &self.order_id,
+            &self.supplier_id,
+            &self.currency,
+        ] {
+            f.push(s.as_bytes().to_vec());
+        }
+        push_lines(&mut f, &self.lines);
+        digest_owned("orbitra/trade-document/v1", &f)
+    }
+
+    pub fn authenticate(self, key: &VerifyingKey, sig: &[u8; 64]) -> Option<Authenticated> {
+        signed_by(key, &self.digest(), sig).then_some(Authenticated(self))
+    }
+}
+
+/// One visible difference. `-` means the value is absent from that document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mismatch {
+    pub field: &'static str,
+    pub sku: Option<String>,
+    pub order: String,
+    pub invoice: String,
+    pub delivery: String,
+}
+
+/// None when the lines are empty, repeat an item or carry a zero quantity.
+fn by_sku(lines: &[Line]) -> Option<BTreeMap<&str, &Line>> {
+    let m: BTreeMap<&str, &Line> = lines.iter().map(|l| (l.sku.as_str(), l)).collect();
+    (!m.is_empty() && m.len() == lines.len() && lines.iter().all(|l| l.quantity > 0)).then_some(m)
+}
+
+fn total(lines: &[Line]) -> Option<u128> {
+    lines.iter().try_fold(0u128, |a, l| {
+        a.checked_add(l.quantity.checked_mul(l.unit_price)?)
+    })
+}
+
+/// Releases `payable` only when all three documents agree. Otherwise returns every difference.
+pub fn three_way_match(
+    order: &Order,
+    invoice: &Authenticated,
+    delivery: &Authenticated,
+    payable: u128,
+) -> Result<u128, Vec<Mismatch>> {
+    let (o, i, d) = (order.terms(), &invoice.0, &delivery.0);
+    let mut out = Vec::new();
+    let mut differ = |field, sku: Option<&str>, a: String, b: String, c: String| {
+        out.push(Mismatch {
+            field,
+            sku: sku.map(str::to_owned),
+            order: a,
+            invoice: b,
+            delivery: c,
+        });
+    };
+    if order.gate() != OrderGate::Accepted {
+        differ(
+            "orderAcceptance",
+            None,
+            format!("{:?}", order.gate()),
+            "-".into(),
+            "-".into(),
+        );
+    }
+    if (i.kind, d.kind) != (DocKind::Invoice, DocKind::Delivery) {
+        differ(
+            "documentKind",
+            None,
+            "-".into(),
+            format!("{:?}", i.kind),
+            format!("{:?}", d.kind),
+        );
+    }
+    for (field, a, b, c) in [
+        ("organization", &o.org_id, &i.org_id, &d.org_id),
+        ("order", &o.order_id, &i.order_id, &d.order_id),
+        ("supplier", &o.supplier_id, &i.supplier_id, &d.supplier_id),
+        ("currency", &o.currency, &i.currency, &d.currency),
+    ] {
+        if a != b || a != c {
+            differ(field, None, a.clone(), b.clone(), c.clone());
+        }
+    }
+    match (by_sku(&o.lines), by_sku(&i.lines), by_sku(&d.lines)) {
+        (Some(ol), Some(il), Some(dl)) => {
+            let skus: BTreeSet<&str> = ol
+                .keys()
+                .chain(il.keys())
+                .chain(dl.keys())
+                .copied()
+                .collect();
+            let show = |v: Option<u128>| v.map_or("-".to_owned(), |n| n.to_string());
+            for s in skus {
+                let q = [&ol, &il, &dl].map(|m| m.get(s).map(|l| l.quantity));
+                if q[0] != q[1] || q[0] != q[2] {
+                    differ("quantity", Some(s), show(q[0]), show(q[1]), show(q[2]));
+                }
+                let p = [&ol, &il].map(|m| m.get(s).map(|l| l.unit_price));
+                if p[0] != p[1] {
+                    differ("unitPrice", Some(s), show(p[0]), show(p[1]), "-".into());
+                }
+            }
+        }
+        (a, b, c) => {
+            let ok = |x: bool| if x { "ok" } else { "invalid" }.to_owned();
+            differ(
+                "lines",
+                None,
+                ok(a.is_some()),
+                ok(b.is_some()),
+                ok(c.is_some()),
+            );
+        }
+    }
+    if total(&i.lines) != Some(payable) || payable == 0 {
+        differ(
+            "total",
+            None,
+            payable.to_string(),
+            total(&i.lines).map_or("overflow".to_owned(), |t| t.to_string()),
+            "-".into(),
+        );
+    }
+    if out.is_empty() {
+        Ok(payable)
+    } else {
+        Err(out)
     }
 }
