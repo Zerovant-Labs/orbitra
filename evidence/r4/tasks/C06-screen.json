@@ -1,0 +1,45 @@
+{
+ "task": "C06-screen",
+ "lane": "E08",
+ "mode": "LOCAL",
+ "status": "LOCAL_ONLY_VERIFICATION_PENDING",
+ "liveProof": false,
+ "note": "local only; start gates waived by D-072",
+ "initialResult": "no screen called the C06 routes",
+ "route": "/app/forecasts",
+ "cases": {
+  "named": "LIQ-09, LIQ-12",
+  "result": "OPEN: screen calls exist; cases not replayed through the screen"
+ },
+ "commands": [
+  {
+   "cmd": "pnpm run typecheck (apps/web)",
+   "result": "pass"
+  },
+  {
+   "cmd": "pnpm run build (apps/web)",
+   "result": "pass"
+  },
+  {
+   "cmd": "pnpm run test (apps/web): 12 and 102",
+   "result": "pass"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E08",
+   "result": "pass"
+  }
+ ],
+ "outsidePacketPaths": [
+  "apps/web/src/c356.ts",
+  "apps/web/app/app/forecasts/page.tsx",
+  "apps/web/package.json (test list)",
+  "tests/e08/c030506.spec.ts"
+ ],
+ "migrationImpact": "none; additive screens",
+ "open": [
+  "case replay against a running API with Postgres",
+  "browser and accessibility walkthrough",
+  "peer reproduction",
+  "docs/ROADMAP.md not updated"
+ ]
+}
