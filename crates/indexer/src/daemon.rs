@@ -4078,15 +4078,35 @@ async fn insert_dead_letter(
     Ok(())
 }
 
-/// Stellar ledgers a tip may jump between polls before the stream counts as a cursor gap (~1h at 5s).
-const STELLAR_CONTIGUITY_LEDGERS: u64 = 720;
+/// Regressed tips seen once, awaiting a second identical poll before a rewind is allowed: one stale
+/// or lagging RPC response must not reverse valid postings.
+fn pending_rewinds() -> &'static std::sync::Mutex<std::collections::HashMap<String, (u64, String)>>
+{
+    static P: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, (u64, String)>>,
+    > = std::sync::OnceLock::new();
+    P.get_or_init(Default::default)
+}
+
+/// True only when the same regressed (height, hash) tip was already seen on a previous poll.
+fn confirm_rewind(org_id: &str, tip: &ChainTip) -> bool {
+    let key = format!("{org_id}|{}|{}", network_str(&tip.network), tip.stream);
+    let seen = (tip.height, tip.block_hash.clone());
+    let mut m = pending_rewinds().lock().unwrap_or_else(|e| e.into_inner());
+    if m.get(&key) == Some(&seen) {
+        m.remove(&key);
+        return true;
+    }
+    m.insert(key, seen);
+    false
+}
 
 #[derive(Debug, PartialEq, Eq)]
 enum TipAction {
     Advance,
     /// Tip is behind the stored checkpoint beyond the network's reorg slack: rewind to the tip.
     Rewind,
-    /// Stellar ledger range `from..=to` was skipped: rescan it.
+    /// Stellar ledger range `from..=to` was skipped: flagged for rescan (no scanner consumes it yet).
     Gap(u64, u64),
 }
 
@@ -4130,9 +4150,7 @@ fn classify_tip(org_id: &str, tip: &ChainTip, prior: Option<(u64, String)>) -> T
         if let Some((from, to)) =
             crate::ingest::detect_cursor_gap(&store, org_id, &tip.network, &tip.stream, tip.height)
         {
-            if to - from + 1 > STELLAR_CONTIGUITY_LEDGERS {
-                return TipAction::Gap(from, to);
-            }
+            return TipAction::Gap(from, to);
         }
     }
     TipAction::Advance
@@ -4177,13 +4195,23 @@ async fn reconcile_org_checkpoints(
             .await
             .map_err(|e| format!("reconcile commit failed: {e}"))?;
         let prior = row.and_then(|(h, b)| Some((h.parse().ok()?, b)));
-        match classify_tip(org_id, tip, prior) {
+        let action = classify_tip(org_id, tip, prior);
+        if action != TipAction::Rewind {
+            // Any non-regressed poll cancels a pending rewind candidate.
+            let key = format!("{org_id}|{}|{}", network_str(&tip.network), tip.stream);
+            pending_rewinds()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&key);
+        }
+        match action {
             TipAction::Advance => {}
             TipAction::Gap(from, to) => gaps.push(CursorGap {
                 stream: tip.stream.clone(),
                 from,
                 to,
             }),
+            TipAction::Rewind if !confirm_rewind(org_id, tip) => {}
             TipAction::Rewind => {
                 let evidence_id = sha256_hex32(&[
                     b"ORBITRA/TIP-REWIND/1",
@@ -5362,25 +5390,36 @@ mod tests {
         );
         assert_eq!(
             classify_tip(org, &stellar_tip(150), prior(100)),
-            TipAction::Advance
+            TipAction::Gap(101, 149)
         );
         assert_eq!(
             classify_tip(org, &stellar_tip(99), prior(100)),
             TipAction::Rewind
         );
         assert_eq!(
-            classify_tip(
-                org,
-                &stellar_tip(100 + STELLAR_CONTIGUITY_LEDGERS + 2),
-                prior(100)
-            ),
-            TipAction::Gap(101, 100 + STELLAR_CONTIGUITY_LEDGERS + 1)
+            classify_tip(org, &stellar_tip(102), prior(100)),
+            TipAction::Gap(101, 101)
+        );
+        assert_eq!(
+            classify_tip(org, &stellar_tip(101), prior(100)),
+            TipAction::Advance
         );
         let mut sep = stellar_tip(98);
         sep.network = NetworkId::Eip15511155111;
         assert_eq!(classify_tip(org, &sep, prior(100)), TipAction::Advance);
         sep.height = 90;
         assert_eq!(classify_tip(org, &sep, prior(100)), TipAction::Rewind);
+    }
+
+    #[test]
+    fn rewind_needs_second_identical_poll() {
+        let org = "00000000-0000-4000-8000-0000000000f1";
+        let t = stellar_tip(50);
+        assert!(!confirm_rewind(org, &t));
+        assert!(confirm_rewind(org, &t));
+        // a different regressed tip restarts confirmation
+        assert!(!confirm_rewind(org, &t));
+        assert!(!confirm_rewind(org, &stellar_tip(49)));
     }
 
     #[tokio::test]
@@ -5443,13 +5482,19 @@ mod tests {
             .await
             .unwrap();
         // regression: rewound to 4990, checkpoint moves back
+        // first sighting is unconfirmed (stale-RPC guard): nothing rewound
+        let (rw, _) = reconcile_org_checkpoints(pg.pool(), &cfg, org_id, &[stellar_tip(4990)])
+            .await
+            .unwrap();
+        assert_eq!(rw, 0);
+        assert_eq!(read(Q).await.0, "5000");
         let (rw, gaps) = reconcile_org_checkpoints(pg.pool(), &cfg, org_id, &[stellar_tip(4990)])
             .await
             .unwrap();
         assert_eq!((rw, gaps.len()), (1, 0));
         assert_eq!(read(Q).await.0, "4990");
         // gap: jump far ahead, range reported and flag persisted after upsert
-        let tip = stellar_tip(4990 + STELLAR_CONTIGUITY_LEDGERS + 10);
+        let tip = stellar_tip(4990 + 10);
         let (rw, gaps) =
             reconcile_org_checkpoints(pg.pool(), &cfg, org_id, std::slice::from_ref(&tip))
                 .await

@@ -1,0 +1,44 @@
+{
+  "task": "IDXfix",
+  "branch": "work/IDXfix/g1",
+  "mode": "LOCAL",
+  "scope": "crates/indexer src, migrations/0015_r4_indexer_fixes.sql, evidence/r4/tasks/{A61,A61fix,IDXfix}.json (L0 exception)",
+  "changes": [
+    "HIGH rewind tombstones removed inbox rows (orb_inbox.rewound_by); identical re-observation clears it, bumps generation and is posted again under a generation-bearing posting key (no dedupe, no under-credit). Reversal stays keyed once per original posting, so no second reversal collides and none doubles; rewind id binds the tombstone",
+    "HIGH daemon rewinds only after the same regressed (height,hash) tip is seen on two consecutive polls; any non-regressed poll cancels the candidate",
+    "MED rewind inbox query filters by req.stream (memory and PG; pre-0015 NULL-stream rows are reversed conservatively)",
+    "MED classify_tip flags every Stellar skip as Gap (720 threshold removed)",
+    "MED A61fix caveat corrected: no scanner exists, gap only flags. REL-11 claim not made",
+    "LOW PG reversal-key derivation iterates every inbox entry sharing the digest, keyed on (subject_id, evidence_id)",
+    "ingest_sqlx pulls PG tombstones and audit head for the batch before ingesting, so another client's rewind is seen"
+  ],
+  "migration": "0015 additive: orb_inbox.stream, rewound_by, generation (no new table; 48 tenant tables unchanged); column-scoped UPDATE grant to orbitra_runtime. Applied by indexer ensure_schema; api crate ensure_schema (outside diff) does not apply it",
+  "tests": [
+    "idxfix_reobserved_event_after_rewind_is_posted_again",
+    "idxfix_rewind_only_touches_its_own_stream",
+    "rewind_needs_second_identical_poll",
+    "classify_tip (every gap)",
+    "live_pg_a61_rel11 extended: tombstone, re-post, second rewind"
+  ],
+  "mutations": {
+    "no tombstone": "2 tests FAILED",
+    "no stream filter": "stream test FAILED",
+    "no generation bump": "re-post test FAILED",
+    "no poll confirmation": "confirm test FAILED",
+    "note": "all reverted"
+  },
+  "results": {
+    "cargo test -p orbitra-indexer": "18 passed, 7 ignored",
+    "clippy -D warnings": "pass",
+    "cargo fmt --check": "pass",
+    "scripts/test-db.sh": "pass, 7 indexer live_pg incl. extended rel11, 48/48 tables",
+    "scripts/verify-worker.sh E06": "PASS"
+  },
+  "open": [
+    "evidence/r4/cases/REL-11.json (outside allowed paths) still says gap rescan proven and 720 threshold: L0 should align to 'flag only'",
+    "confirmation state is process-local",
+    "api crate does not apply 0015"
+  ],
+  "live_or_network_actions": false,
+  "pushed": false
+}

@@ -15,6 +15,7 @@ const MIGRATION_0005_SQL: &str = include_str!("../../../migrations/0005_r3_obser
 const MIGRATION_0006_SQL: &str = include_str!("../../../migrations/0006_r3_durable_actions.sql");
 const MIGRATION_0007_SQL: &str = include_str!("../../../migrations/0007_r3_treasury_roles.sql");
 const MIGRATION_0008_SQL: &str = include_str!("../../../migrations/0008_r4_evidence.sql");
+const MIGRATION_0015_SQL: &str = include_str!("../../../migrations/0015_r4_indexer_fixes.sql");
 
 #[derive(Clone, Debug)]
 pub struct PgIndexerStore {
@@ -186,6 +187,19 @@ impl PgIndexerStore {
                     .await
                     .map_err(|e| format!("apply 0008_r4_evidence.sql failed: {e}"))?;
             }
+            let has_tombstone: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns \
+                 WHERE table_schema = 'public' AND table_name = 'orb_inbox' AND column_name = 'rewound_by')",
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| format!("schema check 0015 failed: {e}"))?;
+            if !has_tombstone {
+                sqlx::raw_sql(MIGRATION_0015_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0015_r4_indexer_fixes.sql failed: {e}"))?;
+            }
             Ok(())
         }
         .await;
@@ -283,6 +297,88 @@ impl PgIndexerStore {
             store.incidents.len(),
         ];
         let mut staged = store.clone();
+        // A rewind (possibly by another client or before a restart) tombstones inbox rows in PG only.
+        // Pull those in so a re-observation is applied as the next generation, not deduplicated away.
+        {
+            let net = network_name(&first.network);
+            let keys: Vec<String> = batch.iter().map(|e| e.event_key.clone()).collect();
+            let mut rtx = self
+                .pool
+                .begin()
+                .await
+                .map_err(|e| format!("begin tombstone read: {e}"))?;
+            scope_rls(&mut rtx, &org_id).await?;
+            let rows = sqlx::query(
+                "SELECT event_key, payload_hash, height::text AS height, position, \
+                   to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS observed_at, \
+                   evidence_digest, block_hash, subject_id::text AS subject_id, treasury_id::text AS treasury_id, \
+                   id::text AS id, rewound_by::text AS rewound_by, generation \
+                 FROM orb_inbox WHERE org_id=$1::uuid AND network=$2 AND event_key = ANY($3) AND rewound_by IS NOT NULL",
+            )
+            .bind(&org_id)
+            .bind(net)
+            .bind(&keys)
+            .fetch_all(&mut *rtx)
+            .await
+            .map_err(|e| format!("tombstone read: {e}"))?;
+            // Another client's rewind also extended the audit chain: continue from the stored head.
+            for t in batch
+                .iter()
+                .map(|e| e.treasury_id.clone())
+                .collect::<std::collections::BTreeSet<_>>()
+            {
+                let head: Option<String> = sqlx::query_scalar(
+                    "SELECT a.digest FROM orb_audit_event a WHERE a.org_id=$1::uuid AND a.treasury_id=$2::uuid \
+                     AND NOT EXISTS (SELECT 1 FROM orb_audit_event b WHERE b.org_id=a.org_id AND b.treasury_id=a.treasury_id AND b.previous=a.digest)",
+                )
+                .bind(&org_id)
+                .bind(&t)
+                .fetch_optional(&mut *rtx)
+                .await
+                .map_err(|e| format!("audit head read: {e}"))?;
+                if let Some(h) = head {
+                    staged.audit_heads.insert((org_id.clone(), t), h);
+                }
+            }
+            rtx.commit()
+                .await
+                .map_err(|e| format!("commit tombstone read: {e}"))?;
+            for r in rows {
+                let ek: String = r.get("event_key");
+                let ev = batch
+                    .iter()
+                    .find(|e| e.event_key == ek)
+                    .expect("selected by key");
+                let entry = InboxEntry {
+                    id: r.get("id"),
+                    org_id: org_id.clone(),
+                    network: ev.network.clone(),
+                    event_key: ek.clone(),
+                    payload_hash: r.get("payload_hash"),
+                    height: r.get::<String, _>("height").parse().unwrap_or(0),
+                    position: u32::try_from(r.get::<i32, _>("position")).unwrap_or(0),
+                    observed_at: r.get("observed_at"),
+                    evidence_id: r
+                        .get::<Option<String>, _>("evidence_digest")
+                        .unwrap_or_else(|| ev.evidence_id.clone()),
+                    block_hash: r
+                        .get::<Option<String>, _>("block_hash")
+                        .unwrap_or_else(|| ev.block_hash.clone()),
+                    subject_id: r
+                        .get::<Option<String>, _>("subject_id")
+                        .unwrap_or_else(|| ev.subject_id.clone()),
+                    treasury_id: r
+                        .get::<Option<String>, _>("treasury_id")
+                        .unwrap_or_else(|| ev.treasury_id.clone()),
+                    stream: ev.stream.clone(),
+                    rewound_by: r.get("rewound_by"),
+                    generation: u32::try_from(r.get::<i32, _>("generation")).unwrap_or(0),
+                };
+                staged
+                    .inbox
+                    .insert((org_id.clone(), net.to_owned(), ek), entry);
+            }
+        }
         let outcome = ingest(&mut staged, batch, now_rfc3339).map_err(|e| e.to_string())?;
         let sql = render_ingest_sql(batch, &staged, prev, now_rfc3339);
         let mut tx = self
@@ -348,14 +444,17 @@ impl PgIndexerStore {
         let rows = sqlx::query(
             "SELECT i.id::text AS id, i.event_key, i.payload_hash, i.height::text AS height, i.position, \
                to_char(i.observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS observed_at, \
-               i.evidence_digest, i.block_hash, i.subject_id::text AS subject_id, i.treasury_id::text AS treasury_id \
+               i.evidence_digest, i.block_hash, i.subject_id::text AS subject_id, i.treasury_id::text AS treasury_id, \
+               i.generation \
              FROM orb_inbox i \
              WHERE i.org_id=$1::uuid AND i.network=$2 AND i.height > $3::numeric \
+               AND i.rewound_by IS NULL AND (i.stream = $4 OR i.stream IS NULL) \
              ORDER BY i.height, i.position, i.event_key",
         )
         .bind(org)
         .bind(net)
         .bind(req.ancestor_height.to_string())
+        .bind(&req.stream)
         .fetch_all(&mut *tx)
         .await
         .map_err(|e| format!("rewind inbox: {e}"))?;
@@ -388,6 +487,10 @@ impl PgIndexerStore {
                 block_hash,
                 subject_id,
                 treasury_id,
+                // NULL stream = written before 0015: reversed conservatively (never left standing).
+                stream: req.stream.clone(),
+                rewound_by: None,
+                generation: u32::try_from(r.get::<i32, _>("generation")).unwrap_or(0),
             };
             digests.push(digest);
             store.inbox.insert(
@@ -408,7 +511,8 @@ impl PgIndexerStore {
         for o in &originals {
             let digest: String = o.get("evidence_id");
             let pk: String = o.get("posting_key");
-            if let Some(e) = store.inbox.values().find(|e| e.evidence_id == digest) {
+            // Key on (subject_id, evidence_id): every removed observation sharing the digest.
+            for e in store.inbox.values().filter(|e| e.evidence_id == digest) {
                 reversal_keys.push(crate::ingest::derive_posting_key(
                     org,
                     &e.subject_id,
@@ -503,6 +607,17 @@ impl PgIndexerStore {
                 "INSERT INTO orb_audit_event (id, org_id, treasury_id, actor, kind, evidence_id, previous, digest, trace_id, occurred_at) VALUES ('{}', '{org}', '{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}') ON CONFLICT DO NOTHING;\n",
                 ae.id, ae.treasury_id, crate::ingest::sql_escape(&ae.actor), crate::ingest::sql_escape(&ae.kind),
                 ae.evidence_id, ae.previous, ae.digest, ae.trace_id, ae.occurred_at
+            ));
+        }
+        let rid = crate::ingest::rewind_id(req);
+        for e in store
+            .inbox
+            .values()
+            .filter(|e| e.rewound_by.as_deref() == Some(rid.as_str()))
+        {
+            sql.push_str(&format!(
+                "UPDATE orb_inbox SET rewound_by='{rid}' WHERE org_id='{org}' AND network='{net}' AND event_key='{}' AND rewound_by IS NULL;\n",
+                e.event_key
             ));
         }
         for inc in &store.incidents[n_inc..] {
@@ -722,7 +837,7 @@ mod tests {
     }
 
     // ---- A61: REL-11 / REL-12 live tests (two independent DB clients) ----
-    use crate::ingest::rewind_tests::{evm_event, request, spec, ORG, TREASURY};
+    use crate::ingest::rewind_tests::{evm_event, request, spec, INTENT, ORG, TREASURY};
     use crate::ingest::{IndexerStore, ObserveFact};
 
     async fn a61_seed(pg: &PgIndexerStore, org: &str, treasury: &str) {
@@ -836,6 +951,37 @@ mod tests {
         // replay from either client is a no-op
         assert!(c1.rewind_sqlx(&req).await.unwrap().replayed);
         assert_eq!(a61_count(&c1, ORG, "orb_ledger_entry", "true").await, 3);
+
+        // IDXfix: the removed row is tombstoned; the same event re-included later is posted again.
+        assert_eq!(
+            a61_count(&c1, ORG, "orb_inbox", "rewound_by IS NOT NULL").await,
+            1
+        );
+        store
+            .intents
+            .get_mut(INTENT)
+            .unwrap()
+            .reconciliation_required = false;
+        c1.ingest_sqlx(&mut store, std::slice::from_ref(&b), "2026-12-22T10:10:00Z")
+            .await
+            .unwrap();
+        assert_eq!(
+            a61_count(
+                &c1,
+                ORG,
+                "orb_inbox",
+                "rewound_by IS NULL AND generation = 1"
+            )
+            .await,
+            1
+        );
+        assert_eq!(a61_count(&c1, ORG, "orb_ledger_entry", "true").await, 4);
+        // a second rewind reverses the generation-1 posting once; replay of it adds nothing
+        let req2 = request(&a, "live2");
+        assert!(!c2.rewind_sqlx(&req2).await.unwrap().replayed);
+        assert_eq!(a61_count(&c2, ORG, "orb_ledger_entry", "true").await, 5);
+        assert!(c1.rewind_sqlx(&req2).await.unwrap().replayed);
+        assert_eq!(a61_count(&c1, ORG, "orb_ledger_entry", "true").await, 5);
     }
 
     #[tokio::test]
