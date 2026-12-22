@@ -99,6 +99,56 @@ export type RiskObservationResult = components["schemas"]["RiskObservationResult
 export type RiskVerdictInput = components["schemas"]["RiskVerdictInput"];
 export type RiskVerdictResult = components["schemas"]["RiskVerdictResult"];
 export type RiskView = components["schemas"]["RiskView"];
+export type AgentToolInput = components["schemas"]["AgentToolInput"];
+export type AgentToolProposalList = components["schemas"]["AgentToolProposalList"];
+export type AgentToolResult = components["schemas"]["AgentToolResult"];
+export type Department = components["schemas"]["Department"];
+export type DepartmentCreated = components["schemas"]["DepartmentCreated"];
+export type DepartmentHoldInput = components["schemas"]["DepartmentHoldInput"];
+export type DepartmentInput = components["schemas"]["DepartmentInput"];
+export type Exposure = components["schemas"]["Exposure"];
+export type ForecastBacktest = components["schemas"]["ForecastBacktest"];
+export type ForecastInput = components["schemas"]["ForecastInput"];
+export type ForecastRecorded = components["schemas"]["ForecastRecorded"];
+export type FundingEvaluation = components["schemas"]["FundingEvaluation"];
+export type FundingMandateCreated = components["schemas"]["FundingMandateCreated"];
+export type FundingMandateInput = components["schemas"]["FundingMandateInput"];
+export type FundingMandateRevoked = components["schemas"]["FundingMandateRevoked"];
+export type FundingPool = components["schemas"]["FundingPool"];
+export type FundingPoolInput = components["schemas"]["FundingPoolInput"];
+export type InboundObservationList = components["schemas"]["InboundObservationList"];
+export type InboundReceiverCreated = components["schemas"]["InboundReceiverCreated"];
+export type InboundReceiverInput = components["schemas"]["InboundReceiverInput"];
+export type InboundReceiverList = components["schemas"]["InboundReceiverList"];
+export type LiquidityStress = components["schemas"]["LiquidityStress"];
+export type MachineOrderInput = components["schemas"]["MachineOrderInput"];
+export type MachineOrderResult = components["schemas"]["MachineOrderResult"];
+export type MandateAllowance = components["schemas"]["MandateAllowance"];
+export type MandateCreated = components["schemas"]["MandateCreated"];
+export type MandateDecision = components["schemas"]["MandateDecision"];
+export type MandateDecisionInput = components["schemas"]["MandateDecisionInput"];
+export type MandateDefenseInput = components["schemas"]["MandateDefenseInput"];
+export type MandateInput = components["schemas"]["MandateInput"];
+export type MandateOrderHeld = components["schemas"]["MandateOrderHeld"];
+export type MandateOrderInput = components["schemas"]["MandateOrderInput"];
+export type MandateOrderState = components["schemas"]["MandateOrderState"];
+export type MandateRevoked = components["schemas"]["MandateRevoked"];
+export type ProviderStats = components["schemas"]["ProviderStats"];
+export type Qualifications = components["schemas"]["Qualifications"];
+export type Replenishment = components["schemas"]["Replenishment"];
+export type ReplenishmentInput = components["schemas"]["ReplenishmentInput"];
+export type RouteComparisons = components["schemas"]["RouteComparisons"];
+export type RouteFrozen = components["schemas"]["RouteFrozen"];
+export type SettlementAdapterInput = components["schemas"]["SettlementAdapterInput"];
+export type SettlementAmendInput = components["schemas"]["SettlementAmendInput"];
+export type SettlementDigestInput = components["schemas"]["SettlementDigestInput"];
+export type SettlementLockInput = components["schemas"]["SettlementLockInput"];
+export type SettlementPlan = components["schemas"]["SettlementPlan"];
+export type SettlementPlanInput = components["schemas"]["SettlementPlanInput"];
+export type SettlementResolveInput = components["schemas"]["SettlementResolveInput"];
+export type SponsorAllowance = components["schemas"]["SponsorAllowance"];
+export type ValuationApproved = components["schemas"]["ValuationApproved"];
+export type ValuationInput = components["schemas"]["ValuationInput"];
 export type WebhookDeliveryList = components["schemas"]["WebhookDeliveryList"];
 export type WebhookDisabled = components["schemas"]["WebhookDisabled"];
 export type WebhookEndpoint = components["schemas"]["WebhookEndpoint"];
@@ -913,6 +963,234 @@ export class OrbitraR3Client {
   /** Sending is disabled. */
   async listWebhookDeliveries(treasuryId: string, webhookId: string): Promise<WebhookDeliveryList> {
     const { data } = await this.#request<WebhookDeliveryList>("GET", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/webhook-endpoints/${safeSegment("webhookId", webhookId)}/deliveries`);
+    return data;
+  }
+
+  /** A mandate only narrows what an agent may dispatch; nothing here grants spending authority. */
+  async createDepartment(treasuryId: string, body: DepartmentInput, mutation?: R3MutationOptions): Promise<DepartmentCreated> {
+    const { data } = await this.#request<DepartmentCreated>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/departments`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Lifetime budget pool. */
+  async getDepartment(treasuryId: string, departmentId: string): Promise<Department> {
+    const { data } = await this.#request<Department>("GET", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/departments/${safeSegment("departmentId", departmentId)}`);
+    return data;
+  }
+
+  /** A human hold on the department budget. reference can be used once. */
+  async holdDepartmentBudget(treasuryId: string, departmentId: string, body: DepartmentHoldInput, mutation?: R3MutationOptions): Promise<MandateOrderState> {
+    const { data } = await this.#request<MandateOrderState>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/departments/${safeSegment("departmentId", departmentId)}/holds`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Issued to an agent user. A mandate only narrows what an agent may dispatch; nothing here grants spending authority. */
+  async createMandate(treasuryId: string, body: MandateInput, mutation?: R3MutationOptions): Promise<MandateCreated> {
+    const { data } = await this.#request<MandateCreated>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/mandates`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Stops new orders and dispatch. Existing holds stay. */
+  async revokeMandate(treasuryId: string, mandateId: string, mutation?: R3MutationOptions): Promise<MandateRevoked> {
+    const { data } = await this.#request<MandateRevoked>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/mandates/${safeSegment("mandateId", mandateId)}/revoke`, { body: {}, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Rolling window view. An agent reads only its own mandate. */
+  async getMandateAllowance(treasuryId: string, mandateId: string): Promise<MandateAllowance> {
+    const { data } = await this.#request<MandateAllowance>("GET", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/mandates/${safeSegment("mandateId", mandateId)}/allowance`);
+    return data;
+  }
+
+  /** Binds one intent to the mandate and holds its total debit. */
+  async placeMandateOrder(treasuryId: string, mandateId: string, body: MandateOrderInput, mutation?: R3MutationOptions): Promise<MandateOrderHeld> {
+    const { data } = await this.#request<MandateOrderHeld>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/mandates/${safeSegment("mandateId", mandateId)}/orders`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Signed epoch and next sequence. 200 returns the order an exact duplicate already created. */
+  async placeMachineOrder(treasuryId: string, mandateId: string, body: MachineOrderInput, mutation?: R3MutationOptions): Promise<MachineOrderResult> {
+    const { data } = await this.#request<MachineOrderResult>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/mandates/${safeSegment("mandateId", mandateId)}/machine-orders`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Only a preauthorized FREEZE_ROUTE succeeds; every other action is refused. */
+  async runMandateDefense(treasuryId: string, mandateId: string, body: MandateDefenseInput, mutation?: R3MutationOptions): Promise<RouteFrozen> {
+    const { data } = await this.#request<RouteFrozen>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/mandates/${safeSegment("mandateId", mandateId)}/defense`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Signed decision bound to actor, mandate revision and intent. BLOCK releases the hold. */
+  async decideMandateOrder(treasuryId: string, orderId: string, body: MandateDecisionInput, mutation?: R3MutationOptions): Promise<MandateDecision> {
+    const { data } = await this.#request<MandateDecision>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/mandate-orders/${safeSegment("orderId", orderId)}/decision`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Refused once dispatch was prepared. */
+  async releaseMandateOrder(treasuryId: string, orderId: string, mutation?: R3MutationOptions): Promise<MandateOrderState> {
+    const { data } = await this.#request<MandateOrderState>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/mandate-orders/${safeSegment("orderId", orderId)}/release`, { body: {}, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Newest first, at most 100. */
+  async listInboundReceivers(treasuryId: string): Promise<InboundReceiverList> {
+    const { data } = await this.#request<InboundReceiverList>("GET", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/inbound/receivers`);
+    return data;
+  }
+
+  /** Grants no spending authority. An exact repeat returns the same id. */
+  async registerInboundReceiver(treasuryId: string, body: InboundReceiverInput, mutation?: R3MutationOptions): Promise<InboundReceiverCreated> {
+    const { data } = await this.#request<InboundReceiverCreated>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/inbound/receivers`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Newest first, at most 100. */
+  async listInboundObservations(treasuryId: string): Promise<InboundObservationList> {
+    const { data } = await this.#request<InboundObservationList>("GET", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/inbound/observations`);
+    return data;
+  }
+
+  /** Prepares and signs nothing; a stored plan grants nothing. */
+  async createSettlementPlan(treasuryId: string, body: SettlementPlanInput, mutation?: R3MutationOptions): Promise<SettlementPlan> {
+    const { data } = await this.#request<SettlementPlan>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/settlement-plans`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Prepares and signs nothing; a stored plan grants nothing. */
+  async getSettlementPlan(treasuryId: string, planId: string): Promise<SettlementPlan> {
+    const { data } = await this.#request<SettlementPlan>("GET", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/settlement-plans/${safeSegment("planId", planId)}`);
+    return data;
+  }
+
+  /** A second admin approves the current digest. */
+  async approveSettlementPlan(treasuryId: string, planId: string, body: SettlementDigestInput, mutation?: R3MutationOptions): Promise<SettlementPlan> {
+    const { data } = await this.#request<SettlementPlan>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/settlement-plans/${safeSegment("planId", planId)}/approvals`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Before dispatch lock only. asset, network, net and feeCap cannot change. Clears approvals. */
+  async amendSettlementPlan(treasuryId: string, planId: string, body: SettlementAmendInput, mutation?: R3MutationOptions): Promise<SettlementPlan> {
+    const { data } = await this.#request<SettlementPlan>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/settlement-plans/${safeSegment("planId", planId)}/amend`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Drops sponsorship before dispatch lock. Clears approvals. */
+  async selfPaySettlementPlan(treasuryId: string, planId: string, body: SettlementDigestInput, mutation?: R3MutationOptions): Promise<SettlementPlan> {
+    const { data } = await this.#request<SettlementPlan>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/settlement-plans/${safeSegment("planId", planId)}/self-pay`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** One-way. Needs an approval and a registered adapter. */
+  async lockSettlementDispatch(treasuryId: string, planId: string, body: SettlementLockInput, mutation?: R3MutationOptions): Promise<SettlementPlan> {
+    const { data } = await this.#request<SettlementPlan>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/settlement-plans/${safeSegment("planId", planId)}/dispatch-lock`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Retry or reclaim a rejected leg. */
+  async resolveSettlementLeg(treasuryId: string, planId: string, position: number, body: SettlementResolveInput, mutation?: R3MutationOptions): Promise<SettlementPlan> {
+    const { data } = await this.#request<SettlementPlan>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/settlement-plans/${safeSegment("planId", planId)}/legs/${safeSegment("position", String(position))}/resolution`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Sponsorship ceiling shared by the treasury's plans. */
+  async setSponsorAllowance(treasuryId: string, body: SponsorAllowance, mutation?: R3MutationOptions): Promise<SponsorAllowance> {
+    const { data } = await this.#request<SponsorAllowance>("PUT", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/sponsor-allowance`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Register or unregister an adapter. Unregistering blocks new locks only. */
+  async setSettlementAdapter(treasuryId: string, body: SettlementAdapterInput, mutation?: R3MutationOptions): Promise<SettlementAdapterInput> {
+    const { data } = await this.#request<SettlementAdapterInput>("PUT", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/settlement-adapters`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Unexpired quotes only. Delivery time is not measured (timeSecs is null). Informational. */
+  async compareRoutes(treasuryId: string): Promise<RouteComparisons> {
+    const { data } = await this.#request<RouteComparisons>("GET", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/routing/comparisons`);
+    return data;
+  }
+
+  /** Counts from the treasury's own intents. Informational. */
+  async getProviderStats(treasuryId: string): Promise<ProviderStats> {
+    const { data } = await this.#request<ProviderStats>("GET", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/routing/provider-stats`);
+    return data;
+  }
+
+  /** Both gates fail closed today. */
+  async getQualifications(treasuryId: string): Promise<Qualifications> {
+    const { data } = await this.#request<Qualifications>("GET", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/qualifications`);
+    return data;
+  }
+
+  /** An admin's write is the approval. Append-only; used by reports only. */
+  async approveValuation(treasuryId: string, body: ValuationInput, mutation?: R3MutationOptions): Promise<ValuationApproved> {
+    const { data } = await this.#request<ValuationApproved>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/valuations`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Report only. 409 when a balance observation is stale. */
+  async getExposure(treasuryId: string): Promise<Exposure> {
+    const { data } = await this.#request<Exposure>("GET", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/exposure`);
+    return data;
+  }
+
+  /** gasAsset and gasDue go together. 409 when a balance is stale or the report cannot be computed. */
+  async getLiquidityStress(treasuryId: string, gas?: { gasAsset: string; gasDue: string }): Promise<LiquidityStress> {
+    const { data } = await this.#request<LiquidityStress>("GET", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/stress${gas ? `?${new URLSearchParams(gas)}` : ""}`);
+    return data;
+  }
+
+  /** Exact tool list and argument names. A proposal is a note for a human; it creates no intent, hold or approval. */
+  async callAgentTool(treasuryId: string, tool: string, body: AgentToolInput, mutation?: R3MutationOptions): Promise<AgentToolResult> {
+    const { data } = await this.#request<AgentToolResult>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/agent-tools/${safeSegment("tool", tool)}`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Newest 100. */
+  async listAgentToolProposals(treasuryId: string): Promise<AgentToolProposalList> {
+    const { data } = await this.#request<AgentToolProposalList>("GET", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/agent-tool-proposals`);
+    return data;
+  }
+
+  /** Records a funding plan input. Moves no money. */
+  async createFundingMandate(treasuryId: string, body: FundingMandateInput, mutation?: R3MutationOptions): Promise<FundingMandateCreated> {
+    const { data } = await this.#request<FundingMandateCreated>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/funding-mandates`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Send no body. */
+  async revokeFundingMandate(treasuryId: string, id: string, mutation?: R3MutationOptions): Promise<FundingMandateRevoked> {
+    const { data } = await this.#request<FundingMandateRevoked>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/funding-mandates/${safeSegment("id", id)}/revoke`, { requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Plans a pool. Moves and authorizes no money. */
+  async createFundingPool(treasuryId: string, body: FundingPoolInput, mutation?: R3MutationOptions): Promise<FundingPool> {
+    const { data } = await this.#request<FundingPool>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/funding-pools`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Decides on observed commitments. Send no body. */
+  async evaluateFundingPool(treasuryId: string, id: string, mutation?: R3MutationOptions): Promise<FundingEvaluation> {
+    const { data } = await this.#request<FundingEvaluation>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/funding-pools/${safeSegment("id", id)}/evaluate`, { requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** 201 with a proposal when below the floor, otherwise 200 with proposal null. */
+  async proposeReplenishment(treasuryId: string, body: ReplenishmentInput, mutation?: R3MutationOptions): Promise<Replenishment> {
+    const { data } = await this.#request<Replenishment>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/replenishments`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Advisory. One per asset, horizon and day. */
+  async createForecast(treasuryId: string, body: ForecastInput, mutation?: R3MutationOptions): Promise<ForecastRecorded> {
+    const { data } = await this.#request<ForecastRecorded>("POST", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/forecasts`, { body, requiresCsrf: true, mutation });
+    return data;
+  }
+
+  /** Advisory backtest; predicted is null when the evidence is weak. */
+  async getForecasts(treasuryId: string, asset: string, horizonDays: number): Promise<ForecastBacktest> {
+    const { data } = await this.#request<ForecastBacktest>("GET", `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/forecasts?${new URLSearchParams({ asset, horizonDays: String(horizonDays) })}`);
     return data;
   }
 

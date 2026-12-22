@@ -134,3 +134,46 @@ TypeScript helpers live in `@orbitra/sdk/r3` (`packages/sdk/src/r3.ts`) and Rust
 | POST | `/api/v1/treasuries/{treasuryId}/webhook-endpoints/{webhookId}/verify` | `verifyWebhookEndpoint` |
 | DELETE | `/api/v1/treasuries/{treasuryId}/webhook-endpoints/{webhookId}` | `disableWebhookEndpoint` |
 | GET | `/api/v1/treasuries/{treasuryId}/webhook-endpoints/{webhookId}/deliveries` | `listWebhookDeliveries` |
+
+## Mandates, inbound, settlement plans, routing, risk reports, agent tools, funding and forecasts (SDK 1.4.0)
+
+| Method | Path | Operation |
+|---|---|---|
+| POST | `/api/v1/treasuries/{treasuryId}/departments` | `createDepartment` |
+| GET | `/api/v1/treasuries/{treasuryId}/departments/{departmentId}` | `getDepartment` |
+| POST | `/api/v1/treasuries/{treasuryId}/departments/{departmentId}/holds` | `holdDepartmentBudget` |
+| POST | `/api/v1/treasuries/{treasuryId}/mandates` | `createMandate` |
+| POST | `/api/v1/treasuries/{treasuryId}/mandates/{mandateId}/revoke` | `revokeMandate` |
+| GET | `/api/v1/treasuries/{treasuryId}/mandates/{mandateId}/allowance` | `getMandateAllowance` |
+| POST | `/api/v1/treasuries/{treasuryId}/mandates/{mandateId}/orders` | `placeMandateOrder` |
+| POST | `/api/v1/treasuries/{treasuryId}/mandates/{mandateId}/machine-orders` | `placeMachineOrder` |
+| POST | `/api/v1/treasuries/{treasuryId}/mandates/{mandateId}/defense` | `runMandateDefense` |
+| POST | `/api/v1/treasuries/{treasuryId}/mandate-orders/{orderId}/decision` | `decideMandateOrder` |
+| POST | `/api/v1/treasuries/{treasuryId}/mandate-orders/{orderId}/release` | `releaseMandateOrder` |
+| GET | `/api/v1/treasuries/{treasuryId}/inbound/receivers` | `listInboundReceivers` |
+| POST | `/api/v1/treasuries/{treasuryId}/inbound/receivers` | `registerInboundReceiver` |
+| GET | `/api/v1/treasuries/{treasuryId}/inbound/observations` | `listInboundObservations` |
+| POST | `/api/v1/treasuries/{treasuryId}/settlement-plans` | `createSettlementPlan` |
+| GET | `/api/v1/treasuries/{treasuryId}/settlement-plans/{planId}` | `getSettlementPlan` |
+| POST | `/api/v1/treasuries/{treasuryId}/settlement-plans/{planId}/approvals` | `approveSettlementPlan` |
+| POST | `/api/v1/treasuries/{treasuryId}/settlement-plans/{planId}/amend` | `amendSettlementPlan` |
+| POST | `/api/v1/treasuries/{treasuryId}/settlement-plans/{planId}/self-pay` | `selfPaySettlementPlan` |
+| POST | `/api/v1/treasuries/{treasuryId}/settlement-plans/{planId}/dispatch-lock` | `lockSettlementDispatch` |
+| POST | `/api/v1/treasuries/{treasuryId}/settlement-plans/{planId}/legs/{position}/resolution` | `resolveSettlementLeg` |
+| PUT | `/api/v1/treasuries/{treasuryId}/sponsor-allowance` | `setSponsorAllowance` |
+| PUT | `/api/v1/treasuries/{treasuryId}/settlement-adapters` | `setSettlementAdapter` |
+| GET | `/api/v1/treasuries/{treasuryId}/routing/comparisons` | `compareRoutes` |
+| GET | `/api/v1/treasuries/{treasuryId}/routing/provider-stats` | `getProviderStats` |
+| GET | `/api/v1/treasuries/{treasuryId}/qualifications` | `getQualifications` |
+| POST | `/api/v1/treasuries/{treasuryId}/valuations` | `approveValuation` |
+| GET | `/api/v1/treasuries/{treasuryId}/exposure` | `getExposure` |
+| GET | `/api/v1/treasuries/{treasuryId}/stress` | `getLiquidityStress` |
+| POST | `/api/v1/treasuries/{treasuryId}/agent-tools/{tool}` | `callAgentTool` |
+| GET | `/api/v1/treasuries/{treasuryId}/agent-tool-proposals` | `listAgentToolProposals` |
+| POST | `/api/v1/treasuries/{treasuryId}/funding-mandates` | `createFundingMandate` |
+| POST | `/api/v1/treasuries/{treasuryId}/funding-mandates/{id}/revoke` | `revokeFundingMandate` |
+| POST | `/api/v1/treasuries/{treasuryId}/funding-pools` | `createFundingPool` |
+| POST | `/api/v1/treasuries/{treasuryId}/funding-pools/{id}/evaluate` | `evaluateFundingPool` |
+| POST | `/api/v1/treasuries/{treasuryId}/replenishments` | `proposeReplenishment` |
+| POST | `/api/v1/treasuries/{treasuryId}/forecasts` | `createForecast` |
+| GET | `/api/v1/treasuries/{treasuryId}/forecasts` | `getForecasts` |

@@ -1172,6 +1172,659 @@ impl<T: Transport> Client<T> {
             None,
         )
     }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/departments`. A mandate only narrows what an agent may dispatch; nothing here grants spending authority.
+    pub fn create_department(
+        &self,
+        treasury_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/departments"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `GET /api/v1/treasuries/{treasuryId}/departments/{departmentId}`. Lifetime budget pool.
+    pub fn get_department(
+        &self,
+        treasury_id: &str,
+        department_id: &str,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let department_id = validate_path_segment("departmentId", department_id)?;
+        self.service(
+            HttpMethod::Get,
+            &format!("/api/v1/treasuries/{treasury_id}/departments/{department_id}"),
+            &[],
+            None,
+            None,
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/departments/{departmentId}/holds`. A human hold on the department budget. reference can be used once.
+    pub fn hold_department_budget(
+        &self,
+        treasury_id: &str,
+        department_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let department_id = validate_path_segment("departmentId", department_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/departments/{department_id}/holds"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/mandates`. Issued to an agent user. A mandate only narrows what an agent may dispatch; nothing here grants spending authority.
+    pub fn create_mandate(
+        &self,
+        treasury_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/mandates"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/mandates/{mandateId}/revoke`. Stops new orders and dispatch. Existing holds stay.
+    pub fn revoke_mandate(
+        &self,
+        treasury_id: &str,
+        mandate_id: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let mandate_id = validate_path_segment("mandateId", mandate_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/mandates/{mandate_id}/revoke"),
+            &[],
+            Some(headers),
+            Some("{}"),
+        )
+    }
+
+    /// `GET /api/v1/treasuries/{treasuryId}/mandates/{mandateId}/allowance`. Rolling window view. An agent reads only its own mandate.
+    pub fn get_mandate_allowance(
+        &self,
+        treasury_id: &str,
+        mandate_id: &str,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let mandate_id = validate_path_segment("mandateId", mandate_id)?;
+        self.service(
+            HttpMethod::Get,
+            &format!("/api/v1/treasuries/{treasury_id}/mandates/{mandate_id}/allowance"),
+            &[],
+            None,
+            None,
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/mandates/{mandateId}/orders`. Binds one intent to the mandate and holds its total debit.
+    pub fn place_mandate_order(
+        &self,
+        treasury_id: &str,
+        mandate_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let mandate_id = validate_path_segment("mandateId", mandate_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/mandates/{mandate_id}/orders"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/mandates/{mandateId}/machine-orders`. Signed epoch and next sequence. 200 returns the order an exact duplicate already created.
+    pub fn place_machine_order(
+        &self,
+        treasury_id: &str,
+        mandate_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let mandate_id = validate_path_segment("mandateId", mandate_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/mandates/{mandate_id}/machine-orders"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/mandates/{mandateId}/defense`. Only a preauthorized FREEZE_ROUTE succeeds; every other action is refused.
+    pub fn run_mandate_defense(
+        &self,
+        treasury_id: &str,
+        mandate_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let mandate_id = validate_path_segment("mandateId", mandate_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/mandates/{mandate_id}/defense"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/mandate-orders/{orderId}/decision`. Signed decision bound to actor, mandate revision and intent. BLOCK releases the hold.
+    pub fn decide_mandate_order(
+        &self,
+        treasury_id: &str,
+        order_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let order_id = validate_path_segment("orderId", order_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/mandate-orders/{order_id}/decision"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/mandate-orders/{orderId}/release`. Refused once dispatch was prepared.
+    pub fn release_mandate_order(
+        &self,
+        treasury_id: &str,
+        order_id: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let order_id = validate_path_segment("orderId", order_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/mandate-orders/{order_id}/release"),
+            &[],
+            Some(headers),
+            Some("{}"),
+        )
+    }
+
+    /// `GET /api/v1/treasuries/{treasuryId}/inbound/receivers`. Newest first, at most 100.
+    pub fn list_inbound_receivers(
+        &self,
+        treasury_id: &str,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Get,
+            &format!("/api/v1/treasuries/{treasury_id}/inbound/receivers"),
+            &[],
+            None,
+            None,
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/inbound/receivers`. Grants no spending authority. An exact repeat returns the same id.
+    pub fn register_inbound_receiver(
+        &self,
+        treasury_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/inbound/receivers"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `GET /api/v1/treasuries/{treasuryId}/inbound/observations`. Newest first, at most 100.
+    pub fn list_inbound_observations(
+        &self,
+        treasury_id: &str,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Get,
+            &format!("/api/v1/treasuries/{treasury_id}/inbound/observations"),
+            &[],
+            None,
+            None,
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/settlement-plans`. Prepares and signs nothing; a stored plan grants nothing.
+    pub fn create_settlement_plan(
+        &self,
+        treasury_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/settlement-plans"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `GET /api/v1/treasuries/{treasuryId}/settlement-plans/{planId}`. Prepares and signs nothing; a stored plan grants nothing.
+    pub fn get_settlement_plan(
+        &self,
+        treasury_id: &str,
+        plan_id: &str,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let plan_id = validate_path_segment("planId", plan_id)?;
+        self.service(
+            HttpMethod::Get,
+            &format!("/api/v1/treasuries/{treasury_id}/settlement-plans/{plan_id}"),
+            &[],
+            None,
+            None,
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/settlement-plans/{planId}/approvals`. A second admin approves the current digest.
+    pub fn approve_settlement_plan(
+        &self,
+        treasury_id: &str,
+        plan_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let plan_id = validate_path_segment("planId", plan_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/settlement-plans/{plan_id}/approvals"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/settlement-plans/{planId}/amend`. Before dispatch lock only. asset, network, net and feeCap cannot change. Clears approvals.
+    pub fn amend_settlement_plan(
+        &self,
+        treasury_id: &str,
+        plan_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let plan_id = validate_path_segment("planId", plan_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/settlement-plans/{plan_id}/amend"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/settlement-plans/{planId}/self-pay`. Drops sponsorship before dispatch lock. Clears approvals.
+    pub fn self_pay_settlement_plan(
+        &self,
+        treasury_id: &str,
+        plan_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let plan_id = validate_path_segment("planId", plan_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/settlement-plans/{plan_id}/self-pay"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/settlement-plans/{planId}/dispatch-lock`. One-way. Needs an approval and a registered adapter.
+    pub fn lock_settlement_dispatch(
+        &self,
+        treasury_id: &str,
+        plan_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let plan_id = validate_path_segment("planId", plan_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/settlement-plans/{plan_id}/dispatch-lock"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/settlement-plans/{planId}/legs/{position}/resolution`. Retry or reclaim a rejected leg.
+    pub fn resolve_settlement_leg(
+        &self,
+        treasury_id: &str,
+        plan_id: &str,
+        position: u32,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let plan_id = validate_path_segment("planId", plan_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/settlement-plans/{plan_id}/legs/{position}/resolution"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `PUT /api/v1/treasuries/{treasuryId}/sponsor-allowance`. Sponsorship ceiling shared by the treasury's plans.
+    pub fn set_sponsor_allowance(
+        &self,
+        treasury_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Put,
+            &format!("/api/v1/treasuries/{treasury_id}/sponsor-allowance"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `PUT /api/v1/treasuries/{treasuryId}/settlement-adapters`. Register or unregister an adapter. Unregistering blocks new locks only.
+    pub fn set_settlement_adapter(
+        &self,
+        treasury_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Put,
+            &format!("/api/v1/treasuries/{treasury_id}/settlement-adapters"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `GET /api/v1/treasuries/{treasuryId}/routing/comparisons`. Unexpired quotes only. Delivery time is not measured (timeSecs is null). Informational.
+    pub fn compare_routes(&self, treasury_id: &str) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Get,
+            &format!("/api/v1/treasuries/{treasury_id}/routing/comparisons"),
+            &[],
+            None,
+            None,
+        )
+    }
+
+    /// `GET /api/v1/treasuries/{treasuryId}/routing/provider-stats`. Counts from the treasury's own intents. Informational.
+    pub fn get_provider_stats(&self, treasury_id: &str) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Get,
+            &format!("/api/v1/treasuries/{treasury_id}/routing/provider-stats"),
+            &[],
+            None,
+            None,
+        )
+    }
+
+    /// `GET /api/v1/treasuries/{treasuryId}/qualifications`. Both gates fail closed today.
+    pub fn get_qualifications(&self, treasury_id: &str) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Get,
+            &format!("/api/v1/treasuries/{treasury_id}/qualifications"),
+            &[],
+            None,
+            None,
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/valuations`. An admin's write is the approval. Append-only; used by reports only.
+    pub fn approve_valuation(
+        &self,
+        treasury_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/valuations"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `GET /api/v1/treasuries/{treasuryId}/exposure`. Report only. 409 when a balance observation is stale.
+    pub fn get_exposure(&self, treasury_id: &str) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Get,
+            &format!("/api/v1/treasuries/{treasury_id}/exposure"),
+            &[],
+            None,
+            None,
+        )
+    }
+
+    /// `GET /api/v1/treasuries/{treasuryId}/stress`. gasAsset and gasDue go together. 409 when a balance is stale or the report cannot be computed.
+    pub fn get_liquidity_stress(
+        &self,
+        treasury_id: &str,
+        gas: Option<(&str, &str)>,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let query: Vec<_> = gas
+            .into_iter()
+            .flat_map(|(a, d)| [("gasAsset", a.to_owned()), ("gasDue", d.to_owned())])
+            .collect();
+        self.service(
+            HttpMethod::Get,
+            &format!("/api/v1/treasuries/{treasury_id}/stress"),
+            &query,
+            None,
+            None,
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/agent-tools/{tool}`. Exact tool list and argument names. A proposal is a note for a human; it creates no intent, hold or approval.
+    pub fn call_agent_tool(
+        &self,
+        treasury_id: &str,
+        tool: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let tool = validate_path_segment("tool", tool)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/agent-tools/{tool}"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `GET /api/v1/treasuries/{treasuryId}/agent-tool-proposals`. Newest 100.
+    pub fn list_agent_tool_proposals(
+        &self,
+        treasury_id: &str,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Get,
+            &format!("/api/v1/treasuries/{treasury_id}/agent-tool-proposals"),
+            &[],
+            None,
+            None,
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/funding-mandates`. Records a funding plan input. Moves no money.
+    pub fn create_funding_mandate(
+        &self,
+        treasury_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/funding-mandates"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/funding-mandates/{id}/revoke`. Send no body.
+    pub fn revoke_funding_mandate(
+        &self,
+        treasury_id: &str,
+        id: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let id = validate_path_segment("id", id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/funding-mandates/{id}/revoke"),
+            &[],
+            Some(headers),
+            None,
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/funding-pools`. Plans a pool. Moves and authorizes no money.
+    pub fn create_funding_pool(
+        &self,
+        treasury_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/funding-pools"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/funding-pools/{id}/evaluate`. Decides on observed commitments. Send no body.
+    pub fn evaluate_funding_pool(
+        &self,
+        treasury_id: &str,
+        id: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let id = validate_path_segment("id", id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/funding-pools/{id}/evaluate"),
+            &[],
+            Some(headers),
+            None,
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/replenishments`. 201 with a proposal when below the floor, otherwise 200 with proposal null.
+    pub fn propose_replenishment(
+        &self,
+        treasury_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/replenishments"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `POST /api/v1/treasuries/{treasuryId}/forecasts`. Advisory. One per asset, horizon and day.
+    pub fn create_forecast(
+        &self,
+        treasury_id: &str,
+        body: &str,
+        headers: &MutationHeaders,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Post,
+            &format!("/api/v1/treasuries/{treasury_id}/forecasts"),
+            &[],
+            Some(headers),
+            Some(body),
+        )
+    }
+
+    /// `GET /api/v1/treasuries/{treasuryId}/forecasts`. Advisory backtest; predicted is null when the evidence is weak.
+    pub fn get_forecasts(
+        &self,
+        treasury_id: &str,
+        asset: &str,
+        horizon_days: u32,
+    ) -> Result<Response<Value>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        self.service(
+            HttpMethod::Get,
+            &format!("/api/v1/treasuries/{treasury_id}/forecasts"),
+            &[
+                ("asset", asset.to_owned()),
+                ("horizonDays", horizon_days.to_string()),
+            ],
+            None,
+            None,
+        )
+    }
 }
 
 #[cfg(test)]
@@ -1221,5 +1874,40 @@ mod tests {
         assert!(seen[1].url.ends_with("/limits/preflight?intentId=i1"));
         assert_eq!(seen[2].method, HttpMethod::Post);
         assert!(seen[2].headers.contains_key("Idempotency-Key"));
+    }
+
+    #[test]
+    fn mandate_and_funding_methods_send_the_body_shapes_the_server_accepts() {
+        let seen = RefCell::new(Vec::new());
+        let client = Client::new(
+            "http://127.0.0.1:8087",
+            FnTransport(|req: HttpRequest| {
+                seen.borrow_mut().push(req);
+                Ok(HttpResponse {
+                    status: 200,
+                    headers: BTreeMap::new(),
+                    body: "{}".to_owned(),
+                })
+            }),
+        )
+        .expect("client");
+        let headers = MutationHeaders {
+            csrf: Some("0x0000000000000000000000000000000000000000000000000000000000000003".into()),
+            idempotency_key: None,
+        };
+        client.revoke_funding_mandate("t1", "m1", &headers).unwrap();
+        client.release_mandate_order("t1", "o1", &headers).unwrap();
+        client.get_forecasts("t1", "a", 7).unwrap();
+        client
+            .resolve_settlement_leg("t1", "p1", 0, "{}", &headers)
+            .unwrap();
+
+        let seen = seen.borrow();
+        assert_eq!(seen[0].body, None);
+        assert_eq!(seen[1].body.as_deref(), Some("{}"));
+        assert!(seen[2].url.ends_with("/forecasts?asset=a&horizonDays=7"));
+        assert!(seen[3]
+            .url
+            .ends_with("/settlement-plans/p1/legs/0/resolution"));
     }
 }
