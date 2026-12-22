@@ -2,6 +2,7 @@ pub mod auth;
 pub mod auth_r3;
 pub mod b02;
 pub mod b03;
+pub mod b07;
 pub mod health;
 pub mod identity_r3;
 pub mod intents;

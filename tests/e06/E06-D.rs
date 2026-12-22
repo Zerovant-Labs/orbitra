@@ -3848,3 +3848,55 @@ mod risk_b03 {
         );
     }
 }
+
+// ---- R4 evidence rules (T-EVD04..12) ----
+mod evd_b07 {
+    use crate::b07::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    pub fn key(seed: u8) -> SigningKey {
+        SigningKey::from_bytes(&[seed; 32])
+    }
+
+    fn reg() -> (SourceRegistry, SigningKey) {
+        let sk = key(3);
+        let mut r = SourceRegistry::default();
+        r.register_source("bank-feed", &[("amt", "amount"), ("ref", "payment_id")]);
+        r.register_key("bank-feed", "k1", sk.verifying_key(), 100).unwrap();
+        (r, sk)
+    }
+
+    #[test]
+    fn evd_04_registry_maps_fields_and_refuses_unknown_sources_keys_and_bad_signatures() {
+        let (mut r, sk) = reg();
+        assert_eq!(r.map_field("bank-feed", "amt"), Ok("amount"));
+        assert_eq!(r.map_field("bank-feed", "secret"), Err(RegistryError::UnmappedField));
+        assert_eq!(r.map_field("nope", "amt"), Err(RegistryError::UnknownSource));
+        assert_eq!(r.register_key("nope", "k", sk.verifying_key(), 0), Err(RegistryError::UnknownSource));
+        let sig = sk.sign(b"v1").to_bytes();
+        assert_eq!(r.accept("e0", "bank-feed", "k1", b"v1", &sig, 50, 60), Err(RegistryError::NotYetValid));
+        assert_eq!(r.accept("e1", "bank-feed", "kX", b"v1", &sig, 150, 160), Err(RegistryError::UnknownKey));
+        assert_eq!(r.accept("e1", "bank-feed", "k1", b"v2", &sig, 150, 160), Err(RegistryError::BadSignature));
+        assert_eq!(r.accept("e1", "bank-feed", "k1", b"v1", &sig, 150, 160), Ok(()));
+        assert_eq!(r.accept("e1", "bank-feed", "k1", b"v1", &sig, 150, 161), Err(RegistryError::DuplicateEvidence));
+    }
+
+    #[test]
+    fn evd_04_revoking_a_key_at_t_rejects_new_verdicts_and_flags_contested_earlier_evidence() {
+        let (mut r, sk) = reg();
+        let m = |s: &str| (s.as_bytes().to_vec(), sk.sign(s.as_bytes()).to_bytes());
+        let (m1, s1) = m("old");
+        let (m2, s2) = m("contested");
+        r.accept("e-old", "bank-feed", "k1", &m1, &s1, 150, 160).unwrap();
+        r.accept("e-late", "bank-feed", "k1", &m2, &s2, 400, 410).unwrap(); // claims to be signed after T
+        let flagged = r.revoke("bank-feed", "k1", 300).unwrap();
+        assert_eq!(flagged, vec!["e-late".to_string()]);
+        assert!(r.review.contains("e-late") && !r.review.contains("e-old"));
+        assert_eq!(r.accepted().len(), 2, "nothing is deleted");
+        let (m3, s3) = m("new");
+        assert_eq!(r.accept("e-new", "bank-feed", "k1", &m3, &s3, 299, 301), Err(RegistryError::RevokedKey), "accepted after T");
+        assert_eq!(r.accept("e-new", "bank-feed", "k1", &m3, &s3, 300, 299), Err(RegistryError::RevokedKey), "signed at T");
+        // a second revoke cannot move T later and hide the contested evidence
+        assert_eq!(r.revoke("bank-feed", "k1", 9_999).unwrap(), vec!["e-late".to_string()]);
+    }
+}
