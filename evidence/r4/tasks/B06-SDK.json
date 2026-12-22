@@ -1,0 +1,53 @@
+{
+  "task": "B06-SDK",
+  "generation": 1,
+  "mode": "LOCAL",
+  "branch": "work/CLOSE/g1",
+  "baseSha": "3e15fea",
+  "codeSha": "b10b454",
+  "status": "local only, external verification pending",
+  "liveProof": false,
+  "gateWaiver": "start gates waived for local work (D-072, D-079); waiver is not evidence",
+  "initialGap": "none found: both SDKs already expose this group's operations (998d873, 1d3b39f); no spec-wide request test existed",
+  "added": [
+    "crates/sdk/tests/spec_parity.rs",
+    "packages/sdk/test/parity.test.ts"
+  ],
+  "commands": [
+    {
+      "cmd": "bash scripts/verify-worker.sh E07",
+      "result": "exit 0: cargo agent 12, sdk 16 unit + 49 e07 + 1 spec_parity, cli 2 passed; sdk node tests 21 pass 0 fail"
+    },
+    {
+      "cmd": "cargo clippy -p orbitra-sdk --all-targets -- -D warnings",
+      "result": "exit 0"
+    },
+    {
+      "cmd": "cargo fmt --all --check",
+      "result": "exit 0"
+    },
+    {
+      "cmd": "pnpm --filter @orbitra/sdk typecheck",
+      "result": "exit 0"
+    },
+    {
+      "cmd": "python scripts/validate-spec.py",
+      "result": "exit 0: ops H=196 P=3, routes=4"
+    },
+    {
+      "cmd": "python planning/continuation/validate.py",
+      "result": "exit 1: sealed digest mismatch planning/operations/configuration.yaml (changed by 3b0db49 [DOCS]); not repaired here"
+    }
+  ],
+  "coverage": "each service method sends the spec verb and path, in Rust and TypeScript, against a fake transport. Response bodies are not decoded against live server replies.",
+  "cases": {},
+  "open": [
+    "separate peer reproduction",
+    "C2 CI on the final candidate",
+    "live/testnet proof",
+    "replay of the group cases through the SDK (rule, authoritative event, amount, blocked state)"
+  ],
+  "rollback": "revert the codeSha commit; no stored data or wire change",
+  "migration": "none",
+  "deferred": "D-079(e): B05, B06 and C05 chain observers are deferred out of this release because no contract or event exists; their states stay reported as unobserved"
+}

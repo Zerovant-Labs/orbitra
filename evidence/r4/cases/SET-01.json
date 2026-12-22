@@ -1,1 +1,7 @@
-{"case":"SET-01","status":"LOCAL_PARTIAL","note":"local only, TRIAL pending, no live proof","evidence":"evidence/r4/tasks/T-SET01.json"}
+{
+  "case": "SET-01",
+  "status": "LOCAL_PARTIAL",
+  "note": "local only, TRIAL pending, no live proof",
+  "evidence": "evidence/r4/tasks/T-SET01.json",
+  "deferred": "B05/B06 chain observer deferred per D-079(e): no contract or event exists; state stays unobserved"
+}

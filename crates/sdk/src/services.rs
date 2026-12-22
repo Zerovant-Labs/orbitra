@@ -1,11 +1,12 @@
 //! Governance, limits, risk, evidence, order and enterprise operations (B01-B03, B07, B08, C04).
 //!
 //! Bodies are JSON text and replies are parsed `json::Value`: the shapes live in `spec/openapi.yaml`.
-//! `downloadEvidenceDocument` is absent: `HttpResponse` carries text, not PDF bytes.
+//! `download_evidence_document` needs a transport that implements `Transport::send_bytes`.
 
 use crate::json::{self, Value};
 use crate::{
-    validate_path_segment, Client, HttpMethod, MutationHeaders, OrbitraError, Response, Transport,
+    validate_path_segment, Client, HttpMethod, HttpRequest, MutationHeaders, OrbitraError,
+    Response, Transport,
 };
 
 impl<T: Transport> Client<T> {
@@ -438,6 +439,30 @@ impl<T: Transport> Client<T> {
             None,
             None,
         )
+    }
+
+    /// `GET /api/v1/treasuries/{treasuryId}/evidence/{evidenceId}/document`. The PDF bytes of the
+    /// copy the caller may export. No retry.
+    pub fn download_evidence_document(
+        &self,
+        treasury_id: &str,
+        evidence_id: &str,
+    ) -> Result<Vec<u8>, OrbitraError> {
+        let treasury_id = validate_path_segment("treasuryId", treasury_id)?;
+        let evidence_id = validate_path_segment("evidenceId", evidence_id)?;
+        let path = format!("/api/v1/treasuries/{treasury_id}/evidence/{evidence_id}/document");
+        let (status, bytes) = self.transport.send_bytes(HttpRequest {
+            method: HttpMethod::Get,
+            url: self.base.render_url(&path, &[]),
+            headers: [("Accept".to_owned(), "application/pdf".to_owned())].into(),
+            body: None,
+        })?;
+        if (200..300).contains(&status) {
+            return Ok(bytes);
+        }
+        let error = json::decode_error(&String::from_utf8_lossy(&bytes))
+            .unwrap_or_else(|_| crate::fallback_error_for_status(status));
+        Err(OrbitraError::new(status, error))
     }
 
     /// `POST /api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/evidence-acceptance`
@@ -1830,7 +1855,7 @@ impl<T: Transport> Client<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{HttpRequest, HttpResponse};
+    use crate::{BinaryResponse, HttpResponse};
     use std::cell::RefCell;
     use std::collections::BTreeMap;
 
@@ -1909,5 +1934,33 @@ mod tests {
         assert!(seen[3]
             .url
             .ends_with("/settlement-plans/p1/legs/0/resolution"));
+    }
+
+    struct Bytes(u16);
+    impl Transport for Bytes {
+        fn send(&self, _: HttpRequest) -> Result<HttpResponse, OrbitraError> {
+            unreachable!("binary download must not use the text path")
+        }
+        fn send_bytes(&self, request: HttpRequest) -> Result<BinaryResponse, OrbitraError> {
+            assert!(request.url.ends_with("/treasuries/t1/evidence/e1/document"));
+            Ok((self.0, vec![0x25, 0x50, 0xff]))
+        }
+    }
+
+    #[test]
+    fn evidence_download_returns_exact_bytes_or_the_error() {
+        let ok = Client::new("http://127.0.0.1:8087", Box::new(Bytes(200))).expect("client");
+        assert_eq!(
+            ok.download_evidence_document("t1", "e1").unwrap(),
+            [0x25, 0x50, 0xff]
+        );
+        let denied = Client::new("http://127.0.0.1:8087", Bytes(403)).expect("client");
+        assert!(denied.download_evidence_document("t1", "e1").is_err());
+        let text_only = Client::new(
+            "http://127.0.0.1:8087",
+            FnTransport(|_| unreachable!("no text request")),
+        )
+        .expect("client");
+        assert!(text_only.download_evidence_document("t1", "e1").is_err());
     }
 }

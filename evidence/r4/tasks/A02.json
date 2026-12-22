@@ -1,0 +1,48 @@
+{
+  "task": "A02",
+  "generation": 1,
+  "mode": "LOCAL",
+  "branch": "work/CLOSE/g1",
+  "baseSha": "3e15fea",
+  "codeSha": "b10b454",
+  "status": "local only, external verification pending",
+  "liveProof": false,
+  "gateWaiver": "start gates waived for local work (D-072, D-079); waiver is not evidence",
+  "commands": [
+    {
+      "cmd": "ORBITRA_PG_PORT=25911 ORBITRA_RESTORE_SRC_PORT=25912 ORBITRA_RESTORE_DST_PORT=25913 bash scripts/restore-check.sh",
+      "result": "exit 0 in 5 s: tamper rejected, 107/107 tables matched, 107/107 forced RLS, indexer checkpoint seq=1004 resumed"
+    },
+    {
+      "cmd": "RUST_TEST_THREADS=1 ORBITRA_PG_PORT=25914 ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh",
+      "result": "exit 0 in 103 s: 56 api + 19 indexer local-Postgres tests, incl. live_pg_r3_unknown_submission_lease_survives_restart and live_pg_outcome_persist_failure_returns_502_submission_unknown_and_locks_lease"
+    },
+    {
+      "cmd": "cargo test -p orbitra-api -- pause incident reclaim resume gov_01",
+      "result": "exit 0: 6 passed, 1 ignored"
+    },
+    {
+      "cmd": "node --test tests/lead/provenance.mjs",
+      "result": "exit 0: 12 pass 0 fail (digest drift stops release)"
+    },
+    {
+      "cmd": "python planning/continuation/validate.py",
+      "result": "exit 1: sealed digest mismatch planning/operations/configuration.yaml (changed by 3b0db49 [DOCS]); not repaired here"
+    }
+  ],
+  "measured": {
+    "restoreSeconds": 5,
+    "rpo": "not measured: fixture data, no production backup schedule",
+    "rtoScope": "local script wall time only, not an operator drill"
+  },
+  "disabledCapabilities": "none changed; no deployment exists",
+  "open": [
+    "separate peer reproduction",
+    "C2 CI on the final candidate",
+    "live/testnet proof",
+    "timed human operator handover drill",
+    "WASM/config substitution then preparation disable and reset on a deployed service",
+    "end-to-end pause to safe restart timing"
+  ],
+  "rollback": "evidence only"
+}
