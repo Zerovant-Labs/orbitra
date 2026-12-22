@@ -1,0 +1,14 @@
+{
+ "case": "V-RISK-04",
+ "task": "T-RISK04",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "assertions": [
+  {
+   "text": "One provider across routes has 99 of 100 consumed. Deny 2 and return provider ID, used, requested and limit.",
+   "test": "risk_04",
+   "result": "pass"
+  }
+ ]
+}
