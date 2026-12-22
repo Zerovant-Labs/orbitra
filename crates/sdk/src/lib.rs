@@ -96,8 +96,18 @@ pub struct HttpResponse {
     pub body: String,
 }
 
+/// Status and raw bytes of a binary download.
+pub type BinaryResponse = (u16, Vec<u8>);
+
 pub trait Transport {
     fn send(&self, request: HttpRequest) -> Result<HttpResponse, OrbitraError>;
+
+    /// Binary reply for document downloads. `HttpResponse` is text, so a transport must opt in.
+    fn send_bytes(&self, _request: HttpRequest) -> Result<BinaryResponse, OrbitraError> {
+        Err(OrbitraError::invalid_request(
+            "Transport does not support binary downloads.",
+        ))
+    }
 }
 
 /// Developer sandbox transport: serves only registered local fixtures, never the network.
@@ -168,17 +178,26 @@ impl<T: Transport + ?Sized> Transport for &T {
     fn send(&self, request: HttpRequest) -> Result<HttpResponse, OrbitraError> {
         (*self).send(request)
     }
+    fn send_bytes(&self, request: HttpRequest) -> Result<BinaryResponse, OrbitraError> {
+        (*self).send_bytes(request)
+    }
 }
 
 impl<T: Transport + ?Sized> Transport for Box<T> {
     fn send(&self, request: HttpRequest) -> Result<HttpResponse, OrbitraError> {
         (**self).send(request)
     }
+    fn send_bytes(&self, request: HttpRequest) -> Result<BinaryResponse, OrbitraError> {
+        (**self).send_bytes(request)
+    }
 }
 
 impl<T: Transport + ?Sized> Transport for std::sync::Arc<T> {
     fn send(&self, request: HttpRequest) -> Result<HttpResponse, OrbitraError> {
         (**self).send(request)
+    }
+    fn send_bytes(&self, request: HttpRequest) -> Result<BinaryResponse, OrbitraError> {
+        (**self).send_bytes(request)
     }
 }
 

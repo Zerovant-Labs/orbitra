@@ -12,6 +12,6 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --disable-warning=ExperimentalWarning --experimental-strip-types --test test/foundation.test.ts test/r3.test.ts test/verify.test.ts test/plans.test.ts"
+    "test": "node --disable-warning=ExperimentalWarning --experimental-strip-types --test test/foundation.test.ts test/r3.test.ts test/verify.test.ts test/plans.test.ts test/parity.test.ts"
   }
 }
