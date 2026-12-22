@@ -825,6 +825,8 @@ async fn sync_org(
         }
     }
 
+    observe_governance_proposals(pool, http, cfg, org_id, report).await?;
+
     // F2 / AUD-004: Independently observe typed preparations (never gated on prep.closed).
     let prep_jobs = lease_due_preparation_jobs(pool, org_id).await?;
     report.jobs_leased += prep_jobs.len();
@@ -840,6 +842,164 @@ async fn sync_org(
         }
     }
     Ok(())
+}
+
+const GOVERNANCE_TOPIC: &str = "orbitra.governance.observe.v1";
+
+/// B01: record the finalized result of each governance proposal's transaction. The stored hash is of
+/// the exact unsigned body the service built, so no contract event is needed. The row is a fact for
+/// the proposal view; it changes no policy, intent or balance.
+async fn observe_governance_proposals(
+    pool: &PgPool,
+    http: &reqwest::Client,
+    cfg: &DaemonConfig,
+    org_id: &str,
+    report: &mut DaemonCycleReport,
+) -> Result<(), String> {
+    let mut tx = begin_runtime_tx(pool, org_id).await?;
+    // shortcut: a proposal signed more than 7 days after creation (past RPC history) stays UNKNOWN.
+    sqlx::query(
+        "INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_until, attempts, outcome) \
+         SELECT gen_random_uuid(), g.org_id, $2, \
+                '0x' || encode(sha256(convert_to('outbox:' || g.org_id || ':' || $2 || ':' || g.id, 'UTF8')), 'hex'), \
+                g.id, now(), now(), 0, 'PENDING' \
+         FROM orb_governance_proposal g \
+         WHERE g.org_id = $1::uuid AND g.tx_hash IS NOT NULL AND g.created_at > now() - interval '7 days' \
+         ON CONFLICT (org_id, dedup) DO NOTHING",
+    )
+    .bind(org_id)
+    .bind(GOVERNANCE_TOPIC)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| format!("ensure governance jobs failed: {e}"))?;
+    let jobs: Vec<(String, i32, String, bool)> = sqlx::query_as(
+        "UPDATE orb_outbox_job j SET lease_until = now() + interval '30 seconds', attempts = j.attempts + 1 \
+         FROM orb_governance_proposal g \
+         WHERE g.org_id = j.org_id AND g.id = j.subject_id AND j.id IN ( \
+             SELECT id FROM orb_outbox_job WHERE org_id = $1::uuid AND topic = $2 AND outcome = 'PENDING' \
+               AND due_at <= now() AND lease_until <= now() \
+             ORDER BY due_at, row_no LIMIT 16 FOR UPDATE SKIP LOCKED) \
+         RETURNING j.id::text, j.attempts, g.tx_hash, g.created_at <= now() - interval '7 days'",
+    )
+    .bind(org_id)
+    .bind(GOVERNANCE_TOPIC)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|e| format!("lease governance jobs failed: {e}"))?;
+    tx.commit()
+        .await
+        .map_err(|e| format!("commit governance lease: {e}"))?;
+    report.jobs_leased += jobs.len();
+
+    for (job_id, attempts, tx_hash, expired) in jobs {
+        let lease = JobLease {
+            org_id: org_id.to_owned(),
+            job_id,
+            topic: GOVERNANCE_TOPIC.to_owned(),
+            attempts,
+            overdue: expired,
+        };
+        let seen = finalized_stellar_tx(http, cfg, org_id, &tx_hash).await;
+        let mut tx = begin_runtime_tx(pool, org_id).await?;
+        let stored = match &seen {
+            Ok(t) => {
+                store_chain_tx(&mut tx, t).await?;
+                finish_job_tx(&mut tx, &lease, outcome_str(&t.result), 0).await?;
+                true
+            }
+            Err(err) => {
+                if !expired {
+                    let backoff = (1i32 << attempts.clamp(0, 9)).min(300);
+                    finish_job_tx(&mut tx, &lease, "PENDING", backoff).await?;
+                } else {
+                    eprintln!(
+                        "orbitra-indexer governance result unresolved org={org_id} err={}",
+                        redact_error_detail(err)
+                    );
+                    finish_job_tx(&mut tx, &lease, "UNKNOWN", 0).await?;
+                }
+                false
+            }
+        };
+        tx.commit()
+            .await
+            .map_err(|e| format!("commit governance result: {e}"))?;
+        if stored {
+            report.facts_persisted += 1;
+            report.jobs_settled += 1;
+        } else {
+            report.jobs_requeued += 1;
+        }
+    }
+    Ok(())
+}
+
+/// The closed-ledger result of `tx_hash`. Anything missing or inconsistent is an error, never a result.
+async fn finalized_stellar_tx(
+    http: &reqwest::Client,
+    cfg: &DaemonConfig,
+    org_id: &str,
+    tx_hash: &str,
+) -> Result<ChainTransaction, String> {
+    let hash = strip_hex32_raw(tx_hash).ok_or("invalid transaction hash")?;
+    let res = soroban_result(http, cfg, "getTransaction", json!({"hash": hash})).await?;
+    let text = |k: &str| res.get(k).and_then(Value::as_str).unwrap_or("");
+    let result = match text("status") {
+        "SUCCESS" => Outcome::Confirmed,
+        "FAILED" => Outcome::Failed,
+        other => return Err(format!("transaction status {other:?}")),
+    };
+    let envelope = b64_decode(text("envelopeXdr"))
+        .ok()
+        .and_then(|raw| TransactionEnvelope::from_xdr(&raw, Limits::none()).ok())
+        .ok_or("transaction envelope missing or invalid")?;
+    let passphrase = stellar_network_passphrase("stellar:testnet").ok_or("unknown network")?;
+    if strip_hex32_raw(&compute_stellar_tx_hash(&envelope, passphrase)?) != Some(hash.clone()) {
+        return Err("transaction envelope does not match the hash".to_owned());
+    }
+    let receipt = b64_decode(text("resultXdr"))
+        .ok()
+        .and_then(|raw| TransactionResult::from_xdr(&raw, Limits::none()).ok())
+        .ok_or("transaction result missing or invalid")?;
+    if matches!(receipt.result, TransactionResultResult::TxSuccess(_))
+        != (result == Outcome::Confirmed)
+    {
+        return Err("transaction status and result disagree".to_owned());
+    }
+    let ledger = res
+        .get("ledger")
+        .and_then(Value::as_u64)
+        .filter(|l| *l > 0)
+        .ok_or("ledger missing")?;
+    let ledgers = soroban_result(
+        http,
+        cfg,
+        "getLedgers",
+        json!({"startLedger": ledger, "pagination": {"limit": 1}}),
+    )
+    .await?;
+    let head = ledgers.pointer("/ledgers/0").unwrap_or(&Value::Null);
+    if head.get("sequence").and_then(Value::as_u64) != Some(ledger) {
+        return Err("ledger not returned".to_owned());
+    }
+    let block_hash = head
+        .get("hash")
+        .and_then(Value::as_str)
+        .and_then(normalize_hex32_strict)
+        .ok_or("ledger hash missing")?;
+    let network = NetworkId::StellarTestnet;
+    Ok(ChainTransaction {
+        id: deterministic_uuid("orb_chain_transaction", &format!("{org_id}:0x{hash}")),
+        org_id: org_id.to_owned(),
+        fee_asset: default_fee_asset(&network).to_owned(),
+        network,
+        tx_hash: format!("0x{hash}"),
+        height: ledger.to_string(),
+        block_hash,
+        result,
+        fee: receipt.fee_charged.max(0).to_string(),
+        observed_at: now_utc_rfc3339(),
+    })
 }
 
 async fn run_preparation_job(
@@ -8108,5 +8268,124 @@ mod tests {
                 assert!(parse_strict_rail_env(&env_of(&[(k, v)]), [0u8; 32]).is_err());
             }
         }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs2_governance_result_needs_the_exact_finalized_transaction() {
+        use stellar_xdr::curr::{TransactionExt, TransactionResultExt, TransactionV1Envelope};
+        let pool = obs_pool().await;
+        let org = "00000000-0000-4000-8000-0000000b0501";
+        let treasury = "00000000-0000-4000-8000-0000000b0502";
+        let user = "00000000-0000-4000-8000-0000000b0503";
+
+        let envelope = |seq: i64| {
+            TransactionEnvelope::Tx(TransactionV1Envelope {
+                tx: XdrTransaction {
+                    source_account: MuxedAccount::Ed25519(stellar_xdr::curr::Uint256([7; 32])),
+                    fee: 100,
+                    seq_num: stellar_xdr::curr::SequenceNumber(seq),
+                    cond: stellar_xdr::curr::Preconditions::None,
+                    memo: stellar_xdr::curr::Memo::None,
+                    operations: Vec::<Operation>::new().try_into().unwrap(),
+                    ext: TransactionExt::V0,
+                },
+                signatures: Vec::new().try_into().unwrap(),
+            })
+        };
+        let passphrase = stellar_network_passphrase("stellar:testnet").unwrap();
+        let hash = |seq| compute_stellar_tx_hash(&envelope(seq), passphrase).unwrap();
+        let bare = |seq| strip_hex32_raw(&hash(seq)).unwrap();
+        let xdr = |v: Vec<u8>| base64_encode_test(&v);
+        let env_xdr = |seq| xdr(envelope(seq).to_xdr(Limits::none()).unwrap());
+        let failed = xdr(TransactionResult {
+            fee_charged: 77,
+            result: TransactionResultResult::TxFailed(Vec::new().try_into().unwrap()),
+            ext: TransactionResultExt::V0,
+        }
+        .to_xdr(Limits::none())
+        .unwrap());
+        let ok = xdr(TransactionResult {
+            fee_charged: 88,
+            result: TransactionResultResult::TxSuccess(Vec::new().try_into().unwrap()),
+            ext: TransactionResultExt::V0,
+        }
+        .to_xdr(Limits::none())
+        .unwrap());
+
+        // 1 succeeds, 2 fails, 3 is not found, 4 answers with another transaction's envelope.
+        let replies = [
+            (
+                bare(1),
+                json!({"status": "SUCCESS", "ledger": 900, "envelopeXdr": env_xdr(1), "resultXdr": ok.clone()}),
+            ),
+            (
+                bare(2),
+                json!({"status": "FAILED", "ledger": 900, "envelopeXdr": env_xdr(2), "resultXdr": failed}),
+            ),
+            (bare(3), json!({"status": "NOT_FOUND"})),
+            (
+                bare(4),
+                json!({"status": "SUCCESS", "ledger": 900, "envelopeXdr": env_xdr(1), "resultXdr": ok}),
+            ),
+        ];
+        let url = obs_serve(move |req| {
+            if req.contains("getLedgers") {
+                return json!({"result": {"ledgers": [{"sequence": 900, "hash": "ab".repeat(32)}]}});
+            }
+            let found = replies.iter().find(|(h, _)| req.contains(h.as_str()));
+            json!({"result": found.map(|f| f.1.clone())})
+        })
+        .await;
+
+        sqlx::query("INSERT INTO orb_organization (id, name, created_at) VALUES ($1::uuid, 'Gov', now()) ON CONFLICT (id) DO NOTHING")
+            .bind(org)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut c = ObsCase::new(0xb0);
+        c.org = org.to_owned();
+        let mut tx = obs_tx(&pool, &c).await;
+        let signer = encode_account_test([0x52; 32]);
+        let contract = encode_contract_test([0x53; 32]);
+        for sql in [
+            format!("INSERT INTO orb_user (id, org_id, wallet, role, enabled) VALUES ('{user}', '{org}', '{signer}', 'ADMIN', true) ON CONFLICT DO NOTHING"),
+            format!("INSERT INTO orb_treasury (id, org_id, name, contract, epoch, paused, created_at) VALUES ('{treasury}', '{org}', 'T', '{contract}', '0x{}', false, now()) ON CONFLICT DO NOTHING", "01".repeat(32)),
+        ] {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
+        }
+        for seq in 1..=4i64 {
+            sqlx::query(
+                "INSERT INTO orb_governance_proposal (id, org_id, treasury_id, action, params, effect, contract, \
+                   function, signer, unsigned, digest, tx_hash, created_by, idem_key, body_hash, created_at, expires_at) \
+                 VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 'VETO_PENDING', '{}', '{}', $3, 'veto_pending', $4, \
+                   'x', $5, $5, $6::uuid, $5, $5, now(), now() + interval '1 hour') ON CONFLICT DO NOTHING",
+            )
+            .bind(org)
+            .bind(treasury)
+            .bind(&contract)
+            .bind(&signer)
+            .bind(format!("0x{}", bare(seq)))
+            .bind(user)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+
+        let cfg = c.cfg(&url);
+        let http = reqwest::Client::new();
+        let mut report = DaemonCycleReport::default();
+        observe_governance_proposals(&pool, &http, &cfg, org, &mut report)
+            .await
+            .unwrap();
+        assert_eq!(
+            obs_text(&pool, &c, "SELECT string_agg(result || ':' || height || ':' || fee, ',' ORDER BY result) FROM orb_chain_transaction WHERE org_id = $1::uuid").await,
+            "CONFIRMED:900:88,FAILED:900:77"
+        );
+        assert_eq!(
+            obs_text(&pool, &c, "SELECT string_agg(outcome, ',' ORDER BY outcome) FROM orb_outbox_job WHERE org_id = $1::uuid").await,
+            "CONFIRMED,FAILED,PENDING,PENDING"
+        );
     }
 }
