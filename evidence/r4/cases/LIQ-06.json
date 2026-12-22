@@ -1,0 +1,10 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "case": "LIQ-06",
+  "result": "PASS (local sim)",
+  "test": "liq_06_crossing_floor_proposes_once_then_cooldown_suppresses,liq_06_pending_receipts_and_policy_revalidated",
+  "expected": "floor crossing creates one proposal; probes within 3600s produce none; policy and pending receipts revalidated",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; no live proof."
+}

@@ -1026,3 +1026,27 @@ mod liq11 {
         assert_eq!(stats("cctp", &rows, now).submitted, 1);
     }
 }
+
+mod liq06 {
+    use orbitra_agent::replenish::{Gate, COOLDOWN_SECS};
+
+    #[test]
+    fn liq_06_crossing_floor_proposes_once_then_cooldown_suppresses() {
+        let mut g = Gate::new();
+        assert_eq!(g.probe("100", "0", "100", true, 0).unwrap(), None);
+        assert_eq!(g.probe("99", "0", "100", true, 10).unwrap(), Some(1));
+        assert_eq!(g.probe("90", "0", "100", true, 11).unwrap(), None);
+        assert_eq!(g.probe("90", "0", "100", true, 10 + COOLDOWN_SECS - 1).unwrap(), None);
+        assert_eq!(g.probe("90", "0", "100", true, 10 + COOLDOWN_SECS).unwrap(), Some(10));
+    }
+
+    #[test]
+    fn liq_06_pending_receipts_and_policy_revalidated() {
+        let mut g = Gate::new();
+        assert_eq!(g.probe("50", "50", "100", true, 0).unwrap(), None);
+        assert_eq!(g.probe("50", "20", "100", false, 0).unwrap(), None);
+        // a policy-blocked probe must not start the cooldown
+        assert_eq!(g.probe("50", "20", "100", true, 1).unwrap(), Some(30));
+        assert!(g.probe("x", "0", "100", true, 2).is_err());
+    }
+}

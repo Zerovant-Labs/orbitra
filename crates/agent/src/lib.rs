@@ -1992,3 +1992,46 @@ pub mod provider_stats {
         s
     }
 }
+
+/// R4 LIQ-06: replenishment proposal when balance (net of pending receipts) is below the reserve floor.
+pub mod replenish {
+    use super::{parse_amount, PlannerError};
+
+    pub const COOLDOWN_SECS: u64 = 3_600;
+
+    #[derive(Debug, Default)]
+    pub struct Gate {
+        last_proposed_at: Option<u64>,
+    }
+
+    impl Gate {
+        pub fn new() -> Self {
+            Self::default()
+        }
+
+        /// Returns the shortfall to propose, or None. Policy is revalidated on every probe; pending receipts count toward cover.
+        pub fn probe(
+            &mut self,
+            balance: &str,
+            pending_receipts: &str,
+            floor: &str,
+            policy_ok: bool,
+            now_secs: u64,
+        ) -> Result<Option<u128>, PlannerError> {
+            let covered = parse_amount(balance, "replenish.balance")?
+                .checked_add(parse_amount(pending_receipts, "replenish.pending")?)
+                .ok_or_else(|| PlannerError::invalid_amount("Cover overflow."))?;
+            let floor = parse_amount(floor, "replenish.floor")?;
+            if !policy_ok || covered >= floor {
+                return Ok(None);
+            }
+            if let Some(t) = self.last_proposed_at {
+                if now_secs < t.saturating_add(COOLDOWN_SECS) {
+                    return Ok(None);
+                }
+            }
+            self.last_proposed_at = Some(now_secs);
+            Ok(Some(floor - covered))
+        }
+    }
+}
