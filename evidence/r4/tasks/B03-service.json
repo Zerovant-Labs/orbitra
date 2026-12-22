@@ -1,0 +1,154 @@
+{
+ "packet": "B03-service",
+ "lane": "E06",
+ "status": "local only, external verification pending",
+ "migration": "migrations/0022_r4_b03_b07.sql: 16 new tables (52->68), FORCE RLS tenant policy each, no DELETE grant, one AFTER INSERT trigger on orb_invoice pins the evidence rule revision. Existing columns unchanged. Roll back by not calling the routes; rows and holds stay.",
+ "common": "All routes: session cookie; writes also need Origin, CSRF, Idempotency-Key; narrowed members 403 on writes; foreign org 404; 400 INVALID_REQUEST; 401; 403 FORBIDDEN; 503 DEPENDENCY_UNAVAILABLE without durable store.",
+ "routes_added": [
+  {
+   "method": "GET",
+   "path": "/api/v1/treasuries/{treasuryId}/risk",
+   "role": "Admin|Operator|Auditor",
+   "request": "-",
+   "response": "200 {asOf,enforced,limitRevision,limits[],exposure:{routes[],microUsd[] (null amount = unknown)},prices[],monitors[],refusals[] (last 50),evidence:{sources,revokedKeys,records,openReviews,obligationsUnderReview,ruleRevision,latestAcceptedAt}}",
+   "errors": ""
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/risk/limits",
+   "role": "Admin",
+   "request": "{limits:[{scope:ROUTE|PROVIDER|NETWORK|SUPPLIER,subject,cap}]} complete set; ROUTE/SUPPLIER atoms, PROVIDER/NETWORK micro-USD",
+   "response": "201 {revision,count}",
+   "errors": "404 foreign supplier"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/risk/observations",
+   "role": "Admin|Operator",
+   "request": "{sourceId,keyId,kind:PRICE|PROBE,subject (asset id | cctp|oft|its),value (micro-USD | 0 fail,1 ok),observedAt,signature over orbitra/risk-observation/v1 (treasury,kind,subject,value,observedAt)}",
+   "response": "201",
+   "errors": "409 duplicate, 422 INVALID_PROOF"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/risk/verdicts",
+   "role": "Admin|Operator",
+   "request": "{sourceId,keyId,intentId,actorId,quoteId,nonce,verdict:ALLOW|DENY,expiresAt,signature}",
+   "response": "201",
+   "errors": "404 intent, 409 replay, 422 INVALID_PROOF"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/risk/breakers/reset",
+   "role": "Admin",
+   "request": "{provider,reason}",
+   "response": "200",
+   "errors": "404, 409"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/risk/depegs/ack",
+   "role": "Admin|Operator",
+   "request": "{asset}",
+   "response": "200",
+   "errors": "404, 409 not recovered"
+  }
+ ],
+ "cases": {
+  "RISK-02": {
+   "status": "proven locally",
+   "test": "live_pg_b03_route_cap_holds_and_concurrency",
+   "shown": "22000 unresolved + 9000 > 30000 refused at evaluate and prepare; 8 concurrent gates, one winner; only FAILED_SOURCE frees it"
+  },
+  "RISK-03": {
+   "status": "proven locally for one network",
+   "shown": "unique intent counted once per network",
+   "gap": "two providers on one network and duplicate receipt only in the pure-rule tests; release is by persisted receipt row"
+  },
+  "RISK-04": {
+   "status": "proven locally",
+   "shown": "PROVIDER_CEILING cctp used/requested/limit"
+  },
+  "RISK-05": {
+   "status": "proven locally",
+   "test": "live_pg_b03_supplier_exposure_spans_aliases_and_disputes",
+   "gap": "invoice/allocation rows inserted by SQL, not supplier handlers; exposure is per invoice asset"
+  },
+  "RISK-07": {
+   "status": "proven locally",
+   "shown": "unknown, correlated, stale refuse",
+   "gap": "divergence only in pure-rule tests"
+  },
+  "RISK-08": {
+   "status": "proven locally",
+   "shown": "hold at 100 bps, three 30s good samples, ack"
+  },
+  "RISK-13": {
+   "status": "proven locally",
+   "shown": "ALLOW never overrides, DENY adds refusal, replay 409, wrong quote 422",
+   "gap": "expired issuer verdict only in pure-rule tests"
+  },
+  "RISK-15": {
+   "status": "proven locally",
+   "shown": "3 failures trip; early reset 409; quiet + 3 good + admin reset; events stored"
+  }
+ },
+ "risk_check_call_lines": [
+  "crates/api/src/intents.rs evaluate_intent: crate::b03::gate(..\"EVALUATE\"..) when policy allows; refusals replace reasons",
+  "crates/api/src/intents.rs prepare_intent: crate::b03::gate_prepare(..) for Phase::Reserve|Dispatch",
+  "crates/api/src/intents.rs route_networks made pub(crate)"
+ ],
+ "decisions": [
+  "A treasury is enforced only once it has a limit revision; before that, and without a durable store, evaluate/prepare behave as before",
+  "Once enforced, a ROUTE cap for the intent's route is required (ROUTE_LIMIT_UNKNOWN); PROVIDER, NETWORK and SUPPLIER caps apply when set; prices are needed only for PROVIDER/NETWORK caps",
+  "A provider with no probe history has a closed breaker; an asset with no price observation has no depeg hold. No probe staleness rule is specified",
+  "A stored external DENY is permanent for that intent",
+  "Holds are never deleted; whether one counts is derived from intent status, deadline and receipt. Mint, deposit and void are not gated"
+ ],
+ "checks": [
+  {
+   "cmd": "cargo fmt --check",
+   "result": "pass"
+  },
+  {
+   "cmd": "cargo check --workspace --tests",
+   "result": "pass"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-api --all-targets -- -D warnings",
+   "result": "no issues"
+  },
+  {
+   "cmd": "cargo test -p orbitra-api -- --test-threads=1",
+   "result": "155 passed, 19 ignored (PG)"
+  },
+  {
+   "cmd": "ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh",
+   "result": "pass: 68/68 tables, live_pg 19 api + 8 indexer"
+  },
+  {
+   "cmd": "bash scripts/restore-check.sh",
+   "result": "pass: 68/68 tables"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E06",
+   "result": "rc 0"
+  }
+ ],
+ "mutation_checks": [
+  "removed treasury lock in risk gate",
+  "route cap set to u128::MAX",
+  "prepare gate removed",
+  "breaker block disabled",
+  "no review on key revocation",
+  "grant revocation ignored",
+  "supplier cap set to u128::MAX"
+ ],
+ "mutation_result": "each made its named live_pg test fail; code restored",
+ "gaps": [
+  "Two API instances writing within the 2 s projection refresh window fork the in-memory audit chain (unique index orb_head); the later request gets 503 although its B03/B07 transaction committed. Existing behaviour of every mutation; not changed here",
+  "Intent, quote, policy, invoice and allocation rows in B03/B07 tests are seeded directly, not through their handlers",
+  "spec/ and SDK not updated; routes listed here for them",
+  "No independent reproduction, human review, testnet or live provider check"
+ ]
+}

@@ -1782,6 +1782,8 @@ pub async fn decide_invoice(
                 })
                 .cloned()
                 .ok_or_else(|| state_conflict(trace_id))?;
+            // Evidence under review, or none accepted under the pinned rule, blocks further credit (EVD-07).
+            crate::b07::check_credit(backend, &org, treasury_id, invoice_id, trace_id).await?;
             // Separation of duties: whoever raised the payment cannot accept it.
             if alloc.created_by == ctx.session.user.id {
                 return Err(ApiError::duty_conflict(trace_id));

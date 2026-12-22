@@ -1,0 +1,223 @@
+{
+ "packet": "B07-service",
+ "lane": "E06",
+ "status": "local only, external verification pending",
+ "migration": "migrations/0022_r4_b03_b07.sql: 16 new tables (52->68), FORCE RLS tenant policy each, no DELETE grant, one AFTER INSERT trigger on orb_invoice pins the evidence rule revision. Existing columns unchanged. Roll back by not calling the routes; rows and holds stay.",
+ "common": "All routes: session cookie; writes also need Origin, CSRF, Idempotency-Key; narrowed members 403 on writes; foreign org 404; 400 INVALID_REQUEST; 401; 403 FORBIDDEN; 503 DEPENDENCY_UNAVAILABLE without durable store.",
+ "routes_added": [
+  {
+   "method": "GET",
+   "path": "/api/v1/treasuries/{treasuryId}/evidence/sources",
+   "role": "Admin|Operator|Auditor",
+   "request": "?cursor",
+   "response": "200 {items:[source with keys],next,asOf}",
+   "errors": ""
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/evidence/sources",
+   "role": "Admin",
+   "request": "{name,operator,correlationGroup?,fieldMap}",
+   "response": "201 {id,name,operator,correlationGroup,fieldMap}",
+   "errors": "409 duplicate name"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/evidence/sources/{sourceId}/keys",
+   "role": "Admin",
+   "request": "{keyId,publicKey:0x64hex,validFrom}",
+   "response": "201 {sourceId,keyId,publicKey,...}",
+   "errors": "404, 409 duplicate"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/evidence/sources/{sourceId}/keys/{keyId}/revoke",
+   "role": "Admin",
+   "request": "{effectiveAt,reason}",
+   "response": "200 {sourceId,keyId,revokedAt,flaggedForReview[]}",
+   "errors": "404"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/evidence/rules",
+   "role": "Admin",
+   "request": "{revision (current, 0 first),threshold 2..10}",
+   "response": "201",
+   "errors": "409 stale revision"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/treasuries/{treasuryId}/evidence",
+   "role": "Admin|Operator|Auditor",
+   "request": "?cursor",
+   "response": "200 {items (status only, no field names or values),next,asOf}",
+   "errors": ""
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/evidence",
+   "role": "Admin|Operator",
+   "request": "{sourceId,keyId,documentId?,fields:[{name,value,salt:32hex}],signature}; fields include evidenceId,treasuryId,signedAt, optional invoiceId,documentDigest; signature over the salted-commitment root",
+   "response": "201 {id,digest,status,signedAt,acceptedAt}",
+   "errors": "404 source/key/invoice/document, 409 duplicate, 422 INVALID_PROOF"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/evidence/{evidenceId}/attestations",
+   "role": "Admin|Operator",
+   "request": "{sourceId,keyId,signedAt,signature over orbitra/evidence-attest/v1 (treasury,digest,signedAt)}",
+   "response": "201 {evidenceId,digest,independentVotes}",
+   "errors": "404, 409, 422"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/evidence/{evidenceId}/reviews",
+   "role": "Operator",
+   "request": "{action:OPEN|CLEAR,reason}",
+   "response": "200 {evidenceId,status}",
+   "errors": "403 submitter cannot clear, 409"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/evidence/{evidenceId}/payment",
+   "role": "Operator",
+   "request": "{digest}",
+   "response": "200 {evidenceId,outcome:CONSUMED|DUPLICATE|DISPUTED}",
+   "errors": "409 EVIDENCE_INCOMPLETE|STATE_CONFLICT"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/treasuries/{treasuryId}/evidence/{evidenceId}/disclosure?fields=a,b",
+   "role": "Admin|Operator (un-narrowed); Auditor or narrowed needs grant",
+   "request": "query fields",
+   "response": "200 {evidenceId,digest,status,revealed[],hiddenCommitments[],hiddenUnverified,signature,provenance,notice}; every call logged",
+   "errors": "403, 404"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/treasuries/{treasuryId}/evidence/{evidenceId}/document",
+   "role": "as disclosure; grant field 'document'",
+   "request": "-",
+   "response": "200 application/pdf, x-orbitra-notice",
+   "errors": "403, 404"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/evidence-acceptance",
+   "role": "Operator",
+   "request": "{evidenceId}",
+   "response": "200 {invoiceId,evidenceId,acceptedUnder}",
+   "errors": "403 submitter, 404, 409 EVIDENCE_INCOMPLETE|STATE_CONFLICT"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/treasuries/{treasuryId}/evidence/grants",
+   "role": "Admin",
+   "request": "?cursor",
+   "response": "200 page",
+   "errors": ""
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/evidence/grants",
+   "role": "Admin",
+   "request": "{userId,evidenceIds[1..50],fields[1..32],expiresAt}",
+   "response": "201 {id,...,notice}; replaces the member's earlier grant",
+   "errors": "404, 400"
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/evidence/grants/{grantId}/revoke",
+   "role": "Admin",
+   "request": "{reason}",
+   "response": "200",
+   "errors": "404, 409"
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/treasuries/{treasuryId}/evidence/access-log",
+   "role": "Admin",
+   "request": "?cursor",
+   "response": "200 {items:[{evidenceId,userId,fields,outcome,at}],next,asOf}",
+   "errors": ""
+  }
+ ],
+ "cases": {
+  "EVD-04": {
+   "status": "proven locally",
+   "test": "live_pg_b07_evidence_votes_rules_revocation_and_payment",
+   "shown": "revoke on instance A, instance B refuses new evidence (422) and blocks credit; earlier record kept and flagged"
+  },
+  "EVD-05": {
+   "status": "proven locally",
+   "shown": "two sources in one correlation group = 1 vote, acceptance 409; independent third = 2"
+  },
+  "EVD-06": {
+   "status": "proven locally",
+   "shown": "concurrent v1/v2 of one payment: one CONSUMED one DUPLICATE; other amount DISPUTED and review opened",
+   "gap": "concurrency over HTTP exercised on one instance; cross-instance atomicity rests on pg.consume_payment (existing live_pg_evd_06 test)"
+  },
+  "EVD-07": {
+   "status": "proven locally",
+   "shown": "rule pinned at invoice insert; newer rule does not rewrite acceptance; key revocation opens review; check_credit refuses"
+  },
+  "EVD-08": {
+   "status": "proven locally",
+   "shown": "only granted field revealed, no hidden value in payload or list; signature re-verified on read"
+  },
+  "EVD-12": {
+   "status": "proven locally",
+   "shown": "no grant, field/object out of scope, revoke (other instance), expiry all 403 and logged; notice says copies remain",
+   "gap": "document download route not exercised by a test"
+  }
+ },
+ "credit_check_call_lines": [
+  "crates/api/src/suppliers.rs decide_invoice: crate::b07::check_credit(..)"
+ ],
+ "checks": [
+  {
+   "cmd": "cargo fmt --check",
+   "result": "pass"
+  },
+  {
+   "cmd": "cargo check --workspace --tests",
+   "result": "pass"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-api --all-targets -- -D warnings",
+   "result": "no issues"
+  },
+  {
+   "cmd": "cargo test -p orbitra-api -- --test-threads=1",
+   "result": "155 passed, 19 ignored (PG)"
+  },
+  {
+   "cmd": "ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh",
+   "result": "pass: 68/68 tables, live_pg 19 api + 8 indexer"
+  },
+  {
+   "cmd": "bash scripts/restore-check.sh",
+   "result": "pass: 68/68 tables"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E06",
+   "result": "rc 0"
+  }
+ ],
+ "mutation_checks": [
+  "removed treasury lock in risk gate",
+  "route cap set to u128::MAX",
+  "prepare gate removed",
+  "breaker block disabled",
+  "no review on key revocation",
+  "grant revocation ignored",
+  "supplier cap set to u128::MAX"
+ ],
+ "mutation_result": "each made its named live_pg test fail; code restored",
+ "gaps": [
+  "Two API instances writing within the 2 s projection refresh window fork the in-memory audit chain (unique index orb_head); the later request gets 503 although its B03/B07 transaction committed. Existing behaviour of every mutation; not changed here",
+  "Intent, quote, policy, invoice and allocation rows in B03/B07 tests are seeded directly, not through their handlers",
+  "spec/ and SDK not updated; routes listed here for them",
+  "No independent reproduction, human review, testnet or live provider check"
+ ]
+}
