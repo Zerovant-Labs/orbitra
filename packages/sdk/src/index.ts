@@ -1194,6 +1194,58 @@ export class Orbitra {
       params as GenericParams,
     );
   }
+
+  createPlan(params: RequestFor<"createPlan">): Promise<ResponseFor<"createPlan">> {
+    return this.#execute<"createPlan">(
+      {
+        op: "createPlan",
+        method: "POST",
+        pathTemplate: "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/plans",
+        hasBody: true,
+        requiresCsrf: true,
+      },
+      params as GenericParams,
+    );
+  }
+
+  bindPlan(params: RequestFor<"bindPlan">): Promise<ResponseFor<"bindPlan">> {
+    return this.#execute<"bindPlan">(
+      {
+        op: "bindPlan",
+        method: "POST",
+        pathTemplate: "/api/v1/treasuries/{treasuryId}/plans/{planId}/intents",
+        hasBody: true,
+        requiresCsrf: true,
+      },
+      params as GenericParams,
+    );
+  }
+
+  reserveAllocation(params: RequestFor<"reserveAllocation">): Promise<ResponseFor<"reserveAllocation">> {
+    return this.#execute<"reserveAllocation">(
+      {
+        op: "reserveAllocation",
+        method: "POST",
+        pathTemplate: "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/allocations",
+        hasBody: true,
+        requiresCsrf: true,
+      },
+      params as GenericParams,
+    );
+  }
+
+  checkAllocationDispatchable(params: RequestFor<"checkAllocationDispatchable">): Promise<ResponseFor<"checkAllocationDispatchable">> {
+    return this.#execute<"checkAllocationDispatchable">(
+      {
+        op: "checkAllocationDispatchable",
+        method: "POST",
+        pathTemplate: "/api/v1/treasuries/{treasuryId}/allocations/{allocationId}/dispatch-check",
+        hasBody: false,
+        requiresCsrf: true,
+      },
+      params as GenericParams,
+    );
+  }
 }
 
 export const POLL_FAST_INTERVAL_MS = 5_000;
@@ -1204,6 +1256,20 @@ export const POLL_MAX_DURATION_MS = 1_800_000;
 export type Intent = components["schemas"]["Intent"];
 export type Transition = components["schemas"]["Transition"];
 export type Receipt = components["schemas"]["Receipt"];
+export type ReceiptLeg = components["schemas"]["ReceiptLeg"];
+export type Leg = components["schemas"]["Leg"];
+export type Plan = components["schemas"]["Plan"];
+export type Allocation = components["schemas"]["Allocation"];
+
+/** Mirrors crates/rail-common `receipt_legs_complete`; a receipt without `legs` (v1) is never complete. */
+export function receiptLegsComplete(legs: readonly ReceiptLeg[] | undefined): boolean {
+  return (
+    legs !== undefined &&
+    legs.length >= 1 &&
+    legs.length <= 5 &&
+    legs.every((l) => l.legId !== "" && l.beneficiary !== "" && l.finality !== "UNKNOWN")
+  );
+}
 export type Ack = components["schemas"]["Ack"];
 export type Status = components["schemas"]["Status"];
 
