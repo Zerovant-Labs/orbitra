@@ -1025,6 +1025,36 @@ fn dispatch_operator_fee(
     })
 }
 
+/// 5 XLM: far above a real testnet invoke or deploy, far below the u32 maximum.
+const DEFAULT_MAX_TX_FEE_STROOPS: u32 = 50_000_000;
+
+/// A set but unreadable ceiling refuses every transaction rather than fall back to the default.
+fn parse_fee_ceiling(raw: Option<&str>) -> u32 {
+    match raw.map(str::trim) {
+        None | Some("") => DEFAULT_MAX_TX_FEE_STROOPS,
+        Some(v) => v.parse().unwrap_or(0),
+    }
+}
+
+/// The transaction fee to sign for a simulated `min_fee`, or None above the operator ceiling.
+/// The RPC is untrusted here: the signed fee is all the network may charge the signer.
+fn capped_tx_fee(min_fee: u64) -> Option<u32> {
+    let ceiling = parse_fee_ceiling(
+        std::env::var_os("ORBITRA_MAX_SOROBAN_FEE_STROOPS")
+            .as_ref()
+            .map(|v| v.to_str().unwrap_or("invalid")),
+    );
+    let fee = u32::try_from(min_fee.saturating_add(100))
+        .ok()
+        .filter(|fee| *fee <= ceiling);
+    if fee.is_none() {
+        eprintln!(
+            "orbitra-api refused simulated fee: min_resource_fee={min_fee} ceiling={ceiling}"
+        );
+    }
+    fee
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_soroban_invoke_tx_xdr(
     signer_pk: &[u8; 32],
@@ -1226,7 +1256,7 @@ async fn prepare_invoke(
     } else {
         auth.to_vec()
     };
-    let total_fee = 100u32.saturating_add(u32::try_from(min_fee).unwrap_or(u32::MAX));
+    let total_fee = capped_tx_fee(min_fee)?;
     let final_tx = build_soroban_invoke_tx_xdr(
         &signer_pk,
         total_fee,
@@ -1457,7 +1487,7 @@ pub async fn try_prepare_create_treasury_xdr(
     let final_env = TransactionEnvelope::Tx(TransactionV1Envelope {
         tx: Transaction {
             source_account: stellar_xdr::curr::MuxedAccount::Ed25519(Uint256(signer_pk)),
-            fee: 100u32.saturating_add(u32::try_from(min_fee).unwrap_or(u32::MAX)),
+            fee: capped_tx_fee(min_fee)?,
             seq_num: SequenceNumber(next_seq),
             cond: Preconditions::None,
             memo: Memo::None,
@@ -2995,6 +3025,10 @@ mod tests {
 
     /// Loopback Soroban RPC whose simulation returns `auth` verbatim.
     fn mock_rpc_with_auth(auth: &[String]) -> String {
+        mock_rpc_with_fee("1", auth)
+    }
+
+    fn mock_rpc_with_fee(min_fee: &'static str, auth: &[String]) -> String {
         use stellar_xdr::curr::*;
         let entry = LedgerEntryData::Account(AccountEntry {
             account_id: AccountId(PublicKey::PublicKeyTypeEd25519(Uint256([0; 32]))),
@@ -3034,7 +3068,7 @@ mod tests {
                     format!(r#"{{"result":{{"entries":[{{"xdr":"{entry}"}}]}}}}"#)
                 } else {
                     format!(
-                        r#"{{"result":{{"minResourceFee":"1","transactionData":"{data}","results":[{{"auth":{auth}}}]}}}}"#
+                        r#"{{"result":{{"minResourceFee":"{min_fee}","transactionData":"{data}","results":[{{"auth":{auth}}}]}}}}"#
                     )
                 };
                 let resp = format!(
@@ -3176,6 +3210,54 @@ mod tests {
             created.is_none(),
             "create treasury accepted a foreign authorization"
         );
+    }
+
+    #[tokio::test]
+    async fn simulated_fee_above_ceiling_is_refused() {
+        use stellar_xdr::curr::ScVal;
+        let args = [ScVal::U32(1).to_xdr(Limits::none()).unwrap()];
+        let good = source_entry(call_of(
+            AUTH_CONTRACT,
+            "reserve",
+            vec![ScVal::U32(1)],
+            vec![],
+        ));
+        // Default ceiling is 50_000_000 stroops, inclusion fee of 100 included.
+        for (min_fee, ok) in [
+            ("49999900", true),
+            ("49999901", false),
+            ("18446744073709551615", false),
+        ] {
+            let url = mock_rpc_with_fee(min_fee, std::slice::from_ref(&good));
+            let xdr =
+                try_prepare_soroban_invoke_xdr(&url, AUTH_ADMIN, AUTH_CONTRACT, "reserve", &args)
+                    .await;
+            assert_eq!(xdr.is_some(), ok, "invoke with {min_fee}");
+        }
+        for (min_fee, ok) in [("1", true), ("1000000000", false)] {
+            let url = mock_rpc_with_fee(min_fee, &[]);
+            let created = try_prepare_create_treasury_xdr(
+                &url,
+                AUTH_ADMIN,
+                [1; 32],
+                [2; 32],
+                &[AUTH_ADMIN.to_owned()],
+                &[AUTH_ADMIN.to_owned()],
+                [3; 32],
+                &[AUTH_CONTRACT.to_owned()],
+            )
+            .await;
+            assert_eq!(created.is_some(), ok, "create treasury with {min_fee}");
+        }
+    }
+
+    #[test]
+    fn fee_ceiling_env_value_fails_closed() {
+        assert_eq!(parse_fee_ceiling(None), 50_000_000);
+        assert_eq!(parse_fee_ceiling(Some(" ")), 50_000_000);
+        assert_eq!(parse_fee_ceiling(Some("2000")), 2_000);
+        assert_eq!(parse_fee_ceiling(Some("5 XLM")), 0);
+        assert_eq!(parse_fee_ceiling(Some("-1")), 0);
     }
 
     #[test]
