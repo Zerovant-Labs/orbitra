@@ -810,6 +810,11 @@ fn reserve_inner<B: PolicyBackend>(
         return Err(ContractError::Auth);
     }
     backend.require_auth(&operator)?;
+    // The proposer decides whose approval, pool and grant count, so it must sign too. The host
+    // rejects a second require_auth for one address in one call.
+    if intent.proposer != operator {
+        backend.require_auth(&intent.proposer)?;
+    }
 
     let asset_key_bytes = 24u32.saturating_add(intent.source_asset.len());
     backend.check_resource_bounds(asset_key_bytes, estimate_intent_bytes(&intent))?;

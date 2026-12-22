@@ -4611,3 +4611,26 @@ fn v2_leg_payee_must_be_the_paid_beneficiary() {
     assert_eq!(approve(&mut f, &intent, split), Err(ContractError::Leg));
     assert_eq!(approve(&mut f, &intent, tail), Ok(()));
 }
+
+#[test]
+fn reserve_requires_the_named_proposer_to_sign() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let deadline = NOW_TS + 120;
+    let mut i = make_intent(&f, 211, 10_000_000, deadline);
+    // The operator names an admin as proposer without that admin's signature.
+    i.proposer = f.admin1.clone();
+    call_approve(&mut f.backend, f.admin2.clone(), i.clone(), deadline).unwrap();
+    f.backend.mock_all_auths = false;
+    f.backend.authorized = [f.operator1.to_string().to_string()].into_iter().collect();
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), i.clone()),
+        Err(ContractError::Auth)
+    );
+    f.backend
+        .authorized
+        .insert(f.admin1.to_string().to_string());
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), i),
+        Ok(())
+    );
+}
