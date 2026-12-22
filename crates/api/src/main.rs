@@ -2708,6 +2708,7 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
             axum::routing::put(b02::put_member).delete(b02::delete_member),
         )
         .merge(b01::router())
+        .merge(b02::router())
         .fallback(fallback_not_found)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
