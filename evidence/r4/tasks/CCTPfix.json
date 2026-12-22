@@ -1,0 +1,57 @@
+{
+  "task": "CCTPfix",
+  "mode": "LOCAL",
+  "branch": "work/CCTPfix/g1",
+  "changedPaths": [
+    "crates/rail-cctp/src/lib.rs",
+    "crates/rail-cctp/src/prepare.rs",
+    "crates/rail-cctp/src/observe.rs",
+    "crates/rail-cctp/src/rpc.rs",
+    "contracts/stellar/rail-cctp/src/lib.rs",
+    "tests/e03/E03-B.rs",
+    "tests/e03/E03-P.rs",
+    "evidence/r4/tasks/A31.json",
+    "evidence/r4/tasks/F03.json",
+    "evidence/r4/tasks/CCTPfix.json"
+  ],
+  "enforcedNow": [
+    "LiveCircleRail::quote_live / prepare / prepare_funding: require_cctp_route + ensure_route_usable (route_health + usable, probe max age 300s, refetch when stale, fail closed Unavailable)",
+    "LiveCircleRail::prepare: prepare_burn_once against burns recorded via LiveCircleRail::record_burn(digest, tx_hash|None); recorded burn (incl. lost response) => refused",
+    "prepare_burn public fn routes through prepare_burn_once (empty recorded list); prepare_funding and validate_quote_request call require_cctp_route",
+    "observe_circle: reconcile_fee_components (provider+sponsor<=signed cap, <gross, checked add); require_burn_delta and require_allowance_cleared WHEN ctx.burn_balance / ctx.residual_allowance are Some",
+    "forwarder: taken from MessageReceived log topic[1] (receiver caller), lowercase exact-hex compare, empty rejected"
+  ],
+  "notEnforcedYet": [
+    "burn_balance/residual_allowance are None on the live observe_live path (no source for balances in crate); L0/API or indexer must supply",
+    "burn-once across processes/restarts: in-memory only; API must call prepare_burn_once with persisted burns or record_burn before submit",
+    "contract mock no longer uses a sentinel (Option<i128>) but real TokenClient balance-delta path is untestable locally (soroban testutils fail to compile)"
+  ],
+  "apiCallSitesForL0": [
+    "crates/api/src/rails.rs:~1356 prepare_burn(...) -> prepare_burn_once(..., &persisted_recorded_burns)",
+    "persist/record a burn digest (RecordedBurn{digest, tx_hash: None} before submit) and tx hash after; on lost response keep None",
+    "supply CircleObservationContext.burn_balance/residual_allowance when building observation contexts (currently only rpc.rs builds it, with None)"
+  ],
+  "mutationChecks": "each temporarily removed then restored; all failed a test: ensure_route_usable in prepare, recorded burns passed to prepare_burn_once, reconcile_fee_components in observe, require_burn_delta, require_allowance_cleared, forwarder from log caller",
+  "commands": [
+    {
+      "cmd": "cargo test -p orbitra-rail-cctp -p orbitra-soroban-cctp",
+      "result": "30 + 4 passed"
+    },
+    {
+      "cmd": "cargo clippy -p orbitra-rail-cctp -p orbitra-soroban-cctp --all-targets -- -D warnings",
+      "result": "clean"
+    },
+    {
+      "cmd": "cargo fmt --check",
+      "result": "clean"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E03",
+      "result": "exit 0"
+    }
+  ],
+  "unavailable": [
+    "live network (not authorized)",
+    "C2 CI on final candidate"
+  ]
+}

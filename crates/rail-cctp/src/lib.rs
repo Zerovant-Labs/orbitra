@@ -102,6 +102,7 @@ impl CircleRail {
     }
 
     pub fn validate_quote_request(req: &QuoteRequest) -> Result<i128, CctpError> {
+        Self::require_cctp_route(&req.route)?;
         let gross = parse_canonical_amount(&req.gross)?;
         match req.route {
             RouteId::CctpStellarSepoliaUsdcV1 => {
