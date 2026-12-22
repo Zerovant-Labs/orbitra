@@ -879,3 +879,28 @@ mod agt06 {
         assert!(verify(K, "a1", 7, "0xdd", None).is_err());
     }
 }
+
+mod agt08 {
+    use orbitra_agent::department::{Budget, Spender};
+
+    #[test]
+    fn agt_08_human_reserves_last_20_agent_cannot_take_same_amount() {
+        let mut b = Budget::new("100").unwrap();
+        b.reserve(Spender::Agent, "80").unwrap();
+        b.reserve(Spender::Human, "20").unwrap();
+        assert!(b.reserve(Spender::Agent, "20").is_err());
+        assert!(b.reserve(Spender::Agent, "1").is_err());
+        assert_eq!(b.remaining(), 0);
+    }
+
+    #[test]
+    fn agt_08_agent_first_leaves_human_only_remainder_and_release_restores() {
+        let mut b = Budget::new("100").unwrap();
+        b.reserve(Spender::Agent, "90").unwrap();
+        assert!(b.reserve(Spender::Human, "20").is_err());
+        b.reserve(Spender::Human, "10").unwrap();
+        b.release("10").unwrap();
+        assert!(b.reserve(Spender::Human, "10").is_ok());
+        assert!(b.release("101").is_err());
+    }
+}

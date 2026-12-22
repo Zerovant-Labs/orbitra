@@ -1751,3 +1751,49 @@ pub mod decision {
         Ok(r.verdict)
     }
 }
+
+/// R4 AGT-08: department budget shared by human and agent spending; one atomic reserve path.
+pub mod department {
+    use super::{parse_amount, PlannerError};
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Spender {
+        Human,
+        Agent,
+    }
+
+    #[derive(Debug)]
+    pub struct Budget {
+        limit: u128,
+        reserved: u128,
+    }
+
+    impl Budget {
+        pub fn new(limit: &str) -> Result<Self, PlannerError> {
+            Ok(Self { limit: parse_amount(limit, "department.limit")?, reserved: 0 })
+        }
+
+        pub fn remaining(&self) -> u128 {
+            self.limit - self.reserved
+        }
+
+        /// Both spender kinds draw from the same pool; the &mut receiver serialises concurrent callers.
+        pub fn reserve(&mut self, _who: Spender, amount: &str) -> Result<(), PlannerError> {
+            let a = parse_amount(amount, "department.amount")?;
+            if a == 0 || a > self.remaining() {
+                return Err(PlannerError::policy_denied("Department budget exhausted."));
+            }
+            self.reserved += a;
+            Ok(())
+        }
+
+        pub fn release(&mut self, amount: &str) -> Result<(), PlannerError> {
+            let a = parse_amount(amount, "department.amount")?;
+            self.reserved = self
+                .reserved
+                .checked_sub(a)
+                .ok_or_else(|| PlannerError::invalid_amount("Release exceeds reserved."))?;
+            Ok(())
+        }
+    }
+}
