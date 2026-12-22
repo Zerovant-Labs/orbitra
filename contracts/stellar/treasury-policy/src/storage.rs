@@ -1392,31 +1392,29 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
         let treasury = self.current_contract_address();
         let mut args: Vec<Val> = Vec::new(self.env);
         let mut cctp_cleanup: Option<(Address, Address, u32)> = None;
-        let mut token_balance_check: Option<(Address, i128)> = None;
+        let token_balance_check: (Address, i128);
         let method_name = match intent.route {
             ROUTE_CCTP_OUT => {
                 let (token, provider, live_until) =
                     prepare_cctp_burn_auth(self.env, &treasury, rail, intent)?;
                 let pre_bal = TokenClient::new(self.env, &token).balance(&treasury);
-                token_balance_check = Some((token.clone(), pre_bal));
+                token_balance_check = (token.clone(), pre_bal);
                 cctp_cleanup = Some((token, provider, live_until));
                 args.push_back(treasury.clone().into_val(self.env));
                 args.push_back(intent.clone().into_val(self.env));
                 "burn"
             }
             ROUTE_OFT_OUT => {
-                token_balance_check = Some(prepare_rail_token_transfer_auth(
-                    self.env, &treasury, rail, intent,
-                )?);
+                token_balance_check =
+                    prepare_rail_token_transfer_auth(self.env, &treasury, rail, intent)?;
                 args.push_back(treasury.clone().into_val(self.env));
                 args.push_back(intent.clone().into_val(self.env));
                 args.push_back(operator.clone().into_val(self.env));
                 "send_oft"
             }
             ROUTE_ITS_OUT => {
-                token_balance_check = Some(prepare_rail_token_transfer_auth(
-                    self.env, &treasury, rail, intent,
-                )?);
+                token_balance_check =
+                    prepare_rail_token_transfer_auth(self.env, &treasury, rail, intent)?;
                 args.push_back(treasury.clone().into_val(self.env));
                 args.push_back(intent.clone().into_val(self.env));
                 args.push_back(operator.clone().into_val(self.env));
@@ -1433,14 +1431,13 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
                 if let Some((token, provider, live_until)) = cctp_cleanup {
                     invoke_token_approve(self.env, &token, &treasury, &provider, 0, live_until)?;
                 }
-                if let Some((token, pre_bal)) = token_balance_check {
-                    let post_bal = TokenClient::new(self.env, &token).balance(&treasury);
-                    let expected = pre_bal
-                        .checked_sub(intent.gross)
-                        .ok_or(ContractError::Provider)?;
-                    if post_bal != expected {
-                        return Err(ContractError::Provider);
-                    }
+                let (token, pre_bal) = token_balance_check;
+                let post_bal = TokenClient::new(self.env, &token).balance(&treasury);
+                let expected = pre_bal
+                    .checked_sub(intent.gross)
+                    .ok_or(ContractError::Provider)?;
+                if post_bal != expected {
+                    return Err(ContractError::Provider);
                 }
                 Ok(())
             }

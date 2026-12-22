@@ -4640,7 +4640,7 @@ fn removing_a_pool_member_needs_the_quorum() {
     let both = Vec::from_array(&f.env, [op1.clone(), op2.clone()]);
     let only = Vec::from_array(&f.env, [op2.clone()]);
     let admin = f.admin1.clone();
-    let mut set = |f: &mut Fixture, m: &Vec<Address>| {
+    let set = |f: &mut Fixture, m: &Vec<Address>| {
         exec_set_pool(&mut f.backend, admin.clone(), id.clone(), 1_000, m.clone())
     };
     set(&mut f, &only).unwrap();
