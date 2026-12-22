@@ -681,7 +681,6 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
         use crate::suppliers::{supplier_store, AllocRec, AllocState};
         let store = supplier_store(&backend);
         let mut st = store.lock().await;
-        st.loaded_orgs.insert(ORG_A.to_owned());
         st.allocations.insert(
             "i01-released".to_owned(),
             AllocRec {

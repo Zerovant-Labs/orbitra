@@ -3824,3 +3824,7 @@ mod e06_b04_tests;
 #[cfg(test)]
 #[path = "../../../tests/e06/C03.rs"]
 mod e06_c03_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/REVfix.rs"]
+mod e06_revfix_tests;

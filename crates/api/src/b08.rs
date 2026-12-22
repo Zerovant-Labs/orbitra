@@ -1075,7 +1075,9 @@ pub fn beneficiary_right(
 // Every route needs Postgres: nothing here lives only in memory. One advisory lock per organization
 // serializes writes, so checks and inserts in one transaction cannot race.
 
-use crate::auth::{format_utc_rfc3339, hex_lower, ApiError, AuthState, Permission};
+use crate::auth::{
+    format_utc_rfc3339, hex_lower, ApiError, AuthState, Permission, IDEMPOTENCY_TTL_SECS,
+};
 use crate::suppliers::{AllocRec, AllocState, InvoiceRec, SupplierState};
 use crate::treasury::{
     api_error, append_audit, auth_mutation, auth_read_fresh, check_treasury_exists,
@@ -1204,6 +1206,8 @@ pub(crate) struct Call {
     pub tre: String,
     pub t: String,
     op: &'static str,
+    /// Names this request's own idempotency row, so its later transactions do not conflict.
+    claim: String,
     ctx: Option<AuthMutation>,
 }
 
@@ -1234,6 +1238,7 @@ impl Call {
             tre: tre.to_owned(),
             t,
             op: "",
+            claim: String::new(),
             ctx: None,
         })
     }
@@ -1252,6 +1257,7 @@ impl Call {
         let ctx = auth_mutation(&state.auth, &backend, req, perm, true, Some(tre), &t).await?;
         let org = ctx.session.user.org_id.clone();
         check_treasury_exists(&backend, &org, tre, &t)?;
+        crate::b02::check_write(Some(&backend), &org, &ctx.session.user.id, tre, &t).await?;
         if let Some(cached) = lookup_idem(&state.auth, &backend, &ctx, op, &t)? {
             return Ok(Err(cached));
         }
@@ -1270,14 +1276,67 @@ impl Call {
                 tre: tre.to_owned(),
                 t,
                 op,
+                claim: state.auth.new_uuid(),
                 ctx: Some(ctx),
             },
             body,
         )))
     }
 
+    /// The org transaction. A write claims its idempotency key inside it, so the key commits or
+    /// rolls back with the effect, and a second process cannot apply the same key again.
     pub(crate) async fn tx(&self) -> Result<Tx, ApiError> {
-        tx(&self.backend, &self.org, &self.t).await
+        let mut tx = tx(&self.backend, &self.org, &self.t).await?;
+        let Some((ctx, key)) = self
+            .ctx
+            .as_ref()
+            .and_then(|c| Some((c, c.idem_key.as_deref()?)))
+        else {
+            return Ok(tx);
+        };
+        let body_hash = format!("0x{}", hex_lower(&ctx.fingerprint));
+        let expires = format_utc_rfc3339(self.now().saturating_add(IDEMPOTENCY_TTL_SECS));
+        db(
+            sqlx::query(
+                "INSERT INTO orb_idempotency (id, org_id, user_id, operation, key, body_hash, result_id, expires_at) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7::uuid, $8::timestamptz) \
+                 ON CONFLICT (org_id, user_id, operation, key) DO NOTHING",
+            )
+            .bind(self.auth.new_uuid())
+            .bind(&self.org)
+            .bind(&self.user.id)
+            .bind(self.op)
+            .bind(key)
+            .bind(&body_hash)
+            .bind(&self.claim)
+            .bind(expires)
+            .execute(&mut *tx)
+            .await,
+            &self.t,
+        )?;
+        let row = db(
+            sqlx::query(
+                "SELECT result_id::text AS claim, body_hash FROM orb_idempotency \
+                 WHERE user_id = $1::uuid AND operation = $2 AND key = $3::uuid",
+            )
+            .bind(&self.user.id)
+            .bind(self.op)
+            .bind(key)
+            .fetch_one(&mut *tx)
+            .await,
+            &self.t,
+        )?;
+        if row.get::<String, _>("body_hash") != body_hash {
+            return Err(ApiError::idempotency_mismatch(&*self.t));
+        }
+        if row.get::<String, _>("claim") != self.claim {
+            return Err(held(
+                "This idempotency key was already applied.",
+                "Read the resource before sending a new request.",
+                &self.t,
+            ));
+        }
+        Ok(tx)
     }
 
     pub(crate) fn now(&self) -> u64 {
@@ -2716,6 +2775,23 @@ async fn put_milestones(
             }
             plan.amend(b.expected_revision, face, &pairs)
                 .map_err(refused)?;
+            // An evidence condition only tightens: dropping, lowering or moving money out from
+            // under it would let one operator pay without the evidence.
+            let weakened = p.items.iter().any(|old| {
+                old.threshold.is_some()
+                    && !b.items.iter().zip(&pairs).any(|(n, (_, amount))| {
+                        n.id == old.id
+                            && n.threshold >= old.threshold
+                            && old.amount.parse::<u128>().is_ok_and(|a| *amount >= a)
+                    })
+            });
+            if weakened {
+                return Err(held(
+                    "An evidence condition cannot be removed or weakened.",
+                    "Keep that installment, its amount and its threshold.",
+                    t,
+                ));
+            }
             let moved = p.items.iter().any(|old| {
                 p.held.contains_key(&old.id)
                     && !b

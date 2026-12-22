@@ -147,8 +147,8 @@ fn refused(e: PoolError, t: &str) -> ApiError {
     held(why, "Change the mandates or the amount.", t)
 }
 
-/// The listed mandates with their spendable balance: the fresh observation minus what other pools
-/// still hold.
+/// The listed mandates with what is still spendable: every commitment not unwound counts against the
+/// account's observed balance and against the mandate's allowance and cap.
 async fn mandates(
     c: &Call,
     tx: &mut Tx,
@@ -164,7 +164,9 @@ async fn mandates(
                  m.allowance::text AS allowance, m.redistribute_consent AS consent, \
                  (m.revoked_at IS NOT NULL OR NOT a.enabled) AS revoked, \
                  COALESCE((SELECT SUM(p.amount) FROM orb_pool_commitment p JOIN orb_funding_mandate o ON o.id = p.mandate_id \
-                   WHERE o.account_id = m.account_id AND o.asset = m.asset AND p.state <> 'UNWOUND'), 0)::text AS reserved \
+                   WHERE o.account_id = m.account_id AND o.asset = m.asset AND p.state <> 'UNWOUND'), 0)::text AS reserved, \
+                 COALESCE((SELECT SUM(p.amount) FROM orb_pool_commitment p \
+                   WHERE p.mandate_id = m.id AND p.state <> 'UNWOUND'), 0)::text AS used \
                  FROM orb_funding_mandate m JOIN orb_account_binding a ON a.id = m.account_id \
                  WHERE m.id = $1::uuid AND m.treasury_id = $2::uuid",
             )
@@ -191,8 +193,9 @@ async fn mandates(
                 source: r.get("address"),
                 weight: r.get::<i64, _>("weight") as u128,
                 balance: observed.saturating_sub(number("reserved")?),
-                allowance: number("allowance")?,
-                cap: number("cap")?,
+                // The cap is read as cumulative, the narrower reading.
+                allowance: number("allowance")?.saturating_sub(number("used")?),
+                cap: number("cap")?.saturating_sub(number("used")?),
                 redistribute_consent: r.get("consent"),
                 revoked: r.get("revoked"),
                 contributor: account,
@@ -216,6 +219,14 @@ async fn pool(
         return Err(ApiError::invalid_request(&*c.t));
     }
     let mut tx = c.tx().await?;
+    // Two pools must not both read the same remaining capacity, on this instance or another.
+    db(
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('orbitra.pool:' || $1, 0))")
+            .bind(&c.tre)
+            .execute(&mut *tx)
+            .await,
+        &c.t,
+    )?;
     let found = mandates(&c, &mut tx, &b.mandates).await?;
     let list: Vec<Mandate> = found.iter().map(|m| m.1.clone()).collect();
     let plan: PoolPlan = allocate_weighted(&list, &b.asset, total)

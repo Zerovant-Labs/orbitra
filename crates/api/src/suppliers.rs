@@ -2,7 +2,7 @@
 //! private PDF attachments (A63, B2B-01..03). Payee state here never creates spend authority: a detached
 //! control proof only marks a payee VERIFIED; payments still need their own policy and approval path.
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, HashMap},
     sync::{Arc, Mutex as StdMutex, OnceLock, Weak},
 };
 
@@ -110,7 +110,6 @@ pub struct SupplierState {
     pub plans: BTreeMap<String, PlanRec>,
     /// Append-only finance decisions in decision order (index = export sequence).
     pub decisions: Vec<DecisionRec>,
-    pub loaded_orgs: BTreeSet<String>,
 }
 
 /// Rows changed by one operation; persisted in one database transaction before memory changes.
@@ -223,24 +222,57 @@ pub fn check_payee_approvable(
     }
 }
 
-async fn ensure_loaded(
+/// One organization's supplier state, locked against every instance that shares the database.
+pub(crate) struct StateGuard {
+    state: tokio::sync::OwnedMutexGuard<SupplierState>,
+    /// Holds the advisory lock; dropping it rolls back and releases.
+    _lease: Option<sqlx::Transaction<'static, sqlx::Postgres>>,
+}
+
+impl std::ops::Deref for StateGuard {
+    type Target = SupplierState;
+    fn deref(&self) -> &SupplierState {
+        &self.state
+    }
+}
+
+impl std::ops::DerefMut for StateGuard {
+    fn deref_mut(&mut self) -> &mut SupplierState {
+        &mut self.state
+    }
+}
+
+/// Lock, then reload the organization from the database, so a check and the write that follows it see
+/// every instance's holds and releases. Always take this lock before opening a database transaction.
+// shortcut: reloads the whole organization per call; keep a revision per org when that gets slow.
+pub(crate) async fn lock_state(
     backend: &BackendState,
-    st: &mut SupplierState,
     org_id: &str,
     trace_id: &str,
-) -> Result<(), ApiError> {
-    if st.loaded_orgs.contains(org_id) {
-        return Ok(());
-    }
+) -> Result<StateGuard, ApiError> {
+    let mut state = supplier_store(backend).lock_owned().await;
+    let mut lease = None;
     if let Some(pg) = &backend.pg {
+        let unavailable = |_| ApiError::dependency_unavailable(trace_id);
+        let mut tx = pg.pool().begin().await.map_err(unavailable)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('orbitra.supplier:' || $1, 0))")
+            .bind(org_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        lease = Some(tx);
         let d = pg
             .load_supplier_state(org_id)
             .await
             .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
-        apply(st, d);
+        // The decision order is the export sequence, so take the database's.
+        state.decisions.retain(|x| x.org_id != org_id);
+        apply(&mut state, d);
     }
-    st.loaded_orgs.insert(org_id.to_owned());
-    Ok(())
+    Ok(StateGuard {
+        state,
+        _lease: lease,
+    })
 }
 
 fn apply(st: &mut SupplierState, d: Delta) {
@@ -344,9 +376,7 @@ pub async fn list_suppliers(
     .await?;
     let org = session.user.org_id;
     check_treasury_exists(backend, &org, treasury_id, trace_id)?;
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let st = lock_state(backend, &org, trace_id).await?;
     let mut all: Vec<Supplier> = st
         .suppliers
         .values()
@@ -395,9 +425,7 @@ pub async fn create_supplier(
     {
         return Err(ApiError::invalid_request(trace_id));
     }
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let mut st = lock_state(backend, &org, trace_id).await?;
     let lower = name.to_lowercase();
     if st.suppliers.values().any(|s| {
         s.org_id == org
@@ -462,9 +490,7 @@ pub async fn set_supplier_status(
     status: SupplierStatus,
     trace_id: &str,
 ) -> Result<(), ApiError> {
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, org_id, trace_id).await?;
+    let mut st = lock_state(backend, org_id, trace_id).await?;
     let mut rec = st
         .suppliers
         .get(supplier_id)
@@ -513,9 +539,7 @@ pub async fn list_payees(
     if !is_valid_uuid_v4(supplier_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let st = lock_state(backend, &org, trace_id).await?;
     st.suppliers
         .get(supplier_id)
         .filter(|s| s.org_id == org && s.supplier.treasury_id == treasury_id)
@@ -604,9 +628,7 @@ pub async fn revise_payee(
             trace_id,
         ));
     }
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let mut st = lock_state(backend, &org, trace_id).await?;
     let mut sup = st
         .suppliers
         .get(supplier_id)
@@ -771,9 +793,7 @@ pub async fn payee_challenge(
     if let Some(cached) = lookup_idem(auth, backend, &ctx, "payeeChallenge", trace_id)? {
         return Ok(cached);
     }
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let mut st = lock_state(backend, &org, trace_id).await?;
     let (p, _) = review_gate(
         &st,
         &org,
@@ -951,9 +971,7 @@ pub async fn verify_payee(
     if body.nonce.len() != 66 || body.signature.is_empty() || body.signature.len() > 4096 {
         return Err(ApiError::invalid_request(trace_id));
     }
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let mut st = lock_state(backend, &org, trace_id).await?;
     let reviewer = ctx.session.user.id.clone();
     let (p, mut sup) = review_gate(
         &st,
@@ -1083,9 +1101,7 @@ pub async fn upload_attachment(
         return Err(ApiError::invalid_request(trace_id));
     }
     let digest = format!("0x{}", hex_lower(&sha256(&bytes)));
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let mut st = lock_state(backend, &org, trace_id).await?;
     if let Some(existing) = st
         .files
         .values()
@@ -1161,9 +1177,7 @@ pub async fn download_attachment(
     if !is_valid_uuid_v4(attachment_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let st = lock_state(backend, &org, trace_id).await?;
     let f = st
         .files
         .get(attachment_id)
@@ -1402,18 +1416,6 @@ fn place_row(
     }))
 }
 
-/// The loaded supplier state of one organization, held locked. Used by b08 and c04; always take this
-/// lock before opening their database transaction.
-pub(crate) async fn lock_state(
-    backend: &BackendState,
-    org_id: &str,
-    trace_id: &str,
-) -> Result<tokio::sync::OwnedMutexGuard<SupplierState>, ApiError> {
-    let mut st = supplier_store(backend).lock_owned().await;
-    ensure_loaded(backend, &mut st, org_id, trace_id).await?;
-    Ok(st)
-}
-
 /// Read-only placement of one row: the id of the identical stored obligation, or None when new.
 pub(crate) fn preview_row(
     st: &SupplierState,
@@ -1563,9 +1565,7 @@ pub async fn list_invoices(
     .await?;
     let org = session.user.org_id;
     check_treasury_exists(backend, &org, treasury_id, trace_id)?;
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let st = lock_state(backend, &org, trace_id).await?;
     let mut recs: Vec<&InvoiceRec> = st
         .invoices
         .values()
@@ -1606,9 +1606,7 @@ pub async fn create_invoice(
     if let Some(cached) = lookup_idem(auth, backend, &ctx, "createInvoice", trace_id)? {
         return Ok(cached);
     }
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let mut st = lock_state(backend, &org, trace_id).await?;
     let placed = place_row(
         &st,
         &[],
@@ -1679,9 +1677,7 @@ pub async fn import_invoices(
     if let Some(cached) = lookup_idem(auth, backend, &ctx, "importInvoices", trace_id)? {
         return Ok(cached);
     }
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let mut st = lock_state(backend, &org, trace_id).await?;
     let mut pending: Vec<InvoiceRec> = Vec::new();
     let mut results = Vec::with_capacity(body.rows.len());
     for (index, row) in body.rows.iter().enumerate() {
@@ -1844,9 +1840,7 @@ pub async fn decide_invoice(
     if let Some(cached) = lookup_idem(auth, backend, &ctx, "decideInvoice", trace_id)? {
         return Ok(cached);
     }
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let mut st = lock_state(backend, &org, trace_id).await?;
     let mut rec = st
         .invoices
         .get(invoice_id)
@@ -2081,9 +2075,7 @@ pub async fn reserve_allocation(
     if !is_hash(leg_id) || !is_hash(fact_id) {
         return Err(ApiError::invalid_request(trace_id));
     }
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, org_id, trace_id).await?;
+    let mut st = lock_state(backend, org_id, trace_id).await?;
     let mut rec = st
         .invoices
         .get(invoice_id)
@@ -2188,9 +2180,7 @@ pub async fn mark_finance_pending(
     invoice_id: &str,
     trace_id: &str,
 ) -> Result<(), ApiError> {
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, org_id, trace_id).await?;
+    let mut st = lock_state(backend, org_id, trace_id).await?;
     let mut rec = st
         .invoices
         .get(invoice_id)
@@ -2241,9 +2231,7 @@ pub async fn check_allocation_dispatchable(
     allocation_id: &str,
     trace_id: &str,
 ) -> Result<(), ApiError> {
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, org_id, trace_id).await?;
+    let st = lock_state(backend, org_id, trace_id).await?;
     dispatchable(&st, org_id, None, allocation_id, trace_id)?;
     let now = crate::b08::system_secs();
     crate::b08::gate_dispatch(backend, &st, org_id, allocation_id, now, trace_id).await
@@ -2255,12 +2243,12 @@ pub async fn check_allocation_dispatchable(
 /// digest means the intent is not a supplier payment and nothing is checked; a bound allocation that is
 /// no longer held (released or accepted) or whose payee is stale blocks the dispatch.
 /// Returns the supplier lock: no hold can be released while the caller keeps it.
-pub async fn check_dispatch_for_leg(
+pub(crate) async fn check_dispatch_for_leg(
     backend: &BackendState,
     org_id: &str,
     leg_id: &str,
     trace_id: &str,
-) -> Result<tokio::sync::OwnedMutexGuard<SupplierState>, ApiError> {
+) -> Result<StateGuard, ApiError> {
     let st = lock_state(backend, org_id, trace_id).await?;
     let bound: Vec<String> = st
         .allocations
@@ -2338,9 +2326,7 @@ pub async fn reserve_allocation_route(
     }
     // Scope: the invoice must belong to the path treasury.
     {
-        let store = supplier_store(backend);
-        let mut st = store.lock().await;
-        ensure_loaded(backend, &mut st, &org, trace_id).await?;
+        let st = lock_state(backend, &org, trace_id).await?;
         st.invoices
             .get(invoice_id)
             .filter(|i| i.org_id == org && i.treasury_id == treasury_id)
@@ -2409,9 +2395,7 @@ pub async fn check_allocation_route(
     .await?;
     let org = ctx.session.user.org_id.clone();
     check_treasury_exists(backend, &org, treasury_id, trace_id)?;
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let st = lock_state(backend, &org, trace_id).await?;
     dispatchable(&st, &org, Some(treasury_id), allocation_id, trace_id)?;
     let now = auth.now_secs();
     crate::b08::gate_dispatch(backend, &st, &org, allocation_id, now, trace_id).await?;
@@ -2434,9 +2418,7 @@ pub async fn decisions_snapshot(
     snap: Option<usize>,
     trace_id: &str,
 ) -> Result<(usize, Vec<(usize, DecisionRec, String)>), ApiError> {
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, org_id, trace_id).await?;
+    let st = lock_state(backend, org_id, trace_id).await?;
     let cut = snap.unwrap_or(st.decisions.len()).min(st.decisions.len());
     let rows = st.decisions[..cut]
         .iter()
@@ -2558,9 +2540,7 @@ pub async fn create_plan_route(
     if let Some(cached) = lookup_idem(auth, backend, &ctx, "createPlan", trace_id)? {
         return Ok(cached);
     }
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let mut st = lock_state(backend, &org, trace_id).await?;
     let inv = st
         .invoices
         .get(invoice_id)
@@ -2700,9 +2680,7 @@ pub async fn bind_plan_route(
     if let Some(cached) = lookup_idem(auth, backend, &ctx, "bindPlan", trace_id)? {
         return Ok(cached);
     }
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    let mut st = lock_state(backend, &org, trace_id).await?;
     let rec = st
         .plans
         .get(plan_id)
