@@ -2056,6 +2056,60 @@ pub(crate) fn signing_stage(
     out
 }
 
+/// The one rule for releasing a hold: proof that its payment never left. A prepared dispatch or an
+/// unknown outcome is no proof. Every path to `AllocState::Released` goes through here.
+pub(crate) async fn check_releasable(
+    backend: &BackendState,
+    a: &AllocRec,
+    t: &str,
+) -> Result<(), ApiError> {
+    let (stage, proof, _) = {
+        let s = backend.store.read().expect("backend read lock");
+        signing_stage(&s, a)
+    };
+    let unused = matches!(
+        (stage, proof),
+        (Stage::Reserved, Some(UnusedProof::NeverHandedOff))
+            | (
+                Stage::SubmissionUnknown,
+                Some(UnusedProof::FinalizedFailure)
+            )
+    );
+    if !unused {
+        return Err(held(
+            "There is no proof that this payment was never sent.",
+            stage.explain(),
+            t,
+        ));
+    }
+    if stage == Stage::Reserved && backend.pg.is_some() {
+        // The cache may lag another process: ask the stored signing state as well.
+        let mut tx = tx(backend, &a.org_id, t).await?;
+        let handed: bool = db(
+            sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM orb_intent i WHERE i.org_id = $1::uuid AND i.digest = $2 \
+                 AND (EXISTS (SELECT 1 FROM orb_preparation p WHERE p.org_id = i.org_id \
+                        AND p.subject_id = i.id AND p.phase = 'DISPATCH') \
+                   OR EXISTS (SELECT 1 FROM orb_execution_attempt e WHERE e.org_id = i.org_id \
+                        AND e.intent_id = i.id AND e.phase = 'DISPATCH')))",
+            )
+            .bind(&a.org_id)
+            .bind(&a.leg_id)
+            .fetch_one(&mut *tx)
+            .await,
+            t,
+        )?;
+        if handed {
+            return Err(held(
+                "There is no proof that this payment was never sent.",
+                Stage::SubmissionUnknown.explain(),
+                t,
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Clock for the dispatch re-checks that have no `AuthState`. Production auth uses the same one.
 pub(crate) fn system_secs() -> u64 {
     std::time::SystemTime::now()
@@ -3208,50 +3262,7 @@ async fn cancel(
             &c.t,
         ));
     }
-    let (stage, proof, _) = {
-        let s = c.backend.store.read().expect("backend read lock");
-        signing_stage(&s, a)
-    };
-    let unused = matches!(
-        (stage, proof),
-        (Stage::Reserved, Some(UnusedProof::NeverHandedOff))
-            | (
-                Stage::SubmissionUnknown,
-                Some(UnusedProof::FinalizedFailure)
-            )
-    );
-    if !unused {
-        return Err(held(
-            "There is no proof that this payment was never sent.",
-            stage.explain(),
-            &c.t,
-        ));
-    }
-    if stage == Stage::Reserved {
-        // The cache may lag another process: ask the stored signing state as well.
-        let mut tx = c.tx().await?;
-        let handed: bool = db(
-            sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM orb_intent i WHERE i.org_id = $1::uuid AND i.digest = $2 \
-                 AND (EXISTS (SELECT 1 FROM orb_preparation p WHERE p.org_id = i.org_id \
-                        AND p.subject_id = i.id AND p.phase = 'DISPATCH') \
-                   OR EXISTS (SELECT 1 FROM orb_execution_attempt e WHERE e.org_id = i.org_id \
-                        AND e.intent_id = i.id AND e.phase = 'DISPATCH')))",
-            )
-            .bind(&c.org)
-            .bind(&a.leg_id)
-            .fetch_one(&mut *tx)
-            .await,
-            &c.t,
-        )?;
-        if handed {
-            return Err(held(
-                "There is no proof that this payment was never sent.",
-                Stage::SubmissionUnknown.explain(),
-                &c.t,
-            ));
-        }
-    }
+    check_releasable(&c.backend, a, &c.t).await?;
     crate::suppliers::release_allocation(&c.backend, &mut st, &c.org, &allocation_id, &c.t).await?;
     c.audit("ALLOCATION_CANCELLED", &allocation_id);
     Ok(c.reply(

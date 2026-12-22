@@ -14,11 +14,10 @@ use axum::{
 };
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use orbitra_rail_common::{
-    AttemptState, BindPlanInput, Challenge, CreateInvoiceInput, CreatePlanInput,
-    CreateSupplierInput, DecideInvoiceInput, DecideInvoiceInputDecision, ErrorCode, File,
-    ImportInvoicesInput, Invoice, InvoiceState, Leg, Mode, NetworkId, Payee, PayeeChallengeInput,
-    PayeeState, Phase, Plan, PlanState, ProofKind, RevisePayeeInput, RevisionAck, Role, Status,
-    Supplier, SupplierStatus, VerifyPayeeInput,
+    BindPlanInput, Challenge, CreateInvoiceInput, CreatePlanInput, CreateSupplierInput,
+    DecideInvoiceInput, DecideInvoiceInputDecision, ErrorCode, File, ImportInvoicesInput, Invoice,
+    InvoiceState, Leg, Mode, NetworkId, Payee, PayeeChallengeInput, PayeeState, Plan, PlanState,
+    ProofKind, RevisePayeeInput, RevisionAck, Role, Supplier, SupplierStatus, VerifyPayeeInput,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -1783,23 +1782,12 @@ fn unheld(st: &SupplierState, invoice: &Invoice) -> u128 {
         .saturating_sub(held)
 }
 
-/// The intent has a chain transaction, an open dispatch attempt, or a submission with an unknown outcome.
-fn maybe_sent(g: &crate::treasury::IntentAggregate) -> bool {
-    !g.chain_txs.is_empty()
-        || g.intent.status == Status::SubmissionUnknown
-        || g.attempts.iter().any(|t| {
-            t.state == AttemptState::SubmissionUnknown
-                || t.phase == Phase::Dispatch && t.state != AttemptState::FailedSource
-        })
-}
-
-/// Release held allocations. Refused while a leg was or may have been sent: releasing then would let the
-/// obligation be paid twice. That includes funds parked in a destination claim, which the supplier can still
-/// reclaim. Accept or reconcile first. Only a source failure recorded on the attempt is proof of non-execution.
-fn release_held(
+/// Release held allocations, all or none (b08::check_releasable): releasing a payment that was or may
+/// have been sent would let the obligation be paid twice. Accept or reconcile it first.
+async fn release_held(
     d: &mut Delta,
     st: &SupplierState,
-    s: &crate::treasury::BackendStore,
+    backend: &BackendState,
     invoice_id: &str,
     trace_id: &str,
 ) -> Result<(), ApiError> {
@@ -1808,23 +1796,15 @@ fn release_held(
         .values()
         .filter(|a| a.invoice_id == invoice_id && a.state == AllocState::Held)
     {
-        let sent = s.intents.values().any(|g| {
-            g.intent.org_id == a.org_id
-                && (g.intent.digest == a.leg_id && maybe_sent(g)
-                    || g.provider_message.as_ref().is_some_and(|m| {
-                        crate::treasury::settlement_fact_id(&a.org_id, &g.intent.id, &m.message_key)
-                            == a.fact_id
-                    }))
-        });
-        if sent {
-            return Err(state_conflict(trace_id));
-        }
-    }
-    for a in st
-        .allocations
-        .values()
-        .filter(|a| a.invoice_id == invoice_id && a.state == AllocState::Held)
-    {
+        crate::b08::check_releasable(backend, a, trace_id)
+            .await
+            .map_err(|e| {
+                if e.status == StatusCode::CONFLICT {
+                    state_conflict(trace_id)
+                } else {
+                    e
+                }
+            })?;
         let mut r = a.clone();
         r.state = AllocState::Released;
         d.allocations.push(r);
@@ -2009,10 +1989,7 @@ pub async fn decide_invoice(
             ) {
                 return Err(state_conflict(trace_id));
             }
-            {
-                let bs = backend.store.read().expect("backend read lock");
-                release_held(&mut d, &st, &bs, invoice_id, trace_id)?;
-            }
+            release_held(&mut d, &st, backend, invoice_id, trace_id).await?;
             rec.invoice.state = InvoiceState::Disputed;
         }
         DecideInvoiceInputDecision::Resolve => {
@@ -2029,10 +2006,7 @@ pub async fn decide_invoice(
             if matches!(s, InvoiceState::Paid | InvoiceState::Closed) {
                 return Err(state_conflict(trace_id));
             }
-            {
-                let bs = backend.store.read().expect("backend read lock");
-                release_held(&mut d, &st, &bs, invoice_id, trace_id)?;
-            }
+            release_held(&mut d, &st, backend, invoice_id, trace_id).await?;
             rec.invoice.state = InvoiceState::Closed;
         }
     }
@@ -2280,15 +2254,14 @@ pub async fn check_allocation_dispatchable(
 /// shortcut: single-leg binding only, upgrade to plan leg ids when bindPlan lands. No allocation for the
 /// digest means the intent is not a supplier payment and nothing is checked; a bound allocation that is
 /// no longer held (released or accepted) or whose payee is stale blocks the dispatch.
+/// Returns the supplier lock: no hold can be released while the caller keeps it.
 pub async fn check_dispatch_for_leg(
     backend: &BackendState,
     org_id: &str,
     leg_id: &str,
     trace_id: &str,
-) -> Result<(), ApiError> {
-    let store = supplier_store(backend);
-    let mut st = store.lock().await;
-    ensure_loaded(backend, &mut st, org_id, trace_id).await?;
+) -> Result<tokio::sync::OwnedMutexGuard<SupplierState>, ApiError> {
+    let st = lock_state(backend, org_id, trace_id).await?;
     let bound: Vec<String> = st
         .allocations
         .values()
@@ -2300,7 +2273,7 @@ pub async fn check_dispatch_for_leg(
         let now = crate::b08::system_secs();
         crate::b08::gate_dispatch(backend, &st, org_id, &id, now, trace_id).await?;
     }
-    Ok(())
+    Ok(st)
 }
 
 #[derive(Debug, Deserialize)]
