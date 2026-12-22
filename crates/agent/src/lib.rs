@@ -1693,3 +1693,61 @@ pub mod purchase {
         }
     }
 }
+
+/// R4 AGT-06: allow/hold/block decisions bound to actor, rule revision and exact intent.
+pub mod decision {
+    use super::{sha256_hex, PlannerError};
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Verdict {
+        Allow,
+        Hold,
+        Block,
+    }
+
+    impl Verdict {
+        fn as_str(self) -> &'static str {
+            match self {
+                Self::Allow => "allow",
+                Self::Hold => "hold",
+                Self::Block => "block",
+            }
+        }
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Response {
+        pub actor: String,
+        pub rule_revision: u64,
+        pub intent_digest: String,
+        pub verdict: Verdict,
+        pub tag: String,
+    }
+
+    // shortcut: keyed SHA-256 tag stands in for the decision signer's signature; swap for the real verifier when the signer boundary is signed off.
+    pub fn tag(key: &[u8], actor: &str, rev: u64, intent: &str, v: Verdict) -> String {
+        let mut buf = key.to_vec();
+        buf.extend_from_slice(format!("|{actor}|{rev}|{intent}|{}", v.as_str()).as_bytes());
+        sha256_hex(&buf)
+    }
+
+    /// Missing, mismatched or unauthentic decisions fail closed (error) — never Allow.
+    pub fn verify(
+        key: &[u8],
+        actor: &str,
+        rule_revision: u64,
+        intent_digest: &str,
+        resp: Option<&Response>,
+    ) -> Result<Verdict, PlannerError> {
+        let r = resp.ok_or_else(|| PlannerError::policy_denied("Missing decision; blocked."))?;
+        if r.actor != actor || r.rule_revision != rule_revision || r.intent_digest != intent_digest {
+            return Err(PlannerError::policy_denied(
+                "Decision actor, rule revision or intent does not match.",
+            ));
+        }
+        if r.tag != tag(key, &r.actor, r.rule_revision, &r.intent_digest, r.verdict) {
+            return Err(PlannerError::policy_denied("Decision is unsigned or forged."));
+        }
+        Ok(r.verdict)
+    }
+}

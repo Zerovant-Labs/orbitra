@@ -848,3 +848,34 @@ mod agt05 {
         assert!(l.consume(&b(), "0xaa", "999", 499).is_ok());
     }
 }
+
+mod agt06 {
+    use orbitra_agent::decision::{tag, verify, Response, Verdict};
+
+    const K: &[u8] = b"test-key";
+    fn resp(v: Verdict) -> Response {
+        Response { actor: "a1".into(), rule_revision: 7, intent_digest: "0xdd".into(), verdict: v, tag: tag(K, "a1", 7, "0xdd", v) }
+    }
+
+    #[test]
+    fn agt_06_bound_decision_accepted_for_each_verdict() {
+        for v in [Verdict::Allow, Verdict::Hold, Verdict::Block] {
+            assert_eq!(verify(K, "a1", 7, "0xdd", Some(&resp(v))).unwrap(), v);
+        }
+    }
+
+    #[test]
+    fn agt_06_substituted_actor_revision_intent_unsigned_forged_and_missing_fail_closed() {
+        let r = resp(Verdict::Allow);
+        assert!(verify(K, "a2", 7, "0xdd", Some(&r)).is_err());
+        assert!(verify(K, "a1", 8, "0xdd", Some(&r)).is_err());
+        assert!(verify(K, "a1", 7, "0xee", Some(&r)).is_err());
+        let mut unsigned = r.clone(); unsigned.tag = String::new();
+        assert!(verify(K, "a1", 7, "0xdd", Some(&unsigned)).is_err());
+        // verdict flipped Block->Allow keeping the Block tag
+        let mut forged = resp(Verdict::Block); forged.verdict = Verdict::Allow;
+        assert!(verify(K, "a1", 7, "0xdd", Some(&forged)).is_err());
+        assert!(verify(b"other", "a1", 7, "0xdd", Some(&r)).is_err());
+        assert!(verify(K, "a1", 7, "0xdd", None).is_err());
+    }
+}
