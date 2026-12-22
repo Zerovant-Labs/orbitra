@@ -210,7 +210,7 @@ test("A84: status has no static timestamp, incidents page is honest, fonts carry
   assert.doesNotMatch(read("apps/web/src/ui/marketing/status-console.tsx"), iso);
 
   const incidents = read("apps/web/app/app/incidents/page.tsx");
-  assert.match(incidents, /not evidence that there are none/);
+  assert.match(read("apps/web/src/ui/views/incidents.tsx"), /not evidence that there are none/);
   assert.match(incidents, /robots: \{ index: false/);
 
   const notice = read("apps/web/public/fonts/NOTICE.txt");
