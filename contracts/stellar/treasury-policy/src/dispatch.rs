@@ -1,11 +1,12 @@
 use soroban_sdk::{Address, Bytes, BytesN, Vec};
 
 use crate::storage::{
-    compute_cfg_digest, compute_intent_digest, compute_intent_digest_v2, ensure_disjoint,
-    estimate_intent_bytes, is_zero_b32, route_is_paused, validate_intent_with_backend,
-    validate_proposer_and_grant_with_backend, validate_tail, validate_unique_set, BoundIntent,
-    ContractError, IntentV2Tail, PolicyBackend, MAX_GUARDIANS, MAX_RAILS, OUTCOME_DISPATCHED,
-    OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY,
+    asset_is_paused, asset_key_is_canonical, compute_cfg_digest, compute_intent_digest,
+    compute_intent_digest_v2, ensure_disjoint, estimate_intent_bytes, is_zero_b32, route_is_paused,
+    validate_intent_with_backend, validate_proposer_and_grant_with_backend, validate_tail,
+    validate_unique_set, BoundIntent, ContractError, IntentV2Tail, PolicyBackend, MAX_GUARDIANS,
+    MAX_PAUSED_ASSETS, MAX_RAILS, OUTCOME_DISPATCHED, OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT,
+    ROUTE_OFT_OUT, SECONDS_PER_DAY,
 };
 
 pub const CFG_ACTION_SET_THRESHOLD: u32 = 1;
@@ -176,6 +177,49 @@ pub fn exec_pause_route<B: PolicyBackend>(
     backend.set_route_pause_mask(mask | bit)?;
     backend.extend_instance_ttl();
     backend.emit_route_pause_changed(route, true);
+    Ok(())
+}
+
+/// GOV-06: an admin or guardian pauses new risk on one canonical asset across every route.
+pub fn exec_pause_asset<B: PolicyBackend>(
+    backend: &mut B,
+    caller: Address,
+    asset: Bytes,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&caller) && !backend.get_guardians()?.contains(&caller) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&caller)?;
+    backend.check_resource_bounds(32, 256)?;
+    if !asset_key_is_canonical(&asset) {
+        return Err(ContractError::Evidence);
+    }
+    let mut list = backend.get_paused_assets()?;
+    if list.contains(&asset) || list.len() >= MAX_PAUSED_ASSETS {
+        return Err(ContractError::State);
+    }
+    list.push_back(asset.clone());
+    backend.set_paused_assets(&list)?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+/// Only an admin lifts an asset pause; guardians can never unpause.
+pub fn exec_unpause_asset<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    asset: Bytes,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    let list = backend.get_paused_assets()?;
+    let idx = list.first_index_of(&asset).ok_or(ContractError::State)?;
+    let mut next = list;
+    next.remove(idx);
+    backend.set_paused_assets(&next)?;
+    backend.extend_instance_ttl();
     Ok(())
 }
 
@@ -391,7 +435,10 @@ fn dispatch_inner<B: PolicyBackend>(
     let asset_key_bytes = 24u32.saturating_add(intent.source_asset.len());
     backend.check_resource_bounds(asset_key_bytes, estimate_intent_bytes(&intent))?;
 
-    if backend.is_paused()? || route_is_paused(backend, intent.route)? {
+    if backend.is_paused()?
+        || route_is_paused(backend, intent.route)?
+        || asset_is_paused(backend, &intent.source_asset)?
+    {
         return Err(ContractError::Paused);
     }
 

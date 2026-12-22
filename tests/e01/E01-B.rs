@@ -5,6 +5,7 @@ use crate::dispatch::{
     exec_pause_route, exec_set_cfg_threshold, exec_set_guardians, exec_set_pause, exec_set_rails,
     exec_unpause_route, CFG_ACTION_SET_THRESHOLD,
 };
+use crate::dispatch::{exec_pause_asset, exec_unpause_asset};
 use crate::exec_release_stale;
 use crate::storage::rules_loosen;
 use crate::storage::{
@@ -151,6 +152,7 @@ impl SimKey {
             | DataKey::CfgThreshold
             | DataKey::CfgSeq
             | DataKey::Pending
+            | DataKey::PausedAssets
             | DataKey::PrevWasm => panic!("instance keys are not stored in persistent storage"),
         }
     }
@@ -282,6 +284,7 @@ struct SimBackend {
     cfg_threshold: u32,
     cfg_seq: u64,
     pending: Option<PendingPolicy>,
+    paused_assets: Option<Vec<Bytes>>,
     hold_rails: BTreeMap<[u8; 32], u64>,
     epoch: Option<BytesN<32>>,
     current_version: u32,
@@ -321,6 +324,7 @@ impl SimBackend {
             cfg_threshold: 1,
             cfg_seq: 0,
             pending: None,
+            paused_assets: None,
             hold_rails: BTreeMap::new(),
             epoch: None,
             current_version: 0,
@@ -727,6 +731,18 @@ impl PolicyBackend for SimBackend {
 
     fn set_guardians(&mut self, guardians: &Vec<Address>) -> Result<(), ContractError> {
         self.guardians = Some(guardians.clone());
+        Ok(())
+    }
+
+    fn get_paused_assets(&self) -> Result<Vec<Bytes>, ContractError> {
+        Ok(self
+            .paused_assets
+            .clone()
+            .unwrap_or_else(|| Vec::new(&self.env)))
+    }
+
+    fn set_paused_assets(&mut self, assets: &Vec<Bytes>) -> Result<(), ContractError> {
+        self.paused_assets = Some(assets.clone());
         Ok(())
     }
 
@@ -2899,4 +2915,79 @@ fn gov_03_tightening_voids_over_ceiling_hold_and_keeps_funded_claim() {
         exec_approve_funding(&mut f.backend, f.admin1.clone(), funded, funded_until),
         Err(ContractError::Replay)
     );
+}
+
+// GOV-06: pause one canonical asset across every route; other issuers and tickers are untouched.
+#[test]
+fn gov_06_asset_pause_blocks_every_route_for_that_issuer_only() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let guardian = make_account(&f.env, 50);
+    exec_set_guardians(
+        &mut f.backend,
+        f.admin1.clone(),
+        Vec::from_array(&f.env, [guardian.clone()]),
+    )
+    .unwrap();
+    let deadline = NOW_TS + 120;
+
+    // A bare ticker is not an identity.
+    let ticker = Bytes::from_slice(&f.env, b"USDC");
+    assert_eq!(
+        exec_pause_asset(&mut f.backend, f.admin1.clone(), ticker),
+        Err(ContractError::Evidence)
+    );
+    // Strangers cannot pause.
+    let stranger = make_account(&f.env, 52);
+    assert_eq!(
+        exec_pause_asset(&mut f.backend, stranger, f.asset.clone()),
+        Err(ContractError::Auth)
+    );
+
+    // A different issuer's identical-ticker asset being paused does not affect ours.
+    let other = Bytes::from_slice(&f.env, b"stellar:testnet/credit/USDC:GOTHERISSUER");
+    exec_pause_asset(&mut f.backend, guardian.clone(), other.clone()).unwrap();
+    let open = make_intent(&f, 80, 10_000_000, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), open, deadline).unwrap();
+
+    // Hold an intent, then pause our asset: dispatch is blocked as well as new approvals.
+    let held = make_intent(&f, 81, 10_000_000, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), held.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), held.clone()).unwrap();
+    exec_pause_asset(&mut f.backend, guardian.clone(), f.asset.clone()).unwrap();
+    assert_eq!(
+        exec_pause_asset(&mut f.backend, f.admin1.clone(), f.asset.clone()),
+        Err(ContractError::State)
+    );
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), held.clone()),
+        Err(ContractError::Paused)
+    );
+    for (i, route) in [ROUTE_CCTP_OUT, ROUTE_OFT_OUT, ROUTE_ITS_OUT]
+        .into_iter()
+        .enumerate()
+    {
+        let mut intent = make_intent(&f, 90 + i as u8, 10_000_000, deadline);
+        intent.route = route;
+        assert_eq!(
+            call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline),
+            Err(ContractError::Paused)
+        );
+        assert_eq!(
+            call_reserve(&mut f.backend, f.operator1.clone(), intent),
+            Err(ContractError::Paused)
+        );
+    }
+
+    // Guardians never lift a pause; an admin does, and the other issuer's pause stays.
+    assert_eq!(
+        exec_unpause_asset(&mut f.backend, guardian, f.asset.clone()),
+        Err(ContractError::Auth)
+    );
+    exec_unpause_asset(&mut f.backend, f.admin1.clone(), f.asset.clone()).unwrap();
+    assert_eq!(
+        exec_unpause_asset(&mut f.backend, f.admin1.clone(), f.asset.clone()),
+        Err(ContractError::State)
+    );
+    assert!(f.backend.get_paused_assets().unwrap().contains(&other));
+    exec_dispatch(&mut f.backend, f.operator1.clone(), held).unwrap();
 }

@@ -278,6 +278,7 @@ pub enum DataKey {
     CfgThreshold,
     CfgSeq,
     Pending,
+    PausedAssets,
 }
 
 #[contractevent(topics = ["orb1", "Initialized"])]
@@ -499,6 +500,14 @@ pub trait PolicyBackend {
         Err(ContractError::State)
     }
     fn emit_route_pause_changed(&mut self, _route: u32, _paused: bool) {}
+
+    // GOV-06: per-asset pause by canonical identity. Defaults model a backend with none.
+    fn get_paused_assets(&self) -> Result<Vec<Bytes>, ContractError> {
+        Ok(Vec::new(self.env()))
+    }
+    fn set_paused_assets(&mut self, _assets: &Vec<Bytes>) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
 
     // GOV-02: queued policy. Defaults model a legacy backend with no queue.
     fn get_pending(&self) -> Result<Option<PendingPolicy>, ContractError> {
@@ -874,6 +883,23 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             .storage()
             .instance()
             .set(&DataKey::Guardians, guardians);
+        Ok(())
+    }
+
+    fn get_paused_assets(&self) -> Result<Vec<Bytes>, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::PausedAssets)
+            .unwrap_or_else(|| Vec::new(self.env)))
+    }
+
+    fn set_paused_assets(&mut self, assets: &Vec<Bytes>) -> Result<(), ContractError> {
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::PausedAssets, assets);
         Ok(())
     }
 
@@ -1787,6 +1813,32 @@ impl BytesN32Ext for BytesN<32> {
 }
 
 /// True when `route` (1..=4) has its pause bit set. Routes outside 1..=31 are never paused.
+pub const MAX_PAUSED_ASSETS: u32 = 16;
+
+/// GOV-06: a canonical asset key is `<chain-namespace>:<ref>/<kind>/<id>` (issuer or contract).
+/// A bare ticker like `USDC` is not an identity and is refused.
+pub fn asset_key_is_canonical(asset: &Bytes) -> bool {
+    if asset.is_empty() || asset.len() > MAX_ASSET_BYTES {
+        return false;
+    }
+    let (mut colon, mut slashes) = (false, 0u32);
+    for b in asset.iter() {
+        if b == b':' {
+            colon = true;
+        } else if b == b'/' {
+            slashes += 1;
+        }
+    }
+    colon && slashes >= 2
+}
+
+pub fn asset_is_paused<B: PolicyBackend>(
+    backend: &B,
+    asset: &Bytes,
+) -> Result<bool, ContractError> {
+    Ok(backend.get_paused_assets()?.contains(asset))
+}
+
 pub fn route_is_paused<B: PolicyBackend>(backend: &B, route: u32) -> Result<bool, ContractError> {
     if route == 0 || route > 31 {
         return Ok(false);

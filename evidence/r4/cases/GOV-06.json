@@ -1,0 +1,21 @@
+{
+ "case": "GOV-06",
+ "task": "T-GOV06",
+ "level": "local boundary only",
+ "status": "local only, TRIAL pending, no live proof",
+ "assertion": "Pause the identified USDC asset across every applicable treasury route and keep other issuers usable. Deny ticker-only selection.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "34 pass, 0 fail"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-treasury-policy --all-targets",
+   "result": "0 warnings"
+  }
+ ]
+}

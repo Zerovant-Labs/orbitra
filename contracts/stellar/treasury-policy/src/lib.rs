@@ -6,14 +6,15 @@ pub mod storage;
 use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, Vec};
 
 use crate::storage::{
-    compute_intent_digest, compute_intent_digest_v2, compute_policy_digest, ensure_disjoint,
-    estimate_intent_bytes, estimate_rules_bytes, grant_release, grant_reserve_amount, is_zero_b32,
-    route_is_paused, rules_loosen, set_grant_committed, validate_intent_with_backend,
-    validate_proposer_and_grant_with_backend, validate_rules_with_admins, validate_tail,
-    validate_unique_set, BoundIntent, ContractError, Grant, IntentV2Tail, PendingPolicy,
-    PolicyBackend, Rules, SorobanBackend, StoredGrant, LOOSEN_DELAY_SECS, MAX_ADMINS,
-    MAX_ASSET_BYTES, MAX_ATOMIC_I128, MAX_OPERATORS, MAX_RAILS, OUTCOME_ABSENT, OUTCOME_HELD,
-    OUTCOME_VOID, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY,
+    asset_is_paused, compute_intent_digest, compute_intent_digest_v2, compute_policy_digest,
+    ensure_disjoint, estimate_intent_bytes, estimate_rules_bytes, grant_release,
+    grant_reserve_amount, is_zero_b32, route_is_paused, rules_loosen, set_grant_committed,
+    validate_intent_with_backend, validate_proposer_and_grant_with_backend,
+    validate_rules_with_admins, validate_tail, validate_unique_set, BoundIntent, ContractError,
+    Grant, IntentV2Tail, PendingPolicy, PolicyBackend, Rules, SorobanBackend, StoredGrant,
+    LOOSEN_DELAY_SECS, MAX_ADMINS, MAX_ASSET_BYTES, MAX_ATOMIC_I128, MAX_OPERATORS, MAX_RAILS,
+    OUTCOME_ABSENT, OUTCOME_HELD, OUTCOME_VOID, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT,
+    SECONDS_PER_DAY,
 };
 
 #[contract]
@@ -111,6 +112,16 @@ impl TreasuryPolicy {
     ) -> Result<(), ContractError> {
         let mut backend = SorobanBackend::new(&env);
         dispatch::exec_set_guardians(&mut backend, admin, guardians)
+    }
+
+    pub fn pause_asset(env: Env, caller: Address, asset: Bytes) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_pause_asset(&mut backend, caller, asset)
+    }
+
+    pub fn unpause_asset(env: Env, admin: Address, asset: Bytes) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_unpause_asset(&mut backend, admin, asset)
     }
 
     pub fn pause_route(env: Env, caller: Address, route: u32) -> Result<(), ContractError> {
@@ -477,7 +488,10 @@ pub fn exec_delegate<B: PolicyBackend>(
 
     backend.check_resource_bounds(44, 160u32.saturating_add(grant.asset.len()))?;
 
-    if backend.is_paused()? || route_is_paused(backend, grant.route)? {
+    if backend.is_paused()?
+        || route_is_paused(backend, grant.route)?
+        || asset_is_paused(backend, &grant.asset)?
+    {
         return Err(ContractError::Paused);
     }
     if is_zero_b32(&grant.id) {
@@ -567,7 +581,10 @@ fn approve_inner<B: PolicyBackend>(
 
     backend.check_resource_bounds(112, estimate_intent_bytes(&intent))?;
 
-    if backend.is_paused()? || route_is_paused(backend, intent.route)? {
+    if backend.is_paused()?
+        || route_is_paused(backend, intent.route)?
+        || asset_is_paused(backend, &intent.source_asset)?
+    {
         return Err(ContractError::Paused);
     }
     if admin == intent.proposer {
@@ -690,7 +707,10 @@ fn reserve_inner<B: PolicyBackend>(
     let asset_key_bytes = 24u32.saturating_add(intent.source_asset.len());
     backend.check_resource_bounds(asset_key_bytes, estimate_intent_bytes(&intent))?;
 
-    if backend.is_paused()? || route_is_paused(backend, intent.route)? {
+    if backend.is_paused()?
+        || route_is_paused(backend, intent.route)?
+        || asset_is_paused(backend, &intent.source_asset)?
+    {
         return Err(ContractError::Paused);
     }
 
