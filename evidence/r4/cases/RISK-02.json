@@ -1,0 +1,14 @@
+{
+ "case": "V-RISK-02",
+ "task": "T-RISK02",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "assertions": [
+  {
+   "text": "With 22000 outstanding and 30000 cap, deny 9000. Lost response retains usage until proven resolution.",
+   "test": "risk_02",
+   "result": "pass"
+  }
+ ]
+}

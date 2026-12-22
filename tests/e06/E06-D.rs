@@ -3366,3 +3366,33 @@ async fn gov_10_member_narrowing_and_object_boundaries() {
     .await;
     assert_ne!(restored.status, StatusCode::FORBIDDEN);
 }
+
+// ---- R4 risk controls (T-RISK02..15) ----
+mod risk_b03 {
+    use crate::b03::*;
+
+    fn c(id: &str, amount: u128, resolution: Resolution) -> Consumption {
+        Consumption { intent_id: id.to_owned(), amount, resolution }
+    }
+
+    #[test]
+    fn risk_02_outstanding_route_cap_denies_9000_over_22000_of_30000() {
+        let items = vec![c("a", 12_000, Resolution::Open), c("b", 10_000, Resolution::Open)];
+        let d = route_cap_check("cctp-stellar-sepolia-usdc-v1", 30_000, &items, 9_000).unwrap_err();
+        assert_eq!((d.code, d.used, d.requested, d.limit), ("ROUTE_OUTSTANDING_CAP", 22_000, 9_000, 30_000));
+        assert_eq!(route_cap_check("r", 30_000, &items, 8_000), Ok(()), "exactly at cap is allowed");
+        assert!(route_cap_check("r", 30_000, &items, u128::MAX).is_err(), "overflow denies");
+    }
+
+    #[test]
+    fn risk_02_lost_response_retains_usage_until_proven_resolution() {
+        let mut items = vec![c("a", 12_000, Resolution::Open), c("b", 10_000, Resolution::Unresolved)];
+        assert!(route_cap_check("r", 30_000, &items, 9_000).is_err());
+        // an unresolved (lost response) dispatch is not freed by time or by being unknown
+        items[1].resolution = Resolution::Unresolved;
+        assert_eq!(outstanding(&items), 22_000);
+        items[1].resolution = Resolution::ProvenResolved;
+        assert_eq!(outstanding(&items), 12_000);
+        assert_eq!(route_cap_check("r", 30_000, &items, 9_000), Ok(()));
+    }
+}
