@@ -1,0 +1,77 @@
+{
+ "task": "EVMfix",
+ "mode": "LOCAL",
+ "generation": 1,
+ "branch": "work/EVMfix/g1",
+ "statement": "local only, external verification pending",
+ "commits": [
+  "700b45d",
+  "97baf7a",
+  "822266d"
+ ],
+ "findings": [
+  {
+   "id": "OFT-1",
+   "severity": "low",
+   "contract": "OrbitraTestOFT",
+   "defect": "payable lzReceive accepted native value that no function can pay out",
+   "fix": "700b45d: reject msg.value != 0",
+   "test": "testNativeValueIsRejectedNotTrapped"
+  },
+  {
+   "id": "OFT-2",
+   "severity": "medium",
+   "contract": "OrbitraTestOFT",
+   "defect": "constructor accepted an endpoint without code, so a misconfigured key holder could mint unbacked supply",
+   "fix": "700b45d: only SEPOLIA_ENDPOINT may lack code",
+   "test": "testFuzzEndpointWithoutCodeRejected"
+  }
+ ],
+ "vaultAndReferenceDeposit": "no defect found in the reviewed items: received-amount crediting, replay, double claim, timeout race, beneficiary binding, reentrancy, false/fee tokens, allowances, hook parsing",
+ "mutations": {
+  "method": "each check disabled once, forge test --fail-fast, source restored",
+  "count": 55,
+  "killed": "all except the two redundant checks below",
+  "firstRunSurvivors": {
+   "fee ge amount": "now killed by testFeeAboveAmountRejectedWithAmountError",
+   "allowance consumed": "now killed by testLeftoverAllowanceBlocksSpend"
+  },
+  "survivingRedundant": {
+   "vault rejection-path balance equality": "the reverted deposit cannot move tokens; only a token whose approve moves funds would reach it",
+   "vault transfer false return": "reclaim also checks the beneficiary balance delta"
+  },
+  "notMutated": [
+   "ReferenceDeposit nonReentrant",
+   "ReferenceDeposit token return checks",
+   "constructor input checks",
+   "_safeApprove and balance/allowance read checks"
+  ]
+ },
+ "commands": [
+  {
+   "cmd": "forge build",
+   "result": "ok (lint warnings only)"
+  },
+  {
+   "cmd": "forge test",
+   "result": "37 passed, 0 failed"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E02",
+   "result": "exit 0"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E04",
+   "result": "exit 0"
+  },
+  {
+   "cmd": "forge fmt --check",
+   "result": "OrbitraTestOFT.sol was already unformatted at a83eaa2 and is left so; other touched files clean"
+  }
+ ],
+ "openItems": [
+  "The vault is the CCTP destinationCaller: a burn whose message fails vault validation (bad hook, minimum above net, wrong destination, expired) cannot be minted through this vault. No recovery path exists; adding one needs a new function and matching source-side agreement. The source side should validate the hook before burning (not checked here).",
+  "A hook beneficiary that cannot call the vault (e.g. the vault itself, a wrong address) or is blocked by the token leaves its claim permanently unspent, by the beneficiary binding.",
+  "OFT: SEPOLIA_ENDPOINT is still accepted without code (used by local tests); the constructor does not check the chain id."
+ ]
+}
