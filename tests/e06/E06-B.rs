@@ -1725,16 +1725,18 @@ mod a64 {
         assert_eq!(e.post(&e.op, &dec, accept(rev, "60", F3)).await.0, 409);
         assert_eq!(e.post(&e.op, &dec, accept(rev, "61", F1)).await.0, 422);
         assert_eq!(e.post(&e.op, &dec, accept(rev, "0", F1)).await.0, 422);
-        let (st, v) = e.post(&e.op, &dec, accept(rev, "60", F1)).await;
-        assert_eq!(st, 200, "{v}");
-        assert_eq!(
-            (v["state"].as_str(), v["outstanding"].as_str()),
-            (Some("PARTIAL"), Some("40"))
-        );
-        // the same decision cannot be applied twice
-        assert_eq!(e.post(&e.op, &dec, accept(rev + 1, "60", F1)).await.0, 409);
+        // a fact that resolves to no receipt cannot bound the amount: refused, never capped by the allocation
+        assert_eq!(e.post(&e.op, &dec, accept(rev, "60", F1)).await.0, 409);
+        // no dispatch exists for the leg, so finance may dispute (releasing the hold) and resolve
+        let ctl = |rev: u64, d: &str| json!({"revision": rev, "decision": d, "factId": F1, "legId": LEG, "amount": "0", "reason": "check"});
+        let (st, v) = e.post(&e.op, &dec, ctl(rev as u64, "DISPUTE")).await;
+        assert_eq!((st, v["state"].as_str()), (200, Some("DISPUTED")), "{v}");
+        let (st, v) = e
+            .post(&e.op, &dec, ctl(v["revision"].as_u64().unwrap(), "RESOLVE"))
+            .await;
+        assert_eq!((st, v["state"].as_str()), (200, Some("OPEN")), "{v}");
         let err = reserve_allocation(
-            &e.auth, &e.backend, ORG, &id, &pid, LEG, F2, 41, U_ADMIN, "t",
+            &e.auth, &e.backend, ORG, &id, &pid, LEG, F2, 101, U_ADMIN, "t",
         )
         .await
         .unwrap_err();

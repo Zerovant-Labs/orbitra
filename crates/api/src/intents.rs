@@ -1983,7 +1983,7 @@ fn recovery_view(
             && p.org_id == agg.intent.org_id
             && matches!(p.phase, Phase::Retry | Phase::Reclaim)
             && p.tx_hash.is_some()
-            && p.projection_state == "UNAPPLIED"
+            && p.projection_state != "APPLIED"
     });
     if unknown {
         return (false, false, "SUBMISSION_UNKNOWN");
@@ -3448,6 +3448,16 @@ mod tests {
                 },
             );
         }
+        assert!(get_recovery().await.contains("SUBMISSION_UNKNOWN"));
+        // a quarantined broadcast with a tx hash is still an unknown outcome, never a free retry
+        backend
+            .store
+            .write()
+            .unwrap()
+            .preparations
+            .get_mut("unk")
+            .unwrap()
+            .projection_state = "QUARANTINED".to_owned();
         assert!(get_recovery().await.contains("SUBMISSION_UNKNOWN"));
         for path in ["retry", "reclaim"] {
             let r = client

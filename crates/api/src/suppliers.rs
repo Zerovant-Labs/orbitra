@@ -890,7 +890,7 @@ fn verify_control_signature(
             else {
                 return false;
             };
-            if auth.mode == Mode::Local
+            if local_proof_allowed(auth)
                 && ct_eq(
                     &sig,
                     &sha256(
@@ -911,6 +911,14 @@ fn verify_control_signature(
             vk.verify(&msg, &sig).is_ok()
         }
     }
+}
+
+/// The deterministic local proof is a test/dev stand-in: honoured only in LOCAL mode on a loopback origin,
+/// so a misconfigured deployment (public origin) fails closed to real signatures.
+pub(crate) fn local_proof_allowed(auth: &AuthState) -> bool {
+    let host = auth.origin_domain();
+    let host = host.rsplit_once(':').map_or(host, |(h, _)| h);
+    auth.mode == Mode::Local && matches!(host, "localhost" | "127.0.0.1" | "[::1]")
 }
 
 pub async fn verify_payee(
@@ -1624,7 +1632,37 @@ fn acceptance_pending(trace_id: &str) -> ApiError {
     )
 }
 
-fn release_held(d: &mut Delta, st: &SupplierState, invoice_id: &str) {
+/// Release held allocations. Refused while a leg was dispatched and its funds are in flight or delivered
+/// (receipt without a claim liability): releasing then would let the obligation be paid twice. Accept or
+/// reconcile first. A leg whose action failed (liability > 0) never reached the supplier and may be released.
+/// shortcut: dispatch is detected through a provider message carrying the leg's fact id; a send with no
+/// message yet is invisible here, upgrade when intents carry the leg id directly.
+fn release_held(
+    d: &mut Delta,
+    st: &SupplierState,
+    s: &crate::treasury::BackendStore,
+    invoice_id: &str,
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    for a in st
+        .allocations
+        .values()
+        .filter(|a| a.invoice_id == invoice_id && a.state == AllocState::Held)
+    {
+        let dispatched = s.intents.values().any(|g| {
+            g.intent.org_id == a.org_id
+                && g.provider_message.as_ref().is_some_and(|m| {
+                    crate::treasury::settlement_fact_id(&a.org_id, &g.intent.id, &m.message_key)
+                        == a.fact_id
+                })
+        });
+        let undelivered =
+            crate::treasury::settlement_facts(s, &a.org_id, &a.treasury_id, &a.fact_id)
+                .is_some_and(|f| f.liability > 0);
+        if dispatched && !undelivered {
+            return Err(state_conflict(trace_id));
+        }
+    }
     for a in st
         .allocations
         .values()
@@ -1634,6 +1672,7 @@ fn release_held(d: &mut Delta, st: &SupplierState, invoice_id: &str) {
         r.state = AllocState::Released;
         d.allocations.push(r);
     }
+    Ok(())
 }
 
 /// Finance decision on an obligation. ACCEPT converts one held allocation into a settled amount, so the
@@ -1722,13 +1761,14 @@ pub async fn decide_invoice(
                         trace_id,
                     )
                 })?;
-            // When the fact names a receipt, accept only what that receipt delivered, once, and only
-            // from a balanced journal. Unresolved facts stay a finance judgement (no receipt to bound it).
+            // Accept only what the fact's receipt delivered, once, and only from a balanced journal.
+            // A fact that resolves to no receipt cannot bound the amount, so it is refused, not capped.
             let facts = {
                 let s = backend.store.read().expect("backend read lock");
                 crate::treasury::settlement_facts(&s, &org, treasury_id, &alloc.fact_id)
             };
-            if let Some(f) = facts {
+            {
+                let f = facts.ok_or_else(|| state_conflict(trace_id))?;
                 let taken: u128 = st
                     .allocations
                     .values()
@@ -1777,7 +1817,10 @@ pub async fn decide_invoice(
             ) {
                 return Err(state_conflict(trace_id));
             }
-            release_held(&mut d, &st, invoice_id);
+            {
+                let bs = backend.store.read().expect("backend read lock");
+                release_held(&mut d, &st, &bs, invoice_id, trace_id)?;
+            }
             rec.invoice.state = InvoiceState::Disputed;
         }
         DecideInvoiceInputDecision::Resolve => {
@@ -1794,7 +1837,10 @@ pub async fn decide_invoice(
             if matches!(s, InvoiceState::Paid | InvoiceState::Closed) {
                 return Err(state_conflict(trace_id));
             }
-            release_held(&mut d, &st, invoice_id);
+            {
+                let bs = backend.store.read().expect("backend read lock");
+                release_held(&mut d, &st, &bs, invoice_id, trace_id)?;
+            }
             rec.invoice.state = InvoiceState::Closed;
         }
     }
@@ -1906,10 +1952,17 @@ pub async fn reserve_allocation(
         ));
     }
     // The payee must belong to this supplier and still be the verified destination.
-    st.payees
+    let payee = st
+        .payees
         .get(payee_id)
         .filter(|p| p.org_id == org_id && p.payee.supplier_id == rec.invoice.supplier_id)
         .ok_or_else(|| ApiError::not_found(trace_id))?;
+    // The payee must be paid in the invoice's asset on its network (the pair is approved when the payee is added).
+    if payee.payee.asset != rec.invoice.asset
+        || !approved_pair(&payee.payee.network, &rec.invoice.asset)
+    {
+        return Err(state_conflict(trace_id));
+    }
     check_payee_approvable(&st, org_id, payee_id, trace_id)?;
     let a = AllocRec {
         id: auth.new_uuid(),

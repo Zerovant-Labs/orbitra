@@ -2074,6 +2074,120 @@ mod a66 {
     }
 
     #[tokio::test]
+    async fn review_dispute_and_close_never_release_a_dispatched_delivered_leg() {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-REL", "9900000").await;
+        // delivered in full (action ok, no claim liability): releasing would allow a second payment
+        let (_, f1, _, _) = settled_leg(&e.backend, 1, true);
+        reserve_allocation(
+            &e.auth,
+            &e.backend,
+            ORG,
+            &inv,
+            &pid,
+            &h(0x71),
+            &f1,
+            9_900_000,
+            U_ADMIN,
+            "t",
+        )
+        .await
+        .unwrap();
+        for d in ["DISPUTE", "CLOSE"] {
+            let (st, v) = decide(&e, &e.op, &inv, d, &f1, &h(0x71), "0").await;
+            assert_eq!(
+                (st, v["code"].as_str()),
+                (409, Some("STATE_CONFLICT")),
+                "{d} {v}"
+            );
+        }
+        let held = |e: &Env| {
+            let st = crate::suppliers::supplier_store(&e.backend);
+            let st = st.try_lock().unwrap();
+            st.allocations
+                .values()
+                .filter(|a| a.invoice_id == inv && a.state == crate::suppliers::AllocState::Held)
+                .count()
+        };
+        assert_eq!(held(&e), 1, "hold survives the refused release");
+        // accept settles it instead
+        assert_eq!(
+            decide(&e, &e.op, &inv, "ACCEPT", &f1, &h(0x71), "9900000")
+                .await
+                .0,
+            200
+        );
+    }
+
+    #[tokio::test]
+    async fn review_accept_without_a_resolvable_receipt_conflicts_instead_of_trusting_the_allocation(
+    ) {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-NOFACT", "100").await;
+        reserve_allocation(
+            &e.auth,
+            &e.backend,
+            ORG,
+            &inv,
+            &pid,
+            &h(0x72),
+            &h(0x73),
+            100,
+            U_ADMIN,
+            "t",
+        )
+        .await
+        .unwrap();
+        let (st, v) = decide(&e, &e.op, &inv, "ACCEPT", &h(0x73), &h(0x72), "100").await;
+        assert_eq!(
+            (st, v["code"].as_str()),
+            (409, Some("STATE_CONFLICT")),
+            "{v}"
+        );
+    }
+
+    #[tokio::test]
+    async fn review_reserve_requires_payee_asset_to_match_the_invoice() {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-ASSET", "100").await;
+        {
+            let st = crate::suppliers::supplier_store(&e.backend);
+            let mut st = st.lock().await;
+            st.payees.get_mut(&pid).unwrap().payee.asset = SEPOLIA.to_owned();
+        }
+        let err = reserve_allocation(
+            &e.auth,
+            &e.backend,
+            ORG,
+            &inv,
+            &pid,
+            &h(0x74),
+            &h(0x75),
+            10,
+            U_ADMIN,
+            "t",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.status.as_u16(), 409);
+    }
+
+    #[test]
+    fn review_local_proof_requires_local_mode_on_a_loopback_origin() {
+        use crate::suppliers::local_proof_allowed;
+        let mut a = AuthState::empty("http://localhost:3000");
+        assert!(local_proof_allowed(&a));
+        a.mode = orbitra_rail_common::Mode::Testnet;
+        assert!(!local_proof_allowed(&a));
+        let a = AuthState::empty("https://app.example.com");
+        assert_eq!(a.mode, orbitra_rail_common::Mode::Local);
+        assert!(!local_proof_allowed(&a), "public origin fails closed");
+    }
+
+    #[tokio::test]
     async fn risk_01_each_exposure_counts_once_per_account() {
         let e = env().await;
         for (acct, n) in [(ACCT, 1u8), (ACCT2, 2)] {
