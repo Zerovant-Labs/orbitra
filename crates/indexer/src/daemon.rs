@@ -6,9 +6,12 @@ use orbitra_rail_cctp::message::{
     STELLAR_NATIVE_ASSET_ID,
 };
 use orbitra_rail_cctp::rpc::{
-    CctpRpcConfig, LiveCircleRail, PreBurn, DEFAULT_IRIS_SANDBOX_URL, DEFAULT_SOROBAN_TESTNET_RPC,
+    CctpRpcConfig, ExpectedBurn, LiveCircleRail, PreBurn, DEFAULT_IRIS_SANDBOX_URL,
+    DEFAULT_SOROBAN_TESTNET_RPC,
 };
-use orbitra_rail_common::{ChainTransaction, NetworkId, Outcome, RailFact, RouteId};
+use orbitra_rail_common::{
+    ChainTransaction, Incident, NetworkId, Outcome, ProviderMessage, RailFact, Receipt, RouteId,
+};
 use orbitra_rail_layerzero::packet::SEPOLIA_EID;
 use orbitra_rail_layerzero::rpc::{LayerZeroRpcConfig, LiveOftRail, DEFAULT_LZ_SCAN_SANDBOX_URL};
 use serde::de::DeserializeOwned;
@@ -30,15 +33,16 @@ use stellar_xdr::curr::{
 
 const DEFAULT_POLL_SECS: u64 = 5;
 const DEFAULT_WORKER_ID: &str = "orbitra-indexer-daemon";
-const DAEMON_MAX_ATTEMPTS: i32 = 8;
+/// Cadence for a job whose delivery deadline passed without a verdict.
+const UNRESOLVED_RETRY_SECS: i32 = 900;
+/// Intent states in which a dispatched transfer still waits for its receipt.
+const LIVE_INTENT_STATUSES: &[&str] = &["FINALIZED", "PENDING", "DELAYED", "DELIVERED"];
 const CONSECUTIVE_FAILURE_GAP_THRESHOLD: i32 = 3;
 const MAX_SEPOLIA_REORG_SLACK: i64 = 5;
 const ZERO_HASH64: &str = "0x0000000000000000000000000000000000000000000000000000000000000000";
 const BOOTSTRAP_SENTINEL_ORG_ID: &str = "00000000-0000-4000-8000-000000000000";
 const MAX_DISCOVERED_ORGS: i64 = 4096;
 const DISCOVERY_PAGE_SIZE: i64 = 256;
-const DEFAULT_LOCAL_VAULT_EVM: [u8; 20] = [0x22; 20];
-const DEFAULT_REFERENCE_DEPOSIT_EVM: [u8; 20] = [0x34; 20];
 const DEFAULT_LZ_ENDPOINT_STELLAR: &str =
     "CALTBA5S6GRJEHAXFP45LGGLKWWAF7HTZCPNUBUJF2HWWRRLQNV35AIV";
 const DEFAULT_AXELAR_ITS_STELLAR: &str = "CC7LAC4S7KAPIM26WKWFSOXWLNLSG7EXTC2EVY2H2UPKSTX3Z2A7M5YP";
@@ -56,6 +60,7 @@ pub struct DaemonConfig {
     pub iris_base_url: String,
     pub lz_scan_base_url: String,
     pub axelarscan_base_url: String,
+    /// Zero = unset: a CCTP mint is never credited. Same for `reference_deposit_evm`.
     pub vault_evm: [u8; 20],
     pub reference_deposit_evm: [u8; 20],
     pub lz_oft_contract: String,
@@ -143,14 +148,6 @@ impl DaemonConfig {
             return Err("at least one --org <uuid> or ORBITRA_ORG_ID is required".to_owned());
         }
 
-        let vault_evm = env_non_empty("ORBITRA_VAULT_EVM")
-            .and_then(|v| parse_evm_address_hex(&v).ok())
-            .filter(|v| *v != [0u8; 20])
-            .unwrap_or(DEFAULT_LOCAL_VAULT_EVM);
-        let reference_deposit_evm = env_non_empty("ORBITRA_REFERENCE_DEPOSIT_EVM")
-            .and_then(|v| parse_evm_address_hex(&v).ok())
-            .filter(|v| *v != [0u8; 20])
-            .unwrap_or(DEFAULT_REFERENCE_DEPOSIT_EVM);
         let lz_oft_contract = env_non_empty("ORBITRA_LZ_OFT_CONTRACT").unwrap_or_default();
         let lz_stellar_endpoint = env_non_empty("ORBITRA_LZ_ENDPOINT")
             .unwrap_or_else(|| DEFAULT_LZ_ENDPOINT_STELLAR.to_owned());
@@ -177,8 +174,8 @@ impl DaemonConfig {
                 .unwrap_or_else(|| DEFAULT_LZ_SCAN_SANDBOX_URL.to_owned()),
             axelarscan_base_url: env_non_empty("ORBITRA_AXELARSCAN_URL")
                 .unwrap_or_else(|| DEFAULT_AXELARSCAN_TESTNET_URL.to_owned()),
-            vault_evm,
-            reference_deposit_evm,
+            vault_evm: strict.vault_evm,
+            reference_deposit_evm: strict.reference_deposit_evm,
             lz_oft_contract,
             lz_stellar_endpoint,
             axelar_its_gateway,
@@ -223,12 +220,14 @@ impl DaemonConfig {
     }
 
     /// With a pool, a CCTP burn observation loads its durable pre-burn evidence first; without one
-    /// (or with no row) the rail has no evidence and stays Pending.
+    /// (or with no row) the rail has no evidence and stays Pending. `burn` is what the stored intent
+    /// dispatched; without it an outbound CCTP mint also stays Pending.
     pub async fn observe_transaction(
         &self,
         pool: Option<&PgPool>,
         route: &RouteId,
         tx: &ChainTransaction,
+        burn: Option<ExpectedBurn>,
     ) -> Result<Vec<RailFact>, String> {
         match route {
             RouteId::CctpStellarSepoliaUsdcV1 | RouteId::CctpSepoliaStellarUsdcV1 => {
@@ -250,6 +249,9 @@ impl DaemonConfig {
                     if let Some(ev) = load_pre_burn_evidence(pool, tx).await? {
                         rail.load_pre_burn(&tx.id, ev);
                     }
+                }
+                if let Some(burn) = burn {
+                    rail.expect_burn(&tx.id, burn);
                 }
                 rail.observe_live(tx).await
             }
@@ -446,15 +448,43 @@ pub struct TipFailure {
 }
 
 #[derive(Clone, Debug)]
-struct LeasedJob {
+struct JobLease {
+    org_id: String,
     job_id: String,
     topic: String,
+    /// Value written by this lease; a later lease writes a higher one.
+    attempts: i32,
+    /// The delivery deadline has passed.
+    overdue: bool,
+}
+
+/// A leased job with what the stored intent says must have been sent and received.
+#[derive(Clone, Debug)]
+struct LeasedJob {
+    lease: JobLease,
     intent_id: String,
     treasury_id: String,
-    route: RouteId,
     intent_status: String,
+    digest: String,
+    /// Treasury contract address.
+    contract: String,
+    /// 7-decimal Stellar units.
+    gross: i128,
+    beneficiary: String,
+    action: String,
+    destination_asset: String,
+    route: RouteId,
     source_tx: ChainTransaction,
-    attempts: i32,
+}
+
+impl LeasedJob {
+    fn delivery_state(&self) -> &'static str {
+        if self.intent_status == "DELAYED" {
+            "DELAYED"
+        } else {
+            "PENDING"
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -479,6 +509,7 @@ impl Default for OrgDiscoveryStatus {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DaemonCycleReport {
     pub orgs_polled: usize,
+    pub orgs_failed: usize,
     pub checkpoints_upserted: usize,
     pub checkpoint_failures: usize,
     pub jobs_leased: usize,
@@ -542,6 +573,12 @@ pub async fn run_daemon_until(cfg: &DaemonConfig, stop: Arc<AtomicBool>) -> Resu
             report.dead_lettered
         );
         if cfg.once {
+            if report.orgs_failed > 0 {
+                return Err(format!(
+                    "{} organization cycle(s) failed",
+                    report.orgs_failed
+                ));
+            }
             break;
         }
         for _ in 0..cfg.poll_secs.max(1) {
@@ -729,133 +766,153 @@ pub async fn run_sync_cycle_with_discovery(
     let (tips, tip_failures) = cfg.poll_chain_tips_with_status(http).await;
 
     for org_id in &org_ids {
-        let (rewinds, gaps) = reconcile_org_checkpoints(pool, cfg, org_id, &tips).await?;
-        report.rewinds += rewinds;
-        upsert_org_checkpoints(pool, org_id, &tips).await?;
-        mark_cursor_gaps(pool, org_id, &gaps).await?;
-        report
-            .rescan_ranges
-            .extend(gaps.iter().map(|g| (g.stream.clone(), g.from, g.to)));
-        report.checkpoints_upserted += tips.len();
-        record_checkpoint_failures(pool, org_id, &tip_failures).await?;
-        report.checkpoint_failures += tip_failures.len();
-
-        let (jobs, lease_dlq) = lease_due_jobs(pool, org_id).await?;
-        report.jobs_leased += jobs.len();
-        report.dead_lettered += lease_dlq;
-
-        for job in jobs {
-            let observed = cfg
-                .observe_transaction(Some(pool), &job.route, &job.source_tx)
-                .await;
-            match observed {
-                Ok(facts) => {
-                    let (persisted, terminal, dlq) =
-                        persist_job_facts(pool, org_id, &job, &facts).await?;
-                    report.facts_persisted += persisted;
-                    if terminal {
-                        report.jobs_settled += 1;
-                    } else if dlq {
-                        report.dead_lettered += 1;
-                    } else {
-                        report.jobs_requeued += 1;
-                    }
-                }
-                Err(err) => {
-                    eprintln!(
-                        "orbitra-indexer observe_transaction deferred org={} intent={} err={}",
-                        org_id,
-                        job.intent_id,
-                        redact_error_detail(&err)
-                    );
-                    let dlq = requeue_job_with_backoff(
-                        pool,
-                        org_id,
-                        &job.job_id,
-                        &job.topic,
-                        job.attempts,
-                        &err,
-                    )
-                    .await?;
-                    if dlq {
-                        report.dead_lettered += 1;
-                    } else {
-                        report.jobs_requeued += 1;
-                    }
-                }
-            }
-        }
-
-        // F2 / AUD-004: Independently observe typed preparations (never gated on prep.closed).
-        let prep_jobs = lease_due_preparation_jobs(pool, org_id).await?;
-        report.jobs_leased += prep_jobs.len();
-        for pjob in prep_jobs {
-            if pjob.projection_state == "APPLIED" {
-                complete_prep_outbox_only(pool, org_id, &pjob.job_id, "CONFIRMED").await?;
-                report.jobs_settled += 1;
-                continue;
-            }
-            if pjob.projection_state == "QUARANTINED" {
-                complete_prep_outbox_only(pool, org_id, &pjob.job_id, "FAILED").await?;
-                report.dead_lettered += 1;
-                continue;
-            }
-            match observe_soroban_preparation_tx(
-                http,
-                &cfg.soroban_rpc_url,
-                &pjob,
-                SorobanVerifyPolicy::StrictXdr,
-            )
-            .await
-            {
-                SorobanTxObservation::VerifiedSuccess(obs) => {
-                    let settled = apply_preparation_finality_tx(pool, org_id, &pjob, &obs).await?;
-                    if settled {
-                        report.jobs_settled += 1;
-                    } else {
-                        report.dead_lettered += 1;
-                    }
-                }
-                SorobanTxObservation::Mismatch { reason } => {
-                    eprintln!(
-                        "orbitra-indexer quarantining mismatch org={} prep={} subject={} treasury={} phase={} reason={}",
-                        org_id, pjob.prep_id, pjob.subject_id, pjob.treasury_id, pjob.phase, reason
-                    );
-                    quarantine_preparation_tx(
-                        pool,
-                        org_id,
-                        &pjob.prep_id,
-                        &pjob.job_id,
-                        &format!("soroban_observation_mismatch:{reason}"),
-                    )
-                    .await?;
-                    report.dead_lettered += 1;
-                }
-                SorobanTxObservation::FailedOnchain { .. } => {
-                    mark_preparation_failed_tx(pool, org_id, &pjob, "ONCHAIN_FAILED").await?;
-                    report.jobs_settled += 1;
-                }
-                SorobanTxObservation::NotFoundOrUnknown => {
-                    // Never release orb_broadcast_lease by timer alone; keep HELD and retry observation.
-                    let dlq = requeue_preparation_job_keep_lease(
-                        pool,
-                        org_id,
-                        &pjob.job_id,
-                        &pjob.prep_id,
-                        pjob.attempts,
-                    )
-                    .await?;
-                    if dlq {
-                        report.dead_lettered += 1;
-                    } else {
-                        report.jobs_requeued += 1;
-                    }
-                }
-            }
+        // One organization's failure must not stop the others.
+        if let Err(e) = sync_org(pool, http, cfg, org_id, &tips, &tip_failures, &mut report).await {
+            report.orgs_failed += 1;
+            eprintln!(
+                "orbitra-indexer org cycle failed org={org_id} err={}",
+                redact_error_detail(&e)
+            );
         }
     }
 
     Ok(report)
+}
+
+async fn sync_org(
+    pool: &PgPool,
+    http: &reqwest::Client,
+    cfg: &DaemonConfig,
+    org_id: &str,
+    tips: &[ChainTip],
+    tip_failures: &[TipFailure],
+    report: &mut DaemonCycleReport,
+) -> Result<(), String> {
+    let (rewinds, gaps) = reconcile_org_checkpoints(pool, cfg, org_id, tips).await?;
+    report.rewinds += rewinds;
+    upsert_org_checkpoints(pool, org_id, tips).await?;
+    mark_cursor_gaps(pool, org_id, &gaps).await?;
+    report
+        .rescan_ranges
+        .extend(gaps.iter().map(|g| (g.stream.clone(), g.from, g.to)));
+    report.checkpoints_upserted += tips.len();
+    record_checkpoint_failures(pool, org_id, tip_failures).await?;
+    report.checkpoint_failures += tip_failures.len();
+
+    let (jobs, unresolved) = lease_due_jobs(pool, org_id).await?;
+    report.jobs_leased += jobs.len();
+    report.dead_lettered += unresolved;
+
+    for mut job in jobs {
+        let result = run_observe_job(pool, http, cfg, &mut job).await;
+        if let Ok((persisted, settled)) = result {
+            report.facts_persisted += persisted;
+            if settled {
+                report.jobs_settled += 1;
+                continue;
+            }
+        } else if let Err(err) = result {
+            log_job_error(&job, &err);
+            // Also fails when the lease moved to another worker; that worker owns the job now.
+            if let Err(e) = requeue_job(pool, &job.lease, &err).await {
+                log_job_error(&job, &e);
+            }
+        }
+        if job.lease.overdue {
+            report.dead_lettered += 1;
+        } else {
+            report.jobs_requeued += 1;
+        }
+    }
+
+    // F2 / AUD-004: Independently observe typed preparations (never gated on prep.closed).
+    let prep_jobs = lease_due_preparation_jobs(pool, org_id).await?;
+    report.jobs_leased += prep_jobs.len();
+    for pjob in prep_jobs {
+        if let Err(e) = run_preparation_job(pool, http, cfg, org_id, &pjob, report).await {
+            // The job stays PENDING and is due again when its lease expires.
+            report.jobs_requeued += 1;
+            eprintln!(
+                "orbitra-indexer preparation job deferred org={org_id} prep={} err={}",
+                pjob.prep_id,
+                redact_error_detail(&e)
+            );
+        }
+    }
+    Ok(())
+}
+
+async fn run_preparation_job(
+    pool: &PgPool,
+    http: &reqwest::Client,
+    cfg: &DaemonConfig,
+    org_id: &str,
+    pjob: &LeasedPreparationJob,
+    report: &mut DaemonCycleReport,
+) -> Result<(), String> {
+    if pjob.projection_state == "APPLIED" {
+        complete_prep_outbox_only(pool, org_id, &pjob.job_id, "CONFIRMED").await?;
+        report.jobs_settled += 1;
+        return Ok(());
+    }
+    if pjob.projection_state == "QUARANTINED" {
+        complete_prep_outbox_only(pool, org_id, &pjob.job_id, "FAILED").await?;
+        report.dead_lettered += 1;
+        return Ok(());
+    }
+    match observe_soroban_preparation_tx(
+        http,
+        &cfg.soroban_rpc_url,
+        pjob,
+        SorobanVerifyPolicy::StrictXdr,
+    )
+    .await
+    {
+        SorobanTxObservation::VerifiedSuccess(obs) => {
+            let settled = apply_preparation_finality_tx(pool, org_id, pjob, &obs).await?;
+            if settled {
+                report.jobs_settled += 1;
+            } else {
+                report.dead_lettered += 1;
+            }
+        }
+        SorobanTxObservation::Mismatch { reason } => {
+            eprintln!(
+                "orbitra-indexer quarantining mismatch org={} prep={} subject={} treasury={} phase={} reason={}",
+                org_id, pjob.prep_id, pjob.subject_id, pjob.treasury_id, pjob.phase, reason
+            );
+            quarantine_preparation_tx(
+                pool,
+                org_id,
+                &pjob.prep_id,
+                &pjob.job_id,
+                &format!("soroban_observation_mismatch:{reason}"),
+            )
+            .await?;
+            report.dead_lettered += 1;
+        }
+        SorobanTxObservation::FailedOnchain { .. } => {
+            mark_preparation_failed_tx(pool, org_id, pjob, "ONCHAIN_FAILED").await?;
+            report.jobs_settled += 1;
+        }
+        SorobanTxObservation::NotFoundOrUnknown => {
+            // Never release orb_broadcast_lease by timer alone; keep HELD and retry observation.
+            let dlq = requeue_preparation_job_keep_lease(
+                pool,
+                org_id,
+                &pjob.job_id,
+                &pjob.prep_id,
+                pjob.attempts,
+            )
+            .await?;
+            if dlq {
+                report.dead_lettered += 1;
+            } else {
+                report.jobs_requeued += 1;
+            }
+        }
+    }
+    Ok(())
 }
 
 const QUARANTINE_UNSUPPORTED_OR_MALFORMED: &str = "unsupported_or_malformed_action";
@@ -1212,7 +1269,8 @@ async fn load_pre_burn_evidence(
                          WHERE o.org_id = s.org_id AND o.burner = s.burner \
                            AND o.preparation_id <> s.preparation_id \
                            AND NOT (o.taken_at < s.taken_at AND op.projection_state IN ('APPLIED','QUARANTINED')) \
-                           AND NOT (op.closed AND op.tx_hash IS NULL)) AS contested \
+                           AND NOT (op.closed AND op.tx_hash IS NULL) \
+                           AND op.projection_state <> 'FAILED') AS contested \
            FROM orb_burn_snapshot s JOIN orb_preparation p ON p.id = s.preparation_id AND p.org_id = s.org_id \
           WHERE s.org_id = $1::uuid AND lower(replace(p.tx_hash, '0x', '')) = $2",
     )
@@ -3727,7 +3785,7 @@ async fn quarantine_in_tx(
     .map_err(|e| format!("quarantine orb_preparation: {e}"))?;
     sqlx::query(
         "UPDATE orb_outbox_job SET outcome = 'FAILED', lease_until = now() \
-         WHERE org_id = $1::uuid AND id = $2::uuid",
+         WHERE org_id = $1::uuid AND id = $2::uuid AND outcome = 'PENDING'",
     )
     .bind(org_id)
     .bind(job_id)
@@ -3777,7 +3835,7 @@ async fn complete_prep_outbox_only(
         .map_err(|e| format!("complete prep job set_config: {e}"))?;
     sqlx::query(
         "UPDATE orb_outbox_job SET outcome = $3, lease_until = now() \
-         WHERE org_id = $1::uuid AND id = $2::uuid",
+         WHERE org_id = $1::uuid AND id = $2::uuid AND outcome = 'PENDING'",
     )
     .bind(org_id)
     .bind(job_id)
@@ -3964,7 +4022,7 @@ async fn mark_preparation_failed_tx(
     sqlx::query(
         "UPDATE orb_preparation \
          SET status = 'FAILED_SOURCE', closed = true, projection_state = 'FAILED', last_error_code = $3, updated_at = now() \
-         WHERE org_id = $1::uuid AND id = $2::uuid",
+         WHERE org_id = $1::uuid AND id = $2::uuid AND projection_state <> 'APPLIED'",
     )
     .bind(org_id)
     .bind(&job.prep_id)
@@ -3985,7 +4043,7 @@ async fn mark_preparation_failed_tx(
     .map_err(|e| format!("fail orb_broadcast_lease: {e}"))?;
     sqlx::query(
         "UPDATE orb_outbox_job SET outcome = 'FAILED', lease_until = now() \
-         WHERE org_id = $1::uuid AND id = $2::uuid",
+         WHERE org_id = $1::uuid AND id = $2::uuid AND outcome = 'PENDING'",
     )
     .bind(org_id)
     .bind(&job.job_id)
@@ -4029,7 +4087,7 @@ async fn requeue_preparation_job_keep_lease(
     if dead_letter {
         sqlx::query(
             "UPDATE orb_outbox_job SET outcome = 'UNKNOWN', lease_until = now() \
-             WHERE org_id = $1::uuid AND id = $2::uuid",
+             WHERE org_id = $1::uuid AND id = $2::uuid AND outcome = 'PENDING'",
         )
         .bind(org_id)
         .bind(job_id)
@@ -4509,21 +4567,43 @@ async fn record_checkpoint_failures(
     Ok(())
 }
 
-async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<(Vec<LeasedJob>, usize), String> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|e| format!("lease tx begin failed: {e}"))?;
-    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
-        .bind(org_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| format!("lease set_config failed: {e}"))?;
-    sqlx::query("SET LOCAL ROLE orbitra_runtime")
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| format!("lease role failed: {e}"))?;
+/// Give every dispatched, undelivered intent a live job keyed by its transaction. The API's job is
+/// keyed by intent, so a job that ended before the dispatch would otherwise block observation.
+async fn ensure_dispatch_jobs(
+    tx: &mut Transaction<'_, Postgres>,
+    org_id: &str,
+) -> Result<(), String> {
+    sqlx::query(
+        "INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_until, attempts, outcome) \
+         SELECT gen_random_uuid(), i.org_id, 'observe.source', \
+                '0x' || encode(sha256(convert_to('outbox:' || i.org_id || ':observe.source:' || i.id || ':' || lower(replace(p.tx_hash, '0x', '')), 'UTF8')), 'hex'), \
+                i.id, now(), now(), 0, 'PENDING' \
+         FROM orb_intent i \
+         JOIN orb_preparation p ON p.org_id = i.org_id AND p.subject_id = i.id \
+              AND p.phase = 'DISPATCH' AND p.projection_state = 'APPLIED' AND p.tx_hash IS NOT NULL \
+         WHERE i.org_id = $1::uuid AND i.status = ANY($2) \
+           AND NOT EXISTS (SELECT 1 FROM orb_outbox_job o \
+                           WHERE o.org_id = i.org_id AND o.subject_id = i.id \
+                             AND o.topic = 'observe.source' AND o.outcome IN ('PENDING','UNKNOWN')) \
+         ON CONFLICT (org_id, dedup) DO NOTHING",
+    )
+    .bind(org_id)
+    .bind(LIVE_INTENT_STATUSES)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| format!("ensure dispatch jobs failed: {e}"))?;
+    Ok(())
+}
 
+/// Lease due jobs. Jobs that cannot be observed yet (no applied dispatch, unknown route) are deferred
+/// here; the second value counts those past their deadline.
+async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<(Vec<LeasedJob>, usize), String> {
+    let mut tx = begin_runtime_tx(pool, org_id).await?;
+    ensure_dispatch_jobs(&mut tx, org_id).await?;
+
+    // Only an applied DISPATCH preparation names the source transaction: its signed envelope was
+    // verified on chain, unlike the hash a client submitted. An unresolved job is leased again only
+    // while its intent still waits for delivery.
     let rows = sqlx::query(
         "SELECT j.id::text AS job_id,
                 j.topic AS topic,
@@ -4531,37 +4611,32 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<(Vec<LeasedJob>, 
                 j.attempts AS attempts,
                 i.treasury_id::text AS treasury_id,
                 i.status AS intent_status,
+                i.digest AS digest,
+                t.contract AS contract,
                 q.route AS route,
-                p.tx_hash AS prep_tx_hash,
-                p.network AS prep_network,
-                ct.id::text AS ct_id,
-                ct.tx_hash AS ct_tx_hash,
-                ct.network AS ct_network,
-                ct.height::text AS ct_height,
-                ct.block_hash AS ct_block_hash,
-                ct.fee_asset AS ct_fee_asset,
-                ct.fee::text AS ct_fee,
-                to_char(ct.observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS ct_observed_at
+                q.gross::text AS gross,
+                q.beneficiary AS beneficiary,
+                q.action AS action,
+                q.destination_asset AS destination_asset,
+                p.tx_hash AS tx_hash,
+                p.network AS network,
+                now() > COALESCE(p.submitted_at, p.updated_at, i.deadline) + interval '30 minutes' AS overdue
          FROM orb_outbox_job j
          JOIN orb_intent i ON i.org_id = j.org_id AND i.id = j.subject_id
          JOIN orb_quote q ON q.org_id = i.org_id AND q.id = i.quote_id
+         JOIN orb_treasury t ON t.org_id = i.org_id AND t.id = i.treasury_id
          LEFT JOIN LATERAL (
-             SELECT tx_hash, network
+             SELECT tx_hash, network, submitted_at, updated_at
              FROM orb_preparation
-             WHERE org_id = i.org_id AND subject_id = i.id AND tx_hash IS NOT NULL
-             ORDER BY expires_at DESC
+             WHERE org_id = i.org_id AND subject_id = i.id AND phase = 'DISPATCH'
+               AND projection_state = 'APPLIED' AND tx_hash IS NOT NULL
+             ORDER BY updated_at DESC
              LIMIT 1
          ) p ON true
-         LEFT JOIN LATERAL (
-             SELECT pm.source_tx_id, ct2.id, ct2.tx_hash, ct2.network, ct2.height, ct2.block_hash, ct2.fee_asset, ct2.fee, ct2.observed_at
-             FROM orb_provider_message pm
-             JOIN orb_chain_transaction ct2 ON ct2.org_id = pm.org_id AND ct2.id = pm.source_tx_id
-             WHERE pm.org_id = i.org_id AND pm.intent_id = i.id
-             LIMIT 1
-         ) ct ON true
          WHERE j.org_id = $1::uuid
            AND j.topic <> 'orbitra.preparation.observe.v1'
-           AND j.outcome = 'PENDING'
+           AND (j.outcome = 'PENDING'
+                OR (j.outcome = 'UNKNOWN' AND p.tx_hash IS NOT NULL AND i.status = ANY($2)))
            AND j.due_at <= now()
            AND j.lease_until <= now()
          ORDER BY j.due_at ASC, j.row_no ASC
@@ -4569,453 +4644,778 @@ async fn lease_due_jobs(pool: &PgPool, org_id: &str) -> Result<(Vec<LeasedJob>, 
          FOR UPDATE OF j SKIP LOCKED",
     )
     .bind(org_id)
+    .bind(LIVE_INTENT_STATUSES)
     .fetch_all(&mut *tx)
     .await
     .map_err(|e| format!("lease query failed: {e}"))?;
 
     let mut leased = Vec::new();
-    let mut dead_lettered = 0usize;
+    let mut unresolved = 0usize;
     for row in rows {
-        let job_id: String = row.get("job_id");
-        let topic: String = row.get("topic");
-        let intent_id: String = row.get("intent_id");
-        let treasury_id: String = row.get("treasury_id");
-        let intent_status: String = row.get("intent_status");
-        let route_raw: String = row.get("route");
-        let attempts: i32 = row.get("attempts");
-
+        let lease = JobLease {
+            org_id: org_id.to_owned(),
+            job_id: row.get("job_id"),
+            topic: row.get("topic"),
+            attempts: row.get::<i32, _>("attempts").saturating_add(1),
+            overdue: row.get("overdue"),
+        };
         sqlx::query(
             "UPDATE orb_outbox_job
-             SET lease_until = now() + interval '30 seconds',
-                 attempts = attempts + 1
+             SET lease_until = now() + interval '30 seconds', attempts = $3
              WHERE org_id = $1::uuid AND id = $2::uuid",
         )
         .bind(org_id)
-        .bind(&job_id)
+        .bind(&lease.job_id)
+        .bind(lease.attempts)
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("lease update failed: {e}"))?;
 
-        let route = parse_route_str(&route_raw)
-            .ok_or_else(|| format!("unsupported route in orb_quote: {route_raw}"))?;
-        let ct_tx_hash: Option<String> = row.get("ct_tx_hash");
-        let prep_tx_hash: Option<String> = row.get("prep_tx_hash");
-        let Some(raw_tx_hash) = ct_tx_hash.or(prep_tx_hash) else {
-            let next_attempts = attempts.saturating_add(1);
-            if next_attempts >= DAEMON_MAX_ATTEMPTS {
-                sqlx::query(
-                    "UPDATE orb_outbox_job SET outcome = 'FAILED', lease_until = now() \
-                     WHERE org_id = $1::uuid AND id = $2::uuid",
-                )
-                .bind(org_id)
-                .bind(&job_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(|e| format!("dead-letter missing-tx job failed: {e}"))?;
-                insert_dead_letter(
-                    &mut tx,
-                    org_id,
-                    &job_id,
-                    &topic,
-                    next_attempts,
-                    "OUTBOX_MISSING_SOURCE_TX",
-                    "no source tx_hash found for outbox job after max attempts",
-                )
-                .await?;
-                dead_lettered += 1;
-            }
+        let route = parse_route_str(&row.get::<String, _>("route"));
+        let tx_hash = row
+            .get::<Option<String>, _>("tx_hash")
+            .and_then(|h| normalize_hex32_strict(&h));
+        let gross = row.get::<String, _>("gross").parse::<i128>().ok();
+        let (Some(route), Some(tx_hash), Some(gross)) = (route, tx_hash, gross) else {
+            unresolved += usize::from(lease.overdue);
+            defer_job_tx(
+                &mut tx,
+                &lease,
+                "OUTBOX_MISSING_SOURCE_TX",
+                "no applied dispatch transaction on a supported route",
+            )
+            .await?;
             continue;
         };
-
-        let network_raw: Option<String> = row
-            .get::<Option<String>, _>("ct_network")
-            .or_else(|| row.get("prep_network"));
-        let network = parse_network_str(network_raw.as_deref().unwrap_or("stellar:testnet"));
-        let fee_asset = row
-            .get::<Option<String>, _>("ct_fee_asset")
-            .unwrap_or_else(|| default_fee_asset(&network).to_owned());
-        let source_tx = ChainTransaction {
-            id: row.get::<Option<String>, _>("ct_id").unwrap_or_else(|| {
-                deterministic_uuid("orb_chain_transaction", &format!("{org_id}:{raw_tx_hash}"))
-            }),
-            org_id: org_id.to_owned(),
-            network,
-            tx_hash: normalize_hash64(&raw_tx_hash, &intent_id),
-            height: row
-                .get::<Option<String>, _>("ct_height")
-                .unwrap_or_else(|| "1".to_owned()),
-            block_hash: row
-                .get::<Option<String>, _>("ct_block_hash")
-                .unwrap_or_else(|| normalize_hash64("", &format!("blk:{intent_id}"))),
-            result: Outcome::Confirmed,
-            fee_asset,
-            fee: row
-                .get::<Option<String>, _>("ct_fee")
-                .unwrap_or_else(|| "0".to_owned()),
-            observed_at: row
-                .get::<Option<String>, _>("ct_observed_at")
-                .unwrap_or_else(now_utc_rfc3339),
-        };
-
+        let network = parse_network_str(row.get::<&str, _>("network"));
         leased.push(LeasedJob {
-            job_id,
-            topic,
-            intent_id,
-            treasury_id,
+            intent_id: row.get("intent_id"),
+            treasury_id: row.get("treasury_id"),
+            intent_status: row.get("intent_status"),
+            digest: row.get("digest"),
+            contract: row.get("contract"),
+            gross,
+            beneficiary: row.get("beneficiary"),
+            action: row.get("action"),
+            destination_asset: row.get("destination_asset"),
             route,
-            intent_status,
-            source_tx,
-            attempts: attempts.saturating_add(1),
+            source_tx: ChainTransaction {
+                id: deterministic_uuid("orb_chain_transaction", &format!("{org_id}:{tx_hash}")),
+                org_id: org_id.to_owned(),
+                fee_asset: default_fee_asset(&network).to_owned(),
+                network,
+                tx_hash,
+                // Filled from the source proof before anything is stored.
+                height: "0".to_owned(),
+                block_hash: ZERO_HASH64.to_owned(),
+                result: Outcome::Confirmed,
+                fee: "0".to_owned(),
+                observed_at: now_utc_rfc3339(),
+            },
+            lease,
         });
     }
 
     tx.commit()
         .await
         .map_err(|e| format!("lease commit failed: {e}"))?;
-    Ok((leased, dead_lettered))
+    Ok((leased, unresolved))
 }
 
-async fn persist_job_facts(
+/// Put a job back without a verdict. Before the delivery deadline it retries with bounded backoff;
+/// after it the job is UNKNOWN (never FAILED) and is observed again at a slow cadence.
+async fn defer_job_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    lease: &JobLease,
+    error_code: &str,
+    detail: &str,
+) -> Result<(), String> {
+    if lease.overdue {
+        finish_job_tx(tx, lease, "UNKNOWN", UNRESOLVED_RETRY_SECS).await?;
+        insert_dead_letter(
+            tx,
+            &lease.org_id,
+            &lease.job_id,
+            &lease.topic,
+            lease.attempts,
+            error_code,
+            detail,
+        )
+        .await
+    } else {
+        let backoff = 1i32 << lease.attempts.clamp(0, 5);
+        finish_job_tx(tx, lease, "PENDING", backoff).await
+    }
+}
+
+/// Release the lease with `outcome`. Every lease increments `attempts`, so a worker whose lease was
+/// taken over matches no row and its whole transaction is rolled back.
+async fn finish_job_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    lease: &JobLease,
+    outcome: &str,
+    due_in_secs: i32,
+) -> Result<(), String> {
+    let done = sqlx::query(
+        "UPDATE orb_outbox_job \
+         SET outcome = $4, due_at = now() + ($5 * interval '1 second'), lease_until = now() \
+         WHERE org_id = $1::uuid AND id = $2::uuid AND attempts = $3 \
+           AND outcome IN ('PENDING','UNKNOWN')",
+    )
+    .bind(&lease.org_id)
+    .bind(&lease.job_id)
+    .bind(lease.attempts)
+    .bind(outcome)
+    .bind(due_in_secs)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| format!("finish outbox job failed: {e}"))?;
+    if done.rows_affected() != 1 {
+        return Err("outbox job lease lost".to_owned());
+    }
+    Ok(())
+}
+
+async fn begin_runtime_tx(
     pool: &PgPool,
     org_id: &str,
-    job: &LeasedJob,
-    facts: &[RailFact],
-) -> Result<(usize, bool, bool), String> {
+) -> Result<Transaction<'static, Postgres>, String> {
     let mut tx = pool
         .begin()
         .await
-        .map_err(|e| format!("persist tx begin failed: {e}"))?;
+        .map_err(|e| format!("tx begin failed: {e}"))?;
     sqlx::query("SELECT set_config('orbitra.org', $1, true)")
         .bind(org_id)
         .execute(&mut *tx)
         .await
-        .map_err(|e| format!("persist set_config failed: {e}"))?;
+        .map_err(|e| format!("set_config failed: {e}"))?;
     sqlx::query("SET LOCAL ROLE orbitra_runtime")
         .execute(&mut *tx)
         .await
-        .map_err(|e| format!("persist role failed: {e}"))?;
+        .map_err(|e| format!("role failed: {e}"))?;
+    Ok(tx)
+}
 
+async fn requeue_job(pool: &PgPool, lease: &JobLease, detail: &str) -> Result<(), String> {
+    let mut tx = begin_runtime_tx(pool, &lease.org_id).await?;
+    defer_job_tx(&mut tx, lease, "OUTBOX_OBSERVE_FAILED", detail).await?;
+    tx.commit()
+        .await
+        .map_err(|e| format!("requeue commit failed: {e}"))
+}
+
+/// Extend the lease right before the job runs (32 jobs share one leasing step) and return the source
+/// block recorded by an earlier proof, so observation outlives the RPC retention window.
+async fn renew_job_lease(pool: &PgPool, job: &LeasedJob) -> Result<Option<(u64, String)>, String> {
+    let mut tx = begin_runtime_tx(pool, &job.lease.org_id).await?;
+    let renewed = sqlx::query(
+        "UPDATE orb_outbox_job SET lease_until = now() + interval '30 seconds' \
+         WHERE org_id = $1::uuid AND id = $2::uuid AND attempts = $3 \
+           AND outcome IN ('PENDING','UNKNOWN')",
+    )
+    .bind(&job.lease.org_id)
+    .bind(&job.lease.job_id)
+    .bind(job.lease.attempts)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| format!("renew lease failed: {e}"))?;
+    if renewed.rows_affected() != 1 {
+        return Err("outbox job lease lost".to_owned());
+    }
+    let known: Option<(String, String)> = sqlx::query_as(
+        "SELECT height::text, block_hash FROM orb_inbox \
+         WHERE org_id = $1::uuid AND network = $2 AND event_key = $3 AND rewound_by IS NULL",
+    )
+    .bind(&job.lease.org_id)
+    .bind(network_str(&job.source_tx.network))
+    .bind(source_event_key(job))
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| format!("read source proof failed: {e}"))?;
+    tx.commit()
+        .await
+        .map_err(|e| format!("renew commit failed: {e}"))?;
+    Ok(known.and_then(|(h, b)| Some((h.parse().ok()?, b))))
+}
+
+fn source_event_key(job: &LeasedJob) -> String {
+    sha256_hex32(&[
+        b"ORBITRA/OBSERVED-DISPATCH/1",
+        job.intent_id.as_bytes(),
+        job.source_tx.tx_hash.as_bytes(),
+    ])
+}
+
+async fn soroban_result(
+    http: &reqwest::Client,
+    cfg: &DaemonConfig,
+    method: &str,
+    params: Value,
+) -> Result<Value, String> {
+    let url = cfg.soroban_rpc_url.trim();
+    if !url.starts_with("https://") && !url.starts_with("http://127.0.0.1") {
+        return Err("soroban RPC not configured".to_owned());
+    }
+    let resp = http
+        .post(url)
+        .timeout(cfg.request_timeout)
+        .json(&json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))
+        .send()
+        .await
+        .map_err(|e| format!("{method}: {e}"))?;
+    let mut body: Value = resp.json().await.map_err(|e| format!("{method}: {e}"))?;
+    match body.get_mut("result").map(Value::take) {
+        Some(r) if r.is_object() => Ok(r),
+        _ => Err(format!("{method}: no result")),
+    }
+}
+
+/// Ledger and ledger hash of the transaction in which the job's treasury dispatched this intent.
+/// `None` = the transaction succeeded but is not that dispatch. Anything unclear is an error.
+async fn prove_dispatch(
+    http: &reqwest::Client,
+    cfg: &DaemonConfig,
+    job: &LeasedJob,
+) -> Result<Option<(u64, String)>, String> {
+    if job.source_tx.network != NetworkId::StellarTestnet {
+        return Err("source proof supports Stellar dispatches only".to_owned());
+    }
+    let hash = job.source_tx.tx_hash.trim_start_matches("0x");
+    let res = soroban_result(http, cfg, "getTransaction", json!({"hash": hash})).await?;
+    let text = |k: &str| res.get(k).and_then(Value::as_str).unwrap_or("");
+    if text("status") != "SUCCESS" {
+        return Err(format!("source transaction status {:?}", text("status")));
+    }
+    if strip_hex32_raw(text("txHash")).is_some_and(|h| h != hash) {
+        return Err("source transaction hash mismatch".to_owned());
+    }
+    let ledger = res
+        .get("ledger")
+        .and_then(Value::as_u64)
+        .filter(|l| *l > 0)
+        .ok_or("source ledger missing")?;
+    let meta = b64_decode(text("resultMetaXdr"))
+        .ok()
+        .and_then(|raw| TransactionMeta::from_xdr(&raw, Limits::none()).ok())
+        .ok_or("source transaction meta missing or invalid")?;
+    let contract =
+        decode_stellar_contract_id(&job.contract).ok_or("treasury contract is not an address")?;
+    let digest = axelar_parse_hex32(&job.digest).map_err(|e| format!("intent digest: {e}"))?;
+    match dispatched_events(&meta, &contract)?.as_slice() {
+        [one] if *one == (digest, job.gross) => {}
+        _ => return Ok(None),
+    }
+    let ledgers = soroban_result(
+        http,
+        cfg,
+        "getLedgers",
+        json!({"startLedger": ledger, "pagination": {"limit": 1}}),
+    )
+    .await?;
+    let head = ledgers.pointer("/ledgers/0").unwrap_or(&Value::Null);
+    if head.get("sequence").and_then(Value::as_u64) != Some(ledger) {
+        return Err("source ledger not returned".to_owned());
+    }
+    let block = head
+        .get("hash")
+        .and_then(Value::as_str)
+        .and_then(normalize_hex32_strict)
+        .ok_or("source ledger hash missing")?;
+    Ok(Some((ledger, block)))
+}
+
+/// `(digest, gross)` of every `orb1/Dispatched` event emitted by `contract`.
+fn dispatched_events(
+    meta: &TransactionMeta,
+    contract: &[u8; 32],
+) -> Result<Vec<([u8; 32], i128)>, String> {
+    use stellar_xdr::curr::{ContractEvent, ContractEventBody, ScVal};
+    let events: Vec<&ContractEvent> = match meta {
+        TransactionMeta::V3(v3) => v3
+            .soroban_meta
+            .iter()
+            .flat_map(|m| m.events.iter())
+            .collect(),
+        TransactionMeta::V4(v4) => v4.operations.iter().flat_map(|o| o.events.iter()).collect(),
+        _ => return Err("unsupported transaction meta version".to_owned()),
+    };
+    let is_symbol = |v: Option<&ScVal>, want: &str| matches!(v, Some(ScVal::Symbol(s)) if s.0.as_slice() == want.as_bytes());
+    let mut out = Vec::new();
+    for ev in events {
+        let ContractEventBody::V0(body) = &ev.body;
+        if ev.contract_id.as_ref().and_then(xdr_fixed_32_bytes) != Some(*contract)
+            || !is_symbol(body.topics.first(), "orb1")
+            || !is_symbol(body.topics.get(1), "Dispatched")
+        {
+            continue;
+        }
+        let ScVal::Map(Some(map)) = &body.data else {
+            return Err("Dispatched event data is not a map".to_owned());
+        };
+        let field = |k: &str| {
+            map.iter()
+                .find(|e| is_symbol(Some(&e.key), k))
+                .map(|e| &e.val)
+        };
+        match (field("digest"), field("gross")) {
+            (Some(ScVal::Bytes(d)), Some(ScVal::I128(g))) => out.push((
+                d.as_slice()
+                    .try_into()
+                    .map_err(|_| "Dispatched digest is not 32 bytes".to_owned())?,
+                (i128::from(g.hi) << 64) | i128::from(g.lo),
+            )),
+            _ => return Err("Dispatched event fields missing".to_owned()),
+        }
+    }
+    Ok(out)
+}
+
+/// Does the credited amount, asset and recipient equal what the stored intent dispatched?
+fn credit_matches_intent(job: &LeasedJob, vault: &[u8; 20], r: &Receipt) -> bool {
+    let (Ok(actual), Ok(fee)) = (r.actual.parse::<i128>(), r.fee.parse::<i128>()) else {
+        return false;
+    };
+    // Stellar source amounts have 7 decimals; CCTP and OFT deliver 6, ITS keeps the source units.
+    let sent = match job.route {
+        RouteId::ItsStellarSepoliaOrbaxV1 => Some(job.gross),
+        _ => (job.gross % 10 == 0).then_some(job.gross / 10),
+    };
+    let is_cctp = job.route == RouteId::CctpStellarSepoliaUsdcV1;
+    // Only CCTP takes its fee from the transferred token, and it mints to the vault.
+    let (received, recipient) = if is_cctp {
+        (actual.checked_add(fee), hex_encode_prefixed(vault))
+    } else {
+        (Some(actual), job.beneficiary.clone())
+    };
+    actual > 0
+        && fee >= 0
+        && sent.is_some()
+        && received == sent
+        && r.asset.eq_ignore_ascii_case(&job.destination_asset)
+        && r.beneficiary.eq_ignore_ascii_case(&recipient)
+}
+
+/// Run one leased job: prove the source, observe the rail, store the result.
+/// Returns (facts stored, settled).
+async fn run_observe_job(
+    pool: &PgPool,
+    http: &reqwest::Client,
+    cfg: &DaemonConfig,
+    job: &mut LeasedJob,
+) -> Result<(usize, bool), String> {
+    let proof = match renew_job_lease(pool, job).await? {
+        Some(known) => known,
+        None => match prove_dispatch(http, cfg, job).await? {
+            Some(proof) => proof,
+            None => {
+                let facts = [RailFact::Dispute(intent_incident(
+                    job,
+                    "SOURCE_INTENT_MISMATCH",
+                ))];
+                return persist_job_facts(pool, &cfg.vault_evm, job, None, &facts, "").await;
+            }
+        },
+    };
+    job.source_tx.height = proof.0.to_string();
+    job.source_tx.block_hash.clone_from(&proof.1);
+    let burn = expected_burn(job)?;
+    let (facts, detail) = match cfg
+        .observe_transaction(Some(pool), &job.route, &job.source_tx, burn)
+        .await
+    {
+        Ok(facts) => (facts, "no final delivery evidence yet".to_owned()),
+        // The source proof is still worth storing; the job itself stays open.
+        Err(e) => {
+            log_job_error(job, &e);
+            (Vec::new(), e)
+        }
+    };
+    persist_job_facts(pool, &cfg.vault_evm, job, Some(&proof), &facts, &detail).await
+}
+
+fn log_job_error(job: &LeasedJob, err: &str) {
+    eprintln!(
+        "orbitra-indexer observe job deferred org={} intent={} err={}",
+        job.lease.org_id,
+        job.intent_id,
+        redact_error_detail(err)
+    );
+}
+
+fn expected_burn(job: &LeasedJob) -> Result<Option<ExpectedBurn>, String> {
+    if job.route != RouteId::CctpStellarSepoliaUsdcV1 {
+        return Ok(None);
+    }
+    Ok(Some(ExpectedBurn {
+        treasury: decode_stellar_contract_id(&job.contract)
+            .ok_or("treasury contract is not an address")?,
+        digest: axelar_parse_hex32(&job.digest).map_err(|e| format!("intent digest: {e}"))?,
+        beneficiary: parse_evm_address_hex(&job.beneficiary)
+            .map_err(|e| format!("intent beneficiary: {e}"))?,
+        gross: job.gross,
+    }))
+}
+
+/// Incident about this intent's own source transaction.
+fn intent_incident(job: &LeasedJob, code: &str) -> Incident {
+    Incident {
+        id: deterministic_uuid(
+            "orb_incident",
+            &format!("{}:{}:{code}", job.intent_id, job.source_tx.tx_hash),
+        ),
+        org_id: job.lease.org_id.clone(),
+        treasury_id: job.treasury_id.clone(),
+        code: code.to_owned(),
+        evidence_id: job.source_tx.tx_hash.clone(),
+        opened_at: now_utc_rfc3339(),
+        closed: false,
+    }
+}
+
+/// Store what was observed and move the intent. `proof` is the proven source ledger; without it only
+/// an incident can be stored. Returns (facts stored, settled).
+async fn persist_job_facts(
+    pool: &PgPool,
+    vault: &[u8; 20],
+    job: &LeasedJob,
+    proof: Option<&(u64, String)>,
+    facts: &[RailFact],
+    detail: &str,
+) -> Result<(usize, bool), String> {
+    let org_id = job.lease.org_id.as_str();
+    let mut tx = begin_runtime_tx(pool, org_id).await?;
     let mut persisted = 0usize;
-    let source_tx_uuid = ensure_uuid("orb_chain_transaction", org_id, &job.source_tx.id);
-    let mut last_message_uuid: Option<String> = None;
-    let mut settled = false;
-    let mut recoverable = false;
-    let mut delivered_pending = false;
+    let mut source_tx_id = None;
+    if let Some((ledger, block)) = proof {
+        source_tx_id = Some(store_chain_tx(&mut tx, &job.source_tx).await?);
+        insert_inbox_event(
+            &mut tx,
+            job,
+            &NetworkId::StellarTestnet,
+            "soroban-ledger",
+            &source_event_key(job),
+            &job.source_tx.tx_hash,
+            &ledger.to_string(),
+            block,
+        )
+        .await?;
+        persisted += 1;
+    }
 
-    for (pos, fact) in facts.iter().enumerate() {
-        let pos_i32 = i32::try_from(pos).unwrap_or(0);
+    let destination = facts.iter().find_map(|f| match f {
+        RailFact::Source(t)
+            if t.network == destination_network(&job.route)
+                && is_valid_hex32(&t.tx_hash)
+                && is_valid_hex32(&t.block_hash) =>
+        {
+            Some(t)
+        }
+        _ => None,
+    });
+    let mut message_id = None;
+    let mut credit = None;
+    let mut dispute: Option<Incident> = None;
+    for fact in facts {
         match fact {
-            RailFact::Source(chain_tx) => {
-                let tx_uuid = ensure_uuid("orb_chain_transaction", org_id, &chain_tx.id);
-                let tx_hash = normalize_hash64(&chain_tx.tx_hash, &tx_uuid);
-                let blk_hash = normalize_hash64(&chain_tx.block_hash, &tx_hash);
-                let height_i64 = chain_tx.height.parse::<i64>().unwrap_or(1).max(0);
-                let fee_i64 = chain_tx.fee.parse::<i64>().unwrap_or(0).max(0);
-                sqlx::query(
-                    "INSERT INTO orb_chain_transaction (id, org_id, network, tx_hash, height, block_hash, result, fee_asset, fee, observed_at)
-                     VALUES ($1::uuid, $2::uuid, $3, $4, $5::bigint::numeric(38,0), $6, $7, $8, $9::bigint::numeric(38,0), now())
-                     ON CONFLICT (network, tx_hash) DO NOTHING",
-                )
-                .bind(&tx_uuid)
-                .bind(org_id)
-                .bind(network_str(&chain_tx.network))
-                .bind(&tx_hash)
-                .bind(height_i64)
-                .bind(&blk_hash)
-                .bind(outcome_str(&chain_tx.result))
-                .bind(&chain_tx.fee_asset)
-                .bind(fee_i64)
-                .execute(&mut *tx)
-                .await
-                .map_err(|e| format!("insert orb_chain_transaction failed: {e}"))?;
-
-                insert_inbox_event(
-                    &mut tx,
-                    org_id,
-                    &chain_tx.network,
-                    &format!("src:{}:{}", network_str(&chain_tx.network), tx_hash),
-                    &blk_hash,
-                    height_i64,
-                    pos_i32,
-                )
-                .await?;
-                persisted += 1;
-            }
+            RailFact::Source(_) => {}
             RailFact::Message(msg, _meta) => {
-                let msg_uuid = ensure_uuid("orb_provider_message", org_id, &msg.id);
-                let message_key = normalize_hash64(&msg.message_key, &msg_uuid);
-                let payload_hash = normalize_hash64(&msg.payload_hash, &message_key);
-                sqlx::query(
-                    "INSERT INTO orb_provider_message (id, org_id, intent_id, route, source_tx_id, message_key, payload_hash, outcome)
-                     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7, $8)
-                     ON CONFLICT (route, message_key) DO UPDATE
-                     SET outcome = EXCLUDED.outcome",
-                )
-                .bind(&msg_uuid)
-                .bind(org_id)
-                .bind(&job.intent_id)
-                .bind(route_str(&msg.route))
-                .bind(&source_tx_uuid)
-                .bind(&message_key)
-                .bind(&payload_hash)
-                .bind(outcome_str(&msg.outcome))
-                .execute(&mut *tx)
-                .await
-                .map_err(|e| format!("upsert orb_provider_message failed: {e}"))?;
-                if msg.outcome == Outcome::Confirmed {
-                    delivered_pending = true;
+                let source = source_tx_id
+                    .as_deref()
+                    .ok_or("provider message without a proven source")?;
+                message_id = store_message(&mut tx, job, source, msg).await?;
+                if message_id.is_none() {
+                    dispute.get_or_insert_with(|| intent_incident(job, "MESSAGE_INTENT_MISMATCH"));
                 }
-                last_message_uuid = Some(msg_uuid);
                 persisted += 1;
             }
-            RailFact::Credit(receipt) => {
-                let msg_uuid = last_message_uuid.clone().unwrap_or_else(|| {
-                    ensure_uuid("orb_provider_message", org_id, &receipt.message_id)
-                });
-                let dst_tx_uuid = ensure_uuid("orb_chain_transaction", org_id, &receipt.tx_id);
-                let dst_hash = normalize_hash64(&receipt.tx_id, &dst_tx_uuid);
-                let dst_blk = normalize_hash64("", &format!("dst-blk:{dst_hash}"));
-                let dst_net = destination_network(&job.route);
-                sqlx::query(
-                    "INSERT INTO orb_chain_transaction (id, org_id, network, tx_hash, height, block_hash, result, fee_asset, fee, observed_at)
-                     VALUES ($1::uuid, $2::uuid, $3, $4, 1::numeric(38,0), $5, 'CONFIRMED', $6, 0::numeric(38,0), now())
-                     ON CONFLICT (network, tx_hash) DO NOTHING",
-                )
-                .bind(&dst_tx_uuid)
-                .bind(org_id)
-                .bind(network_str(&dst_net))
-                .bind(&dst_hash)
-                .bind(&dst_blk)
-                .bind(default_fee_asset(&dst_net))
-                .execute(&mut *tx)
-                .await
-                .map_err(|e| format!("insert dst orb_chain_transaction failed: {e}"))?;
-
-                let rcpt_uuid = ensure_uuid("orb_receipt", org_id, &receipt.id);
-                let actual_str = receipt.actual.trim();
-                let fee_str = receipt.fee.trim();
-                if actual_str != "0" && !actual_str.is_empty() {
-                    sqlx::query(
-                        "INSERT INTO orb_receipt (id, org_id, intent_id, message_id, tx_id, asset, actual, fee, beneficiary, observed_at)
-                         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6, $7::numeric(38,0), $8::numeric(38,0), $9, now())
-                         ON CONFLICT (intent_id) DO NOTHING",
-                    )
-                    .bind(&rcpt_uuid)
-                    .bind(org_id)
-                    .bind(&job.intent_id)
-                    .bind(&msg_uuid)
-                    .bind(&dst_tx_uuid)
-                    .bind(&receipt.asset)
-                    .bind(actual_str)
-                    .bind(if fee_str.is_empty() { "0" } else { fee_str })
-                    .bind(&receipt.beneficiary)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(|e| format!("insert orb_receipt failed: {e}"))?;
-                }
-
-                settled = true;
-                persisted += 1;
+            RailFact::Credit(r) if credit_matches_intent(job, vault, r) => credit = Some(r),
+            RailFact::Credit(_) => {
+                dispute.get_or_insert_with(|| intent_incident(job, "CREDIT_INTENT_MISMATCH"));
             }
             RailFact::Dispute(inc) => {
-                let inc_uuid = ensure_uuid("orb_incident", org_id, &inc.id);
-                let ev_id = normalize_hash64(&inc.evidence_id, &inc_uuid);
-                sqlx::query(
-                    "INSERT INTO orb_incident (id, org_id, treasury_id, code, evidence_id, opened_at, closed)
-                     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, now(), $6)
-                     ON CONFLICT (id) DO NOTHING",
-                )
-                .bind(&inc_uuid)
-                .bind(org_id)
-                .bind(&job.treasury_id)
-                .bind(&inc.code)
-                .bind(&ev_id)
-                .bind(inc.closed)
-                .execute(&mut *tx)
-                .await
-                .map_err(|e| format!("insert orb_incident failed: {e}"))?;
-
-                recoverable = true;
-                settled = true;
-                persisted += 1;
+                dispute.get_or_insert_with(|| inc.clone());
             }
         }
     }
 
-    let next_status = if recoverable {
-        Some("RECOVERABLE")
-    } else if settled {
-        Some("COMPLETED")
-    } else if delivered_pending && matches!(job.intent_status.as_str(), "SUBMITTED" | "FINALIZED") {
-        Some("PENDING")
+    // (evidence, delivered, receipt state, transition type, intent status)
+    let verdict = if let Some(inc) = &dispute {
+        let evidence = normalize_hex32_strict(&inc.evidence_id)
+            .unwrap_or_else(|| job.source_tx.tx_hash.clone());
+        sqlx::query(
+            "INSERT INTO orb_incident (id, org_id, treasury_id, code, evidence_id, opened_at, closed)
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, now(), $6)
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(ensure_uuid("orb_incident", org_id, &inc.id))
+        .bind(org_id)
+        .bind(&job.treasury_id)
+        .bind(&inc.code)
+        .bind(&evidence)
+        .bind(inc.closed)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("insert orb_incident failed: {e}"))?;
+        persisted += 1;
+        Some((
+            evidence,
+            false,
+            "DISPUTED",
+            "orbitra.receipt.disputed.v1",
+            "RECONCILIATION_REQUIRED",
+        ))
+    } else if let (Some(r), Some(dst), Some(msg_id)) = (credit, destination, &message_id) {
+        let dst_id = store_chain_tx(&mut tx, dst).await?;
+        sqlx::query(
+            "INSERT INTO orb_receipt (id, org_id, intent_id, message_id, tx_id, asset, actual, fee, beneficiary, observed_at)
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6, $7::numeric(38,0), $8::numeric(38,0), $9, now())
+             ON CONFLICT (intent_id) DO NOTHING",
+        )
+        .bind(ensure_uuid("orb_receipt", org_id, &r.id))
+        .bind(org_id)
+        .bind(&job.intent_id)
+        .bind(msg_id)
+        .bind(&dst_id)
+        .bind(&r.asset)
+        .bind(&r.actual)
+        .bind(&r.fee)
+        .bind(&r.beneficiary)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("insert orb_receipt failed: {e}"))?;
+        insert_inbox_event(
+            &mut tx,
+            job,
+            &dst.network,
+            "sepolia-head",
+            &sha256_hex32(&[
+                b"ORBITRA/OBSERVED-CREDIT/1",
+                job.intent_id.as_bytes(),
+                dst.tx_hash.as_bytes(),
+            ]),
+            &dst.tx_hash,
+            &dst.height,
+            &dst.block_hash,
+        )
+        .await?;
+        persisted += 1;
+        // A deposit completes only on its own deposit event, which this daemon does not observe.
+        let status = if job.action == "TRANSFER" {
+            "COMPLETED"
+        } else {
+            "RECEIVED"
+        };
+        Some((
+            dst.tx_hash.clone(),
+            true,
+            "RECEIVED",
+            "orbitra.receipt.received.v1",
+            status,
+        ))
     } else {
         None
     };
 
-    if let Some(status) = next_status {
-        if status != job.intent_status {
-            sqlx::query(
-                "UPDATE orb_intent
-                 SET status = $3, revision = revision + 1
-                 WHERE org_id = $1::uuid AND id = $2::uuid",
+    let settled = verdict.is_some();
+    if let Some((evidence, delivered, receipt, receipt_type, status)) = verdict {
+        move_intent_tx(&mut tx, job, status, LIVE_INTENT_STATUSES).await?;
+        if delivered {
+            insert_job_transition(
+                &mut tx,
+                job,
+                ("delivery", job.delivery_state(), "DELIVERED"),
+                "INDEXER",
+                "orbitra.delivery.delivered.v1",
+                &evidence,
             )
-            .bind(org_id)
-            .bind(&job.intent_id)
-            .bind(status)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| format!("update orb_intent status failed: {e}"))?;
+            .await?;
         }
-    }
-
-    let mut dead_lettered = false;
-    if settled {
-        sqlx::query(
-            "UPDATE orb_outbox_job
-             SET outcome = 'CONFIRMED', lease_until = now()
-             WHERE org_id = $1::uuid AND id = $2::uuid",
-        )
-        .bind(org_id)
-        .bind(&job.job_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| format!("settle orb_outbox_job failed: {e}"))?;
-    } else if job.attempts >= DAEMON_MAX_ATTEMPTS {
-        sqlx::query(
-            "UPDATE orb_outbox_job
-             SET outcome = 'FAILED', lease_until = now()
-             WHERE org_id = $1::uuid AND id = $2::uuid",
-        )
-        .bind(org_id)
-        .bind(&job.job_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| format!("dead-letter orb_outbox_job failed: {e}"))?;
-        insert_dead_letter(
+        insert_job_transition(
             &mut tx,
-            org_id,
-            &job.job_id,
-            &job.topic,
-            job.attempts,
-            "OUTBOX_MAX_ATTEMPTS_UNSETTLED",
-            "outbox job exhausted max attempts without terminal settlement fact",
+            job,
+            ("receipt", "NONE", receipt),
+            "INDEXER",
+            receipt_type,
+            &evidence,
         )
         .await?;
-        dead_lettered = true;
+        finish_job_tx(&mut tx, &job.lease, "CONFIRMED", 0).await?;
     } else {
-        let backoff_secs =
-            i32::from(2i16.saturating_pow(u32::try_from(job.attempts.min(5)).unwrap_or(1))).min(60);
-        sqlx::query(
-            "UPDATE orb_outbox_job
-             SET due_at = now() + ($3 * interval '1 second'),
-                 lease_until = now()
-             WHERE org_id = $1::uuid AND id = $2::uuid",
-        )
-        .bind(org_id)
-        .bind(&job.job_id)
-        .bind(backoff_secs)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| format!("requeue orb_outbox_job failed: {e}"))?;
+        if job.lease.overdue && job.intent_status == "PENDING" {
+            move_intent_tx(&mut tx, job, "DELAYED", &["PENDING"]).await?;
+            insert_job_transition(
+                &mut tx,
+                job,
+                ("delivery", "PENDING", "DELAYED"),
+                "CLOCK",
+                "orbitra.delivery.delayed.v1",
+                &job.source_tx.tx_hash,
+            )
+            .await?;
+        }
+        defer_job_tx(&mut tx, &job.lease, "OUTBOX_DELIVERY_UNRESOLVED", detail).await?;
     }
-
     tx.commit()
         .await
         .map_err(|e| format!("persist commit failed: {e}"))?;
-    Ok((persisted, settled, dead_lettered))
+    Ok((persisted, settled))
 }
 
-async fn requeue_job_with_backoff(
-    pool: &PgPool,
-    org_id: &str,
-    job_id: &str,
-    topic: &str,
-    attempts: i32,
-    err_detail: &str,
-) -> Result<bool, String> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|e| format!("requeue tx begin failed: {e}"))?;
-    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
-        .bind(org_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| format!("requeue set_config failed: {e}"))?;
-    sqlx::query("SET LOCAL ROLE orbitra_runtime")
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| format!("requeue role failed: {e}"))?;
-    let dead_lettered = if attempts >= DAEMON_MAX_ATTEMPTS {
-        sqlx::query(
-            "UPDATE orb_outbox_job
-             SET outcome = 'FAILED',
-                 lease_until = now()
-             WHERE org_id = $1::uuid AND id = $2::uuid",
-        )
-        .bind(org_id)
-        .bind(job_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| format!("dead-letter update failed: {e}"))?;
-        insert_dead_letter(
-            &mut tx,
-            org_id,
-            job_id,
-            topic,
-            attempts,
-            "OUTBOX_OBSERVE_FAILED",
-            err_detail,
-        )
-        .await?;
-        true
-    } else {
-        let backoff_secs =
-            i32::from(2i16.saturating_pow(u32::try_from(attempts.min(5)).unwrap_or(1))).min(60);
-        sqlx::query(
-            "UPDATE orb_outbox_job
-             SET due_at = now() + ($3 * interval '1 second'),
-                 lease_until = now()
-             WHERE org_id = $1::uuid AND id = $2::uuid",
-        )
-        .bind(org_id)
-        .bind(job_id)
-        .bind(backoff_secs)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| format!("requeue update failed: {e}"))?;
-        false
-    };
-    tx.commit()
-        .await
-        .map_err(|e| format!("requeue commit failed: {e}"))?;
-    Ok(dead_lettered)
-}
-
-async fn insert_inbox_event(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    org_id: &str,
-    network: &NetworkId,
-    event_seed: &str,
-    payload_seed: &str,
-    height: i64,
-    position: i32,
+async fn move_intent_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    job: &LeasedJob,
+    status: &str,
+    from: &[&str],
 ) -> Result<(), String> {
-    let event_key = normalize_hash64("", event_seed);
-    let payload_hash = normalize_hash64(payload_seed, event_seed);
-    let inbox_id = deterministic_uuid("orb_inbox", &format!("{org_id}:{}", event_key));
-    sqlx::query(
-        "INSERT INTO orb_inbox (id, org_id, network, event_key, payload_hash, height, position, observed_at)
-         VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::bigint::numeric(38,0), $7, now())
-         ON CONFLICT (org_id, network, event_key) DO NOTHING",
+    let moved = sqlx::query(
+        "UPDATE orb_intent SET status = $3, revision = revision + 1 \
+         WHERE org_id = $1::uuid AND id = $2::uuid AND status = ANY($4)",
     )
-    .bind(&inbox_id)
+    .bind(&job.lease.org_id)
+    .bind(&job.intent_id)
+    .bind(status)
+    .bind(from)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| format!("update orb_intent status failed: {e}"))?;
+    if moved.rows_affected() != 1 {
+        return Err("intent is no longer awaiting delivery".to_owned());
+    }
+    Ok(())
+}
+
+async fn insert_job_transition(
+    tx: &mut Transaction<'_, Postgres>,
+    job: &LeasedJob,
+    (machine, prior, next): (&str, &str, &str),
+    actor: &str,
+    kind: &str,
+    evidence: &str,
+) -> Result<(), String> {
+    let org_id = job.lease.org_id.as_str();
+    let res = async {
+        let rev = next_transition_revision_tx(tx, org_id, &job.intent_id).await?;
+        insert_transition_tx(
+            tx,
+            org_id,
+            &job.intent_id,
+            machine,
+            prior,
+            next,
+            actor,
+            kind,
+            rev,
+            evidence,
+            0,
+        )
+        .await
+    }
+    .await;
+    res.map_err(|e| match e {
+        ProjectionError::Quarantine { reason } => reason,
+        ProjectionError::Database(e) => e,
+    })
+}
+
+/// Store the transaction if it is new and return the id of the row that holds it: the API may have
+/// stored the same hash under its own id.
+async fn store_chain_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    t: &ChainTransaction,
+) -> Result<String, String> {
+    sqlx::query(
+        "INSERT INTO orb_chain_transaction (id, org_id, network, tx_hash, height, block_hash, result, fee_asset, fee, observed_at)
+         VALUES ($1::uuid, $2::uuid, $3, $4, $5::numeric(38,0), $6, $7, $8, $9::numeric(38,0), now())
+         ON CONFLICT (network, tx_hash) DO NOTHING",
+    )
+    .bind(ensure_uuid("orb_chain_transaction", &t.org_id, &t.id))
+    .bind(&t.org_id)
+    .bind(network_str(&t.network))
+    .bind(&t.tx_hash)
+    .bind(&t.height)
+    .bind(&t.block_hash)
+    .bind(outcome_str(&t.result))
+    .bind(&t.fee_asset)
+    .bind(&t.fee)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| format!("insert orb_chain_transaction failed: {e}"))?;
+    sqlx::query_scalar(
+        "SELECT id::text FROM orb_chain_transaction \
+         WHERE org_id = $1::uuid AND network = $2 AND tx_hash = $3",
+    )
+    .bind(&t.org_id)
+    .bind(network_str(&t.network))
+    .bind(&t.tx_hash)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| format!("read orb_chain_transaction failed: {e}"))?
+    .ok_or_else(|| "transaction hash is recorded for another organization".to_owned())
+}
+
+/// Upsert the provider message. `None` = the message already belongs to another intent.
+async fn store_message(
+    tx: &mut Transaction<'_, Postgres>,
+    job: &LeasedJob,
+    source_tx_id: &str,
+    msg: &ProviderMessage,
+) -> Result<Option<String>, String> {
+    let org_id = job.lease.org_id.as_str();
+    let msg_uuid = ensure_uuid("orb_provider_message", org_id, &msg.id);
+    let message_key = normalize_hash64(&msg.message_key, &msg_uuid);
+    sqlx::query_scalar(
+        "INSERT INTO orb_provider_message (id, org_id, intent_id, route, source_tx_id, message_key, payload_hash, outcome)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7, $8)
+         ON CONFLICT (route, message_key) DO UPDATE
+         SET outcome = EXCLUDED.outcome
+         WHERE orb_provider_message.intent_id = EXCLUDED.intent_id
+         RETURNING id::text",
+    )
+    .bind(&msg_uuid)
+    .bind(org_id)
+    .bind(&job.intent_id)
+    .bind(route_str(&msg.route))
+    .bind(source_tx_id)
+    .bind(&message_key)
+    .bind(normalize_hash64(&msg.payload_hash, &message_key))
+    .bind(outcome_str(&msg.outcome))
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| format!("upsert orb_provider_message failed: {e}"))
+}
+
+/// Record an observation with everything `rewind_sqlx` needs to find and reverse its effects.
+/// `evidence` is the transaction hash, the same id the ledger postings carry.
+#[allow(clippy::too_many_arguments)]
+async fn insert_inbox_event(
+    tx: &mut Transaction<'_, Postgres>,
+    job: &LeasedJob,
+    network: &NetworkId,
+    stream: &str,
+    event_key: &str,
+    evidence: &str,
+    height: &str,
+    block_hash: &str,
+) -> Result<(), String> {
+    let org_id = job.lease.org_id.as_str();
+    sqlx::query(
+        "INSERT INTO orb_inbox (id, org_id, network, event_key, payload_hash, height, position, observed_at, evidence_digest, block_hash, subject_id, treasury_id, stream)
+         VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::numeric(38,0), 0, now(), $5, $7, $8::uuid, $9::uuid, $10)
+         ON CONFLICT (org_id, network, event_key) DO UPDATE
+         SET rewound_by = NULL, generation = orb_inbox.generation + 1, height = EXCLUDED.height,
+             block_hash = EXCLUDED.block_hash, observed_at = EXCLUDED.observed_at
+         WHERE orb_inbox.rewound_by IS NOT NULL AND orb_inbox.payload_hash = EXCLUDED.payload_hash",
+    )
+    .bind(deterministic_uuid("orb_inbox", &format!("{org_id}:{event_key}")))
     .bind(org_id)
     .bind(network_str(network))
-    .bind(&event_key)
-    .bind(&payload_hash)
-    .bind(height.max(0))
-    .bind(position.max(0))
+    .bind(event_key)
+    .bind(evidence)
+    .bind(height)
+    .bind(block_hash)
+    .bind(&job.intent_id)
+    .bind(&job.treasury_id)
+    .bind(stream)
     .execute(&mut **tx)
     .await
     .map_err(|e| format!("insert orb_inbox failed: {e}"))?;
@@ -5023,6 +5423,8 @@ async fn insert_inbox_event(
 }
 
 struct StrictRailEnv {
+    vault_evm: [u8; 20],
+    reference_deposit_evm: [u8; 20],
     lz_sepolia_oft: String,
     axelar_epoch: [u8; 32],
     axelar_registration: Option<ManagerVerificationReport>,
@@ -5077,7 +5479,13 @@ fn parse_strict_rail_env(
         }
         _ => return Err("Axelar registration env set must be complete (SALT, STELLAR_TOKEN, STELLAR_MANAGER, SEPOLIA_TOKEN, SEPOLIA_MANAGER)".to_owned()),
     };
+    let nonzero20 = |k: &str| match evm20(k)? {
+        Some(a) if a == [0u8; 20] => Err(format!("{k} must not be the zero address")),
+        a => Ok(a.unwrap_or_default()),
+    };
     Ok(StrictRailEnv {
+        vault_evm: nonzero20("ORBITRA_VAULT_EVM")?,
+        reference_deposit_evm: nonzero20("ORBITRA_REFERENCE_DEPOSIT_EVM")?,
         lz_sepolia_oft,
         axelar_epoch,
         axelar_registration,
@@ -5478,8 +5886,8 @@ mod tests {
             iris_base_url: String::new(),
             lz_scan_base_url: String::new(),
             axelarscan_base_url: String::new(),
-            vault_evm: DEFAULT_LOCAL_VAULT_EVM,
-            reference_deposit_evm: DEFAULT_REFERENCE_DEPOSIT_EVM,
+            vault_evm: [0x22; 20],
+            reference_deposit_evm: [0x34; 20],
             lz_oft_contract: String::new(),
             lz_stellar_endpoint: DEFAULT_LZ_ENDPOINT_STELLAR.to_owned(),
             axelar_its_gateway: DEFAULT_AXELAR_ITS_STELLAR.to_owned(),
@@ -5556,8 +5964,8 @@ mod tests {
             iris_base_url: base.clone(),
             lz_scan_base_url: base.clone(),
             axelarscan_base_url: base.clone(),
-            vault_evm: DEFAULT_LOCAL_VAULT_EVM,
-            reference_deposit_evm: DEFAULT_REFERENCE_DEPOSIT_EVM,
+            vault_evm: [0x22; 20],
+            reference_deposit_evm: [0x34; 20],
             lz_oft_contract: "CDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAF7D".to_owned(),
             lz_stellar_endpoint: DEFAULT_LZ_ENDPOINT_STELLAR.to_owned(),
             axelar_its_gateway: DEFAULT_AXELAR_ITS_STELLAR.to_owned(),
@@ -5593,7 +6001,7 @@ mod tests {
         };
 
         let cctp_facts = cfg
-            .observe_transaction(None, &RouteId::CctpStellarSepoliaUsdcV1, &src_tx)
+            .observe_transaction(None, &RouteId::CctpStellarSepoliaUsdcV1, &src_tx, None)
             .await
             .expect("cctp observe");
         assert!(cctp_facts
@@ -5601,7 +6009,7 @@ mod tests {
             .any(|f| matches!(f, RailFact::Message(_, _))));
 
         let oft_facts = cfg
-            .observe_transaction(None, &RouteId::OftStellarSepoliaOrblzV1, &src_tx)
+            .observe_transaction(None, &RouteId::OftStellarSepoliaOrblzV1, &src_tx, None)
             .await
             .expect("oft observe");
         assert!(oft_facts
@@ -5609,7 +6017,7 @@ mod tests {
             .any(|f| matches!(f, RailFact::Message(_, _))));
 
         let its_facts = cfg
-            .observe_transaction(None, &RouteId::ItsStellarSepoliaOrbaxV1, &src_tx)
+            .observe_transaction(None, &RouteId::ItsStellarSepoliaOrbaxV1, &src_tx, None)
             .await
             .expect("its observe");
         assert!(its_facts
@@ -5701,8 +6109,8 @@ mod tests {
             iris_base_url: String::new(),
             lz_scan_base_url: String::new(),
             axelarscan_base_url: String::new(),
-            vault_evm: DEFAULT_LOCAL_VAULT_EVM,
-            reference_deposit_evm: DEFAULT_REFERENCE_DEPOSIT_EVM,
+            vault_evm: [0x22; 20],
+            reference_deposit_evm: [0x34; 20],
             lz_oft_contract: String::new(),
             lz_stellar_endpoint: DEFAULT_LZ_ENDPOINT_STELLAR.to_owned(),
             axelar_its_gateway: DEFAULT_AXELAR_ITS_STELLAR.to_owned(),
@@ -5846,17 +6254,33 @@ mod tests {
         );
         tx.commit().await.unwrap();
 
-        let dlq = requeue_job_with_backoff(
-            pg.pool(),
-            org_id,
-            job_id,
-            "observe",
-            DAEMON_MAX_ATTEMPTS,
-            "upstream postgres://secret@host failed",
+        let mut tx1 = pg.pool().begin().await.unwrap();
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org_id)
+            .execute(&mut *tx1)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_until, attempts, outcome) \
+             VALUES ($1::uuid, $2::uuid, 'observe', $3, $1::uuid, now(), now(), 8, 'PENDING') ON CONFLICT DO NOTHING",
         )
+        .bind(job_id)
+        .bind(org_id)
+        .bind(format!("0x{}", "d2".repeat(32)))
+        .execute(&mut *tx1)
         .await
-        .expect("dead letter");
-        assert!(dlq);
+        .unwrap();
+        tx1.commit().await.unwrap();
+        let lease = JobLease {
+            org_id: org_id.to_owned(),
+            job_id: job_id.to_owned(),
+            topic: "observe".to_owned(),
+            attempts: 8,
+            overdue: true,
+        };
+        requeue_job(pg.pool(), &lease, "upstream postgres://secret@host failed")
+            .await
+            .expect("dead letter");
 
         let mut tx2 = pg.pool().begin().await.expect("begin dlq read tx");
         sqlx::query("SELECT set_config('orbitra.org', $1, true)")
@@ -6752,5 +7176,937 @@ mod tests {
             load_pre_burn_evidence(pg.pool(), &src).await.unwrap(),
             Some(PreBurn::Contested)
         );
+        // it was submitted but failed on chain: nothing left the treasury
+        let mut db = pg.pool().begin().await.unwrap();
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org)
+            .execute(&mut *db)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE orb_preparation SET closed = true, tx_hash = $1, projection_state = 'FAILED' WHERE id = '00000000-0000-4000-8000-00000000c512'")
+            .bind(format!("0x{}", "c2".repeat(32)))
+            .execute(&mut *db)
+            .await
+            .unwrap();
+        db.commit().await.unwrap();
+        assert!(matches!(
+            load_pre_burn_evidence(pg.pool(), &src).await.unwrap(),
+            Some(PreBurn::Snapshot { .. })
+        ));
+    }
+
+    // ---- OBSfix: one dispatched intent observed end to end through the daemon cycle ----
+
+    const OBS_GROSS: i128 = 25_000_000; // 2.5 USDC in 7-decimal Stellar units
+    const OBS_VAULT: [u8; 20] = [0xcd; 20];
+    const OBS_REFERENCE: [u8; 20] = [0xab; 20];
+    const OBS_BENEFICIARY: [u8; 20] = [0x66; 20];
+    const OBS_LEDGER: u64 = 1_234_567;
+    const OBS_USDC: &str =
+        "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+    const OBS_SEPOLIA_USDC: &str =
+        "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
+
+    /// Rows of one organization, all ids derived from `tag` so tests can share a database.
+    struct ObsCase {
+        tag: u8,
+        org: String,
+        contract: [u8; 32],
+        digest: String,
+        tx_hash: String,
+        dst_hash: String,
+    }
+
+    impl ObsCase {
+        fn new(tag: u8) -> Self {
+            Self {
+                tag,
+                org: format!("00000000-0000-4000-8000-0000000b{tag:02x}00"),
+                contract: [tag; 32],
+                digest: format!("0x{:02x}{}", tag, "d1".repeat(31)),
+                tx_hash: format!("0x{:02x}{}", tag, "5a".repeat(31)),
+                dst_hash: format!("0x{:02x}{}", tag, "9b".repeat(31)),
+            }
+        }
+
+        fn id(&self, n: u8) -> String {
+            format!("00000000-0000-4000-8000-0000000b{:02x}{n:02x}", self.tag)
+        }
+
+        fn treasury(&self) -> String {
+            self.id(1)
+        }
+
+        fn intent(&self) -> String {
+            self.id(6)
+        }
+
+        fn job(&self) -> String {
+            self.id(8)
+        }
+
+        fn cfg(&self, base: &str) -> DaemonConfig {
+            DaemonConfig {
+                database_url: String::new(),
+                discovery_database_url: None,
+                org_ids: vec![self.org.clone()],
+                worker_id: "obs".to_owned(),
+                poll_secs: 1,
+                once: true,
+                soroban_rpc_url: base.to_owned(),
+                sepolia_rpc_url: base.to_owned(),
+                iris_base_url: base.to_owned(),
+                lz_scan_base_url: base.to_owned(),
+                axelarscan_base_url: base.to_owned(),
+                vault_evm: OBS_VAULT,
+                reference_deposit_evm: OBS_REFERENCE,
+                lz_oft_contract: String::new(),
+                lz_stellar_endpoint: DEFAULT_LZ_ENDPOINT_STELLAR.to_owned(),
+                axelar_its_gateway: DEFAULT_AXELAR_ITS_STELLAR.to_owned(),
+                axelar_token_id: [0x11; 32],
+                lz_sepolia_oft: String::new(),
+                axelar_epoch: [0u8; 32],
+                axelar_registration: None,
+                request_timeout: Duration::from_secs(3),
+            }
+        }
+    }
+
+    async fn obs_pool() -> PgPool {
+        let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
+            .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
+        let pg = crate::pg::PgIndexerStore::connect(&db_url).await.unwrap();
+        pg.ensure_schema().await.unwrap();
+        pg.pool().clone()
+    }
+
+    async fn obs_tx<'a>(pool: &PgPool, c: &ObsCase) -> Transaction<'a, Postgres> {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(&c.org)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx
+    }
+
+    /// Run one statement as the tenant; `$1` is the organization.
+    async fn obs_exec(pool: &PgPool, c: &ObsCase, sql: &'static str) {
+        let mut tx = obs_tx(pool, c).await;
+        sqlx::query(sql)
+            .bind(&c.org)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// One text value read as the tenant; `$1` is the organization. NULL or no row is "".
+    async fn obs_text(pool: &PgPool, c: &ObsCase, sql: &'static str) -> String {
+        let mut tx = obs_tx(pool, c).await;
+        let v: Option<Option<String>> = sqlx::query_scalar(sql)
+            .bind(&c.org)
+            .fetch_optional(&mut *tx)
+            .await
+            .unwrap();
+        v.flatten().unwrap_or_default()
+    }
+
+    const OBS_STATUS: &str = "SELECT status FROM orb_intent WHERE org_id = $1::uuid";
+    const OBS_JOB: &str = "SELECT outcome FROM orb_outbox_job WHERE org_id = $1::uuid";
+
+    /// State the API leaves after submit plus the applied DISPATCH preparation: chain row under the
+    /// API's own id with height 0, one intent-keyed job, a 7-decimal pre-burn snapshot of 5 USDC.
+    async fn obs_seed(pool: &PgPool, c: &ObsCase, route: &str, action: &str, dest_asset: &str) {
+        sqlx::query(
+            "INSERT INTO orb_organization (id, name, created_at) VALUES ($1::uuid, 'Obs', now())",
+        )
+        .bind(&c.org)
+        .execute(pool)
+        .await
+        .unwrap();
+        let mut tx = obs_tx(pool, c).await;
+        let mut signer = [0x51; 32];
+        signer[0] = c.tag;
+        let signer = encode_account_test(signer);
+        let contract = encode_contract_test(c.contract);
+        let h = |b: u8| format!("0x{:02x}{}", c.tag, format!("{b:02x}").repeat(31));
+        let beneficiary = hex_encode_prefixed(&OBS_BENEFICIARY);
+        for sql in [
+            format!("INSERT INTO orb_user (id, org_id, wallet, role, enabled) VALUES ('{}', '{}', '{signer}', 'ADMIN', true)", c.id(2), c.org),
+            format!("INSERT INTO orb_treasury (id, org_id, name, contract, epoch, paused, created_at) VALUES ('{}', '{}', 'T', '{contract}', '{}', false, now())", c.treasury(), c.org, h(1)),
+            format!("INSERT INTO orb_account_binding (id, org_id, treasury_id, network, address, verified_at, enabled) VALUES ('{}', '{}', '{}', 'stellar:testnet', '{signer}', now(), true)", c.id(3), c.org, c.treasury()),
+            format!("INSERT INTO orb_policy_version (id, org_id, treasury_id, version, rules, digest, state) VALUES ('{}', '{}', '{}', 1, '{{\"start\":0,\"end\":0,\"threshold\":1,\"asset\":\"x\",\"daily\":\"1\",\"perIntent\":\"1\",\"exposure\":\"1\"}}'::jsonb, '{}', 'DRAFT')", c.id(4), c.org, c.treasury(), h(2)),
+            format!("INSERT INTO orb_quote (id, org_id, treasury_id, account_id, route, asset, gross, beneficiary, action, destination_asset, fee, fee_cap, native_asset, native_cap, minimum, expires_at, snapshot) VALUES ('{}', '{}', '{}', '{}', '{route}', '{OBS_USDC}', {OBS_GROSS}, '{beneficiary}', '{action}', '{dest_asset}', 25000, 50000, 'stellar:testnet/native/XLM', 100000, 2490000, now() + interval '1 day', '{}')", c.id(5), c.org, c.treasury(), c.id(3), h(3)),
+            format!("INSERT INTO orb_intent (id, org_id, treasury_id, quote_id, policy_id, proposer_id, nonce, digest, deadline, status, revision) VALUES ('{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}', now() + interval '1 day', 'PENDING', 0)", c.intent(), c.org, c.treasury(), c.id(5), c.id(4), c.id(2), h(4), c.digest),
+            format!("INSERT INTO orb_preparation (id, org_id, subject_id, treasury_id, phase, signer, network, nonce, digest, unsigned_bytes, expires_at, tx_hash, closed, status, action_kind, action_payload, projection_state) VALUES ('{}', '{}', '{}', '{}', 'DISPATCH', '{signer}', 'stellar:testnet', '{}', decode(substr('{}', 3), 'hex'), 'XDR'::bytea, now() + interval '1 hour', '{}', true, 'SUBMITTED', 'INTENT_PHASE', '{{}}'::jsonb, 'APPLIED')", c.id(7), c.org, c.intent(), c.treasury(), h(5), c.digest, c.tx_hash),
+            format!("INSERT INTO orb_burn_snapshot (preparation_id, org_id, burner, asset, balance, ledger_seq) VALUES ('{}', '{}', '{contract}', '{OBS_USDC}', 50000000, 7)", c.id(7), c.org),
+            format!("INSERT INTO orb_chain_transaction (id, org_id, network, tx_hash, height, block_hash, result, fee_asset, fee, observed_at) VALUES ('{}', '{}', 'stellar:testnet', '{}', 0, '{ZERO_HASH64}', 'PENDING', 'stellar:testnet/native/XLM', 0, now())", c.id(9), c.org, c.tx_hash),
+            format!("INSERT INTO orb_outbox_job (id, org_id, topic, dedup, subject_id, due_at, lease_until, attempts, outcome) VALUES ('{}', '{}', 'observe.source', '{}', '{}', now(), now(), 0, 'PENDING')", c.job(), c.org, h(6), c.intent()),
+        ] {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(sql.clone()))
+                .execute(&mut *tx)
+                .await
+                .unwrap_or_else(|e| panic!("{sql}: {e}"));
+        }
+        tx.commit().await.unwrap();
+    }
+
+    /// Loopback server answering each request by its content.
+    async fn obs_serve(h: impl Fn(&str) -> Value + Send + 'static) -> String {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let (mut s, _) = l.accept().await.unwrap();
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 8192];
+                loop {
+                    let n = s.read(&mut chunk).await.unwrap_or(0);
+                    buf.extend_from_slice(&chunk[..n]);
+                    let txt = String::from_utf8_lossy(&buf).to_ascii_lowercase();
+                    let done = txt.find("\r\n\r\n").is_some_and(|i| {
+                        let len = txt[..i]
+                            .split("content-length:")
+                            .nth(1)
+                            .and_then(|r| r.lines().next()?.trim().parse::<usize>().ok())
+                            .unwrap_or(0);
+                        buf.len() >= i + 4 + len
+                    });
+                    if done || n == 0 {
+                        break;
+                    }
+                }
+                let body = h(&String::from_utf8_lossy(&buf)).to_string();
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(reply.as_bytes()).await;
+                let _ = s.shutdown().await;
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    /// Meta of a transaction whose treasury emitted `Dispatched { digest, gross, route }`.
+    fn dispatched_meta(contract: [u8; 32], digest: &str, gross: i128) -> TransactionMeta {
+        use stellar_xdr::curr::{
+            ContractEventBody, Int128Parts, ScMap, ScMapEntry, ScSymbol, ScVal,
+        };
+        let sym = |s: &str| ScVal::Symbol(ScSymbol(s.try_into().unwrap()));
+        let entry = |k: &str, val: ScVal| ScMapEntry { key: sym(k), val };
+        let mut meta = build_test_meta_with_event(contract);
+        let TransactionMeta::V3(v3) = &mut meta else {
+            unreachable!()
+        };
+        let soroban = v3.soroban_meta.as_mut().unwrap();
+        let mut ev = soroban.events[0].clone();
+        let ContractEventBody::V0(body) = &mut ev.body;
+        body.topics = vec![sym("orb1"), sym("Dispatched")].try_into().unwrap();
+        let digest = axelar_parse_hex32(digest).unwrap().to_vec();
+        body.data = ScVal::Map(Some(ScMap(
+            vec![
+                entry("digest", ScVal::Bytes(digest.try_into().unwrap())),
+                entry(
+                    "gross",
+                    ScVal::I128(Int128Parts {
+                        hi: (gross >> 64) as i64,
+                        lo: gross as u64,
+                    }),
+                ),
+                entry("route", ScVal::U32(1)),
+            ]
+            .try_into()
+            .unwrap(),
+        )));
+        soroban.events = vec![ev].try_into().unwrap();
+        meta
+    }
+
+    /// Chain and provider state for a genuine CCTP dispatch of `c`, minted by an unknown relayer.
+    #[derive(Clone)]
+    struct ObsWorld {
+        /// Digest in the source transaction's `Dispatched` event.
+        dispatched: String,
+        /// Gross in that event.
+        gross: i128,
+        contract: [u8; 32],
+        digest: String,
+        tx_hash: String,
+        dst_hash: String,
+        /// getTransaction status of the source transaction.
+        source_status: &'static str,
+        minted: bool,
+    }
+
+    impl ObsWorld {
+        fn of(c: &ObsCase) -> Self {
+            Self {
+                dispatched: c.digest.clone(),
+                gross: OBS_GROSS,
+                contract: c.contract,
+                digest: c.digest.clone(),
+                tx_hash: c.tx_hash.clone(),
+                dst_hash: c.dst_hash.clone(),
+                source_status: "SUCCESS",
+                minted: true,
+            }
+        }
+
+        fn burn_message(&self) -> Vec<u8> {
+            use orbitra_rail_cctp::message as m;
+            let hook = m::Orb1Hook {
+                digest: axelar_parse_hex32(&self.digest).unwrap(),
+                beneficiary: OBS_BENEFICIARY,
+                reference_deposit: OBS_REFERENCE,
+                minimum: 2_490_000,
+            };
+            let body = m::BurnBody {
+                version: 1,
+                burn_token: m::stellar_usdc_sac_b32().unwrap(),
+                mint_recipient: m::evm_to_bytes32(OBS_VAULT),
+                amount: 2_500_000,
+                message_sender: self.contract,
+                max_fee: 5_000,
+                fee_executed: 2_500,
+                expiration_block: 0,
+                hook_data: hook.encode().unwrap().to_vec(),
+            };
+            m::encode_v2(&m::CctpV2Message {
+                version: 1,
+                source_domain: 27,
+                destination_domain: 0,
+                nonce: [self.contract[0]; 32],
+                sender: m::stellar_messenger_b32().unwrap(),
+                recipient: m::sepolia_messenger_b32().unwrap(),
+                destination_caller: m::evm_to_bytes32(OBS_VAULT),
+                min_finality_threshold: 2000,
+                finality_threshold_executed: 2000,
+                message_body: body.encode().unwrap(),
+                body,
+            })
+            .unwrap()
+        }
+
+        async fn serve(self) -> String {
+            use orbitra_rail_cctp::message as m;
+            use stellar_xdr::curr::{Int128Parts, ScVal};
+            let reads = std::sync::atomic::AtomicUsize::new(0);
+            let nonce = format!("0x{}", hex_lower(&[self.contract[0]; 32]));
+            let topic = |a: &str| format!("0x{}{}", "00".repeat(12), a.trim_start_matches("0x"));
+            let vault = topic(&hex_encode_prefixed(&OBS_VAULT));
+            let received = json!({
+                "address": m::SEPOLIA_TRANSMITTER, "transactionHash": self.dst_hash, "data": "0x",
+                "topics": ["0xff48c13eda96b1cceacc6b9edeedc9e9db9d6226afbc30146b720c19d3addb1c", vault, nonce, format!("0x{:064x}", 2000)]
+            });
+            let mint = json!({
+                "address": m::SEPOLIA_MESSENGER,
+                "topics": ["0x50c55e915134d457debfa58eb6f4342956f8b0616d51a89a3659360178e1ab63", vault, topic(m::SEPOLIA_USDC_ERC20)],
+                "data": format!("0x{:064x}{:064x}", 2_497_500u128, 2_500u128)
+            });
+            let message = format!("0x{}", hex_lower(&self.burn_message()));
+            let meta = base64_encode_test(
+                &dispatched_meta(self.contract, &self.dispatched, self.gross)
+                    .to_xdr(Limits::none())
+                    .unwrap(),
+            );
+            let ok = |r: Value| json!({"jsonrpc": "2.0", "id": 1, "result": r});
+            obs_serve(move |req| {
+                if req.contains("/v2/messages/27") {
+                    json!({"messages": [{
+                        "status": "complete", "attestation": format!("0x{}", "ab".repeat(65)),
+                        "message": message, "eventNonce": nonce,
+                        "decodedMessage": {"decodedMessageBody": {"amount": "2500000", "maxFee": "5000", "mintRecipient": vault}}
+                    }]})
+                } else if req.contains("getTransaction\"") {
+                    ok(json!({
+                        "status": self.source_status, "txHash": self.tx_hash.trim_start_matches("0x"),
+                        "ledger": OBS_LEDGER, "resultMetaXdr": meta
+                    }))
+                } else if req.contains("getLedgers") {
+                    ok(json!({"ledgers": [{"sequence": OBS_LEDGER, "hash": "7e".repeat(32)}]}))
+                } else if req.contains("getLatestLedger") {
+                    ok(json!({"sequence": OBS_LEDGER + 10, "id": "55".repeat(32)}))
+                } else if req.contains("simulateTransaction") {
+                    // The rail reads the balance first, then the allowance left to the messenger.
+                    let n = reads.fetch_add(1, Ordering::Relaxed);
+                    let v = ScVal::I128(Int128Parts {
+                        hi: 0,
+                        lo: if n.is_multiple_of(2) { 25_000_000 } else { 0 },
+                    });
+                    let xdr = base64_encode_test(&v.to_xdr(Limits::none()).unwrap());
+                    ok(json!({"results": [{"xdr": xdr}]}))
+                } else if req.contains("eth_getLogs") {
+                    ok(if self.minted { json!([received]) } else { json!([]) })
+                } else if req.contains("eth_getTransactionReceipt") {
+                    ok(json!({
+                        "status": "0x1", "blockNumber": "0x7270e0",
+                        "blockHash": format!("0x{}", "66".repeat(32)), "logs": [received, mint]
+                    }))
+                } else if req.contains("eth_getBlockByNumber") {
+                    ok(json!({"number": "0x7270e0", "hash": format!("0x{}", "66".repeat(32))}))
+                } else {
+                    json!({"jsonrpc": "2.0", "id": 1, "result": null})
+                }
+            })
+            .await
+        }
+    }
+
+    async fn obs_cycle(pool: &PgPool, c: &ObsCase, world: ObsWorld) -> DaemonCycleReport {
+        let cfg = c.cfg(&world.serve().await);
+        run_sync_cycle_with_discovery(pool, None, &reqwest::Client::new(), &cfg)
+            .await
+            .unwrap_or_else(|e| panic!("daemon cycle ended: {e}"))
+    }
+
+    const CCTP_OUT: &str = "cctp-stellar-sepolia-usdc-v1";
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_genuine_cctp_mint_is_received_with_real_evidence() {
+        let pool = obs_pool().await;
+        let c = ObsCase::new(0x11);
+        obs_seed(&pool, &c, CCTP_OUT, "REFERENCE_DEPOSIT", OBS_SEPOLIA_USDC).await;
+        let r = obs_cycle(&pool, &c, ObsWorld::of(&c)).await;
+        assert_eq!(r.jobs_settled, 1, "{r:?}");
+        // Received, not completed: the deposit itself has not been observed.
+        assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "RECEIVED");
+        assert_eq!(obs_text(&pool, &c, OBS_JOB).await, "CONFIRMED");
+        // The message points at the row the API stored, whatever id it has.
+        assert_eq!(
+            obs_text(
+                &pool,
+                &c,
+                "SELECT source_tx_id::text FROM orb_provider_message WHERE org_id = $1::uuid"
+            )
+            .await,
+            c.id(9)
+        );
+        // The receipt points at the real destination transaction and block.
+        assert_eq!(
+            obs_text(&pool, &c, "SELECT t.tx_hash || ' ' || t.height || ' ' || t.block_hash || ' ' || r.actual || ' ' || r.fee FROM orb_receipt r JOIN orb_chain_transaction t ON t.id = r.tx_id WHERE r.org_id = $1::uuid").await,
+            format!("{} 7500000 0x{} 2497500 2500", c.dst_hash, "66".repeat(32))
+        );
+        // Both observations carry what a rewind needs.
+        assert_eq!(
+            obs_text(&pool, &c, "SELECT string_agg(concat_ws(' ', stream, height, evidence_digest, block_hash, subject_id, treasury_id), '|' ORDER BY stream DESC) FROM orb_inbox WHERE org_id = $1::uuid").await,
+            format!(
+                "soroban-ledger {OBS_LEDGER} {} 0x{} {i} {t}|sepolia-head 7500000 {} 0x{} {i} {t}",
+                c.tx_hash, "7e".repeat(32), c.dst_hash, "66".repeat(32),
+                i = c.intent(), t = c.treasury()
+            )
+        );
+        assert_eq!(
+            obs_text(&pool, &c, "SELECT string_agg(machine || ':' || prior || '>' || next, ' ' ORDER BY revision) FROM orb_transition WHERE org_id = $1::uuid").await,
+            "delivery:PENDING>DELIVERED receipt:NONE>RECEIVED"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_one_failing_job_does_not_stop_the_others() {
+        let pool = obs_pool().await;
+        let (broken, good) = (ObsCase::new(0x12), ObsCase::new(0x13));
+        obs_seed(
+            &pool,
+            &broken,
+            CCTP_OUT,
+            "REFERENCE_DEPOSIT",
+            OBS_SEPOLIA_USDC,
+        )
+        .await;
+        obs_seed(
+            &pool,
+            &good,
+            CCTP_OUT,
+            "REFERENCE_DEPOSIT",
+            OBS_SEPOLIA_USDC,
+        )
+        .await;
+        // The broken intent's hash is recorded by the good organization: it cannot be stored twice.
+        obs_exec(
+            &pool,
+            &broken,
+            "DELETE FROM orb_chain_transaction WHERE org_id = $1::uuid",
+        )
+        .await;
+        let mut tx = obs_tx(&pool, &good).await;
+        sqlx::query("INSERT INTO orb_chain_transaction (id, org_id, network, tx_hash, height, block_hash, result, fee_asset, fee, observed_at) VALUES (gen_random_uuid(), $1::uuid, 'stellar:testnet', $2, 0, $3, 'PENDING', 'stellar:testnet/native/XLM', 0, now())")
+            .bind(&good.org).bind(&broken.tx_hash).bind(ZERO_HASH64).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        let mut cfg = good.cfg(&ObsWorld::of(&good).serve().await);
+        cfg.org_ids = vec![broken.org.clone(), good.org.clone()];
+        // Both sources are already proven, so the broken job fails while storing its result.
+        for c in [&broken, &good] {
+            let (jobs, _) = lease_due_jobs(&pool, &c.org).await.unwrap();
+            let job = &jobs[0];
+            let mut tx = begin_runtime_tx(&pool, &c.org).await.unwrap();
+            insert_inbox_event(
+                &mut tx,
+                job,
+                &NetworkId::StellarTestnet,
+                "soroban-ledger",
+                &source_event_key(job),
+                &c.tx_hash,
+                &OBS_LEDGER.to_string(),
+                &format!("0x{}", "7e".repeat(32)),
+            )
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            obs_exec(&pool, c, OBS_MAKE_DUE).await;
+        }
+        let r = run_sync_cycle_with_discovery(&pool, None, &reqwest::Client::new(), &cfg)
+            .await
+            .unwrap();
+        assert_eq!((r.orgs_failed, r.jobs_requeued, r.jobs_settled), (0, 1, 1));
+        assert_eq!(obs_text(&pool, &broken, OBS_JOB).await, "PENDING");
+        assert_eq!(obs_text(&pool, &broken, OBS_STATUS).await, "PENDING");
+        assert_eq!(obs_text(&pool, &good, OBS_STATUS).await, "RECEIVED");
+    }
+
+    const OBS_MAKE_DUE: &str =
+        "UPDATE orb_outbox_job SET due_at = now(), lease_until = now() WHERE org_id = $1::uuid";
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_foreign_source_transaction_goes_to_reconciliation() {
+        let pool = obs_pool().await;
+        for (tag, digest, gross) in [(0x14, Some("ee"), OBS_GROSS), (0x1c, None, OBS_GROSS - 10)] {
+            let c = ObsCase::new(tag);
+            obs_seed(&pool, &c, CCTP_OUT, "REFERENCE_DEPOSIT", OBS_SEPOLIA_USDC).await;
+            // A real, successful dispatch with a genuine mint, but of another intent or amount.
+            let mut world = ObsWorld::of(&c);
+            if let Some(b) = digest {
+                world.dispatched = format!("0x{}", b.repeat(32));
+            }
+            world.gross = gross;
+            let r = obs_cycle(&pool, &c, world).await;
+            assert_eq!(r.jobs_settled, 1);
+            assert_eq!(
+                obs_text(&pool, &c, OBS_STATUS).await,
+                "RECONCILIATION_REQUIRED"
+            );
+            assert_eq!(
+                obs_text(
+                    &pool,
+                    &c,
+                    "SELECT code || ' ' || evidence_id FROM orb_incident WHERE org_id = $1::uuid"
+                )
+                .await,
+                format!("SOURCE_INTENT_MISMATCH {}", c.tx_hash)
+            );
+            assert_eq!(
+                obs_text(
+                    &pool,
+                    &c,
+                    "SELECT count(*)::text FROM orb_receipt WHERE org_id = $1::uuid"
+                )
+                .await,
+                "0"
+            );
+            assert_eq!(
+                obs_text(
+                    &pool,
+                    &c,
+                    "SELECT count(*)::text FROM orb_inbox WHERE org_id = $1::uuid"
+                )
+                .await,
+                "0"
+            );
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_late_delivery_is_unresolved_then_observed_again() {
+        let pool = obs_pool().await;
+        let c = ObsCase::new(0x15);
+        obs_seed(&pool, &c, CCTP_OUT, "REFERENCE_DEPOSIT", OBS_SEPOLIA_USDC).await;
+        let mut waiting = ObsWorld::of(&c);
+        waiting.minted = false;
+        // Many attempts are not a deadline.
+        obs_exec(
+            &pool,
+            &c,
+            "UPDATE orb_outbox_job SET attempts = 40 WHERE org_id = $1::uuid",
+        )
+        .await;
+        obs_cycle(&pool, &c, waiting.clone()).await;
+        assert_eq!(obs_text(&pool, &c, OBS_JOB).await, "PENDING");
+        assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "PENDING");
+        // Past the deadline: unresolved and delayed, never failed.
+        obs_exec(&pool, &c, "UPDATE orb_preparation SET submitted_at = now() - interval '31 minutes' WHERE org_id = $1::uuid").await;
+        obs_exec(&pool, &c, OBS_MAKE_DUE).await;
+        let r = obs_cycle(&pool, &c, waiting).await;
+        assert_eq!(r.dead_lettered, 1);
+        assert_eq!(obs_text(&pool, &c, OBS_JOB).await, "UNKNOWN");
+        assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "DELAYED");
+        assert_eq!(
+            obs_text(
+                &pool,
+                &c,
+                "SELECT error_code FROM orb_dead_letter WHERE org_id = $1::uuid"
+            )
+            .await,
+            "OUTBOX_DELIVERY_UNRESOLVED"
+        );
+        // The mint arrives after the RPC dropped the source transaction: the stored proof is enough.
+        obs_exec(&pool, &c, OBS_MAKE_DUE).await;
+        let mut late = ObsWorld::of(&c);
+        late.source_status = "NOT_FOUND";
+        obs_cycle(&pool, &c, late).await;
+        assert_eq!(obs_text(&pool, &c, OBS_JOB).await, "CONFIRMED");
+        assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "RECEIVED");
+        assert_eq!(
+            obs_text(&pool, &c, "SELECT string_agg(machine || ':' || prior || '>' || next, ' ' ORDER BY revision) FROM orb_transition WHERE org_id = $1::uuid").await,
+            "delivery:PENDING>DELAYED delivery:DELAYED>DELIVERED receipt:NONE>RECEIVED"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_dispatch_gets_a_job_when_the_intent_job_already_ended() {
+        let pool = obs_pool().await;
+        let c = ObsCase::new(0x16);
+        obs_seed(&pool, &c, CCTP_OUT, "REFERENCE_DEPOSIT", OBS_SEPOLIA_USDC).await;
+        obs_exec(
+            &pool,
+            &c,
+            "UPDATE orb_outbox_job SET outcome = 'FAILED' WHERE org_id = $1::uuid",
+        )
+        .await;
+        obs_cycle(&pool, &c, ObsWorld::of(&c)).await;
+        assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "RECEIVED");
+        assert_eq!(
+            obs_text(&pool, &c, "SELECT string_agg(outcome, ' ' ORDER BY row_no) FROM orb_outbox_job WHERE org_id = $1::uuid").await,
+            "FAILED CONFIRMED"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_unapplied_or_unfinal_source_is_never_credited() {
+        let pool = obs_pool().await;
+        let c = ObsCase::new(0x17);
+        obs_seed(&pool, &c, CCTP_OUT, "REFERENCE_DEPOSIT", OBS_SEPOLIA_USDC).await;
+        // Submitted by a client, not yet verified by the preparation observer.
+        obs_exec(
+            &pool,
+            &c,
+            "UPDATE orb_preparation SET projection_state = 'UNAPPLIED' WHERE org_id = $1::uuid",
+        )
+        .await;
+        obs_cycle(&pool, &c, ObsWorld::of(&c)).await;
+        assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "PENDING");
+        obs_exec(
+            &pool,
+            &c,
+            "UPDATE orb_preparation SET projection_state = 'APPLIED' WHERE org_id = $1::uuid",
+        )
+        .await;
+        for status in ["NOT_FOUND", "FAILED"] {
+            obs_exec(&pool, &c, OBS_MAKE_DUE).await;
+            let mut world = ObsWorld::of(&c);
+            world.source_status = status;
+            obs_cycle(&pool, &c, world).await;
+            assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "PENDING", "{status}");
+            assert_eq!(obs_text(&pool, &c, OBS_JOB).await, "PENDING", "{status}");
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_rewind_reverses_what_the_daemon_observed() {
+        let pool = obs_pool().await;
+        let c = ObsCase::new(0x18);
+        obs_seed(&pool, &c, CCTP_OUT, "REFERENCE_DEPOSIT", OBS_SEPOLIA_USDC).await;
+        // The transit posting the dispatch projection writes, keyed by the transaction hash.
+        let mut tx = obs_tx(&pool, &c).await;
+        insert_ledger_entry_tx(
+            &mut tx,
+            &c.org,
+            &c.treasury(),
+            OBS_USDC,
+            "transit",
+            "held",
+            &OBS_GROSS.to_string(),
+            &c.tx_hash,
+            &c.digest,
+        )
+        .await
+        .unwrap_or_else(|_| panic!("posting"));
+        tx.commit().await.unwrap();
+        obs_cycle(&pool, &c, ObsWorld::of(&c)).await;
+        let req = crate::ingest::RewindRequest {
+            org_id: c.org.clone(),
+            network: NetworkId::StellarTestnet,
+            stream: "soroban-ledger".to_owned(),
+            ancestor_height: OBS_LEDGER - 1,
+            ancestor_hash: format!("0x{}", "7d".repeat(32)),
+            cursor: format!("ledger:{}", OBS_LEDGER - 1),
+            evidence_id: format!("0x{}", "18".repeat(32)),
+            evidence_location: "test".to_owned(),
+            observed_at: "2026-12-22T00:00:00Z".to_owned(),
+        };
+        crate::pg::PgIndexerStore::connect(&std::env::var("ORBITRA_TEST_DATABASE_URL").unwrap())
+            .await
+            .unwrap()
+            .rewind_sqlx(&req)
+            .await
+            .unwrap();
+        // Only the source observation is above the ancestor on its stream.
+        assert_eq!(
+            obs_text(&pool, &c, "SELECT string_agg(stream, ' ') FROM orb_inbox WHERE org_id = $1::uuid AND rewound_by IS NOT NULL").await,
+            "soroban-ledger"
+        );
+        assert_eq!(
+            obs_text(&pool, &c, "SELECT string_agg(debit || '/' || credit || ' ' || amount, '|' ORDER BY row_no) FROM orb_ledger_entry WHERE org_id = $1::uuid").await,
+            format!("transit/held {OBS_GROSS}|held/transit {OBS_GROSS}")
+        );
+    }
+
+    /// Facts of the finalized mint a leased ITS transfer job waits for (the daemon ignores metadata).
+    fn its_facts(job: &LeasedJob, dst_hash: &str) -> Vec<RailFact> {
+        let org_id = job.lease.org_id.clone();
+        vec![
+            RailFact::Message(
+                ProviderMessage {
+                    id: "axl-msg-obs".to_owned(),
+                    org_id: org_id.clone(),
+                    intent_id: job.intent_id.clone(),
+                    route: job.route.clone(),
+                    source_tx_id: job.source_tx.id.clone(),
+                    message_key: job.digest.clone(),
+                    payload_hash: job.digest.clone(),
+                    outcome: Outcome::Confirmed,
+                },
+                orbitra_rail_common::Metadata::CircleV2 {
+                    nonce: [0; 32],
+                    attestation_hash: [0; 32],
+                },
+            ),
+            RailFact::Source(ChainTransaction {
+                id: dst_hash.to_owned(),
+                org_id: org_id.clone(),
+                network: NetworkId::Eip15511155111,
+                tx_hash: dst_hash.to_owned(),
+                height: "7500000".to_owned(),
+                block_hash: format!("0x{}", "66".repeat(32)),
+                result: Outcome::Confirmed,
+                fee_asset: SEPOLIA_NATIVE_ASSET_ID.to_owned(),
+                fee: "0".to_owned(),
+                observed_at: "2026-12-22T00:00:00Z".to_owned(),
+            }),
+            RailFact::Credit(Receipt {
+                id: "axl-rcpt-obs".to_owned(),
+                org_id,
+                intent_id: job.intent_id.clone(),
+                message_id: "axl-msg-obs".to_owned(),
+                tx_id: dst_hash.to_owned(),
+                asset: job.destination_asset.clone(),
+                actual: job.gross.to_string(),
+                fee: "0".to_owned(),
+                beneficiary: job.beneficiary.clone(),
+                observed_at: "2026-12-22T00:00:00Z".to_owned(),
+            }),
+        ]
+    }
+
+    const ITS_OUT: &str = "its-stellar-sepolia-orbax-v1";
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_transfer_completes_only_with_a_real_destination_transaction() {
+        let pool = obs_pool().await;
+        let c = ObsCase::new(0x19);
+        obs_seed(&pool, &c, ITS_OUT, "TRANSFER", "runtime:ORBAX:ITS").await;
+        let proof = (OBS_LEDGER, format!("0x{}", "7e".repeat(32)));
+        let (jobs, _) = lease_due_jobs(&pool, &c.org).await.unwrap();
+        let mut facts = its_facts(&jobs[0], &c.dst_hash);
+        let dst = facts.remove(1);
+        // A credit without its transaction is not a receipt.
+        let r = persist_job_facts(&pool, &OBS_VAULT, &jobs[0], Some(&proof), &facts, "")
+            .await
+            .unwrap();
+        assert!(!r.1);
+        assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "PENDING");
+        obs_exec(&pool, &c, OBS_MAKE_DUE).await;
+        let (jobs, _) = lease_due_jobs(&pool, &c.org).await.unwrap();
+        facts.insert(1, dst);
+        let r = persist_job_facts(&pool, &OBS_VAULT, &jobs[0], Some(&proof), &facts, "")
+            .await
+            .unwrap();
+        assert!(r.1);
+        assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "COMPLETED");
+        assert_eq!(
+            obs_text(&pool, &c, "SELECT tx_hash FROM orb_chain_transaction WHERE org_id = $1::uuid AND network = 'eip155:11155111'").await,
+            c.dst_hash
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_credit_that_differs_from_the_intent_is_disputed() {
+        let pool = obs_pool().await;
+        let c = ObsCase::new(0x1a);
+        obs_seed(&pool, &c, ITS_OUT, "TRANSFER", "runtime:ORBAX:ITS").await;
+        let (jobs, _) = lease_due_jobs(&pool, &c.org).await.unwrap();
+        let mut facts = its_facts(&jobs[0], &c.dst_hash);
+        if let RailFact::Credit(r) = &mut facts[2] {
+            r.actual = "1".to_owned();
+        }
+        let proof = (OBS_LEDGER, format!("0x{}", "7e".repeat(32)));
+        persist_job_facts(&pool, &OBS_VAULT, &jobs[0], Some(&proof), &facts, "")
+            .await
+            .unwrap();
+        assert_eq!(
+            obs_text(&pool, &c, OBS_STATUS).await,
+            "RECONCILIATION_REQUIRED"
+        );
+        assert_eq!(
+            obs_text(
+                &pool,
+                &c,
+                "SELECT code FROM orb_incident WHERE org_id = $1::uuid"
+            )
+            .await,
+            "CREDIT_INTENT_MISMATCH"
+        );
+        assert_eq!(
+            obs_text(&pool, &c, "SELECT machine || ':' || prior || '>' || next FROM orb_transition WHERE org_id = $1::uuid").await,
+            "receipt:NONE>DISPUTED"
+        );
+        assert_eq!(
+            obs_text(
+                &pool,
+                &c,
+                "SELECT count(*)::text FROM orb_receipt WHERE org_id = $1::uuid"
+            )
+            .await,
+            "0"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_lost_lease_cannot_overwrite_the_new_owner() {
+        let pool = obs_pool().await;
+        let c = ObsCase::new(0x1b);
+        obs_seed(&pool, &c, ITS_OUT, "TRANSFER", "runtime:ORBAX:ITS").await;
+        let (slow, _) = lease_due_jobs(&pool, &c.org).await.unwrap();
+        // The slow worker's lease expires and a second worker takes the job.
+        obs_exec(&pool, &c, OBS_MAKE_DUE).await;
+        let (fast, _) = lease_due_jobs(&pool, &c.org).await.unwrap();
+        let mut stale = slow[0].lease.clone();
+        stale.overdue = true;
+        assert!(requeue_job(&pool, &stale, "timeout").await.is_err());
+        assert!(renew_job_lease(&pool, &slow[0]).await.is_err());
+        let proof = (OBS_LEDGER, format!("0x{}", "7e".repeat(32)));
+        let facts = its_facts(&fast[0], &c.dst_hash);
+        persist_job_facts(&pool, &OBS_VAULT, &fast[0], Some(&proof), &facts, "")
+            .await
+            .unwrap();
+        // After the verdict neither the stale nor the finished lease can change it.
+        assert!(requeue_job(&pool, &stale, "timeout").await.is_err());
+        assert!(requeue_job(&pool, &fast[0].lease, "late").await.is_err());
+        assert_eq!(obs_text(&pool, &c, OBS_JOB).await, "CONFIRMED");
+        assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "COMPLETED");
+        assert_eq!(
+            obs_text(
+                &pool,
+                &c,
+                "SELECT count(*)::text FROM orb_dead_letter WHERE org_id = $1::uuid"
+            )
+            .await,
+            "0"
+        );
+        // Preparation jobs share the table: a late writer cannot reopen or fail a settled one.
+        let id = fast[0].lease.job_id.as_str();
+        complete_prep_outbox_only(&pool, &c.org, id, "FAILED")
+            .await
+            .unwrap();
+        requeue_preparation_job_keep_lease(&pool, &c.org, id, &c.id(7), 8)
+            .await
+            .unwrap();
+        assert_eq!(obs_text(&pool, &c, OBS_JOB).await, "CONFIRMED");
+    }
+
+    #[test]
+    fn credit_is_compared_in_destination_units() {
+        let job = |route: RouteId| LeasedJob {
+            lease: JobLease {
+                org_id: "o".to_owned(),
+                job_id: "j".to_owned(),
+                topic: "observe.source".to_owned(),
+                attempts: 1,
+                overdue: false,
+            },
+            intent_id: "i".to_owned(),
+            treasury_id: "t".to_owned(),
+            intent_status: "PENDING".to_owned(),
+            digest: String::new(),
+            contract: String::new(),
+            gross: OBS_GROSS,
+            beneficiary: hex_encode_prefixed(&OBS_BENEFICIARY),
+            action: "TRANSFER".to_owned(),
+            destination_asset: "asset".to_owned(),
+            route,
+            source_tx: ChainTransaction {
+                id: String::new(),
+                org_id: "o".to_owned(),
+                network: NetworkId::StellarTestnet,
+                tx_hash: String::new(),
+                height: String::new(),
+                block_hash: String::new(),
+                result: Outcome::Confirmed,
+                fee_asset: String::new(),
+                fee: String::new(),
+                observed_at: String::new(),
+            },
+        };
+        let check = |j: &LeasedJob, actual: &str, fee: &str, asset: &str, to: [u8; 20]| {
+            let r = Receipt {
+                id: String::new(),
+                org_id: String::new(),
+                intent_id: String::new(),
+                message_id: String::new(),
+                tx_id: String::new(),
+                asset: asset.to_owned(),
+                actual: actual.to_owned(),
+                fee: fee.to_owned(),
+                beneficiary: hex_encode_prefixed(&to),
+                observed_at: String::new(),
+            };
+            credit_matches_intent(j, &OBS_VAULT, &r)
+        };
+        let cctp = job(RouteId::CctpStellarSepoliaUsdcV1);
+        assert!(check(&cctp, "2497500", "2500", "asset", OBS_VAULT));
+        assert!(!check(&cctp, "2497500", "0", "asset", OBS_VAULT));
+        assert!(!check(&cctp, "24997500", "2500", "asset", OBS_VAULT));
+        assert!(!check(&cctp, "2497500", "2500", "asset", OBS_BENEFICIARY));
+        assert!(!check(&cctp, "2497500", "2500", "other", OBS_VAULT));
+        let oft = job(RouteId::OftStellarSepoliaOrblzV1);
+        assert!(check(&oft, "2500000", "0", "asset", OBS_BENEFICIARY));
+        assert!(!check(&oft, "2500000", "0", "asset", OBS_VAULT));
+        let its = job(RouteId::ItsStellarSepoliaOrbaxV1);
+        assert!(check(&its, "25000000", "0", "asset", OBS_BENEFICIARY));
+        assert!(!check(&its, "2500000", "0", "asset", OBS_BENEFICIARY));
+        let mut dust = job(RouteId::OftStellarSepoliaOrblzV1);
+        dust.gross += 1;
+        assert!(!check(&dust, "2500000", "0", "asset", OBS_BENEFICIARY));
+    }
+
+    #[test]
+    fn unset_vault_is_zero_and_malformed_vault_is_an_error() {
+        let r = parse_strict_rail_env(&env_of(&[]), [0u8; 32]).unwrap();
+        assert_eq!((r.vault_evm, r.reference_deposit_evm), ([0; 20], [0; 20]));
+        for k in ["ORBITRA_VAULT_EVM", "ORBITRA_REFERENCE_DEPOSIT_EVM"] {
+            for v in ["0x12".to_owned(), format!("0x{}", "0".repeat(40))] {
+                assert!(parse_strict_rail_env(&env_of(&[(k, v)]), [0u8; 32]).is_err());
+            }
+        }
     }
 }

@@ -3,15 +3,17 @@ use crate::observe::{
     LzFinalEvidence, LzObservationContext, LzSourceSendEvent,
 };
 use crate::packet::{
-    bytes32_to_evm_address, decode_stellar_strkey, encode_oft_packet, evm_address_to_bytes32,
-    hex_encode_prefixed, keccak256, parse_evm_address, parse_hex32, sha256, validate_orblz_request,
-    OftRouteConfig, StellarAddressKind, ValidatedOftWiring, ORBLZ_DESTINATION_ASSET_ID,
-    ORBLZ_SOURCE_ASSET_ID, SEPOLIA_EID, SEPOLIA_ENDPOINT, STELLAR_TESTNET_EID,
+    bytes32_to_evm_address, compute_guid, decode_stellar_strkey, encode_oft_packet,
+    evm_address_to_bytes32, hex_encode_prefixed, keccak256, parse_evm_address, parse_hex32, sha256,
+    validate_orblz_request, OftRouteConfig, StellarAddressKind, ValidatedOftWiring,
+    ORBLZ_DESTINATION_ASSET_ID, ORBLZ_SOURCE_ASSET_ID, SEPOLIA_EID, SEPOLIA_ENDPOINT,
+    STELLAR_TESTNET_EID,
 };
 use crate::{OftQuoteFixtureParams, OftRail};
 use orbitra_rail_common::{
-    Action, BoundIntent, ChainTransaction, DomainError, EvidenceLevel, NetworkId, Phase, Prepared,
-    Quote, QuoteRequest, RailFact, RailV1, RouteCapability, RouteId,
+    evm_block_finalized, insert_destination_tx, Action, BoundIntent, ChainTransaction, DomainError,
+    EvidenceLevel, NetworkId, Phase, Prepared, Quote, QuoteRequest, RailFact, RailV1,
+    RouteCapability, RouteId,
 };
 use serde_json::{json, Value};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -200,8 +202,7 @@ impl LiveOftRail {
                 packet: &c.packet,
                 wiring: w,
                 asset: ORBLZ_DESTINATION_ASSET_ID,
-                balance_before: &c.before,
-                balance_after: &c.after,
+                transfer_amount: &c.transferred,
             });
         observe_oft_strict(
             &ctx,
@@ -210,7 +211,13 @@ impl LiveOftRail {
             credit.as_ref().map(|c| &c.recv),
             ev.as_ref(),
         )
-        .map(|r| r.facts)
+        .map(|r| {
+            let mut facts = r.facts;
+            if let Some(c) = &credit {
+                insert_destination_tx(&mut facts, tx, &c.recv.tx_hash, c.height, &c.block_hash);
+            }
+            facts
+        })
         .map_err(|e| e.to_string())
     }
 
@@ -236,31 +243,27 @@ impl LiveOftRail {
         }
     }
 
-    async fn eth_balance(&self, owner: &[u8; 20], block: Value) -> Result<String, String> {
-        let mut data = String::from("0x70a08231");
-        data.push_str(&"00".repeat(12));
-        data.push_str(&hex_body(owner));
-        let r = self
-            .eth_rpc(
-                "eth_call",
-                json!([{"to": self.cfg.sepolia_oft.trim(), "data": data}, block]),
-            )
+    async fn sepolia_block(&self, tag: &str) -> Result<(u64, String), String> {
+        let b = self
+            .eth_rpc("eth_getBlockByNumber", json!([tag, false]))
             .await?;
-        let h = r.as_str().ok_or("balanceOf result not a string")?;
-        let h = h.trim_start_matches("0x").trim_start_matches('0');
-        if h.len() > 32 {
-            return Err("balance exceeds u128".to_owned());
-        }
-        let v = if h.is_empty() {
-            0
-        } else {
-            u128::from_str_radix(h, 16).map_err(|e| e.to_string())?
-        };
-        Ok(v.to_string())
+        let field = |k: &str| b.get(k).and_then(Value::as_str).ok_or("incomplete block");
+        Ok((hex_u64(field("number")?)?, field("hash")?.to_owned()))
     }
 
-    /// Derive the destination credit from the Sepolia receipt logs and the beneficiary token balance
-    /// at the receipt block (blockHash-bound) and its parent. Any gap is an Err (UNKNOWN).
+    /// Err (UNKNOWN) until the receipt's block is canonical and at or below the finalized head.
+    async fn require_finalized(&self, height: u64, block_hash: &str) -> Result<(), String> {
+        let (head, _) = self.sepolia_block("finalized").await?;
+        let (_, canonical) = self.sepolia_block(&format!("0x{height:x}")).await?;
+        if evm_block_finalized(height, block_hash, head, &canonical) {
+            Ok(())
+        } else {
+            Err("destination block not finalized".to_owned())
+        }
+    }
+
+    /// Derive the destination credit from the logs of a finalized Sepolia receipt. Any gap or
+    /// ambiguity is an Err (UNKNOWN).
     async fn read_sepolia_credit(
         &self,
         guid_hex: &str,
@@ -291,6 +294,7 @@ impl LiveOftRail {
                 .and_then(Value::as_str)
                 .ok_or("no blockNumber")?,
         )?;
+        self.require_finalized(block_no, block_hash).await?;
         let logs = receipt
             .get("logs")
             .and_then(Value::as_array)
@@ -313,14 +317,23 @@ impl LiveOftRail {
                 from(l) == Some(oft) && topic(l, 0) == Some(t_recv) && topic(l, 1) == Some(guid)
             })
             .ok_or("no OFTReceived log for guid from the registered OFT")?;
-        let pkt_log = logs
+        let oft_b32 = evm_address_to_bytes32(&oft);
+        // One transaction may deliver several packets: take the one whose fields hash to this GUID.
+        let (nonce, src_eid, sender) = logs
             .iter()
-            .find(|l| {
+            .filter(|l| {
                 from(l) == Some(endpoint)
                     && topic(l, 0) == Some(t_pkt)
-                    && word(l, 3) == Some(evm_address_to_bytes32(&oft))
+                    && word(l, 3) == Some(oft_b32)
             })
-            .ok_or("no PacketDelivered log for the registered OFT")?;
+            .find_map(|l| {
+                let src_eid = u32::from_be_bytes(word(l, 0)?[28..].try_into().ok()?);
+                let sender = word(l, 1)?;
+                let nonce = u64::from_be_bytes(word(l, 2)?[24..].try_into().ok()?);
+                (compute_guid(nonce, src_eid, &sender, SEPOLIA_EID, &oft_b32) == guid)
+                    .then_some((nonce, src_eid, sender))
+            })
+            .ok_or("no PacketDelivered log for this guid and the registered OFT")?;
         let to_b32 = topic(recv_log, 2).ok_or("no toAddress topic")?;
         let to = bytes32_to_evm_address(&to_b32).map_err(|e| format!("{e}"))?;
         let amount_b = word(recv_log, 1).ok_or("no amount word")?;
@@ -329,23 +342,27 @@ impl LiveOftRail {
         }
         let amount = u128::from_be_bytes(amount_b[16..].try_into().map_err(|_| "amount")?);
         let amount_sd = u64::try_from(amount).map_err(|_| "amount exceeds u64")?;
-        let src_eid = u32::from_be_bytes(
-            word(pkt_log, 0).ok_or("no srcEid")?[28..]
-                .try_into()
-                .map_err(|_| "eid")?,
-        );
-        let sender = word(pkt_log, 1).ok_or("no sender")?;
-        let nonce = u64::from_be_bytes(
-            word(pkt_log, 2).ok_or("no nonce")?[24..]
-                .try_into()
-                .map_err(|_| "nonce")?,
-        );
+        let t_transfer = keccak256(b"Transfer(address,address,uint256)");
+        // The OFT mints what it reports as received; two equal mints cannot be told apart.
+        let mints = logs
+            .iter()
+            .filter(|l| {
+                from(l) == Some(oft)
+                    && topic(l, 0) == Some(t_transfer)
+                    && topic(l, 1) == Some([0u8; 32])
+                    && topic(l, 2) == Some(to_b32)
+                    && word(l, 0) == Some(amount_b)
+            })
+            .count();
+        if mints != 1 {
+            return Err(format!("{mints} token transfers match the credited amount"));
+        }
         let packet = encode_oft_packet(
             nonce,
             src_eid,
             &sender,
             SEPOLIA_EID,
-            &evm_address_to_bytes32(&oft),
+            &oft_b32,
             &to_b32,
             amount_sd,
         )
@@ -353,12 +370,6 @@ impl LiveOftRail {
         let mut pl = Vec::with_capacity(72);
         pl.extend_from_slice(&guid);
         pl.extend_from_slice(&packet[113..153]);
-        let before = self
-            .eth_balance(&to, json!(format!("0x{:x}", block_no.saturating_sub(1))))
-            .await?;
-        let after = self
-            .eth_balance(&to, json!({"blockHash": block_hash}))
-            .await?;
         Ok(SepoliaCredit {
             recv: LzDestinationReceiveEvent {
                 guid: guid_hex.to_owned(),
@@ -373,8 +384,9 @@ impl LiveOftRail {
                 observed_at: observed_at.to_owned(),
             },
             packet,
-            before,
-            after,
+            transferred: amount.to_string(),
+            height: block_no,
+            block_hash: block_hash.to_owned(),
         })
     }
 
@@ -571,10 +583,12 @@ impl RailV1 for LiveOftRail {
 struct SepoliaCredit {
     recv: LzDestinationReceiveEvent,
     packet: Vec<u8>,
-    before: String,
-    after: String,
+    transferred: String,
+    height: u64,
+    block_hash: String,
 }
 
+#[cfg(test)]
 fn hex_body(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
@@ -1007,6 +1021,11 @@ mod tests {
 
     /// Receipt with the real endpoint/OFT logs; `amount` is what the OFT log claims was credited.
     fn receipt(amount: u128) -> String {
+        receipt_with(amount, &[(OFT, amount), (OFT, 777)])
+    }
+
+    /// `mints`: (emitter, amount) of the `Transfer(0x0, TO, amount)` logs in the receipt.
+    fn receipt_with(amount: u128, mints: &[(&str, u128)]) -> String {
         let oft_l = OFT.to_owned();
         let pkt =
             format!(
@@ -1025,30 +1044,57 @@ mod tests {
             word_u(STELLAR_TESTNET_EID.into()),
             word_u(amount)
         );
+        // Another packet to the same OFT is delivered first in the same transaction.
+        let other = pkt.replacen(&word_u(1), &word_u(9), 1);
+        let transfers: String = mints
+            .iter()
+            .map(|(emitter, v)| {
+                format!(
+                    ",{{\"address\":\"{emitter}\",\"topics\":[\"{}\",\"0x{}\",\"{}\"],\"data\":\"0x{}\"}}",
+                    hex_encode_prefixed(&keccak256(b"Transfer(address,address,uint256)")),
+                    word_u(0),
+                    hex_encode_prefixed(&evm_address_to_bytes32(&TO)),
+                    word_u(*v)
+                )
+            })
+            .collect();
         format!(
-            "{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{{\"status\":\"0x1\",\"blockNumber\":\"0x10\",\"blockHash\":\"0x{}\",\"logs\":[{pkt},{rcv}]}}}}",
+            "{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{{\"status\":\"0x1\",\"blockNumber\":\"0x10\",\"blockHash\":\"0x{}\",\"logs\":[{other},{pkt},{rcv}{transfers}]}}}}",
             "ee".repeat(32)
         )
     }
 
-    fn eth_mock(
+    /// Finalized head 0x20 and the receipt block canonical.
+    fn eth_mock(rcpt: String) -> impl Fn(&str) -> String + Send + 'static {
+        eth_mock_at(rcpt, 0x20, "ee")
+    }
+
+    fn eth_mock_at(
         rcpt: String,
-        before: u128,
-        after: u128,
+        finalized: u64,
+        canonical: &'static str,
     ) -> impl Fn(&str) -> String + Send + 'static {
         move |req| {
             if req.contains("eth_getTransactionReceipt") {
                 rcpt.clone()
-            } else if req.contains("blockHash") {
+            } else if req.contains("eth_getBlockByNumber") {
+                let (n, h) = if req.contains("finalized") {
+                    (finalized, "aa")
+                } else {
+                    (0x10, canonical)
+                };
                 format!(
-                    "{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x{:064x}\"}}",
-                    after
+                    "{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{{\"number\":\"0x{n:x}\",\"hash\":\"0x{}\"}}}}",
+                    h.repeat(32)
                 )
             } else {
-                format!(
-                    "{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x{:064x}\"}}",
-                    before
-                )
+                // Balances: a second transfer of 777 reached the same beneficiary in this block.
+                let v = if req.contains("blockHash") {
+                    5 + u128::from(AMT) + 777
+                } else {
+                    5
+                };
+                format!("{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x{v:064x}\"}}")
             }
         }
     }
@@ -1094,22 +1140,31 @@ mod tests {
 
     #[tokio::test]
     async fn delivered_with_chain_proven_credit_completes() {
-        let f =
-            observe_delivered(Some(eth_mock(receipt(AMT.into()), 5, 5 + u128::from(AMT)))).await;
-        assert!(has_credit(&f));
+        let f = observe_delivered(Some(eth_mock(receipt(AMT.into())))).await;
+        assert!(has_credit(&f), "{f:?}");
+        assert!(f.iter().any(|x| matches!(x, RailFact::Source(t)
+            if t.network == NetworkId::Eip15511155111 && t.height == "16")));
+    }
+
+    #[tokio::test]
+    async fn unfinalized_or_reorged_receipt_stays_pending() {
+        for (head, canonical) in [(0x0f, "ee"), (0x20, "dd")] {
+            let rpc = eth_mock_at(receipt(AMT.into()), head, canonical);
+            let f = observe_delivered(Some(rpc)).await;
+            assert!(!has_credit(&f), "{head} {canonical}");
+            assert!(!f.iter().any(|x| matches!(x, RailFact::Dispute(_))));
+        }
     }
 
     #[tokio::test]
     async fn exploit_delivered_plus_unrelated_successful_tx_never_completes() {
         // Successful Sepolia tx with no OFTReceived/PacketDelivered logs for this guid.
         let unrelated = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"0x1\",\"blockNumber\":\"0x10\",\"blockHash\":\"0x01\",\"logs\":[]}}".to_owned();
-        let f = observe_delivered(Some(eth_mock(unrelated, 0, 0))).await;
+        let f = observe_delivered(Some(eth_mock(unrelated))).await;
         assert!(!has_credit(&f));
         // Bare status-only receipt (the old accepted shape) is also not proof.
         let bare = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"0x1\"}}".to_owned();
-        assert!(!has_credit(
-            &observe_delivered(Some(eth_mock(bare, 0, 0))).await
-        ));
+        assert!(!has_credit(&observe_delivered(Some(eth_mock(bare))).await));
     }
 
     #[tokio::test]
@@ -1122,12 +1177,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn balance_delta_or_log_amount_mismatch_does_not_complete() {
-        let f = observe_delivered(Some(eth_mock(receipt(AMT.into()), 5, 5))).await;
+    async fn missing_foreign_or_duplicate_token_transfer_is_unknown() {
+        let amt = u128::from(AMT);
+        let other = "0x9999999999999999999999999999999999999999";
+        for mints in [
+            vec![],
+            vec![(other, amt)],
+            vec![(OFT, 777)],
+            vec![(OFT, amt), (OFT, amt)],
+        ] {
+            let f = observe_delivered(Some(eth_mock(receipt_with(amt, &mints)))).await;
+            assert!(!has_credit(&f), "{mints:?}");
+            assert!(!f.iter().any(|x| matches!(x, RailFact::Dispute(_))));
+        }
+        // The chain itself credited another amount than was sent: refuted, not unknown.
+        let f = observe_delivered(Some(eth_mock(receipt(999)))).await;
         assert!(!has_credit(&f));
         assert!(f.iter().any(|x| matches!(x, RailFact::Dispute(_))));
-        let f = observe_delivered(Some(eth_mock(receipt(999), 5, 1004))).await;
-        assert!(!has_credit(&f));
     }
 
     #[test]

@@ -107,6 +107,46 @@ pub trait MintV1: RailV1 {
     ) -> impl Future<Output = Result<Prepared, DomainError>> + Send;
 }
 
+/// Report the proven destination transaction right before the credit it carries; no credit, no
+/// fact. Its fee is paid by the relayer, never by the treasury, so it is zero here.
+pub fn insert_destination_tx(
+    facts: &mut Vec<RailFact>,
+    source: &ChainTransaction,
+    tx_hash: &str,
+    height: u64,
+    block_hash: &str,
+) {
+    if let Some(i) = facts.iter().position(|f| matches!(f, RailFact::Credit(_))) {
+        facts.insert(
+            i,
+            RailFact::Source(ChainTransaction {
+                id: tx_hash.to_owned(),
+                org_id: source.org_id.clone(),
+                network: NetworkId::Eip15511155111,
+                tx_hash: tx_hash.to_owned(),
+                height: height.to_string(),
+                block_hash: block_hash.to_owned(),
+                result: Outcome::Confirmed,
+                fee_asset: "eip155:11155111/native/ETH".to_owned(),
+                fee: "0".to_owned(),
+                observed_at: source.observed_at.clone(),
+            }),
+        );
+    }
+}
+
+/// The receipt block is at or below the finalized head and is the canonical block at its height.
+pub fn evm_block_finalized(
+    height: u64,
+    block_hash: &str,
+    finalized_head: u64,
+    canonical_hash: &str,
+) -> bool {
+    height <= finalized_head
+        && !block_hash.is_empty()
+        && block_hash.eq_ignore_ascii_case(canonical_hash)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -380,11 +380,11 @@ pub struct LzFinalEvidence<'a> {
     pub wiring: &'a ValidatedOftWiring,
     /// Destination token identity read from the receive log, not from the request.
     pub asset: &'a str,
-    pub balance_before: &'a Amount,
-    pub balance_after: &'a Amount,
+    /// Amount of the single token `Transfer` to the beneficiary in the delivery transaction.
+    pub transfer_amount: &'a Amount,
 }
 
-/// Fail-closed final-credit check: GUID, peers, amount, asset and the beneficiary's token delta.
+/// Fail-closed final-credit check: GUID, peers, amount, asset and the beneficiary's token transfer.
 pub fn verify_oft_final_credit(
     send: &LzSourceSendEvent,
     scan: &LzScanFixture,
@@ -411,11 +411,9 @@ pub fn verify_oft_final_credit(
     {
         return Err("LZ_AMOUNT_MISMATCH");
     }
-    let before = parse_canonical_amount(ev.balance_before).map_err(|_| "LZ_DELTA_MISMATCH")?;
-    let after = parse_canonical_amount(ev.balance_after).map_err(|_| "LZ_DELTA_MISMATCH")?;
-    match after.checked_sub(before) {
-        Some(delta) if delta == i128::from(proof.amount_sd) => Ok(guid),
-        _ => Err("LZ_DELTA_MISMATCH"),
+    match parse_canonical_amount(ev.transfer_amount) {
+        Ok(v) if v == i128::from(proof.amount_sd) => Ok(guid),
+        _ => Err("LZ_TRANSFER_MISMATCH"),
     }
 }
 

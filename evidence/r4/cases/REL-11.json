@@ -6,11 +6,17 @@
   "status": "PARTIAL_LOCAL",
   "tests": [
     "ingest::rewind_tests::rel11_*",
-    "pg::tests::live_pg_a61_rel11_rewind_removes_evm_observation_across_two_clients"
+    "pg::tests::live_pg_a61_rel11_rewind_removes_evm_observation_across_two_clients",
+    "daemon::tests::classify_tip_rewinds_regression_and_flags_stellar_gap",
+    "daemon::tests::rewind_needs_second_identical_poll",
+    "daemon::tests::live_pg_daemon_rewinds_regression_and_flags_gap",
+    "daemon::tests::live_pg_obs_rewind_reverses_what_the_daemon_observed"
   ],
-  "result": "PARTIAL: EVM delay+remove, rewind to ancestor, append-only inverse, audit preserved, two clients, Stellar gap rescan range proven locally. Daemon wiring (calling rewind/gap from the live poller) is NOT done: crates/indexer/src/daemon.rs is outside the exclusive diff.",
+  "result": "PARTIAL: the daemon compares each polled tip with the stored checkpoint and calls rewind_sqlx after the same regression is seen on two consecutive polls. Observations the daemon stores carry evidence digest, block hash, real height, subject, treasury and stream, so a rewind tombstones them and appends inverse postings; proven locally on PostgreSQL 17. Destination credits need a finalized Sepolia block. Stellar cursor gaps are only flagged (cursor_gap_detected and the rescan range in the cycle report): there is NO ledger-gap scanner and nothing rescans the skipped ledgers.",
   "open": [
-    "daemon wiring of rewind (outside diff)",
+    "no ledger-gap scanner: flagged ranges are not rescanned",
+    "a rewind does not reopen an intent that was already received or completed; it only reverses postings and tombstones the observation",
+    "inbox rows written by the daemon before OBSfix have no evidence digest and a placeholder height; a rewind does not find them",
     "real process kill (SIGKILL) of an API/worker binary: simulated by dropped transaction and fresh in-memory store",
     "live EVM/Stellar RPC reorg: no network use",
     "separate reproduction and C2 CI on final candidate: not run here"
