@@ -90,8 +90,8 @@ contract OftFuzzTest {
 
     function testFuzzForgedOriginRejected(address caller, uint32 eid, bytes32 sender) external {
         if (eid != EID || sender != PEER) {
-            (bool ok,) = address(ep)
-                .call(abi.encodeCall(ep.deliver, (oft, eid, sender, 1, keccak256("g"), payload(ALICE, 5))));
+            (bool ok,) =
+                address(ep).call(abi.encodeCall(ep.deliver, (oft, eid, sender, 1, keccak256("g"), payload(ALICE, 5))));
             require(!ok, "forged origin minted");
         }
         VMO.assume(caller != address(ep));

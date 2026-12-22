@@ -9,6 +9,7 @@ interface VmFuzz {
     function prank(address) external;
     function assume(bool) external pure;
     function expectRevert(bytes calldata) external;
+    function mockCall(address, bytes calldata, bytes calldata) external;
     function computeCreateAddress(address, uint256) external pure returns (address);
     function getNonce(address) external view returns (uint64);
 }
@@ -379,8 +380,8 @@ contract VaultFuzzTest is VaultFixture {
 
         VMF.prank(ALICE);
         (ok,) = address(vault).call(abi.encodeCall(vault.execute, (D, 1)));
-        bool executeSafe = f == FaultyToken.Fault.None || f == FaultyToken.Fault.FeeOnMint
-            || f == FaultyToken.Fault.FalseOnTransfer;
+        bool executeSafe =
+            f == FaultyToken.Fault.None || f == FaultyToken.Fault.FeeOnMint || f == FaultyToken.Fault.FalseOnTransfer;
         require(ok == executeSafe, "wrong execute result");
         if (!ok) {
             require(_state() == 1 && token.balanceOf(address(vault)) == net, "failed execute left state");
@@ -467,6 +468,24 @@ contract VaultFuzzTest is VaultFixture {
         v.execute(D, 1);
         (,,,,, uint8 s) = v.claims(D);
         require(s == 3, "honest deposit rejected");
+    }
+
+    function testFeeAboveAmountRejectedWithAmountError() external {
+        bytes memory m = _message(vault, N, D, ALICE, 5, 6, 6, 1);
+        VMF.expectRevert(_err(6));
+        vault.receiveCctp(m, hex"01");
+    }
+
+    function testLeftoverAllowanceBlocksSpend() external {
+        _fund(1e6);
+        VMF.mockCall(
+            address(token),
+            abi.encodeWithSignature("allowance(address,address)", address(vault), address(ref)),
+            abi.encode(uint256(1))
+        );
+        VMF.prank(ALICE);
+        VMF.expectRevert(_err(6));
+        vault.execute(D, 1);
     }
 
     function testFuzzReferenceDepositCreditsOnce(uint96 rawNet, bytes32 digest) external {
