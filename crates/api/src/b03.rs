@@ -362,3 +362,106 @@ impl DepegMonitor {
         true
     }
 }
+
+// ---- RISK-13: external signed verdict (advisory only) ------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerdictKind {
+    Allow,
+    Deny,
+}
+
+/// What a trusted external screening issuer attests. Bound to one actor and one quote.
+#[derive(Debug, Clone)]
+pub struct Verdict {
+    pub issuer: String,
+    pub actor: String,
+    pub quote_id: String,
+    pub nonce: String,
+    pub expires_at: u64,
+    pub kind: VerdictKind,
+    pub signature: [u8; 64],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VerdictError {
+    UntrustedIssuer,
+    Revoked,
+    BadSignature,
+    Expired,
+    WrongActor,
+    WrongQuote,
+    Replay,
+}
+
+/// Canonical signed bytes. Length-prefixed fields: no field can bleed into the next.
+pub fn verdict_message(v: &Verdict) -> Vec<u8> {
+    let mut m = b"orbitra/risk-verdict/v1".to_vec();
+    for f in [&v.issuer, &v.actor, &v.quote_id, &v.nonce] {
+        m.extend_from_slice(&(f.len() as u32).to_be_bytes());
+        m.extend_from_slice(f.as_bytes());
+    }
+    m.extend_from_slice(&v.expires_at.to_be_bytes());
+    m.push(match v.kind {
+        VerdictKind::Allow => 1,
+        VerdictKind::Deny => 2,
+    });
+    m
+}
+
+#[derive(Debug, Default)]
+pub struct VerdictVerifier {
+    trusted: BTreeMap<String, ed25519_dalek::VerifyingKey>,
+    revoked: BTreeSet<String>,
+    seen: BTreeSet<(String, String)>,
+}
+
+impl VerdictVerifier {
+    pub fn trust(&mut self, issuer: &str, key: ed25519_dalek::VerifyingKey) {
+        self.trusted.insert(issuer.to_owned(), key);
+    }
+
+    pub fn revoke(&mut self, issuer: &str) {
+        self.revoked.insert(issuer.to_owned());
+    }
+
+    /// Verify scope, issuer, signature and expiry, then consume the nonce. The nonce is consumed
+    /// only after every other check passes, so a bad replay attempt cannot burn a good verdict.
+    pub fn verify(&mut self, v: &Verdict, actor: &str, quote_id: &str, now: u64) -> Result<VerdictKind, VerdictError> {
+        let key = self.trusted.get(&v.issuer).ok_or(VerdictError::UntrustedIssuer)?;
+        if self.revoked.contains(&v.issuer) {
+            return Err(VerdictError::Revoked);
+        }
+        let sig = ed25519_dalek::Signature::from_bytes(&v.signature);
+        key.verify_strict(&verdict_message(v), &sig).map_err(|_| VerdictError::BadSignature)?;
+        if now >= v.expires_at {
+            return Err(VerdictError::Expired);
+        }
+        if v.actor != actor {
+            return Err(VerdictError::WrongActor);
+        }
+        if v.quote_id != quote_id {
+            return Err(VerdictError::WrongQuote);
+        }
+        if !self.seen.insert((v.issuer.clone(), v.nonce.clone())) {
+            return Err(VerdictError::Replay);
+        }
+        Ok(v.kind)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Final {
+    Allow,
+    Deny,
+}
+
+/// A verdict can only add a denial. It never turns a local denial into an allow, and an invalid
+/// or missing verdict never relaxes anything.
+pub fn combine(local_allows: bool, verdict: Result<VerdictKind, VerdictError>) -> Final {
+    match (local_allows, verdict) {
+        (true, Ok(VerdictKind::Deny)) => Final::Deny,
+        (true, _) => Final::Allow,
+        (false, _) => Final::Deny,
+    }
+}

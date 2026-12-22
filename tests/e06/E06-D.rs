@@ -3547,4 +3547,73 @@ mod risk_b03 {
         assert!(matches!(m.state, DepegState::Held { .. }));
         assert!(!m.acknowledge(170, "op-1"));
     }
+
+    use ed25519_dalek::{Signer, SigningKey};
+
+    fn signed(sk: &SigningKey, kind: VerdictKind, nonce: &str, exp: u64) -> Verdict {
+        let mut v = Verdict {
+            issuer: "screen-1".into(),
+            actor: "user-a".into(),
+            quote_id: "q-1".into(),
+            nonce: nonce.into(),
+            expires_at: exp,
+            kind,
+            signature: [0; 64],
+        };
+        v.signature = sk.sign(&verdict_message(&v)).to_bytes();
+        v
+    }
+
+    fn verifier() -> (VerdictVerifier, SigningKey) {
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+        let mut vv = VerdictVerifier::default();
+        vv.trust("screen-1", sk.verifying_key());
+        (vv, sk)
+    }
+
+    #[test]
+    fn risk_13_valid_verdict_verifies_once_and_replay_is_rejected() {
+        let (mut vv, sk) = verifier();
+        let v = signed(&sk, VerdictKind::Allow, "n1", 2_000);
+        assert_eq!(vv.verify(&v, "user-a", "q-1", 1_000), Ok(VerdictKind::Allow));
+        assert_eq!(vv.verify(&v, "user-a", "q-1", 1_000), Err(VerdictError::Replay));
+    }
+
+    #[test]
+    fn risk_13_signed_allow_replayed_on_another_actor_or_quote_is_rejected_without_burning_it() {
+        let (mut vv, sk) = verifier();
+        let v = signed(&sk, VerdictKind::Allow, "n2", 2_000);
+        assert_eq!(vv.verify(&v, "user-b", "q-1", 1_000), Err(VerdictError::WrongActor));
+        assert_eq!(vv.verify(&v, "user-a", "q-2", 1_000), Err(VerdictError::WrongQuote));
+        assert_eq!(vv.verify(&v, "user-a", "q-1", 1_000), Ok(VerdictKind::Allow), "bad attempts did not consume the nonce");
+        // tampering with the signed scope invalidates the signature
+        let mut t = signed(&sk, VerdictKind::Deny, "n3", 2_000);
+        t.kind = VerdictKind::Allow;
+        assert_eq!(vv.verify(&t, "user-a", "q-1", 1_000), Err(VerdictError::BadSignature));
+    }
+
+    #[test]
+    fn risk_13_expired_revoked_and_untrusted_issuers_are_rejected() {
+        let (mut vv, sk) = verifier();
+        let v = signed(&sk, VerdictKind::Allow, "n4", 2_000);
+        assert_eq!(vv.verify(&v, "user-a", "q-1", 2_000), Err(VerdictError::Expired));
+        let rogue = SigningKey::from_bytes(&[9u8; 32]);
+        let bad = signed(&rogue, VerdictKind::Allow, "n5", 2_000);
+        assert_eq!(vv.verify(&bad, "user-a", "q-1", 1_000), Err(VerdictError::BadSignature));
+        let mut other = signed(&rogue, VerdictKind::Allow, "n6", 2_000);
+        other.issuer = "unknown".into();
+        assert_eq!(vv.verify(&other, "user-a", "q-1", 1_000), Err(VerdictError::UntrustedIssuer));
+        vv.revoke("screen-1");
+        let v2 = signed(&sk, VerdictKind::Allow, "n7", 2_000);
+        assert_eq!(vv.verify(&v2, "user-a", "q-1", 1_000), Err(VerdictError::Revoked));
+    }
+
+    #[test]
+    fn risk_13_valid_verdict_cannot_override_local_denial() {
+        assert_eq!(combine(false, Ok(VerdictKind::Allow)), Final::Deny);
+        assert_eq!(combine(false, Err(VerdictError::Expired)), Final::Deny);
+        assert_eq!(combine(true, Ok(VerdictKind::Deny)), Final::Deny);
+        assert_eq!(combine(true, Ok(VerdictKind::Allow)), Final::Allow);
+        assert_eq!(combine(true, Err(VerdictError::BadSignature)), Final::Allow, "invalid advice adds nothing");
+    }
 }
