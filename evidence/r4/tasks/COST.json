@@ -1,0 +1,37 @@
+{
+  "task": "COST",
+  "mode": "LOCAL",
+  "status": "PASS_LOCAL",
+  "liveProof": false,
+  "note": "Release WASM run on the local Soroban test host (soroban-sdk 25.3.0). No network transaction, signing, deployment or CI run.",
+  "branch": "work/COST/g1",
+  "limitsSource": {
+    "url": "https://developers.stellar.org/docs/networks/resource-limits-fees",
+    "table": "Per-transaction limits, Mainnet, 2026-12-03",
+    "accessed": "2026-12-22"
+  },
+  "commands": [
+    "stellar contract build  (stellar-cli 30.1.0)",
+    "cargo test --locked -p orbitra-treasury-policy --test cost -- --ignored --nocapture"
+  ],
+  "result": "1 passed",
+  "limits": { "instructions": 400000000, "memoryBytes": 41943040, "footprintEntries": 400, "diskReadEntries": 200, "diskReadBytes": 200000, "writeEntries": 200, "writeBytes": 132096, "eventBytes": 16384, "entryBytes": 65536, "wasmBytes": 131072 },
+  "measured": {
+    "dispatch_v2_with_cctp_burn": { "instructions": 16912859, "memoryBytes": 7384569, "footprintEntries": 77, "diskReadEntries": 0, "diskReadBytes": 0, "writeEntries": 10, "writeBytes": 19552, "eventBytes": 1108 },
+    "reserve_v2": { "instructions": 13285641, "memoryBytes": 2216568, "footprintEntries": 77, "diskReadEntries": 0, "diskReadBytes": 0, "writeEntries": 14, "writeBytes": 6628, "eventBytes": 180 },
+    "approve_v2_eighth": { "instructions": 4697490, "memoryBytes": 1702473, "footprintEntries": 15, "diskReadEntries": 0, "diskReadBytes": 0, "writeEntries": 2, "writeBytes": 292, "eventBytes": 232 },
+    "activate_over_full_policy": { "instructions": 4421969, "memoryBytes": 1878601, "footprintEntries": 14, "diskReadEntries": 0, "diskReadBytes": 0, "writeEntries": 5, "writeBytes": 19768, "eventBytes": 176 },
+    "largestLedgerEntryBytes": 17860,
+    "wasmBytes": { "treasury_policy": 87802, "rail_cctp": 12995, "rail_layerzero": 17116, "rail_axelar": 17227 }
+  },
+  "worstCaseState": "31-day month with spend on every day; 127-entry rolling log; 8 admins/approvers; 8 operators; 4 rails; 16 payee groups x 4 aliases; 8 pools x 8 members; agent grant; 5-leg v2 intent; 150-byte asset",
+  "exceeded": [],
+  "notCovered": [
+    "Real Circle TokenMessenger is stubbed: its CPU, memory, footprint and write cost are not counted.",
+    "Signature verification is not counted: auths are mocked.",
+    "OFT and ITS dispatch paths (send_oft, send_its) are not executed; only their WASM size is checked.",
+    "No inbound rail receive entrypoint exists in contracts/stellar; the rail entrypoint measured is CCTP burn, inside dispatch.",
+    "Transaction size is not measured.",
+    "The test is #[ignore] because it needs built WASM; no CI job runs it."
+  ]
+}
