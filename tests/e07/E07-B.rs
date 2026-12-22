@@ -914,6 +914,35 @@ fn agt_01_actor_scoped_identity_and_new_delegate_is_proposal_only() {
 }
 
 #[test]
+fn a71_admin_action_denies_agent_and_disabled_admin_allows_enabled_admin() {
+    let (_req, snap, quote, proposal) = base_bundle();
+    let (agent, admin, _operator) = base_users();
+    let mut disabled = admin.clone();
+    disabled.enabled = false;
+    // An agent carrying every other admin attribute is still denied: role is the gate.
+    let mut agent_admin = admin.clone();
+    agent_admin.role = Role::Agent;
+    let mut log = AuditLog::new();
+    for (who, label) in [
+        (agent, "agent"),
+        (agent_admin, "agent with admin attributes"),
+        (disabled, "disabled admin"),
+    ] {
+        let err = authorize_proposal(
+            auth_req(ProposalAction::Admin, who, &snap, &proposal, &quote),
+            &mut log,
+        )
+        .expect_err(label);
+        assert_eq!(err.code, ErrorCode::Forbidden, "{label}");
+    }
+    authorize_proposal(
+        auth_req(ProposalAction::Admin, admin, &snap, &proposal, &quote),
+        &mut log,
+    )
+    .expect("enabled admin");
+}
+
+#[test]
 fn agt_07_manual_and_delegated_verdicts_are_identical_and_denied_agent_cannot_prepare() {
     let (req, snap, quote, proposal) = base_bundle();
 

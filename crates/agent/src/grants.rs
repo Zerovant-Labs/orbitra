@@ -283,7 +283,8 @@ fn validate_authorization(
             ));
         }
         ProposalAction::Admin => {
-            if is_agent_actor || !request.actor.enabled || request.actor.role != Role::Admin {
+            // Role::Admin already excludes Role::Agent; no separate agent guard.
+            if !request.actor.enabled || request.actor.role != Role::Admin {
                 return Err(forbidden(
                     "Administrative actions require an enabled human ADMIN.",
                 ));

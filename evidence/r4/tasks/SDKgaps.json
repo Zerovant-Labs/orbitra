@@ -1,0 +1,10 @@
+{
+  "mode": "LOCAL",
+  "packet": "SDKgaps",
+  "lane": "E07",
+  "branch": "work/SDKgaps/g1",
+  "changed": ["crates/sdk/src/lib.rs", "crates/agent/src/grants.rs", "packages/sdk/src/index.ts", "packages/sdk/package.json", "packages/sdk/test/verify.test.ts", "tests/e07/E07-B.rs", "evidence/r4/tasks/SDKgaps.json"],
+  "summary": "incidents (operationId incidents, GET /treasuries/{id}/incidents) added to Rust and TS SDK; route-health/operator-case ops do not exist in spec, skipped. Committed TS tests: digest parity vs Rust goldens, offline verify, parseVerdict. A71 Admin guard: is_agent_actor clause was an equivalent mutant (Role::Admin already excludes Agent) and was removed; new test a71_admin_action_denies_agent_and_disabled_admin_allows_enabled_admin kills enabled-check removal. https recheck stays UNKNOWN: rustls/native-tls are in Cargo.lock only via other crates, not an orbitra-sdk dependency; adding one needs Cargo.toml/lock edits outside scope.",
+  "mutations": ["ACTION_COMMITMENT domain change: killed (TS)", "parseVerdict contradiction check removed: killed", "Admin enabled check removed: killed", "incidents path changed: killed by fixture conformance"],
+  "unavailable": ["TS runtime test for client.incidents (typecheck only)", "https in orbitra-verify recheck"]
+}

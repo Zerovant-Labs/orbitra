@@ -1091,6 +1091,19 @@ export class Orbitra {
     );
   }
 
+  incidents(params: RequestFor<"incidents">): Promise<ResponseFor<"incidents">> {
+    return this.#execute<"incidents">(
+      {
+        op: "incidents",
+        method: "GET",
+        pathTemplate: "/api/v1/treasuries/{treasuryId}/incidents",
+        hasBody: false,
+        requiresCsrf: false,
+      },
+      params as GenericParams,
+    );
+  }
+
   reports(params: RequestFor<"reports">): Promise<ResponseFor<"reports">> {
     return this.#execute<"reports">(
       {
