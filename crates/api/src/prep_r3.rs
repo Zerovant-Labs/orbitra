@@ -319,6 +319,13 @@ pub async fn broadcast_preparation(
             crate::pg::BroadcastClaimOutcome::Conflict => {
                 return Err(state_conflict(trace_id));
             }
+            crate::pg::BroadcastClaimOutcome::Frozen => {
+                return Err(crate::b04::deny(
+                    "ROUTE_FROZEN",
+                    "The route is frozen by a preauthorized defense.",
+                    trace_id,
+                ));
+            }
             crate::pg::BroadcastClaimOutcome::Claimed { .. } => {}
         }
 

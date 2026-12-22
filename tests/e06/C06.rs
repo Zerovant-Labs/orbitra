@@ -31,6 +31,30 @@ async fn account(e: &Env) -> String {
     id
 }
 
+async fn disabled_account(e: &Env) -> String {
+    let address = stellar_strkey::Contract([0xc7; 32]).to_string().to_string();
+    let mut tx = crate::b08::tx(&e.backend, &e.org, "t").await.expect("tx");
+    sqlx::query(
+        "INSERT INTO orb_account_binding (id, org_id, treasury_id, network, address, verified_at, enabled) \
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'stellar:testnet', $4, now(), false) ON CONFLICT DO NOTHING",
+    )
+    .bind(e.auth.new_uuid())
+    .bind(&e.org)
+    .bind(&e.tre)
+    .bind(&address)
+    .execute(&mut *tx)
+    .await
+    .expect("account");
+    let id = sqlx::query("SELECT id::text AS id FROM orb_account_binding WHERE address = $1")
+        .bind(&address)
+        .fetch_one(&mut *tx)
+        .await
+        .expect("account id")
+        .get("id");
+    tx.commit().await.expect("commit");
+    id
+}
+
 async fn observe(e: &Env, account: &str, amount: i64, at: i64) {
     let mut tx = crate::b08::tx(&e.backend, &e.org, "t").await.expect("tx");
     sqlx::query(
@@ -91,6 +115,9 @@ async fn live_pg_c06_forecasts_from_server_facts_and_abstains_on_weak_evidence()
     assert_eq!(st, 409, "{v}");
 
     observe(&e, &acct, 1000, NOW as i64 - 60).await;
+    // A disabled account does not count towards the balance.
+    let off = disabled_account(&e).await;
+    observe(&e, &off, 5000, NOW as i64 - 60).await;
     let (sid, _) = e.supplier().await;
     e.invoice(&sid, "C06-1", "300").await;
     let made = e.ok(&e.admin, "/forecasts", body.clone()).await;

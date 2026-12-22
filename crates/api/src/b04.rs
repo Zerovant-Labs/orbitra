@@ -42,7 +42,7 @@ pub fn routes() -> Router<AppState> {
         .route(&p("/mandate-orders/{orderId}/release"), post(release))
 }
 
-fn deny(code: &str, msg: &str, t: &str) -> ApiError {
+pub(crate) fn deny(code: &str, msg: &str, t: &str) -> ApiError {
     api_error(
         StatusCode::UNPROCESSABLE_ENTITY,
         ErrorCode::PolicyDenied,
