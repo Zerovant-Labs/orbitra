@@ -1212,7 +1212,8 @@ async fn load_pre_burn_evidence(
                          WHERE o.org_id = s.org_id AND o.burner = s.burner \
                            AND o.preparation_id <> s.preparation_id \
                            AND NOT (o.taken_at < s.taken_at AND op.projection_state IN ('APPLIED','QUARANTINED')) \
-                           AND NOT (op.closed AND op.tx_hash IS NULL)) AS contested \
+                           AND NOT (op.closed AND op.tx_hash IS NULL) \
+                           AND op.projection_state <> 'FAILED') AS contested \
            FROM orb_burn_snapshot s JOIN orb_preparation p ON p.id = s.preparation_id AND p.org_id = s.org_id \
           WHERE s.org_id = $1::uuid AND lower(replace(p.tx_hash, '0x', '')) = $2",
     )
@@ -6752,5 +6753,22 @@ mod tests {
             load_pre_burn_evidence(pg.pool(), &src).await.unwrap(),
             Some(PreBurn::Contested)
         );
+        // it was submitted but failed on chain: nothing left the treasury
+        let mut db = pg.pool().begin().await.unwrap();
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org)
+            .execute(&mut *db)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE orb_preparation SET closed = true, tx_hash = $1, projection_state = 'FAILED' WHERE id = '00000000-0000-4000-8000-00000000c512'")
+            .bind(format!("0x{}", "c2".repeat(32)))
+            .execute(&mut *db)
+            .await
+            .unwrap();
+        db.commit().await.unwrap();
+        assert!(matches!(
+            load_pre_burn_evidence(pg.pool(), &src).await.unwrap(),
+            Some(PreBurn::Snapshot { .. })
+        ));
     }
 }
