@@ -211,6 +211,8 @@ impl DaemonConfig {
                     timeout: self.request_timeout,
                     retry_delays: vec![Duration::from_millis(150)],
                     oft_contract: self.lz_oft_contract.clone(),
+                    // shortcut: unset until daemon config carries the Sepolia OFT; strict observe then stays UNKNOWN (fail closed)
+                    sepolia_oft: String::new(),
                     stellar_endpoint: self.lz_stellar_endpoint.clone(),
                     dst_eid: SEPOLIA_EID,
                     org_id: tx.org_id.clone(),
@@ -226,6 +228,9 @@ impl DaemonConfig {
                     timeout: self.request_timeout,
                     retry_delays: vec![Duration::from_millis(150)],
                     its_gateway: self.axelar_its_gateway.clone(),
+                    // shortcut: no registration report in daemon config yet; strict observe stays UNKNOWN (fail closed)
+                    registration: None,
+                    epoch: [0u8; 32],
                     token_id: self.axelar_token_id,
                     org_id: tx.org_id.clone(),
                     policy_native_cap: 5_000_000,
