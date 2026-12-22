@@ -162,6 +162,12 @@ impl TreasuryPolicy {
         storage::pool_status(&mut backend, &id)
     }
 
+    /// GOV-12: toggle the rolling 24h spend window.
+    pub fn set_rolling(env: Env, admin: Address, on: bool) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_set_rolling(&mut backend, admin, on)
+    }
+
     pub fn pause_asset(env: Env, caller: Address, asset: Bytes) -> Result<(), ContractError> {
         let mut backend = SorobanBackend::new(&env);
         dispatch::exec_pause_asset(&mut backend, caller, asset)
@@ -832,6 +838,13 @@ fn reserve_inner<B: PolicyBackend>(
     let new_daily = used.checked_add(new_held).ok_or(ContractError::Budget)?;
     if new_daily > rules.daily {
         return Err(ContractError::Budget);
+    }
+    // GOV-12: rolling 24h window counts dispatched spend in (now-86400, now] plus every active hold once.
+    if backend.rolling_on()? {
+        let spent = storage::roll_sum(&backend.get_roll_log()?, now)?;
+        if spent.checked_add(new_held).ok_or(ContractError::Budget)? > rules.daily {
+            return Err(ContractError::Budget);
+        }
     }
     let new_lifetime = lifetime
         .checked_add(new_held)

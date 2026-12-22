@@ -126,6 +126,28 @@ pub struct PoolDef {
     pub members: Vec<Address>,
 }
 
+/// GOV-12: one dispatched spend inside the rolling 24h window.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RollEntry {
+    pub ts: u64,
+    pub amount: i128,
+}
+
+pub const ROLL_WINDOW_SECS: u64 = 86_400;
+pub const MAX_ROLL_ENTRIES: u32 = 128;
+
+/// Sum of dispatched spends in the window (now - 86400, now]; the exact left boundary is excluded.
+pub fn roll_sum(log: &Vec<RollEntry>, now: u64) -> Result<i128, ContractError> {
+    let mut sum: i128 = 0;
+    for e in log.iter() {
+        if e.ts <= now && e.ts.saturating_add(ROLL_WINDOW_SECS) > now {
+            sum = sum.checked_add(e.amount).ok_or(ContractError::Budget)?;
+        }
+    }
+    Ok(sum)
+}
+
 pub const MAX_POOLS: u32 = 8;
 pub const MAX_POOL_MEMBERS: u32 = 8;
 
@@ -295,6 +317,8 @@ pub enum DataKey {
     PausedAssets,
     AdminsVer,
     Pools,
+    RollOn,
+    RollLog,
 }
 
 #[contractevent(topics = ["orb1", "Initialized"])]
@@ -516,6 +540,20 @@ pub trait PolicyBackend {
         Err(ContractError::State)
     }
     fn emit_route_pause_changed(&mut self, _route: u32, _paused: bool) {}
+
+    // GOV-12: rolling 24h spend log. Defaults model a backend with the window disabled.
+    fn rolling_on(&self) -> Result<bool, ContractError> {
+        Ok(false)
+    }
+    fn set_rolling_on(&mut self, _on: bool) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+    fn get_roll_log(&self) -> Result<Vec<RollEntry>, ContractError> {
+        Ok(Vec::new(self.env()))
+    }
+    fn set_roll_log(&mut self, _log: &Vec<RollEntry>) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
 
     // GOV-11/15: shared pools. Defaults model a backend with none.
     fn get_pools(&self) -> Result<Vec<PoolDef>, ContractError> {
@@ -915,6 +953,34 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             .storage()
             .instance()
             .set(&DataKey::Guardians, guardians);
+        Ok(())
+    }
+
+    fn rolling_on(&self) -> Result<bool, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::RollOn)
+            .unwrap_or(false))
+    }
+
+    fn set_rolling_on(&mut self, on: bool) -> Result<(), ContractError> {
+        self.env.storage().instance().set(&DataKey::RollOn, &on);
+        Ok(())
+    }
+
+    fn get_roll_log(&self) -> Result<Vec<RollEntry>, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::RollLog)
+            .unwrap_or_else(|| Vec::new(self.env)))
+    }
+
+    fn set_roll_log(&mut self, log: &Vec<RollEntry>) -> Result<(), ContractError> {
+        self.env.storage().instance().set(&DataKey::RollLog, log);
         Ok(())
     }
 

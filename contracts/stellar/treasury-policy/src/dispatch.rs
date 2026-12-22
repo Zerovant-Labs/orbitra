@@ -1,4 +1,7 @@
-use crate::storage::{pool_committed, PoolDef, MAX_ADMINS, MAX_POOLS, MAX_POOL_MEMBERS};
+use crate::storage::{
+    pool_committed, roll_sum, PoolDef, RollEntry, MAX_ADMINS, MAX_POOLS, MAX_POOL_MEMBERS,
+    MAX_ROLL_ENTRIES, ROLL_WINDOW_SECS,
+};
 use soroban_sdk::{Address, Bytes, BytesN, Vec};
 
 use crate::storage::{
@@ -219,6 +222,34 @@ pub fn exec_set_pool<B: PolicyBackend>(
     backend.extend_instance_ttl();
     Ok(())
 }
+
+/// GOV-12: switch the rolling 24h spend window on or off. Enabling is a tightening, disabling is
+/// a loosening and therefore needs the admin quorum when one is configured.
+pub fn exec_set_rolling<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    on: bool,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    if !on && backend.cfg_threshold()? > 1 {
+        let payload = backend
+            .env()
+            .crypto()
+            .sha256(&Bytes::from_array(backend.env(), &[0u8]))
+            .to_bytes();
+        let digest = cfg_digest_for(backend, CFG_ACTION_ROLLING_OFF, &payload)?;
+        cfg_quorum_check(backend, &digest)?;
+        backend.bump_cfg_seq()?;
+    }
+    backend.set_rolling_on(on)?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+pub const CFG_ACTION_ROLLING_OFF: u32 = 5;
 
 pub fn exec_set_pause<B: PolicyBackend>(
     backend: &mut B,
@@ -708,6 +739,35 @@ fn dispatch_inner<B: PolicyBackend>(
         return Err(ContractError::Budget);
     }
 
+    // GOV-12: with the rolling window on, dispatched spend in (now-86400, now] plus holds must fit.
+    let roll_before = backend.get_roll_log()?;
+    let mut roll_after = None;
+    if backend.rolling_on()? {
+        let spent = roll_sum(&roll_before, now)?;
+        if spent
+            .checked_add(intent.gross)
+            .and_then(|v| v.checked_add(new_held))
+            .ok_or(ContractError::Budget)?
+            > rules.daily
+        {
+            return Err(ContractError::Budget);
+        }
+        let mut log = Vec::new(backend.env());
+        for e in roll_before.iter() {
+            if e.ts.saturating_add(ROLL_WINDOW_SECS) > now {
+                log.push_back(e);
+            }
+        }
+        if log.len() >= MAX_ROLL_ENTRIES {
+            return Err(ContractError::Capacity);
+        }
+        log.push_back(RollEntry {
+            ts: now,
+            amount: intent.gross,
+        });
+        roll_after = Some(log);
+    }
+
     let lifetime = backend.get_lifetime(&asset)?;
     let new_lifetime = lifetime
         .checked_add(intent.gross)
@@ -727,6 +787,9 @@ fn dispatch_inner<B: PolicyBackend>(
     backend.set_held(&asset, new_held)?;
     backend.set_used(&asset, day, new_used)?;
     backend.set_lifetime(&asset, new_lifetime)?;
+    if let Some(log) = &roll_after {
+        backend.set_roll_log(log)?;
+    }
 
     if let Err(err) = backend.dispatch_rail(&rail, &operator, &intent) {
         let _ = backend.set_hold(&digest, &intent);
@@ -734,6 +797,9 @@ fn dispatch_inner<B: PolicyBackend>(
         let _ = backend.set_held(&asset, held);
         let _ = backend.set_used(&asset, day, used);
         let _ = backend.set_lifetime(&asset, lifetime);
+        if roll_after.is_some() {
+            let _ = backend.set_roll_log(&roll_before);
+        }
         return Err(err);
     }
 

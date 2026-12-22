@@ -1,0 +1,53 @@
+{
+ "task": "T-GOV12",
+ "mode": "LOCAL",
+ "generation": 1,
+ "baseSha": "574e39a",
+ "branch": "work/TE01/g1",
+ "authority": {
+  "lease": "LOCAL_ONLY per D-070/D-071 prompt; lease file not independently read"
+ },
+ "status": "local only, TRIAL pending, no live proof",
+ "liveProof": false,
+ "unavailable": [
+  "TRIAL gate",
+  "separate reproduction by peer E08",
+  "C2 CI on final candidate",
+  "live/testnet proof"
+ ],
+ "assertion": "Count dispatches in (now-86400,now] and active holds once. Exclude exact left boundary. Race a hold at midnight against a prior-day spend.",
+ "initialGap": "Daily budget reset at UTC midnight, so spend at 23:59 and a new hold at 00:01 could together be ~2x the daily cap inside 24h.",
+ "changedPaths": [
+  "contracts/stellar/treasury-policy/src/dispatch.rs",
+  "contracts/stellar/treasury-policy/src/lib.rs",
+  "contracts/stellar/treasury-policy/src/storage.rs",
+  "tests/e01/E01-B.rs"
+ ],
+ "design": "Opt-in rolling window (instance keys RollOn, RollLog; default off = legacy). With it on, reserve requires rolling_dispatched_sum + all active holds (incl. the new one) <= rules.daily, and dispatch re-checks with its own gross and logs (ts, gross); the log prunes entries with ts+86400 <= now (left edge exclusive) and holds a max of 128 entries (dispatch returns Capacity beyond that, hold stays). Dispatch failure restores the previous log. set_rolling(true) is a tightening; turning it off needs the admin quorum once threshold>1. The UTC-day check stays and applies in addition. rules.daily is reused as the rolling limit because Rules is a frozen contract type.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "48 pass, 0 fail"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-treasury-policy --all-targets",
+   "result": "0 warnings"
+  }
+ ],
+ "mutationChecks": [
+  "left edge inclusive: killed",
+  "holds not counted (spent only): killed",
+  "logged amount zeroed: killed",
+  "quorum for disable removed: killed"
+ ],
+ "openItems": [
+  "Window is off by default; legacy deployments keep UTC-day-only semantics until set_rolling(true).",
+  "128-entry log bound means >128 dispatches in 24h would stall dispatch (Capacity); fine for testnet volumes, needs bucketed storage for production.",
+  "Single-asset log (policy has one asset)."
+ ],
+ "supersededTests": "none"
+}

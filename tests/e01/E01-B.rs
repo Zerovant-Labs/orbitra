@@ -1,6 +1,5 @@
 extern crate std;
 
-use crate::dispatch::exec_set_pool;
 use crate::dispatch::{
     cfg_digest_for, cfg_quorum_check, exec_cfg_approve, exec_dispatch, exec_dispatch_v2,
     exec_pause_route, exec_set_cfg_threshold, exec_set_guardians, exec_set_pause, exec_set_rails,
@@ -10,6 +9,7 @@ use crate::dispatch::{
     exec_pause_asset, exec_rotate_admins, exec_unpause_asset, CFG_ACTION_ROTATE_ADMINS,
 };
 use crate::dispatch::{exec_pin_wasm, exec_upgrade, exec_upgrade_bound, upgrade_digest};
+use crate::dispatch::{exec_set_pool, exec_set_rolling};
 use crate::exec_release_stale;
 use crate::storage::{
     address_strkey_bytes, compute_intent_digest, compute_intent_digest_v2, compute_policy_digest,
@@ -21,7 +21,7 @@ use crate::storage::{
     ROUTE_CCTP_IN, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SEPOLIA_CHAIN_ID,
     TTL_EXTEND_TO_LEDGERS, TTL_THRESHOLD_LEDGERS,
 };
-use crate::storage::{pool_status, rules_loosen, PoolDef};
+use crate::storage::{pool_status, rules_loosen, PoolDef, RollEntry};
 use crate::{
     exec_activate, exec_approve, exec_approve_funding, exec_approve_v2, exec_budget,
     exec_constructor, exec_delegate, exec_expire, exec_outcome, exec_policy, exec_reserve,
@@ -160,6 +160,8 @@ impl SimKey {
             | DataKey::PausedAssets
             | DataKey::AdminsVer
             | DataKey::Pools
+            | DataKey::RollOn
+            | DataKey::RollLog
             | DataKey::PrevWasm => panic!("instance keys are not stored in persistent storage"),
         }
     }
@@ -294,6 +296,8 @@ struct SimBackend {
     paused_assets: Option<Vec<Bytes>>,
     admins_ver: u32,
     pools: Option<Vec<PoolDef>>,
+    roll_on: bool,
+    roll_log: Option<Vec<RollEntry>>,
     hold_rails: BTreeMap<[u8; 32], u64>,
     epoch: Option<BytesN<32>>,
     current_version: u32,
@@ -336,6 +340,8 @@ impl SimBackend {
             paused_assets: None,
             admins_ver: 0,
             pools: None,
+            roll_on: false,
+            roll_log: None,
             hold_rails: BTreeMap::new(),
             epoch: None,
             current_version: 0,
@@ -742,6 +748,24 @@ impl PolicyBackend for SimBackend {
 
     fn set_guardians(&mut self, guardians: &Vec<Address>) -> Result<(), ContractError> {
         self.guardians = Some(guardians.clone());
+        Ok(())
+    }
+
+    fn rolling_on(&self) -> Result<bool, ContractError> {
+        Ok(self.roll_on)
+    }
+
+    fn set_rolling_on(&mut self, on: bool) -> Result<(), ContractError> {
+        self.roll_on = on;
+        Ok(())
+    }
+
+    fn get_roll_log(&self) -> Result<Vec<RollEntry>, ContractError> {
+        Ok(self.roll_log.clone().unwrap_or_else(|| Vec::new(&self.env)))
+    }
+
+    fn set_roll_log(&mut self, log: &Vec<RollEntry>) -> Result<(), ContractError> {
+        self.roll_log = Some(log.clone());
         Ok(())
     }
 
@@ -3707,4 +3731,85 @@ fn gov_15_delegates_share_one_parent_cap() {
         pool_status(&mut f.backend, &parent).unwrap(),
         (1_000_000_000, 1_000_000_000, 0)
     );
+}
+
+// GOV-12: rolling 24h spend counts dispatches in (now-86400, now] and holds once.
+fn extend_policy_window(f: &mut Fixture) {
+    let mut r = f.backend.peek_policy(1).unwrap().unwrap();
+    r.end += 5 * 86_400;
+    f.backend.set_policy(1, &r).unwrap();
+    let h = compute_policy_digest(&f.env, &f.epoch, &f.treasury, 1, &r);
+    f.backend.set_policy_hash(1, &h).unwrap();
+}
+
+fn hold_at(f: &mut Fixture, nonce: u8, gross: i128) -> Result<BoundIntent, ContractError> {
+    let deadline = f.backend.timestamp + 120;
+    let i = make_intent(f, nonce, gross, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), i.clone(), deadline)?;
+    call_reserve(&mut f.backend, f.operator1.clone(), i.clone())?;
+    Ok(i)
+}
+
+#[test]
+fn gov_12_rolling_window_counts_dispatch_and_holds_with_exclusive_left_edge() {
+    let mut f = setup_fixture(1, 700_000_000, 1_000_000_000, 5_000_000_000);
+    extend_policy_window(&mut f);
+    exec_set_rolling(&mut f.backend, f.admin1.clone(), true).unwrap();
+
+    // 600 dispatched at T0.
+    let a = hold_at(&mut f, 160, 600_000_000).unwrap();
+    exec_dispatch(&mut f.backend, f.operator1.clone(), a).unwrap();
+
+    // One second before the window closes (new UTC day): 600 + 500 > 1000 although the UTC-day
+    // counter is empty. 400 fits, and a further hold sees it exactly once.
+    f.backend.timestamp = NOW_TS + 86_399;
+    assert_ne!(f.backend.timestamp / 86_400, NOW_TS / 86_400);
+    assert_eq!(
+        hold_at(&mut f, 161, 500_000_000).err(),
+        Some(ContractError::Budget)
+    );
+    let b = hold_at(&mut f, 162, 400_000_000).unwrap();
+    assert_eq!(
+        hold_at(&mut f, 163, 100_000_000).err(),
+        Some(ContractError::Budget)
+    );
+
+    // Exactly 86400s after the dispatch the left boundary is excluded: that 600 no longer counts.
+    exec_void(
+        &mut f.backend,
+        f.admin1.clone(),
+        compute_intent_digest(&f.env, &b).unwrap(),
+    )
+    .unwrap();
+    f.backend.timestamp = NOW_TS + 86_400;
+    let c = hold_at(&mut f, 164, 500_000_000).unwrap();
+    exec_dispatch(&mut f.backend, f.operator1.clone(), c).unwrap();
+    // And the new dispatch now counts: 500 spent + 500 hold fits, +10 more does not.
+    hold_at(&mut f, 165, 500_000_000).unwrap();
+    assert_eq!(
+        hold_at(&mut f, 166, 100_000_000).err(),
+        Some(ContractError::Budget)
+    );
+}
+
+#[test]
+fn gov_12_without_the_rolling_window_the_utc_day_reset_applies() {
+    let mut f = setup_fixture(1, 700_000_000, 1_000_000_000, 5_000_000_000);
+    extend_policy_window(&mut f);
+    let a = hold_at(&mut f, 170, 600_000_000).unwrap();
+    exec_dispatch(&mut f.backend, f.operator1.clone(), a).unwrap();
+    f.backend.timestamp = NOW_TS + 86_399; // next UTC day
+    hold_at(&mut f, 171, 500_000_000).unwrap();
+}
+
+#[test]
+fn gov_12_disabling_the_window_needs_the_quorum_once_configured() {
+    let (mut f, _cur) = gov02_setup();
+    let a1 = f.admin1.clone();
+    exec_set_rolling(&mut f.backend, a1.clone(), true).unwrap();
+    assert_eq!(
+        exec_set_rolling(&mut f.backend, a1.clone(), false),
+        Err(ContractError::Auth)
+    );
+    assert!(f.backend.rolling_on().unwrap());
 }
