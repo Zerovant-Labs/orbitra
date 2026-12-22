@@ -1352,31 +1352,43 @@ pub async fn fetch_sepolia_usdc_allowance(
     u128::from_str_radix(trimmed, 16).map_err(|_| "sepolia rpc result malformed".to_owned())
 }
 
-/// One rail per Soroban RPC URL so the pre-burn snapshot (held in the rail) outlives the request.
-static CCTP_RAILS: std::sync::Mutex<Vec<(String, LiveCircleRail)>> =
-    std::sync::Mutex::new(Vec::new());
-
-/// Record the treasury's USDC balance before a CCTP burn is signed, keyed by preparation id. Soroban
-/// RPC has no historical reads, so without this snapshot a live observation can never check the burn
-/// delta. The caller must fail closed on Err.
+/// Record the treasury's USDC balance and ledger before a CCTP burn is signed, durably, keyed by
+/// preparation id. The indexer (a separate process) reads it back by the preparation's tx hash.
+/// Soroban RPC has no historical reads, so without this a live observation can never check the burn
+/// delta. The caller must fail closed on Err (including no database).
 pub async fn snapshot_pre_burn(
     cfg: &BackendConfig,
+    pool: Option<&sqlx::PgPool>,
+    org_id: &str,
     preparation_id: &str,
     burner: &str,
 ) -> Result<(), String> {
-    let rail = {
-        let mut g = CCTP_RAILS.lock().unwrap_or_else(|e| e.into_inner());
-        let url = &cfg.rails.soroban_rpc_url;
-        match g.iter().find(|(u, _)| u == url) {
-            Some((_, r)) => r.clone(),
-            None => {
-                let r = build_cctp_client(cfg)?;
-                g.push((url.clone(), r.clone()));
-                r
-            }
-        }
-    };
-    rail.snapshot_pre_burn_balance(preparation_id, burner).await
+    let pool = pool.ok_or("no durable store for pre-burn snapshot")?;
+    let (balance, ledger) = build_cctp_client(cfg)?.read_pre_burn(burner).await?;
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+    sqlx::query("SET LOCAL ROLE orbitra_runtime")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+    sqlx::query(
+        "INSERT INTO orb_burn_snapshot (preparation_id, org_id, burner, asset, balance, ledger_seq) \
+         VALUES ($1::uuid, $2::uuid, $3, $4, $5::numeric, $6) ON CONFLICT (preparation_id) DO NOTHING",
+    )
+    .bind(preparation_id)
+    .bind(org_id)
+    .bind(burner)
+    .bind(crate::treasury::STELLAR_USDC_ASSET_ID)
+    .bind(balance.to_string())
+    .bind(ledger as i64)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| e.to_string())
 }
 
 /// A burn is already recorded for this intent when any non-failed Stellar dispatch attempt exists.

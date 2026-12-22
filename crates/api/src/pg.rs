@@ -32,6 +32,7 @@ const MIGRATION_0011_SQL: &str = include_str!("../../../migrations/0011_r4_accep
 const MIGRATION_0012_SQL: &str = include_str!("../../../migrations/0012_r4_incidents.sql");
 const MIGRATION_0013_SQL: &str = include_str!("../../../migrations/0013_r4_shares.sql");
 const MIGRATION_0014_SQL: &str = include_str!("../../../migrations/0014_r4_review_fixes.sql");
+const MIGRATION_0016_SQL: &str = include_str!("../../../migrations/0016_r4_burn_snapshot.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -841,6 +842,11 @@ impl PgStore {
                 .execute(&mut *conn)
                 .await
                 .map_err(|e| format!("apply 0014_r4_review_fixes.sql failed: {e}"))?;
+            // 0016 is idempotent (IF NOT EXISTS / DROP+CREATE POLICY), so it runs each start.
+            sqlx::raw_sql(MIGRATION_0016_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0016_r4_burn_snapshot.sql failed: {e}"))?;
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
                 .execute(&mut *conn)
@@ -4449,6 +4455,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0012_SQL,
         MIGRATION_0013_SQL,
         MIGRATION_0014_SQL,
+        MIGRATION_0016_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
@@ -4467,8 +4474,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migration_bundles_contain_all_49_tables_and_enum_roundtrips() {
-        assert_eq!(distinct_table_count_in_migrations(), 49);
+    fn migration_bundles_contain_all_50_tables_and_enum_roundtrips() {
+        assert_eq!(distinct_table_count_in_migrations(), 50);
         let status_s = enum_to_db_str(&Status::AwaitingApproval).expect("status encode");
         assert_eq!(status_s, "AWAITING_APPROVAL");
         assert_eq!(

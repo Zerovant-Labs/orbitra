@@ -6,7 +6,7 @@ use orbitra_rail_cctp::message::{
     STELLAR_NATIVE_ASSET_ID,
 };
 use orbitra_rail_cctp::rpc::{
-    CctpRpcConfig, LiveCircleRail, DEFAULT_IRIS_SANDBOX_URL, DEFAULT_SOROBAN_TESTNET_RPC,
+    CctpRpcConfig, LiveCircleRail, PreBurn, DEFAULT_IRIS_SANDBOX_URL, DEFAULT_SOROBAN_TESTNET_RPC,
 };
 use orbitra_rail_common::{ChainTransaction, NetworkId, Outcome, RailFact, RouteId};
 use orbitra_rail_layerzero::packet::SEPOLIA_EID;
@@ -222,8 +222,11 @@ impl DaemonConfig {
         }
     }
 
+    /// With a pool, a CCTP burn observation loads its durable pre-burn evidence first; without one
+    /// (or with no row) the rail has no evidence and stays Pending.
     pub async fn observe_transaction(
         &self,
+        pool: Option<&PgPool>,
         route: &RouteId,
         tx: &ChainTransaction,
     ) -> Result<Vec<RailFact>, String> {
@@ -243,6 +246,11 @@ impl DaemonConfig {
                     epoch: [0u8; 32],
                     org_id: tx.org_id.clone(),
                 })?;
+                if let (Some(pool), RouteId::CctpStellarSepoliaUsdcV1) = (pool, route) {
+                    if let Some(ev) = load_pre_burn_evidence(pool, tx).await? {
+                        rail.load_pre_burn(&tx.id, ev);
+                    }
+                }
                 rail.observe_live(tx).await
             }
             RouteId::OftStellarSepoliaOrblzV1 => {
@@ -737,7 +745,9 @@ pub async fn run_sync_cycle_with_discovery(
         report.dead_lettered += lease_dlq;
 
         for job in jobs {
-            let observed = cfg.observe_transaction(&job.route, &job.source_tx).await;
+            let observed = cfg
+                .observe_transaction(Some(pool), &job.route, &job.source_tx)
+                .await;
             match observed {
                 Ok(facts) => {
                     let (persisted, terminal, dlq) =
@@ -1176,6 +1186,56 @@ struct LeasedPreparationJob {
     expected_contract: Option<String>,
     expected_signed_xdr_sha256: Option<String>,
     attempts: i32,
+}
+
+/// Durable pre-burn evidence for the preparation whose tx hash is `tx`. None = no snapshot (Pending).
+/// Contested = another outflow from the same burner may fall between snapshot and burn. Only
+/// Orbitra preparations are visible here; outflows by other signers of the burner are not.
+async fn load_pre_burn_evidence(
+    pool: &PgPool,
+    tx: &ChainTransaction,
+) -> Result<Option<PreBurn>, String> {
+    let mut db = pool
+        .begin()
+        .await
+        .map_err(|e| format!("begin pre-burn tx: {e}"))?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(&tx.org_id)
+        .execute(&mut *db)
+        .await
+        .map_err(|e| format!("pre-burn set_config: {e}"))?;
+    let bare = tx.tx_hash.trim_start_matches("0x").to_ascii_lowercase();
+    let row = sqlx::query(
+        "SELECT s.burner AS burner, s.balance::text AS balance, \
+                EXISTS (SELECT 1 FROM orb_burn_snapshot o \
+                          JOIN orb_preparation op ON op.id = o.preparation_id AND op.org_id = o.org_id \
+                         WHERE o.org_id = s.org_id AND o.burner = s.burner \
+                           AND o.preparation_id <> s.preparation_id \
+                           AND NOT (o.taken_at < s.taken_at AND op.projection_state IN ('APPLIED','QUARANTINED')) \
+                           AND NOT (op.closed AND op.tx_hash IS NULL)) AS contested \
+           FROM orb_burn_snapshot s JOIN orb_preparation p ON p.id = s.preparation_id AND p.org_id = s.org_id \
+          WHERE s.org_id = $1::uuid AND lower(replace(p.tx_hash, '0x', '')) = $2",
+    )
+    .bind(&tx.org_id)
+    .bind(&bare)
+    .fetch_optional(&mut *db)
+    .await
+    .map_err(|e| format!("load pre-burn snapshot: {e}"))?;
+    db.commit()
+        .await
+        .map_err(|e| format!("commit pre-burn: {e}"))?;
+    let Some(row) = row else { return Ok(None) };
+    if row.get::<bool, _>("contested") {
+        return Ok(Some(PreBurn::Contested));
+    }
+    let balance = row
+        .get::<String, _>("balance")
+        .parse::<u64>()
+        .map_err(|_| "pre-burn balance out of range".to_owned())?;
+    Ok(Some(PreBurn::Snapshot {
+        burner: row.get("burner"),
+        balance,
+    }))
 }
 
 async fn lease_due_preparation_jobs(
@@ -5533,7 +5593,7 @@ mod tests {
         };
 
         let cctp_facts = cfg
-            .observe_transaction(&RouteId::CctpStellarSepoliaUsdcV1, &src_tx)
+            .observe_transaction(None, &RouteId::CctpStellarSepoliaUsdcV1, &src_tx)
             .await
             .expect("cctp observe");
         assert!(cctp_facts
@@ -5541,7 +5601,7 @@ mod tests {
             .any(|f| matches!(f, RailFact::Message(_, _))));
 
         let oft_facts = cfg
-            .observe_transaction(&RouteId::OftStellarSepoliaOrblzV1, &src_tx)
+            .observe_transaction(None, &RouteId::OftStellarSepoliaOrblzV1, &src_tx)
             .await
             .expect("oft observe");
         assert!(oft_facts
@@ -5549,7 +5609,7 @@ mod tests {
             .any(|f| matches!(f, RailFact::Message(_, _))));
 
         let its_facts = cfg
-            .observe_transaction(&RouteId::ItsStellarSepoliaOrbaxV1, &src_tx)
+            .observe_transaction(None, &RouteId::ItsStellarSepoliaOrbaxV1, &src_tx)
             .await
             .expect("its observe");
         assert!(its_facts
@@ -6601,5 +6661,96 @@ mod tests {
         assert!(cap_status.truncated);
         assert_eq!(cap_status.discovered_count, 3);
         assert_eq!(capped_ids.len(), 3);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_cctpsnap_pre_burn_evidence_missing_matching_contested() {
+        let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
+            .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
+        let pg = crate::pg::PgIndexerStore::connect(&db_url).await.unwrap();
+        pg.ensure_schema().await.unwrap();
+        let org = "00000000-0000-4000-8000-00000000c501";
+        let tr = "00000000-0000-4000-8000-00000000c502";
+        let burner = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
+        sqlx::query("INSERT INTO orb_organization (id, name, created_at) VALUES ($1::uuid, 'Snap Org', now()) ON CONFLICT (id) DO NOTHING")
+            .bind(org).execute(pg.pool()).await.unwrap();
+        let mut db = pg.pool().begin().await.unwrap();
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org)
+            .execute(&mut *db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO orb_treasury (id, org_id, name, contract, epoch, paused, created_at) VALUES ($1::uuid, $2::uuid, 'SnapT', $3, $4, false, now()) ON CONFLICT (id) DO NOTHING")
+            .bind(tr).bind(org).bind(burner).bind(format!("0x{}", "c5".repeat(32))).execute(&mut *db).await.unwrap();
+        // p1 submitted (tx_hash set), p2 open and unsubmitted, p3 abandoned.
+        for (id, hash, closed) in [
+            (
+                "00000000-0000-4000-8000-00000000c511",
+                Some(format!("0x{}", "c1".repeat(32))),
+                true,
+            ),
+            ("00000000-0000-4000-8000-00000000c512", None, false),
+            ("00000000-0000-4000-8000-00000000c513", None, true),
+        ] {
+            sqlx::query("INSERT INTO orb_preparation (id, org_id, subject_id, treasury_id, phase, signer, network, nonce, digest, unsigned_bytes, expires_at, tx_hash, closed, status, action_kind, projection_state) VALUES ($1::uuid, $2::uuid, $3::uuid, $3::uuid, 'APPROVE', 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5', 'stellar:testnet', $4, $5, 'XDR'::bytea, now() + interval '1 hour', $6, $7, 'SUBMITTED', 'LEGACY_QUARANTINED', 'UNAPPLIED') ON CONFLICT (id) DO NOTHING")
+                .bind(id).bind(org).bind(tr).bind(format!("n-{id}")).bind(&[0xc5u8; 32][..]).bind(hash).bind(closed)
+                .execute(&mut *db).await.unwrap();
+        }
+        db.commit().await.unwrap();
+        let tx = |hash: String| ChainTransaction {
+            id: "00000000-0000-4000-8000-00000000c5ff".to_owned(),
+            org_id: org.to_owned(),
+            network: NetworkId::StellarTestnet,
+            tx_hash: hash,
+            height: "1".to_owned(),
+            block_hash: format!("0x{}", "11".repeat(32)),
+            result: Outcome::Confirmed,
+            fee_asset: STELLAR_NATIVE_ASSET_ID.to_owned(),
+            fee: "1".to_owned(),
+            observed_at: "2026-12-18T00:00:00Z".to_owned(),
+        };
+        let src = tx(format!("0x{}", "c1".repeat(32)));
+        // missing snapshot => None (rail stays Pending)
+        assert_eq!(load_pre_burn_evidence(pg.pool(), &src).await.unwrap(), None);
+        let snap = |prep: &str, bal: &str| {
+            let (pool, org, burner, prep, bal) = (
+                pg.pool().clone(),
+                org.to_owned(),
+                burner.to_owned(),
+                prep.to_owned(),
+                bal.to_owned(),
+            );
+            async move {
+                let mut db = pool.begin().await.unwrap();
+                sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+                    .bind(&org)
+                    .execute(&mut *db)
+                    .await
+                    .unwrap();
+                sqlx::query("INSERT INTO orb_burn_snapshot (preparation_id, org_id, burner, asset, balance, ledger_seq) VALUES ($1::uuid, $2::uuid, $3, 'a', $4::numeric, 7) ON CONFLICT DO NOTHING")
+                    .bind(prep).bind(&org).bind(burner).bind(bal).execute(&mut *db).await.unwrap();
+                db.commit().await.unwrap();
+            }
+        };
+        // matching: only an abandoned prep exists besides ours
+        snap("00000000-0000-4000-8000-00000000c511", "5000000").await;
+        snap("00000000-0000-4000-8000-00000000c513", "5000000").await;
+        // hash without 0x prefix also matches
+        assert_eq!(
+            load_pre_burn_evidence(pg.pool(), &tx("c1".repeat(32)))
+                .await
+                .unwrap(),
+            Some(PreBurn::Snapshot {
+                burner: burner.to_owned(),
+                balance: 5_000_000
+            })
+        );
+        // intervening open preparation on the same burner => Contested
+        snap("00000000-0000-4000-8000-00000000c512", "5000000").await;
+        assert_eq!(
+            load_pre_burn_evidence(pg.pool(), &src).await.unwrap(),
+            Some(PreBurn::Contested)
+        );
     }
 }

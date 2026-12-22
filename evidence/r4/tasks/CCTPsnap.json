@@ -1,0 +1,6 @@
+{"task":"CCTPsnap","mode":"LOCAL","generation":1,"branch":"work/CCTPsnap/g1",
+"fix":"pre-burn balance snapshot persisted in orb_burn_snapshot (preparation id), read by indexer via orb_preparation.tx_hash; Contested (other open/later burner prep) => UNKNOWN; missing => Pending",
+"changedPaths":["migrations/0016_r4_burn_snapshot.sql","crates/rail-cctp/src/rpc.rs","crates/indexer/src/daemon.rs","crates/indexer/src/pg.rs","crates/api/src/rails.rs","crates/api/src/intents.rs","crates/api/src/pg.rs","scripts/test-db.sh","scripts/restore-check.sh"],
+"tables":"49 -> 50",
+"checks":["cargo test orbitra-rail-cctp/indexer/api","cargo clippy --all-targets -D warnings","cargo fmt --check","verify-worker.sh E03","verify-worker.sh E06","ORBITRA_RUN_LIVE_PG_TESTS=1 scripts/test-db.sh (50/50, 20 live pg tests)"],
+"limits":"outflows by signers other than Orbitra preparations are invisible; Soroban RPC has no historical reads"}

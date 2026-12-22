@@ -15,6 +15,7 @@ const MIGRATION_0005_SQL: &str = include_str!("../../../migrations/0005_r3_obser
 const MIGRATION_0006_SQL: &str = include_str!("../../../migrations/0006_r3_durable_actions.sql");
 const MIGRATION_0007_SQL: &str = include_str!("../../../migrations/0007_r3_treasury_roles.sql");
 const MIGRATION_0008_SQL: &str = include_str!("../../../migrations/0008_r4_evidence.sql");
+const MIGRATION_0016_SQL: &str = include_str!("../../../migrations/0016_r4_burn_snapshot.sql");
 const MIGRATION_0015_SQL: &str = include_str!("../../../migrations/0015_r4_indexer_fixes.sql");
 
 #[derive(Clone, Debug)]
@@ -200,6 +201,11 @@ impl PgIndexerStore {
                     .await
                     .map_err(|e| format!("apply 0015_r4_indexer_fixes.sql failed: {e}"))?;
             }
+            // 0016 is idempotent, so it runs each start.
+            sqlx::raw_sql(MIGRATION_0016_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0016_r4_burn_snapshot.sql failed: {e}"))?;
             Ok(())
         }
         .await;

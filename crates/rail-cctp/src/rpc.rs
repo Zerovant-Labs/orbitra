@@ -82,6 +82,14 @@ impl Default for CctpRpcConfig {
 
 type Probe = Option<(Vec<RouteCapability>, u64)>;
 
+/// Durable pre-burn evidence for one source tx. `Contested`: another outflow from the same burner
+/// may fall between the snapshot and the burn, so the balance delta proves nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PreBurn {
+    Snapshot { burner: String, balance: u64 },
+    Contested,
+}
+
 #[derive(Clone, Debug)]
 pub struct LiveCircleRail {
     cfg: CctpRpcConfig,
@@ -90,9 +98,9 @@ pub struct LiveCircleRail {
     burns: Arc<Mutex<Vec<RecordedBurn>>>,
     /// Last capability probe and when it ran.
     probe: Arc<Mutex<Probe>>,
-    /// Pre-burn source-token balance per source tx id, with the burner's StrKey. Soroban RPC has no
-    /// historical reads, so the submitter must snapshot before submit; absent snapshot = unobserved.
-    pre_burn: Arc<Mutex<Vec<(String, String, u64)>>>,
+    /// Pre-burn evidence per source tx id, loaded from the durable store by the observer (Soroban RPC
+    /// has no historical reads). Absent = unobserved (Pending); `Contested` = UNKNOWN, never credit.
+    pre_burn: Arc<Mutex<Vec<(String, PreBurn)>>>,
 }
 
 impl LiveCircleRail {
@@ -259,15 +267,30 @@ impl LiveCircleRail {
             == Some("healthy"))
     }
 
-    /// Read `burner`'s token balance now and record it as the pre-burn snapshot for `tx_id`.
-    pub async fn snapshot_pre_burn_balance(&self, tx_id: &str, burner: &str) -> Result<(), String> {
-        let before = self
+    /// Read `burner`'s token balance and the current ledger sequence. The caller persists both,
+    /// keyed by preparation id, before anything is signed.
+    pub async fn read_pre_burn(&self, burner: &str) -> Result<(u64, u64), String> {
+        let balance = self
             .soroban_u64("balance", vec![ScVal::Address(sc_address(burner)?)])
             .await?;
+        let payload = json!({"jsonrpc":"2.0","id":1,"method":"getLatestLedger"});
+        let url = self.cfg.soroban_rpc_url.clone();
+        let body = self
+            .send_with_retry(|| self.http.post(&url).json(&payload).send())
+            .await?;
+        let v: Value = serde_json::from_str(&body).map_err(|e| format!("soroban JSON: {e}"))?;
+        let ledger = v
+            .pointer("/result/sequence")
+            .and_then(Value::as_u64)
+            .ok_or("getLatestLedger missing sequence")?;
+        Ok((balance, ledger))
+    }
+
+    /// Feed persisted pre-burn evidence for `tx_id` (the observer reads it from the store).
+    pub fn load_pre_burn(&self, tx_id: &str, evidence: PreBurn) {
         let mut g = self.pre_burn.lock().unwrap_or_else(|e| e.into_inner());
-        g.retain(|(id, _, _)| id != tx_id);
-        g.push((tx_id.to_owned(), burner.to_owned(), before));
-        Ok(())
+        g.retain(|(id, _)| id != tx_id);
+        g.push((tx_id.to_owned(), evidence));
     }
 
     /// Simulate a read-only call on the USDC SAC and decode an i128 result into u64.
@@ -287,9 +310,14 @@ impl LiveCircleRail {
     async fn read_burn_evidence(&self, tx_id: &str) -> Option<((u64, u64), u64)> {
         let (burner, before) = {
             let g = self.pre_burn.lock().unwrap_or_else(|e| e.into_inner());
-            g.iter()
-                .find(|(id, _, _)| id == tx_id)
-                .map(|(_, b, v)| (b.clone(), *v))?
+            match g
+                .iter()
+                .find(|(id, _)| id == tx_id)
+                .map(|(_, e)| e.clone())?
+            {
+                PreBurn::Snapshot { burner, balance } => (burner, balance),
+                PreBurn::Contested => return None,
+            }
         };
         let from = ScVal::Address(sc_address(&burner).ok()?);
         let after = self.soroban_u64("balance", vec![from.clone()]).await.ok()?;
@@ -703,6 +731,12 @@ impl LiveCircleRail {
             }
         }
 
+        let contested = self
+            .pre_burn
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|(id, e)| id == &tx.id && *e == PreBurn::Contested);
         Ok(vec![
             RailFact::Source(ChainTransaction {
                 id: tx.id.clone(),
@@ -725,7 +759,11 @@ impl LiveCircleRail {
                     source_tx_id: tx.id.clone(),
                     message_key: expected_nonce,
                     payload_hash: hex_encode_prefixed(&att.message_hash),
-                    outcome: Outcome::Pending,
+                    outcome: if contested {
+                        Outcome::Unknown
+                    } else {
+                        Outcome::Pending
+                    },
                 },
                 extract_attestation_metadata(&att),
             ),
@@ -1441,6 +1479,14 @@ mod tests {
 
     /// Sepolia mint is confirmed; `snapshot` is the recorded pre-burn balance, `soroban` the mock RPC replies.
     async fn observe_confirmed(snapshot: Option<u64>, soroban: Vec<String>) -> Vec<RailFact> {
+        let ev = snapshot.map(|balance| PreBurn::Snapshot {
+            burner: STELLAR_MESSENGER.to_owned(),
+            balance,
+        });
+        observe_with(ev, soroban).await
+    }
+
+    async fn observe_with(snapshot: Option<PreBurn>, soroban: Vec<String>) -> Vec<RailFact> {
         let vault = [0xcd; 20];
         let vault_hex: String = vault.iter().map(|b| format!("{b:02x}")).collect();
         let nonce = format!("0x{:064x}", 88u128);
@@ -1524,12 +1570,8 @@ mod tests {
         })
         .unwrap();
 
-        if let Some(before) = snapshot {
-            rail.pre_burn.lock().unwrap().push((
-                "00000000-0000-4000-8000-000000000010".to_owned(),
-                STELLAR_MESSENGER.to_owned(),
-                before,
-            ));
+        if let Some(ev) = snapshot {
+            rail.load_pre_burn("00000000-0000-4000-8000-000000000010", ev);
         }
         rail.observe(ChainTransaction {
             id: "00000000-0000-4000-8000-000000000010".to_owned(),
@@ -1608,5 +1650,13 @@ mod tests {
         let f = observe_confirmed(Some(5_000_000), vec![sim(5_000_000), sim(0)]).await;
         assert!(!is_credit(&f));
         assert_eq!(message_outcome(&f), Outcome::Failed);
+    }
+
+    #[tokio::test]
+    async fn contested_pre_burn_is_unknown_never_credit() {
+        // Matching delta would pass, but an intervening outflow makes the delta meaningless.
+        let f = observe_with(Some(PreBurn::Contested), vec![sim(2_500_000), sim(0)]).await;
+        assert!(!is_credit(&f));
+        assert_eq!(message_outcome(&f), Outcome::Unknown);
     }
 }
