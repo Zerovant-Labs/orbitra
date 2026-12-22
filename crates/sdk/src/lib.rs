@@ -70,6 +70,57 @@ pub trait Transport {
     fn send(&self, request: HttpRequest) -> Result<HttpResponse, OrbitraError>;
 }
 
+/// Developer sandbox transport: serves only registered local fixtures, never the network.
+/// Production credentials, non-sandbox hosts and wallet/signing paths are refused before any fixture lookup.
+#[derive(Debug, Default)]
+pub struct SandboxTransport {
+    fixtures: std::collections::BTreeMap<(String, String), HttpResponse>,
+    calls: std::cell::RefCell<Vec<String>>,
+}
+
+impl SandboxTransport {
+    pub const HOST_PREFIX: &'static str = "sandbox://";
+
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `path` is the part after `sandbox://`, e.g. `api/v1/capabilities`.
+    pub fn with_fixture(mut self, method: HttpMethod, path: &str, response: HttpResponse) -> Self {
+        self.fixtures.insert((format!("{method:?}"), path.to_owned()), response);
+        self
+    }
+
+    /// Deterministic reset: forgets recorded calls; fixtures are immutable so replay is identical.
+    pub fn reset(&self) {
+        self.calls.borrow_mut().clear();
+    }
+
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.borrow().clone()
+    }
+}
+
+impl Transport for SandboxTransport {
+    fn send(&self, request: HttpRequest) -> Result<HttpResponse, OrbitraError> {
+        let Some(path) = request.url.strip_prefix(Self::HOST_PREFIX) else {
+            return Err(OrbitraError::invalid_request("Sandbox refuses non-sandbox URLs."));
+        };
+        let lower = path.to_ascii_lowercase();
+        if lower.contains("sign") || lower.contains("wallet") || lower.contains("rpc") {
+            return Err(OrbitraError::invalid_request("Sandbox has no signing, wallet or RPC access."));
+        }
+        if request.headers.keys().any(|k| k.eq_ignore_ascii_case("authorization")) {
+            return Err(OrbitraError::invalid_request("Sandbox refuses real credentials."));
+        }
+        self.calls.borrow_mut().push(format!("{:?} {path}", request.method));
+        self.fixtures
+            .get(&(format!("{:?}", request.method), path.to_owned()))
+            .cloned()
+            .ok_or_else(|| OrbitraError::invalid_request("No sandbox fixture for request."))
+    }
+}
+
 impl<T: Transport + ?Sized> Transport for &T {
     fn send(&self, request: HttpRequest) -> Result<HttpResponse, OrbitraError> {
         (*self).send(request)

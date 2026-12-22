@@ -1145,3 +1145,38 @@ mod rel15 {
         assert!(ts.contains(&format!("SDK_API_VERSION = \"{SDK_API_VERSION}\"")));
     }
 }
+
+mod rel19 {
+    use std::collections::BTreeMap;
+    use orbitra_sdk::{HttpMethod, HttpRequest, HttpResponse, SandboxTransport, Transport};
+
+    fn req(url: &str, auth: bool) -> HttpRequest {
+        let mut headers = BTreeMap::new();
+        if auth { headers.insert("Authorization".to_owned(), "Bearer prod".to_owned()); }
+        HttpRequest { method: HttpMethod::Get, url: url.into(), headers, body: None }
+    }
+    fn sb() -> SandboxTransport {
+        SandboxTransport::new().with_fixture(HttpMethod::Get, "api/v1/capabilities", HttpResponse { status: 200, headers: BTreeMap::new(), body: "{}".into() })
+    }
+
+    #[test]
+    fn rel_19_fixture_served_and_reset_is_deterministic() {
+        let t = sb();
+        assert_eq!(t.send(req("sandbox://api/v1/capabilities", false)).unwrap().status, 200);
+        assert_eq!(t.calls().len(), 1);
+        t.reset();
+        assert!(t.calls().is_empty());
+        assert_eq!(t.send(req("sandbox://api/v1/capabilities", false)).unwrap().body, "{}");
+    }
+
+    #[test]
+    fn rel_19_live_hosts_credentials_wallet_signing_and_rpc_unreachable() {
+        let t = sb();
+        for u in ["https://api.orbitra.example/api/v1/capabilities", "http://127.0.0.1:8080/x", "https://soroban-testnet.stellar.org", "sandbox://wallet/connect", "sandbox://api/v1/intents/1/sign", "sandbox://rpc/send"] {
+            assert!(t.send(req(u, false)).is_err(), "{u}");
+        }
+        assert!(t.send(req("sandbox://api/v1/capabilities", true)).is_err());
+        assert!(t.send(req("sandbox://api/v1/unknown", false)).is_err());
+        assert!(t.calls().len() <= 1 && t.calls().iter().all(|c| !c.contains("wallet")));
+    }
+}
