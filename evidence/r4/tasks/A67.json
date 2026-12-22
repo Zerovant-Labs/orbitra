@@ -1,0 +1,32 @@
+{
+  "packet": "A67",
+  "lane": "E06",
+  "commands": [
+    {
+      "cmd": "cargo test -p orbitra-api",
+      "result": "78 passed, 11 ignored (PG)"
+    },
+    {
+      "cmd": "ORBITRA_TEST_DATABASE_URL=<local scratch PG17> cargo test -p orbitra-api a67 -- --ignored",
+      "result": "1 passed"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E06",
+      "result": "PASS only with table pin temporarily bumped 46->48 in scripts/test-db.sh and restore-check.sh (reverted, not committed; outside exclusive diff)"
+    }
+  ],
+  "migration": "0012_r4_incidents.sql adds 2 tables (orb_route_probe, orb_operator_case) + 3 nullable columns on orb_incident; table pin must become 48; additive, old readers unaffected",
+  "superseded_tests_updated": [
+    "pg.rs migration_bundles_contain_all_48_tables_and_enum_roundtrips (46->48)"
+  ],
+  "limitations": [
+    "no HTTP route exposes route health/cases (OpenAPI frozen, outside paths); main.rs and daemon.rs unchanged",
+    "probe writer/timer loop not wired: daemon does not yet emit probes; readiness not gated on route health",
+    "escalation returns a flag; no notification delivery implemented",
+    "scripts/test-db.sh summary text says migrations 0001..0011"
+  ],
+  "unavailable": [
+    "separate-session peer reproduction (E01)",
+    "C2 CI on final candidate"
+  ]
+}

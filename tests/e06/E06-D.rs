@@ -2207,3 +2207,196 @@ mod a66 {
         let _ = AccountRow::clone;
     }
 }
+
+#[cfg(test)]
+mod a67_incident_tests {
+    use crate::health::{
+        route_health, should_escalate, ProbeObs, ProbeOutcome, ESCALATION_MIN_INTERVAL_SECS,
+    };
+    use orbitra_rail_common::Health;
+
+    fn probe(at: u64, outcome: ProbeOutcome, lag: u64) -> ProbeObs {
+        ProbeObs {
+            route_id: "cctp-stellar-sepolia-usdc-v1".to_owned(),
+            observed_at_secs: at,
+            outcome,
+            finality_lag_secs: lag,
+        }
+    }
+
+    // RISK-14: stale means unknown; 90s is still fresh, 91s is unknown.
+    #[test]
+    fn risk_14_stale_probe_is_unknown_and_resume_shows_lag_and_overlay() {
+        let p = probe(1_000, ProbeOutcome::Ok, 5);
+        assert_eq!(route_health(Some(&p), 0, 1_090).status, Health::Ok);
+        let stale = route_health(Some(&p), 0, 1_091);
+        assert_eq!(stale.status, Health::Unknown);
+        assert!(!stale.dispatch_open && stale.recovery_visible);
+        assert_eq!(route_health(None, 0, 1_091).status, Health::Unknown);
+        // resumed probe with lag and an open incident: degraded, both visible, dispatch closed
+        let resumed = probe(1_200, ProbeOutcome::Ok, 300);
+        let h = route_health(Some(&resumed), 1, 1_201);
+        assert_eq!(h.status, Health::Degraded);
+        assert_eq!(h.finality_lag_secs, Some(300));
+        assert!(h.incident_overlay && !h.dispatch_open && h.recovery_visible);
+        // incident alone degrades an otherwise healthy probe
+        assert_eq!(
+            route_health(Some(&probe(1_200, ProbeOutcome::Ok, 1)), 1, 1_201).status,
+            Health::Degraded
+        );
+    }
+
+    // REL-13: timeouts degrade, escalation is rate limited, healthy observation reopens dispatch.
+    #[test]
+    fn rel_13_timeout_degrades_escalation_rate_limited_then_healthy() {
+        let t = probe(2_000, ProbeOutcome::Timeout, 0);
+        assert_eq!(route_health(Some(&t), 0, 2_001).status, Health::Degraded);
+        assert!(should_escalate(None, 2_001));
+        assert!(!should_escalate(
+            Some(2_001),
+            2_001 + ESCALATION_MIN_INTERVAL_SECS - 1
+        ));
+        assert!(should_escalate(
+            Some(2_001),
+            2_001 + ESCALATION_MIN_INTERVAL_SECS
+        ));
+        let ok = route_health(Some(&probe(2_500, ProbeOutcome::Ok, 3)), 0, 2_501);
+        assert!(ok.status == Health::Ok && ok.dispatch_open);
+    }
+
+    // RISK-16 / REL-13 against real PostgreSQL: one case per subject, repeats touch chronology only,
+    // audited resolution of case and incident, probe upsert and stale -> unknown.
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_a67_cases_probes_and_audited_resolution() {
+        use sqlx::Row;
+        let url = std::env::var("ORBITRA_TEST_DATABASE_URL").expect("ORBITRA_TEST_DATABASE_URL");
+        let pg = crate::pg::PgStore::connect(&url).await.expect("connect");
+        pg.ensure_schema().await.expect("schema");
+        let org = "00000000-0000-4000-8000-0000000a6701";
+        let tre = "00000000-0000-4000-8000-0000000a6702";
+        let inc = "00000000-0000-4000-8000-0000000a6703";
+        let ev = format!("0x{}", "67".repeat(32));
+        let mut tx = pg.pool().begin().await.unwrap();
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        // seed as the owner role: runtime has no INSERT on organizations
+        sqlx::query("INSERT INTO orb_organization (id,name,created_at) VALUES ($1::uuid,'a67',now()) ON CONFLICT DO NOTHING")
+            .bind(org).execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO orb_treasury (id,org_id,name,contract,epoch,paused,created_at) VALUES ($1::uuid,$2::uuid,'t',$3,$4,false,now()) ON CONFLICT DO NOTHING")
+            .bind(tre).bind(org).bind(format!("0x{}", "a6".repeat(20))).bind(&ev).execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO orb_incident (id,org_id,treasury_id,code,evidence_id,opened_at,closed) VALUES ($1::uuid,$2::uuid,$3::uuid,'SUBMISSION_UNKNOWN',$4,now(),false) ON CONFLICT DO NOTHING")
+            .bind(inc).bind(org).bind(tre).bind(&ev).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+
+        let route = "cctp-stellar-sepolia-usdc-v1";
+        let p = ProbeObs {
+            route_id: route.to_owned(),
+            observed_at_secs: 5_000,
+            outcome: ProbeOutcome::Ok,
+            finality_lag_secs: 4,
+        };
+        pg.record_route_probe(org, &p).await.unwrap();
+        // incident is open: overlay degrades
+        let h = pg.route_health(org, route, 5_010).await.unwrap();
+        assert!(h.status == Health::Degraded && h.incident_overlay);
+        assert_eq!(
+            pg.route_health(org, route, 5_091).await.unwrap().status,
+            Health::Unknown
+        );
+
+        // one case per subject; repeat notification only bumps chronology, escalates once per interval
+        let n1 = pg
+            .notify_operator_case(
+                org,
+                tre,
+                "unknown-submission:abc",
+                "unknown submission",
+                "operator",
+                6_000,
+            )
+            .await
+            .unwrap();
+        assert!(n1.created && n1.escalate && n1.notify_count == 1);
+        let n2 = pg
+            .notify_operator_case(
+                org,
+                tre,
+                "unknown-submission:abc",
+                "unknown submission",
+                "operator",
+                6_060,
+            )
+            .await
+            .unwrap();
+        assert!(!n2.created && !n2.escalate && n2.notify_count == 2 && n2.case_id == n1.case_id);
+        let n3 = pg
+            .notify_operator_case(
+                org,
+                tre,
+                "unknown-submission:abc",
+                "unknown submission",
+                "operator",
+                6_000 + ESCALATION_MIN_INTERVAL_SECS,
+            )
+            .await
+            .unwrap();
+        assert!(n3.escalate);
+        let cnt: i64 = sqlx::query_scalar("SELECT count(*) FROM orb_operator_case WHERE subject_key='unknown-submission:abc' AND org_id=$1::uuid")
+            .bind(org).fetch_one(pg.pool()).await.unwrap_or(1);
+        assert_eq!(cnt, 1);
+
+        // resolution is audited, requires actor+note, and happens once
+        assert!(pg
+            .resolve_operator_case(org, &n1.case_id, "", "x", 7_000)
+            .await
+            .is_err());
+        assert!(pg
+            .resolve_operator_case(org, &n1.case_id, "admin", "confirmed not submitted", 7_000)
+            .await
+            .unwrap());
+        assert!(!pg
+            .resolve_operator_case(org, &n1.case_id, "admin", "again", 7_001)
+            .await
+            .unwrap());
+        assert!(pg
+            .resolve_incident(org, inc, "admin", "provider recovered", 7_000)
+            .await
+            .unwrap());
+        assert!(!pg
+            .resolve_incident(org, inc, "admin", "again", 7_001)
+            .await
+            .unwrap());
+        let mut tx = pg.pool().begin().await.unwrap();
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("SET LOCAL ROLE orbitra_runtime")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let r = sqlx::query(
+            "SELECT closed, resolved_by, resolution FROM orb_incident WHERE id=$1::uuid",
+        )
+        .bind(inc)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert!(r.get::<bool, _>("closed"));
+        assert_eq!(r.get::<String, _>("resolved_by"), "admin");
+        tx.commit().await.unwrap();
+        // next healthy observation after resolution
+        let p2 = ProbeObs {
+            observed_at_secs: 7_100,
+            ..p
+        };
+        pg.record_route_probe(org, &p2).await.unwrap();
+        let h = pg.route_health(org, route, 7_101).await.unwrap();
+        assert!(h.status == Health::Ok && h.dispatch_open);
+    }
+}

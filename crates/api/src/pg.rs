@@ -29,6 +29,7 @@ const MIGRATION_0008_SQL: &str = include_str!("../../../migrations/0008_r4_evide
 const MIGRATION_0009_SQL: &str = include_str!("../../../migrations/0009_r4_suppliers.sql");
 const MIGRATION_0010_SQL: &str = include_str!("../../../migrations/0010_r4_obligations.sql");
 const MIGRATION_0011_SQL: &str = include_str!("../../../migrations/0011_r4_acceptance.sql");
+const MIGRATION_0012_SQL: &str = include_str!("../../../migrations/0012_r4_incidents.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -371,6 +372,216 @@ impl PgStore {
         })
     }
 
+    /// Upsert the latest probe for a route (newest observation wins).
+    pub async fn record_route_probe(
+        &self,
+        org_id: &str,
+        probe: &crate::health::ProbeObs,
+    ) -> Result<(), String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("probe begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        sqlx::query(
+            "INSERT INTO orb_route_probe (org_id, route_id, observed_at, outcome, finality_lag_secs) \
+             VALUES ($1::uuid, $2, to_timestamp($3::double precision), $4, $5) \
+             ON CONFLICT (org_id, route_id) DO UPDATE SET observed_at = EXCLUDED.observed_at, \
+               outcome = EXCLUDED.outcome, finality_lag_secs = EXCLUDED.finality_lag_secs \
+             WHERE orb_route_probe.observed_at <= EXCLUDED.observed_at",
+        )
+        .bind(org_id)
+        .bind(&probe.route_id)
+        .bind(probe.observed_at_secs as f64)
+        .bind(probe.outcome.as_db())
+        .bind(i64::try_from(probe.finality_lag_secs).unwrap_or(i64::MAX))
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("record route probe: {e}"))?;
+        tx.commit().await.map_err(|e| format!("probe commit: {e}"))
+    }
+
+    pub async fn route_health(
+        &self,
+        org_id: &str,
+        route_id: &str,
+        now_secs: u64,
+    ) -> Result<crate::health::RouteHealth, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("route health begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let row = sqlx::query(
+            "SELECT EXTRACT(EPOCH FROM observed_at)::bigint AS at, outcome, finality_lag_secs \
+             FROM orb_route_probe WHERE org_id = $1::uuid AND route_id = $2",
+        )
+        .bind(org_id)
+        .bind(route_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| format!("route probe query: {e}"))?;
+        let open: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*)::bigint FROM orb_incident WHERE org_id = $1::uuid AND NOT closed",
+        )
+        .bind(org_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| format!("open incident count: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("route health commit: {e}"))?;
+        let probe = row.map(|r| crate::health::ProbeObs {
+            route_id: route_id.to_owned(),
+            observed_at_secs: u64::try_from(r.get::<i64, _>("at")).unwrap_or(0),
+            outcome: crate::health::ProbeOutcome::from_db(&r.get::<String, _>("outcome")),
+            finality_lag_secs: u64::try_from(r.get::<i64, _>("finality_lag_secs")).unwrap_or(0),
+        });
+        Ok(crate::health::route_health(
+            probe.as_ref(),
+            usize::try_from(open).unwrap_or(0),
+            now_secs,
+        ))
+    }
+
+    /// One case per subject. A repeat notification bumps chronology only; `escalate` is true at most
+    /// once per escalation interval.
+    pub async fn notify_operator_case(
+        &self,
+        org_id: &str,
+        treasury_id: &str,
+        subject_key: &str,
+        reason: &str,
+        owner: &str,
+        now_secs: u64,
+    ) -> Result<crate::health::CaseNotice, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("case begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let id = format_uuid_v4(
+            &sha256(format!("orb_operator_case|{org_id}|{subject_key}").as_bytes())[..16],
+        );
+        let row = sqlx::query(
+            "INSERT INTO orb_operator_case (id, org_id, treasury_id, subject_key, reason, owner, \
+               first_seen, last_seen, next_review) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, to_timestamp($7::double precision), \
+               to_timestamp($7::double precision), to_timestamp(($7 + $8)::double precision)) \
+             ON CONFLICT (org_id, subject_key) DO UPDATE SET \
+               last_seen = GREATEST(orb_operator_case.last_seen, EXCLUDED.last_seen), \
+               notify_count = orb_operator_case.notify_count + 1 \
+             RETURNING id::text AS id, notify_count, (xmax = 0) AS created, \
+               EXTRACT(EPOCH FROM last_escalated_at)::bigint AS esc, status",
+        )
+        .bind(&id)
+        .bind(org_id)
+        .bind(treasury_id)
+        .bind(subject_key)
+        .bind(reason)
+        .bind(owner)
+        .bind(now_secs as i64)
+        .bind(crate::health::CASE_REVIEW_SECS as i64)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| format!("notify operator case: {e}"))?;
+        let last_esc: Option<i64> = row.get("esc");
+        let open = row.get::<String, _>("status") == "OPEN";
+        let escalate = open
+            && crate::health::should_escalate(
+                last_esc.and_then(|v| u64::try_from(v).ok()),
+                now_secs,
+            );
+        if escalate {
+            sqlx::query(
+                "UPDATE orb_operator_case SET last_escalated_at = to_timestamp($2::double precision) \
+                 WHERE id = $1::uuid",
+            )
+            .bind(row.get::<String, _>("id"))
+            .bind(now_secs as f64)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("case escalate: {e}"))?;
+        }
+        tx.commit().await.map_err(|e| format!("case commit: {e}"))?;
+        Ok(crate::health::CaseNotice {
+            case_id: row.get("id"),
+            created: row.get("created"),
+            notify_count: u32::try_from(row.get::<i32, _>("notify_count")).unwrap_or(u32::MAX),
+            escalate,
+        })
+    }
+
+    /// Audited resolution of an operator case. Returns false when already resolved or absent.
+    pub async fn resolve_operator_case(
+        &self,
+        org_id: &str,
+        case_id: &str,
+        actor: &str,
+        note: &str,
+        now_secs: u64,
+    ) -> Result<bool, String> {
+        self.resolve_row(true, org_id, case_id, actor, note, now_secs)
+            .await
+    }
+
+    /// Audited incident reset; the incident row and its evidence stay, only `closed` and resolution change.
+    pub async fn resolve_incident(
+        &self,
+        org_id: &str,
+        incident_id: &str,
+        actor: &str,
+        note: &str,
+        now_secs: u64,
+    ) -> Result<bool, String> {
+        self.resolve_row(false, org_id, incident_id, actor, note, now_secs)
+            .await
+    }
+
+    async fn resolve_row(
+        &self,
+        is_case: bool,
+        org_id: &str,
+        id: &str,
+        actor: &str,
+        note: &str,
+        now_secs: u64,
+    ) -> Result<bool, String> {
+        if note.trim().is_empty() || actor.trim().is_empty() {
+            return Err("resolution requires actor and note".to_owned());
+        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("resolve begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let sql = if is_case {
+            "UPDATE orb_operator_case SET status = 'RESOLVED', resolved_at = to_timestamp($3::double precision), \
+             resolution = $4, resolved_by = $5 WHERE org_id = $1::uuid AND id = $2::uuid AND status = 'OPEN'"
+        } else {
+            "UPDATE orb_incident SET closed = true, resolved_at = to_timestamp($3::double precision), \
+             resolution = $4, resolved_by = $5 WHERE org_id = $1::uuid AND id = $2::uuid AND NOT closed"
+        };
+        let n = sqlx::query(sql)
+            .bind(org_id)
+            .bind(id)
+            .bind(now_secs as f64)
+            .bind(note)
+            .bind(actor)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("resolve row: {e}"))?
+            .rows_affected();
+        tx.commit()
+            .await
+            .map_err(|e| format!("resolve commit: {e}"))?;
+        Ok(n == 1)
+    }
+
     pub async fn ensure_schema(&self) -> Result<(), String> {
         let mut conn = self
             .pool
@@ -510,6 +721,17 @@ impl PgStore {
                     .execute(&mut *conn)
                     .await
                     .map_err(|e| format!("apply 0011_r4_acceptance.sql failed: {e}"))?;
+            }
+            let has_probes: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_route_probe')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0012 failed: {e}"))?;
+            if has_probes.is_none() {
+                sqlx::raw_sql(MIGRATION_0012_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0012_r4_incidents.sql failed: {e}"))?;
             }
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
@@ -4107,6 +4329,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0009_SQL,
         MIGRATION_0010_SQL,
         MIGRATION_0011_SQL,
+        MIGRATION_0012_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
@@ -4125,8 +4348,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migration_bundles_contain_all_46_tables_and_enum_roundtrips() {
-        assert_eq!(distinct_table_count_in_migrations(), 46);
+    fn migration_bundles_contain_all_48_tables_and_enum_roundtrips() {
+        assert_eq!(distinct_table_count_in_migrations(), 48);
         let status_s = enum_to_db_str(&Status::AwaitingApproval).expect("status encode");
         assert_eq!(status_s, "AWAITING_APPROVAL");
         assert_eq!(
