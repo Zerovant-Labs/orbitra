@@ -2057,9 +2057,21 @@ pub(crate) async fn bind_milestone(
 
 // ---- signing state ----
 
+/// The intent's finalized on-chain void is applied, so its prepared dispatch can never execute. The
+/// void lives in the Stellar policy contract: it proves nothing about bytes prepared for another chain.
+pub(crate) fn voided(s: &crate::treasury::BackendStore, intent: &str) -> bool {
+    let of = || s.preparations.values().filter(|p| p.subject_id == intent);
+    of().any(|p| p.phase == Phase::Void && p.projection_state == "APPLIED")
+        && of().all(|p| {
+            p.phase != Phase::Dispatch
+                || p.network == orbitra_rail_common::NetworkId::StellarTestnet
+        })
+}
+
 /// Where a held payment stands, judged only from stored signing state. A proof is returned only when
-/// the bytes provably never left, or the sent transaction is recorded as a finalized source failure.
-/// A dispatch preparation counts as a handoff: the wallet may have signed and sent it.
+/// the bytes provably never left, or can never execute, or the sent transaction is recorded as a
+/// finalized source failure. A dispatch preparation counts as a handoff until its intent is voided on
+/// chain: the wallet may have signed and sent it.
 pub(crate) fn signing_stage(
     s: &crate::treasury::BackendStore,
     a: &AllocRec,
@@ -2079,6 +2091,9 @@ pub(crate) fn signing_stage(
         }
         if g.funded_at_secs.is_some() {
             return (Stage::Funded, None, g.funded_at_secs);
+        }
+        if voided(s, &g.intent.id) {
+            continue;
         }
         let dispatch: Vec<_> = g
             .attempts
@@ -2150,7 +2165,11 @@ pub(crate) async fn check_releasable(
                  AND (EXISTS (SELECT 1 FROM orb_preparation p WHERE p.org_id = i.org_id \
                         AND p.subject_id = i.id AND p.phase = 'DISPATCH') \
                    OR EXISTS (SELECT 1 FROM orb_execution_attempt e WHERE e.org_id = i.org_id \
-                        AND e.intent_id = i.id AND e.phase = 'DISPATCH')))",
+                        AND e.intent_id = i.id AND e.phase = 'DISPATCH')) \
+                 AND NOT (EXISTS (SELECT 1 FROM orb_preparation v WHERE v.org_id = i.org_id \
+                        AND v.subject_id = i.id AND v.phase = 'VOID' AND v.projection_state = 'APPLIED') \
+                   AND NOT EXISTS (SELECT 1 FROM orb_preparation f WHERE f.org_id = i.org_id \
+                        AND f.subject_id = i.id AND f.phase = 'DISPATCH' AND f.network <> 'stellar:testnet')))",
             )
             .bind(&a.org_id)
             .bind(&a.leg_id)

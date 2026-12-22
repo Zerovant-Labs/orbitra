@@ -122,9 +122,10 @@ struct Facts {
 }
 
 fn dispatch_prepared(s: &crate::treasury::BackendStore, intent: &str) -> bool {
-    s.preparations
-        .values()
-        .any(|p| p.subject_id == intent && p.phase == Phase::Dispatch)
+    !crate::b08::voided(s, intent)
+        && s.preparations
+            .values()
+            .any(|p| p.subject_id == intent && p.phase == Phase::Dispatch)
 }
 
 fn facts(b: &BackendState, org: &str, intent: &str, t: &str) -> Result<Facts, ApiError> {

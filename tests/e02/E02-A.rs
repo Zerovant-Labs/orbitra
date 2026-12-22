@@ -2592,3 +2592,62 @@ fn rel_05_known_late_or_missing_opening_balance_overdraws_free() {
         rel05_reducer_run(seed, false);
     }
 }
+
+/// Assisted funding holds nothing on chain, so no release can ever free a prepared intent. Only a
+/// finalized source-chain proof that the deadline passed unsubmitted expires it.
+#[test]
+fn assisted_prepared_expires_only_on_source_lapse_proof() {
+    let id = uuid(402);
+    let at = "2026-12-18T12:00:00Z";
+    let f = |tag, kind| fact(&id, tag, 1, at, kind);
+    let mut spec = cctp_outbound_spec(&id, 10_000_000, 990_000, 100_000);
+    spec.assisted_funding = true;
+    let mut st = IntentAggregateState::new(spec).unwrap();
+    let out = reduce(
+        &mut st,
+        &[
+            f(2, FactKind::ProposalDraft),
+            f(3, FactKind::ProposalAwaitingApproval),
+            f(4, FactKind::ProposalAuthorized),
+            f(5, FactKind::SourcePrepared),
+            f(6, FactKind::ProposalCancelled),
+            f(7, FactKind::ProposalExpired),
+        ],
+    )
+    .unwrap();
+    assert_eq!(out.status, Status::Prepared);
+
+    let out = reduce(&mut st, &[f(8, FactKind::SourceLapsed)]).unwrap();
+    assert_eq!(out.status, Status::Expired);
+    assert_eq!(st.source, None);
+
+    // Once the bytes may have left, or while a contract hold exists, the proof is not accepted.
+    for (assisted, sent) in [(true, true), (false, false)] {
+        let mut spec = cctp_outbound_spec(&id, 10_000_000, 990_000, 100_000);
+        spec.assisted_funding = assisted;
+        let mut st = IntentAggregateState::new(spec).unwrap();
+        let mut facts = vec![
+            f(2, FactKind::ProposalDraft),
+            f(3, FactKind::ProposalAwaitingApproval),
+            f(4, FactKind::ProposalAuthorized),
+        ];
+        if !assisted {
+            let open = FactKind::OpeningBalance {
+                amount: 100_000_000,
+            };
+            facts.extend([f(1, open), f(5, FactKind::ReservationHeld)]);
+        }
+        facts.push(f(6, FactKind::SourcePrepared));
+        if sent {
+            facts.push(f(7, FactKind::SourceBroadcastLeased));
+        }
+        reduce(&mut st, &facts).unwrap();
+        let before = (st.proposal, st.source.clone(), st.reservation.clone());
+        assert!(before.1.is_some());
+        reduce(&mut st, &[f(8, FactKind::SourceLapsed)]).unwrap();
+        assert_eq!(
+            (st.proposal, st.source.clone(), st.reservation.clone()),
+            before
+        );
+    }
+}
