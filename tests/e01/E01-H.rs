@@ -398,7 +398,9 @@ struct StubToken;
 #[contractimpl]
 impl StubToken {
     pub fn set(env: Env, balance: i128, refuse_reset: bool) {
-        env.storage().instance().set(&symbol_short!("bal"), &balance);
+        env.storage()
+            .instance()
+            .set(&symbol_short!("bal"), &balance);
         env.storage()
             .instance()
             .set(&symbol_short!("refuse"), &refuse_reset);
@@ -425,12 +427,19 @@ struct StubRail;
 #[contractimpl]
 impl StubRail {
     pub fn set(env: Env, token: Address, takes: bool) {
-        env.storage().instance().set(&symbol_short!("token"), &token);
-        env.storage().instance().set(&symbol_short!("takes"), &takes);
+        env.storage()
+            .instance()
+            .set(&symbol_short!("token"), &token);
+        env.storage()
+            .instance()
+            .set(&symbol_short!("takes"), &takes);
     }
 
     pub fn token(env: Env) -> Address {
-        env.storage().instance().get(&symbol_short!("token")).unwrap()
+        env.storage()
+            .instance()
+            .get(&symbol_short!("token"))
+            .unwrap()
     }
 
     pub fn provider(env: Env) -> Address {
@@ -442,7 +451,12 @@ impl StubRail {
     }
 
     pub fn burn(env: Env, _treasury: Address, intent: BoundIntent) {
-        if env.storage().instance().get(&symbol_short!("takes")).unwrap() {
+        if env
+            .storage()
+            .instance()
+            .get(&symbol_short!("takes"))
+            .unwrap()
+        {
             let token = StubTokenClient::new(&env, &Self::token(env.clone()));
             token.set(&(FUNDS - intent.gross), &true);
         }

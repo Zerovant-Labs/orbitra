@@ -2031,9 +2031,7 @@ pub fn validate_tail(
         };
         *acc = acc.checked_add(l.value).ok_or(ContractError::Leg)?;
     }
-    if tail.legs.get(0).map(|l| l.payee_version_digest)
-            != Some(tail.payee_version_digest.clone())
-    {
+    if tail.legs.get(0).map(|l| l.payee_version_digest) != Some(tail.payee_version_digest.clone()) {
         return Err(ContractError::Leg);
     }
     if any_bps && bps_sum != 10_000 {

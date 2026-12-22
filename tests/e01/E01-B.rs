@@ -4629,10 +4629,7 @@ fn reserve_requires_the_named_proposer_to_sign() {
     f.backend
         .authorized
         .insert(f.admin1.to_string().to_string());
-    assert_eq!(
-        call_reserve(&mut f.backend, f.operator1.clone(), i),
-        Ok(())
-    );
+    assert_eq!(call_reserve(&mut f.backend, f.operator1.clone(), i), Ok(()));
 }
 
 #[test]
