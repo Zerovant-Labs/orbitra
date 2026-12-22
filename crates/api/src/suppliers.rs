@@ -1782,7 +1782,8 @@ pub async fn decide_invoice(
                     })
                     .filter_map(|a| a.accepted)
                     .sum();
-                if !f.balanced {
+                // Funds still parked in the destination claim were not paid to the supplier.
+                if !f.balanced || f.liability > 0 || f.disposition == "CLAIM_FUNDED" {
                     return Err(state_conflict(trace_id));
                 }
                 if taken.saturating_add(accepted) > f.received {

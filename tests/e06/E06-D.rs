@@ -2482,6 +2482,59 @@ mod a66 {
         );
     }
 
+    /// Funds parked in a destination claim are owed to the supplier, not paid (APIfix2 finding 2).
+    #[tokio::test]
+    async fn b2b_05_accept_refuses_an_outstanding_claim_until_it_is_paid_out() {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-CLAIM", "9900000").await;
+        let (iid, fact, _, _) = settled_leg(&e.backend, 1, false);
+        let leg = h(0x61);
+        reserve_allocation(
+            &e.auth, &e.backend, ORG, &inv, &pid, &leg, &fact, 9_900_000, U_ADMIN, "t",
+        )
+        .await
+        .unwrap();
+        let (st, v) = decide(&e, &e.op, &inv, "ACCEPT", &fact, &leg, "9900000").await;
+        assert_eq!(
+            (st, v["code"].as_str()),
+            (409, Some("STATE_CONFLICT")),
+            "{v}"
+        );
+        // the beneficiary reclaims: the claim is paid out, nothing is outstanding, finance may accept
+        let reclaim = |amount: u128, ev: String| {
+            let mut s = e.backend.store.write().unwrap();
+            post_ledger(
+                &mut s,
+                ORG,
+                TRE,
+                STELLAR,
+                Bucket::Beneficiary,
+                Bucket::Claim,
+                amount,
+                &ev,
+                &format!("claim_reclaim:{iid}"),
+                &iso(NOW),
+            )
+            .unwrap();
+        };
+        reclaim(9_899_999, h(0xe1));
+        assert_eq!(
+            decide(&e, &e.op, &inv, "ACCEPT", &fact, &leg, "9900000")
+                .await
+                .0,
+            409,
+            "a partly paid claim is still outstanding"
+        );
+        reclaim(1, h(0xe2));
+        let (st, v) = decide(&e, &e.op, &inv, "ACCEPT", &fact, &leg, "9900000").await;
+        assert_eq!((st, v["state"].as_str()), (200, Some("PAID")), "{v}");
+        let f =
+            crate::treasury::settlement_facts(&e.backend.store.read().unwrap(), ORG, TRE, &fact)
+                .unwrap();
+        assert_eq!((f.disposition, f.liability), ("RECLAIMED", 0));
+    }
+
     #[test]
     fn review_local_proof_requires_local_mode_on_a_loopback_origin() {
         use crate::suppliers::local_proof_allowed;

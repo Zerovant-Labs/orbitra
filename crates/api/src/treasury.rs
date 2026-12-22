@@ -1497,9 +1497,11 @@ pub fn settlement_facts(
     let dst = agg.chain_txs.iter().find(|t| t.id == receipt.tx_id)?;
     let src = agg.chain_txs.iter().find(|t| t.id != receipt.tx_id);
     let id = &agg.intent.id;
+    // Only the action run in the receipt's own transaction: a retry replaces the receipt, not the history.
     let completed = agg
         .dest_actions
         .iter()
+        .filter(|d| d.tx_id == receipt.tx_id)
         .all(|d| d.result == orbitra_rail_common::Outcome::Confirmed);
     let keys: Vec<String> = [
         format!("source_fee:{id}"),
@@ -1533,7 +1535,31 @@ pub fn settlement_facts(
     let fee = sum(&|e| e.debit == Bucket::Fees);
     let net = sum(&|e| e.debit == Bucket::Bridge);
     let received = sum(&|e| matches!(e.debit, Bucket::Beneficiary | Bucket::Claim));
-    let liability = sum(&|e| e.debit == Bucket::Claim);
+    let funded = sum(&|e| e.debit == Bucket::Claim);
+    // Payouts of this intent's claim carry their own evidence id, so the key is rebuilt per row.
+    let paid_out: u128 = s
+        .ledger
+        .iter()
+        .map(|r| &r.entry)
+        .filter(|e| {
+            e.org_id == org_id
+                && e.treasury_id == treasury_id
+                && e.asset == dst_asset
+                && e.credit == Bucket::Claim
+                && e.posting_key
+                    == derive_scoped_hash(
+                        b"ORBITRA/POST/1",
+                        &[
+                            org_id,
+                            treasury_id,
+                            &format!("claim_reclaim:{id}"),
+                            &e.evidence_id,
+                        ],
+                    )
+        })
+        .map(|e| parse_canonical_amount(&e.amount).unwrap_or(0))
+        .sum();
+    let liability = funded.saturating_sub(paid_out);
     let mut totals: Vec<AssetBalanceTotals> = Vec::new();
     for e in &entries {
         let a = parse_canonical_amount(&e.amount).unwrap_or(0);
@@ -1561,10 +1587,10 @@ pub fn settlement_facts(
         net,
         received,
         liability,
-        disposition: if completed {
-            "COMPLETED"
-        } else {
-            "CLAIM_FUNDED"
+        disposition: match (completed, funded > 0 && liability == 0) {
+            (true, _) => "COMPLETED",
+            (false, true) => "RECLAIMED",
+            (false, false) => "CLAIM_FUNDED",
         },
         source_tx: src.map(|t| t.tx_hash.clone()),
         destination_tx: dst.tx_hash.clone(),
