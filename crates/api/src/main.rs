@@ -2359,6 +2359,52 @@ async fn attachment_download(
     .await
 }
 
+async fn share_create(
+    State(state): State<AppState>,
+    Path((treasury_id, intent_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    reports::create_share(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &intent_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn share_revoke(
+    State(state): State<AppState>,
+    Path((treasury_id, receipt_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    reports::revoke_share(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &receipt_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn share_verify(
+    State(state): State<AppState>,
+    Path(receipt_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    reports::verify_share(&state.auth, backend, &receipt_id, req, &trace_id).await
+}
+
 async fn fallback_not_found(State(state): State<AuthState>) -> Response {
     let mut resp = ApiError::not_found(state.next_trace_id()).into_response();
     apply_private_headers(resp.headers_mut());
@@ -2508,6 +2554,18 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
             "/api/v1/treasuries/{treasuryId}/attachments/{attachmentId}",
             get(attachment_download),
         )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/intents/{intentId}/shares",
+            post(share_create),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/shares/{receiptId}",
+            axum::routing::delete(share_revoke),
+        )
+        .route(
+            "/api/v1/public/receipts/{receiptId}/verify",
+            post(share_verify),
+        )
         .route("/api/v1/quotes", post(create_quote))
         .route(
             "/api/v1/treasuries/{treasuryId}/intents",
@@ -2587,10 +2645,12 @@ async fn persist_after_mutation(
             | "/api/v1/auth/select-organization"
     ) || (path.starts_with("/api/v1/treasuries/")
         && path.ends_with("/accounts/challenge"));
-    let is_mutation = !matches!(
-        *request.method(),
-        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
-    );
+    // Public share verification only reads; it must not take the mutation gate or trigger a snapshot sync.
+    let is_mutation = !path.starts_with("/api/v1/public/")
+        && !matches!(
+            *request.method(),
+            axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+        );
     // Broadcast commits claim and outcome via direct PostgreSQL transactions (AUD-002),
     // independent of HTTP status class (202/422/502). Never snapshot-sync or roll it back.
     if is_broadcast_route || is_direct_pg_auth_route {

@@ -30,6 +30,7 @@ const MIGRATION_0009_SQL: &str = include_str!("../../../migrations/0009_r4_suppl
 const MIGRATION_0010_SQL: &str = include_str!("../../../migrations/0010_r4_obligations.sql");
 const MIGRATION_0011_SQL: &str = include_str!("../../../migrations/0011_r4_acceptance.sql");
 const MIGRATION_0012_SQL: &str = include_str!("../../../migrations/0012_r4_incidents.sql");
+const MIGRATION_0013_SQL: &str = include_str!("../../../migrations/0013_r4_shares.sql");
 const MIGRATION_0014_SQL: &str = include_str!("../../../migrations/0014_r4_review_fixes.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
@@ -583,6 +584,102 @@ impl PgStore {
         Ok(n == 1)
     }
 
+    /// Persist one operator-approved share. The token itself is never stored, only its digest.
+    pub async fn insert_share(&self, r: &crate::reports::ShareRec) -> Result<(), String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("share begin: {e}"))?;
+        normalize_tx(&mut tx, &r.org_id).await?;
+        sqlx::query(
+            "INSERT INTO orb_share (receipt_id, org_id, treasury_id, intent_id, token_digest, actor_id, \
+               consent_id, projection, created_at, expires_at) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6::uuid, $7::uuid, $8::jsonb, \
+               to_timestamp($9::double precision), to_timestamp($10::double precision))",
+        )
+        .bind(&r.receipt_id)
+        .bind(&r.org_id)
+        .bind(&r.treasury_id)
+        .bind(&r.intent_id)
+        .bind(&r.token_digest)
+        .bind(&r.actor_id)
+        .bind(&r.consent_id)
+        .bind(r.projection.to_string())
+        .bind(r.created_at_secs as f64)
+        .bind(r.expires_at_secs as f64)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("insert share: {e}"))?;
+        tx.commit().await.map_err(|e| format!("share commit: {e}"))
+    }
+
+    /// Revoke a share in this treasury. Repeats keep the first revocation. False when no such share.
+    pub async fn revoke_share(
+        &self,
+        org_id: &str,
+        treasury_id: &str,
+        receipt_id: &str,
+        actor_id: &str,
+        now_secs: u64,
+    ) -> Result<bool, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("revoke begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let n = sqlx::query(
+            "UPDATE orb_share SET revoked_at = COALESCE(revoked_at, to_timestamp($4::double precision)), \
+               revoked_by = COALESCE(revoked_by, $5::uuid) \
+             WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND receipt_id = $3::uuid",
+        )
+        .bind(org_id)
+        .bind(treasury_id)
+        .bind(receipt_id)
+        .bind(now_secs as f64)
+        .bind(actor_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("revoke share: {e}"))?
+        .rows_affected();
+        tx.commit()
+            .await
+            .map_err(|e| format!("revoke commit: {e}"))?;
+        Ok(n == 1)
+    }
+
+    /// Public lookup: projection text for the exact unexpired, unrevoked receipt id + token digest.
+    pub async fn lookup_share(
+        &self,
+        receipt_id: &str,
+        token_digest: &str,
+        now_secs: u64,
+    ) -> Result<Option<String>, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("lookup begin: {e}"))?;
+        sqlx::query("SET LOCAL ROLE orbitra_runtime")
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("lookup role: {e}"))?;
+        let out: Option<String> = sqlx::query_scalar(
+            "SELECT orb_share_lookup($1::uuid, $2, to_timestamp($3::double precision))",
+        )
+        .bind(receipt_id)
+        .bind(token_digest)
+        .bind(now_secs as f64)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| format!("lookup share: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("lookup commit: {e}"))?;
+        Ok(out)
+    }
+
     pub async fn ensure_schema(&self) -> Result<(), String> {
         let mut conn = self
             .pool
@@ -734,6 +831,11 @@ impl PgStore {
                     .await
                     .map_err(|e| format!("apply 0012_r4_incidents.sql failed: {e}"))?;
             }
+            // 0013 and 0014 are idempotent (IF NOT EXISTS / DROP+CREATE / OR REPLACE), so they run each start.
+            sqlx::raw_sql(MIGRATION_0013_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0013_r4_shares.sql failed: {e}"))?;
             // 0014 is idempotent (DROP/CREATE IF [NOT] EXISTS), so it simply runs each start.
             sqlx::raw_sql(MIGRATION_0014_SQL)
                 .execute(&mut *conn)
@@ -4345,6 +4447,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0010_SQL,
         MIGRATION_0011_SQL,
         MIGRATION_0012_SQL,
+        MIGRATION_0013_SQL,
         MIGRATION_0014_SQL,
     ] {
         for line in sql.lines() {
@@ -4364,8 +4467,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migration_bundles_contain_all_48_tables_and_enum_roundtrips() {
-        assert_eq!(distinct_table_count_in_migrations(), 48);
+    fn migration_bundles_contain_all_49_tables_and_enum_roundtrips() {
+        assert_eq!(distinct_table_count_in_migrations(), 49);
         let status_s = enum_to_db_str(&Status::AwaitingApproval).expect("status encode");
         assert_eq!(status_s, "AWAITING_APPROVAL");
         assert_eq!(

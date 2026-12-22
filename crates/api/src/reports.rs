@@ -723,6 +723,385 @@ fn is_word_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
+// ---- A68 recipient-scoped receipt shares (EVD-13) ----
+//
+// An operator who has recorded consent turns one settled receipt into an expiring, revocable token.
+// The recipient sees only a fixed projection (status, and optionally asset and amount). Nothing that
+// names the payer's books or the chain trail is copied in: no intent/treasury/invoice/attachment ids,
+// no wallets, no transaction or message ids, no explorer links. The chain transfer itself stays
+// publicly visible on its network; the response says so in a header.
+
+use axum::extract::Request;
+use orbitra_rail_common::{Ack, CreateShareInput, VerifyShareInput};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::{Arc, Mutex as StdMutex, OnceLock, Weak},
+};
+
+use crate::auth::{
+    apply_private_headers, ct_eq, hex_lower, is_valid_utc_rfc3339, is_valid_uuid_v4,
+    json_cached_response, parse_json_body, read_body_up_to, sha256, AuthState,
+};
+use crate::treasury::{
+    append_audit, auth_mutation, derive_scoped_hash, lookup_idem, parse_rfc3339_utc_seconds,
+    save_idem, serialize_json_str, state_conflict, BackendState,
+};
+
+pub const SHARE_MAX_TTL_SECS: u64 = 30 * 24 * 3600;
+const SHARE_DOMAIN: &[u8] = b"ORBITRA/SHARE_TOKEN/1";
+const SHARE_DISCLOSURE: &str =
+    "The underlying transfer stays visible on its public chain; this view only withholds Orbitra records.";
+
+#[derive(Clone, Debug)]
+pub struct ShareRec {
+    pub receipt_id: String,
+    pub org_id: String,
+    pub treasury_id: String,
+    pub intent_id: String,
+    pub token_digest: String,
+    pub actor_id: String,
+    pub consent_id: String,
+    pub projection: serde_json::Value,
+    pub created_at_secs: u64,
+    pub expires_at_secs: u64,
+    pub revoked: bool,
+}
+
+type ShareMap = Arc<tokio::sync::Mutex<BTreeMap<String, ShareRec>>>;
+type ShareRegistry = StdMutex<
+    HashMap<
+        usize,
+        (
+            Weak<std::sync::RwLock<crate::treasury::BackendStore>>,
+            ShareMap,
+        ),
+    >,
+>;
+
+/// Memory-only store for a backend without PostgreSQL (local and test runs); keyed like the supplier store.
+fn share_map(backend: &BackendState) -> ShareMap {
+    static REG: OnceLock<ShareRegistry> = OnceLock::new();
+    let mut map = REG
+        .get_or_init(|| StdMutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    map.retain(|_, (w, _)| w.strong_count() > 0);
+    map.entry(Arc::as_ptr(&backend.store) as usize)
+        .or_insert_with(|| (Arc::downgrade(&backend.store), Arc::default()))
+        .1
+        .clone()
+}
+
+fn token_digest(receipt_id: &str, token: &str) -> String {
+    derive_scoped_hash(SHARE_DOMAIN, &[receipt_id, token])
+}
+
+fn is_hash(s: &str) -> bool {
+    s.len() == 66
+        && s.starts_with("0x")
+        && s[2..]
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Decimal places of the two approved USDC assets; None for anything else (amount is then withheld).
+fn asset_scale(asset: &str) -> Option<u8> {
+    if asset == crate::treasury::STELLAR_USDC_ASSET_ID {
+        Some(7)
+    } else if asset == crate::treasury::SEPOLIA_USDC_ASSET_ID {
+        Some(6)
+    } else {
+        None
+    }
+}
+
+/// Digest the operator consents to: sha256 of the exact JSON body GET /intents/{id}/receipt returns.
+/// A receipt that changed after consent no longer matches (409), so consent cannot widen silently.
+pub fn receipt_digest(receipt: &orbitra_rail_common::Receipt) -> String {
+    let bytes = serde_json::to_vec(receipt).unwrap_or_default();
+    format!("0x{}", hex_lower(&sha256(&bytes)))
+}
+
+fn unavailable(trace_id: &str) -> ApiError {
+    ApiError::not_found(trace_id)
+}
+
+pub async fn create_share(
+    auth: &AuthState,
+    backend: &BackendState,
+    treasury_id: &str,
+    intent_id: &str,
+    req: Request,
+    trace_id: &str,
+) -> Result<Response, ApiError> {
+    let ctx = auth_mutation(
+        auth,
+        backend,
+        req,
+        Permission::Reviewer,
+        true,
+        Some(treasury_id),
+        trace_id,
+    )
+    .await?;
+    let org = ctx.session.user.org_id.clone();
+    check_treasury_exists(backend, &org, treasury_id, trace_id)?;
+    if !is_valid_uuid_v4(intent_id) {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+    let body: CreateShareInput = parse_json_body(&ctx.headers, &ctx.body_bytes, trace_id).await?;
+    let now = auth.now_secs();
+    let expires = (is_valid_utc_rfc3339(&body.expires_at))
+        .then(|| parse_rfc3339_utc_seconds(&body.expires_at).ok())
+        .flatten()
+        .filter(|e| *e > now && *e <= now + SHARE_MAX_TTL_SECS);
+    let Some(expires_at_secs) = expires else {
+        return Err(ApiError::invalid_request(trace_id));
+    };
+    if !is_hash(&body.digest) || !is_valid_uuid_v4(&body.consent_id) {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+    if let Some(cached) = lookup_idem(auth, backend, &ctx, "createShare", trace_id)? {
+        return Ok(cached);
+    }
+    let projection = {
+        let s = backend.store.read().expect("backend read lock");
+        let agg = s
+            .intents
+            .get(intent_id)
+            .filter(|a| a.intent.org_id == org && a.intent.treasury_id == treasury_id)
+            .ok_or_else(|| ApiError::not_found(trace_id))?;
+        let receipt = agg
+            .receipt
+            .as_ref()
+            .ok_or_else(|| state_conflict(trace_id))?;
+        if receipt_digest(receipt) != body.digest {
+            return Err(state_conflict(trace_id));
+        }
+        let status = serde_json::to_value(&agg.intent.status).unwrap_or_default();
+        let mut p = serde_json::json!({
+            "status": status,
+            "verifiedAt": receipt.observed_at,
+            "scope": if body.show_amount { "RECEIPT_STATUS_AMOUNT" } else { "RECEIPT_STATUS" },
+        });
+        if body.show_amount {
+            let scale =
+                asset_scale(&receipt.asset).ok_or_else(|| ApiError::invalid_request(trace_id))?;
+            p["asset"] = receipt.asset.clone().into();
+            p["amount"] = receipt.actual.clone().into();
+            p["scale"] = scale.into();
+        }
+        p
+    };
+    let receipt_id = auth.new_uuid();
+    let token = hex_lower(&auth.random_32());
+    let rec = ShareRec {
+        receipt_id: receipt_id.clone(),
+        org_id: org.clone(),
+        treasury_id: treasury_id.to_owned(),
+        intent_id: intent_id.to_owned(),
+        token_digest: token_digest(&receipt_id, &token),
+        actor_id: ctx.session.user.id.clone(),
+        consent_id: body.consent_id.clone(),
+        projection,
+        created_at_secs: now,
+        expires_at_secs,
+        revoked: false,
+    };
+    if let Some(pg) = &backend.pg {
+        pg.insert_share(&rec)
+            .await
+            .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+    } else {
+        share_map(backend)
+            .lock()
+            .await
+            .insert(receipt_id.clone(), rec);
+    }
+    audit_share(
+        backend,
+        auth,
+        &org,
+        treasury_id,
+        &ctx.session.user.id,
+        "SHARE_CREATED",
+        &receipt_id,
+        trace_id,
+    );
+    let json = serialize_json_str(
+        &serde_json::json!({"receiptId": receipt_id, "expiresAt": body.expires_at, "token": token}),
+        trace_id,
+    )
+    .await?;
+    save_idem(
+        auth,
+        backend,
+        &ctx,
+        "createShare",
+        StatusCode::CREATED,
+        json.clone(),
+    );
+    Ok(json_cached_response(StatusCode::CREATED, json))
+}
+
+pub async fn revoke_share(
+    auth: &AuthState,
+    backend: &BackendState,
+    treasury_id: &str,
+    receipt_id: &str,
+    req: Request,
+    trace_id: &str,
+) -> Result<Response, ApiError> {
+    let ctx = auth_mutation(
+        auth,
+        backend,
+        req,
+        Permission::Reviewer,
+        true,
+        Some(treasury_id),
+        trace_id,
+    )
+    .await?;
+    let org = ctx.session.user.org_id.clone();
+    check_treasury_exists(backend, &org, treasury_id, trace_id)?;
+    if !is_valid_uuid_v4(receipt_id) {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+    if let Some(cached) = lookup_idem(auth, backend, &ctx, "revokeShare", trace_id)? {
+        return Ok(cached);
+    }
+    let found = if let Some(pg) = &backend.pg {
+        pg.revoke_share(
+            &org,
+            treasury_id,
+            receipt_id,
+            &ctx.session.user.id,
+            auth.now_secs(),
+        )
+        .await
+        .map_err(|_| ApiError::dependency_unavailable(trace_id))?
+    } else {
+        let m = share_map(backend);
+        let mut g = m.lock().await;
+        match g
+            .get_mut(receipt_id)
+            .filter(|r| r.org_id == org && r.treasury_id == treasury_id)
+        {
+            Some(r) => {
+                r.revoked = true;
+                true
+            }
+            None => false,
+        }
+    };
+    if !found {
+        return Err(ApiError::not_found(trace_id));
+    }
+    audit_share(
+        backend,
+        auth,
+        &org,
+        treasury_id,
+        &ctx.session.user.id,
+        "SHARE_REVOKED",
+        receipt_id,
+        trace_id,
+    );
+    let ack = Ack {
+        id: receipt_id.to_owned(),
+        accepted: true,
+    };
+    let json = serialize_json_str(&ack, trace_id).await?;
+    save_idem(
+        auth,
+        backend,
+        &ctx,
+        "revokeShare",
+        StatusCode::OK,
+        json.clone(),
+    );
+    Ok(json_cached_response(StatusCode::OK, json))
+}
+
+/// Public, unauthenticated. Every failure (unknown id, wrong token, expired, revoked, malformed) is the
+/// same 404, so a caller cannot probe which receipt ids exist.
+pub async fn verify_share(
+    auth: &AuthState,
+    backend: &BackendState,
+    receipt_id: &str,
+    req: Request,
+    trace_id: &str,
+) -> Result<Response, ApiError> {
+    crate::ratelimit::check_rate_limit(
+        "share_verify",
+        &crate::ratelimit::extract_client_key(req.headers()),
+        60,
+        std::time::Duration::from_secs(60),
+        trace_id,
+    )?;
+    let headers = req.headers().clone();
+    let bytes = read_body_up_to(req, 1024, trace_id).await?;
+    let body: VerifyShareInput = parse_json_body(&headers, &bytes, trace_id).await?;
+    if !is_valid_uuid_v4(receipt_id)
+        || body.token.len() != 64
+        || !body.token.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(unavailable(trace_id));
+    }
+    let digest = token_digest(receipt_id, &body.token.to_ascii_lowercase());
+    let now = auth.now_secs();
+    let projection: Option<serde_json::Value> = if let Some(pg) = &backend.pg {
+        pg.lookup_share(receipt_id, &digest, now)
+            .await
+            .map_err(|_| ApiError::dependency_unavailable(trace_id))?
+            .and_then(|t| serde_json::from_str(&t).ok())
+    } else {
+        share_map(backend)
+            .lock()
+            .await
+            .get(receipt_id)
+            .filter(|r| {
+                ct_eq(r.token_digest.as_bytes(), digest.as_bytes())
+                    && !r.revoked
+                    && r.expires_at_secs > now
+            })
+            .map(|r| r.projection.clone())
+    };
+    let projection = projection.ok_or_else(|| unavailable(trace_id))?;
+    let mut resp = json_cached_response(StatusCode::OK, projection.to_string());
+    resp.headers_mut().insert(
+        "x-orbitra-disclosure",
+        HeaderValue::from_static(SHARE_DISCLOSURE),
+    );
+    apply_private_headers(resp.headers_mut());
+    Ok(resp)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn audit_share(
+    backend: &BackendState,
+    auth: &AuthState,
+    org: &str,
+    treasury_id: &str,
+    actor: &str,
+    kind: &str,
+    receipt_id: &str,
+    trace_id: &str,
+) {
+    let evidence = derive_scoped_hash(b"ORBITRA/SHARE_EVIDENCE/1", &[kind, receipt_id]);
+    let mut s = backend.store.write().expect("backend write lock");
+    let _ = append_audit(
+        &mut s,
+        org,
+        treasury_id,
+        actor,
+        kind,
+        &evidence,
+        trace_id,
+        &format_utc_rfc3339(auth.now_secs()),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
