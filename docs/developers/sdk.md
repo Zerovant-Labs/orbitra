@@ -26,6 +26,8 @@ try {
 
 GET requests retry at most twice with jitter respecting `Retry-After`. Writes never auto-retry.
 
+Incident methods are `incidents`, `assignIncident` and `resolveIncident` in TypeScript. They follow `spec/openapi.yaml`, but the server has no incident routes yet, so calls fail with `NOT_FOUND`.
+
 ## Failure path
 
 Timeline polling runs every 5s, backs off to 30s after two minutes, and stops at 30 minutes or hidden tab.

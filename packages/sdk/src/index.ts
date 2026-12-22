@@ -1104,6 +1104,32 @@ export class Orbitra {
     );
   }
 
+  assignIncident(params: RequestFor<"assignIncident">): Promise<ResponseFor<"assignIncident">> {
+    return this.#execute<"assignIncident">(
+      {
+        op: "assignIncident",
+        method: "POST",
+        pathTemplate: "/api/v1/treasuries/{treasuryId}/incidents",
+        hasBody: true,
+        requiresCsrf: true,
+      },
+      params as GenericParams,
+    );
+  }
+
+  resolveIncident(params: RequestFor<"resolveIncident">): Promise<ResponseFor<"resolveIncident">> {
+    return this.#execute<"resolveIncident">(
+      {
+        op: "resolveIncident",
+        method: "POST",
+        pathTemplate: "/api/v1/treasuries/{treasuryId}/incidents/{incidentId}/resolve",
+        hasBody: true,
+        requiresCsrf: true,
+      },
+      params as GenericParams,
+    );
+  }
+
   reports(params: RequestFor<"reports">): Promise<ResponseFor<"reports">> {
     return this.#execute<"reports">(
       {
