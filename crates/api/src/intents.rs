@@ -112,7 +112,7 @@ fn resolve_route_spec(
     }
 }
 
-fn route_networks(route: &RouteId) -> (NetworkId, NetworkId) {
+pub(crate) fn route_networks(route: &RouteId) -> (NetworkId, NetworkId) {
     match route {
         RouteId::CctpSepoliaStellarUsdcV1 => (NetworkId::Eip15511155111, NetworkId::StellarTestnet),
         RouteId::CctpStellarSepoliaUsdcV1
@@ -945,6 +945,15 @@ pub async fn evaluate_intent(
         decision
     };
 
+    let mut decision = decision;
+    if decision.allowed {
+        let org = &ctx.session.user.org_id;
+        let refused = crate::b03::gate(backend, org, intent_id, "EVALUATE", now, trace_id).await?;
+        if !refused.is_empty() {
+            (decision.allowed, decision.reasons) = (false, refused);
+        }
+    }
+
     let resp_json = serialize_json_str(&decision, trace_id).await?;
     save_idem(auth, backend, &ctx, "evaluate", StatusCode::OK, resp_json);
     Ok(json_private_response(StatusCode::OK, &decision))
@@ -1226,6 +1235,11 @@ pub async fn prepare_intent(
 
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
+    // New exposure only: mint, deposit and void must stay possible for recovery.
+    if matches!(body.phase, Phase::Reserve | Phase::Dispatch) {
+        let org = &ctx.session.user.org_id;
+        crate::b03::gate_prepare(backend, org, intent_id, now, trace_id).await?;
+    }
     let prep_id = auth.new_uuid();
     let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
     let expires_at = format_utc_rfc3339(expires_at_secs);
