@@ -1,0 +1,1 @@
+{"task":"WEBroutes","branch":"work/WEBroutes/g1","checks":{"typecheck":"pass","verify-worker E08":"pass","tests":"tests/e08/allocation.spec.ts"},"scope":"web client allocation service, invoices allocate panel, receipt legs view"}
