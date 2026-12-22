@@ -4,9 +4,10 @@ use orbitra_rail_common::{
 };
 
 use crate::message::{
-    hex_encode_prefixed, parse_canonical_amount, sha256, CctpError, SEPOLIA_DOMAIN,
-    SEPOLIA_NATIVE_ASSET_ID, SEPOLIA_USDC_ASSET_ID, STANDARD_MIN_FINALITY_THRESHOLD,
-    STELLAR_NATIVE_ASSET_ID, STELLAR_TESTNET_DOMAIN, STELLAR_USDC_ASSET_ID,
+    hex_encode_prefixed, message_to_stellar_units, parse_canonical_amount, sha256, CctpError,
+    SEPOLIA_DOMAIN, SEPOLIA_NATIVE_ASSET_ID, SEPOLIA_USDC_ASSET_ID,
+    STANDARD_MIN_FINALITY_THRESHOLD, STELLAR_NATIVE_ASSET_ID, STELLAR_TESTNET_DOMAIN,
+    STELLAR_USDC_ASSET_ID,
 };
 use crate::prepare::{
     reconcile_fee_components, require_allowance_cleared, require_burn_delta, FeeComponents,
@@ -31,7 +32,7 @@ pub struct CircleObservationContext {
     pub expected_forwarder: String,
     pub max_fee: String,
     pub observed_at: String,
-    /// Source-token balance (before, after) the burn. `Some` is enforced as exact gross; `None` means unobserved.
+    /// Source-token balance (before, after) the burn, in that token's own units. `Some` is enforced as exact gross; `None` means unobserved.
     pub burn_balance: Option<(u64, u64)>,
     /// Allowance still granted to the messenger after the burn. `Some(n)` must be 0; `None` means unobserved.
     pub residual_allowance: Option<u64>,
@@ -233,7 +234,15 @@ fn check_observation(
     if let Ok(gross) = parse_canonical_amount(&recv.burned_amount) {
         let gross = u64::try_from(gross).unwrap_or(u64::MAX);
         if let Some((before, after)) = ctx.burn_balance {
-            if require_burn_delta(before, after, gross).is_err() {
+            // Balances are in source-token units: Stellar USDC has 7 decimals, the message 6.
+            let burned = if exp_src == STELLAR_TESTNET_DOMAIN {
+                message_to_stellar_units(gross)
+                    .ok()
+                    .and_then(|g| u64::try_from(g).ok())
+            } else {
+                Some(gross)
+            };
+            if !burned.is_some_and(|g| require_burn_delta(before, after, g).is_ok()) {
                 return (Outcome::Failed, Some("CCTP_BURN_DELTA_MISMATCH"), None);
             }
         }

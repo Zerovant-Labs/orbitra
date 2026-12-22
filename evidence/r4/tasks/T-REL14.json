@@ -1,0 +1,67 @@
+{
+ "task": "T-REL14",
+ "lane": "E06",
+ "mode": "LOCAL",
+ "status": "LOCAL_ONLY_TRIAL_PENDING",
+ "liveProof": false,
+ "note": "local only, TRIAL pending, no live proof; gate start-dependencies waived by D-071/D-072, not verified",
+ "changedPaths": [
+  "crates/api/src/c04.rs",
+  "tests/e06/E06-D.rs"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test --locked -p orbitra-api rel_14",
+   "result": "pass: test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 157 filtered out; finished in 0.01s"
+  },
+  {
+   "cmd": "cargo clippy --locked -p orbitra-api --all-targets -- -D warnings",
+   "result": "pass"
+  },
+  {
+   "cmd": "mutation check: only the first DNS answer checked",
+   "result": "fails under mutation: rel_14_private_local_metadata_and_mapped_targets_are_refused; restored"
+  },
+  {
+   "cmd": "mutation check: IPv6 allow list widened",
+   "result": "fails under mutation: rel_14_private_local_metadata_and_mapped_targets_are_refused; restored"
+  },
+  {
+   "cmd": "mutation check: redirects followed",
+   "result": "fails under mutation: rel_14_client_uses_the_pinned_address_and_follows_no_redirect; restored"
+  },
+  {
+   "cmd": "mutation check: ownership not required for a target",
+   "result": "fails under mutation: rel_14_no_target_until_the_endpoint_proves_ownership_before_expiry; restored"
+  },
+  {
+   "cmd": "mutation check: replay check removed",
+   "result": "fails under mutation: rel_14_replayed_stale_and_altered_signatures_are_refused; restored"
+  },
+  {
+   "cmd": "mutation check: attempt allowed exactly at the end of the window",
+   "result": "fails under mutation: rel_14_thirty_day_retry_policy_on_a_simulated_clock; restored"
+  }
+ ],
+ "reasonCodes": [
+  "InvalidUrl",
+  "ForbiddenAddress",
+  "ChallengeExpired",
+  "OwnershipNotProven",
+  "MalformedId",
+  "BadSignature",
+  "StaleTimestamp",
+  "Replayed",
+  "DeadLetter"
+ ],
+ "limits": [
+  "DELIVERY IS NOT WIRED: no code resolves DNS, posts a challenge or sends a webhook; the pinned client is only exercised against a loopback listener in the test",
+  "the 30-day retry exercise uses a simulated clock with one poll per minute, not 30 elapsed days",
+  "secret storage and rotation, endpoint revocation and dead-letter alerts belong to the service",
+  "the independent SSRF review named in the task is not done: deferred: development stage, external verification pending",
+  "pure rule logic: not wired to an API handler and not persisted; C04-service does both",
+  "no migration, no table or route change",
+  "deferred: development stage, external verification pending (independent reproduction, peer review, live proof)",
+  "verify-worker.sh E06 and workspace check run once at the end of the batch, see final report"
+ ]
+}

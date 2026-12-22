@@ -317,10 +317,10 @@ fn fix_observe_enforces_fee_components_burn_delta_allowance_and_forwarder() {
 
     let good = confirmed_recv(&a, "10000000", "9990000", "10000");
     let mut ctx = base.clone();
-    ctx.burn_balance = Some((20_000_000, 10_000_000));
+    ctx.burn_balance = Some((200_000_000, 100_000_000));
     ctx.residual_allowance = Some(0);
     assert!(dispute_code(&observe_circle(&ctx, &a, &good)).is_none());
-    ctx.burn_balance = Some((20_000_000, 10_000_001));
+    ctx.burn_balance = Some((200_000_000, 100_000_001));
     assert_eq!(
         dispute_code(&observe_circle(&ctx, &a, &good)).as_deref(),
         Some("CCTP_BURN_DELTA_MISMATCH")

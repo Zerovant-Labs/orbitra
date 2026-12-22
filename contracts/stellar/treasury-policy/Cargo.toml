@@ -14,4 +14,6 @@ crate-type = ["cdylib", "rlib"]
 soroban-sdk.workspace = true
 
 [dev-dependencies]
+orbitra-soroban-cctp = { path = "../rail-cctp" }
+soroban-sdk = { workspace = true, features = ["testutils"] }
 serde_json.workspace = true

@@ -1,0 +1,10 @@
+{
+ "task": "GATE-R04",
+ "mode": "LOCAL",
+ "status": "local L0 decision, not a signed human gate",
+ "deferred": "development stage, external verification pending",
+ "verdict": {"LIQ-07": "no-go", "LIQ-08": "no-go"},
+ "record": "evidence/lead/r4/R04.md",
+ "checks": ["LIQ-07 net positions recomputed by hand from the committed vector: residual 0 per asset", "LIQ-08 partial commit case read from the committed vector"],
+ "unavailable": ["independent reproduction by E01", "signed human go/no-go"]
+}

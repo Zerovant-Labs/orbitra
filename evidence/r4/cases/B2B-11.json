@@ -1,0 +1,19 @@
+{
+ "case": "V-B2B-11",
+ "task": "T-B2B11",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "integratedProof": "not done: deferred: development stage, external verification pending",
+ "assertions": [
+  {
+   "text": "One proposal per period, skip next, then stop. No dispatch path exists. Supplier, payee version, funding and quorum are checked again each period.",
+   "tests": [
+    "b2b_11_supplier_funding_and_quorum_are_read_again_each_period",
+    "b2b_11_one_proposal_per_period_then_skip_then_stop",
+    "b2b_11_missed_periods_are_reported_and_never_proposed_later"
+   ],
+   "result": "pass"
+  }
+ ]
+}

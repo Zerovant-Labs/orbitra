@@ -1,0 +1,15 @@
+{
+ "case": "V-EVD-09",
+ "task": "T-EVD09",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "integratedProof": "not done: deferred: development stage, external verification pending",
+ "assertions": [
+  {
+   "text": "Linkage by timing, amount and graph measured against a declared synthetic baseline. No privacy release on persistent linkage or missing review.",
+   "test": "tests/e06/EVD-09.json",
+   "result": "pass"
+  }
+ ]
+}

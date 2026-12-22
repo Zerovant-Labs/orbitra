@@ -1,0 +1,18 @@
+{
+ "case": "V-B2B-06",
+ "task": "T-B2B06",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "integratedProof": "not done: deferred: development stage, external verification pending",
+ "assertions": [
+  {
+   "text": "Supplier signs exact order revision. Old acceptance is rejected after price, destination, delivery or quantity change. Explicit rejection holds payment.",
+   "tests": [
+    "b2b_06_rejection_holds_and_only_the_supplier_key_decides",
+    "b2b_06_acceptance_is_void_after_price_destination_or_delivery_change"
+   ],
+   "result": "pass"
+  }
+ ]
+}

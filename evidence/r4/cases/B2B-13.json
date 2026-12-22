@@ -1,0 +1,19 @@
+{
+ "case": "V-B2B-13",
+ "task": "T-B2B13",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "integratedProof": "not done: deferred: development stage, external verification pending",
+ "assertions": [
+  {
+   "text": "Cancel before handoff releases proven unused capacity once. Dispute after dispatch holds finance acceptance and preserves beneficiary rights.",
+   "tests": [
+    "b2b_13_cancel_before_handoff_releases_capacity_exactly_once",
+    "b2b_13_after_handoff_only_a_finalized_failure_releases",
+    "b2b_13_dispute_after_dispatch_holds_finance_and_keeps_beneficiary_rights"
+   ],
+   "result": "pass"
+  }
+ ]
+}

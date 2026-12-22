@@ -1,0 +1,33 @@
+{
+ "task": "T-EVD09",
+ "lane": "E06",
+ "mode": "LOCAL",
+ "status": "LOCAL_ONLY_TRIAL_PENDING",
+ "liveProof": false,
+ "verdict": "NO_GO: persistent linkage measured and independent privacy review missing",
+ "note": "research only; local only, TRIAL pending, no live proof; gate start-dependencies waived by D-071/D-072, not verified",
+ "changedPaths": [
+  "docs/research/EVD-09.md",
+  "tests/e06/EVD-09.json"
+ ],
+ "commands": [
+  {
+   "cmd": "awk '/^```python/{f=1;next}/^```/{f=0}f' docs/research/EVD-09.md | python3 - | diff - tests/e06/EVD-09.json",
+   "result": "pass: regenerated vector is identical"
+  },
+  {
+   "cmd": "python3 -m json.tool tests/e06/EVD-09.json >/dev/null",
+   "result": "pass"
+  }
+ ],
+ "reasonCodes": [
+  "persistentLinkage",
+  "NO_GO"
+ ],
+ "limits": [
+  "synthetic model; numbers do not describe a real payroll",
+  "mainnet and audit status of the privacy options named in the document were not checked",
+  "no independent privacy review: deferred: development stage, external verification pending",
+  "verify-worker.sh E06 runs once at the end of the batch, see final report"
+ ]
+}

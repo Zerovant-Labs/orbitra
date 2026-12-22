@@ -243,6 +243,18 @@ pub async fn broadcast_preparation(
             .await
             .map_err(|_| ApiError::dependency_unavailable(trace_id))?
             .ok_or_else(|| ApiError::not_found(trace_id))?;
+        // NULL: the treasury is still being created (no grant can exist yet) or the row is quarantined
+        // (never PREPARED, so the claim below refuses it).
+        if let Some(treasury_id) = &prep.treasury_id {
+            crate::b02::check_write(
+                Some(backend),
+                &ctx.session.user.org_id,
+                &ctx.session.user.id,
+                treasury_id,
+                trace_id,
+            )
+            .await?;
+        }
         if prep.network != NetworkId::StellarTestnet {
             return Err(state_conflict(trace_id));
         }
@@ -414,6 +426,8 @@ pub async fn broadcast_preparation(
         return Ok(json_private_response(final_http_status, &final_body_out));
     }
 
+    crate::b02::check_preparation_write(backend, &ctx.session.user, preparation_id, trace_id)
+        .await?;
     if let Some(cached) = lookup_idem(auth, backend, &ctx, "broadcastPreparation", trace_id)? {
         return Ok(cached);
     }

@@ -14,10 +14,11 @@ use axum::{
 };
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use orbitra_rail_common::{
-    BindPlanInput, Challenge, CreateInvoiceInput, CreatePlanInput, CreateSupplierInput,
-    DecideInvoiceInput, DecideInvoiceInputDecision, ErrorCode, File, ImportInvoicesInput, Invoice,
-    InvoiceState, Leg, Mode, NetworkId, Payee, PayeeChallengeInput, PayeeState, Plan, PlanState,
-    ProofKind, RevisePayeeInput, RevisionAck, Role, Supplier, SupplierStatus, VerifyPayeeInput,
+    AttemptState, BindPlanInput, Challenge, CreateInvoiceInput, CreatePlanInput,
+    CreateSupplierInput, DecideInvoiceInput, DecideInvoiceInputDecision, ErrorCode, File,
+    ImportInvoicesInput, Invoice, InvoiceState, Leg, Mode, NetworkId, Payee, PayeeChallengeInput,
+    PayeeState, Phase, Plan, PlanState, ProofKind, RevisePayeeInput, RevisionAck, Role, Status,
+    Supplier, SupplierStatus, VerifyPayeeInput,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -1635,11 +1636,45 @@ fn acceptance_pending(trace_id: &str) -> ApiError {
     )
 }
 
-/// Release held allocations. Refused while a leg was dispatched and its funds are in flight or delivered
-/// (receipt without a claim liability): releasing then would let the obligation be paid twice. Accept or
-/// reconcile first. A leg whose action failed (liability > 0) never reached the supplier and may be released.
-/// shortcut: dispatch is detected through a provider message carrying the leg's fact id; a send with no
-/// message yet is invisible here, upgrade when intents carry the leg id directly.
+/// Convert atomic units between decimal scales. None on overflow or on dust the target cannot express.
+fn scale_exact(amount: u128, from: u32, to: u32) -> Option<u128> {
+    let factor = 10u128.checked_pow(from.abs_diff(to))?;
+    if to >= from {
+        amount.checked_mul(factor)
+    } else {
+        amount.is_multiple_of(factor).then(|| amount / factor)
+    }
+}
+
+/// What a new payment may still take: the amount owed minus every amount already held for a leg. The
+/// invoice's own `outstanding` counts accepted payments only.
+fn unheld(st: &SupplierState, invoice: &Invoice) -> u128 {
+    let held: u128 = st
+        .allocations
+        .values()
+        .filter(|a| a.invoice_id == invoice.id && a.state == AllocState::Held)
+        .map(|a| a.amount)
+        .sum();
+    invoice
+        .outstanding
+        .parse::<u128>()
+        .unwrap_or(0)
+        .saturating_sub(held)
+}
+
+/// The intent has a chain transaction, an open dispatch attempt, or a submission with an unknown outcome.
+fn maybe_sent(g: &crate::treasury::IntentAggregate) -> bool {
+    !g.chain_txs.is_empty()
+        || g.intent.status == Status::SubmissionUnknown
+        || g.attempts.iter().any(|t| {
+            t.state == AttemptState::SubmissionUnknown
+                || t.phase == Phase::Dispatch && t.state != AttemptState::FailedSource
+        })
+}
+
+/// Release held allocations. Refused while a leg was or may have been sent: releasing then would let the
+/// obligation be paid twice. That includes funds parked in a destination claim, which the supplier can still
+/// reclaim. Accept or reconcile first. Only a source failure recorded on the attempt is proof of non-execution.
 fn release_held(
     d: &mut Delta,
     st: &SupplierState,
@@ -1652,17 +1687,15 @@ fn release_held(
         .values()
         .filter(|a| a.invoice_id == invoice_id && a.state == AllocState::Held)
     {
-        let dispatched = s.intents.values().any(|g| {
+        let sent = s.intents.values().any(|g| {
             g.intent.org_id == a.org_id
-                && g.provider_message.as_ref().is_some_and(|m| {
-                    crate::treasury::settlement_fact_id(&a.org_id, &g.intent.id, &m.message_key)
-                        == a.fact_id
-                })
+                && (g.intent.digest == a.leg_id && maybe_sent(g)
+                    || g.provider_message.as_ref().is_some_and(|m| {
+                        crate::treasury::settlement_fact_id(&a.org_id, &g.intent.id, &m.message_key)
+                            == a.fact_id
+                    }))
         });
-        let undelivered =
-            crate::treasury::settlement_facts(s, &a.org_id, &a.treasury_id, &a.fact_id)
-                .is_some_and(|f| f.liability > 0);
-        if dispatched && !undelivered {
+        if sent {
             return Err(state_conflict(trace_id));
         }
     }
@@ -1749,6 +1782,8 @@ pub async fn decide_invoice(
                 })
                 .cloned()
                 .ok_or_else(|| state_conflict(trace_id))?;
+            // Evidence under review, or none accepted under the pinned rule, blocks further credit (EVD-07).
+            crate::b07::check_credit(backend, &org, treasury_id, invoice_id, trace_id).await?;
             // Separation of duties: whoever raised the payment cannot accept it.
             if alloc.created_by == ctx.session.user.id {
                 return Err(ApiError::duty_conflict(trace_id));
@@ -1772,6 +1807,31 @@ pub async fn decide_invoice(
             };
             {
                 let f = facts.ok_or_else(|| state_conflict(trace_id))?;
+                // The receipt must belong to this leg and have paid the held payee in the invoice's asset.
+                let payee = st
+                    .payees
+                    .get(&alloc.payee_id)
+                    .ok_or_else(|| state_conflict(trace_id))?;
+                let address = &payee.payee.address;
+                if f.leg_id != alloc.leg_id
+                    || !f.beneficiary.eq_ignore_ascii_case(address)
+                    || f.bound_beneficiary != crate::intents::bound_beneficiary(address)
+                    || [&f.receipt_asset, &payee.payee.asset, &rec.invoice.asset]
+                        .iter()
+                        .any(|a| **a != f.destination_asset)
+                {
+                    return Err(state_conflict(trace_id));
+                }
+                let received = crate::reports::asset_scale(&f.destination_asset)
+                    .and_then(|from| scale_exact(f.received, u32::from(from), rec.invoice.scale))
+                    .ok_or_else(|| {
+                        unprocessable(
+                            ErrorCode::InvalidAmount,
+                            "The received amount cannot be expressed in the invoice's units.",
+                            "Reconcile the receipt before accepting it.",
+                            trace_id,
+                        )
+                    })?;
                 let taken: u128 = st
                     .allocations
                     .values()
@@ -1782,10 +1842,11 @@ pub async fn decide_invoice(
                     })
                     .filter_map(|a| a.accepted)
                     .sum();
-                if !f.balanced {
+                // Funds still parked in the destination claim were not paid to the supplier.
+                if !f.balanced || f.liability > 0 || f.disposition == "CLAIM_FUNDED" {
                     return Err(state_conflict(trace_id));
                 }
-                if taken.saturating_add(accepted) > f.received {
+                if taken.saturating_add(accepted) > received {
                     return Err(unprocessable(
                         ErrorCode::InvalidAmount,
                         "The accepted amount exceeds what the receipt delivered.",
@@ -1803,7 +1864,13 @@ pub async fn decide_invoice(
                 .and_then(|o| o.checked_sub(accepted))
                 .ok_or_else(|| state_conflict(trace_id))?;
             rec.invoice.outstanding = left.to_string();
-            rec.invoice.state = if left == 0 {
+            // Other legs of the same plan still hold their share: the invoice stays reserved for them.
+            let others_held = st.allocations.values().any(|a| {
+                a.invoice_id == invoice_id && a.state == AllocState::Held && a.id != alloc.id
+            });
+            rec.invoice.state = if others_held {
+                s
+            } else if left == 0 {
                 InvoiceState::Paid
             } else {
                 InvoiceState::Partial
@@ -1945,8 +2012,14 @@ pub async fn reserve_allocation(
         | InvoiceState::FinanceAcceptancePending => return Err(acceptance_pending(trace_id)),
         _ => return Err(state_conflict(trace_id)),
     }
-    let outstanding = rec.invoice.outstanding.parse::<u128>().unwrap_or(0);
-    if amount == 0 || amount > outstanding {
+    if st
+        .allocations
+        .values()
+        .any(|a| a.invoice_id == invoice_id && a.leg_id == leg_id && a.state == AllocState::Held)
+    {
+        return Err(state_conflict(trace_id));
+    }
+    if amount == 0 || amount > unheld(&st, &rec.invoice) {
         return Err(unprocessable(
             ErrorCode::InvalidAmount,
             "The amount exceeds what is still owed.",
@@ -2390,7 +2463,7 @@ pub async fn create_plan_route(
     {
         return Err(state_conflict(trace_id));
     }
-    let outstanding = inv.invoice.outstanding.parse::<u128>().unwrap_or(0);
+    let outstanding = unheld(&st, &inv.invoice);
     orbitra_rail_common::validate_legs(&body.legs, outstanding, 0).map_err(|code| {
         let code = serde_json::from_value(serde_json::Value::String(code.to_owned()))
             .unwrap_or(ErrorCode::InvalidRequest);

@@ -1095,3 +1095,7 @@ mod e01_b_tests;
 #[cfg(test)]
 #[path = "../../../../tests/e01/E01-C.rs"]
 mod e01_c_tests;
+
+#[cfg(test)]
+#[path = "../../../../tests/e01/E01-H.rs"]
+mod e01_host_tests;

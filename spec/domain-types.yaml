@@ -700,6 +700,15 @@ fields:
     orgId: Id
     wallet: Address
     kind: ProofKind
+  TreasuryMember:
+    userId: Id
+    role: TreasuryGrantRole
+  TreasuryMemberInput:
+    role: TreasuryGrantRole
+  TreasuryMemberChange:
+    userId: Id
+    role: TreasuryMemberState
+    changed?: Flag
 scalars:
   Id:
     type: string
@@ -1011,5 +1020,14 @@ scalars:
     - UNKNOWN
     - MATCHED
     - CONFLICT
+  TreasuryGrantRole:
+    type: string
+    enum:
+    - AUDITOR
+  TreasuryMemberState:
+    type: string
+    enum:
+    - AUDITOR
+    - NONE
 rules: All fields required, no implicit defaults. IDs are UUIDv4. Time UTC RFC3339
   seconds. No JSON null. Absence by empty list or 404.

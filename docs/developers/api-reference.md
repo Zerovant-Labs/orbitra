@@ -44,6 +44,16 @@ Additive R3 endpoints implemented in `crates/api/src/{auth_r3,org_r3,prep_r3}.rs
 - `POST /api/v1/organizations/{orgId}/invitations` - `ADMIN` session cookie, `X-Orbitra-CSRF`, `Idempotency-Key`. Max 24h TTL; returns plaintext `token` once only (`201`, `400`, `401`, `403`, `409`).
 - `DELETE /api/v1/organizations/{orgId}/invitations/{invitationId}` - `ADMIN` session cookie, `X-Orbitra-CSRF`, `Idempotency-Key`. Revokes an unused invitation (`200`, `401`, `403`, `404`, `409`).
 
+### Treasury members
+
+A grant narrows an organization user to read-only on one treasury. A user without a grant keeps the organization role there.
+
+- `GET /api/v1/treasuries/{treasuryId}/members` - `ADMIN` session cookie. Returns `{ items: TreasuryMember[] }`, narrowed users only (`200`, `400`, `401`, `403`, `404`, `503`).
+- `PUT /api/v1/treasuries/{treasuryId}/members/{userId}` - `ADMIN` session cookie, `X-Orbitra-CSRF`, `Idempotency-Key`. Body `{ "role": "AUDITOR" }`. Returns `TreasuryMemberChange` (`200`, `400`, `401`, `403`, `404`, `413`, `503`).
+- `DELETE /api/v1/treasuries/{treasuryId}/members/{userId}` - `ADMIN` session cookie, `X-Orbitra-CSRF`, `Idempotency-Key`. Removes the narrowing and restores the organization role; it does not remove access (`200`, `400`, `401`, `403`, `404`, `413`, `503`).
+
+`changed` is absent when the server runs without a database.
+
 ### Persisted preparations, relay broadcast, and funding
 
 - `GET /api/v1/preparations/{preparationId}` - authenticated org-scoped session cookie. Returns persisted `PreparationDetail` (`200`, `401`, `403`, `404`).

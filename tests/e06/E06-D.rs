@@ -1414,10 +1414,17 @@ mod a66 {
     const NOW: u64 = 1_797_595_200;
     const ORIGIN: &str = "http://localhost:3000";
     const DUE: &str = "2027-01-15T00:00:00Z";
-    const BENEF: &str = "0x1111111111111111111111111111111111111111";
 
     fn h(n: u8) -> String {
         format!("0x{}", format!("{n:02x}").repeat(32))
+    }
+    /// Destination the settled legs pay: the address `supplier_and_payee` verifies.
+    fn benef() -> String {
+        g_addr(31).1
+    }
+    /// Digest of the intent `put_intent(_, k, ..)` inserts, i.e. its leg id.
+    fn leg_of(k: u8) -> String {
+        h(0x60 + k)
     }
     fn iso(secs: u64) -> String {
         crate::auth::format_utc_rfc3339(secs)
@@ -1523,6 +1530,10 @@ mod a66 {
     }
 
     async fn env() -> Env {
+        env_on(None).await
+    }
+
+    async fn env_on(pg: Option<crate::pg::PgStore>) -> Env {
         let (_, w_admin) = g_addr(21);
         let (_, w_op) = g_addr(22);
         let (_, w_aud) = g_addr(23);
@@ -1545,7 +1556,19 @@ mod a66 {
                 enabled: true,
             });
         }
-        let backend = BackendState::empty();
+        let mut backend = BackendState::empty();
+        if let Some(pg) = &pg {
+            for (id, name) in [(ORG, "Org A"), (ORG_X, "Org X")] {
+                pg.bootstrap_org(&orbitra_rail_common::Organization {
+                    id: id.into(),
+                    name: name.into(),
+                    created_at: "2026-12-18T12:00:00Z".into(),
+                })
+                .await
+                .expect("org");
+            }
+        }
+        backend.pg = pg;
         backend.seed_org(ORG, "Org A", "2026-12-18T12:00:00Z");
         backend.seed_org(ORG_X, "Org X", "2026-12-18T12:00:00Z");
         backend.seed_treasury(
@@ -1589,7 +1612,7 @@ mod a66 {
             route: RouteId::CctpSepoliaStellarUsdcV1,
             asset: SEPOLIA.to_owned(),
             gross: "1000000".to_owned(),
-            beneficiary: BENEF.to_owned(),
+            beneficiary: benef(),
             action: Action::Transfer,
             destination_asset: STELLAR.to_owned(),
             fee: "10000".to_owned(),
@@ -1638,7 +1661,7 @@ mod a66 {
             source_asset: SEPOLIA.to_owned(),
             destination_asset: STELLAR.to_owned(),
             gross,
-            beneficiary: [0x11; 20],
+            beneficiary: crate::intents::bound_beneficiary(&benef()),
             action: 0,
             handler: [0; 20],
             minimum: 990_000,
@@ -1661,7 +1684,7 @@ mod a66 {
                     policy_id: h(0x01),
                     proposer_id: U_ADMIN.to_owned(),
                     nonce: h(0x88),
-                    digest: h(0x06),
+                    digest: leg_of(k),
                     deadline: iso(NOW + 3600),
                     status,
                     revision: 1,
@@ -1954,6 +1977,19 @@ mod a66 {
             decide(&e, &e.op, &inv, "DISPUTE", &f2, &leg(2), "0")
                 .await
                 .0,
+            409,
+            "the supplier can still reclaim the claim, so its hold stays"
+        );
+        // a hold released under the earlier rule must still export
+        for a in held_legs(&e, &inv) {
+            let st = crate::suppliers::supplier_store(&e.backend);
+            st.lock().await.allocations.get_mut(&a.id).unwrap().state =
+                crate::suppliers::AllocState::Released;
+        }
+        assert_eq!(
+            decide(&e, &e.op, &inv, "DISPUTE", &f2, &leg(2), "0")
+                .await
+                .0,
             200
         );
         assert_eq!(
@@ -2227,7 +2263,7 @@ mod a66 {
             ORG,
             &inv_c,
             &pid,
-            &h(0x63),
+            &leg_of(2),
             &f2,
             1,
             U_ADMIN,
@@ -2235,7 +2271,7 @@ mod a66 {
         )
         .await
         .unwrap();
-        let (st, v) = decide(&e, &e.op, &inv_c, "ACCEPT", &f2, &h(0x63), "1").await;
+        let (st, v) = decide(&e, &e.op, &inv_c, "ACCEPT", &f2, &leg_of(2), "1").await;
         assert_eq!(
             (st, v["code"].as_str()),
             (422, Some("INVALID_AMOUNT")),
@@ -2256,7 +2292,7 @@ mod a66 {
             ORG,
             &inv,
             &pid,
-            &h(0x71),
+            &leg_of(1),
             &f1,
             9_900_000,
             U_ADMIN,
@@ -2265,7 +2301,7 @@ mod a66 {
         .await
         .unwrap();
         for d in ["DISPUTE", "CLOSE"] {
-            let (st, v) = decide(&e, &e.op, &inv, d, &f1, &h(0x71), "0").await;
+            let (st, v) = decide(&e, &e.op, &inv, d, &f1, &leg_of(1), "0").await;
             assert_eq!(
                 (st, v["code"].as_str()),
                 (409, Some("STATE_CONFLICT")),
@@ -2283,7 +2319,7 @@ mod a66 {
         assert_eq!(held(&e), 1, "hold survives the refused release");
         // accept settles it instead
         assert_eq!(
-            decide(&e, &e.op, &inv, "ACCEPT", &f1, &h(0x71), "9900000")
+            decide(&e, &e.op, &inv, "ACCEPT", &f1, &leg_of(1), "9900000")
                 .await
                 .0,
             200
@@ -2343,6 +2379,535 @@ mod a66 {
         .await
         .unwrap_err();
         assert_eq!(err.status.as_u16(), 409);
+    }
+
+    /// GOV-10: narrowing follows the object's treasury, not the URL shape (APIfix2 finding 1).
+    #[tokio::test]
+    async fn gov_10_narrowed_member_cannot_change_treasury_objects_by_object_id() {
+        use crate::treasury::{GovernanceAction, PreparationRecord};
+        use orbitra_rail_common::Phase;
+        // own treasury id: the grant cache is process-global and other tests share TRE
+        const T2: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2";
+        const PREP: &str = "bbbbbbbb-bbbb-4bbb-8bbb-777777777701";
+        let e = env().await;
+        e.auth.seed_treasury(ORG, T2);
+        e.backend.seed_treasury(
+            Treasury {
+                id: T2.into(),
+                org_id: ORG.into(),
+                name: "T2".into(),
+                contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4".into(),
+                epoch: h(0x11),
+                paused: false,
+                created_at: "2026-12-18T12:00:00Z".into(),
+            },
+            vec![],
+            vec![],
+        );
+        let id = put_intent(&e.backend, 1, ACCT, Status::Authorized, 1_000_000, None);
+        {
+            let mut s = e.backend.store.write().unwrap();
+            let agg = s.intents.get_mut(&id).unwrap();
+            agg.intent.treasury_id = T2.to_owned();
+            agg.chain_txs.clear();
+            let digest = agg.intent.digest.clone();
+            s.preparations.insert(
+                PREP.into(),
+                PreparationRecord {
+                    id: PREP.into(),
+                    org_id: ORG.into(),
+                    subject_id: id.clone(),
+                    treasury_id: T2.into(),
+                    phase: Phase::Dispatch,
+                    signer: g_addr(22).1,
+                    network: NetworkId::StellarTestnet,
+                    nonce: h(1),
+                    digest: digest.clone(),
+                    unsigned_b64: "x".into(),
+                    expires_at: iso(NOW + 60),
+                    expires_at_secs: NOW + 60,
+                    tx_hash: None,
+                    closed: false,
+                    projection_state: "UNAPPLIED".into(),
+                    verified_observation_id: None,
+                    quarantine_reason: None,
+                    reserved_subject_id: None,
+                    action: GovernanceAction::IntentPhase {
+                        intent_id: id.clone(),
+                        phase: Phase::Dispatch,
+                        digest,
+                    },
+                },
+            );
+        }
+        let d = leg_of(1);
+        let i = |p: &str| format!("/api/v1/intents/{id}/{p}");
+        let encoded = format!("/api/v1/treasuries/%62{}/pause", &T2[1..]);
+        // cancel last: it is the one call that succeeds without the grant
+        let calls: Vec<(&Sess, String, Value)> = vec![
+            (&e.admin, encoded, json!({"digest": d})),
+            (
+                &e.admin,
+                i("approvals"),
+                json!({"digest": d, "approve": true}),
+            ),
+            (&e.op, i("evaluate"), json!({"digest": d})),
+            (
+                &e.op,
+                i("prepare"),
+                json!({"phase": "RESERVE", "digest": d}),
+            ),
+            (
+                &e.op,
+                i("submit"),
+                json!({"preparationId": id, "network": "stellar:testnet", "txHash": d}),
+            ),
+            (
+                &e.op,
+                "/api/v1/quotes".into(),
+                json!({"treasuryId": T2, "accountId": ACCT, "route": "cctp-sepolia-stellar-usdc-v1",
+                       "asset": SEPOLIA, "gross": "1000000", "beneficiary": benef(), "action": "TRANSFER"}),
+            ),
+            (
+                &e.op,
+                format!("/api/v1/preparations/{PREP}/broadcast"),
+                json!({"signedTxXdr": "x", "network": "stellar:testnet"}),
+            ),
+            (
+                &e.op,
+                format!("/api/v1/preparations/{PREP}/transactions"),
+                json!({"preparationId": PREP, "network": "eip155:11155111", "txHash": d}),
+            ),
+            (&e.op, i("retry"), json!({"digest": d})),
+            (&e.op, i("reclaim"), json!({"digest": d})),
+            (&e.op, i("cancel"), json!({"reason": "narrowed"})),
+        ];
+        let narrow = |on| {
+            crate::b02::set_grant(ORG, T2, U_OP, on);
+            crate::b02::set_grant(ORG, T2, U_ADMIN, on);
+        };
+        narrow(true);
+        let mut allowed = Vec::new();
+        for (s, path, body) in &calls {
+            let (st, v) = e.post(s, path, body.clone()).await;
+            if (st, v["code"].as_str()) != (403, Some("FORBIDDEN")) {
+                allowed.push(format!("{path} {st} {}", v["code"]));
+            }
+        }
+        assert!(allowed.is_empty(), "narrowed member got past: {allowed:#?}");
+        for s in [&e.op, &e.admin] {
+            assert_eq!(
+                e.get(s, &format!("/api/v1/intents/{id}")).await.0,
+                200,
+                "a narrowed member keeps reads"
+            );
+        }
+        assert_eq!(
+            e.backend.store.read().unwrap().intents[&id].intent.status,
+            Status::Authorized
+        );
+        // control: the same calls without the grant are never refused by role
+        narrow(false);
+        for (s, path, body) in &calls {
+            let (st, v) = e.post(s, path, body.clone()).await;
+            assert_ne!(st, 403, "{path} {v}");
+        }
+        assert_eq!(
+            e.backend.store.read().unwrap().intents[&id].intent.status,
+            Status::Cancelled
+        );
+    }
+
+    /// Funds parked in a destination claim are owed to the supplier, not paid (APIfix2 finding 2).
+    #[tokio::test]
+    async fn b2b_05_accept_refuses_an_outstanding_claim_until_it_is_paid_out() {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-CLAIM", "9900000").await;
+        let (iid, fact, _, _) = settled_leg(&e.backend, 1, false);
+        let leg = h(0x61);
+        reserve_allocation(
+            &e.auth, &e.backend, ORG, &inv, &pid, &leg, &fact, 9_900_000, U_ADMIN, "t",
+        )
+        .await
+        .unwrap();
+        let (st, v) = decide(&e, &e.op, &inv, "ACCEPT", &fact, &leg, "9900000").await;
+        assert_eq!(
+            (st, v["code"].as_str()),
+            (409, Some("STATE_CONFLICT")),
+            "{v}"
+        );
+        // the beneficiary reclaims: the claim is paid out, nothing is outstanding, finance may accept
+        let reclaim = |amount: u128, ev: String| {
+            let mut s = e.backend.store.write().unwrap();
+            post_ledger(
+                &mut s,
+                ORG,
+                TRE,
+                STELLAR,
+                Bucket::Beneficiary,
+                Bucket::Claim,
+                amount,
+                &ev,
+                &format!("claim_reclaim:{iid}"),
+                &iso(NOW),
+            )
+            .unwrap();
+        };
+        reclaim(9_899_999, h(0xe1));
+        assert_eq!(
+            decide(&e, &e.op, &inv, "ACCEPT", &fact, &leg, "9900000")
+                .await
+                .0,
+            409,
+            "a partly paid claim is still outstanding"
+        );
+        reclaim(1, h(0xe2));
+        let (st, v) = decide(&e, &e.op, &inv, "ACCEPT", &fact, &leg, "9900000").await;
+        assert_eq!((st, v["state"].as_str()), (200, Some("PAID")), "{v}");
+        let f =
+            crate::treasury::settlement_facts(&e.backend.store.read().unwrap(), ORG, TRE, &fact)
+                .unwrap();
+        assert_eq!((f.disposition, f.liability), ("RECLAIMED", 0));
+    }
+
+    /// ACCEPT binds the receipt to the obligation: leg, payee, asset and exact units (APIfix2 finding 3).
+    #[tokio::test]
+    async fn b2b_05_accept_requires_the_receipt_to_match_leg_payee_asset_and_units() {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let hold = async |number: &str, payee: &str, leg: &str, fact: &str| {
+            let inv = invoice(&e, &sid, number, "9900000").await;
+            reserve_allocation(
+                &e.auth, &e.backend, ORG, &inv, payee, leg, fact, 9_900_000, U_ADMIN, "t",
+            )
+            .await
+            .unwrap();
+            inv
+        };
+        let conflict = (409, Some("STATE_CONFLICT".to_owned()));
+        let accept = async |inv: &str, leg: &str, fact: &str, amount: &str| {
+            let (st, v) = decide(&e, &e.op, inv, "ACCEPT", fact, leg, amount).await;
+            (st, v["code"].as_str().map(str::to_owned))
+        };
+
+        // the client names a leg that is not the intent the receipt belongs to
+        let (_, f1, _, _) = settled_leg(&e.backend, 1, true);
+        let inv = hold("INV-LEG", &pid, &h(0x99), &f1).await;
+        assert_eq!(accept(&inv, &h(0x99), &f1, "1").await, conflict, "leg");
+
+        // the leg delivered another asset than the invoice is owed in
+        let i2 = put_intent(&e.backend, 2, ACCT, Status::Pending, 1_000_000, None);
+        e.backend
+            .store
+            .write()
+            .unwrap()
+            .intents
+            .get_mut(&i2)
+            .unwrap()
+            .bound
+            .destination_asset = SEPOLIA.to_owned();
+        e.backend
+            .observe_destination_outcome(ORG, &i2, &h(0xc2), &h(0xd2), 9_900_000, 10_000, true, NOW)
+            .unwrap();
+        let f2 = settlement_fact_id(ORG, &i2, &h(0xd2));
+        let inv = hold("INV-ASSET2", &pid, &h(0x62), &f2).await;
+        assert_eq!(accept(&inv, &h(0x62), &f2, "1").await, conflict, "asset");
+
+        // units: a 7-decimal receipt against a 6-decimal obligation is converted exactly
+        let rescale = |inv: &str| {
+            let st = crate::suppliers::supplier_store(&e.backend);
+            let mut st = st.try_lock().unwrap();
+            st.invoices.get_mut(inv).unwrap().invoice.scale = 6;
+        };
+        let invalid = (422, Some("INVALID_AMOUNT".to_owned()));
+        let (_, f3, _, _) = settled_leg(&e.backend, 3, true);
+        let inv = hold("INV-UNITS", &pid, &h(0x63), &f3).await;
+        rescale(&inv);
+        assert_eq!(accept(&inv, &h(0x63), &f3, "990001").await, invalid);
+        assert_eq!(accept(&inv, &h(0x63), &f3, "990000").await, (200, None));
+        // dust that the obligation's unit cannot express is refused, never rounded
+        let i4 = put_intent(&e.backend, 4, ACCT, Status::Pending, 1_000_000, None);
+        e.backend
+            .observe_destination_outcome(ORG, &i4, &h(0xc4), &h(0xd4), 9_900_005, 10_000, true, NOW)
+            .unwrap();
+        let f4 = settlement_fact_id(ORG, &i4, &h(0xd4));
+        let inv = hold("INV-DUST", &pid, &h(0x64), &f4).await;
+        rescale(&inv);
+        assert_eq!(accept(&inv, &h(0x64), &f4, "990000").await, invalid, "dust");
+
+        // the receipt paid the old address; the obligation names the new verified payee version
+        let pid2 = verified_payee(&e, &sid, 32, 2).await;
+        let (_, f5, _, _) = settled_leg(&e.backend, 5, true);
+        let inv = hold("INV-PAYEE", &pid2, &h(0x65), &f5).await;
+        assert_eq!(accept(&inv, &h(0x65), &f5, "1").await, conflict, "payee");
+    }
+
+    fn held_legs(e: &Env, inv: &str) -> Vec<crate::suppliers::AllocRec> {
+        let st = crate::suppliers::supplier_store(&e.backend);
+        let st = st.try_lock().unwrap();
+        let mut held: Vec<_> = st
+            .allocations
+            .values()
+            .filter(|a| a.invoice_id == inv && a.state == crate::suppliers::AllocState::Held)
+            .cloned()
+            .collect();
+        held.sort_by_key(|a| std::cmp::Reverse(a.amount));
+        held
+    }
+
+    async fn invoice_row(e: &Env, id: &str) -> Value {
+        let (_, l) = e
+            .get(&e.admin, &format!("/api/v1/treasuries/{TRE}/invoices"))
+            .await;
+        let items = l["items"].as_array().unwrap();
+        items.iter().find(|i| i["id"] == id).unwrap().clone()
+    }
+
+    /// Bind a 60/40 plan. Runs unchanged on both stores (APIfix2 finding 4).
+    async fn two_leg_plan(e: &Env, pid: &str, inv: &str) {
+        let leg = |p: u32, bps: u32| {
+            json!({"position": p, "beneficiary": benef(), "payeeVersionId": pid,
+                   "minimum": "1", "bps": bps})
+        };
+        let rev = revision(e, inv).await;
+        let (st, plan) = e
+            .post(
+                &e.admin,
+                &format!("/api/v1/treasuries/{TRE}/invoices/{inv}/plans"),
+                json!({"revision": rev, "quoteId": ACCT, "policyId": ACCT2,
+                       "legs": [leg(0, 6000), leg(1, 4000)], "deadline": "2099-01-01T00:00:00Z"}),
+            )
+            .await;
+        assert_eq!(st, 201, "{plan}");
+        let (st, v) = e
+            .post(
+                &e.admin,
+                &format!(
+                    "/api/v1/treasuries/{TRE}/plans/{}/intents",
+                    plan["id"].as_str().unwrap()
+                ),
+                json!({"revision": rev, "digest": plan["digest"], "nonce": h(0x22)}),
+            )
+            .await;
+        assert_eq!(st, 201, "both legs bind: {v}");
+        assert_eq!(
+            held_legs(e, inv)
+                .iter()
+                .map(|a| a.amount)
+                .collect::<Vec<_>>(),
+            [5_940_000, 3_960_000]
+        );
+        assert_eq!(invoice_row(e, inv).await["state"], "RESERVED");
+        // no third payment while the plan holds the invoice
+        let (st, v) = e
+            .post(
+                &e.admin,
+                &format!("/api/v1/treasuries/{TRE}/invoices/{inv}/allocations"),
+                json!({"payeeId": pid, "legId": h(0x31), "factId": h(0x32), "amount": "1"}),
+            )
+            .await;
+        assert_eq!(
+            (st, v["code"].as_str()),
+            (409, Some("ACCEPTANCE_PENDING")),
+            "{v}"
+        );
+    }
+
+    async fn plan_binds_and_releases_every_leg(e: Env) {
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-LEGS", "9900000").await;
+        two_leg_plan(&e, &pid, &inv).await;
+        let (st, v) = decide(&e, &e.op, &inv, "DISPUTE", &h(0), &h(0), "0").await;
+        assert_eq!((st, v["state"].as_str()), (200, Some("DISPUTED")), "{v}");
+        assert!(held_legs(&e, &inv).is_empty());
+    }
+
+    #[tokio::test]
+    async fn b2b_05_plan_binds_and_releases_every_leg() {
+        plan_binds_and_releases_every_leg(env().await).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_b2b_05_plan_binds_and_releases_every_leg() {
+        let url = std::env::var("ORBITRA_TEST_DATABASE_URL").expect("url");
+        let pg = crate::pg::PgStore::connect(&url).await.expect("connect");
+        pg.ensure_schema().await.expect("schema");
+        plan_binds_and_releases_every_leg(env_on(Some(pg)).await).await;
+    }
+
+    /// Accepting one leg leaves the invoice reserved for the others, so nothing can be paid twice.
+    #[tokio::test]
+    async fn b2b_05_accepting_one_leg_keeps_the_invoice_reserved_while_another_is_held() {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-LEGS", "9900000").await;
+        two_leg_plan(&e, &pid, &inv).await;
+        // stand in for the per-leg intents, which no route creates yet: point each hold at a settled intent
+        let (_, f1, _, _) = settled_leg(&e.backend, 1, true);
+        let (_, f2, _, _) = settled_leg(&e.backend, 2, true);
+        let ids: Vec<_> = held_legs(&e, &inv).into_iter().map(|a| a.id).collect();
+        {
+            let st = crate::suppliers::supplier_store(&e.backend);
+            let mut st = st.lock().await;
+            for (id, k, fact) in [(&ids[0], 1, &f1), (&ids[1], 2, &f2)] {
+                let a = st.allocations.get_mut(id).unwrap();
+                a.leg_id = leg_of(k);
+                a.fact_id = fact.clone();
+            }
+        }
+        let (st, v) = decide(&e, &e.op, &inv, "ACCEPT", &f1, &leg_of(1), "5940000").await;
+        assert_eq!(
+            (st, v["state"].as_str(), v["outstanding"].as_str()),
+            (200, Some("RESERVED"), Some("3960000")),
+            "{v}"
+        );
+        let err = reserve_allocation(
+            &e.auth,
+            &e.backend,
+            ORG,
+            &inv,
+            &pid,
+            &h(0x31),
+            &h(0x32),
+            3_960_000,
+            U_ADMIN,
+            "t",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.body.code,
+            orbitra_rail_common::ErrorCode::AcceptancePending
+        );
+        let (st, v) = decide(&e, &e.op, &inv, "ACCEPT", &f2, &leg_of(2), "3960000").await;
+        assert_eq!((st, v["state"].as_str()), (200, Some("PAID")), "{v}");
+    }
+
+    /// Whatever state an invoice row claims, held amounts are not available to a new payment.
+    #[tokio::test]
+    async fn b2b_05_a_new_allocation_never_reuses_a_held_amount() {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-HELD", "100").await;
+        let reserve = async |leg: u8, amount: u128| {
+            reserve_allocation(
+                &e.auth,
+                &e.backend,
+                ORG,
+                &inv,
+                &pid,
+                &h(leg),
+                &h(leg + 1),
+                amount,
+                U_ADMIN,
+                "t",
+            )
+            .await
+        };
+        reserve(0x31, 60).await.unwrap();
+        {
+            // a row the earlier code left PARTIAL while a leg was still held
+            let st = crate::suppliers::supplier_store(&e.backend);
+            let mut st = st.lock().await;
+            st.invoices.get_mut(&inv).unwrap().invoice.state =
+                orbitra_rail_common::InvoiceState::Partial;
+        }
+        let err = reserve_allocation(
+            &e.auth,
+            &e.backend,
+            ORG,
+            &inv,
+            &pid,
+            &h(0x31),
+            &h(0x33),
+            1,
+            U_ADMIN,
+            "t",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.body.code,
+            orbitra_rail_common::ErrorCode::StateConflict,
+            "one hold per leg"
+        );
+        let err = reserve(0x41, 41).await.unwrap_err();
+        assert_eq!(err.body.code, orbitra_rail_common::ErrorCode::InvalidAmount);
+        reserve(0x51, 40).await.expect("the unheld remainder");
+    }
+
+    /// A hold stays while its leg may have been sent, before any provider message exists (APIfix2 finding 5).
+    #[tokio::test]
+    async fn b2b_05_a_hold_is_not_released_once_its_leg_may_have_been_sent() {
+        use orbitra_rail_common::{AttemptState, ExecutionAttempt, Phase};
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let attempt = |state| ExecutionAttempt {
+            id: ACCT.into(),
+            org_id: ORG.into(),
+            intent_id: ACCT.into(),
+            phase: Phase::Dispatch,
+            sequence: 1,
+            signer: benef(),
+            network: NetworkId::StellarTestnet,
+            unsigned_hash: h(1),
+            expires_at: iso(NOW + 60),
+            state,
+        };
+        // (intent status, chain transaction, dispatch attempt, may the hold be released)
+        let cases = [
+            (Status::Pending, true, None, false),
+            (Status::Reserved, false, Some(AttemptState::Prepared), false),
+            (
+                Status::Reserved,
+                false,
+                Some(AttemptState::SubmissionUnknown),
+                false,
+            ),
+            (Status::SubmissionUnknown, false, None, false),
+            (
+                Status::FailedSource,
+                false,
+                Some(AttemptState::FailedSource),
+                true,
+            ),
+            (Status::Authorized, false, None, true),
+        ];
+        for (n, (status, tx, att, releasable)) in cases.into_iter().enumerate() {
+            let k = n as u8 + 1;
+            let label = format!("{status:?} tx={tx} attempt={att:?}");
+            let id = put_intent(&e.backend, k, ACCT, status, 1_000_000, None);
+            {
+                let mut s = e.backend.store.write().unwrap();
+                let agg = s.intents.get_mut(&id).unwrap();
+                if !tx {
+                    agg.chain_txs.clear();
+                }
+                agg.attempts = att.into_iter().map(attempt).collect();
+            }
+            for d in ["DISPUTE", "CLOSE"] {
+                let inv = invoice(&e, &sid, &format!("INV-{k}-{d}"), "100").await;
+                reserve_allocation(
+                    &e.auth,
+                    &e.backend,
+                    ORG,
+                    &inv,
+                    &pid,
+                    &leg_of(k),
+                    &h(0x90 + k),
+                    100,
+                    U_ADMIN,
+                    "t",
+                )
+                .await
+                .unwrap();
+                let (st, v) = decide(&e, &e.op, &inv, d, &h(0), &h(0), "0").await;
+                assert_eq!(st == 200, releasable, "{d} {label}: {v}");
+                assert_eq!(held_legs(&e, &inv).is_empty(), releasable, "{d} {label}");
+            }
+        }
     }
 
     #[test]
@@ -2445,10 +3010,10 @@ mod a66 {
                     subject_id: ia.clone(),
                     treasury_id: TRE.to_owned(),
                     phase: Phase::Reclaim,
-                    signer: BENEF.to_owned(),
+                    signer: benef(),
                     network: NetworkId::Eip15511155111,
                     nonce: "n".to_owned(),
-                    digest: h(0x06),
+                    digest: leg_of(1),
                     unsigned_b64: String::new(),
                     expires_at: iso(NOW + 60),
                     expires_at_secs: NOW + 60,
@@ -2460,7 +3025,7 @@ mod a66 {
                     reserved_subject_id: None,
                     action: GovernanceAction::IntentReclaim {
                         intent_id: ia.clone(),
-                        digest: h(0x06),
+                        digest: leg_of(1),
                     },
                 },
             );
@@ -2704,7 +3269,7 @@ mod a66 {
             &src_tx,
             &dst_tx,
             &h(0xd7),
-            BENEF,
+            &benef(),
             "explorer",
             "etherscan",
             "stellar.expert",
@@ -4353,4 +4918,1139 @@ async fn live_pg_evd_06_stable_payment_id_is_consumed_once_across_provider_versi
             Some("1000001".to_owned())
         )]
     );
+}
+
+// ---- R4 invoice controls (T-B2B06..14) ----
+mod b2b_b08 {
+    use crate::b08::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    fn key(seed: u8) -> SigningKey {
+        SigningKey::from_bytes(&[seed; 32])
+    }
+
+    fn line(sku: &str, quantity: u128, unit_price: u128) -> Line {
+        Line {
+            sku: sku.into(),
+            quantity,
+            unit_price,
+        }
+    }
+
+    fn terms() -> OrderTerms {
+        OrderTerms {
+            org_id: "org-1".into(),
+            order_id: "PO-7".into(),
+            supplier_id: "sup-1".into(),
+            revision: 1,
+            currency: "USDC".into(),
+            lines: vec![line("bolt", 10, 5_000_000), line("nut", 20, 2_500_000)],
+            destination: "GDEST".into(),
+            deliver_by: 5_000,
+        }
+    }
+
+    fn decision(t: &OrderTerms, verdict: Verdict, at: u64, k: &SigningKey) -> SupplierDecision {
+        let terms_digest = t.digest();
+        SupplierDecision {
+            terms_digest,
+            verdict,
+            signed_at: at,
+            signature: k
+                .sign(&decision_message(&terms_digest, verdict, at))
+                .to_bytes(),
+        }
+    }
+
+    fn accepted_order() -> Order {
+        let mut o = Order::new(terms(), key(1).verifying_key());
+        o.decide(decision(&terms(), Verdict::Accept, 100, &key(1)), 100)
+            .unwrap();
+        o
+    }
+
+    #[test]
+    fn b2b_06_acceptance_is_void_after_price_destination_or_delivery_change() {
+        type Edit = fn(&mut OrderTerms);
+        let edits: [Edit; 4] = [
+            |t| t.lines[0].unit_price += 1,
+            |t| t.destination = "GOTHER".into(),
+            |t| t.deliver_by += 1,
+            |t| t.lines[1].quantity += 1,
+        ];
+        for edit in edits {
+            let mut o = accepted_order();
+            assert_eq!(o.gate(), OrderGate::Accepted);
+            let mut next = terms();
+            next.revision = 2;
+            edit(&mut next);
+            o.amend(next.clone()).unwrap();
+            assert_eq!(o.gate(), OrderGate::AwaitingSupplier);
+            assert_eq!(
+                o.decide(decision(&terms(), Verdict::Accept, 100, &key(1)), 200),
+                Err(OrderError::StaleTerms)
+            );
+            assert_eq!(o.gate(), OrderGate::AwaitingSupplier);
+            assert!(o.history[0].1.is_some(), "old acceptance is retained");
+            o.decide(decision(&next, Verdict::Accept, 200, &key(1)), 200)
+                .unwrap();
+            assert_eq!(o.gate(), OrderGate::Accepted);
+        }
+    }
+
+    #[test]
+    fn b2b_06_rejection_holds_and_only_the_supplier_key_decides() {
+        let mut o = Order::new(terms(), key(1).verifying_key());
+        assert_eq!(o.gate(), OrderGate::AwaitingSupplier);
+        assert_eq!(
+            o.decide(decision(&terms(), Verdict::Accept, 100, &key(2)), 100),
+            Err(OrderError::BadSignature)
+        );
+        let mut flipped = decision(&terms(), Verdict::Reject, 100, &key(1));
+        flipped.verdict = Verdict::Accept;
+        assert_eq!(o.decide(flipped, 100), Err(OrderError::BadSignature));
+        assert_eq!(
+            o.decide(decision(&terms(), Verdict::Reject, 101, &key(1)), 100),
+            Err(OrderError::SignedInFuture)
+        );
+        let no = decision(&terms(), Verdict::Reject, 100, &key(1));
+        o.decide(no.clone(), 100).unwrap();
+        o.decide(no, 101).unwrap();
+        assert_eq!(o.gate(), OrderGate::RejectedBySupplier);
+        assert_eq!(
+            o.decide(decision(&terms(), Verdict::Accept, 102, &key(1)), 102),
+            Err(OrderError::AlreadyDecided)
+        );
+        assert_eq!(o.gate(), OrderGate::RejectedBySupplier);
+        let mut skip = terms();
+        skip.revision = 3;
+        assert_eq!(o.amend(skip), Err(OrderError::BadRevision));
+        let mut other = terms();
+        other.revision = 2;
+        other.supplier_id = "sup-2".into();
+        assert_eq!(o.amend(other), Err(OrderError::BadRevision));
+    }
+
+    fn doc(kind: DocKind) -> Document {
+        let t = terms();
+        Document {
+            kind,
+            org_id: t.org_id,
+            order_id: t.order_id,
+            supplier_id: t.supplier_id,
+            currency: t.currency,
+            lines: t.lines,
+        }
+    }
+
+    fn auth_doc(d: Document) -> Authenticated {
+        let k = key(1);
+        let sig = k.sign(&d.digest()).to_bytes();
+        d.authenticate(&k.verifying_key(), &sig).unwrap()
+    }
+
+    const PAYABLE: u128 = 100_000_000;
+
+    #[test]
+    fn b2b_07_equal_documents_release_and_each_mismatch_blocks_with_values() {
+        let o = accepted_order();
+        let inv = auth_doc(doc(DocKind::Invoice));
+        let del = auth_doc(doc(DocKind::Delivery));
+        assert_eq!(three_way_match(&o, &inv, &del, PAYABLE), Ok(PAYABLE));
+
+        type Edit = fn(&mut Document);
+        let cases: [(Edit, &str); 6] = [
+            (|d| d.supplier_id = "sup-2".into(), "supplier"),
+            (|d| d.currency = "EURC".into(), "currency"),
+            (|d| d.order_id = "PO-8".into(), "order"),
+            (|d| d.org_id = "org-2".into(), "organization"),
+            (|d| d.lines[0].quantity = 9, "quantity"),
+            (|d| d.lines[1].sku = "washer".into(), "quantity"),
+        ];
+        for (edit, field) in cases {
+            for kind in [DocKind::Invoice, DocKind::Delivery] {
+                let mut bad = doc(kind);
+                edit(&mut bad);
+                let bad = auth_doc(bad);
+                let r = match kind {
+                    DocKind::Invoice => three_way_match(&o, &bad, &del, PAYABLE),
+                    DocKind::Delivery => three_way_match(&o, &inv, &bad, PAYABLE),
+                };
+                assert!(r.unwrap_err().iter().any(|m| m.field == field), "{field}");
+            }
+        }
+        let mut short = doc(DocKind::Delivery);
+        short.lines[0].quantity = 9;
+        assert_eq!(
+            three_way_match(&o, &inv, &auth_doc(short), PAYABLE).unwrap_err(),
+            vec![Mismatch {
+                field: "quantity",
+                sku: Some("bolt".into()),
+                order: "10".into(),
+                invoice: "10".into(),
+                delivery: "9".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn b2b_07_unauthenticated_swapped_repeated_or_unaccepted_documents_never_release() {
+        let o = accepted_order();
+        let inv = auth_doc(doc(DocKind::Invoice));
+        let del = auth_doc(doc(DocKind::Delivery));
+        let sig = key(1).sign(&doc(DocKind::Invoice).digest()).to_bytes();
+        assert!(doc(DocKind::Delivery)
+            .authenticate(&key(1).verifying_key(), &sig)
+            .is_none());
+        assert!(doc(DocKind::Invoice)
+            .authenticate(&key(2).verifying_key(), &sig)
+            .is_none());
+        assert!(three_way_match(&o, &del, &inv, PAYABLE).is_err());
+
+        let mut twice = doc(DocKind::Invoice);
+        twice.lines.push(line("bolt", 10, 5_000_000));
+        assert!(three_way_match(&o, &auth_doc(twice), &del, PAYABLE).is_err());
+        let mut price = doc(DocKind::Invoice);
+        price.lines[0].unit_price += 1;
+        let m = three_way_match(&o, &auth_doc(price), &del, PAYABLE).unwrap_err();
+        assert!(m.iter().any(|m| m.field == "unitPrice"));
+        assert!(m.iter().any(|m| m.field == "total"));
+        let mut huge = doc(DocKind::Invoice);
+        huge.lines[0].unit_price = u128::MAX;
+        assert!(three_way_match(&o, &auth_doc(huge), &del, PAYABLE).is_err());
+        assert_eq!(
+            three_way_match(&o, &inv, &del, PAYABLE + 1).unwrap_err()[0].field,
+            "total"
+        );
+
+        let undecided = Order::new(terms(), key(1).verifying_key());
+        assert_eq!(
+            three_way_match(&undecided, &inv, &del, PAYABLE).unwrap_err()[0].field,
+            "orderAcceptance"
+        );
+    }
+
+    const U: u128 = 1_000_000;
+
+    #[test]
+    fn b2b_08_last_milestone_cannot_grow_past_the_face() {
+        let mut p =
+            MilestonePlan::new(100 * U, &[("a", 30 * U), ("b", 30 * U), ("c", 40 * U)]).unwrap();
+        assert_eq!((p.remainder(), p.due(), p.revision()), (0, 100 * U, 1));
+        let before = p.clone();
+        for last in [41 * U, 40 * U + 1, u128::MAX] {
+            assert_eq!(
+                p.amend(1, 100 * U, &[("a", 30 * U), ("b", 30 * U), ("c", last)]),
+                Err(MilestoneError::Overpayment)
+            );
+        }
+        assert_eq!(p, before, "a refused amendment changes nothing");
+        p.amend(1, 100 * U, &[("a", 30 * U), ("b", 30 * U), ("c", 39 * U)])
+            .unwrap();
+        assert_eq!(p.remainder(), U);
+        assert_eq!(
+            p.amend(1, 100 * U, &[("a", 30 * U)]),
+            Err(MilestoneError::StaleRevision)
+        );
+        assert_eq!(
+            MilestonePlan::new(100, &[("a", 50), ("a", 50)]),
+            Err(MilestoneError::DuplicateMilestone)
+        );
+        assert_eq!(
+            MilestonePlan::new(100, &[("a", 0)]),
+            Err(MilestoneError::InvalidAmount)
+        );
+    }
+
+    #[test]
+    fn b2b_08_accepted_installments_survive_amendment_and_never_overpay() {
+        let mut p = MilestonePlan::new(100, &[("a", 30), ("b", 30), ("c", 40)]).unwrap();
+        p.accept(1, "a", 30).unwrap();
+        assert_eq!(p.accept(1, "b", 1), Err(MilestoneError::StaleRevision));
+        assert_eq!(p.accept(2, "a", 1), Err(MilestoneError::Overpayment));
+        assert_eq!(p.accept(2, "b", 31), Err(MilestoneError::Overpayment));
+        assert_eq!(p.accept(2, "z", 1), Err(MilestoneError::UnknownMilestone));
+        for items in [&[("a", 29), ("b", 71)][..], &[("b", 60), ("c", 40)]] {
+            assert_eq!(
+                p.amend(2, 100, items),
+                Err(MilestoneError::AcceptedInstallment)
+            );
+        }
+        assert_eq!(
+            p.amend(2, 29, &[("a", 30)]),
+            Err(MilestoneError::Overpayment)
+        );
+        p.amend(2, 90, &[("a", 30), ("b", 60)]).unwrap();
+        assert_eq!(p.items()[0].accepted, 30);
+        assert_eq!(p.due(), 60);
+    }
+
+    fn sources() -> (crate::b07::SourceRegistry, crate::b07::AttestorSet) {
+        let mut reg = crate::b07::SourceRegistry::default();
+        let mut set = crate::b07::AttestorSet::default();
+        // lab-c is registered but never enrolled; lab-b2 is a second key of operator B.
+        for (n, (src, op)) in [
+            ("lab-a", Some("A")),
+            ("lab-b", Some("B")),
+            ("lab-b2", Some("B")),
+            ("lab-d", Some("D")),
+            ("lab-c", None),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            reg.register_source(src, &[]);
+            reg.register_key(src, "k", key(10 + n as u8).verifying_key(), 0)
+                .unwrap();
+            if let Some(op) = op {
+                set.enroll(&attestor_id(src, "k"), op);
+            }
+        }
+        (reg, set)
+    }
+
+    fn verdict(id: &str, src: &str, seed: u8, rev: u32, pass: bool) -> SignedVerdict {
+        SignedVerdict {
+            evidence_id: id.into(),
+            source: src.into(),
+            key_id: "k".into(),
+            pass,
+            signed_at: 50,
+            signature: key(seed)
+                .sign(&verdict_message("ob-1", "m-1", rev, pass))
+                .to_bytes(),
+        }
+    }
+
+    #[test]
+    fn b2b_09_two_independent_eligible_sources_are_required() {
+        use crate::b07::RegistryError;
+        assert!(MilestoneEvidence::new("ob-1", "m-1", 1, 1).is_none());
+        let (mut reg, set) = sources();
+        let mut m = MilestoneEvidence::new("ob-1", "m-1", 1, 2).unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::Pending { votes: 0 });
+        assert_eq!(
+            m.submit(&mut reg, &set, &verdict("e0", "lab-c", 14, 1, true), 60),
+            Err(VerdictError::NotEligible)
+        );
+        assert_eq!(
+            m.submit(&mut reg, &set, &verdict("e0", "lab-a", 10, 2, true), 60),
+            Err(VerdictError::Registry(RegistryError::BadSignature)),
+            "a verdict for another revision does not count"
+        );
+        m.submit(&mut reg, &set, &verdict("e1", "lab-b", 11, 1, true), 60)
+            .unwrap();
+        m.submit(&mut reg, &set, &verdict("e2", "lab-b2", 12, 1, true), 60)
+            .unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::Pending { votes: 1 });
+        m.submit(&mut reg, &set, &verdict("e3", "lab-a", 10, 1, true), 60)
+            .unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::Satisfied);
+        reg.revoke("lab-a", "k", 40).unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::UnderReview);
+    }
+
+    #[test]
+    fn b2b_09_contradiction_is_a_dispute_even_above_the_threshold() {
+        let (mut reg, set) = sources();
+        let mut m = MilestoneEvidence::new("ob-1", "m-1", 1, 2).unwrap();
+        m.submit(&mut reg, &set, &verdict("e1", "lab-d", 13, 1, false), 60)
+            .unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::NotMet);
+        m.submit(&mut reg, &set, &verdict("e2", "lab-a", 10, 1, true), 60)
+            .unwrap();
+        m.submit(&mut reg, &set, &verdict("e3", "lab-b", 11, 1, true), 60)
+            .unwrap();
+        assert_eq!(m.gate(&reg, &set), EvidenceGate::Dispute);
+    }
+
+    fn csv(rows: &[(&str, &str)]) -> String {
+        let mut s = CSV_HEADER.join(",");
+        for (number, amount) in rows {
+            s += &format!(
+                "\r\nsup-1,{number},USDC,7,{amount},2027-01-31T00:00:00Z,file-1,0x{}",
+                "a".repeat(64)
+            );
+        }
+        s
+    }
+
+    fn all_new(_: &orbitra_rail_common::CreateInvoiceInput) -> Result<Placement, &'static str> {
+        Ok(Placement::New)
+    }
+
+    fn reasons(b: &Batch) -> Vec<(usize, &'static str)> {
+        b.results.iter().map(|r| (r.row, r.reason)).collect()
+    }
+
+    #[test]
+    fn b2b_10_dry_run_numbers_each_row_and_a_changed_row_makes_the_approval_stale() {
+        let file = csv(&[("INV-1", "100"), ("INV-2", "1.5"), ("\"inv 1\"", "100")]);
+        let b = dry_run("org", "t", &file, all_new).unwrap();
+        assert_eq!(
+            reasons(&b),
+            [(1, "WOULD_CREATE"), (2, "INVALID_AMOUNT"), (3, "DUPLICATE")]
+        );
+        assert_eq!(b.accepted.len(), 1);
+
+        let edited = csv(&[("INV-1", "101"), ("INV-2", "1.5"), ("\"inv 1\"", "101")]);
+        assert_eq!(
+            confirm("org", "t", &edited, &b.digest, all_new).unwrap_err(),
+            BatchError::StaleDigest
+        );
+        assert_eq!(
+            confirm("other-org", "t", &file, &b.digest, all_new).unwrap_err(),
+            BatchError::StaleDigest
+        );
+        // The row was valid at approval but another path stored it before confirmation.
+        assert_eq!(
+            confirm("org", "t", &file, &b.digest, |_| Ok(Placement::Duplicate)).unwrap_err(),
+            BatchError::StaleDigest
+        );
+        let done = confirm("org", "t", &file, &b.digest, all_new).unwrap();
+        assert_eq!(
+            reasons(&done),
+            [(1, "CREATED"), (2, "INVALID_AMOUNT"), (3, "DUPLICATE")]
+        );
+        assert_eq!(done.accepted[0].amount, "100");
+    }
+
+    #[test]
+    fn b2b_10_conflicts_placement_errors_and_malformed_files_are_refused() {
+        let b = dry_run(
+            "o",
+            "t",
+            &csv(&[("INV-1", "100"), ("INV1", "101"), ("INV-3", "0")]),
+            all_new,
+        )
+        .unwrap();
+        assert_eq!(
+            reasons(&b),
+            [
+                (1, "WOULD_CREATE"),
+                (2, "DUPLICATE_CONFLICT"),
+                (3, "INVALID_AMOUNT")
+            ]
+        );
+        let b = dry_run("o", "t", &csv(&[("INV-1", "100")]), |_| {
+            Err("SUPPLIER_SUSPENDED")
+        })
+        .unwrap();
+        assert_eq!(reasons(&b), [(1, "SUPPLIER_SUSPENDED")]);
+        assert!(b.accepted.is_empty());
+
+        let run = |s: &str| dry_run("o", "t", s, all_new).map(|b| b.results[0].reason);
+        assert_eq!(run(""), Err(BatchError::WrongHeader));
+        assert_eq!(run("a,b\n1,2"), Err(BatchError::WrongHeader));
+        assert_eq!(run(&csv(&[])), Err(BatchError::RowCount));
+        assert_eq!(
+            run(&csv(&[("\"INV-1", "1")])),
+            Err(BatchError::MalformedCsv)
+        );
+        assert_eq!(
+            run(&csv(&[("\"INV\"-1", "1")])),
+            Err(BatchError::MalformedCsv)
+        );
+        assert_eq!(
+            run(&csv(&[("INV-1", "1,000")])),
+            Ok("WRONG_COLUMN_COUNT"),
+            "an unquoted thousands separator never shifts cells"
+        );
+        assert_eq!(
+            run(&csv(&vec![("INV-1", "1"); 501])),
+            Err(BatchError::RowCount)
+        );
+    }
+
+    #[test]
+    fn b2b_13_cancel_before_handoff_releases_capacity_exactly_once() {
+        let mut cap = Capacity {
+            available: 10,
+            held: 0,
+        };
+        let mut p = Payment::reserve(&mut cap, 6).unwrap();
+        let reserved = Capacity {
+            available: 4,
+            held: 6,
+        };
+        assert_eq!(cap, reserved);
+        assert_eq!(
+            Payment::reserve(&mut cap, 5).unwrap_err(),
+            PaymentError::InsufficientCapacity
+        );
+        assert_eq!(p.cancel(&mut cap, None), Err(PaymentError::NoProof));
+        assert_eq!(cap, reserved);
+        let proof = Some(UnusedProof::NeverHandedOff);
+        p.cancel(&mut cap, proof).unwrap();
+        let free = Capacity {
+            available: 10,
+            held: 0,
+        };
+        assert_eq!(cap, free);
+        assert_eq!(
+            p.cancel(&mut cap, proof),
+            Err(PaymentError::AlreadyReleased)
+        );
+        assert_eq!(cap, free);
+        assert_eq!(p.hand_off(), Err(PaymentError::WrongStage));
+    }
+
+    #[test]
+    fn b2b_13_after_handoff_only_a_finalized_failure_releases() {
+        let mut cap = Capacity {
+            available: 10,
+            held: 0,
+        };
+        let mut p = Payment::reserve(&mut cap, 6).unwrap();
+        p.hand_off().unwrap();
+        for proof in [None, Some(UnusedProof::NeverHandedOff)] {
+            assert_eq!(p.cancel(&mut cap, proof), Err(PaymentError::NoProof));
+        }
+        assert_eq!(cap.held, 6);
+        p.cancel(&mut cap, Some(UnusedProof::FinalizedFailure))
+            .unwrap();
+        assert_eq!(cap.available, 10);
+    }
+
+    #[test]
+    fn b2b_13_dispute_after_dispatch_holds_finance_and_keeps_beneficiary_rights() {
+        let mut cap = Capacity {
+            available: 10,
+            held: 0,
+        };
+        let mut p = Payment::reserve(&mut cap, 6).unwrap();
+        p.dispute("maker").unwrap();
+        assert_eq!(p.hand_off(), Err(PaymentError::DisputeOpen));
+        p.resolve_dispute("investigator").unwrap();
+        p.hand_off().unwrap();
+        p.debit_finalized(&mut cap).unwrap();
+        assert_eq!((cap.available, cap.held), (4, 0));
+        p.dispute("finance").unwrap();
+        assert_eq!(
+            p.cancel(&mut cap, Some(UnusedProof::FinalizedFailure)),
+            Err(PaymentError::Irreversible)
+        );
+        p.funded().unwrap();
+        p.beneficiary_settles().unwrap();
+        assert_eq!(p.finance_may_accept(), Err(PaymentError::DisputeOpen));
+        assert_eq!(
+            p.resolve_dispute("finance"),
+            Err(PaymentError::DutyConflict)
+        );
+        p.resolve_dispute("investigator").unwrap();
+        assert_eq!(p.finance_may_accept(), Ok(()));
+        assert_eq!((cap.available, cap.held), (4, 0));
+        assert!(Stage::InFlight.explain().contains("cannot be cancelled"));
+        assert!(Stage::Funded.explain().contains("beneficiary"));
+    }
+
+    #[test]
+    fn b2b_14_each_deadline_is_open_one_second_before_and_closed_exactly_at_it() {
+        let d = Deadlines::new(1_000, 2_000, 3_000).unwrap();
+        for (step, at) in [
+            (Step::Acceptance, 1_000),
+            (Step::Evidence, 2_000),
+            (Step::Execution, 3_000),
+        ] {
+            assert!(d.open(step, at - 1), "{step:?} one second before");
+            assert!(!d.open(step, at), "{step:?} exactly at");
+        }
+        assert!(
+            d.open(Step::Execution, 2_000),
+            "one deadline does not close another"
+        );
+        assert_eq!(Deadlines::new(1_000, 1_000, 3_000), None);
+        assert_eq!(Deadlines::new(1_000, 3_000, 2_000), None);
+    }
+
+    #[test]
+    fn b2b_14_recovery_opens_at_the_boundary_and_no_deadline_ends_a_funded_right() {
+        use BeneficiaryRight as R;
+        let funded = 2_999;
+        let opens = funded + RECLAIM_DELAY_SECS;
+        let at = |now| beneficiary_right(Some(funded), false, false, now);
+        assert_eq!(at(opens - 1), R::Execute);
+        assert_eq!(at(opens), R::ExecuteOrReclaim);
+        let d = Deadlines::new(1_000, 2_000, 3_000).unwrap();
+        assert!(!d.open(Step::Execution, 3_000));
+        assert_eq!(at(3_000), R::Execute, "the execution deadline passed");
+        assert_eq!(at(u64::MAX), R::ExecuteOrReclaim);
+        assert_eq!(
+            beneficiary_right(Some(funded), false, true, funded),
+            R::ExecuteOrReclaim
+        );
+        assert_eq!(beneficiary_right(Some(funded), true, false, opens), R::None);
+        assert_eq!(beneficiary_right(None, false, true, u64::MAX), R::None);
+        assert_eq!(
+            beneficiary_right(Some(u64::MAX), false, false, u64::MAX),
+            R::Execute
+        );
+    }
+}
+
+// ---- R4 enterprise rules (T-B2B11, 12, 16, T-REL14) ----
+mod ent_c04 {
+    use crate::c04::*;
+
+    fn facts() -> CycleFacts {
+        CycleFacts {
+            supplier_active: Some(true),
+            verified_payee_version: Some(3),
+            available: Some(500),
+            approval_threshold: Some(2),
+            eligible_approvers: ["ann", "bob", "maker"].map(String::from).into(),
+        }
+    }
+
+    fn schedule() -> Recurring {
+        let terms = Template {
+            supplier_id: "sup-1".into(),
+            payee_version: 3,
+            asset: "USDC".into(),
+            amount: 500,
+            maker: "maker".into(),
+        };
+        Recurring::new("rec-1", terms, vec![1_000, 2_000, 3_000, 4_000, 5_000]).unwrap()
+    }
+
+    fn proposed(c: Cycle) -> Proposal {
+        match c {
+            Cycle::Proposed(p) => p,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn b2b_11_one_proposal_per_period_then_skip_then_stop() {
+        let mut r = schedule();
+        assert_eq!(r.tick(999, &facts()), Ok(Cycle::NothingDue));
+        let first = proposed(r.tick(1_000, &facts()).unwrap());
+        for now in [1_000, 1_001, 1_999] {
+            assert_eq!(r.tick(now, &facts()), Ok(Cycle::NothingDue));
+        }
+        assert_eq!(r.skip_next(1_500), Ok(2_000));
+        assert_eq!(r.skip_next(1_500), Err(SkipError::AlreadySkipped));
+        assert_eq!(r.tick(2_000, &facts()), Ok(Cycle::Skipped { due: 2_000 }));
+        assert_eq!(r.tick(2_500, &facts()), Ok(Cycle::NothingDue));
+        let third = proposed(r.tick(3_000, &facts()).unwrap());
+        assert_ne!(first.id, third.id);
+        assert_eq!((third.due, third.missed_periods), (3_000, 0));
+        r.stop();
+        assert_eq!(r.tick(4_000, &facts()), Ok(Cycle::Stopped));
+        assert_eq!(r.skip_next(4_000), Err(SkipError::Stopped));
+    }
+
+    #[test]
+    fn b2b_11_supplier_funding_and_quorum_are_read_again_each_period() {
+        let mut r = schedule();
+        proposed(r.tick(1_000, &facts()).unwrap());
+        type Edit = fn(&mut CycleFacts);
+        let cases: [(Edit, CycleRefusal); 9] = [
+            (
+                |f| f.supplier_active = Some(false),
+                CycleRefusal::SupplierNotActive,
+            ),
+            (
+                |f| f.supplier_active = None,
+                CycleRefusal::SupplierNotActive,
+            ),
+            (
+                |f| f.verified_payee_version = Some(4),
+                CycleRefusal::PayeeChanged,
+            ),
+            (
+                |f| f.verified_payee_version = None,
+                CycleRefusal::PayeeChanged,
+            ),
+            (
+                |f| f.available = Some(499),
+                CycleRefusal::InsufficientFunding,
+            ),
+            (|f| f.available = None, CycleRefusal::InsufficientFunding),
+            (
+                |f| f.approval_threshold = Some(3),
+                CycleRefusal::QuorumUnreachable,
+            ),
+            (
+                |f| f.approval_threshold = Some(0),
+                CycleRefusal::QuorumUnreachable,
+            ),
+            (
+                |f| f.approval_threshold = None,
+                CycleRefusal::QuorumUnreachable,
+            ),
+        ];
+        for (edit, want) in cases {
+            let mut f = facts();
+            edit(&mut f);
+            assert_eq!(r.tick(2_000, &f), Err(want));
+        }
+        let p = proposed(r.tick(2_000, &facts()).unwrap());
+        assert_eq!(p.due, 2_000, "a refusal does not use up the period");
+    }
+
+    #[test]
+    fn b2b_11_missed_periods_are_reported_and_never_proposed_later() {
+        let mut r = schedule();
+        let p = proposed(r.tick(4_500, &facts()).unwrap());
+        assert_eq!((p.due, p.missed_periods), (4_000, 3));
+        assert_eq!(r.tick(4_999, &facts()), Ok(Cycle::NothingDue));
+        proposed(r.tick(5_000, &facts()).unwrap());
+        assert_eq!(r.skip_next(5_000), Err(SkipError::NoPeriodLeft));
+        let t = proposed(schedule().tick(1_000, &facts()).unwrap()).terms;
+        assert!(Recurring::new("x", t.clone(), vec![2, 2]).is_none());
+        assert!(Recurring::new("x", t, vec![]).is_none());
+    }
+
+    fn pay(id: &str, gross: u128, deductions: u128) -> PayRow {
+        PayRow {
+            employee_id: id.into(),
+            gross,
+            deductions,
+            net: gross - deductions,
+        }
+    }
+
+    fn run() -> PayrollRun {
+        PayrollRun::new(vec![
+            pay("emp-ann", 7_301, 301),
+            pay("emp-bob", 5_102, 102),
+            pay("emp-cyd", 9_403, 403),
+        ])
+        .unwrap()
+    }
+
+    #[test]
+    fn b2b_12_employee_reads_only_their_own_payslip() {
+        let r = run();
+        let ann = Viewer::Employee {
+            employee_id: "emp-ann",
+        };
+        assert_eq!(r.payslip(&ann, "emp-ann").unwrap().net, 7_000);
+        for other in ["emp-bob", "emp-none", ""] {
+            assert_eq!(r.payslip(&ann, other), Err(PayrollRefused));
+        }
+        assert_eq!(r.summary(&ann), Err(PayrollRefused));
+        assert_eq!(r.export(&ann), Err(PayrollRefused));
+        let gone = Viewer::Employee {
+            employee_id: "emp-none",
+        };
+        assert_eq!(r.payslip(&gone, "emp-none"), Err(PayrollRefused));
+    }
+
+    #[test]
+    fn b2b_12_administrator_total_equals_permitted_rows_and_export_needs_its_own_right() {
+        let r = run();
+        let permitted = ["emp-ann", "emp-cyd"].map(String::from).into();
+        let admin = |may_export| Viewer::Administrator {
+            permitted: &permitted,
+            may_export,
+        };
+        let s = r.summary(&admin(false)).unwrap();
+        assert_eq!(
+            (s.employees, s.gross, s.deductions, s.net),
+            (2, 16_704, 704, 16_000)
+        );
+        assert!(s.reconciles(16_000) && !s.reconciles(15_999));
+        assert_eq!(r.payslip(&admin(true), "emp-ann"), Err(PayrollRefused));
+        assert_eq!(r.export(&admin(false)), Err(PayrollRefused));
+        let rows = r.export(&admin(true)).unwrap();
+        assert_eq!(rows.iter().map(|r| r.net).sum::<u128>(), s.net);
+        assert!(rows.iter().all(|r| r.employee_id != "emp-bob"));
+        let none = Default::default();
+        let empty = Viewer::Administrator {
+            permitted: &none,
+            may_export: true,
+        };
+        assert_eq!(r.summary(&empty), Err(PayrollRefused));
+    }
+
+    #[test]
+    fn b2b_12_debug_and_errors_carry_no_name_or_amount() {
+        let r = run();
+        let permitted = ["emp-ann"].map(String::from).into();
+        let admin = Viewer::Administrator {
+            permitted: &permitted,
+            may_export: true,
+        };
+        let mut bad = pay("emp-dee", 6_004, 4);
+        bad.net += 1;
+        let twice = PayrollRun::new(vec![pay("emp-dee", 6_004, 4), pay("emp-dee", 6_004, 4)]);
+        let huge = PayrollRun::new(vec![pay("a", u128::MAX, 0), pay("b", 1, 0)]);
+        assert_eq!(huge.as_ref().unwrap_err(), &PayrollInvalid::TotalOverflow);
+        let bad = PayrollRun::new(vec![bad]);
+        assert_eq!(bad.as_ref().unwrap_err(), &PayrollInvalid::BadRow(1));
+        assert_eq!(
+            twice.as_ref().unwrap_err(),
+            &PayrollInvalid::DuplicateEmployee(2)
+        );
+        let out = format!(
+            "{r:?}{:?}{:?}{:?}{bad:?}{twice:?}{huge:?}",
+            r.summary(&admin),
+            r.export(&admin),
+            r.payslip(&admin, "emp-bob")
+        );
+        for secret in ["emp", "7301", "7000", "6004", "6000", "340282"] {
+            assert!(!out.contains(secret), "{secret} in {out}");
+        }
+    }
+
+    fn erp_key(seed: u8) -> ed25519_dalek::SigningKey {
+        ed25519_dalek::SigningKey::from_bytes(&[seed; 32])
+    }
+
+    fn inbox() -> ErpInbox {
+        let mut i = ErpInbox::new("org-1");
+        i.connect("sap", erp_key(21).verifying_key());
+        i.connect("odoo", erp_key(22).verifying_key());
+        i
+    }
+
+    fn sign_import(seed: u8, org: &str, conn: &str, ext: &str, body: &[u8]) -> [u8; 64] {
+        use ed25519_dalek::Signer;
+        erp_key(seed)
+            .sign(&import_message(org, conn, ext, body))
+            .to_bytes()
+    }
+
+    #[test]
+    fn b2b_16_identical_replay_returns_the_first_obligation_and_a_changed_body_conflicts() {
+        let mut i = inbox();
+        let (a, b) = (b"{\"amount\":\"100\"}", b"{\"amount\":\"101\"}");
+        let sa = sign_import(21, "org-1", "sap", "E-1", a);
+        let first = i.import("sap", "E-1", a, &sa, |_| Ok("ob-1".into()));
+        assert_eq!(first, Ok(Imported::Created("ob-1".into())));
+        let again = i.import("sap", "E-1", a, &sa, |_| panic!("created twice"));
+        assert_eq!(again, Ok(Imported::Existing("ob-1".into())));
+        let sb = sign_import(21, "org-1", "sap", "E-1", b);
+        let changed = i.import("sap", "E-1", b, &sb, |_| panic!("created twice"));
+        assert_eq!(changed, Err(ErpError::Conflict));
+        assert_eq!(
+            i.view("sap", "E-1").unwrap().obligation_id.as_deref(),
+            Some("ob-1")
+        );
+
+        let never = |_: &[u8]| -> Result<String, &'static str> { panic!("unauthenticated") };
+        for (conn, ext, body, sig) in [
+            ("sap", "E-2", &a[..], sa),
+            ("sap", "E-1", &b[..], sa),
+            ("odoo", "E-1", &a[..], sa),
+            (
+                "sap",
+                "E-1",
+                &a[..],
+                sign_import(21, "org-2", "sap", "E-1", a),
+            ),
+            (
+                "sap",
+                "E-1",
+                &a[..],
+                sign_import(22, "org-1", "sap", "E-1", a),
+            ),
+        ] {
+            assert_eq!(
+                i.import(conn, ext, body, &sig, never),
+                Err(ErpError::BadSignature)
+            );
+        }
+        assert_eq!(
+            i.import("other", "E-1", a, &sa, never),
+            Err(ErpError::UnknownConnection)
+        );
+        // A refused create stores nothing, so the ERP can send the same ID again.
+        let s3 = sign_import(21, "org-1", "sap", "E-3", a);
+        assert_eq!(
+            i.import("sap", "E-3", a, &s3, |_| Err("SUPPLIER_SUSPENDED")),
+            Err(ErpError::Refused("SUPPLIER_SUSPENDED"))
+        );
+        assert_eq!(
+            i.import("sap", "E-3", a, &s3, |_| Ok("ob-3".into())),
+            Ok(Imported::Created("ob-3".into()))
+        );
+    }
+
+    #[test]
+    fn b2b_16_events_in_any_order_reach_the_same_view_and_a_gap_holds() {
+        use ed25519_dalek::Signer;
+        use ErpStatus::{OnHold, Posted};
+        let send = |i: &mut ErpInbox, seq, st| {
+            let m = event_message("org-1", "sap", "E-1", seq, st);
+            i.event("sap", "E-1", seq, st, &erp_key(21).sign(&m).to_bytes())
+        };
+        let facts = [(1, Posted), (2, OnHold), (3, Posted)];
+        let orders = [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ];
+        for order in orders {
+            let mut i = inbox();
+            for n in order {
+                send(&mut i, facts[n].0, facts[n].1).unwrap();
+                send(&mut i, facts[n].0, facts[n].1).unwrap();
+            }
+            let v = i.view("sap", "E-1").unwrap();
+            assert_eq!((v.applied_seq, v.status), (3, Some(Posted)));
+            assert!(!v.gap && !v.holds_payment);
+        }
+        let mut i = inbox();
+        assert_eq!(i.view("sap", "E-1"), None);
+        send(&mut i, 3, Posted).unwrap();
+        let v = i.view("sap", "E-1").unwrap();
+        assert_eq!((v.applied_seq, v.status, v.obligation_id), (0, None, None));
+        assert!(v.gap && v.holds_payment);
+        send(&mut i, 1, Posted).unwrap();
+        send(&mut i, 2, OnHold).unwrap();
+        assert_eq!(send(&mut i, 2, Posted), Err(ErpError::Conflict));
+        let v = i.view("sap", "E-1").unwrap();
+        assert!(!v.gap && v.holds_payment, "contradiction holds");
+        assert_eq!(send(&mut i, 0, Posted), Err(ErpError::Conflict));
+        assert_eq!(
+            i.event("sap", "E-1", 4, Posted, &[0; 64]),
+            Err(ErpError::BadSignature)
+        );
+    }
+
+    const SECRET: [u8; 32] = [7; 32];
+    const CHALLENGE: [u8; 32] = [9; 32];
+    const DELIVERY: &str = "00000000-0000-4000-8000-0000000c0401";
+
+    fn endpoint() -> Endpoint {
+        Endpoint::register(
+            "https://hooks.example.com/in?t=tok",
+            SECRET,
+            CHALLENGE,
+            1_000,
+        )
+        .unwrap()
+    }
+
+    fn ips(list: &[&str]) -> Vec<std::net::IpAddr> {
+        list.iter().map(|s| s.parse().unwrap()).collect()
+    }
+
+    #[test]
+    fn rel_14_no_target_until_the_endpoint_proves_ownership_before_expiry() {
+        let good = ips(&["93.184.215.14"]);
+        let answer = ownership_answer(&SECRET, &CHALLENGE);
+        let mut e = endpoint();
+        assert_eq!(e.target(&good), Err(WebhookError::OwnershipNotProven));
+        let echo = crate::auth::hex_lower(&CHALLENGE);
+        for (status, body) in [
+            (200, echo.as_str()),
+            (200, ""),
+            (302, &answer),
+            (500, &answer),
+        ] {
+            assert_eq!(
+                e.verify_ownership(status, body, 1_001),
+                Err(WebhookError::OwnershipNotProven)
+            );
+        }
+        assert_eq!(
+            e.verify_ownership(200, &answer, 1_000 + CHALLENGE_TTL_SECS),
+            Err(WebhookError::ChallengeExpired)
+        );
+        assert!(e.target(&good).is_err());
+        e.verify_ownership(200, &answer, 999 + CHALLENGE_TTL_SECS)
+            .unwrap();
+        let (url, host, addr) = e.target(&good).unwrap();
+        assert_eq!(url, "https://hooks.example.com/in?t=tok");
+        assert_eq!(host, "hooks.example.com");
+        assert_eq!(addr.to_string(), "93.184.215.14:443");
+        let shown = format!("{e:?}");
+        assert!(!shown.contains("tok") && !shown.contains('7'), "{shown}");
+    }
+
+    #[test]
+    fn rel_14_private_local_metadata_and_mapped_targets_are_refused() {
+        for url in [
+            "http://hooks.example.com/",
+            "https://hooks.example.com:8443/",
+            "https://user:pw@hooks.example.com/",
+            "https://hooks.example.com/#x",
+            "https://127.0.0.1/",
+            "https://2130706433/",
+            "https://0x7f.1/",
+            "https://0177.0.0.1/",
+            "https://[::1]/",
+            "https://93.184.215.14/",
+            "ftp://hooks.example.com/",
+            "not a url",
+        ] {
+            assert_eq!(
+                Endpoint::register(url, SECRET, CHALLENGE, 0).unwrap_err(),
+                WebhookError::InvalidUrl,
+                "{url}"
+            );
+        }
+        for ip in [
+            "0.0.0.0",
+            "10.0.0.1",
+            "100.64.0.1",
+            "100.100.100.200",
+            "127.0.0.1",
+            "127.255.255.254",
+            "168.63.129.16",
+            "169.254.169.254",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.0.0.192",
+            "192.0.2.1",
+            "192.168.1.1",
+            "198.18.0.1",
+            "198.51.100.1",
+            "203.0.113.1",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::",
+            "::1",
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
+            "::ffff:93.184.215.14",
+            "::127.0.0.1",
+            "64:ff9b::a9fe:a9fe",
+            "fe80::1",
+            "fc00::1",
+            "fd00:ec2::254",
+            "fec0::1",
+            "ff02::1",
+            "2001::1",
+            "2001:db8::1",
+            "2002:7f00:1::",
+        ] {
+            assert_eq!(
+                pin(&ips(&[ip])),
+                Err(WebhookError::ForbiddenAddress),
+                "{ip}"
+            );
+        }
+        for ip in [
+            "93.184.215.14",
+            "172.32.0.1",
+            "100.128.0.1",
+            "2606:4700::1111",
+        ] {
+            assert!(pin(&ips(&[ip])).is_ok(), "{ip}");
+        }
+        assert_eq!(pin(&[]), Err(WebhookError::ForbiddenAddress));
+        assert_eq!(
+            pin(&ips(&["93.184.215.14", "10.0.0.1"])),
+            Err(WebhookError::ForbiddenAddress),
+            "one private answer refuses the whole set"
+        );
+    }
+
+    /// Loopback only. The name does not exist in DNS, so a hit proves the pinned address was used.
+    #[tokio::test]
+    async fn rel_14_client_uses_the_pinned_address_and_follows_no_redirect() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = hits.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf).await;
+                let _ = s
+                    .write_all(b"HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .await;
+            }
+        });
+        let status = pinned_client("hooks.invalid", addr)
+            .unwrap()
+            .get(format!("http://hooks.invalid:{}/", addr.port()))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16();
+        assert_eq!(status, 302);
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let mut d = Delivery::new(0);
+        d.record(0, Some(status));
+        assert_eq!(d.state(), DeliveryState::Pending { next_at: 60 });
+    }
+
+    #[test]
+    fn rel_14_replayed_stale_and_altered_signatures_are_refused() {
+        let e = endpoint();
+        let t = 10_000;
+        let sig = e.sign(DELIVERY, t, b"{}");
+        let mut g = ReplayGuard::default();
+        let mut check =
+            |ts, body: &[u8], sig: &str, now| g.check(&SECRET, DELIVERY, ts, body, sig, now);
+        assert_eq!(check(t, b"{ }", &sig, t), Err(WebhookError::BadSignature));
+        assert_eq!(
+            check(t + 1, b"{}", &sig, t),
+            Err(WebhookError::BadSignature)
+        );
+        for now in [t + SIGNATURE_TOLERANCE_SECS, t - SIGNATURE_TOLERANCE_SECS] {
+            assert_eq!(
+                check(t, b"{}", &sig, now),
+                Err(WebhookError::StaleTimestamp)
+            );
+        }
+        let last = t + SIGNATURE_TOLERANCE_SECS - 1;
+        assert_eq!(check(t, b"{}", &sig, last), Ok(Receipt::Fresh));
+        assert_eq!(check(t, b"{}", &sig, last), Err(WebhookError::Replayed));
+        assert_eq!(
+            check(t, b"{}", &sig, last + 1),
+            Err(WebhookError::StaleTimestamp)
+        );
+        let retry = e.sign(DELIVERY, last, b"{}");
+        assert_eq!(
+            check(last, b"{}", &retry, last),
+            Ok(Receipt::AlreadyProcessed)
+        );
+        assert_eq!(
+            g.check(&SECRET, "a.1", t, b"{}", &e.sign("a.1", t, b"{}"), t),
+            Err(WebhookError::MalformedId)
+        );
+        assert_eq!(
+            g.check(&[8; 32], DELIVERY, t, b"{}", &sig, t),
+            Err(WebhookError::BadSignature)
+        );
+    }
+
+    #[test]
+    fn rel_14_thirty_day_retry_policy_on_a_simulated_clock() {
+        let start = 1_000_000;
+        let end = start + RETRY_WINDOW_SECS;
+        let mut d = Delivery::new(start);
+        let mut at = Vec::new();
+        // One poll per simulated minute, two days past the window.
+        for now in (start..end + 2 * 86_400).step_by(60) {
+            if d.due(now) {
+                at.push(now - start);
+                d.record(now, Some(503));
+            }
+        }
+        assert_eq!(d.state(), DeliveryState::DeadLetter);
+        assert_eq!(at[..7], [0, 60, 360, 2_160, 9_360, 30_960, 74_160]);
+        assert!(at[6..].windows(2).all(|w| w[1] - w[0] == 86_400));
+        assert_eq!(at.len(), 36);
+        assert_eq!(d.attempts(), 36);
+        let last = at[35];
+        assert!(last < RETRY_WINDOW_SECS && last + 86_400 >= RETRY_WINDOW_SECS);
+
+        let mut late = Delivery::new(start);
+        late.record(start, None);
+        assert!(late.clone().due(end - 1));
+        assert!(!late.due(end));
+        assert_eq!(late.state(), DeliveryState::DeadLetter);
+
+        let mut ok = Delivery::new(start);
+        ok.record(start, None);
+        assert!(!ok.due(start + 59) && ok.due(start + 60));
+        ok.record(start + 60, Some(204));
+        ok.record(start + 61, Some(500));
+        assert_eq!(ok.state(), DeliveryState::Delivered);
+        assert!(!ok.due(end - 1));
+    }
 }

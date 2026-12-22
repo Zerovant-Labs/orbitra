@@ -805,7 +805,7 @@ fn is_hash(s: &str) -> bool {
 }
 
 /// Decimal places of the two approved USDC assets; None for anything else (amount is then withheld).
-fn asset_scale(asset: &str) -> Option<u8> {
+pub(crate) fn asset_scale(asset: &str) -> Option<u8> {
     if asset == crate::treasury::STELLAR_USDC_ASSET_ID {
         Some(7)
     } else if asset == crate::treasury::SEPOLIA_USDC_ASSET_ID {

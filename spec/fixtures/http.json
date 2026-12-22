@@ -2001,5 +2001,50 @@
       "id": "00000000-0000-4000-8000-000000000001",
       "accepted": true
     }
+  },
+  "listTreasuryMembers": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/members",
+    "method": "GET",
+    "headers": {},
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "userId": "00000000-0000-4000-8000-000000000001",
+          "role": "AUDITOR"
+        }
+      ]
+    }
+  },
+  "putTreasuryMember": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/members/00000000-0000-4000-8000-000000000001",
+    "method": "PUT",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "role": "AUDITOR"
+    },
+    "status": 200,
+    "response": {
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "role": "AUDITOR",
+      "changed": true
+    }
+  },
+  "deleteTreasuryMember": {
+    "path": "/api/v1/treasuries/00000000-0000-4000-8000-000000000001/members/00000000-0000-4000-8000-000000000001",
+    "method": "DELETE",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "status": 200,
+    "response": {
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "role": "NONE",
+      "changed": true
+    }
   }
 }

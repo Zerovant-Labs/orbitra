@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { OrbitraError, OrbitraUnavailableError } from "../src/index.ts";
 import { OrbitraR3Client } from "../src/r3.ts";
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
@@ -188,5 +190,52 @@ test("OrbitraR3Client dispatches all 12 R3 routes, rotates CSRF, and preserves 4
   for (const m of muts) {
     assert.ok(m.csrf, `Missing CSRF on ${m.method} ${m.path}`);
     assert.ok(m.idem, `Missing Idempotency-Key on ${m.method} ${m.path}`);
+  }
+});
+
+test("treasury member methods match spec fixtures, send mutation headers and map errors", async () => {
+  const fixtures = JSON.parse(
+    readFileSync(new URL("../../../spec/fixtures/http.json", import.meta.url), "utf8")
+  );
+  const id = "00000000-0000-4000-8000-000000000001";
+  const idempotencyKey = "00000000-0000-4000-8000-000000000002";
+  const csrf = fixtures.putTreasuryMember.headers["X-Orbitra-CSRF"];
+  let fail: { status: number; code: string } | undefined;
+  let op = "";
+  const client = new OrbitraR3Client({
+    baseUrl: "http://127.0.0.1:8087",
+    csrf,
+    fetch: async (input, init) => {
+      const fx = fixtures[op];
+      const h = new Headers(init?.headers);
+      assert.equal(init?.method, fx.method);
+      assert.equal(new URL(String(input)).pathname, fx.path);
+      assert.equal(h.get("idempotency-key"), fx.headers["Idempotency-Key"] ?? null);
+      assert.equal(h.get("x-orbitra-csrf"), fx.headers["X-Orbitra-CSRF"] ?? null);
+      assert.deepEqual(init?.body ? JSON.parse(String(init.body)) : undefined, fx.body);
+      return fail
+        ? new Response(
+            JSON.stringify({ code: fail.code, message: "m", nextStep: "n", retryable: false, traceId: id }),
+            { status: fail.status }
+          )
+        : new Response(JSON.stringify(fx.response), { status: fx.status });
+    },
+  });
+  const calls: Record<string, () => Promise<unknown>> = {
+    listTreasuryMembers: () => client.listTreasuryMembers(id),
+    putTreasuryMember: () => client.putTreasuryMember(id, id, { role: "AUDITOR" }, { idempotencyKey }),
+    deleteTreasuryMember: () => client.deleteTreasuryMember(id, id, { idempotencyKey }),
+  };
+  for (const [name, call] of Object.entries(calls)) {
+    op = name;
+    fail = undefined;
+    assert.deepEqual(await call(), fixtures[name].response);
+    fail = { status: 403, code: "FORBIDDEN" };
+    await assert.rejects(
+      call,
+      (e: unknown) => e instanceof OrbitraError && e.status === 403 && e.code === "FORBIDDEN" && e.traceId === id
+    );
+    fail = { status: 503, code: "DEPENDENCY_UNAVAILABLE" };
+    await assert.rejects(call, OrbitraUnavailableError);
   }
 });

@@ -203,6 +203,7 @@ impl Transport for LiveHttpTransport {
             let method = match req.method {
                 HttpMethod::Get => reqwest::Method::GET,
                 HttpMethod::Post => reqwest::Method::POST,
+                HttpMethod::Put => reqwest::Method::PUT,
                 HttpMethod::Delete => reqwest::Method::DELETE,
             };
             let mut builder = self.client.request(method, &req.url);

@@ -1,0 +1,86 @@
+{
+  "task": "SPECgov",
+  "mode": "LOCAL",
+  "externalVerification": "PENDING: all evidence here is local; nothing was run against a live API, network or CI",
+  "generation": 1,
+  "branch": "work/SPECgov/g1",
+  "base": "ba0b0cd",
+  "commits": {
+    "members": "d226ed4",
+    "contractErrors": "b6ea596",
+    "incidents": "4e8811b"
+  },
+  "pathOutsideTaskList": {
+    "path": "examples/rust/src/main.rs",
+    "change": "one line: HttpMethod::Put => reqwest::Method::PUT,",
+    "reason": "the new HttpMethod::Put variant broke the exhaustive match, so cargo check --workspace --tests failed",
+    "approval": "approved by the coordinating agent during the task"
+  },
+  "changes": [
+    "spec: listTreasuryMembers, putTreasuryMember, deleteTreasuryMember; H ops 89 -> 92, P 3; compatibility.md count corrected from the stale 87 to 92",
+    "SDKs: listTreasuryMembers/putTreasuryMember/deleteTreasuryMember on OrbitraR3Client, list_/put_/delete_treasury_member on the Rust Client",
+    "SDK_API_VERSION 1.1.0 -> 1.2.0 in both SDKs: HttpMethod::Put breaks exhaustive matches in custom Rust transports",
+    "No mapping of contract codes existed in code. Added CONTRACT_ERRORS (TypeScript) and contract_error (Rust) for codes 1 to 18. Codes 1 to 16 follow planning/interfaces/contracts.md line 45",
+    "Codes 17 Leg -> INVALID_REQUEST and 18 Quote -> STALE_QUOTE were chosen here: they match deny_reason in scripts/validate-spec.py and the LEG_* fallback recorded in SPECplan.json",
+    "TypeScript SDK: assignIncident and resolveIncident added next to incidents"
+  ],
+  "serverBehaviourDescribedAsIs": [
+    "The member list holds narrowed users only and has no cursor, next or asOf",
+    "Idempotency-Key is format-checked but no result is stored, so IDEMPOTENCY_MISMATCH is never returned",
+    "changed is absent without a database, and always true on PUT with one",
+    "PUT ignores extra body fields; the spec schema does not allow them",
+    "An ADMIN can narrow itself and then cannot undo it, because the gate blocks its own writes on that treasury"
+  ],
+  "routeDifference": {
+    "method": "script comparing every .route() call in router_with_backend with every path and method in spec/openapi.yaml",
+    "serverOperations": 84,
+    "specOperations": 95,
+    "inSpecWithoutRoute": [
+      "GET /api/v1/treasuries/{treasuryId}/webhooks (webhooks, P)",
+      "POST /api/v1/treasuries/{treasuryId}/webhooks (subscribe, P)",
+      "DELETE /api/v1/treasuries/{treasuryId}/webhooks/{webhookId} (unsubscribe, P)",
+      "GET /api/v1/treasuries/{treasuryId}/incidents (incidents, H)",
+      "POST /api/v1/treasuries/{treasuryId}/incidents (assignIncident, H)",
+      "POST /api/v1/treasuries/{treasuryId}/incidents/{incidentId}/resolve (resolveIncident, H)",
+      "POST /api/v1/treasuries/{treasuryId}/routes/{routeId}/pause (pauseRoute, H)",
+      "POST /api/v1/treasuries/{treasuryId}/routes/{routeId}/resume (resumeRoute, H)",
+      "POST /api/v1/treasuries/{treasuryId}/intents/{intentId}/reject (rejectIntent, H)",
+      "POST /api/v1/treasuries/{treasuryId}/plans/{planId}/evaluate (evaluatePlan, H)",
+      "GET /api/v1/treasuries/{treasuryId}/intents/{intentId}/receipt (verifiedReceipt, H)"
+    ],
+    "routedWithoutSpec": [],
+    "routedWithoutSpecBeforeThisTask": ["the three treasury member operations"],
+    "marker": "None usable. x-tier P already covers webhooks but means release scope, so the 8 H operations were not re-tiered; they are reported only"
+  },
+  "webChangesNeeded": [
+    "apps/web/src/session.ts: remove listIncidents and the Incident type export; call Orbitra.incidents({path: {treasuryId}, query: {cursor, q}}) from @orbitra/sdk. The spec has no limit parameter",
+    "apps/web/src/incidents.ts: type items as Case, not Incident; next is optional, so more must be next !== undefined && next !== 'END' (today a missing next reads as more)",
+    "apps/web/src/ui/views/incidents.tsx: show rule, state, ownerId, observedAt instead of code, closed, openedAt, evidenceId",
+    "apps/web tests and tests/e08/incidents.spec.ts, tests/e08/E08-D.spec.ts: check fixtures for the old Incident shape",
+    "Until the server has the route, the page gets 404 NOT_FOUND"
+  ],
+  "commands": [
+    {"cmd": "python3 scripts/validate-spec.py", "result": "passed, ops H 92 P 3"},
+    {"cmd": "bash scripts/generate.sh (twice)", "result": "no diff"},
+    {"cmd": "shasum -a 256 -c spec/SHA256SUMS", "result": "all OK"},
+    {"cmd": "cargo test -p orbitra-rail-common -p orbitra-sdk", "result": "3 + 13 + 49 passed, 0 failed"},
+    {"cmd": "cargo check --workspace --tests", "result": "clean; failed before the examples/rust line was added"},
+    {"cmd": "cargo clippy -p orbitra-sdk -p orbitra-rail-common --all-targets -- -D warnings", "result": "clean"},
+    {"cmd": "cargo fmt --all --check", "result": "clean"},
+    {"cmd": "pnpm --filter @orbitra/sdk typecheck; pnpm --filter @orbitra/sdk test", "result": "clean; 18 passed, 0 failed"},
+    {"cmd": "pnpm --filter @orbitra/web typecheck", "result": "clean"},
+    {"cmd": "bash scripts/verify-worker.sh E07", "result": "exit 0"},
+    {"cmd": "mutation: PUT changed to POST in r3.ts, then in r3.rs", "result": "the member test failed in each SDK; both restored"}
+  ],
+  "notChecked": [
+    "SDK methods against a running API server; tests use mock transports",
+    "orbitra-api test suite and web tests were not run",
+    "Node 25.2.1 was used; package.json asks for 22.22.0",
+    "The contract tests compare code numbers and names, not the chosen API code for 1 to 16"
+  ],
+  "open": [
+    "planning/interfaces/contracts.md line 45 and docs/TREASURY_POLICIES.md still list contract codes 1 to 16; both are outside this task's paths",
+    "The API does not map contract codes itself; that needs a change in crates/api",
+    "config testnet manifest spec digest was not updated; the spec digest changes with SHA256SUMS"
+  ]
+}

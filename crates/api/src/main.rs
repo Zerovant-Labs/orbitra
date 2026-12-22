@@ -1,8 +1,11 @@
 pub mod auth;
 pub mod auth_r3;
+pub mod b01;
 pub mod b02;
 pub mod b03;
 pub mod b07;
+pub mod b08;
+pub mod c04;
 pub mod health;
 pub mod identity_r3;
 pub mod intents;
@@ -2704,6 +2707,10 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
             "/api/v1/treasuries/{treasuryId}/members/{userId}",
             axum::routing::put(b02::put_member).delete(b02::delete_member),
         )
+        .merge(b01::router())
+        .merge(b02::router())
+        .merge(b03::routes())
+        .merge(b07::routes())
         .fallback(fallback_not_found)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -3754,3 +3761,11 @@ mod e06_c_tests;
 #[cfg(test)]
 #[path = "../../../tests/e06/E06-D.rs"]
 mod e06_d_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/B07.rs"]
+mod b07_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/B03.rs"]
+mod b03_tests;

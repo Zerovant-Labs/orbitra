@@ -1,0 +1,58 @@
+{
+ "task": "T-B2B10",
+ "lane": "E06",
+ "mode": "LOCAL",
+ "status": "LOCAL_ONLY_TRIAL_PENDING",
+ "liveProof": false,
+ "note": "local only, TRIAL pending, no live proof; gate start-dependencies waived by D-071/D-072, not verified",
+ "changedPaths": [
+  "crates/api/src/b08.rs",
+  "tests/e06/E06-D.rs"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test --locked -p orbitra-api b2b_10",
+   "result": "pass: test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 142 filtered out; finished in 0.01s"
+  },
+  {
+   "cmd": "cargo clippy --locked -p orbitra-api --all-targets -- -D warnings",
+   "result": "pass"
+  },
+  {
+   "cmd": "mutation check: stale digest check removed",
+   "result": "fails under mutation: b2b_10_dry_run_numbers_each_row_and_a_changed_row_makes_the_approval_stale; restored"
+  },
+  {
+   "cmd": "mutation check: row outcome left out of the digest",
+   "result": "fails under mutation: b2b_10_dry_run_numbers_each_row_and_a_changed_row_makes_the_approval_stale; restored"
+  },
+  {
+   "cmd": "mutation check: zero amount allowed",
+   "result": "fails under mutation: b2b_10_conflicts_placement_errors_and_malformed_files_are_refused; restored"
+  }
+ ],
+ "reasonCodes": [
+  "WOULD_CREATE",
+  "CREATED",
+  "DUPLICATE",
+  "DUPLICATE_CONFLICT",
+  "INVALID_AMOUNT",
+  "INVALID_DUE_DATE",
+  "INVALID_SCALE",
+  "WRONG_COLUMN_COUNT",
+  "MalformedCsv",
+  "WrongHeader",
+  "RowCount",
+  "StaleDigest"
+ ],
+ "limits": [
+  "CREATED means the row is cleared for creation; the service must commit all returned rows in one transaction before it reports them",
+  "the check against stored obligations is a caller function, tested here with fakes; the service must supply suppliers::place_row, which is private today",
+  "row 1 is the first data row below the header",
+  "who may approve a batch is not decided here",
+  "pure rule logic: not wired to an API handler and not persisted; B08-service does both",
+  "no migration, no table or route change",
+  "deferred: development stage, external verification pending (independent reproduction, peer review, live proof)",
+  "verify-worker.sh E06 and workspace check run once at the end of the batch, see final report"
+ ]
+}
