@@ -279,3 +279,95 @@ impl ObligationBook {
         Ok(())
     }
 }
+
+// ---- EVD-08: selective disclosure of signed evidence --------------------------------------------
+
+/// Salted per-field commitment. The salt stops a verifier brute-forcing a hidden low-entropy value.
+fn commit(name: &str, value: &str, salt: &[u8; 16]) -> [u8; 32] {
+    let mut m = b"orbitra/field-commit/v1".to_vec();
+    for f in [name.as_bytes(), value.as_bytes()] {
+        m.extend_from_slice(&(f.len() as u32).to_be_bytes());
+        m.extend_from_slice(f);
+    }
+    m.extend_from_slice(salt);
+    crate::auth::sha256(&m)
+}
+
+/// Root over the sorted commitments, the signed object.
+pub fn disclosure_root(commitments: &[[u8; 32]]) -> [u8; 32] {
+    let mut c = commitments.to_vec();
+    c.sort();
+    let mut m = b"orbitra/evidence-root/v1".to_vec();
+    for x in &c {
+        m.extend_from_slice(x);
+    }
+    crate::auth::sha256(&m)
+}
+
+#[derive(Debug, Clone)]
+pub struct SignedEvidence {
+    pub fields: Vec<(String, String, [u8; 16])>,
+    pub root: [u8; 32],
+    pub signature: [u8; 64],
+}
+
+impl SignedEvidence {
+    pub fn issue(fields: Vec<(String, String, [u8; 16])>, sign: impl Fn(&[u8]) -> [u8; 64]) -> Self {
+        let commits: Vec<_> = fields.iter().map(|(n, v, s)| commit(n, v, s)).collect();
+        let root = disclosure_root(&commits);
+        let signature = sign(&root);
+        Self { fields, root, signature }
+    }
+
+    /// Reveal only the named fields. Other fields leave as opaque commitments: no name, value or salt.
+    pub fn disclose(&self, names: &[&str]) -> Disclosure {
+        let mut revealed = Vec::new();
+        let mut hidden = Vec::new();
+        for (n, v, s) in &self.fields {
+            if names.contains(&n.as_str()) {
+                revealed.push((n.clone(), v.clone(), *s));
+            } else {
+                hidden.push(commit(n, v, s));
+            }
+        }
+        Disclosure { revealed, hidden, signature: self.signature }
+    }
+}
+
+#[derive(Clone)]
+pub struct Disclosure {
+    pub revealed: Vec<(String, String, [u8; 16])>,
+    pub hidden: Vec<[u8; 32]>,
+    pub signature: [u8; 64],
+}
+
+/// What a recipient may rely on: only the revealed names. Hidden values stay unverified (not
+/// "verified false"): the count says how many fields exist but nothing about their content.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Verified {
+    pub verified: Vec<(String, String)>,
+    pub hidden_unverified: usize,
+}
+
+impl Disclosure {
+    pub fn verify(&self, issuer: &VerifyingKey) -> Result<Verified, RegistryError> {
+        let mut all: Vec<[u8; 32]> = self.hidden.clone();
+        all.extend(self.revealed.iter().map(|(n, v, s)| commit(n, v, s)));
+        let root = disclosure_root(&all);
+        issuer
+            .verify_strict(&root, &Signature::from_bytes(&self.signature))
+            .map_err(|_| RegistryError::BadSignature)?;
+        Ok(Verified {
+            verified: self.revealed.iter().map(|(n, v, _)| (n.clone(), v.clone())).collect(),
+            hidden_unverified: self.hidden.len(),
+        })
+    }
+}
+
+/// Logs and debug output carry field names and counts only. Never a value, salt or hidden commitment.
+impl std::fmt::Debug for Disclosure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = self.revealed.iter().map(|(n, _, _)| n.as_str()).collect();
+        write!(f, "Disclosure{{revealed:{names:?},hidden:{}}}", self.hidden.len())
+    }
+}

@@ -1,0 +1,14 @@
+{
+ "case": "V-EVD-08",
+ "task": "T-EVD08",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "assertions": [
+  {
+   "text": "Select status only. Verify disclosed signature and provenance while hidden values remain unverified. No private field in payload or logs.",
+   "test": "evd_08",
+   "result": "pass"
+  }
+ ]
+}

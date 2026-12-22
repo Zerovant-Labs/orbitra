@@ -3964,6 +3964,60 @@ mod evd_b07 {
         assert_eq!(book.credit("o1", 1), Ok(()));
         assert_eq!(book.audit.len(), 2);
     }
+
+    fn evidence(sk: &SigningKey) -> SignedEvidence {
+        let f = |n: &str, v: &str, s: u8| (n.to_owned(), v.to_owned(), [s; 16]);
+        SignedEvidence::issue(
+            vec![f("status", "PAID", 1), f("payer_iban", "DE89370400440532013000", 2), f("amount", "1250000", 3)],
+            |m| sk.sign(m).to_bytes(),
+        )
+    }
+
+    #[test]
+    fn evd_08_status_only_disclosure_verifies_signature_and_leaves_hidden_values_unverified() {
+        let sk = key(5);
+        let d = evidence(&sk).disclose(&["status"]);
+        let v = d.verify(&sk.verifying_key()).unwrap();
+        assert_eq!(v, Verified { verified: vec![("status".into(), "PAID".into())], hidden_unverified: 2 });
+        // provenance: another issuer key does not verify
+        assert_eq!(d.verify(&key(6).verifying_key()).unwrap_err(), RegistryError::BadSignature);
+    }
+
+    #[test]
+    fn evd_08_tampered_disclosed_value_and_no_private_field_in_payload_or_logs() {
+        let sk = key(5);
+        let e = evidence(&sk);
+        let mut d = e.disclose(&["status"]);
+        d.revealed[0].1 = "REFUNDED".into();
+        assert_eq!(d.verify(&sk.verifying_key()).unwrap_err(), RegistryError::BadSignature);
+        let d = e.disclose(&["status"]);
+        let logged = format!("{d:?}");
+        assert!(logged.contains("status") && !logged.contains("PAID") && !logged.contains("DE89") && !logged.contains("1250000"));
+        // the wire payload (everything a recipient gets) has no hidden name/value/salt
+        let mut payload = Vec::new();
+        for (n, v, s) in &d.revealed {
+            payload.extend_from_slice(n.as_bytes());
+            payload.extend_from_slice(v.as_bytes());
+            payload.extend_from_slice(s);
+        }
+        for h in &d.hidden {
+            payload.extend_from_slice(h);
+        }
+        let text = String::from_utf8_lossy(&payload);
+        assert!(!text.contains("payer_iban") && !text.contains("DE89") && !text.contains("1250000"));
+        // the hidden salt of a hidden field is never in the payload either
+        assert!(!payload.windows(16).any(|w| w == [2u8; 16] || w == [3u8; 16]));
+    }
+
+    #[test]
+    fn evd_08_revealing_a_hidden_field_with_a_guessed_salt_does_not_verify() {
+        let sk = key(5);
+        let mut d = evidence(&sk).disclose(&["status"]);
+        // an attacker adds a claimed field and drops one hidden commitment to keep the count
+        d.revealed.push(("amount".into(), "1250000".into(), [9; 16]));
+        d.hidden.pop();
+        assert!(d.verify(&sk.verifying_key()).is_err());
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
