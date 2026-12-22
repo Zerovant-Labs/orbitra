@@ -521,3 +521,101 @@ mod tests {
         );
     }
 }
+
+/// Pre-registered inbound receiver for one approved plan (SET-01).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboundRegistration {
+    pub plan_digest: [u8; 32],
+    pub receiver: String,
+    pub forwarder: String,
+    pub source_domain: u32,
+    pub nonce: [u8; 32],
+    pub min_net: i128,
+    pub max_net: i128,
+    pub used: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InboundAttribution {
+    Credit {
+        index: usize,
+        net: i128,
+    },
+    /// Nonce already consumed: credits zero.
+    Replay,
+    Quarantine(&'static str),
+}
+
+/// Attribute a finalized forwarder mint to exactly one unused registration, from chain events only.
+/// `receiver_delta` is the measured token delta on the receiver. Unsolicited, ambiguous or
+/// mismatched mints quarantine; nothing is swept.
+pub fn attribute_inbound_mint(
+    regs: &[InboundRegistration],
+    recv: &ReceiveMessageLog,
+    hook_plan_digest: [u8; 32],
+    receiver_delta: i128,
+) -> InboundAttribution {
+    if recv.outcome != Outcome::Confirmed {
+        return InboundAttribution::Quarantine("INBOUND_NOT_FINAL");
+    }
+    let hits: Vec<usize> = (0..regs.len())
+        .filter(|&i| regs[i].nonce == recv.nonce && regs[i].source_domain == recv.source_domain)
+        .collect();
+    let i = match hits.as_slice() {
+        [] => return InboundAttribution::Quarantine("INBOUND_UNSOLICITED"),
+        [i] => *i,
+        _ => return InboundAttribution::Quarantine("INBOUND_AMBIGUOUS"),
+    };
+    let r = &regs[i];
+    if r.used {
+        return InboundAttribution::Replay;
+    }
+    if r.forwarder != recv.forwarder
+        || r.receiver != recv.beneficiary
+        || r.plan_digest != hook_plan_digest
+    {
+        return InboundAttribution::Quarantine("INBOUND_MISMATCH");
+    }
+    let minted = match recv.amount_received.parse::<i128>() {
+        Ok(v) => v,
+        Err(_) => return InboundAttribution::Quarantine("INBOUND_AMOUNT"),
+    };
+    if minted != receiver_delta || minted < r.min_net || minted > r.max_net {
+        return InboundAttribution::Quarantine("INBOUND_AMOUNT");
+    }
+    InboundAttribution::Credit {
+        index: i,
+        net: minted,
+    }
+}
+
+/// Evidence for one proposed USDC corridor (SET-17). Every field is a recorded result, not a default.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CorridorEvidence {
+    pub official_support: Option<bool>,
+    pub deployment_verified: Option<bool>,
+    pub asset_verified: Option<bool>,
+    pub fees_reconciled: Option<bool>,
+    pub fresh_mint_receipt: Option<bool>,
+    pub delay_drill: Option<bool>,
+    pub beneficiary_recovery_drill: Option<bool>,
+}
+
+/// Returns the first missing or failed check; `Ok` only if all seven passed. Missing result fails the gate.
+pub fn corridor_gate(e: &CorridorEvidence) -> Result<(), &'static str> {
+    let checks = [
+        ("CORRIDOR_OFFICIAL_SUPPORT", e.official_support),
+        ("CORRIDOR_DEPLOYMENT", e.deployment_verified),
+        ("CORRIDOR_ASSET", e.asset_verified),
+        ("CORRIDOR_FEES", e.fees_reconciled),
+        ("CORRIDOR_FRESH_MINT", e.fresh_mint_receipt),
+        ("CORRIDOR_DELAY_DRILL", e.delay_drill),
+        ("CORRIDOR_RECOVERY_DRILL", e.beneficiary_recovery_drill),
+    ];
+    for (code, v) in checks {
+        if v != Some(true) {
+            return Err(code);
+        }
+    }
+    Ok(())
+}
