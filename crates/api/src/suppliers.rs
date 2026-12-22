@@ -1635,6 +1635,16 @@ fn acceptance_pending(trace_id: &str) -> ApiError {
     )
 }
 
+/// Convert atomic units between decimal scales. None on overflow or on dust the target cannot express.
+fn scale_exact(amount: u128, from: u32, to: u32) -> Option<u128> {
+    let factor = 10u128.checked_pow(from.abs_diff(to))?;
+    if to >= from {
+        amount.checked_mul(factor)
+    } else {
+        amount.is_multiple_of(factor).then(|| amount / factor)
+    }
+}
+
 /// Release held allocations. Refused while a leg was dispatched and its funds are in flight or delivered
 /// (receipt without a claim liability): releasing then would let the obligation be paid twice. Accept or
 /// reconcile first. A leg whose action failed (liability > 0) never reached the supplier and may be released.
@@ -1772,6 +1782,31 @@ pub async fn decide_invoice(
             };
             {
                 let f = facts.ok_or_else(|| state_conflict(trace_id))?;
+                // The receipt must belong to this leg and have paid the held payee in the invoice's asset.
+                let payee = st
+                    .payees
+                    .get(&alloc.payee_id)
+                    .ok_or_else(|| state_conflict(trace_id))?;
+                let address = &payee.payee.address;
+                if f.leg_id != alloc.leg_id
+                    || !f.beneficiary.eq_ignore_ascii_case(address)
+                    || f.bound_beneficiary != crate::intents::bound_beneficiary(address)
+                    || [&f.receipt_asset, &payee.payee.asset, &rec.invoice.asset]
+                        .iter()
+                        .any(|a| **a != f.destination_asset)
+                {
+                    return Err(state_conflict(trace_id));
+                }
+                let received = crate::reports::asset_scale(&f.destination_asset)
+                    .and_then(|from| scale_exact(f.received, u32::from(from), rec.invoice.scale))
+                    .ok_or_else(|| {
+                        unprocessable(
+                            ErrorCode::InvalidAmount,
+                            "The received amount cannot be expressed in the invoice's units.",
+                            "Reconcile the receipt before accepting it.",
+                            trace_id,
+                        )
+                    })?;
                 let taken: u128 = st
                     .allocations
                     .values()
@@ -1786,7 +1821,7 @@ pub async fn decide_invoice(
                 if !f.balanced || f.liability > 0 || f.disposition == "CLAIM_FUNDED" {
                     return Err(state_conflict(trace_id));
                 }
-                if taken.saturating_add(accepted) > f.received {
+                if taken.saturating_add(accepted) > received {
                     return Err(unprocessable(
                         ErrorCode::InvalidAmount,
                         "The accepted amount exceeds what the receipt delivered.",

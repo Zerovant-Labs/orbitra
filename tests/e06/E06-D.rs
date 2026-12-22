@@ -1414,10 +1414,17 @@ mod a66 {
     const NOW: u64 = 1_797_595_200;
     const ORIGIN: &str = "http://localhost:3000";
     const DUE: &str = "2027-01-15T00:00:00Z";
-    const BENEF: &str = "0x1111111111111111111111111111111111111111";
 
     fn h(n: u8) -> String {
         format!("0x{}", format!("{n:02x}").repeat(32))
+    }
+    /// Destination the settled legs pay: the address `supplier_and_payee` verifies.
+    fn benef() -> String {
+        g_addr(31).1
+    }
+    /// Digest of the intent `put_intent(_, k, ..)` inserts, i.e. its leg id.
+    fn leg_of(k: u8) -> String {
+        h(0x60 + k)
     }
     fn iso(secs: u64) -> String {
         crate::auth::format_utc_rfc3339(secs)
@@ -1589,7 +1596,7 @@ mod a66 {
             route: RouteId::CctpSepoliaStellarUsdcV1,
             asset: SEPOLIA.to_owned(),
             gross: "1000000".to_owned(),
-            beneficiary: BENEF.to_owned(),
+            beneficiary: benef(),
             action: Action::Transfer,
             destination_asset: STELLAR.to_owned(),
             fee: "10000".to_owned(),
@@ -1638,7 +1645,7 @@ mod a66 {
             source_asset: SEPOLIA.to_owned(),
             destination_asset: STELLAR.to_owned(),
             gross,
-            beneficiary: [0x11; 20],
+            beneficiary: crate::intents::bound_beneficiary(&benef()),
             action: 0,
             handler: [0; 20],
             minimum: 990_000,
@@ -1661,7 +1668,7 @@ mod a66 {
                     policy_id: h(0x01),
                     proposer_id: U_ADMIN.to_owned(),
                     nonce: h(0x88),
-                    digest: h(0x06),
+                    digest: leg_of(k),
                     deadline: iso(NOW + 3600),
                     status,
                     revision: 1,
@@ -2227,7 +2234,7 @@ mod a66 {
             ORG,
             &inv_c,
             &pid,
-            &h(0x63),
+            &leg_of(2),
             &f2,
             1,
             U_ADMIN,
@@ -2235,7 +2242,7 @@ mod a66 {
         )
         .await
         .unwrap();
-        let (st, v) = decide(&e, &e.op, &inv_c, "ACCEPT", &f2, &h(0x63), "1").await;
+        let (st, v) = decide(&e, &e.op, &inv_c, "ACCEPT", &f2, &leg_of(2), "1").await;
         assert_eq!(
             (st, v["code"].as_str()),
             (422, Some("INVALID_AMOUNT")),
@@ -2256,7 +2263,7 @@ mod a66 {
             ORG,
             &inv,
             &pid,
-            &h(0x71),
+            &leg_of(1),
             &f1,
             9_900_000,
             U_ADMIN,
@@ -2265,7 +2272,7 @@ mod a66 {
         .await
         .unwrap();
         for d in ["DISPUTE", "CLOSE"] {
-            let (st, v) = decide(&e, &e.op, &inv, d, &f1, &h(0x71), "0").await;
+            let (st, v) = decide(&e, &e.op, &inv, d, &f1, &leg_of(1), "0").await;
             assert_eq!(
                 (st, v["code"].as_str()),
                 (409, Some("STATE_CONFLICT")),
@@ -2283,7 +2290,7 @@ mod a66 {
         assert_eq!(held(&e), 1, "hold survives the refused release");
         // accept settles it instead
         assert_eq!(
-            decide(&e, &e.op, &inv, "ACCEPT", &f1, &h(0x71), "9900000")
+            decide(&e, &e.op, &inv, "ACCEPT", &f1, &leg_of(1), "9900000")
                 .await
                 .0,
             200
@@ -2404,7 +2411,7 @@ mod a66 {
                 },
             );
         }
-        let d = h(0x06);
+        let d = leg_of(1);
         let i = |p: &str| format!("/api/v1/intents/{id}/{p}");
         let encoded = format!("/api/v1/treasuries/%62{}/pause", &T2[1..]);
         // cancel last: it is the one call that succeeds without the grant
@@ -2430,7 +2437,7 @@ mod a66 {
                 &e.op,
                 "/api/v1/quotes".into(),
                 json!({"treasuryId": T2, "accountId": ACCT, "route": "cctp-sepolia-stellar-usdc-v1",
-                       "asset": SEPOLIA, "gross": "1000000", "beneficiary": BENEF, "action": "TRANSFER"}),
+                       "asset": SEPOLIA, "gross": "1000000", "beneficiary": benef(), "action": "TRANSFER"}),
             ),
             (
                 &e.op,
@@ -2535,6 +2542,78 @@ mod a66 {
         assert_eq!((f.disposition, f.liability), ("RECLAIMED", 0));
     }
 
+    /// ACCEPT binds the receipt to the obligation: leg, payee, asset and exact units (APIfix2 finding 3).
+    #[tokio::test]
+    async fn b2b_05_accept_requires_the_receipt_to_match_leg_payee_asset_and_units() {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let hold = async |number: &str, payee: &str, leg: &str, fact: &str| {
+            let inv = invoice(&e, &sid, number, "9900000").await;
+            reserve_allocation(
+                &e.auth, &e.backend, ORG, &inv, payee, leg, fact, 9_900_000, U_ADMIN, "t",
+            )
+            .await
+            .unwrap();
+            inv
+        };
+        let conflict = (409, Some("STATE_CONFLICT".to_owned()));
+        let accept = async |inv: &str, leg: &str, fact: &str, amount: &str| {
+            let (st, v) = decide(&e, &e.op, inv, "ACCEPT", fact, leg, amount).await;
+            (st, v["code"].as_str().map(str::to_owned))
+        };
+
+        // the client names a leg that is not the intent the receipt belongs to
+        let (_, f1, _, _) = settled_leg(&e.backend, 1, true);
+        let inv = hold("INV-LEG", &pid, &h(0x99), &f1).await;
+        assert_eq!(accept(&inv, &h(0x99), &f1, "1").await, conflict, "leg");
+
+        // the leg delivered another asset than the invoice is owed in
+        let i2 = put_intent(&e.backend, 2, ACCT, Status::Pending, 1_000_000, None);
+        e.backend
+            .store
+            .write()
+            .unwrap()
+            .intents
+            .get_mut(&i2)
+            .unwrap()
+            .bound
+            .destination_asset = SEPOLIA.to_owned();
+        e.backend
+            .observe_destination_outcome(ORG, &i2, &h(0xc2), &h(0xd2), 9_900_000, 10_000, true, NOW)
+            .unwrap();
+        let f2 = settlement_fact_id(ORG, &i2, &h(0xd2));
+        let inv = hold("INV-ASSET2", &pid, &h(0x62), &f2).await;
+        assert_eq!(accept(&inv, &h(0x62), &f2, "1").await, conflict, "asset");
+
+        // units: a 7-decimal receipt against a 6-decimal obligation is converted exactly
+        let rescale = |inv: &str| {
+            let st = crate::suppliers::supplier_store(&e.backend);
+            let mut st = st.try_lock().unwrap();
+            st.invoices.get_mut(inv).unwrap().invoice.scale = 6;
+        };
+        let invalid = (422, Some("INVALID_AMOUNT".to_owned()));
+        let (_, f3, _, _) = settled_leg(&e.backend, 3, true);
+        let inv = hold("INV-UNITS", &pid, &h(0x63), &f3).await;
+        rescale(&inv);
+        assert_eq!(accept(&inv, &h(0x63), &f3, "990001").await, invalid);
+        assert_eq!(accept(&inv, &h(0x63), &f3, "990000").await, (200, None));
+        // dust that the obligation's unit cannot express is refused, never rounded
+        let i4 = put_intent(&e.backend, 4, ACCT, Status::Pending, 1_000_000, None);
+        e.backend
+            .observe_destination_outcome(ORG, &i4, &h(0xc4), &h(0xd4), 9_900_005, 10_000, true, NOW)
+            .unwrap();
+        let f4 = settlement_fact_id(ORG, &i4, &h(0xd4));
+        let inv = hold("INV-DUST", &pid, &h(0x64), &f4).await;
+        rescale(&inv);
+        assert_eq!(accept(&inv, &h(0x64), &f4, "990000").await, invalid, "dust");
+
+        // the receipt paid the old address; the obligation names the new verified payee version
+        let pid2 = verified_payee(&e, &sid, 32, 2).await;
+        let (_, f5, _, _) = settled_leg(&e.backend, 5, true);
+        let inv = hold("INV-PAYEE", &pid2, &h(0x65), &f5).await;
+        assert_eq!(accept(&inv, &h(0x65), &f5, "1").await, conflict, "payee");
+    }
+
     #[test]
     fn review_local_proof_requires_local_mode_on_a_loopback_origin() {
         use crate::suppliers::local_proof_allowed;
@@ -2635,10 +2714,10 @@ mod a66 {
                     subject_id: ia.clone(),
                     treasury_id: TRE.to_owned(),
                     phase: Phase::Reclaim,
-                    signer: BENEF.to_owned(),
+                    signer: benef(),
                     network: NetworkId::Eip15511155111,
                     nonce: "n".to_owned(),
-                    digest: h(0x06),
+                    digest: leg_of(1),
                     unsigned_b64: String::new(),
                     expires_at: iso(NOW + 60),
                     expires_at_secs: NOW + 60,
@@ -2650,7 +2729,7 @@ mod a66 {
                     reserved_subject_id: None,
                     action: GovernanceAction::IntentReclaim {
                         intent_id: ia.clone(),
-                        digest: h(0x06),
+                        digest: leg_of(1),
                     },
                 },
             );
@@ -2894,7 +2973,7 @@ mod a66 {
             &src_tx,
             &dst_tx,
             &h(0xd7),
-            BENEF,
+            &benef(),
             "explorer",
             "etherscan",
             "stellar.expert",

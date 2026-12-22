@@ -123,6 +123,16 @@ fn route_networks(route: &RouteId) -> (NetworkId, NetworkId) {
     }
 }
 
+/// The 20 bytes an intent binds for its beneficiary: the EVM address, or a hash prefix of a Stellar one.
+pub fn bound_beneficiary(address: &str) -> [u8; 20] {
+    parse_evm_bytes(address).unwrap_or_else(|| {
+        let h = sha256(address.as_bytes());
+        let mut out = [0u8; 20];
+        out.copy_from_slice(&h[..20]);
+        out
+    })
+}
+
 pub fn compute_intent_digest(bound: &BoundIntent) -> String {
     let mut pre = Vec::with_capacity(512);
     pre.extend_from_slice(b"ORBITRA/INTENT/1\0");
@@ -678,13 +688,7 @@ pub async fn create_intent(
         };
         let policy_hash = parse_hex32(&pol_row.policy.digest).unwrap_or([0u8; 32]);
         let grant_id = parse_hex32(&grant_id_str).unwrap_or([0u8; 32]);
-        let beneficiary_bytes =
-            parse_evm_bytes(&quote_row.quote.beneficiary).unwrap_or_else(|| {
-                let h = sha256(quote_row.quote.beneficiary.as_bytes());
-                let mut out = [0u8; 20];
-                out.copy_from_slice(&h[..20]);
-                out
-            });
+        let beneficiary_bytes = bound_beneficiary(&quote_row.quote.beneficiary);
         let handler = if quote_row.quote.action == Action::ReferenceDeposit {
             parse_evm_bytes(&backend.config.reference_deposit_evm).unwrap_or([0u8; 20])
         } else {

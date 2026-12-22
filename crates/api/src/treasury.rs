@@ -1463,6 +1463,12 @@ pub struct AssetBalanceTotals {
 #[derive(Clone, Debug)]
 pub struct SettlementFacts {
     pub intent_id: String,
+    /// Intent digest, which is the leg id a payment allocation names.
+    pub leg_id: String,
+    /// Destination address the receipt credited, and the one the intent bound.
+    pub beneficiary: String,
+    pub bound_beneficiary: [u8; 20],
+    pub receipt_asset: String,
     pub source_asset: String,
     pub destination_asset: String,
     pub gross: u128,
@@ -1580,6 +1586,10 @@ pub fn settlement_facts(
         && received == parse_canonical_amount(&receipt.actual).unwrap_or(u128::MAX);
     Some(SettlementFacts {
         intent_id: id.clone(),
+        leg_id: agg.intent.digest.clone(),
+        beneficiary: receipt.beneficiary.clone(),
+        bound_beneficiary: agg.bound.beneficiary,
+        receipt_asset: receipt.asset.clone(),
         source_asset: src_asset,
         destination_asset: dst_asset,
         gross,
