@@ -239,3 +239,29 @@ test("treasury member methods match spec fixtures, send mutation headers and map
     await assert.rejects(call, OrbitraUnavailableError);
   }
 });
+
+test("service methods build paths and queries, send CSRF on writes, and return PDF bytes", async () => {
+  const seen: string[] = [];
+  const client = new OrbitraR3Client({
+    baseUrl: "http://127.0.0.1:8087",
+    csrf: "0x0000000000000000000000000000000000000000000000000000000000000003",
+    fetch: async (input, init) => {
+      const url = new URL(String(input));
+      const idem = new Headers(init?.headers).has("idempotency-key");
+      seen.push(`${init?.method} ${url.pathname.split(TR_ID)[1]}${url.search} ${idem}`);
+      return url.pathname.endsWith("/document") ? new Response(new Uint8Array([37, 80, 255])) : new Response("{}");
+    },
+  });
+  await client.listGovernanceProposals(TR_ID);
+  await client.listEvidence(TR_ID, "7");
+  await client.preflightLimits(TR_ID, INV_ID);
+  await client.revokePayrollExportRight(TR_ID, USER_ID);
+  assert.deepEqual([...(await client.downloadEvidenceDocument(TR_ID, "e1"))], [37, 80, 255]);
+  assert.deepEqual(seen, [
+    "GET /governance/proposals false",
+    "GET /evidence?cursor=7 false",
+    `GET /limits/preflight?intentId=${INV_ID} false`,
+    `DELETE /payroll-rights/${USER_ID} true`,
+    "GET /evidence/e1/document false",
+  ]);
+});

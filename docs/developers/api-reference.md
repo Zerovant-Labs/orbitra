@@ -63,3 +63,74 @@ A grant narrows an organization user to read-only on one treasury. A user withou
 ### SDK parity
 
 TypeScript helpers live in `@orbitra/sdk/r3` (`packages/sdk/src/r3.ts`) and Rust helpers in `orbitra_sdk::r3` (`crates/sdk/src/r3.rs`).
+
+## Governance, limits, risk, evidence, orders and enterprise (SDK 1.3.0)
+
+| Method | Path | Operation |
+|---|---|---|
+| GET | `/api/v1/treasuries/{treasuryId}/governance` | `getGovernance` |
+| GET | `/api/v1/treasuries/{treasuryId}/governance/proposals` | `listGovernanceProposals` |
+| GET | `/api/v1/treasuries/{treasuryId}/governance/proposals/{proposalId}` | `getGovernanceProposal` |
+| POST | `/api/v1/treasuries/{treasuryId}/governance/proposals` | `createGovernanceProposal` |
+| GET | `/api/v1/treasuries/{treasuryId}/limits` | `getLimits` |
+| GET | `/api/v1/treasuries/{treasuryId}/limits/preflight` | `preflightLimits` |
+| POST | `/api/v1/treasuries/{treasuryId}/limits/proposals` | `createLimitProposal` |
+| GET | `/api/v1/treasuries/{treasuryId}/risk` | `getRisk` |
+| POST | `/api/v1/treasuries/{treasuryId}/risk/limits` | `setRiskLimits` |
+| POST | `/api/v1/treasuries/{treasuryId}/risk/observations` | `submitRiskObservation` |
+| POST | `/api/v1/treasuries/{treasuryId}/risk/verdicts` | `submitRiskVerdict` |
+| POST | `/api/v1/treasuries/{treasuryId}/risk/breakers/reset` | `resetRiskBreaker` |
+| POST | `/api/v1/treasuries/{treasuryId}/risk/depegs/ack` | `acknowledgeDepeg` |
+| GET | `/api/v1/treasuries/{treasuryId}/evidence/sources` | `listEvidenceSources` |
+| POST | `/api/v1/treasuries/{treasuryId}/evidence/sources` | `createEvidenceSource` |
+| POST | `/api/v1/treasuries/{treasuryId}/evidence/sources/{sourceId}/keys` | `createEvidenceKey` |
+| POST | `/api/v1/treasuries/{treasuryId}/evidence/sources/{sourceId}/keys/{keyId}/revoke` | `revokeEvidenceKey` |
+| POST | `/api/v1/treasuries/{treasuryId}/evidence/rules` | `publishEvidenceRule` |
+| GET | `/api/v1/treasuries/{treasuryId}/evidence` | `listEvidence` |
+| POST | `/api/v1/treasuries/{treasuryId}/evidence` | `submitEvidence` |
+| POST | `/api/v1/treasuries/{treasuryId}/evidence/{evidenceId}/attestations` | `attestEvidence` |
+| POST | `/api/v1/treasuries/{treasuryId}/evidence/{evidenceId}/reviews` | `reviewEvidence` |
+| POST | `/api/v1/treasuries/{treasuryId}/evidence/{evidenceId}/payment` | `consumeEvidencePayment` |
+| GET | `/api/v1/treasuries/{treasuryId}/evidence/{evidenceId}/disclosure` | `discloseEvidence` |
+| GET | `/api/v1/treasuries/{treasuryId}/evidence/{evidenceId}/document` | `downloadEvidenceDocument` |
+| POST | `/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/evidence-acceptance` | `acceptInvoiceEvidence` |
+| GET | `/api/v1/treasuries/{treasuryId}/evidence/grants` | `listEvidenceGrants` |
+| POST | `/api/v1/treasuries/{treasuryId}/evidence/grants` | `createEvidenceGrant` |
+| POST | `/api/v1/treasuries/{treasuryId}/evidence/grants/{grantId}/revoke` | `revokeEvidenceGrant` |
+| GET | `/api/v1/treasuries/{treasuryId}/evidence/access-log` | `listEvidenceAccess` |
+| POST | `/api/v1/treasuries/{treasuryId}/orders` | `createOrder` |
+| GET | `/api/v1/treasuries/{treasuryId}/orders/{orderId}` | `getOrder` |
+| POST | `/api/v1/treasuries/{treasuryId}/orders/{orderId}/revisions` | `reviseOrder` |
+| POST | `/api/v1/treasuries/{treasuryId}/orders/{orderId}/decision` | `decideOrder` |
+| POST | `/api/v1/treasuries/{treasuryId}/orders/{orderId}/invoice` | `linkOrderInvoice` |
+| POST | `/api/v1/treasuries/{treasuryId}/orders/{orderId}/documents` | `addOrderDocument` |
+| POST | `/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/milestones` | `putMilestones` |
+| GET | `/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/milestones` | `getMilestones` |
+| POST | `/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/milestones/{milestoneId}/verdicts` | `addMilestoneVerdict` |
+| POST | `/api/v1/treasuries/{treasuryId}/milestone-sources` | `createMilestoneSource` |
+| POST | `/api/v1/treasuries/{treasuryId}/milestone-sources/{sourceId}/revoke` | `revokeMilestoneSource` |
+| POST | `/api/v1/treasuries/{treasuryId}/invoice-batches/dry-run` | `dryRunInvoiceBatch` |
+| POST | `/api/v1/treasuries/{treasuryId}/invoice-batches` | `commitInvoiceBatch` |
+| GET | `/api/v1/treasuries/{treasuryId}/allocations/{allocationId}/rights` | `getAllocationRights` |
+| POST | `/api/v1/treasuries/{treasuryId}/allocations/{allocationId}/cancel` | `cancelAllocation` |
+| POST | `/api/v1/treasuries/{treasuryId}/allocations/{allocationId}/disputes` | `openPaymentDispute` |
+| POST | `/api/v1/treasuries/{treasuryId}/disputes/{disputeId}/resolve` | `resolvePaymentDispute` |
+| POST | `/api/v1/treasuries/{treasuryId}/recurring` | `createRecurringSchedule` |
+| GET | `/api/v1/treasuries/{treasuryId}/recurring/{scheduleId}` | `getRecurringSchedule` |
+| POST | `/api/v1/treasuries/{treasuryId}/recurring/{scheduleId}/run` | `runRecurringSchedule` |
+| POST | `/api/v1/treasuries/{treasuryId}/recurring/{scheduleId}/skip` | `skipRecurringSchedule` |
+| POST | `/api/v1/treasuries/{treasuryId}/recurring/{scheduleId}/stop` | `stopRecurringSchedule` |
+| POST | `/api/v1/treasuries/{treasuryId}/payroll-runs` | `createPayrollRun` |
+| GET | `/api/v1/treasuries/{treasuryId}/payroll-runs/{runId}/summary` | `getPayrollSummary` |
+| GET | `/api/v1/treasuries/{treasuryId}/payroll-runs/{runId}/export` | `exportPayrollRun` |
+| GET | `/api/v1/treasuries/{treasuryId}/payroll-runs/{runId}/payslips/{employeeId}` | `getPayslip` |
+| PUT | `/api/v1/treasuries/{treasuryId}/payroll-rights/{userId}` | `grantPayrollExportRight` |
+| DELETE | `/api/v1/treasuries/{treasuryId}/payroll-rights/{userId}` | `revokePayrollExportRight` |
+| POST | `/api/v1/treasuries/{treasuryId}/erp-connections` | `createErpConnection` |
+| POST | `/api/v1/treasuries/{treasuryId}/erp-connections/{connectionId}/imports` | `importErpInvoice` |
+| POST | `/api/v1/treasuries/{treasuryId}/erp-connections/{connectionId}/events` | `recordErpEvent` |
+| GET | `/api/v1/treasuries/{treasuryId}/erp-connections/{connectionId}/objects/{externalId}` | `getErpObject` |
+| POST | `/api/v1/treasuries/{treasuryId}/webhook-endpoints` | `createWebhookEndpoint` |
+| POST | `/api/v1/treasuries/{treasuryId}/webhook-endpoints/{webhookId}/verify` | `verifyWebhookEndpoint` |
+| DELETE | `/api/v1/treasuries/{treasuryId}/webhook-endpoints/{webhookId}` | `disableWebhookEndpoint` |
+| GET | `/api/v1/treasuries/{treasuryId}/webhook-endpoints/{webhookId}/deliveries` | `listWebhookDeliveries` |
