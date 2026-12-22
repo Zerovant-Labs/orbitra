@@ -420,7 +420,8 @@ pub struct ItsBinding<'a> {
 }
 
 /// Unbound legacy observation: checks internal consistency only, not which token was registered.
-/// Prefer [`observe_its_bound`]; `rpc.rs` still calls this one (E05 follow-up).
+/// Test-only; production uses [`observe_its_bound`] or [`observe_its_unproven`].
+#[cfg(test)]
 pub fn observe_its(
     ctx: &ItsObservationContext,
     src: &ItsSourceEvent,
@@ -428,6 +429,23 @@ pub fn observe_its(
     recv_opt: Option<&ItsDestinationReceivedEvent>,
 ) -> Result<ItsObservationResult, ObserveAxelarError> {
     observe_its_inner(ctx, src, gmp, recv_opt, Ok(()))
+}
+
+/// No chain-proven destination credit: an executed claim is downgraded to pending (UNKNOWN),
+/// so it can never emit a Credit.
+pub fn observe_its_unproven(
+    ctx: &ItsObservationContext,
+    src: &ItsSourceEvent,
+    gmp: &AxelarGmpFixture,
+) -> Result<ItsObservationResult, ObserveAxelarError> {
+    let mut g = gmp.clone();
+    if matches!(
+        g.status,
+        AxelarGmpStatus::Executed | AxelarGmpStatus::ExpressExecuted
+    ) {
+        g.status = AxelarGmpStatus::Approved;
+    }
+    observe_its_inner(ctx, src, &g, None, Ok(()))
 }
 
 fn check_registered_binding(

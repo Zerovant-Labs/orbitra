@@ -1,12 +1,14 @@
 use crate::command::{
-    hex_encode_prefixed, parse_canonical_amount, parse_evm_address, parse_hex32, sha256,
-    AXELAR_SEPOLIA_CHAIN, AXELAR_STELLAR_CHAIN, ORBAX_RUNTIME_ASSET_ID, QUOTE_VALID_SECONDS,
-    STELLAR_TESTNET_PASSPHRASE,
+    frozen_sepolia_its, hex_encode_prefixed, keccak256, parse_canonical_amount, parse_evm_address,
+    parse_hex32, sha256, AXELAR_SEPOLIA_CHAIN, AXELAR_STELLAR_CHAIN, ORBAX_RUNTIME_ASSET_ID,
+    QUOTE_VALID_SECONDS, STELLAR_TESTNET_PASSPHRASE,
 };
 use crate::observe::{
-    compute_command_id, observe_its, parse_axelar_gmp_fixture_json, AxelarGmpStatus,
-    ItsDestinationReceivedEvent, ItsObservationContext, ItsSourceEvent,
+    compute_command_id, observe_its_bound, observe_its_unproven, parse_axelar_gmp_fixture_json,
+    AxelarGmpStatus, ItsBinding, ItsDestinationReceivedEvent, ItsObservationContext,
+    ItsSourceEvent,
 };
+use crate::registration::ManagerVerificationReport;
 use crate::{ItsPrepareFixtureParams, ItsQuoteFixtureParams, ItsRail};
 use orbitra_rail_common::{
     Action, BoundIntent, ChainTransaction, DomainError, EvidenceLevel, NetworkId, Phase, Prepared,
@@ -27,6 +29,9 @@ pub struct AxelarRpcConfig {
     pub timeout: Duration,
     pub retry_delays: Vec<Duration>,
     pub its_gateway: String,
+    /// Registered ORBAX identity (token id, salt, Sepolia token); without it nothing completes.
+    pub registration: Option<ManagerVerificationReport>,
+    pub epoch: [u8; 32],
     pub token_id: [u8; 32],
     pub org_id: String,
     pub policy_native_cap: i128,
@@ -47,6 +52,8 @@ impl Default for AxelarRpcConfig {
                 Duration::from_secs(30),
             ],
             its_gateway: String::new(),
+            registration: None,
+            epoch: [0u8; 32],
             token_id: [0u8; 32],
             org_id: String::new(),
             policy_native_cap: 5_000_000,
@@ -185,7 +192,7 @@ impl LiveItsRail {
             .payload_hash
             .clone()
             .unwrap_or_else(|| tx.block_hash.clone());
-        let src = ItsSourceEvent {
+        let mut src = ItsSourceEvent {
             source_chain: AXELAR_STELLAR_CHAIN.to_owned(),
             destination_chain: AXELAR_SEPOLIA_CHAIN.to_owned(),
             message_id: gmp.message_id.clone(),
@@ -201,75 +208,202 @@ impl LiveItsRail {
             observed_at: tx.observed_at.clone(),
             hub_payload: None,
         };
+        src.hub_payload = extract_hub_payload(&body);
         let dest_executed = executed_chain.as_deref() == Some(AXELAR_SEPOLIA_CHAIN);
-        let recv_event = if dest_executed
-            && matches!(
-                gmp.status,
-                AxelarGmpStatus::Executed | AxelarGmpStatus::ExpressExecuted
-            ) {
-            if let Some(dst_tx) = executed_tx_hash.as_deref().filter(|s| !s.trim().is_empty()) {
-                let sepolia_rpc = self.cfg.sepolia_rpc_url.trim();
-                let receipt_ok = if sepolia_rpc.is_empty() {
-                    // Fail closed: explorer API alone is not destination proof.
-                    false
-                } else {
-                    self.verify_sepolia_tx_succeeded(sepolia_rpc, dst_tx)
-                        .await
-                        .unwrap_or(false)
-                };
-                if receipt_ok {
-                    Some(ItsDestinationReceivedEvent {
-                        command_id: effective_cmd_id,
-                        token_id,
-                        network: NetworkId::Eip15511155111,
-                        tx_hash: dst_tx.to_owned(),
-                        payload_hash: effective_payload_hash,
-                        recipient,
-                        amount_received: amount,
-                        fee: "0".to_owned(),
-                        observed_at: tx.observed_at.clone(),
-                    })
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        } else {
-            None
-        };
         let ctx = ItsObservationContext {
             org_id: tx.org_id.clone(),
             treasury_id: tx.org_id.clone(),
             intent_id: tx.id.clone(),
             observed_at: tx.observed_at.clone(),
         };
-        observe_its(&ctx, &src, &gmp, recv_event.as_ref())
-            .map(|r| r.facts)
-            .map_err(|e| e.to_string())
+        // Destination evidence comes only from Sepolia chain reads, never from the request or scan.
+        let reg = self.cfg.registration.as_ref();
+        let chain = match (
+            reg,
+            dest_executed
+                && matches!(
+                    gmp.status,
+                    AxelarGmpStatus::Executed | AxelarGmpStatus::ExpressExecuted
+                ),
+            executed_tx_hash.as_deref().filter(|s| !s.trim().is_empty()),
+        ) {
+            (Some(_), true, Some(dst_tx)) if gmp.payload_hash.is_some() => self
+                .read_sepolia_credit(&src, dst_tx, &tx.observed_at)
+                .await
+                .ok(),
+            _ => None,
+        };
+        let res = match (reg, chain) {
+            (Some(report), Some(c)) => {
+                let binding = ItsBinding {
+                    report,
+                    epoch: self.cfg.epoch,
+                };
+                observe_its_bound(&ctx, &src, &gmp, Some(&c.recv), Some(c.token), &binding)
+            }
+            _ => observe_its_unproven(&ctx, &src, &gmp),
+        };
+        res.map(|r| r.facts).map_err(|e| e.to_string())
     }
 
-    async fn verify_sepolia_tx_succeeded(
-        &self,
-        rpc_url: &str,
-        tx_hash: &str,
-    ) -> Result<bool, String> {
-        let p = json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "eth_getTransactionReceipt",
-            "params": [tx_hash],
-        });
+    async fn eth_rpc(&self, method: &str, params: Value) -> Result<Value, String> {
+        let rpc_url = self.cfg.sepolia_rpc_url.trim();
+        if rpc_url.is_empty() {
+            return Err("sepolia rpc not configured".to_owned());
+        }
+        let p = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
         let body = self
             .send_with_retry(|| self.http.post(rpc_url).json(&p).send())
             .await?;
-        let val: Value =
-            serde_json::from_str(&body).map_err(|e| format!("sepolia receipt JSON: {e}"))?;
-        let status = val
-            .pointer("/result/status")
+        let val: Value = serde_json::from_str(&body).map_err(|e| format!("sepolia JSON: {e}"))?;
+        match val.get("result") {
+            Some(r) if !r.is_null() => Ok(r.clone()),
+            _ => Err(format!("sepolia {method}: no result")),
+        }
+    }
+
+    async fn eth_balance(
+        &self,
+        token: &[u8; 20],
+        owner: &[u8; 20],
+        block: Value,
+    ) -> Result<i128, String> {
+        let data = format!("0x70a08231{}{}", "00".repeat(12), hex_body(owner));
+        let r = self
+            .eth_rpc(
+                "eth_call",
+                json!([{"to": hex_encode_prefixed(token), "data": data}, block]),
+            )
+            .await?;
+        let h = r.as_str().ok_or("balanceOf result not a string")?;
+        let h = h.trim_start_matches("0x").trim_start_matches('0');
+        if h.len() > 31 {
+            return Err("balance exceeds i128".to_owned());
+        }
+        if h.is_empty() {
+            return Ok(0);
+        }
+        i128::from_str_radix(h, 16).map_err(|e| e.to_string())
+    }
+
+    /// Derive the credit from the Sepolia receipt (ITS `InterchainTransferReceived` + the minted
+    /// token's `Transfer` from zero) and the beneficiary balance at the receipt block (blockHash
+    /// bound) vs its parent. Any gap is an Err (UNKNOWN).
+    async fn read_sepolia_credit(
+        &self,
+        src: &ItsSourceEvent,
+        dst_tx: &str,
+        observed_at: &str,
+    ) -> Result<SepoliaCredit, String> {
+        let cmd = parse_hex32(&src.command_id).map_err(|e| format!("{e:?}"))?;
+        let its = frozen_sepolia_its().map_err(|e| format!("{e:?}"))?;
+        let receipt = self
+            .eth_rpc("eth_getTransactionReceipt", json!([dst_tx]))
+            .await?;
+        if receipt
+            .get("status")
             .and_then(Value::as_str)
-            .unwrap_or("");
-        Ok(status.eq_ignore_ascii_case("0x1"))
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+            != Some("0x1")
+        {
+            return Err("destination tx not successful".to_owned());
+        }
+        let block_hash = receipt
+            .get("blockHash")
+            .and_then(Value::as_str)
+            .ok_or("no blockHash")?;
+        let block_no = u64::from_str_radix(
+            receipt
+                .get("blockNumber")
+                .and_then(Value::as_str)
+                .ok_or("no blockNumber")?
+                .trim_start_matches("0x"),
+            16,
+        )
+        .map_err(|e| e.to_string())?;
+        let logs = receipt
+            .get("logs")
+            .and_then(Value::as_array)
+            .ok_or("no logs")?;
+        let topic = |l: &Value, i: usize| -> Option<[u8; 32]> {
+            parse_hex32(l.get("topics")?.get(i)?.as_str()?).ok()
+        };
+        let word = |l: &Value, i: usize| -> Option<[u8; 32]> {
+            let d = hex_bytes(l.get("data")?.as_str()?)?;
+            d.get(i * 32..i * 32 + 32)?.try_into().ok()
+        };
+        let emitter =
+            |l: &Value| -> Option<[u8; 20]> { parse_evm_address(l.get("address")?.as_str()?).ok() };
+        let t_its = keccak256(
+            b"InterchainTransferReceived(bytes32,bytes32,string,bytes,address,uint256,bytes32)",
+        );
+        let t_transfer = keccak256(b"Transfer(address,address,uint256)");
+        let its_log = logs
+            .iter()
+            .find(|l| {
+                emitter(l) == Some(its) && topic(l, 0) == Some(t_its) && topic(l, 1) == Some(cmd)
+            })
+            .ok_or("no InterchainTransferReceived for commandId from the frozen Sepolia ITS")?;
+        let token_id = topic(its_log, 2).ok_or("no tokenId topic")?;
+        let dest_b = topic(its_log, 3).ok_or("no destination topic")?;
+        if dest_b[..12] != [0u8; 12] {
+            return Err("destination topic not an address".to_owned());
+        }
+        let dest: [u8; 20] = dest_b[12..].try_into().map_err(|_| "dest")?;
+        let amount_w = word(its_log, 2).ok_or("no amount word")?;
+        if amount_w[..16] != [0u8; 16] {
+            return Err("amount exceeds u128".to_owned());
+        }
+        let amount = i128::try_from(u128::from_be_bytes(
+            amount_w[16..].try_into().map_err(|_| "amt")?,
+        ))
+        .map_err(|_| "amount exceeds i128")?;
+        let registered = self.cfg.registration.as_ref().map(|r| r.sepolia_token);
+        let mints = || {
+            logs.iter().filter(|l| {
+                topic(l, 0) == Some(t_transfer)
+                    && topic(l, 1) == Some([0u8; 32])
+                    && topic(l, 2) == Some(dest_b)
+                    && word(l, 0) == Some(amount_w)
+            })
+        };
+        let mint = mints()
+            .find(|l| emitter(l) == registered)
+            .or_else(|| mints().next())
+            .ok_or("no mint Transfer log for the credited amount")?;
+        let token = emitter(mint).ok_or("no mint emitter")?;
+        let before = self
+            .eth_balance(
+                &token,
+                &dest,
+                json!(format!("0x{:x}", block_no.saturating_sub(1))),
+            )
+            .await?;
+        let after = self
+            .eth_balance(&token, &dest, json!({"blockHash": block_hash}))
+            .await?;
+        // A balance delta that differs from the logged mint is reported as the real received amount,
+        // which the binding check then rejects as an amount mismatch.
+        let received = if after - before == amount {
+            amount
+        } else {
+            (after - before).max(0)
+        };
+        Ok(SepoliaCredit {
+            recv: ItsDestinationReceivedEvent {
+                command_id: src.command_id.clone(),
+                token_id: hex_encode_prefixed(&token_id),
+                network: NetworkId::Eip15511155111,
+                tx_hash: dst_tx.to_owned(),
+                payload_hash: src.payload_hash.clone(),
+                recipient: hex_encode_prefixed(&dest),
+                amount_received: received.to_string(),
+                fee: "0".to_owned(),
+                observed_at: observed_at.to_owned(),
+            },
+            token,
+        })
     }
 
     async fn fetch_its_native_fee(&self, gross: i128) -> Result<i128, String> {
@@ -462,6 +596,37 @@ impl RailV1 for LiveItsRail {
             .await
             .map_err(|_| DomainError::Unavailable)
     }
+}
+
+struct SepoliaCredit {
+    recv: ItsDestinationReceivedEvent,
+    token: [u8; 20],
+}
+
+fn hex_body(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn hex_bytes(raw: &str) -> Option<Vec<u8>> {
+    let h = raw.trim().strip_prefix("0x").unwrap_or(raw.trim());
+    if !h.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..h.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&h[i..i + 2], 16).ok())
+        .collect()
+}
+
+/// ITS hub transfer payload as published by Axelarscan (`call.returnValues.payload`, hex).
+fn extract_hub_payload(body: &str) -> Option<Vec<u8>> {
+    let val: Value = serde_json::from_str(body).ok()?;
+    let entry = val
+        .get("data")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+        .unwrap_or(&val);
+    hex_bytes(entry.pointer("/call/returnValues/payload")?.as_str()?)
 }
 
 struct ParsedAxelarItsFields {
@@ -867,7 +1032,8 @@ mod tests {
             })
             .await
             .expect("real searchGMP observe");
-        assert!(facts.iter().any(|f| matches!(f, RailFact::Credit(_))));
+        // executed + a status-only successful Sepolia receipt is not destination proof.
+        assert!(!facts.iter().any(|f| matches!(f, RailFact::Credit(_))));
     }
 
     #[tokio::test]
@@ -964,8 +1130,257 @@ mod tests {
 
         let done_facts = rail.observe(tx).await.expect("hop2 executed observe");
         assert!(
-            done_facts.iter().any(|f| matches!(f, RailFact::Credit(_))),
-            "hop 2 executed on ethereum-sepolia must emit destination Credit"
+            !done_facts.iter().any(|f| matches!(f, RailFact::Credit(_))),
+            "hop 2 executed without chain-derived destination proof must not emit Credit"
         );
+    }
+
+    async fn serve(h: impl Fn(&str) -> String + Send + 'static) -> String {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let (mut s, _) = l.accept().await.unwrap();
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                loop {
+                    let n = s.read(&mut chunk).await.unwrap_or(0);
+                    buf.extend_from_slice(&chunk[..n]);
+                    let txt = String::from_utf8_lossy(&buf).to_string();
+                    if let Some(i) = txt.find("\r\n\r\n") {
+                        let cl = txt[..i]
+                            .to_ascii_lowercase()
+                            .split("content-length:")
+                            .nth(1)
+                            .and_then(|r| {
+                                r.lines()
+                                    .next()
+                                    .and_then(|v| v.trim().parse::<usize>().ok())
+                            })
+                            .unwrap_or(0);
+                        if buf.len() >= i + 4 + cl || n == 0 {
+                            break;
+                        }
+                    } else if n == 0 {
+                        break;
+                    }
+                }
+                let body = h(&String::from_utf8_lossy(&buf));
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = s.write_all(resp.as_bytes()).await;
+                let _ = s.shutdown().await;
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    const MSG: &str = "0xsrc-1";
+    const DEST: [u8; 20] = [0xCD; 20];
+    const TOKEN: [u8; 20] = [0x33; 20];
+    const AMOUNT: i128 = 1_000_000;
+    const EPOCH: [u8; 32] = [0x09; 32];
+
+    fn cmd_id() -> [u8; 32] {
+        compute_command_id(AXELAR_STELLAR_CHAIN, MSG)
+    }
+
+    fn report(token: [u8; 20]) -> ManagerVerificationReport {
+        ManagerVerificationReport {
+            token_id: [0x77; 32],
+            salt: crate::command::checked_derive_its_salt(&EPOCH).unwrap(),
+            stellar_token: [1; 32],
+            stellar_manager: [2; 32],
+            sepolia_token: token,
+            sepolia_manager: [4; 20],
+        }
+    }
+
+    fn search_body(with_payload: bool) -> String {
+        let payload = crate::command::encode_its_hub_transfer_payload(
+            &[0x77; 32],
+            b"stellar-src",
+            &DEST,
+            AMOUNT,
+            &[],
+        )
+        .unwrap();
+        let p = if with_payload {
+            format!(
+                ",\"returnValues\":{{\"payload\":\"0x{}\"}}",
+                hex_body(&payload)
+            )
+        } else {
+            String::new()
+        };
+        format!(
+            r#"{{"data":[{{"id":"{MSG}","status":"executed","payloadHash":"0x{}","call":{{"chain":"stellar-2026-q1-2"{p}}},"interchain_transfer":{{"tokenId":"{}","destinationAddress":"0x{}","destinationChain":"ethereum-sepolia","amount":"{AMOUNT}"}},"executed":{{"chain":"ethereum-sepolia","transactionHash":"0xdd"}}}}]}}"#,
+            "22".repeat(32),
+            "77".repeat(32),
+            hex_body(&DEST)
+        )
+    }
+
+    fn word(v: u128) -> String {
+        format!("{v:064x}")
+    }
+
+    fn receipt(its_amount: i128, mint_emitter: [u8; 20], with_logs: bool) -> String {
+        let dest32 = format!("0x{}{}", "00".repeat(12), hex_body(&DEST));
+        let its = format!(
+            r#"{{"address":"{}","topics":["{}","{}","0x{}","{dest32}"],"data":"0x{}{}{}{}"}}"#,
+            hex_encode_prefixed(&frozen_sepolia_its().unwrap()),
+            hex_encode_prefixed(&keccak256(
+                b"InterchainTransferReceived(bytes32,bytes32,string,bytes,address,uint256,bytes32)"
+            )),
+            hex_encode_prefixed(&cmd_id()),
+            "77".repeat(32),
+            word(128),
+            word(160),
+            word(its_amount as u128),
+            word(0)
+        );
+        let mint = format!(
+            r#"{{"address":"{}","topics":["{}","0x{}","{dest32}"],"data":"0x{}"}}"#,
+            hex_encode_prefixed(&mint_emitter),
+            hex_encode_prefixed(&keccak256(b"Transfer(address,address,uint256)")),
+            "00".repeat(32),
+            word(its_amount as u128)
+        );
+        let logs = if with_logs {
+            format!("{its},{mint}")
+        } else {
+            String::new()
+        };
+        format!(
+            r#"{{"jsonrpc":"2.0","id":1,"result":{{"status":"0x1","blockNumber":"0x10","blockHash":"0x{}","logs":[{logs}]}}}}"#,
+            "ee".repeat(32)
+        )
+    }
+
+    fn eth_mock(
+        rcpt: String,
+        before: i128,
+        after: i128,
+    ) -> impl Fn(&str) -> String + Send + 'static {
+        move |req| {
+            if req.contains("eth_getTransactionReceipt") {
+                rcpt.clone()
+            } else if req.contains("blockHash") {
+                format!(r#"{{"jsonrpc":"2.0","id":1,"result":"0x{after:064x}"}}"#)
+            } else {
+                format!(r#"{{"jsonrpc":"2.0","id":1,"result":"0x{before:064x}"}}"#)
+            }
+        }
+    }
+
+    async fn observe_executed(
+        search: String,
+        rpc: Option<impl Fn(&str) -> String + Send + 'static>,
+        registration: Option<ManagerVerificationReport>,
+    ) -> Vec<RailFact> {
+        let base = serve(move |_| search.clone()).await;
+        let sepolia_rpc_url = match rpc {
+            Some(h) => serve(h).await,
+            None => String::new(),
+        };
+        let rail = LiveItsRail::new(AxelarRpcConfig {
+            axelarscan_base_url: base,
+            sepolia_rpc_url,
+            registration,
+            epoch: EPOCH,
+            retry_delays: vec![Duration::from_millis(5)],
+            ..AxelarRpcConfig::default()
+        })
+        .unwrap();
+        rail.observe(ChainTransaction {
+            id: "00000000-0000-4000-8000-000000000014".to_owned(),
+            org_id: "00000000-0000-4000-8000-000000000001".to_owned(),
+            network: NetworkId::StellarTestnet,
+            tx_hash: "0xaaaa".to_owned(),
+            height: "6286384".to_owned(),
+            block_hash: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                .to_owned(),
+            result: Outcome::Confirmed,
+            fee_asset: "stellar:testnet/native/XLM".to_owned(),
+            fee: "836837".to_owned(),
+            observed_at: "2026-12-18T12:00:00Z".to_owned(),
+        })
+        .await
+        .expect("observe")
+    }
+
+    fn has_credit(f: &[RailFact]) -> bool {
+        f.iter().any(|x| matches!(x, RailFact::Credit(_)))
+    }
+
+    #[tokio::test]
+    async fn executed_with_chain_proven_registered_mint_completes() {
+        let rpc = eth_mock(receipt(AMOUNT, TOKEN, true), 7, 7 + AMOUNT);
+        let f = observe_executed(search_body(true), Some(rpc), Some(report(TOKEN))).await;
+        assert!(has_credit(&f));
+    }
+
+    #[tokio::test]
+    async fn exploit_executed_plus_unrelated_successful_tx_never_completes() {
+        let unrelated = receipt(AMOUNT, TOKEN, false);
+        let f = observe_executed(
+            search_body(true),
+            Some(eth_mock(unrelated, 0, 0)),
+            Some(report(TOKEN)),
+        )
+        .await;
+        assert!(!has_credit(&f));
+        let bare = r#"{"jsonrpc":"2.0","id":1,"result":{"status":"0x1"}}"#.to_owned();
+        let f = observe_executed(
+            search_body(true),
+            Some(eth_mock(bare, 0, 0)),
+            Some(report(TOKEN)),
+        )
+        .await;
+        assert!(!has_credit(&f));
+    }
+
+    #[tokio::test]
+    async fn missing_binding_payload_or_rpc_is_unknown_not_complete() {
+        let ok = || eth_mock(receipt(AMOUNT, TOKEN, true), 7, 7 + AMOUNT);
+        assert!(!has_credit(
+            &observe_executed(search_body(true), Some(ok()), None).await
+        ));
+        assert!(!has_credit(
+            &observe_executed(search_body(false), Some(ok()), Some(report(TOKEN))).await
+        ));
+        assert!(!has_credit(
+            &observe_executed(
+                search_body(true),
+                None::<fn(&str) -> String>,
+                Some(report(TOKEN))
+            )
+            .await
+        ));
+    }
+
+    #[tokio::test]
+    async fn wrong_mint_token_or_balance_delta_does_not_complete() {
+        // Minted by a token other than the registered one.
+        let f = observe_executed(
+            search_body(true),
+            Some(eth_mock(receipt(AMOUNT, [0x99; 20], true), 7, 7 + AMOUNT)),
+            Some(report(TOKEN)),
+        )
+        .await;
+        assert!(!has_credit(&f));
+        // Logged mint but beneficiary balance did not move.
+        let f = observe_executed(
+            search_body(true),
+            Some(eth_mock(receipt(AMOUNT, TOKEN, true), 7, 7)),
+            Some(report(TOKEN)),
+        )
+        .await;
+        assert!(!has_credit(&f));
+        assert!(f.iter().any(|x| matches!(x, RailFact::Dispute(_))));
     }
 }
