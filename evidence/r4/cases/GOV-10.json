@@ -1,0 +1,3 @@
+{"case":"V-GOV-10","task":"T-GOV10","level":"local boundary","liveProof":false,"trialPending":true,
+"assertions":[{"text":"Member of org A guessing org B object receives 404","test":"e06_d_tests::gov_10_member_narrowing_and_object_boundaries + b02::tests::gov_10_foreign_org_object_is_not_found","result":"pass"},
+{"text":"A treasury viewer cannot inherit signer powers from organization membership","test":"b02::tests::gov_10_viewer_grant_never_inherits_signer_powers + HTTP 403 on intents/pause after grant","result":"pass","mutationCheck":"gate disabled -> test fails"}]}

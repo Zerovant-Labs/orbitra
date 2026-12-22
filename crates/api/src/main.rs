@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod auth_r3;
+pub mod b02;
 pub mod health;
 pub mod identity_r3;
 pub mod intents;
@@ -2693,10 +2694,22 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
             "/api/v1/treasuries/{treasuryId}/funding/prepare",
             post(funding_prepare),
         )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/members",
+            get(b02::list_members),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/members/{userId}",
+            axum::routing::put(b02::put_member).delete(b02::delete_member),
+        )
         .fallback(fallback_not_found)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             persist_after_mutation,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            b02::grant_gate,
         ))
         .with_state(state)
 }

@@ -3210,3 +3210,159 @@ mod a68_share_pg_tests {
         assert!(pg.lookup_share(rid, &dig, 1_603).await.unwrap().is_none());
     }
 }
+
+// ---- GOV-10 (T-GOV10): org -> treasury role inheritance, HTTP level, auth-only router ----
+const GOV10_TREASURY_A: &str = "00000000-0000-4000-8000-00000000d1a1";
+const GOV10_TREASURY_B: &str = "00000000-0000-4000-8000-00000000d1b1";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gov_10_member_narrowing_and_object_boundaries() {
+    let (auth, _backend) = seed_auth_and_backend();
+    auth.seed_treasury(ORG_A, GOV10_TREASURY_A);
+    auth.seed_treasury(ORG_B, GOV10_TREASURY_B);
+    let addr = spawn_server_d(router_with_backend(auth.clone(), None)).await;
+    let admin_a = login_d(addr, ORG_A, WALLET_ADMIN_A, ProofKind::Sep10).await;
+    let op_a = login_d(addr, ORG_A, WALLET_OP_A, ProofKind::Sep10).await;
+    let admin_b = login_d(addr, ORG_B, WALLET_ADMIN_B, ProofKind::Sep10).await;
+
+    let get = |s: &ClientSessionD, p: String| {
+        let c = s.cookie.clone();
+        async move { send_http_d(addr, "GET", &p, &[("Cookie", &c)], None).await }
+    };
+    let put = |s: &ClientSessionD, p: String, body: &'static str, m: &'static str| {
+        let (c, t) = (s.cookie.clone(), s.csrf.clone());
+        async move {
+            send_http_d(
+                addr,
+                m,
+                &p,
+                &[
+                    ("Content-Type", "application/json"),
+                    ("Origin", "http://localhost:3000"),
+                    ("Cookie", &c),
+                    (CSRF_HEADER, &t),
+                    ("Idempotency-Key", "00000000-0000-4000-8000-00000000d1ee"),
+                ],
+                Some(body.as_bytes()),
+            )
+            .await
+        }
+    };
+    let member = |t: &str, u: &str| format!("/api/v1/treasuries/{t}/members/{u}");
+
+    // 1. Org A member guessing org B's treasury gets 404, on reads and on member admin.
+    for p in [
+        format!("/api/v1/treasuries/{GOV10_TREASURY_B}"),
+        format!("/api/v1/treasuries/{GOV10_TREASURY_B}/members"),
+    ] {
+        assert_eq!(get(&admin_a, p).await.status, StatusCode::NOT_FOUND);
+    }
+    let r = put(
+        &admin_a,
+        member(GOV10_TREASURY_B, USER_OP_A),
+        r#"{"role":"AUDITOR"}"#,
+        "PUT",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    // an unknown user id and an org B user id are indistinguishable (404).
+    let r = put(
+        &admin_a,
+        member(GOV10_TREASURY_A, USER_ADMIN_B),
+        r#"{"role":"AUDITOR"}"#,
+        "PUT",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+
+    // 2. Control: before any grant the operator's mutation reaches the handler (not the gate 403).
+    let intents = format!("/api/v1/treasuries/{GOV10_TREASURY_A}/intents");
+    let before = put(&op_a, intents.clone(), "{}", "POST").await;
+    assert_ne!(
+        before.status,
+        StatusCode::FORBIDDEN,
+        "ungranted operator must pass the gate"
+    );
+
+    // 3. Only an org admin may narrow; operator cannot, and the role must be AUDITOR.
+    let r = put(
+        &op_a,
+        member(GOV10_TREASURY_A, USER_OP_A),
+        r#"{"role":"AUDITOR"}"#,
+        "PUT",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    for bad in [r#"{"role":"OPERATOR"}"#, r#"{"role":"ADMIN"}"#, r#"{}"#] {
+        let r = put(&admin_a, member(GOV10_TREASURY_A, USER_OP_A), bad, "PUT").await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    // a grant on a non-ceiling member (an auditor already is viewer-only; agents/developers excluded) works for auditor.
+    let r = put(
+        &admin_a,
+        member(GOV10_TREASURY_A, USER_OP_A),
+        r#"{"role":"AUDITOR"}"#,
+        "PUT",
+    )
+    .await;
+    assert_eq!(
+        r.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&r.body)
+    );
+
+    // 4. Narrowed operator keeps reads but every mutation on THIS treasury is now 403.
+    let after = put(&op_a, intents, "{}", "POST").await;
+    assert_eq!(after.status, StatusCode::FORBIDDEN);
+    let pause = put(
+        &op_a,
+        format!("/api/v1/treasuries/{GOV10_TREASURY_A}/pause"),
+        "{}",
+        "POST",
+    )
+    .await;
+    assert_eq!(pause.status, StatusCode::FORBIDDEN);
+    let read = get(
+        &op_a,
+        format!("/api/v1/treasuries/{GOV10_TREASURY_A}/members"),
+    )
+    .await;
+    assert_eq!(
+        read.status,
+        StatusCode::FORBIDDEN,
+        "listing members is admin-only, unchanged"
+    );
+    let read = get(&op_a, format!("/api/v1/treasuries/{GOV10_TREASURY_A}")).await;
+    assert_ne!(
+        read.status,
+        StatusCode::FORBIDDEN,
+        "viewer keeps read access"
+    );
+
+    // 5. Narrowing is per treasury, per user and per org.
+    let other = format!("/api/v1/treasuries/{GOV10_TREASURY_B}/intents");
+    let b = put(&admin_b, other, "{}", "POST").await;
+    assert_ne!(b.status, StatusCode::FORBIDDEN);
+    let list = get(
+        &admin_a,
+        format!("/api/v1/treasuries/{GOV10_TREASURY_A}/members"),
+    )
+    .await;
+    assert_eq!(list.status, StatusCode::OK);
+    assert!(String::from_utf8_lossy(&list.body).contains(USER_OP_A));
+
+    // 6. Revoking restores the org role; a second revoke is idempotent.
+    for _ in 0..2 {
+        let r = put(&admin_a, member(GOV10_TREASURY_A, USER_OP_A), "", "DELETE").await;
+        assert_eq!(r.status, StatusCode::OK);
+    }
+    let restored = put(
+        &op_a,
+        format!("/api/v1/treasuries/{GOV10_TREASURY_A}/intents"),
+        "{}",
+        "POST",
+    )
+    .await;
+    assert_ne!(restored.status, StatusCode::FORBIDDEN);
+}
