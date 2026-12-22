@@ -9,6 +9,7 @@ node_modules/
 next-env.d.ts
 *.tsbuildinfo
 target/
+test_snapshots/
 out/
 cache/
 .orbitra/

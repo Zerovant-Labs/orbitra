@@ -1,0 +1,37 @@
+{
+ "task": "HOSTtest",
+ "mode": "LOCAL",
+ "branch": "work/HOSTtest/g1",
+ "status": "local only, TRIAL pending, no live proof",
+ "deferred": "development stage, external verification pending",
+ "liveProof": false,
+ "scope": "Policy contract, CCTP rail and a Stellar asset contract run on soroban-env-host 25.0.1 with mainnet resource limits enforced by the SDK. Contracts are compiled natively, not as WASM. The Circle messenger is a stub. Signatures are mocked per call; authority granted between contracts is checked by the host.",
+ "proves": [
+  "policy to burn moves exactly gross and leaves no allowance",
+  "missing, foreign and altered-payload signatures are refused",
+  "limits need the admin config approval",
+  "short burn and missing funds roll back balance, hold and budget",
+  "payee, weekly and monthly limits fit: dispatch on day 31 used 54 read entries and 10 write entries"
+ ],
+ "closes": [
+  "T-GOV13 open item on the 31 day-counter reads",
+  "T-GOV18 open item on insufficient funds rollback"
+ ],
+ "lockfile": "dev-only additions for soroban-sdk testutils; soroban-env-host uses the already locked ed25519-dalek 2.2.0 because 3.0.0 does not compile with it",
+ "openItems": [
+  "WASM instruction cost not measured; native numbers understate it",
+  "OFT and ITS routes, v2 plans and upgrade not run on the host",
+  "On v2 plans the burn hook carries the v1 digest, not the v2 plan digest"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test --locked -p orbitra-treasury-policy",
+   "result": "test result: ok. 73 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s"
+  }
+ ],
+ "mutationChecks": [
+  "messenger authorization names another function: killed",
+  "operator signature not required: killed",
+  "rail failure ignored: killed"
+ ]
+}
