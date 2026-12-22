@@ -1,0 +1,24 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "task": "LIQ10",
+  "case": "LIQ-10",
+  "result": "PASS (local only)",
+  "status": "local only, TRIAL pending, no live proof",
+  "tests": [
+    "liq_10_dissimilar_rails_return_no_comparable_option",
+    "liq_10_only_identical_class_is_ranked_by_cost_then_time"
+  ],
+  "expected": "comparison only within identical asset/direction/action/finality/recovery class; dissimilar rails give no option",
+  "mutationCheck": "1 mutant killed (recovery class dropped from key)",
+  "commands": [
+    "cargo test -p orbitra-sdk --test e07_suite"
+  ],
+  "unavailable": [
+    "integrated API/live proof",
+    "separate peer reproduction (E01)",
+    "CI C2 gate on final candidate"
+  ],
+  "migration": "additive only; old readers unchanged",
+  "note": "operates on caller-supplied option facts; rail facts come from route capabilities not wired here"
+}

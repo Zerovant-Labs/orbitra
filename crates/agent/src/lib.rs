@@ -1895,3 +1895,41 @@ pub mod sequence {
         }
     }
 }
+
+/// R4 LIQ-10: rails are compared only inside an identical (asset, direction, action, finality, recovery) class.
+pub mod compare {
+    use std::collections::BTreeMap;
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct RailOption {
+        pub rail: String,
+        pub asset: String,
+        pub direction: String,
+        pub action: String,
+        pub finality: String,
+        pub recovery_class: String,
+        pub total_cost: u128,
+        pub secs: u64,
+    }
+
+    type Key = (String, String, String, String, String);
+
+    /// Groups with fewer than two options are not comparable and are omitted. Each group sorts by cost, then time, then rail.
+    pub fn comparable(opts: &[RailOption]) -> Vec<Vec<RailOption>> {
+        let mut groups: BTreeMap<Key, Vec<RailOption>> = BTreeMap::new();
+        for o in opts {
+            groups
+                .entry((o.asset.clone(), o.direction.clone(), o.action.clone(), o.finality.clone(), o.recovery_class.clone()))
+                .or_default()
+                .push(o.clone());
+        }
+        groups
+            .into_values()
+            .filter(|g| g.len() >= 2)
+            .map(|mut g| {
+                g.sort_by(|a, b| (a.total_cost, a.secs, &a.rail).cmp(&(b.total_cost, b.secs, &b.rail)));
+                g
+            })
+            .collect()
+    }
+}

@@ -961,3 +961,35 @@ mod agt13 {
         assert!(g.accept(&m(3, 1, "D", "t"), "x").is_ok());
     }
 }
+
+mod liq10 {
+    use orbitra_agent::compare::{comparable, RailOption};
+
+    fn o(rail: &str, asset: &str, fin: &str, rec: &str, cost: u128, secs: u64) -> RailOption {
+        RailOption { rail: rail.into(), asset: asset.into(), direction: "out".into(), action: "TRANSFER".into(), finality: fin.into(), recovery_class: rec.into(), total_cost: cost, secs }
+    }
+
+    #[test]
+    fn liq_10_dissimilar_rails_return_no_comparable_option() {
+        let opts = [
+            o("cctp", "usdc", "attested", "claim", 5, 900),
+            o("lz", "orblz", "dvn", "none", 3, 60),
+            o("axelar", "orbax", "gateway", "retry", 4, 120),
+        ];
+        assert!(comparable(&opts).is_empty());
+    }
+
+    #[test]
+    fn liq_10_only_identical_class_is_ranked_by_cost_then_time() {
+        let opts = [
+            o("a", "usdc", "f", "claim", 5, 100),
+            o("b", "usdc", "f", "claim", 5, 50),
+            o("c", "usdc", "f", "claim", 4, 900),
+            o("d", "usdc", "f", "other", 1, 1),
+        ];
+        let g = comparable(&opts);
+        assert_eq!(g.len(), 1);
+        let order: Vec<&str> = g[0].iter().map(|x| x.rail.as_str()).collect();
+        assert_eq!(order, ["c", "b", "a"]);
+    }
+}
