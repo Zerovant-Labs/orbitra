@@ -201,6 +201,14 @@ pub type LedgerEntryPage = Page<LedgerEntry>;
 pub type AuditEventPage = Page<AuditEvent>;
 pub type AgentProposalPage = Page<AgentProposal>;
 
+/// `incidents` response: operator cases with an `asOf` freshness stamp (`next` optional per spec).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IncidentPage {
+    pub items: Vec<Case>,
+    pub next: Option<Text>,
+    pub as_of: Time,
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct PageQuery {
     pub cursor: Option<String>,
@@ -1447,6 +1455,22 @@ impl<T: Transport> Client<T> {
         let q = Self::page_query_pairs(&req.query);
         let res = self.execute_raw(HttpMethod::Get, &path, &q, None, None, false)?;
         let body = json::decode_audit_event_page(&res.body)?;
+        Ok(Response {
+            http_status: res.status,
+            body,
+        })
+    }
+
+    /// Read-only operator cases (`GET /treasuries/{id}/incidents`, operationId `incidents`).
+    pub fn incidents(
+        &self,
+        req: TreasuryPageRequest,
+    ) -> Result<Response<IncidentPage>, OrbitraError> {
+        let tid = validate_path_segment("treasuryId", &req.treasury_id)?;
+        let path = format!("/api/v1/treasuries/{tid}/incidents");
+        let q = Self::page_query_pairs(&req.query);
+        let res = self.execute_raw(HttpMethod::Get, &path, &q, None, None, false)?;
+        let body = json::decode_incident_page(&res.body)?;
         Ok(Response {
             http_status: res.status,
             body,
@@ -3082,6 +3106,52 @@ pub mod json {
         decode_agent_proposal_value(parse(raw)?)
     }
 
+    fn decode_case_state(v: Value) -> Result<CaseState, OrbitraError> {
+        match as_str(v, "state")?.as_str() {
+            "OPEN" => Ok(CaseState::Open),
+            "INVESTIGATING" => Ok(CaseState::Investigating),
+            "RESOLVED" => Ok(CaseState::Resolved),
+            other => Err(OrbitraError::invalid_request(format!(
+                "Invalid CaseState: {other}"
+            ))),
+        }
+    }
+
+    fn decode_case_value(v: Value) -> Result<Case, OrbitraError> {
+        let mut obj = Obj::from_value("Case", v)?;
+        let id = as_str(obj.take("id")?, "id")?;
+        let rule = as_str(obj.take("rule")?, "rule")?;
+        let state = decode_case_state(obj.take("state")?)?;
+        let owner_id = as_str(obj.take("ownerId")?, "ownerId")?;
+        let observed_at = as_str(obj.take("observedAt")?, "observedAt")?;
+        let revision = as_u32(obj.take("revision")?, "revision")?;
+        obj.finish()?;
+        Ok(Case {
+            id,
+            rule,
+            state,
+            owner_id,
+            observed_at,
+            revision,
+        })
+    }
+
+    pub fn decode_incident_page(raw: &str) -> Result<IncidentPage, OrbitraError> {
+        let mut obj = Obj::from_value("IncidentPage", parse(raw)?)?;
+        let items = as_array(obj.take("items")?, "items")?
+            .into_iter()
+            .map(decode_case_value)
+            .collect::<Result<Vec<_>, _>>()?;
+        let next = if obj.map.contains_key("next") {
+            Some(as_str(obj.take("next")?, "next")?)
+        } else {
+            None
+        };
+        let as_of = as_str(obj.take("asOf")?, "asOf")?;
+        obj.finish()?;
+        Ok(IncidentPage { items, next, as_of })
+    }
+
     fn decode_page<T>(
         raw: &str,
         name: &str,
@@ -4088,6 +4158,16 @@ mod tests {
     }
 
     #[test]
+    fn incidents_decode_optional_next_and_reject_unknown_state() {
+        let ok = r#"{"items":[{"id":"a","rule":"r","state":"INVESTIGATING","ownerId":"o","observedAt":"t","revision":2}],"asOf":"t"}"#;
+        let p = json::decode_incident_page(ok).expect("decodes");
+        assert_eq!(p.items[0].state, CaseState::Investigating);
+        assert_eq!(p.next, None);
+        assert!(json::decode_incident_page(&ok.replace("INVESTIGATING", "BOGUS")).is_err());
+        assert!(json::decode_incident_page(&ok.replace(r#","asOf":"t""#, "")).is_err());
+    }
+
+    #[test]
     fn url_security_enforces_same_origin_https_and_loopback() {
         let noop = MockTransport {
             handler: Box::new(|_| Err(OrbitraError::unavailable("offline"))),
@@ -4453,6 +4533,13 @@ mod tests {
             })
         );
         check_op!(
+            "incidents",
+            client.incidents(TreasuryPageRequest {
+                treasury_id: UUID.to_owned(),
+                query: PageQuery::default(),
+            })
+        );
+        check_op!(
             "reports",
             client.reports(TreasuryPageRequest {
                 treasury_id: UUID.to_owned(),
@@ -4523,7 +4610,7 @@ mod tests {
             })
         );
 
-        assert_eq!(tested, 48);
+        assert_eq!(tested, 49);
     }
 
     #[test]
