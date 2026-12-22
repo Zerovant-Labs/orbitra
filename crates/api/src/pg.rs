@@ -37,6 +37,7 @@ const MIGRATION_0017_SQL: &str = include_str!("../../../migrations/0017_r4_treas
 const MIGRATION_0018_SQL: &str =
     include_str!("../../../migrations/0018_r4_payment_consumption.sql");
 const MIGRATION_0019_SQL: &str = include_str!("../../../migrations/0019_r4_alloc_legs.sql");
+const MIGRATION_0021_SQL: &str = include_str!("../../../migrations/0021_r4_b01_b02.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -1024,6 +1025,11 @@ impl PgStore {
                 .execute(&mut *conn)
                 .await
                 .map_err(|e| format!("apply 0019_r4_alloc_legs.sql failed: {e}"))?;
+            // 0021 is idempotent (IF NOT EXISTS / DROP+CREATE POLICY), so it runs each start.
+            sqlx::raw_sql(MIGRATION_0021_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0021_r4_b01_b02.sql failed: {e}"))?;
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
                 .execute(&mut *conn)
@@ -4636,6 +4642,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0017_SQL,
         MIGRATION_0018_SQL,
         MIGRATION_0019_SQL,
+        MIGRATION_0021_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
@@ -4654,8 +4661,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migration_bundles_contain_all_52_tables_and_enum_roundtrips() {
-        assert_eq!(distinct_table_count_in_migrations(), 52);
+    fn migration_bundles_contain_all_53_tables_and_enum_roundtrips() {
+        assert_eq!(distinct_table_count_in_migrations(), 53);
         let status_s = enum_to_db_str(&Status::AwaitingApproval).expect("status encode");
         assert_eq!(status_s, "AWAITING_APPROVAL");
         assert_eq!(

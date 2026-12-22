@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod auth_r3;
+pub mod b01;
 pub mod b02;
 pub mod b03;
 pub mod b07;
@@ -2706,6 +2707,7 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
             "/api/v1/treasuries/{treasuryId}/members/{userId}",
             axum::routing::put(b02::put_member).delete(b02::delete_member),
         )
+        .merge(b01::router())
         .fallback(fallback_not_found)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
