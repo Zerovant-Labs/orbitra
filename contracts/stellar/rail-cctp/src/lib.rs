@@ -609,7 +609,7 @@ mod tests {
     struct MockMessenger {
         calls: StdVec<RecordedBurnCall>,
         balance: core::cell::Cell<i128>,
-        burn_amount: i128,
+        burn_amount: Option<i128>,
         residual_allowance: i128,
     }
 
@@ -618,7 +618,7 @@ mod tests {
             Self {
                 calls: StdVec::new(),
                 balance: core::cell::Cell::new(1_000_000_000),
-                burn_amount: 1_000_000_000, // sentinel: burn whatever was requested
+                burn_amount: None, // None: burn exactly the requested amount
                 residual_allowance: 0,
             }
         }
@@ -638,11 +638,7 @@ mod tests {
             min_finality_threshold: u32,
             hook_data: &Bytes,
         ) {
-            let burned = if self.burn_amount == 1_000_000_000 {
-                amount
-            } else {
-                self.burn_amount
-            };
+            let burned = self.burn_amount.unwrap_or(amount);
             self.balance.set(self.balance.get() - burned);
             self.calls.push(RecordedBurnCall {
                 caller: caller.clone(),
@@ -1120,12 +1116,12 @@ mod tests {
             )
         };
         let mut none = MockMessenger {
-            burn_amount: 0,
+            burn_amount: Some(0),
             ..Default::default()
         };
         assert_eq!(run(&mut none), Err(Error::Evidence));
         let mut partial = MockMessenger {
-            burn_amount: 9_999_999,
+            burn_amount: Some(9_999_999),
             ..Default::default()
         };
         assert_eq!(run(&mut partial), Err(Error::Evidence));

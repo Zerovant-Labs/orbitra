@@ -10,6 +10,7 @@ use crate::message::{
     STANDARD_MIN_FINALITY_THRESHOLD, STELLAR_FORWARDER, STELLAR_MESSENGER, STELLAR_TESTNET_DOMAIN,
     STELLAR_USDC_ASSET_ID, STELLAR_USDC_SAC,
 };
+use crate::CircleRail;
 use orbitra_rail_common::{
     Action, BoundIntent, NetworkId, Outcome, Phase, Prepared, ProviderMessage, Quote, RouteId,
 };
@@ -282,6 +283,7 @@ pub fn prepare_funding(
     quote: &Quote,
     params: &PrepareFundingParams,
 ) -> Result<PreparedFundingBundle, CctpError> {
+    CircleRail::require_cctp_route(&quote.route)?;
     if quote.route != RouteId::CctpSepoliaStellarUsdcV1 {
         return Err(CctpError::UnsupportedRoute);
     }
@@ -457,11 +459,23 @@ pub fn prepare_funding(
     })
 }
 
+/// Public entry point: always goes through the once-guard. Callers that persist burn attempts
+/// (the API) should call `prepare_burn_once` with their recorded burns; with none recorded
+/// this is equivalent to a first prepare.
 pub fn prepare_burn(
     intent: &BoundIntent,
     cfg: &OutboundBurnConfig,
     now_unix: u64,
 ) -> Result<PreparedBurn, CctpError> {
+    prepare_burn_once(intent, cfg, now_unix, &[])
+}
+
+fn build_burn(
+    intent: &BoundIntent,
+    cfg: &OutboundBurnConfig,
+    now_unix: u64,
+) -> Result<PreparedBurn, CctpError> {
+    CircleRail::require_cctp_route(&RouteId::CctpStellarSepoliaUsdcV1)?;
     let expected_messenger =
         decode_stellar_strkey(STELLAR_MESSENGER, Some(StellarAddressKind::Contract))?;
     let supplied_messenger =
@@ -716,7 +730,7 @@ pub fn prepare_burn_once(
     now_unix: u64,
     recorded: &[RecordedBurn],
 ) -> Result<PreparedBurn, CctpError> {
-    let burn = prepare_burn(intent, cfg, now_unix)?;
+    let burn = build_burn(intent, cfg, now_unix)?;
     match lookup_burn(&burn.digest, recorded) {
         BurnLookup::NotSubmitted => Ok(burn),
         _ => Err(CctpError::SecondBurn),

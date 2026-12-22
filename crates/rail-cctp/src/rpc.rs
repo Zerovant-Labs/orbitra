@@ -10,16 +10,17 @@ use crate::observe::{
     ReceiveMessageLog,
 };
 use crate::prepare::{
-    prepare_burn, prepare_funding, prepare_mint, MintTarget, OutboundBurnConfig,
-    PrepareFundingParams, PrepareMintParams,
+    prepare_burn_once, prepare_funding, prepare_mint, MintTarget, OutboundBurnConfig,
+    PrepareFundingParams, PrepareMintParams, RecordedBurn,
 };
-use crate::{CircleRail, QuoteFixtureParams};
+use crate::{CircleRail, QuoteFixtureParams, CCTP_HEALTH_MAX_AGE_SECS};
 use orbitra_rail_common::{
     Action, BoundIntent, ChainTransaction, DomainError, EvidenceLevel, FundingV1, MintV1,
     NetworkId, Outcome, Prepared, ProviderMessage, Quote, QuoteRequest, RailFact, RailV1,
     RouteCapability, RouteId,
 };
 use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_IRIS_SANDBOX_URL: &str = "https://iris-api-sandbox.circle.com";
@@ -73,10 +74,16 @@ impl Default for CctpRpcConfig {
     }
 }
 
+type Probe = Option<(Vec<RouteCapability>, u64)>;
+
 #[derive(Clone, Debug)]
 pub struct LiveCircleRail {
     cfg: CctpRpcConfig,
     http: reqwest::Client,
+    /// Burns this process knows about, keyed by intent digest. The submitter records them.
+    burns: Arc<Mutex<Vec<RecordedBurn>>>,
+    /// Last capability probe and when it ran.
+    probe: Arc<Mutex<Probe>>,
 }
 
 impl LiveCircleRail {
@@ -86,7 +93,69 @@ impl LiveCircleRail {
             .user_agent("orbitra-rail-cctp/0.1.0")
             .build()
             .map_err(|e| format!("reqwest client build: {e}"))?;
-        Ok(Self { cfg, http })
+        Ok(Self {
+            cfg,
+            http,
+            burns: Arc::default(),
+            probe: Arc::default(),
+        })
+    }
+
+    /// Record a burn attempt before/after submit. `tx_hash: None` marks a lost submit response:
+    /// any later prepare for the same intent digest is refused (`SecondBurn`).
+    pub fn record_burn(&self, digest: [u8; 32], tx_hash: Option<String>) {
+        let mut g = self.burns.lock().unwrap_or_else(|e| e.into_inner());
+        match g.iter_mut().find(|r| r.digest == digest) {
+            Some(r) => {
+                if r.tx_hash.is_none() {
+                    r.tx_hash = tx_hash;
+                }
+            }
+            None => g.push(RecordedBurn { digest, tx_hash }),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed_probe(&self, available: bool, at: u64) {
+        let mut caps = CircleRail::capabilities_fixture();
+        for c in &mut caps {
+            c.available = available;
+        }
+        *self.probe.lock().unwrap() = Some((caps, at));
+    }
+
+    /// Fail closed unless the route is a CCTP route, declared available and probed Healthy recently.
+    fn gate_route(&self, route: &RouteId, now: u64) -> Result<(), DomainError> {
+        CircleRail::require_cctp_route(route).map_err(|_| DomainError::Unavailable)?;
+        let g = self.probe.lock().unwrap_or_else(|e| e.into_inner());
+        let Some((caps, at)) = g.as_ref() else {
+            return Err(DomainError::Unavailable);
+        };
+        let cap = caps
+            .iter()
+            .find(|c| &c.route == route)
+            .ok_or(DomainError::Unavailable)?;
+        let health = CircleRail::route_health(Some((cap.available, *at)), now);
+        if CircleRail::usable(cap, health) {
+            Ok(())
+        } else {
+            Err(DomainError::Unavailable)
+        }
+    }
+
+    async fn ensure_route_usable(&self, route: &RouteId) -> Result<(), DomainError> {
+        let now = now_unix_secs();
+        let stale = {
+            let g = self.probe.lock().unwrap_or_else(|e| e.into_inner());
+            g.as_ref()
+                .is_none_or(|(_, at)| now.saturating_sub(*at) > CCTP_HEALTH_MAX_AGE_SECS)
+        };
+        if stale {
+            self.fetch_capabilities_live()
+                .await
+                .map_err(|_| DomainError::Unavailable)?;
+        }
+        self.gate_route(route, now)
     }
 
     async fn send_with_retry<F, Fut>(&self, mut make_req: F) -> Result<String, String>
@@ -220,7 +289,7 @@ impl LiveCircleRail {
             )
         };
         let checked_at = format_now_rfc3339();
-        Ok(vec![
+        let caps = vec![
             RouteCapability {
                 route: RouteId::CctpStellarSepoliaUsdcV1,
                 source: NetworkId::StellarTestnet,
@@ -245,10 +314,17 @@ impl LiveCircleRail {
                 reason,
                 checked_at,
             },
-        ])
+        ];
+        *self.probe.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((caps.clone(), now_unix_secs()));
+        Ok(caps)
     }
 
     pub async fn quote_live(&self, req: &QuoteRequest) -> Result<Quote, String> {
+        CircleRail::require_cctp_route(&req.route).map_err(|e| format!("{e:?}"))?;
+        self.ensure_route_usable(&req.route)
+            .await
+            .map_err(|_| "route not usable (unavailable or unhealthy)".to_owned())?;
         let (src, dst) = match req.route {
             RouteId::CctpStellarSepoliaUsdcV1 => (STELLAR_TESTNET_DOMAIN, SEPOLIA_DOMAIN),
             RouteId::CctpSepoliaStellarUsdcV1 => (SEPOLIA_DOMAIN, STELLAR_TESTNET_DOMAIN),
@@ -421,6 +497,14 @@ impl LiveCircleRail {
         let mut received_opt: Option<u128> = None;
         let mut fee_opt: Option<u128> = None;
         let mut observed_beneficiary = fallback_beneficiary.to_owned();
+        // Caller of receiveMessage is indexed topic[1] of the MessageReceived log.
+        let observed_caller = first_log
+            .get("topics")
+            .and_then(Value::as_array)
+            .and_then(|t| t.get(1))
+            .and_then(Value::as_str)
+            .map(str::to_ascii_lowercase)
+            .ok_or_else(|| "MessageReceived log missing caller topic".to_owned())?;
 
         if let Some(rcpt_logs) = rcpt.get("logs").and_then(Value::as_array) {
             for entry in rcpt_logs {
@@ -470,7 +554,7 @@ impl LiveCircleRail {
             amount_received,
             fee_executed,
             finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
-            forwarder: String::new(),
+            forwarder: observed_caller,
             outcome,
         }))
     }
@@ -518,13 +602,12 @@ impl LiveCircleRail {
             .ok_or("Iris message bytes missing or attestation shorter than 65 bytes")?;
         let bound = bind_attestation_to_message(&att, &raw_msg).map_err(|e| format!("{e:?}"))?;
         validate_message_route(&route, &bound).map_err(|e| format!("{e:?}"))?;
-        let observed_forwarder = hex_encode_prefixed(&bound.destination_caller);
         // Expected caller: the configured relayer (left-padded to 32 bytes) or zero (permissionless).
         let mut expected_caller = [0u8; 32];
         expected_caller[12..].copy_from_slice(&self.cfg.relayer_address);
-        let expected_forwarder = hex_encode_prefixed(&expected_caller);
+        let expected_forwarder = hex_encode_prefixed(&expected_caller).to_ascii_lowercase();
 
-        if let Some(mut recv) = if src_domain == STELLAR_TESTNET_DOMAIN {
+        if let Some(recv) = if src_domain == STELLAR_TESTNET_DOMAIN {
             self.query_sepolia_receive_log(
                 src_domain,
                 dst_domain,
@@ -541,7 +624,6 @@ impl LiveCircleRail {
             if expected_beneficiary.is_empty() {
                 return Err("missing expected CCTP beneficiary address".to_owned());
             }
-            recv.forwarder = observed_forwarder;
             let ctx = CircleObservationContext {
                 org_id: tx.org_id.clone(),
                 treasury_id: tx.org_id.clone(),
@@ -560,6 +642,8 @@ impl LiveCircleRail {
                 expected_forwarder,
                 max_fee: iris_fields.max_fee.unwrap_or_else(|| "0".to_owned()),
                 observed_at: tx.observed_at.clone(),
+                burn_balance: None,
+                residual_allowance: None,
             };
             return Ok(observe_circle(&ctx, &att, &recv).facts);
         }
@@ -611,6 +695,8 @@ impl RailV1 for LiveCircleRail {
         if self.cfg.vault_address == [0u8; 20] || self.cfg.reference_deposit_address == [0u8; 20] {
             return Err(DomainError::Unavailable);
         }
+        self.ensure_route_usable(&RouteId::CctpStellarSepoliaUsdcV1)
+            .await?;
         let now = now_unix_secs();
         let preparation_id = derive_uuid_from_parts(
             "cctp:prepare",
@@ -635,7 +721,8 @@ impl RailV1 for LiveCircleRail {
             reference_deposit: self.cfg.reference_deposit_address,
             expires_at: format_unix_rfc3339(now + 120),
         };
-        prepare_burn(&intent, &cfg, now)
+        let recorded = self.burns.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        prepare_burn_once(&intent, &cfg, now, &recorded)
             .map(|b| b.prepared)
             .map_err(|_| DomainError::Unavailable)
     }
@@ -652,6 +739,7 @@ impl FundingV1 for LiveCircleRail {
         if self.cfg.epoch == [0u8; 32] {
             return Err(DomainError::Unavailable);
         }
+        self.ensure_route_usable(&quote.route).await?;
         let org = parse_uuid_bytes(&quote.org_id).map_err(|_| DomainError::Unavailable)?;
         let snapshot_bytes =
             parse_hex32_bytes(&quote.snapshot).map_err(|_| DomainError::Unavailable)?;
@@ -1058,19 +1146,38 @@ mod tests {
                 "Content-Type: application/json\r\n",
                 "[{\"minimumFee\":1000}]",
             ),
+            http_json(
+                "200 OK",
+                "Content-Type: application/json\r\n",
+                "[{\"minimumFee\":1000}]",
+            ),
         ])
         .await;
-        let soroban = spawn_mock_http(vec![http_json(
-            "200 OK",
-            "Content-Type: application/json\r\n",
-            "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"healthy\"}}",
-        )])
+        let soroban = spawn_mock_http(vec![
+            http_json(
+                "200 OK",
+                "Content-Type: application/json\r\n",
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"healthy\"}}",
+            ),
+            http_json(
+                "200 OK",
+                "Content-Type: application/json\r\n",
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"healthy\"}}",
+            ),
+        ])
         .await;
-        let sepolia = spawn_mock_http(vec![http_json(
-            "200 OK",
-            "Content-Type: application/json\r\n",
-            "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0xaa36a7\"}",
-        )])
+        let sepolia = spawn_mock_http(vec![
+            http_json(
+                "200 OK",
+                "Content-Type: application/json\r\n",
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0xaa36a7\"}",
+            ),
+            http_json(
+                "200 OK",
+                "Content-Type: application/json\r\n",
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0xaa36a7\"}",
+            ),
+        ])
         .await;
 
         let rail = LiveCircleRail::new(CctpRpcConfig {
@@ -1276,6 +1383,7 @@ mod tests {
             iris_base_url: iris_url,
             sepolia_rpc_url: sepolia_url,
             vault_address: vault,
+            relayer_address: [0x11; 20],
             retry_delays: vec![Duration::from_millis(5)],
             ..CctpRpcConfig::default()
         })

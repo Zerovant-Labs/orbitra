@@ -38,6 +38,8 @@ fn sample_ctx(
         expected_forwarder: "0xfwd".into(),
         max_fee: max_fee.into(),
         observed_at: "2026-12-17T00:00:00Z".into(),
+        burn_balance: None,
+        residual_allowance: None,
     }
 }
 
@@ -258,4 +260,82 @@ fn set09_rejects_stale_quote_residual_approval_and_missing_burn() {
     assert!(require_burn_delta(10_000, 10_000, 10_000).is_err());
     assert!(require_burn_delta(10_000, 1, 10_000).is_err());
     assert!(require_burn_delta(5, 10, 5).is_err());
+}
+
+fn confirmed_recv(
+    a: &AttestationReceipt,
+    burned: &str,
+    received: &str,
+    fee: &str,
+) -> ReceiveMessageLog {
+    ReceiveMessageLog {
+        tx_id: "tx-dst-01".into(),
+        tx_hash: "0xcc".into(),
+        source_domain: STELLAR_TESTNET_DOMAIN,
+        destination_domain: SEPOLIA_DOMAIN,
+        nonce: a.nonce,
+        beneficiary: "dest".into(),
+        burned_amount: burned.into(),
+        amount_received: received.into(),
+        fee_executed: fee.into(),
+        finality_threshold: STANDARD_MIN_FINALITY_THRESHOLD,
+        forwarder: "0xfwd".into(),
+        outcome: Outcome::Confirmed,
+    }
+}
+
+fn dispute_code(out: &crate::observe::CircleObservationOutcome) -> Option<String> {
+    out.facts.iter().find_map(|f| match f {
+        RailFact::Dispute(i) => Some(i.code.clone()),
+        _ => None,
+    })
+}
+
+/// observe_circle must call the guards: removing any call makes one of these fail.
+#[test]
+fn fix_observe_enforces_fee_components_burn_delta_allowance_and_forwarder() {
+    let a = complete_iris_attestation();
+    let base = sample_ctx(
+        RouteId::CctpStellarSepoliaUsdcV1,
+        "dest",
+        "10000000",
+        "10000000",
+    );
+    // fee == gross with max_fee == gross: only reconcile_fee_components rejects it.
+    let out = observe_circle(&base, &a, &confirmed_recv(&a, "10000000", "0", "10000000"));
+    assert_eq!(dispute_code(&out).as_deref(), Some("CCTP_AMOUNT_MISMATCH"));
+    assert!(!out.facts.iter().any(|f| matches!(f, RailFact::Credit(_))));
+    // control: a sane fee still credits.
+    let ok = observe_circle(
+        &base,
+        &a,
+        &confirmed_recv(&a, "10000000", "9990000", "10000"),
+    );
+    assert!(ok.facts.iter().any(|f| matches!(f, RailFact::Credit(_))));
+
+    let good = confirmed_recv(&a, "10000000", "9990000", "10000");
+    let mut ctx = base.clone();
+    ctx.burn_balance = Some((20_000_000, 10_000_000));
+    ctx.residual_allowance = Some(0);
+    assert!(dispute_code(&observe_circle(&ctx, &a, &good)).is_none());
+    ctx.burn_balance = Some((20_000_000, 10_000_001));
+    assert_eq!(
+        dispute_code(&observe_circle(&ctx, &a, &good)).as_deref(),
+        Some("CCTP_BURN_DELTA_MISMATCH")
+    );
+    ctx.burn_balance = None;
+    ctx.residual_allowance = Some(1);
+    assert_eq!(
+        dispute_code(&observe_circle(&ctx, &a, &good)).as_deref(),
+        Some("CCTP_RESIDUAL_ALLOWANCE")
+    );
+
+    let mut empty_fwd = good.clone();
+    empty_fwd.forwarder = String::new();
+    let mut ctx_empty = base.clone();
+    ctx_empty.expected_forwarder = String::new();
+    assert_eq!(
+        dispute_code(&observe_circle(&ctx_empty, &a, &empty_fwd)).as_deref(),
+        Some("CCTP_FORWARDER_MISMATCH")
+    );
 }

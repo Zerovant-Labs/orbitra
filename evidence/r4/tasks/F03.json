@@ -23,7 +23,7 @@
     "observe.rs: bind_attestation_to_message (complete status, sha256(raw)==message_hash, nonce equal)",
     "prepare.rs: RecordedBurn, BurnLookup, lookup_burn, prepare_burn_once (digest is the identity; Original or Unknown both refuse a new burn)",
     "tests/e03/E03-A.rs: 4 tests f03_*",
-    "rpc.rs observe_live: extracts exact Iris message bytes, bind_attestation_to_message (hash and nonce), validate_message_route, observed destination_caller recorded as forwarder; any failure returns Err before a receipt is trusted",
+    "rpc.rs observe_live: extracts exact Iris message bytes, bind_attestation_to_message (hash and nonce), validate_message_route, (superseded by CCTPfix: forwarder is now the receive-log caller topic); any failure returns Err before a receipt is trusted",
     "observe.rs: ReceiveMessageLog.forwarder and CircleObservationContext.expected_forwarder; mismatch disputes CCTP_FORWARDER_MISMATCH (expected = configured relayer left-padded, zero if unset)",
     "lib.rs: RouteHealth, CCTP_HEALTH_MAX_AGE_SECS=300, CircleRail::route_health (stale/absent/future probe = Unknown), usable (available AND Healthy), require_cctp_route (LayerZero/Axelar -> UnsupportedRoute)",
     "tests: f03_observe_live_rejects_event_nonce_not_bound_to_message_bytes, f03_stale_or_missing_health_is_unknown_never_healthy, f03_capability_usable_needs_available_and_healthy_and_cctp_route_only, forwarder case in t013; rpc mock tests now use real v2 message bytes and 65-byte attestations (no assertion removed)"
@@ -102,5 +102,8 @@
     "reviewer": "independent L0 fork review of 605984a",
     "result": "PASS items: verify-worker E03 exit 0, cargo check, no new network/secrets, paths within packet+exceptions, amounts untouched. PARTIAL: enforcement and binding strength (below).",
     "approvalConditions": "F03 approved as library-level only. Not accepted as enforced until E06 follow-up lands."
-  }
+  },
+  "limitations": [
+    "Original claim that route_health/usable/require_cctp_route/lookup_burn/prepare_burn_once were enforced was wrong at F03 time: they had no non-test caller. CCTPfix wires them into LiveCircleRail quote/prepare/funding. prepare_burn (used directly by crates/api/src/rails.rs) now routes through prepare_burn_once with an empty recorded list, so burn-once is enforced for API callers only after L0 passes persisted burns (prepare_burn_once) or the live rail's record_burn is used"
+  ]
 }

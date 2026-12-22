@@ -4,9 +4,12 @@ use orbitra_rail_common::{
 };
 
 use crate::message::{
-    hex_encode_prefixed, parse_canonical_amount, sha256, SEPOLIA_DOMAIN, SEPOLIA_NATIVE_ASSET_ID,
-    SEPOLIA_USDC_ASSET_ID, STANDARD_MIN_FINALITY_THRESHOLD, STELLAR_NATIVE_ASSET_ID,
-    STELLAR_TESTNET_DOMAIN, STELLAR_USDC_ASSET_ID,
+    hex_encode_prefixed, parse_canonical_amount, sha256, CctpError, SEPOLIA_DOMAIN,
+    SEPOLIA_NATIVE_ASSET_ID, SEPOLIA_USDC_ASSET_ID, STANDARD_MIN_FINALITY_THRESHOLD,
+    STELLAR_NATIVE_ASSET_ID, STELLAR_TESTNET_DOMAIN, STELLAR_USDC_ASSET_ID,
+};
+use crate::prepare::{
+    reconcile_fee_components, require_allowance_cleared, require_burn_delta, FeeComponents,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +31,10 @@ pub struct CircleObservationContext {
     pub expected_forwarder: String,
     pub max_fee: String,
     pub observed_at: String,
+    /// Source-token balance (before, after) the burn. `Some` is enforced as exact gross; `None` means unobserved.
+    pub burn_balance: Option<(u64, u64)>,
+    /// Allowance still granted to the messenger after the burn. `Some(n)` must be 0; `None` means unobserved.
+    pub residual_allowance: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -210,7 +217,7 @@ fn check_observation(
     if recv.beneficiary != ctx.expected_beneficiary {
         return (Outcome::Failed, Some("CCTP_BENEFICIARY_MISMATCH"), None);
     }
-    if !recv.forwarder.eq_ignore_ascii_case(&ctx.expected_forwarder) {
+    if recv.forwarder.is_empty() || !recv.forwarder.eq_ignore_ascii_case(&ctx.expected_forwarder) {
         return (Outcome::Failed, Some("CCTP_FORWARDER_MISMATCH"), None);
     }
     if recv.finality_threshold < STANDARD_MIN_FINALITY_THRESHOLD {
@@ -222,6 +229,42 @@ fn check_observation(
     ) {
         (Ok(a), Ok(b)) if a == b => {}
         _ => return (Outcome::Failed, Some("CCTP_AMOUNT_MISMATCH"), None),
+    }
+    if let Ok(gross) = parse_canonical_amount(&recv.burned_amount) {
+        let gross = u64::try_from(gross).unwrap_or(u64::MAX);
+        if let Some((before, after)) = ctx.burn_balance {
+            if require_burn_delta(before, after, gross).is_err() {
+                return (Outcome::Failed, Some("CCTP_BURN_DELTA_MISMATCH"), None);
+            }
+        }
+        if let Some(residual) = ctx.residual_allowance {
+            if require_allowance_cleared(residual).is_err() {
+                return (Outcome::Failed, Some("CCTP_RESIDUAL_ALLOWANCE"), None);
+            }
+        }
+        // Fee components reconciled with checked math against the signed cap and gross.
+        let fee = parse_canonical_amount(&recv.fee_executed)
+            .ok()
+            .and_then(|f| u64::try_from(f).ok());
+        let cap = parse_canonical_amount(&ctx.max_fee)
+            .ok()
+            .and_then(|f| u64::try_from(f).ok());
+        match (fee, cap) {
+            (Some(provider), Some(cap)) => {
+                let comps = FeeComponents {
+                    provider,
+                    sponsor: 0,
+                };
+                match reconcile_fee_components(gross, comps, cap) {
+                    Err(CctpError::FeeBelowRequired { .. }) => {
+                        return (Outcome::Failed, Some("CCTP_FEE_EXCEEDED"), None)
+                    }
+                    Err(_) => return (Outcome::Failed, Some("CCTP_AMOUNT_MISMATCH"), None),
+                    Ok(_) => {}
+                }
+            }
+            _ => return (Outcome::Failed, Some("CCTP_AMOUNT_MISMATCH"), None),
+        }
     }
     match reconcile_fee_and_credit(
         ctx.route.clone(),
@@ -350,6 +393,8 @@ mod tests {
             expected_forwarder: "0xfwd".into(),
             max_fee: "50000".into(),
             observed_at: "2026-01-01T00:00:00Z".into(),
+            burn_balance: None,
+            residual_allowance: None,
         }
     }
 
