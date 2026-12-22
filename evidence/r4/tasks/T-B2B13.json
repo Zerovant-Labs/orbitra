@@ -1,0 +1,52 @@
+{
+ "task": "T-B2B13",
+ "lane": "E06",
+ "mode": "LOCAL",
+ "status": "LOCAL_ONLY_TRIAL_PENDING",
+ "liveProof": false,
+ "note": "local only, TRIAL pending, no live proof; gate start-dependencies waived by D-071/D-072, not verified",
+ "changedPaths": [
+  "crates/api/src/b08.rs",
+  "tests/e06/E06-D.rs"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test --locked -p orbitra-api b2b_13",
+   "result": "pass: test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 144 filtered out; finished in 0.00s"
+  },
+  {
+   "cmd": "cargo clippy --locked -p orbitra-api --all-targets -- -D warnings",
+   "result": "pass"
+  },
+  {
+   "cmd": "mutation check: second release allowed",
+   "result": "fails under mutation: b2b_13_cancel_before_handoff_releases_capacity_exactly_once; restored"
+  },
+  {
+   "cmd": "mutation check: unknown submission released without proof",
+   "result": "fails under mutation: b2b_13_after_handoff_only_a_finalized_failure_releases; restored"
+  },
+  {
+   "cmd": "mutation check: finance acceptance ignores the dispute",
+   "result": "fails under mutation: b2b_13_dispute_after_dispatch_holds_finance_and_keeps_beneficiary_rights; restored"
+  }
+ ],
+ "reasonCodes": [
+  "InsufficientCapacity",
+  "NoProof",
+  "Irreversible",
+  "AlreadyReleased",
+  "WrongStage",
+  "DisputeOpen",
+  "NoDispute",
+  "DutyConflict"
+ ],
+ "limits": [
+  "UnusedProof is a typed assertion by the caller; the service must derive it from persisted signing state or a finalized transaction",
+  "stage text is not shown in a user interface yet",
+  "pure rule logic: not wired to an API handler and not persisted; B08-service does both",
+  "no migration, no table or route change",
+  "deferred: development stage, external verification pending (independent reproduction, peer review, live proof)",
+  "verify-worker.sh E06 and workspace check run once at the end of the batch, see final report"
+ ]
+}

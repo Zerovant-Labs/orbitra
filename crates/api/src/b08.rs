@@ -826,3 +826,179 @@ pub fn confirm(
     }
     Ok(batch)
 }
+
+// ---- B2B-13: cancellation before handoff, dispute after dispatch --------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Capacity {
+    pub available: u128,
+    pub held: u128,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    Reserved,
+    /// The signed transaction may have left our control. No conclusive outcome is known.
+    SubmissionUnknown,
+    InFlight,
+    Funded,
+    /// The beneficiary outcome is proven on chain.
+    Settled,
+    Released,
+}
+
+impl Stage {
+    /// Text shown beside the cancel and dispute controls.
+    pub fn explain(self) -> &'static str {
+        match self {
+            Self::Reserved => "Nothing was sent. You can cancel and the reserved amount becomes available again.",
+            Self::SubmissionUnknown => "The payment may have been sent. It cannot be cancelled or sent again until its result is known.",
+            Self::InFlight => "The payment was sent and cannot be cancelled. A dispute holds finance acceptance and does not return the funds.",
+            Self::Funded => "The funds belong to the beneficiary at the destination. A dispute does not stop the beneficiary from using or reclaiming them.",
+            Self::Settled => "The payment is complete on chain. A dispute holds finance acceptance. A refund is a new payment.",
+            Self::Released => "The payment was cancelled before it was sent. The reserved amount was released.",
+        }
+    }
+}
+
+/// Positive evidence that the reservation was never spent. Absence of a transaction is not proof.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnusedProof {
+    /// No signed transaction was ever handed to a wallet, relayer or network.
+    NeverHandedOff,
+    /// The exact transaction finalized as failed.
+    FinalizedFailure,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaymentError {
+    InsufficientCapacity,
+    NoProof,
+    Irreversible,
+    AlreadyReleased,
+    WrongStage,
+    DisputeOpen,
+    NoDispute,
+    /// The person who opened the dispute cannot resolve it.
+    DutyConflict,
+}
+
+#[derive(Debug, Clone)]
+pub struct Payment {
+    amount: u128,
+    stage: Stage,
+    dispute_opened_by: Option<String>,
+}
+
+impl Payment {
+    pub fn reserve(cap: &mut Capacity, amount: u128) -> Result<Self, PaymentError> {
+        let left = cap.available.checked_sub(amount).filter(|_| amount > 0);
+        let (Some(available), Some(held)) = (left, cap.held.checked_add(amount)) else {
+            return Err(PaymentError::InsufficientCapacity);
+        };
+        *cap = Capacity { available, held };
+        Ok(Self {
+            amount,
+            stage: Stage::Reserved,
+            dispute_opened_by: None,
+        })
+    }
+
+    pub fn stage(&self) -> Stage {
+        self.stage
+    }
+
+    /// Release the reservation once, only against proof that matches the stage.
+    pub fn cancel(
+        &mut self,
+        cap: &mut Capacity,
+        proof: Option<UnusedProof>,
+    ) -> Result<(), PaymentError> {
+        match (self.stage, proof) {
+            (Stage::Released, _) => return Err(PaymentError::AlreadyReleased),
+            (Stage::InFlight | Stage::Funded | Stage::Settled, _) => {
+                return Err(PaymentError::Irreversible)
+            }
+            (Stage::Reserved, Some(UnusedProof::NeverHandedOff))
+            | (Stage::SubmissionUnknown, Some(UnusedProof::FinalizedFailure)) => {}
+            _ => return Err(PaymentError::NoProof),
+        }
+        let (Some(held), Some(available)) = (
+            cap.held.checked_sub(self.amount),
+            cap.available.checked_add(self.amount),
+        ) else {
+            return Err(PaymentError::InsufficientCapacity);
+        };
+        *cap = Capacity { available, held };
+        self.stage = Stage::Released;
+        Ok(())
+    }
+
+    /// Record possible handoff before any bytes leave. An open dispute stops it.
+    pub fn hand_off(&mut self) -> Result<(), PaymentError> {
+        if self.dispute_opened_by.is_some() {
+            return Err(PaymentError::DisputeOpen);
+        }
+        self.step(Stage::Reserved, Stage::SubmissionUnknown)
+    }
+
+    /// The source debit is final: the hold is spent and never returns to available.
+    pub fn debit_finalized(&mut self, cap: &mut Capacity) -> Result<(), PaymentError> {
+        let held = cap
+            .held
+            .checked_sub(self.amount)
+            .ok_or(PaymentError::InsufficientCapacity)?;
+        self.step(Stage::SubmissionUnknown, Stage::InFlight)?;
+        cap.held = held;
+        Ok(())
+    }
+
+    pub fn funded(&mut self) -> Result<(), PaymentError> {
+        self.step(Stage::InFlight, Stage::Funded)
+    }
+
+    /// Beneficiary execute or reclaim. Deliberately ignores the dispute: funded rights stay theirs.
+    pub fn beneficiary_settles(&mut self) -> Result<(), PaymentError> {
+        self.step(Stage::Funded, Stage::Settled)
+    }
+
+    fn step(&mut self, from: Stage, to: Stage) -> Result<(), PaymentError> {
+        if self.stage != from {
+            return Err(PaymentError::WrongStage);
+        }
+        self.stage = to;
+        Ok(())
+    }
+
+    /// The first opener stays on record.
+    pub fn dispute(&mut self, by: &str) -> Result<(), PaymentError> {
+        if self.stage == Stage::Released {
+            return Err(PaymentError::AlreadyReleased);
+        }
+        self.dispute_opened_by.get_or_insert_with(|| by.to_owned());
+        Ok(())
+    }
+
+    pub fn resolve_dispute(&mut self, investigator: &str) -> Result<(), PaymentError> {
+        match self.dispute_opened_by.as_deref() {
+            None => Err(PaymentError::NoDispute),
+            Some(by) if by == investigator || investigator.is_empty() => {
+                Err(PaymentError::DutyConflict)
+            }
+            Some(_) => {
+                self.dispute_opened_by = None;
+                Ok(())
+            }
+        }
+    }
+
+    pub fn finance_may_accept(&self) -> Result<(), PaymentError> {
+        if self.dispute_opened_by.is_some() {
+            return Err(PaymentError::DisputeOpen);
+        }
+        if self.stage != Stage::Settled {
+            return Err(PaymentError::WrongStage);
+        }
+        Ok(())
+    }
+}

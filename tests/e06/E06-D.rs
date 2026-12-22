@@ -4796,4 +4796,86 @@ mod b2b_b08 {
             Err(BatchError::RowCount)
         );
     }
+
+    #[test]
+    fn b2b_13_cancel_before_handoff_releases_capacity_exactly_once() {
+        let mut cap = Capacity {
+            available: 10,
+            held: 0,
+        };
+        let mut p = Payment::reserve(&mut cap, 6).unwrap();
+        let reserved = Capacity {
+            available: 4,
+            held: 6,
+        };
+        assert_eq!(cap, reserved);
+        assert_eq!(
+            Payment::reserve(&mut cap, 5).unwrap_err(),
+            PaymentError::InsufficientCapacity
+        );
+        assert_eq!(p.cancel(&mut cap, None), Err(PaymentError::NoProof));
+        assert_eq!(cap, reserved);
+        let proof = Some(UnusedProof::NeverHandedOff);
+        p.cancel(&mut cap, proof).unwrap();
+        let free = Capacity {
+            available: 10,
+            held: 0,
+        };
+        assert_eq!(cap, free);
+        assert_eq!(
+            p.cancel(&mut cap, proof),
+            Err(PaymentError::AlreadyReleased)
+        );
+        assert_eq!(cap, free);
+        assert_eq!(p.hand_off(), Err(PaymentError::WrongStage));
+    }
+
+    #[test]
+    fn b2b_13_after_handoff_only_a_finalized_failure_releases() {
+        let mut cap = Capacity {
+            available: 10,
+            held: 0,
+        };
+        let mut p = Payment::reserve(&mut cap, 6).unwrap();
+        p.hand_off().unwrap();
+        for proof in [None, Some(UnusedProof::NeverHandedOff)] {
+            assert_eq!(p.cancel(&mut cap, proof), Err(PaymentError::NoProof));
+        }
+        assert_eq!(cap.held, 6);
+        p.cancel(&mut cap, Some(UnusedProof::FinalizedFailure))
+            .unwrap();
+        assert_eq!(cap.available, 10);
+    }
+
+    #[test]
+    fn b2b_13_dispute_after_dispatch_holds_finance_and_keeps_beneficiary_rights() {
+        let mut cap = Capacity {
+            available: 10,
+            held: 0,
+        };
+        let mut p = Payment::reserve(&mut cap, 6).unwrap();
+        p.dispute("maker").unwrap();
+        assert_eq!(p.hand_off(), Err(PaymentError::DisputeOpen));
+        p.resolve_dispute("investigator").unwrap();
+        p.hand_off().unwrap();
+        p.debit_finalized(&mut cap).unwrap();
+        assert_eq!((cap.available, cap.held), (4, 0));
+        p.dispute("finance").unwrap();
+        assert_eq!(
+            p.cancel(&mut cap, Some(UnusedProof::FinalizedFailure)),
+            Err(PaymentError::Irreversible)
+        );
+        p.funded().unwrap();
+        p.beneficiary_settles().unwrap();
+        assert_eq!(p.finance_may_accept(), Err(PaymentError::DisputeOpen));
+        assert_eq!(
+            p.resolve_dispute("finance"),
+            Err(PaymentError::DutyConflict)
+        );
+        p.resolve_dispute("investigator").unwrap();
+        assert_eq!(p.finance_may_accept(), Ok(()));
+        assert_eq!((cap.available, cap.held), (4, 0));
+        assert!(Stage::InFlight.explain().contains("cannot be cancelled"));
+        assert!(Stage::Funded.explain().contains("beneficiary"));
+    }
 }
