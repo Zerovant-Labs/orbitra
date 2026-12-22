@@ -96,6 +96,9 @@ pub enum FactKind {
     ReservationReleased,
     SourcePrepared,
     SourceBroadcastLeased,
+    /// Finalized source-chain proof that the prepared transaction's deadline passed and it was never
+    /// submitted. The only exit for an assisted preparation, which has no contract hold to release.
+    SourceLapsed,
     Rail(RailFact),
     DeliveryDelayed,
     ReceiptReconciled {
@@ -726,6 +729,7 @@ fn try_apply_one(
         FactKind::ReservationReleased => apply_reservation_released(state, input),
         FactKind::SourcePrepared => apply_source_prepared(state, input),
         FactKind::SourceBroadcastLeased => apply_source_unknown(state, input),
+        FactKind::SourceLapsed => apply_source_lapsed(state, input),
         FactKind::DeliveryDelayed => apply_delivery_delayed(state, input),
         FactKind::ReceiptReconciled { actual, fee } => {
             apply_receipt_reconciled(state, input, *actual, *fee)
@@ -953,6 +957,28 @@ fn apply_proposal_cancelled(
         _ => Ok(StepResult::Conflict {
             code: "PROPOSAL_CANCEL_CONFLICT",
         }),
+    }
+}
+
+fn apply_source_lapsed(
+    state: &mut IntentAggregateState,
+    input: &ReducerInput,
+) -> Result<StepResult, ReduceError> {
+    let conflict = Ok(StepResult::Conflict {
+        code: "SOURCE_LAPSE_CONFLICT",
+    });
+    // A contract hold is released by the contract alone.
+    if !state.spec.assisted_funding || state.reservation.is_some() {
+        return conflict;
+    }
+    match state.source {
+        Some(AttemptState::Prepared) => {
+            state.source = None;
+            apply_proposal_expired(state, input)
+        }
+        None if state.proposal == ProposalState::Expired => Ok(StepResult::Duplicate),
+        None => Ok(StepResult::Defer),
+        _ => conflict,
     }
 }
 
@@ -2927,7 +2953,7 @@ const fn causal_rank(kind: &FactKind) -> u8 {
         FactKind::ReservationHeld => 4,
         FactKind::ReservationReleased => 5,
         FactKind::SourcePrepared => 6,
-        FactKind::SourceBroadcastLeased => 7,
+        FactKind::SourceBroadcastLeased | FactKind::SourceLapsed => 7,
         FactKind::Rail(RailFact::Source(tx)) => match tx.result {
             Outcome::Unknown => 7,
             Outcome::Pending => 8,

@@ -247,7 +247,9 @@ impl IntentProjection {
 
 #[derive(Clone, Debug)]
 pub enum ObserveFact {
-    OpeningBalance { amount: u128 },
+    OpeningBalance {
+        amount: u128,
+    },
     ProposalDraft,
     ProposalDenied,
     ProposalAwaitingApproval,
@@ -258,15 +260,34 @@ pub enum ObserveFact {
     ReservationReleased,
     SourcePrepared,
     SourceBroadcastLeased,
+    /// Finalized source-chain proof that the prepared transaction's deadline passed unsubmitted.
+    SourceLapsed,
     DeliveryDelayed,
-    ReceiptReconciled { actual: u128, fee: u128 },
+    ReceiptReconciled {
+        actual: u128,
+        fee: u128,
+    },
     ActionPending,
-    ActionFailed { attempt: u32, code: u16 },
-    RetryRequested { attempt: u32 },
-    ActionCompleted { attempt: u32, net: u128 },
-    RecoveryFunded { net: u128, funded_at: Time },
+    ActionFailed {
+        attempt: u32,
+        code: u16,
+    },
+    RetryRequested {
+        attempt: u32,
+    },
+    ActionCompleted {
+        attempt: u32,
+        net: u128,
+    },
+    RecoveryFunded {
+        net: u128,
+        funded_at: Time,
+    },
     RecoveryTimeout,
-    RecoveryReclaimed { beneficiary: String, net: u128 },
+    RecoveryReclaimed {
+        beneficiary: String,
+        net: u128,
+    },
     Rail(RailFact),
 }
 
@@ -1194,8 +1215,27 @@ fn try_apply_event(
                 _ => Ok(ApplyStep::Conflict("PROPOSAL_CANCEL_CONFLICT")),
             }
         }
-        ObserveFact::ProposalExpired => {
-            if proj.may_still_execute() {
+        ObserveFact::ProposalExpired | ObserveFact::SourceLapsed => {
+            if matches!(ev.fact, ObserveFact::SourceLapsed) {
+                // Assisted only: a contract hold is released by the contract alone.
+                if !proj.spec.assisted_funding || proj.reservation.is_some() {
+                    return Ok(ApplyStep::Conflict("SOURCE_LAPSE_CONFLICT"));
+                }
+                match proj.source {
+                    Some(AttemptState::Prepared) => {
+                        store
+                            .intents
+                            .get_mut(&ev.subject_id)
+                            .expect("checked")
+                            .source = None;
+                    }
+                    None if proj.proposal == ProposalStage::Expired => {
+                        return Ok(ApplyStep::Duplicate)
+                    }
+                    None => return Ok(ApplyStep::Defer),
+                    _ => return Ok(ApplyStep::Conflict("SOURCE_LAPSE_CONFLICT")),
+                }
+            } else if proj.may_still_execute() {
                 return Ok(ApplyStep::Defer);
             }
             match proj.proposal {
@@ -3039,7 +3079,7 @@ const fn causal_rank(fact: &ObserveFact) -> u8 {
         ObserveFact::ReservationHeld => 4,
         ObserveFact::ReservationReleased => 5,
         ObserveFact::SourcePrepared => 6,
-        ObserveFact::SourceBroadcastLeased => 7,
+        ObserveFact::SourceBroadcastLeased | ObserveFact::SourceLapsed => 7,
         ObserveFact::Rail(RailFact::Source(tx)) => match tx.result {
             Outcome::Unknown => 7,
             Outcome::Pending => 8,
@@ -3412,6 +3452,40 @@ pub(crate) mod rewind_tests {
             assert_ne!(store.intents[INTENT].proposal, ProposalStage::Authorized);
             assert!(store.verify_ledger_balanced(ORG, TREASURY));
         }
+    }
+
+    #[test]
+    fn assisted_prepared_expires_on_source_lapse_proof() {
+        let mut store = IndexerStore::default();
+        let mut assisted = spec();
+        assisted.assisted_funding = true;
+        store.register_intent(assisted).unwrap();
+        let mut events = vec![evm_event(100, "a", 9_000_000)];
+        for (n, fact) in [
+            ObserveFact::ProposalDraft,
+            ObserveFact::ProposalAwaitingApproval,
+            ObserveFact::ProposalAuthorized,
+            ObserveFact::SourcePrepared,
+            ObserveFact::ProposalExpired,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            events.push(ObserveEvent {
+                fact,
+                ..evm_event(101 + n as u64, "s", 0)
+            });
+        }
+        ingest(&mut store, &events, NOW).unwrap();
+        assert_eq!(store.intents[INTENT].proposal, ProposalStage::Authorized);
+        let lapsed = ObserveEvent {
+            fact: ObserveFact::SourceLapsed,
+            ..evm_event(110, "lapse", 0)
+        };
+        ingest(&mut store, &[lapsed], NOW).unwrap();
+        assert_eq!(store.intents[INTENT].proposal, ProposalStage::Expired);
+        assert_eq!(store.intents[INTENT].source, None);
+        assert!(store.verify_ledger_balanced(ORG, TREASURY));
     }
 
     #[test]

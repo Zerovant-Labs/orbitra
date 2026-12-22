@@ -978,6 +978,125 @@ async fn live_pg_b08_cancel_needs_proof_and_a_dispute_holds() {
     assert_eq!((st, v["state"].as_str()), (200, Some("RELEASED")), "{v}");
 }
 
+/// A wallet that rejects (or loses) a prepared dispatch leaves no attempt behind. Only the applied
+/// on-chain void of that intent proves the bytes can never execute.
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_b08_an_applied_void_releases_a_rejected_dispatch() {
+    let e = env(41).await;
+    let (sid, pid) = e.supplier().await;
+    let inv = e.invoice(&sid, "VD-1", "100").await;
+    let (st, a) = e.reserve(&inv, &pid, 1, "100", None).await;
+    assert_eq!(st, 201, "{a}");
+    let cancel = format!("/allocations/{}/cancel", a["id"].as_str().unwrap());
+    let intent = put_intent(&e, 1, Status::Reserved);
+    let (policy, account, quote) = (e.auth.new_uuid(), e.auth.new_uuid(), e.auth.new_uuid());
+    let (org, tre, admin, leg) = (&e.org, &e.tre, &e.admin.id, h(1));
+    let pool = e.backend.pg.as_ref().unwrap().pool().clone();
+    let addr = key(e.k, 12).1;
+    let sql = |q: String| {
+        let pool = pool.clone();
+        async move {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(q))
+                .execute(&pool)
+                .await
+                .expect("seed");
+        }
+    };
+    // Real shapes: other tests hydrate the whole database.
+    let rules = json!({"start": "2026-01-01T00:00:00Z", "end": "2027-01-01T00:00:00Z",
+        "asset": STELLAR_USDC_ASSET_ID, "routes": ["cctp-stellar-sepolia-usdc-v1"],
+        "beneficiaries": [], "actions": ["TRANSFER"], "perIntent": "100", "daily": "100",
+        "exposure": "100", "feeCap": "1", "nativeCap": "1", "minimum": "1", "threshold": 1,
+        "approvers": []});
+    sql(format!(
+        "INSERT INTO orb_policy_version (id, org_id, treasury_id, version, rules, digest, state) \
+         VALUES ('{policy}', '{org}', '{tre}', 1, '{rules}', '{leg}', 'ACTIVE'); \
+         INSERT INTO orb_account_binding (id, org_id, treasury_id, network, address, verified_at, enabled) \
+         VALUES ('{account}', '{org}', '{tre}', 'stellar:testnet', '{addr}', now(), true); \
+         INSERT INTO orb_quote (id, org_id, treasury_id, account_id, route, asset, gross, beneficiary, action, \
+           destination_asset, fee, fee_cap, native_asset, native_cap, minimum, expires_at, snapshot) \
+         VALUES ('{quote}', '{org}', '{tre}', '{account}', 'cctp-stellar-sepolia-usdc-v1', '{STELLAR_USDC_ASSET_ID}', 2, '0x1111111111111111111111111111111111111111', 'TRANSFER', '{STELLAR_USDC_ASSET_ID}', 0, 1, 'XLM', 1, 1, now() + interval '1 hour', '{leg}'); \
+         INSERT INTO orb_intent (id, org_id, treasury_id, quote_id, policy_id, proposer_id, nonce, digest, deadline, status, revision) \
+         VALUES ('{intent}', '{org}', '{tre}', '{quote}', '{policy}', '{admin}', '{leg}', '{leg}', now(), 'RESERVED', 0)"
+    ))
+    .await;
+    {
+        // The release persists the cache, so it must name the seeded rows.
+        let mut s = e.backend.store.write().unwrap();
+        let g = s.intents.get_mut(&intent).unwrap();
+        (g.intent.quote_id, g.intent.policy_id) = (quote.clone(), policy.clone());
+    }
+    // As both the cache and the store hold a preparation.
+    let prep = |phase: Phase, name: &'static str, applied: &'static str| {
+        let id = e.auth.new_uuid();
+        e.backend.store.write().unwrap().preparations.insert(
+            id.clone(),
+            PreparationRecord {
+                id: id.clone(),
+                org_id: org.clone(),
+                subject_id: intent.clone(),
+                treasury_id: tre.clone(),
+                phase,
+                signer: key(e.k, 12).1,
+                network: NetworkId::StellarTestnet,
+                nonce: h(3),
+                digest: leg.clone(),
+                unsigned_b64: String::new(),
+                expires_at: format_utc_rfc3339(NOW),
+                expires_at_secs: NOW,
+                tx_hash: None,
+                closed: false,
+                projection_state: applied.into(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: None,
+                action: crate::treasury::GovernanceAction::RevokePolicy {
+                    treasury_id: tre.clone(),
+                    policy_id: h(1),
+                    digest: leg.clone(),
+                },
+            },
+        );
+        sql(format!(
+            "INSERT INTO orb_preparation (id, org_id, subject_id, phase, signer, network, nonce, digest, \
+               unsigned_bytes, expires_at, projection_state) \
+             VALUES ('{id}', '{org}', '{intent}', '{name}', 's', 'stellar:testnet', '{id}', '\\x00', '\\x00', \
+               now(), '{applied}')"
+        ))
+    };
+    prep(Phase::Dispatch, "DISPATCH", "UNAPPLIED").await;
+    assert_eq!(e.post(&e.admin, &cancel, json!({})).await.0, 409);
+    // A void that is only prepared proves nothing.
+    prep(Phase::Void, "VOID", "UNAPPLIED").await;
+    assert_eq!(e.post(&e.admin, &cancel, json!({})).await.0, 409);
+    // The indexer applies the finalized void.
+    prep(Phase::Void, "VOID", "APPLIED").await;
+    e.backend
+        .store
+        .write()
+        .unwrap()
+        .intents
+        .get_mut(&intent)
+        .unwrap()
+        .intent
+        .status = Status::Cancelled;
+    let (st, v) = e.post(&e.admin, &cancel, json!({})).await;
+    assert_eq!(st, 200, "{v}");
+    // The void proves nothing about bytes prepared for another chain.
+    prep(Phase::Dispatch, "DISPATCH", "UNAPPLIED").await;
+    {
+        let mut s = e.backend.store.write().unwrap();
+        assert!(crate::b08::voided(&s, &intent));
+        s.preparations
+            .values_mut()
+            .find(|p| p.subject_id == intent && p.phase == Phase::Dispatch)
+            .unwrap()
+            .network = NetworkId::Eip15511155111;
+        assert!(!crate::b08::voided(&s, &intent));
+    }
+}
+
 #[tokio::test]
 async fn b08_routes_fail_closed_without_a_database() {
     assert_unavailable(&["orders", "invoice-batches"]).await;
