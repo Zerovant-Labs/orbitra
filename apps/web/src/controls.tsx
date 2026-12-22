@@ -1438,8 +1438,14 @@ export function NewPolicyView() {
   const isTestnet = state.mode === "TESTNET";
 
   // Ordered Rules fields: start, end, asset, routes, beneficiaries, actions, perIntent, daily, exposure, feeCap, nativeCap, minimum, threshold, approvers
-  const [start, setStart] = useState("2026-12-18T12:00:00Z");
-  const [end, setEnd] = useState("2026-12-29T12:00:00Z");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  useEffect(() => {
+    const now = Date.now();
+    const toIso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+    setStart((prev) => prev || toIso(now + 60_000));
+    setEnd((prev) => prev || toIso(now + 14 * 24 * 60 * 60 * 1000));
+  }, []);
   const [asset, setAsset] = useState<string>(FIXTURE_IDS.usdcStellarAsset);
   const [route, setRoute] = useState<RouteId>("cctp-stellar-sepolia-usdc-v1");
   const [beneficiary, setBeneficiary] = useState<string>(
