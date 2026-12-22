@@ -1352,6 +1352,58 @@ pub async fn fetch_sepolia_usdc_allowance(
     u128::from_str_radix(trimmed, 16).map_err(|_| "sepolia rpc result malformed".to_owned())
 }
 
+/// One rail per Soroban RPC URL so the pre-burn snapshot (held in the rail) outlives the request.
+static CCTP_RAILS: std::sync::Mutex<Vec<(String, LiveCircleRail)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Record the treasury's USDC balance before a CCTP burn is signed, keyed by preparation id. Soroban
+/// RPC has no historical reads, so without this snapshot a live observation can never check the burn
+/// delta. The caller must fail closed on Err.
+pub async fn snapshot_pre_burn(
+    cfg: &BackendConfig,
+    preparation_id: &str,
+    burner: &str,
+) -> Result<(), String> {
+    let rail = {
+        let mut g = CCTP_RAILS.lock().unwrap_or_else(|e| e.into_inner());
+        let url = &cfg.rails.soroban_rpc_url;
+        match g.iter().find(|(u, _)| u == url) {
+            Some((_, r)) => r.clone(),
+            None => {
+                let r = build_cctp_client(cfg)?;
+                g.push((url.clone(), r.clone()));
+                r
+            }
+        }
+    };
+    rail.snapshot_pre_burn_balance(preparation_id, burner).await
+}
+
+/// A burn is already recorded for this intent when any non-failed Stellar dispatch attempt exists.
+/// `Some(true)` = a prior attempt has no tx hash (outcome unknown), `Some(false)` = known burn.
+pub fn burn_already_recorded(agg: &IntentAggregate) -> Option<bool> {
+    let prior: Vec<_> = agg
+        .attempts
+        .iter()
+        .filter(|a| {
+            a.phase == Phase::Dispatch
+                && a.network == NetworkId::StellarTestnet
+                && a.state != AttemptState::FailedSource
+        })
+        .collect();
+    if prior.is_empty() {
+        return None;
+    }
+    let hashless = prior.iter().any(|a| {
+        !(matches!(a.state, AttemptState::Submitted | AttemptState::Finalized)
+            && agg
+                .chain_txs
+                .iter()
+                .any(|t| t.network == NetworkId::StellarTestnet))
+    });
+    Some(hashless)
+}
+
 /// Prior burn attempts for this intent, read from the persisted attempts (written at prepare,
 /// before any submit). A lost submit response leaves the attempt without a hash (tx None) so a
 /// retry is refused; only an attempt that definitively failed at the source is forgotten.

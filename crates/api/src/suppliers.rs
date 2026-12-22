@@ -19,7 +19,7 @@ use orbitra_rail_common::{
     NetworkId, Payee, PayeeChallengeInput, PayeeState, ProofKind, RevisePayeeInput, Role, Supplier,
     SupplierStatus, VerifyPayeeInput,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::auth::{
@@ -1897,7 +1897,7 @@ pub async fn decide_invoice(
     Ok(json_cached_response(StatusCode::OK, json))
 }
 
-/// Reserve part of an obligation for one payment leg. Used by the plan workflow, not routed here.
+/// Reserve part of an obligation for one payment leg (routed as POST .../invoices/{invoiceId}/allocations).
 /// A held or unaccepted earlier allocation blocks a new one; the payee must still be approvable.
 #[allow(clippy::too_many_arguments)]
 pub async fn reserve_allocation(
@@ -2039,6 +2039,24 @@ pub async fn mark_finance_pending(
     .await
 }
 
+fn dispatchable(
+    st: &SupplierState,
+    org_id: &str,
+    treasury_id: Option<&str>,
+    allocation_id: &str,
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    let a = st
+        .allocations
+        .get(allocation_id)
+        .filter(|a| a.org_id == org_id && treasury_id.is_none_or(|t| a.treasury_id == t))
+        .ok_or_else(|| ApiError::not_found(trace_id))?;
+    if a.state != AllocState::Held {
+        return Err(state_conflict(trace_id));
+    }
+    check_payee_approvable(st, org_id, &a.payee_id, trace_id)
+}
+
 /// Dispatch-time re-check: an approval bound to an allocation is stale once the destination changed
 /// (PAYEE_STALE) or the hold is gone (STATE_CONFLICT).
 pub async fn check_allocation_dispatchable(
@@ -2050,15 +2068,173 @@ pub async fn check_allocation_dispatchable(
     let store = supplier_store(backend);
     let mut st = store.lock().await;
     ensure_loaded(backend, &mut st, org_id, trace_id).await?;
-    let a = st
+    dispatchable(&st, org_id, None, allocation_id, trace_id)
+}
+
+/// Re-check at intent dispatch. An allocation is bound to an intent through its leg id, which equals the
+/// intent digest.
+/// shortcut: single-leg binding only, upgrade to plan leg ids when bindPlan lands. No allocation for the
+/// digest means the intent is not a supplier payment and nothing is checked; a bound allocation that is
+/// no longer held (released or accepted) or whose payee is stale blocks the dispatch.
+pub async fn check_dispatch_for_leg(
+    backend: &BackendState,
+    org_id: &str,
+    leg_id: &str,
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    let store = supplier_store(backend);
+    let mut st = store.lock().await;
+    ensure_loaded(backend, &mut st, org_id, trace_id).await?;
+    let bound: Vec<String> = st
         .allocations
-        .get(allocation_id)
-        .filter(|a| a.org_id == org_id)
-        .ok_or_else(|| ApiError::not_found(trace_id))?;
-    if a.state != AllocState::Held {
-        return Err(state_conflict(trace_id));
+        .values()
+        .filter(|a| a.org_id == org_id && a.leg_id == leg_id)
+        .map(|a| a.id.clone())
+        .collect();
+    for id in bound {
+        dispatchable(&st, org_id, None, &id, trace_id)?;
     }
-    check_payee_approvable(&st, org_id, &a.payee_id, trace_id)
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReserveAllocationInput {
+    #[serde(rename = "payeeId")]
+    payee_id: String,
+    #[serde(rename = "legId")]
+    leg_id: String,
+    #[serde(rename = "factId")]
+    fact_id: String,
+    amount: String,
+}
+
+#[derive(Serialize)]
+struct AllocationOut<'a> {
+    id: &'a str,
+    #[serde(rename = "invoiceId")]
+    invoice_id: &'a str,
+    #[serde(rename = "payeeId")]
+    payee_id: &'a str,
+    #[serde(rename = "legId")]
+    leg_id: &'a str,
+    #[serde(rename = "factId")]
+    fact_id: &'a str,
+    amount: String,
+    state: &'static str,
+}
+
+/// POST /treasuries/{treasuryId}/invoices/{invoiceId}/allocations: raise a held payment against an obligation.
+pub async fn reserve_allocation_route(
+    auth: &AuthState,
+    backend: &BackendState,
+    treasury_id: &str,
+    invoice_id: &str,
+    req: Request,
+    trace_id: &str,
+) -> Result<Response, ApiError> {
+    let ctx = auth_mutation(
+        auth,
+        backend,
+        req,
+        Permission::HumanWrite,
+        true,
+        Some(treasury_id),
+        trace_id,
+    )
+    .await?;
+    let org = ctx.session.user.org_id.clone();
+    check_treasury_exists(backend, &org, treasury_id, trace_id)?;
+    if !is_valid_uuid_v4(invoice_id) {
+        return Err(ApiError::invalid_request(trace_id));
+    }
+    let body: ReserveAllocationInput =
+        parse_json_body(&ctx.headers, &ctx.body_bytes, trace_id).await?;
+    let amount = crate::treasury::parse_canonical_amount(&body.amount)
+        .map_err(|_| ApiError::invalid_amount(trace_id))?;
+    if let Some(cached) = lookup_idem(auth, backend, &ctx, "reserveAllocation", trace_id)? {
+        return Ok(cached);
+    }
+    // Scope: the invoice must belong to the path treasury.
+    {
+        let store = supplier_store(backend);
+        let mut st = store.lock().await;
+        ensure_loaded(backend, &mut st, &org, trace_id).await?;
+        st.invoices
+            .get(invoice_id)
+            .filter(|i| i.org_id == org && i.treasury_id == treasury_id)
+            .ok_or_else(|| ApiError::not_found(trace_id))?;
+    }
+    let a = reserve_allocation(
+        auth,
+        backend,
+        &org,
+        invoice_id,
+        &body.payee_id,
+        &body.leg_id,
+        &body.fact_id,
+        amount,
+        &ctx.session.user.id,
+        trace_id,
+    )
+    .await?;
+    let json = serialize_json_str(
+        &AllocationOut {
+            id: &a.id,
+            invoice_id: &a.invoice_id,
+            payee_id: &a.payee_id,
+            leg_id: &a.leg_id,
+            fact_id: &a.fact_id,
+            amount: a.amount.to_string(),
+            state: a.state.as_str(),
+        },
+        trace_id,
+    )
+    .await?;
+    save_idem(
+        auth,
+        backend,
+        &ctx,
+        "reserveAllocation",
+        StatusCode::CREATED,
+        json.clone(),
+    );
+    Ok(json_cached_response(StatusCode::CREATED, json))
+}
+
+/// POST /treasuries/{treasuryId}/allocations/{allocationId}/dispatch-check: 200 when still dispatchable,
+/// PAYEE_STALE / STATE_CONFLICT otherwise. Never cached: a replayed check must see current state.
+pub async fn check_allocation_route(
+    auth: &AuthState,
+    backend: &BackendState,
+    treasury_id: &str,
+    allocation_id: &str,
+    req: Request,
+    trace_id: &str,
+) -> Result<Response, ApiError> {
+    let ctx = auth_mutation(
+        auth,
+        backend,
+        req,
+        Permission::Signer,
+        true,
+        Some(treasury_id),
+        trace_id,
+    )
+    .await?;
+    let org = ctx.session.user.org_id.clone();
+    check_treasury_exists(backend, &org, treasury_id, trace_id)?;
+    let store = supplier_store(backend);
+    let mut st = store.lock().await;
+    ensure_loaded(backend, &mut st, &org, trace_id).await?;
+    dispatchable(&st, &org, Some(treasury_id), allocation_id, trace_id)?;
+    drop(st);
+    let ack = orbitra_rail_common::Ack {
+        id: allocation_id.to_owned(),
+        accepted: true,
+    };
+    let json = serialize_json_str(&ack, trace_id).await?;
+    Ok(json_cached_response(StatusCode::OK, json))
 }
 
 /// Decisions of one treasury (optionally one invoice) in decision order with their invoice number, cut at

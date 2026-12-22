@@ -1188,6 +1188,19 @@ pub async fn prepare_intent(
     let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
     let expires_at = format_utc_rfc3339(expires_at_secs);
 
+    // Dispatch re-check for a supplier payment bound to this intent (allocation leg = intent digest):
+    // PAYEE_STALE when the destination changed, STATE_CONFLICT when the hold is gone. No allocation = no check.
+    if body.phase == Phase::Dispatch {
+        let digest = body.digest.clone();
+        crate::suppliers::check_dispatch_for_leg(
+            backend,
+            &ctx.session.user.org_id,
+            &digest,
+            trace_id,
+        )
+        .await?;
+    }
+
     let live_dispatch = if body.phase == Phase::Dispatch {
         let snap = {
             let s = backend.store.read().expect("backend read lock");
@@ -1275,6 +1288,16 @@ pub async fn prepare_intent(
                     },
                 )
                 .map_err(|f| f.into_api(trace_id))?;
+                // Record the burner's balance before anything is signed; fail closed if unreadable.
+                if snap.1.route == RouteId::CctpStellarSepoliaUsdcV1 {
+                    crate::rails::snapshot_pre_burn(
+                        &backend.config,
+                        &prep_id,
+                        &snap.3.treasury.contract,
+                    )
+                    .await
+                    .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+                }
             }
         }
         built
@@ -1560,6 +1583,19 @@ pub async fn prepare_intent(
                 }
             }
         };
+        // Burn once, atomically: the early check above read a snapshot, so two concurrent prepares can
+        // both pass it. Re-check under the write lock that also pushes the attempt.
+        if body.phase == Phase::Dispatch && quote.route == RouteId::CctpStellarSepoliaUsdcV1 {
+            let prior = s
+                .intents
+                .get(intent_id)
+                .and_then(crate::rails::burn_already_recorded);
+            match prior {
+                Some(true) => return Err(submission_unknown_err(trace_id)),
+                Some(false) => return Err(state_conflict(trace_id)),
+                None => {}
+            }
+        }
         let nonce = hex_prefixed(&sha256(
             format!("prepare:{intent_id}:{:?}:{prep_id}", body.phase).as_bytes(),
         ));
