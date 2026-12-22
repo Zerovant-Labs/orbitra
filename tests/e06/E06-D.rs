@@ -2320,6 +2320,430 @@ mod a66 {
         );
         let _ = AccountRow::clone;
     }
+    // ---- A68 / EVD-13: recipient-scoped share tokens strip private evidence ----
+
+    async fn share_req(
+        e: &Env,
+        method: reqwest::Method,
+        s: Option<&Sess>,
+        path: &str,
+        idem: &str,
+        body: Option<Value>,
+    ) -> (u16, Vec<(String, String)>, String) {
+        let mut r = e.c.request(method, format!("{}{path}", e.base));
+        if let Some(s) = s {
+            r = r
+                .header("Origin", ORIGIN)
+                .header("Cookie", &s.cookie)
+                .header(CSRF_HEADER, &s.csrf)
+                .header("idempotency-key", idem);
+        }
+        if let Some(b) = body {
+            r = r
+                .header("Content-Type", "application/json")
+                .body(b.to_string());
+        }
+        let resp = r.send().await.unwrap();
+        let st = resp.status().as_u16();
+        let hs = resp
+            .headers()
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_owned()))
+            .collect();
+        (st, hs, resp.text().await.unwrap())
+    }
+
+    fn receipt_digest_of(b: &BackendState, id: &str) -> String {
+        let s = b.store.read().unwrap();
+        crate::reports::receipt_digest(s.intents[id].receipt.as_ref().expect("receipt"))
+    }
+
+    #[tokio::test]
+    async fn evd_13_share_strips_private_evidence_and_denies_expired_revoked_and_guessed() {
+        let e = env().await;
+        let (sid, _pid) = supplier_and_payee(&e).await;
+        let inv_no = "INV-SECRET-9931";
+        let inv = invoice(&e, &sid, inv_no, "9900000").await;
+        let att = e.upload().await;
+        let (id, _fact, src_tx, dst_tx) = settled_leg(&e.backend, 7, true);
+        let digest = receipt_digest_of(&e.backend, &id);
+        let create = format!("/api/v1/treasuries/{TRE}/intents/{id}/shares");
+        let consent = "cccccccc-cccc-4ccc-8ccc-000000000001";
+        let body = |digest: &str, exp: u64, amount: bool| json!({"digest": digest, "expiresAt": iso(exp), "showAmount": amount, "consentId": consent});
+        let idem = "99999999-9999-4999-8999-000000000001";
+
+        // The documented digest is sha256 of the exact GET receipt body.
+        let (st, _, raw) = share_req(
+            &e,
+            reqwest::Method::GET,
+            Some(&e.op),
+            &format!("/api/v1/intents/{id}/receipt"),
+            idem,
+            None,
+        )
+        .await;
+        assert_eq!(st, 200);
+        assert_eq!(
+            format!(
+                "0x{}",
+                crate::auth::hex_lower(&crate::auth::sha256(raw.as_bytes()))
+            ),
+            digest
+        );
+
+        // authority: anonymous 401, auditor and admin 403 (operator only), unknown intent 404
+        let (st, _, _) = share_req(
+            &e,
+            reqwest::Method::POST,
+            None,
+            &create,
+            idem,
+            Some(body(&digest, NOW + 3600, true)),
+        )
+        .await;
+        assert_eq!(st, 401);
+        for s in [&e.aud, &e.admin] {
+            let (st, _, _) = share_req(
+                &e,
+                reqwest::Method::POST,
+                Some(s),
+                &create,
+                idem,
+                Some(body(&digest, NOW + 3600, true)),
+            )
+            .await;
+            assert_eq!(st, 403);
+        }
+        let ghost =
+            format!("/api/v1/treasuries/{TRE}/intents/bbbbbbbb-bbbb-4bbb-8bbb-000000000000/shares");
+        assert_eq!(
+            share_req(
+                &e,
+                reqwest::Method::POST,
+                Some(&e.op),
+                &ghost,
+                idem,
+                Some(body(&digest, NOW + 3600, true))
+            )
+            .await
+            .0,
+            404
+        );
+        // consent must bind the current receipt, and the lifetime must be future and bounded
+        assert_eq!(
+            share_req(
+                &e,
+                reqwest::Method::POST,
+                Some(&e.op),
+                &create,
+                idem,
+                Some(body(&h(0x01), NOW + 3600, true))
+            )
+            .await
+            .0,
+            409
+        );
+        for bad in [NOW - 1, NOW + 31 * 86_400] {
+            assert_eq!(
+                share_req(
+                    &e,
+                    reqwest::Method::POST,
+                    Some(&e.op),
+                    &create,
+                    idem,
+                    Some(body(&digest, bad, true))
+                )
+                .await
+                .0,
+                400
+            );
+        }
+
+        // create; replay with the same key returns the same token, a new key mints a different one
+        let (st, _, text) = share_req(
+            &e,
+            reqwest::Method::POST,
+            Some(&e.op),
+            &create,
+            idem,
+            Some(body(&digest, NOW + 3600, true)),
+        )
+        .await;
+        assert_eq!(st, 201, "{text}");
+        let made: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(made.as_object().unwrap().len(), 3);
+        let (rid, token) = (
+            made["receiptId"].as_str().unwrap().to_owned(),
+            made["token"].as_str().unwrap().to_owned(),
+        );
+        let (_, _, again) = share_req(
+            &e,
+            reqwest::Method::POST,
+            Some(&e.op),
+            &create,
+            idem,
+            Some(body(&digest, NOW + 3600, true)),
+        )
+        .await;
+        assert_eq!(again, text);
+        let (_, _, text_b) = share_req(
+            &e,
+            reqwest::Method::POST,
+            Some(&e.op),
+            &create,
+            "99999999-9999-4999-8999-000000000002",
+            Some(body(&digest, NOW + 3600, false)),
+        )
+        .await;
+        let made_b: Value = serde_json::from_str(&text_b).unwrap();
+        assert_ne!(made_b["token"], made["token"]);
+        assert_ne!(made_b["receiptId"], made["receiptId"]);
+
+        // public read: no cookie, no CSRF; only the approved projection, nothing from the payer's books
+        let verify = format!("/api/v1/public/receipts/{rid}/verify");
+        let (st, hs, shared) = share_req(
+            &e,
+            reqwest::Method::POST,
+            None,
+            &verify,
+            idem,
+            Some(json!({"token": token})),
+        )
+        .await;
+        assert_eq!(st, 200, "{shared}");
+        let p: Value = serde_json::from_str(&shared).unwrap();
+        assert_eq!(p["scope"], "RECEIPT_STATUS_AMOUNT");
+        assert_eq!(p["amount"], "9900000");
+        assert_eq!(p["scale"], 7);
+        assert!(hs
+            .iter()
+            .any(|(k, v)| k == "x-orbitra-disclosure" && v.contains("public chain")));
+        let meta = hs
+            .iter()
+            .map(|(k, v)| format!("{k}:{v}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let forbidden = [
+            inv_no,
+            att["digest"].as_str().unwrap(),
+            &inv,
+            &sid,
+            &id,
+            TRE,
+            ORG,
+            &src_tx,
+            &dst_tx,
+            &h(0xd7),
+            BENEF,
+            "explorer",
+            "etherscan",
+            "stellar.expert",
+            "https://",
+            "http://",
+            U_OP,
+            U_ADMIN,
+            consent,
+        ];
+        for f in forbidden {
+            assert!(!shared.contains(f), "shared bytes leak {f}");
+            assert!(!meta.contains(f), "shared metadata leaks {f}");
+        }
+        // the amount-free share omits asset, amount and scale
+        let (st, _, hidden) = share_req(
+            &e,
+            reqwest::Method::POST,
+            None,
+            &format!(
+                "/api/v1/public/receipts/{}/verify",
+                made_b["receiptId"].as_str().unwrap()
+            ),
+            idem,
+            Some(json!({"token": made_b["token"]})),
+        )
+        .await;
+        assert_eq!(st, 200);
+        let hv: Value = serde_json::from_str(&hidden).unwrap();
+        assert!(
+            hv.get("amount").is_none()
+                && hv.get("asset").is_none()
+                && hv["scope"] == "RECEIPT_STATUS"
+        );
+
+        // identifier guessing, wrong token, token of another share, malformed input: one indistinguishable 404
+        let codes = |t: &str| serde_json::from_str::<Value>(t).unwrap()["code"].clone();
+        let other_rid = made_b["receiptId"].as_str().unwrap();
+        let mut seen = Vec::new();
+        for (path, tok) in [
+            (
+                "/api/v1/public/receipts/bbbbbbbb-bbbb-4bbb-8bbb-123456789012/verify".to_owned(),
+                token.clone(),
+            ),
+            (verify.clone(), "0".repeat(64)),
+            (verify.clone(), made_b["token"].as_str().unwrap().to_owned()),
+            (
+                format!("/api/v1/public/receipts/{other_rid}/verify"),
+                token.clone(),
+            ),
+            (verify.clone(), "short".to_owned()),
+            (
+                "/api/v1/public/receipts/not-a-uuid/verify".to_owned(),
+                token.clone(),
+            ),
+        ] {
+            let (st, _, t) = share_req(
+                &e,
+                reqwest::Method::POST,
+                None,
+                &path,
+                idem,
+                Some(json!({"token": tok})),
+            )
+            .await;
+            assert_eq!(st, 404, "{path}");
+            seen.push(codes(&t));
+        }
+        assert!(seen.windows(2).all(|w| w[0] == w[1]));
+        // no body / extra field is rejected without leaking anything
+        assert_eq!(
+            share_req(
+                &e,
+                reqwest::Method::POST,
+                None,
+                &verify,
+                idem,
+                Some(json!({"token": token, "x": 1}))
+            )
+            .await
+            .0,
+            400
+        );
+
+        // revocation: authority, then every later read fails; repeat is harmless; unknown receipt 404
+        let del = format!("/api/v1/treasuries/{TRE}/shares/{rid}");
+        assert_eq!(
+            share_req(&e, reqwest::Method::DELETE, None, &del, idem, None)
+                .await
+                .0,
+            401
+        );
+        assert_eq!(
+            share_req(&e, reqwest::Method::DELETE, Some(&e.aud), &del, idem, None)
+                .await
+                .0,
+            403
+        );
+        let unknown =
+            format!("/api/v1/treasuries/{TRE}/shares/bbbbbbbb-bbbb-4bbb-8bbb-123456789012");
+        assert_eq!(
+            share_req(
+                &e,
+                reqwest::Method::DELETE,
+                Some(&e.op),
+                &unknown,
+                idem,
+                None
+            )
+            .await
+            .0,
+            404
+        );
+        assert_eq!(
+            share_req(
+                &e,
+                reqwest::Method::DELETE,
+                Some(&e.op),
+                &del,
+                "99999999-9999-4999-8999-000000000003",
+                None
+            )
+            .await
+            .0,
+            200
+        );
+        assert_eq!(
+            share_req(
+                &e,
+                reqwest::Method::DELETE,
+                Some(&e.op),
+                &del,
+                "99999999-9999-4999-8999-000000000004",
+                None
+            )
+            .await
+            .0,
+            200
+        );
+        assert_eq!(
+            share_req(
+                &e,
+                reqwest::Method::POST,
+                None,
+                &verify,
+                idem,
+                Some(json!({"token": token}))
+            )
+            .await
+            .0,
+            404
+        );
+        // the other share is untouched
+        assert_eq!(
+            share_req(
+                &e,
+                reqwest::Method::POST,
+                None,
+                &format!("/api/v1/public/receipts/{other_rid}/verify"),
+                idem,
+                Some(json!({"token": made_b["token"]}))
+            )
+            .await
+            .0,
+            200
+        );
+
+        // expiry: one second after expiresAt the read is denied
+        let (_, _, text_c) = share_req(
+            &e,
+            reqwest::Method::POST,
+            Some(&e.op),
+            &create,
+            "99999999-9999-4999-8999-000000000005",
+            Some(body(&digest, NOW + 600, true)),
+        )
+        .await;
+        let c: Value = serde_json::from_str(&text_c).unwrap();
+        let cpath = format!(
+            "/api/v1/public/receipts/{}/verify",
+            c["receiptId"].as_str().unwrap()
+        );
+        assert_eq!(
+            share_req(
+                &e,
+                reqwest::Method::POST,
+                None,
+                &cpath,
+                idem,
+                Some(json!({"token": c["token"]}))
+            )
+            .await
+            .0,
+            200
+        );
+        e.auth.advance_time_secs(601);
+        assert_eq!(
+            share_req(
+                &e,
+                reqwest::Method::POST,
+                None,
+                &cpath,
+                idem,
+                Some(json!({"token": c["token"]}))
+            )
+            .await
+            .0,
+            404
+        );
+    }
 }
 
 #[cfg(test)]
@@ -2512,5 +2936,107 @@ mod a67_incident_tests {
         pg.record_route_probe(org, &p2).await.unwrap();
         let h = pg.route_health(org, route, 7_101).await.unwrap();
         assert!(h.status == Health::Ok && h.dispatch_open);
+    }
+}
+
+#[cfg(test)]
+mod a68_share_pg_tests {
+    use crate::reports::ShareRec;
+
+    // EVD-13 against real PostgreSQL: the lookup matches the exact receipt id and token digest, hides
+    // expired and revoked rows, and the runtime role cannot read shares without the lookup.
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_a68_share_lookup_exact_digest_expiry_revoke() {
+        let url = std::env::var("ORBITRA_TEST_DATABASE_URL").expect("ORBITRA_TEST_DATABASE_URL");
+        let pg = crate::pg::PgStore::connect(&url).await.expect("connect");
+        pg.ensure_schema().await.expect("schema");
+        pg.ensure_schema().await.expect("0013 is idempotent");
+        let org = "00000000-0000-4000-8000-0000000a6801";
+        let tre = "00000000-0000-4000-8000-0000000a6802";
+        let (rid, other) = (
+            "00000000-0000-4000-8000-0000000a6803",
+            "00000000-0000-4000-8000-0000000a6804",
+        );
+        let dig = format!("0x{}", "68".repeat(32));
+        sqlx::query("INSERT INTO orb_organization (id,name,created_at) VALUES ($1::uuid,'a68',now()) ON CONFLICT DO NOTHING")
+            .bind(org).execute(pg.pool()).await.unwrap();
+        let rec = ShareRec {
+            receipt_id: rid.to_owned(),
+            org_id: org.to_owned(),
+            treasury_id: tre.to_owned(),
+            intent_id: "00000000-0000-4000-8000-0000000a6805".to_owned(),
+            token_digest: dig.clone(),
+            actor_id: "00000000-0000-4000-8000-0000000a6806".to_owned(),
+            consent_id: "00000000-0000-4000-8000-0000000a6807".to_owned(),
+            projection: serde_json::json!({"status": "COMPLETED", "scope": "RECEIPT_STATUS"}),
+            created_at_secs: 1_000,
+            expires_at_secs: 2_000,
+            revoked: false,
+        };
+        pg.insert_share(&rec).await.unwrap();
+        let hit = pg
+            .lookup_share(rid, &dig, 1_500)
+            .await
+            .unwrap()
+            .expect("exact match");
+        assert!(hit.contains("RECEIPT_STATUS") && !hit.contains(tre));
+        assert!(pg
+            .lookup_share(rid, &format!("0x{}", "69".repeat(32)), 1_500)
+            .await
+            .unwrap()
+            .is_none());
+        assert!(pg.lookup_share(other, &dig, 1_500).await.unwrap().is_none());
+        assert!(
+            pg.lookup_share(rid, &dig, 2_000).await.unwrap().is_none(),
+            "expiry is exclusive"
+        );
+        // the runtime role sees nothing without the lookup, even inside the tenant
+        let mut tx = pg.pool().begin().await.unwrap();
+        sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+            .bind(org)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("SET LOCAL ROLE orbitra_runtime")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM orb_share")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(n, 1, "tenant read stays scoped to its org");
+        sqlx::query("SELECT set_config('orbitra.org', '', true)")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM orb_share")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(n, 0, "no tenant-wide public read");
+        tx.commit().await.unwrap();
+        // revocation is scoped to its treasury and sticks
+        assert!(!pg
+            .revoke_share(
+                org,
+                "00000000-0000-4000-8000-0000000a68ff",
+                rid,
+                rec.actor_id.as_str(),
+                1_600
+            )
+            .await
+            .unwrap());
+        assert!(pg.lookup_share(rid, &dig, 1_601).await.unwrap().is_some());
+        assert!(pg
+            .revoke_share(org, tre, rid, rec.actor_id.as_str(), 1_602)
+            .await
+            .unwrap());
+        assert!(pg
+            .revoke_share(org, tre, rid, rec.actor_id.as_str(), 1_700)
+            .await
+            .unwrap());
+        assert!(pg.lookup_share(rid, &dig, 1_603).await.unwrap().is_none());
     }
 }
