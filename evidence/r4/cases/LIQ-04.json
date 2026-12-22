@@ -1,0 +1,8 @@
+{
+ "case": "LIQ-04",
+ "task": "T-LIQ04",
+ "test": "liq04_refund_once_source_only",
+ "result": "pass local",
+ "local_only": true,
+ "live": false
+}
