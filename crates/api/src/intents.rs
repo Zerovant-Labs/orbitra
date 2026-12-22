@@ -1407,8 +1407,8 @@ pub async fn prepare_intent(
                         {
                             return Err(state_conflict(trace_id));
                         }
-                        // The contract needs the proposer's signature too, so let an operator
-                        // proposer be the source account and sign once.
+                        // The contract needs the proposer's signature too, so an operator
+                        // proposer is the source account and signs once.
                         let signer = t_row
                             .operators
                             .iter()
@@ -1417,6 +1417,9 @@ pub async fn prepare_intent(
                             .or_else(|| t_row.admins.first())
                             .cloned()
                             .unwrap_or_else(|| ctx.session.user.wallet.clone());
+                        if signer != agg.bound.proposer {
+                            return Err(ApiError::proposer_cannot_reserve(trace_id));
+                        }
                         require_authorization_fresh(&s, agg, now, false)
                             .map_err(|f| f.into_api(trace_id))?;
                         let quote = s
@@ -3941,5 +3944,18 @@ mod tests {
         let url = format!("{local}/api/v1/intents/{int_id}/approvals");
         let (status, txt) = post(&admin, url, 405, void).await;
         assert!(status < 300, "void: {status} {txt}");
+
+        // A proposer that is not an operator cannot sign `reserve`: refuse before any RPC call.
+        {
+            let mut s = backend.store.write().unwrap();
+            let agg = s.intents.get_mut(&int_id).unwrap();
+            agg.intent.status = Status::Authorized;
+            agg.bound.proposer = "GAGENT".to_owned();
+        }
+        let reserve = format!(r#"{{"digest":"{digest}","phase":"RESERVE"}}"#);
+        let url = format!("{testnet}/api/v1/intents/{int_id}/prepare");
+        let (status, txt) = post(&admin, url, 406, reserve).await;
+        assert_eq!(status, 422, "reserve: {txt}");
+        assert!(txt.contains("not a treasury operator"), "reserve: {txt}");
     }
 }

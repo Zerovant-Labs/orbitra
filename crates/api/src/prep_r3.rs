@@ -1969,6 +1969,7 @@ mod tests {
             let mut s = backend.store.write().unwrap();
             let agg = s.intents.get_mut(intent_id).unwrap();
             agg.intent.status = orbitra_rail_common::Status::Authorized;
+            agg.bound.proposer = op_g.clone(); // only an operator proposer can reserve
             agg.approvals.insert(
                 user_id.to_owned(),
                 orbitra_rail_common::Approval {

@@ -1489,7 +1489,14 @@ impl IntentV2 {
         Ok(sha256(&self.preimage()?))
     }
 
-    /// Digest for signing: like [`Self::digest_v2`] but rejects legs not at positions `0..n`,
+    /// The policy contract accepts one leg paying `0x01 || base.beneficiary`: rails pay that
+    /// address alone. The encoding keeps `MAX_LEGS` for when a rail splits.
+    fn pays_only_beneficiary(&self) -> bool {
+        matches!(&self.legs[..], [l] if l.beneficiary.split_first()
+            == Some((&1, &self.base.beneficiary[..])))
+    }
+
+    /// Digest for signing: like [`Self::digest_v2`] but rejects legs the contract refuses,
     /// so one leg set has exactly one signable encoding.
     pub fn signable_digest(&self) -> Result<B32, IntentError> {
         if self
@@ -1502,11 +1509,28 @@ impl IntentV2 {
                 "legs not in canonical position order",
             ));
         }
+        if !self.pays_only_beneficiary() {
+            return Err(IntentError::InvalidRequest(
+                "need one leg paying the intent beneficiary",
+            ));
+        }
         self.digest_v2()
     }
 
-    /// Mechanical pre-dispatch denial, in the order of the reference serializer.
+    /// Mechanical pre-dispatch denial: the reference serializer's checks, then the contract's
+    /// single-leg rule.
     pub fn deny_reason(
+        &self,
+        now: u64,
+        asset_dest_scale: u8,
+        expected_network_hash: &B32,
+    ) -> Option<&'static str> {
+        self.reference_deny_reason(now, asset_dest_scale, expected_network_hash)
+            .or_else(|| (!self.pays_only_beneficiary()).then_some("INVALID_REQUEST"))
+    }
+
+    /// Encoding-level checks in the order of the reference serializer (golden vectors).
+    fn reference_deny_reason(
         &self,
         now: u64,
         asset_dest_scale: u8,
@@ -1842,7 +1866,11 @@ mod v2_tests {
                 J::S(s) => Some(s.as_str()),
                 _ => panic!(),
             };
-            assert_eq!(v2.deny_reason(now, scale, &net), want, "{id} deny");
+            assert_eq!(
+                v2.reference_deny_reason(now, scale, &net),
+                want,
+                "{id} deny"
+            );
             if let J::S(v1) = c.get_opt("v1Digest") {
                 // v1 stays byte-identical and differs from v2.
                 assert_eq!(format_hex32(&v2.base.digest().unwrap()), *v1, "{id} v1");
@@ -1909,14 +1937,14 @@ mod v2_tests {
         let base = intent(golden().get("cases").a()[0].get("intent"));
         let net = base.base.network_hash;
         let now = base.quote_valid_until - 10;
-        let deny = |m: &IntentV2| m.deny_reason(now, 6, &net);
+        let deny = |m: &IntentV2| m.reference_deny_reason(now, 6, &net);
         assert_eq!(deny(&base), None);
         // quote expiry boundary: now == valid_until ok, +1 stale (deadline moved out of the way)
         let mut m = base.clone();
         m.base.deadline = u64::MAX;
-        assert_eq!(m.deny_reason(m.quote_valid_until, 6, &net), None);
+        assert_eq!(m.reference_deny_reason(m.quote_valid_until, 6, &net), None);
         assert_eq!(
-            m.deny_reason(m.quote_valid_until + 1, 6, &net),
+            m.reference_deny_reason(m.quote_valid_until + 1, 6, &net),
             Some("STALE_QUOTE")
         );
         for (name, want, f) in [
@@ -2024,8 +2052,27 @@ mod v2_tests {
     fn signable_digest_rejects_unordered_legs() {
         let g = golden();
         let cases = g.get("cases").a();
-        let ok = intent(cases[0].get("intent"));
+        let mut ok = intent(cases[0].get("intent"));
+        assert!(ok.signable_digest().is_err(), "multi-leg");
+        ok.legs.truncate(1);
+        assert!(ok.signable_digest().is_err(), "other payee");
+        ok.legs[0].beneficiary = [&[1u8][..], &ok.base.beneficiary].concat();
+        ok.legs[0].payee_version_digest = ok.payee_version_digest;
+        ok.legs[0].network = "eip155:11155111".into();
+        ok.legs[0].value = 10_000;
         assert_eq!(ok.signable_digest().unwrap(), ok.digest_v2().unwrap());
+        let (now, net) = (ok.quote_valid_until, ok.base.network_hash);
+        ok.base.deadline = now + 1;
+        assert_eq!(ok.deny_reason(now, ok.dest_scale, &net), None);
+        ok.legs.push(ok.legs[0].clone());
+        ok.legs[1].position = 1;
+        ok.legs[0].value = 5_000;
+        ok.legs[1].value = 5_000;
+        assert_eq!(ok.reference_deny_reason(now, ok.dest_scale, &net), None);
+        assert_eq!(
+            ok.deny_reason(now, ok.dest_scale, &net),
+            Some("INVALID_REQUEST")
+        );
         let bad = intent(
             cases
                 .iter()
@@ -2048,7 +2095,7 @@ mod v2_tests {
         let mut m = base.clone();
         m.legs[2].position = 4; // hole at 2..4
         assert_eq!(
-            m.deny_reason(0, 6, &base.base.network_hash),
+            m.reference_deny_reason(0, 6, &base.base.network_hash),
             Some("INVALID_REQUEST")
         );
         let mut m = base.clone();
@@ -2056,7 +2103,7 @@ mod v2_tests {
         m.base.minimum = i128::MAX;
         m.provider_fee_ceiling = 1;
         assert_eq!(
-            m.deny_reason(0, 6, &base.base.network_hash),
+            m.reference_deny_reason(0, 6, &base.base.network_hash),
             Some("INVALID_AMOUNT")
         );
     }
