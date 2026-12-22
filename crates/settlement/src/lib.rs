@@ -215,6 +215,8 @@ pub struct IntentAggregateState {
     pub message_key: Option<Hash>,
     pub message_payload_hash: Option<Hash>,
     pub receipt_actual: Option<u128>,
+    /// Destination receipt event reference (tx id of the observed destination receipt); finality evidence.
+    pub receipt_event_ref: Option<String>,
     pub receipt_fee: Option<u128>,
     pub posted_receipt_actual: u128,
     pub funded_at: Option<u64>,
@@ -278,6 +280,7 @@ impl IntentAggregateState {
             message_key: None,
             message_payload_hash: None,
             receipt_actual: None,
+            receipt_event_ref: None,
             receipt_fee: None,
             posted_receipt_actual: 0,
             funded_at: None,
@@ -1712,6 +1715,7 @@ fn apply_rail_credit(
             state.posted_receipt_actual = actual;
         }
         state.receipt_actual = Some(actual);
+        state.receipt_event_ref = Some(receipt.tx_id.clone());
         state.receipt_fee = Some(fee);
         return Ok(StepResult::ConflictWithLedger {
             code: "RECEIPT_MISMATCH",
@@ -1721,6 +1725,7 @@ fn apply_rail_credit(
 
     state.receipt = ReceiptState::Received;
     state.receipt_actual = Some(actual);
+    state.receipt_event_ref = Some(receipt.tx_id.clone());
     state.receipt_fee = Some(fee);
     state.posted_receipt_actual = actual;
 
@@ -2948,9 +2953,13 @@ pub fn project_receipt_legs(
     if state.spec.beneficiary.is_empty() {
         return Err(ReduceError::InvalidInput("receipt leg beneficiary missing"));
     }
-    let finality = match (state.receipt, state.source_finalized_at) {
+    // Destination finality comes from the destination receipt event, never from source finality.
+    // No event reference => UNKNOWN, so receipt_legs_complete fails.
+    let finality = match (
+        state.receipt,
+        state.receipt_event_ref.as_deref().filter(|r| !r.is_empty()),
+    ) {
         (ReceiptState::Received, Some(_)) => ReceiptLegFinality::Final,
-        (ReceiptState::Received, None) => ReceiptLegFinality::Provisional,
         _ => ReceiptLegFinality::Unknown,
     };
     let leg_state = match (state.action, state.recovery.as_ref()) {

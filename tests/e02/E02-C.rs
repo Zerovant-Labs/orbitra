@@ -580,7 +580,7 @@ fn evd_02_leg_id_matches_independent_keccak_vectors() {
     use crate::project_receipt_legs;
     let mut state = make_funded_claim_state(12, 1_700_000_000, 990_000);
     state.message_key = Some(set07_hash(0x78));
-    state.source_finalized_at = Some(1_700_000_000);
+    state.receipt_event_ref = Some("0xdest-receipt-event".to_owned());
     let legs = project_receipt_legs(&state, Some(&GOLDEN_PLAN_DIGEST)).unwrap();
     assert_eq!(legs[0].leg_id, GOLDEN_LEG_0);
     assert_eq!(
@@ -606,6 +606,7 @@ fn set_07_post_rejects_negative_non_bridge_buckets_but_bridge_may_go_negative() 
         Bucket::Deposit,
         Bucket::Beneficiary,
         Bucket::Discrepancy,
+        Bucket::Bridge,
     ];
     let mut exercised = std::collections::BTreeSet::new();
     for bucket in [
@@ -615,6 +616,7 @@ fn set_07_post_rejects_negative_non_bridge_buckets_but_bridge_may_go_negative() 
         Bucket::Claim,
         Bucket::Deposit,
         Bucket::Beneficiary,
+        Bucket::Discrepancy,
     ] {
         for debit in &debits {
             let (mut ledger, [org_a, tre_a, _, _]) = set07_funded_pair();
@@ -630,20 +632,49 @@ fn set_07_post_rejects_negative_non_bridge_buckets_but_bridge_may_go_negative() 
                     7,
                 )],
             );
-            match r {
-                Err(LedgerError::InvalidBucketFlow { .. } | LedgerError::SameBucket(_)) => continue,
-                Err(LedgerError::Overdraw { bucket: b, .. }) => {
-                    assert_eq!(b, bucket);
-                    exercised.insert(format!("{bucket:?}"));
+            // Each pair must reach its intended guard: allowed flows hit the Overdraw guard, the rest the flow table.
+            if *debit == bucket {
+                assert!(
+                    matches!(r, Err(LedgerError::SameBucket(_))),
+                    "{debit:?}: {r:?}"
+                );
+                continue;
+            }
+            if crate::ledger::is_allowed_bucket_flow(debit, &bucket) {
+                match r {
+                    Err(LedgerError::Overdraw { bucket: b, .. }) => {
+                        assert_eq!(b, bucket);
+                        exercised.insert(format!("{debit:?}->{bucket:?}"));
+                    }
+                    other => panic!("expected Overdraw for {debit:?}->{bucket:?}, got {other:?}"),
                 }
-                other => panic!("expected Overdraw for {debit:?}->{bucket:?}, got {other:?}"),
+            } else {
+                assert!(
+                    matches!(r, Err(LedgerError::InvalidBucketFlow { .. })),
+                    "expected InvalidBucketFlow for {debit:?}->{bucket:?}, got {r:?}"
+                );
+                continue;
             }
             assert_eq!(ledger.entries().len(), before, "atomic: nothing committed");
         }
     }
-    assert!(
-        !exercised.is_empty(),
-        "at least one guarded bucket must be reachable: {exercised:?}"
+    let expected: std::collections::BTreeSet<String> = [
+        "Free->Held",
+        "Transit->Held",
+        "Fees->Transit",
+        "Discrepancy->Transit",
+        "Bridge->Transit",
+        "Deposit->Claim",
+        "Beneficiary->Claim",
+        "Free->Discrepancy",
+        "Bridge->Discrepancy",
+    ]
+    .iter()
+    .map(|x| (*x).to_owned())
+    .collect();
+    assert_eq!(
+        exercised, expected,
+        "every allowed flow into a guarded bucket reaches Overdraw"
     );
     // A22fix: Bridge->Free from an unfunded Bridge would mint Free; rejected, nothing committed.
     let (mut ledger, [org_a, tre_a, _, _]) = set07_funded_pair();
@@ -691,7 +722,7 @@ fn evd_02_single_leg_receipt_projects_one_complete_leg() {
     use orbitra_rail_common::{ReceiptLegFinality, ReceiptLegState};
     let mut state = make_funded_claim_state(8, 1_700_000_000, 990_000);
     state.message_key = Some(set07_hash(0x77));
-    state.source_finalized_at = Some(1_700_000_000);
+    state.receipt_event_ref = Some("0xdest-receipt-event".to_owned());
     let legs = project_receipt_legs(&state, Some(&GOLDEN_PLAN_DIGEST)).unwrap();
     assert_eq!(legs.len(), 1);
     assert_eq!(legs[0].net, "990000");
@@ -699,6 +730,17 @@ fn evd_02_single_leg_receipt_projects_one_complete_leg() {
     assert_eq!(legs[0].state, ReceiptLegState::Recoverable);
     assert_eq!(legs[0].finality, ReceiptLegFinality::Final);
     assert!(receipt_legs_complete(&legs));
+
+    // Destination finality needs the destination receipt event reference; source finality never substitutes.
+    let mut no_ref = state.clone();
+    no_ref.receipt_event_ref = None;
+    no_ref.source_finalized_at = Some(1_700_000_000);
+    let unref = project_receipt_legs(&no_ref, Some(&GOLDEN_PLAN_DIGEST)).unwrap();
+    assert_eq!(unref[0].finality, ReceiptLegFinality::Unknown);
+    assert!(!receipt_legs_complete(&unref));
+    no_ref.receipt_event_ref = Some(String::new());
+    let empty = project_receipt_legs(&no_ref, Some(&GOLDEN_PLAN_DIGEST)).unwrap();
+    assert!(!receipt_legs_complete(&empty));
 
     // Removing the event id, the beneficiary or the finality reference fails completeness.
     let mut no_event = state.clone();
@@ -964,4 +1006,56 @@ mod rel04 {
             "in-crate rows changed; update evidence/r4/cases/REL-04.json"
         );
     }
+}
+
+#[test]
+fn a22fix_negative_discrepancy_and_gas_exemption_guards() {
+    use crate::ledger::{AssetTotals, LedgerError};
+    // Negative discrepancy never reads as zero unresolved.
+    let neg = AssetTotals {
+        discrepancy: -5,
+        free: 5,
+        ..Default::default()
+    };
+    assert!(matches!(
+        neg.exposure("A"),
+        Err(LedgerError::ConservationViolation { .. })
+    ));
+    // Gas exemption only when Fees exactly offsets the Free deficit.
+    let gas = AssetTotals {
+        free: -5,
+        fees: 5,
+        ..Default::default()
+    };
+    assert!(!gas.free_overdrawn());
+    let off = AssetTotals {
+        free: -5,
+        fees: 3,
+        ..Default::default()
+    };
+    assert!(off.free_overdrawn());
+    // Discrepancy -> Free from an empty Discrepancy would mint spendable Free: refused and verify_conservation agrees.
+    use orbitra_rail_common::Bucket;
+    let (mut ledger, [org_a, tre_a, _, _]) = set07_funded_pair();
+    let before = ledger.entries().len();
+    let r = crate::ledger::post(
+        &mut ledger,
+        &[set07_posting(
+            &org_a,
+            &tre_a,
+            Bucket::Free,
+            Bucket::Discrepancy,
+            "5",
+            9,
+        )],
+    );
+    assert!(matches!(
+        r,
+        Err(LedgerError::Overdraw {
+            bucket: Bucket::Discrepancy,
+            ..
+        })
+    ));
+    assert_eq!(ledger.entries().len(), before);
+    ledger.verify_conservation().expect("conserved");
 }

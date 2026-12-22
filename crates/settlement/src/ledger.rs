@@ -170,7 +170,8 @@ impl AssetTotals {
         ]
         .iter()
         .all(|v| *v == 0);
-        self.free < 0 && !gas_only
+        // Fees must exactly offset the Free deficit: any other Free<0 shape is an overdraw.
+        self.free < 0 && !(gas_only && self.fees.checked_add(self.free) == Some(0))
     }
 
     pub fn is_balanced(&self) -> bool {
@@ -250,7 +251,7 @@ impl AssetTotals {
             observed,
             reserved,
             in_flight: pos(self.transit, "transit")?,
-            unresolved: u128::try_from(self.discrepancy).unwrap_or(0),
+            unresolved: pos(self.discrepancy, "discrepancy")?,
             settled,
             recovered: pos(self.claim, "claim")?,
             uncommitted: observed
@@ -340,6 +341,7 @@ impl LedgerState {
                 ("claim", totals.claim),
                 ("deposit", totals.deposit),
                 ("beneficiary", totals.beneficiary),
+                ("discrepancy", totals.discrepancy),
             ] {
                 if val < 0 {
                     return Err(LedgerError::ConservationViolation {
@@ -571,6 +573,7 @@ fn post_internal(
             (Bucket::Claim, totals.claim),
             (Bucket::Deposit, totals.deposit),
             (Bucket::Beneficiary, totals.beneficiary),
+            (Bucket::Discrepancy, totals.discrepancy),
         ] {
             if value < 0 {
                 return Err(LedgerError::Overdraw {
