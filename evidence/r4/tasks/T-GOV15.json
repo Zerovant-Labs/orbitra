@@ -1,0 +1,46 @@
+{
+ "task": "T-GOV15",
+ "mode": "LOCAL",
+ "generation": 1,
+ "baseSha": "9e5f253",
+ "branch": "work/TE01/g1",
+ "authority": {
+  "lease": "LOCAL_ONLY per D-070/D-071 prompt; lease file not independently read"
+ },
+ "status": "local only, TRIAL pending, no live proof",
+ "liveProof": false,
+ "unavailable": [
+  "TRIAL gate",
+  "separate reproduction by peer E08",
+  "C2 CI on final candidate",
+  "live/testnet proof"
+ ],
+ "assertion": "Two delegates share parent 100. Reserve 60 then reject 41, including parallel proposals with individual caps above 41.",
+ "initialGap": "Grants each had an independent cap; sibling delegates could together exceed a parent cap.",
+ "changedPaths": [
+  "contracts/stellar/treasury-policy/src/dispatch.rs",
+  "contracts/stellar/treasury-policy/src/lib.rs",
+  "contracts/stellar/treasury-policy/src/storage.rs",
+  "tests/e01/E01-B.rs"
+ ],
+ "design": "Reuses the T-GOV11 pool mechanism (commit 'GOV11'): a pool whose members are the two delegate agents is the shared parent cap. Reserve is a single read-check-write on one counter, so ordering of two proposals cannot overrun it (deterministic serial execution on Soroban; true parallelism is not modelled in the sim).",
+ "scale": "10x task numbers (parent 1000M, 600M then 410M) because of the fixture's minimum intent size.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy gov_15",
+   "result": "1 pass (covered by full run 45 pass)"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS"
+  }
+ ],
+ "mutationChecks": [
+  "see T-GOV11: pool charge removed killed"
+ ],
+ "openItems": [
+  "Grant remaining cap is still enforced separately (grant_reserve_amount); both checks apply.",
+  "No on-chain concurrency simulation beyond sequential calls."
+ ],
+ "supersededTests": "none"
+}
