@@ -1,0 +1,23 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "task": "AGT10",
+  "case": "AGT-10",
+  "result": "PASS (local only, research fixture)",
+  "status": "local only, TRIAL pending, no live proof",
+  "commands": [
+    "python3 -m json.tool tests/e07/AGT-10.json",
+    "ad hoc python evaluator of the 8 fixture cases (not committed)",
+    "bash scripts/verify-worker.sh E07"
+  ],
+  "expected": "wrong domain, replay, price+1, cumulative cap+1 and real-network URL denied; exact-cap allowed",
+  "actual": "8/8 cases match expected decisions",
+  "unavailable": [
+    "pnpm typecheck steps of verify-worker (node_modules missing, installing needs network)",
+    "any product implementation of x402 (none exists, none claimed)",
+    "separate peer reproduction",
+    "CI C2 gate"
+  ],
+  "mutationCheck": "not applicable: fixture-only; evaluator was not a product test",
+  "note": "No signer, no network. Adopting x402 needs separate scope decision."
+}
