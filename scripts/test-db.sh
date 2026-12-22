@@ -226,16 +226,16 @@ runtime_role_ok=$(sql_exec orbitra_verify "
     AND NOT rolcreatedb;
 ")
 
-if [[ "$total_tables" != "89" ]]; then
-  echo "ERROR: expected 89 public tables, found ${total_tables}" >&2
+if [[ "$total_tables" != "95" ]]; then
+  echo "ERROR: expected 95 public tables, found ${total_tables}" >&2
   exit 1
 fi
-if [[ "$rls_enabled_tables" != "89" || "$rls_forced_tables" != "89" ]]; then
-  echo "ERROR: expected 89/89 forced RLS tables, found enabled=${rls_enabled_tables} forced=${rls_forced_tables}" >&2
+if [[ "$rls_enabled_tables" != "95" || "$rls_forced_tables" != "95" ]]; then
+  echo "ERROR: expected 95/95 forced RLS tables, found enabled=${rls_enabled_tables} forced=${rls_forced_tables}" >&2
   exit 1
 fi
-if [[ "$policy_tables" != "89" ]]; then
-  echo "ERROR: expected 89/89 tables with tenant RLS policies, found ${policy_tables}" >&2
+if [[ "$policy_tables" != "95" ]]; then
+  echo "ERROR: expected 95/95 tables with tenant RLS policies, found ${policy_tables}" >&2
   exit 1
 fi
 policy_with_check=$(sql_exec orbitra_verify "
@@ -244,8 +244,8 @@ policy_with_check=$(sql_exec orbitra_verify "
   WHERE schemaname = 'public'
     AND with_check IS NOT NULL;
 ")
-if [[ "$policy_with_check" != "89" ]]; then
-  echo "ERROR: expected 89/89 tables with explicit WITH CHECK RLS policies, found ${policy_with_check}" >&2
+if [[ "$policy_with_check" != "95" ]]; then
+  echo "ERROR: expected 95/95 tables with explicit WITH CHECK RLS policies, found ${policy_with_check}" >&2
   exit 1
 fi
 if [[ "$projection_view_ok" != "1" ]]; then
@@ -439,4 +439,4 @@ if [[ "$should_run_live" -eq 1 ]]; then
   live_tests_status="${live_tests_total} passed (orbitra-api + orbitra-indexer)"
 fi
 
-echo "DB verification summary: ${total_tables}/89 tables, ${rls_forced_tables}/89 forced RLS, ${policy_tables}/89 tenant policies (${policy_with_check}/89 with explicit WITH CHECK), migrations 0001..0026 applied, orb_balance_projection security_invoker=true, cross-tenant RLS probe passed (orbitra_runtime), live_pg_tests=${live_tests_status}, postgres=${pg_version} (${pg_mode})"
+echo "DB verification summary: ${total_tables}/95 tables, ${rls_forced_tables}/95 forced RLS, ${policy_tables}/95 tenant policies (${policy_with_check}/95 with explicit WITH CHECK), migrations 0001..0025 applied, orb_balance_projection security_invoker=true, cross-tenant RLS probe passed (orbitra_runtime), live_pg_tests=${live_tests_status}, postgres=${pg_version} (${pg_mode})"

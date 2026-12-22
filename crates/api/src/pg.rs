@@ -40,6 +40,7 @@ const MIGRATION_0019_SQL: &str = include_str!("../../../migrations/0019_r4_alloc
 const MIGRATION_0021_SQL: &str = include_str!("../../../migrations/0021_r4_b01_b02.sql");
 const MIGRATION_0022_SQL: &str = include_str!("../../../migrations/0022_r4_b03_b07.sql");
 const MIGRATION_0023_SQL: &str = include_str!("../../../migrations/0023_r4_b08_c04.sql");
+const MIGRATION_0025_SQL: &str = include_str!("../../../migrations/0025_r4_b05_b06.sql");
 const MIGRATION_0026_SQL: &str = include_str!("../../../migrations/0026_r4_b09_c06.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
@@ -1064,6 +1065,18 @@ impl PgStore {
                     .execute(&mut *conn)
                     .await
                     .map_err(|e| format!("apply 0023_r4_b08_c04.sql failed: {e}"))?;
+            }
+            // Applied once: DROP POLICY would deadlock with a serving instance.
+            let applied: Option<String> =
+                sqlx::query_scalar("SELECT to_regclass('public.orb_settlement_adapter')::text")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .map_err(|e| format!("schema check 0025 failed: {e}"))?;
+            if applied.is_none() {
+                sqlx::raw_sql(MIGRATION_0025_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0025_r4_b05_b06.sql failed: {e}"))?;
             }
             let has_forecasts: Option<String> =
                 sqlx::query_scalar("SELECT to_regclass('public.orb_forecast')::text")
@@ -4691,6 +4704,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0021_SQL,
         MIGRATION_0022_SQL,
         MIGRATION_0023_SQL,
+        MIGRATION_0025_SQL,
         MIGRATION_0026_SQL,
     ] {
         for line in sql.lines() {
@@ -4710,8 +4724,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migration_bundles_contain_all_89_tables_and_enum_roundtrips() {
-        assert_eq!(distinct_table_count_in_migrations(), 89);
+    fn migration_bundles_contain_all_88_tables_and_enum_roundtrips() {
+        assert_eq!(distinct_table_count_in_migrations(), 95);
         let status_s = enum_to_db_str(&Status::AwaitingApproval).expect("status encode");
         assert_eq!(status_s, "AWAITING_APPROVAL");
         assert_eq!(

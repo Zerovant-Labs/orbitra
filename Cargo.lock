@@ -1934,6 +1934,7 @@ dependencies = [
  "orbitra-rail-cctp",
  "orbitra-rail-common",
  "orbitra-rail-layerzero",
+ "orbitra-settlement",
  "reqwest",
  "serde",
  "serde_json",
