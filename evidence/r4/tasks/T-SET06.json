@@ -1,0 +1,33 @@
+{
+ "task": "T-SET06",
+ "mode": "LOCAL",
+ "note": "local only, TRIAL pending, no live proof",
+ "lane": "E02",
+ "case": "SET-06",
+ "implementation": "resolve_leg in crates/settlement/src/ledger.rs",
+ "reasonCodes": "Applied legs ClosedLeg; retry xor reclaim on Rejected leg. 999-atom transfer is modelled as one-shot state only, not a token transfer",
+ "test": "set06_independent_legs_single_resolution",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-settlement",
+   "result": "44 passed"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-settlement --all-targets -- -D warnings",
+   "result": "clean"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E02",
+   "result": "exit 0"
+  }
+ ],
+ "mutationChecks": "set02 digest ignoring sponsor -> test fails; set06 Applied reopenable -> test fails; reverted",
+ "notDone": [
+  "OrbitraVaultV2.sol / ReferenceDepositV2.sol on-chain enforcement not changed (Rust-side model only)",
+  "integrated proof",
+  "separate reproduction / C2 CI",
+  "live"
+ ],
+ "sharedCommit": "Rust code+tests for SET02-14 and REL06 land in the T-SET02 commit; later commits are evidence only",
+ "migration": "additive types/functions; old readers untouched; no migration"
+}

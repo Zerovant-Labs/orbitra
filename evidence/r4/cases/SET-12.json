@@ -1,0 +1,7 @@
+{
+ "case": "SET-12",
+ "task": "T-SET12",
+ "result": "blocked",
+ "local_only": true,
+ "live": false
+}

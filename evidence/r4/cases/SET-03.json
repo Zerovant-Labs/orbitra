@@ -1,0 +1,8 @@
+{
+ "case": "SET-03",
+ "task": "T-SET03",
+ "test": "set03_leg_count_duplicates_network",
+ "result": "pass local (Rust model only)",
+ "local_only": true,
+ "live": false
+}

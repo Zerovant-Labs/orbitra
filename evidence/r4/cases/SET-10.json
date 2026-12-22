@@ -1,0 +1,8 @@
+{
+ "case": "SET-10",
+ "task": "T-SET10",
+ "test": "set10_sponsor_reserve_exhaust_self_pay",
+ "result": "pass local (Rust model only)",
+ "local_only": true,
+ "live": false
+}

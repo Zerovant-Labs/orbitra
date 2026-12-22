@@ -1209,3 +1209,263 @@ mod liq {
         assert_eq!(ok[0].2, Committed);
     }
 }
+
+// ---- Multi-leg plans (T-SET02..06,10,11,13,14, T-REL06) ----
+mod plans {
+    use crate::ledger::*;
+
+    fn leg(r: &str, a: LegAmount) -> Leg {
+        Leg {
+            recipient: r.into(),
+            network: "stellar-testnet".into(),
+            amount: a,
+        }
+    }
+    fn plan(legs: Vec<Leg>, sponsor: u128) -> SettlementPlan {
+        SettlementPlan {
+            asset: "USDC".into(),
+            legs,
+            fee_cap: 10,
+            sponsor_atoms: sponsor,
+        }
+    }
+    fn two() -> Vec<Leg> {
+        vec![
+            leg("a", LegAmount::Bps(6000)),
+            leg("b", LegAmount::Bps(4000)),
+        ]
+    }
+
+    #[test]
+    fn set02_edit_or_reorder_voids_approval() {
+        let p = plan(two(), 5);
+        let d = plan_digest(&p);
+        assert!(approval_valid(&d, &p).is_ok());
+        let mut swapped = p.clone();
+        swapped.legs.swap(0, 1);
+        assert_eq!(
+            approval_valid(&d, &swapped),
+            Err(PlanError::ApprovalDigestMismatch)
+        );
+        let mut sp = p.clone();
+        sp.sponsor_atoms += 1;
+        assert_eq!(
+            approval_valid(&d, &sp),
+            Err(PlanError::ApprovalDigestMismatch)
+        );
+        assert_ne!(plan_digest(&sp), d);
+    }
+
+    #[test]
+    fn set03_leg_count_duplicates_network() {
+        let n = "stellar-testnet";
+        assert!(validate_legs(&[leg("a", LegAmount::Fixed(1))], n).is_ok());
+        let five: Vec<Leg> = (0..5)
+            .map(|i| leg(&format!("r{i}"), LegAmount::Fixed(1)))
+            .collect();
+        assert!(validate_legs(&five, n).is_ok());
+        assert_eq!(validate_legs(&[], n), Err(PlanError::LegCount(0)));
+        let six: Vec<Leg> = (0..6)
+            .map(|i| leg(&format!("r{i}"), LegAmount::Fixed(1)))
+            .collect();
+        assert_eq!(validate_legs(&six, n), Err(PlanError::LegCount(6)));
+        assert_eq!(
+            validate_legs(&[leg("a", LegAmount::Fixed(0))], n),
+            Err(PlanError::ZeroAmount)
+        );
+        let dup = [leg("a", LegAmount::Fixed(1)), leg("a", LegAmount::Fixed(2))];
+        assert_eq!(validate_legs(&dup, n), Err(PlanError::DuplicateDestination));
+        assert_eq!(
+            validate_legs(&[leg("a", LegAmount::Fixed(1))], "other"),
+            Err(PlanError::WrongNetwork("stellar-testnet".into()))
+        );
+    }
+
+    #[test]
+    fn set04_fixed_then_bps() {
+        let mut legs = vec![leg("f", LegAmount::Fixed(11))];
+        legs.extend(two());
+        assert_eq!(allocate_legs(101, &legs).unwrap(), vec![11, 54, 36]);
+        assert_eq!(allocate_legs(10, &legs), Err(PlanError::FixedExceedsNet));
+        let bad = vec![
+            leg("a", LegAmount::Bps(6000)),
+            leg("b", LegAmount::Bps(3999)),
+        ];
+        assert_eq!(allocate_legs(100, &bad), Err(PlanError::BpsSum(9999)));
+    }
+
+    #[test]
+    fn set05_leg_ids_stable_and_order_bound() {
+        let p = plan(two(), 0);
+        let d = plan_digest(&p);
+        assert_ne!(plan_leg_id(&d, 0), plan_leg_id(&d, 1));
+        assert_eq!(plan_leg_id(&d, 0), plan_leg_id(&d, 0));
+        let mut r = p.clone();
+        r.legs.swap(0, 1);
+        let d2 = plan_digest(&r);
+        assert_ne!(plan_leg_id(&d, 0), plan_leg_id(&d2, 0));
+        assert_ne!(plan_leg_id(&d, 1), plan_leg_id(&d2, 1));
+    }
+
+    #[test]
+    fn set06_independent_legs_single_resolution() {
+        let (mut a, mut b, mut c) = (LegState::Applied, LegState::Applied, LegState::Rejected);
+        assert_eq!(resolve_leg(&mut a, true), Err(PlanError::ClosedLeg));
+        assert_eq!(resolve_leg(&mut b, false), Err(PlanError::ClosedLeg));
+        assert!(resolve_leg(&mut c, true).is_ok()); // retry wins
+        assert_eq!(resolve_leg(&mut c, false), Err(PlanError::ClosedLeg)); // reclaim loses
+        assert_eq!(
+            (a, b, c),
+            (LegState::Applied, LegState::Applied, LegState::Retried)
+        );
+        let mut pending = LegState::Pending;
+        assert_eq!(
+            resolve_leg(&mut pending, true),
+            Err(PlanError::LegNotRejected)
+        );
+    }
+
+    #[test]
+    fn set10_sponsor_reserve_exhaust_self_pay() {
+        let p = plan(two(), 7);
+        let mut s = Sponsorship {
+            allowance: 10,
+            ..Default::default()
+        };
+        s.reserve(&p).unwrap();
+        assert_eq!((s.allowance, s.reserved), (3, 7));
+        assert_eq!(s.reserve(&p), Err(PlanError::SponsorAlreadyReserved));
+        let mut ex = Sponsorship {
+            allowance: 6,
+            ..Default::default()
+        };
+        assert_eq!(ex.reserve(&p), Err(PlanError::SponsorExhausted));
+        assert_eq!(s.switch_to_self_pay(), 7);
+        assert_eq!(
+            (s.allowance, s.reserved, s.approved_digest.is_none()),
+            (10, 0, true)
+        );
+        assert_eq!(s.switch_to_self_pay(), 0); // released once
+    }
+
+    #[test]
+    fn set11_adapter_registry() {
+        let a = AdapterId {
+            address: "0xA".into(),
+            code_hash: "h1".into(),
+            version: 1,
+            operation: "deposit".into(),
+        };
+        let mut r = AdapterRegistry::default();
+        assert_eq!(r.can_dispatch(&a), Err(PlanError::AdapterNotRegistered));
+        r.register(&a);
+        assert!(r.can_dispatch(&a).is_ok());
+        let mut changed = a.clone();
+        changed.code_hash = "h2".into();
+        assert_eq!(r.can_dispatch(&changed), Err(PlanError::AdapterMismatch));
+        r.unregister(&a);
+        assert_eq!(r.can_dispatch(&a), Err(PlanError::AdapterNotRegistered));
+    }
+
+    #[test]
+    fn set13_action_outcome_checks() {
+        let ok = ActionObservation {
+            observed_shares: 100,
+            owner: "ben".into(),
+            pulled: 50,
+            residual_allowance: 0,
+        };
+        assert!(check_action_outcome(100, "ben", 50, &ok).is_ok());
+        let mut o = ok.clone();
+        o.observed_shares = 99;
+        assert_eq!(
+            check_action_outcome(100, "ben", 50, &o),
+            Err(PlanError::ShortOutput {
+                min: 100,
+                observed: 99
+            })
+        );
+        let mut o = ok.clone();
+        o.owner = "eve".into();
+        assert_eq!(
+            check_action_outcome(100, "ben", 50, &o),
+            Err(PlanError::WrongBeneficiary)
+        );
+        let mut o = ok.clone();
+        o.pulled = 49;
+        assert_eq!(
+            check_action_outcome(100, "ben", 50, &o),
+            Err(PlanError::PartialPull)
+        );
+        let mut o = ok;
+        o.residual_allowance = 1;
+        assert_eq!(
+            check_action_outcome(100, "ben", 50, &o),
+            Err(PlanError::ResidualAllowance)
+        );
+    }
+
+    #[test]
+    fn set14_amend_only_before_dispatch() {
+        let mut p = plan(two(), 0);
+        let old = plan_digest(&p);
+        let (nd, approvals) =
+            amend_plan(&mut p, vec![leg("c", LegAmount::Fixed(5))], false).unwrap();
+        assert_ne!(nd, old);
+        assert!(approvals.is_empty());
+        assert_eq!(
+            approval_valid(&old, &p),
+            Err(PlanError::ApprovalDigestMismatch)
+        );
+        assert_eq!(
+            amend_plan(&mut p, two(), true),
+            Err(PlanError::AmendAfterDispatch)
+        );
+    }
+
+    #[test]
+    fn rel06_exhaustive_conservation_and_bounds() {
+        // 1-5 legs, bps splits in 2500 steps, nets 0..=40 plus u128::MAX
+        let splits: [&[u32]; 5] = [
+            &[10000],
+            &[2500, 7500],
+            &[2500, 2500, 5000],
+            &[2500; 4],
+            &[2500, 2500, 2500, 1000, 1500],
+        ];
+        for s in splits {
+            let legs: Vec<Leg> = s
+                .iter()
+                .enumerate()
+                .map(|(i, b)| leg(&format!("r{i}"), LegAmount::Bps(*b)))
+                .collect();
+            for net in (0..=40u128).chain([u128::MAX, u128::MAX - 1, 10_000, 9_999]) {
+                let out = allocate_legs(net, &legs).unwrap();
+                assert_eq!(out.len(), s.len());
+                assert_eq!(
+                    out.iter()
+                        .fold(0u128, |a, v| a.checked_add(*v).expect("no overflow")),
+                    net
+                );
+            }
+        }
+        // mixed fixed + bps conserves too
+        for fixed in 0..=20u128 {
+            for net in fixed..=40 {
+                let mut legs = vec![leg("f", LegAmount::Fixed(fixed))];
+                legs.extend(two());
+                assert_eq!(allocate_legs(net, &legs).unwrap().iter().sum::<u128>(), net);
+            }
+        }
+        assert_eq!(
+            allocate_legs(
+                u128::MAX,
+                &[
+                    leg("f", LegAmount::Fixed(u128::MAX)),
+                    leg("g", LegAmount::Fixed(1))
+                ]
+            ),
+            Err(PlanError::Overflow)
+        );
+    }
+}
