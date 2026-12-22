@@ -1,0 +1,32 @@
+{
+ "task": "B03-screen",
+ "generation": 1,
+ "mode": "LOCAL",
+ "status": "local only, external verification pending",
+ "gateWaiver": "start gates waived for local work (D-072)",
+ "route": "/app/risk",
+ "commands": {
+  "pnpm --filter @orbitra/web typecheck": "pass",
+  "pnpm --filter @orbitra/web build": "pass",
+  "pnpm --filter @orbitra/web test": "pass 97/97 and 12/12 (after build)",
+  "bash scripts/verify-worker.sh E08": "exit 0"
+ },
+ "cases": {
+  "RISK-02": "OPEN: not replayed through the screen against a running service",
+  "RISK-03": "OPEN: not replayed through the screen against a running service",
+  "RISK-04": "OPEN: not replayed through the screen against a running service",
+  "RISK-05": "OPEN: not replayed through the screen against a running service",
+  "RISK-07": "OPEN: not replayed through the screen against a running service",
+  "RISK-08": "OPEN: not replayed through the screen against a running service",
+  "RISK-13": "OPEN: not replayed through the screen against a running service",
+  "RISK-15": "OPEN: not replayed through the screen against a running service"
+ },
+ "helperTests": "tests/e08/E08-E.spec.ts: unknown facts, failure classification, idempotency key reuse, form body validation",
+ "gaps": [
+  "No read route for risk sources; source and key ids are typed by hand",
+  "No live provider or oracle",
+  "No signed-in browser walkthrough",
+  "No independent reproduction or human review"
+ ],
+ "rollback": "Revert the commit or remove the nav entry; no data or schema change"
+}

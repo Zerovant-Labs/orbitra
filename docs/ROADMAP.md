@@ -14,6 +14,10 @@ This roadmap separates what is shipped, what is in flight, and what is a hypothe
 
 Merged into `main` and deployed at `https://orbitra.zerovant-labs.tech`: SEP-10 Ed25519 XDR and SIWE auth verification, organization registration and single-use invitations, `/app` workspace wallet picker (`Varial` formerly Freighter, `xBull`, `Hana`, `Albedo`, `LOBSTR`, lazy-loaded Stellar WalletConnect QR + desktop EIP-6963 under narrowed `SE-R3-01`), backend Soroban relay, `CreateContractV2` isolated deploy builder, migrations `0003..0006` (`38/38` forced-RLS tables), and `scripts/verify-evidence-r3.mjs`. Partial R3 live executions (`L-R3-01` org `R3 Live`, `L-R3-02` `946e0b47...`, `L-R3-08` `79380e93...`) are archived locally while full `L-R3-01..L-R3-13` matrix runs await completion.
 
+## R4 local work (not released, not verified on testnet)
+
+- Screens for governance, limits and holds, risk and exposure, and evidence and access. Governance and limit changes are prepared as unsigned transactions; signing them happens outside the app. Facts the service cannot observe are shown as unknown.
+
 ## Candidate next steps (hypotheses)
 
 1. Recovery beyond the reference vault: a documented, tested pattern for customer-supplied destination actions.

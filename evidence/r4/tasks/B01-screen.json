@@ -1,0 +1,34 @@
+{
+ "task": "B01-screen",
+ "generation": 1,
+ "mode": "LOCAL",
+ "status": "local only, external verification pending",
+ "gateWaiver": "start gates waived for local work (D-072)",
+ "route": "/app/governance",
+ "commands": {
+  "pnpm --filter @orbitra/web typecheck": "pass",
+  "pnpm --filter @orbitra/web build": "pass",
+  "pnpm --filter @orbitra/web test": "pass 97/97 and 12/12 (after build)",
+  "bash scripts/verify-worker.sh E08": "exit 0"
+ },
+ "cases": {
+  "GOV-01": "OPEN: not replayed through the screen against a running service",
+  "GOV-02": "OPEN: not replayed through the screen against a running service",
+  "GOV-03": "OPEN: not replayed through the screen against a running service",
+  "GOV-06": "OPEN: not replayed through the screen against a running service",
+  "GOV-07": "OPEN: not replayed through the screen against a running service",
+  "GOV-08": "OPEN: not replayed through the screen against a running service",
+  "GOV-20": "OPEN: not replayed through the screen against a running service",
+  "REL-08": "OPEN: not replayed through the screen against a running service"
+ },
+ "helperTests": "tests/e08/E08-E.spec.ts: unknown facts, failure classification, idempotency key reuse, form body validation",
+ "gaps": [
+  "No in-app signing: unsigned XDR is shown for external signing",
+  "Pending diff and activation time shown only as far as the service observes them",
+  "Admins, quorum, guardians, pauses and WASM have no observer and read UNKNOWN",
+  "REL-08 rehearsal is not a screen operation",
+  "No signed-in browser walkthrough",
+  "No independent reproduction or human review"
+ ],
+ "rollback": "Revert the commit or remove the nav entry; no data or schema change"
+}

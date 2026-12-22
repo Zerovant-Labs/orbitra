@@ -1,0 +1,33 @@
+{
+ "task": "B02-screen",
+ "generation": 1,
+ "mode": "LOCAL",
+ "status": "local only, external verification pending",
+ "gateWaiver": "start gates waived for local work (D-072)",
+ "route": "/app/limits",
+ "commands": {
+  "pnpm --filter @orbitra/web typecheck": "pass",
+  "pnpm --filter @orbitra/web build": "pass",
+  "pnpm --filter @orbitra/web test": "pass 97/97 and 12/12 (after build)",
+  "bash scripts/verify-worker.sh E08": "exit 0"
+ },
+ "cases": {
+  "GOV-10": "OPEN: not replayed through the screen against a running service",
+  "GOV-11": "OPEN: not replayed through the screen against a running service",
+  "GOV-12": "OPEN: not replayed through the screen against a running service",
+  "GOV-14": "OPEN: not replayed through the screen against a running service",
+  "GOV-15": "OPEN: not replayed through the screen against a running service",
+  "GOV-16": "OPEN: not replayed through the screen against a running service",
+  "GOV-17": "OPEN: not replayed through the screen against a running service",
+  "GOV-18": "OPEN: not replayed through the screen against a running service"
+ },
+ "helperTests": "tests/e08/E08-E.spec.ts: unknown facts, failure classification, idempotency key reuse, form body validation",
+ "gaps": [
+  "GOV-10 and GOV-15 have no dedicated control; role refusals surface as service errors",
+  "Several facts have no observer and read UNKNOWN",
+  "Holds and sums are lower bounds",
+  "No signed-in browser walkthrough",
+  "No independent reproduction or human review"
+ ],
+ "rollback": "Revert the commit or remove the nav entry; no data or schema change"
+}
