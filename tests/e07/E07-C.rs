@@ -1050,3 +1050,27 @@ mod liq06 {
         assert!(g.probe("x", "0", "100", true, 2).is_err());
     }
 }
+
+mod liq09 {
+    use orbitra_agent::forecast::{predict, score, Case};
+
+    fn c(asset: &str, bal: i128, due: i128, alloc: i128, actual: i128) -> Case {
+        Case { asset: asset.into(), balance: bal, due_invoices: due, unsettled_allocations: alloc, actual }
+    }
+
+    #[test]
+    fn liq_09_forecast_uses_invoices_and_allocations() {
+        assert_eq!(predict(&c("u", 100, 30, 10, 0)), 80);
+    }
+
+    #[test]
+    fn liq_09_mae_vs_unchanged_baseline_per_asset() {
+        let cases = [c("u", 100, 30, 0, 70), c("u", 100, 20, 5, 90), c("v", 10, 0, 0, 500)];
+        let s = score("u", &cases);
+        assert_eq!((s.n, s.model_abs_err, s.baseline_abs_err), (2, 5, 40));
+        assert!(s.beats_baseline());
+        let w = score("u", &[c("u", 100, 50, 0, 100)]);
+        assert!(!w.beats_baseline());
+        assert!(!score("none", &cases).beats_baseline());
+    }
+}

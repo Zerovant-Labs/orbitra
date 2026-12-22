@@ -1,0 +1,24 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "task": "LIQ09",
+  "case": "LIQ-09",
+  "result": "PASS (local only)",
+  "status": "local only, TRIAL pending, no live proof",
+  "tests": [
+    "liq_09_forecast_uses_invoices_and_allocations",
+    "liq_09_mae_vs_unchanged_baseline_per_asset"
+  ],
+  "expected": "per-asset forecast from due invoices and unsettled allocations; MAE compared with unchanged-balance baseline on held-out cases",
+  "mutationCheck": "2 mutants killed (sign of invoices, asset filter)",
+  "commands": [
+    "cargo test -p orbitra-sdk --test e07_suite"
+  ],
+  "unavailable": [
+    "integrated API/live proof",
+    "separate peer reproduction (E01)",
+    "CI C2 gate on final candidate"
+  ],
+  "migration": "additive only; old readers unchanged",
+  "note": "scored on tiny synthetic fixtures; no real held-out invoice data, so no accuracy claim"
+}

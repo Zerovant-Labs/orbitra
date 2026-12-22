@@ -2035,3 +2035,46 @@ pub mod replenish {
         }
     }
 }
+
+/// R4 LIQ-09: per-asset balance forecast from due invoices and unsettled allocations, scored against "unchanged balance".
+pub mod forecast {
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Case {
+        pub asset: String,
+        pub balance: i128,
+        pub due_invoices: i128,
+        pub unsettled_allocations: i128,
+        /// Finalized balance on the held-out date.
+        pub actual: i128,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Score {
+        pub n: u64,
+        pub model_abs_err: u128,
+        pub baseline_abs_err: u128,
+    }
+
+    /// Outflows (due invoices) reduce the balance; unsettled allocations are inbound.
+    pub fn predict(c: &Case) -> i128 {
+        c.balance - c.due_invoices + c.unsettled_allocations
+    }
+
+    /// Sums of absolute errors (MAE = sum / n); integers keep the comparison exact. Cases of other assets are ignored.
+    pub fn score(asset: &str, cases: &[Case]) -> Score {
+        let mut s = Score { n: 0, model_abs_err: 0, baseline_abs_err: 0 };
+        for c in cases.iter().filter(|c| c.asset == asset) {
+            s.n += 1;
+            s.model_abs_err += predict(c).abs_diff(c.actual);
+            s.baseline_abs_err += c.balance.abs_diff(c.actual);
+        }
+        s
+    }
+
+    impl Score {
+        /// model MAE < baseline MAE, compared without division.
+        pub fn beats_baseline(&self) -> bool {
+            self.n > 0 && self.model_abs_err < self.baseline_abs_err
+        }
+    }
+}
