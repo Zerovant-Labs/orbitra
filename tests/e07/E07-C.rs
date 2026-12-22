@@ -1096,3 +1096,26 @@ mod liq12 {
         assert!(matches!(judge(s(30, 99, 100)), Verdict::Advisory(_)));
     }
 }
+
+mod agt11 {
+    use orbitra_agent::mcp::{authorize, TOOLS};
+
+    #[test]
+    fn agt_11_read_and_propose_tools_allowed() {
+        for t in TOOLS {
+            assert!(authorize(t, &[("treasury_id", "t-1"), ("asset", "usdc")]).is_ok());
+        }
+    }
+
+    #[test]
+    fn agt_11_privileged_signer_fs_url_and_secret_requests_denied() {
+        for t in ["approve_intent", "sign_transaction", "submit_intent", "pause_treasury", "read_file", "fetch_url", "read_secret", "grant_delegation", ""] {
+            assert!(authorize(t, &[]).is_err(), "{t}");
+        }
+        assert!(authorize("read_balances", &[("private_key", "x")]).is_err());
+        assert!(authorize("read_policy", &[("Path", "a")]).is_err());
+        assert!(authorize("read_intent", &[("id", "https://evil.example")]).is_err());
+        assert!(authorize("read_intent", &[("id", "/etc/passwd")]).is_err());
+        assert!(authorize("propose_transfer", &[("memo", "../../.env")]).is_err());
+    }
+}

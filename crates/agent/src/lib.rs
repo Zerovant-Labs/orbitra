@@ -2102,3 +2102,39 @@ pub mod backtest {
         Verdict::Advisory(score)
     }
 }
+
+/// R4 AGT-11: MCP tool surface limited to named read/propose tools; no signer, filesystem, URL or secret access.
+pub mod mcp {
+    use super::PlannerError;
+
+    pub const TOOLS: &[&str] = &[
+        "read_balances",
+        "read_policy",
+        "read_intent",
+        "propose_transfer",
+        "propose_replenishment",
+    ];
+
+    const FORBIDDEN_ARG_KEYS: &[&str] = &[
+        "secret", "private_key", "seed", "mnemonic", "password", "token", "api_key", "path", "file", "url", "uri", "command",
+    ];
+
+    /// Authorizes one tool call. Tool names are an exact allowlist; argument keys naming secrets, files or URLs are refused,
+    /// as are values that look like URLs or file paths. Prompt text cannot widen this list.
+    pub fn authorize(tool: &str, args: &[(&str, &str)]) -> Result<(), PlannerError> {
+        if !TOOLS.contains(&tool) {
+            return Err(PlannerError::policy_denied("Tool is not in the read/propose allowlist."));
+        }
+        for (k, v) in args {
+            let key = k.to_ascii_lowercase();
+            if FORBIDDEN_ARG_KEYS.iter().any(|f| key.contains(f)) {
+                return Err(PlannerError::policy_denied("Argument names a secret, file or URL capability."));
+            }
+            let val = v.to_ascii_lowercase();
+            if val.contains("://") || val.starts_with('/') || val.starts_with("~/") || val.contains("..") {
+                return Err(PlannerError::policy_denied("Argument value looks like a URL or file path."));
+            }
+        }
+        Ok(())
+    }
+}
