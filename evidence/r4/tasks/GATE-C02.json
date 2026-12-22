@@ -1,0 +1,30 @@
+{
+ "task": "GATE-C02",
+ "mode": "LOCAL",
+ "status": "local L0 disposition under D-079, not a signed human gate",
+ "revision": "2dd2051",
+ "verdict": "pending",
+ "record": "evidence/lead/r4/C02.md",
+ "cases": {
+  "GOV-13": "Local pass in the policy contract: week and month reset tests, leap day included.",
+  "GOV-19": "Local pass: append-only approved prices, stale price blocks the value.",
+  "RISK-06": "Local pass: mixed snapshot or unknown value gives unknown share.",
+  "RISK-17": "Local pass: per-asset shortfall, gas counted twice, ambiguous debits not liquid."
+ },
+ "checks": [
+  "ORBITRA_SLOT=41 bash scripts/test-db.sh at 2dd2051: 107/107 tables, 78 live_pg passed; live_pg_c02_stale_or_mixed_values_stay_unknown_and_stress_never_nets passed",
+  "cargo test -p orbitra-treasury-policy at 2dd2051: 84 passed, 1 ignored",
+  "Code read of crates/api/src/c02.rs: reports only, no authorization path reads valuations"
+ ],
+ "defects": [],
+ "gaps": [
+  "screen cases not replayed through the UI against a running service; no browser walkthrough",
+  "one admin approves a price alone; acceptable only while no authorization reads it"
+ ],
+ "unavailable": [
+  "independent reproduction by E01",
+  "signed human review",
+  "C2 CI on the final candidate",
+  "live or testnet proof"
+ ]
+}
