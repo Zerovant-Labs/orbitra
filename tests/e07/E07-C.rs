@@ -778,3 +778,48 @@ mod agt02 {
         assert!(view("1000", 86_400, now, &[e("01", now, HoldState::Held)]).is_err());
     }
 }
+
+mod agt03 {
+    use orbitra_agent::scope::{check, Mandate, Merchant, Spend};
+    use orbitra_rail_common::{Action, NetworkId};
+
+    const R: &str = "0xabababababababababababababababababababab";
+
+    fn mandate(verified: bool) -> Mandate {
+        Mandate {
+            merchants: vec![Merchant { alias: "acme".into(), recipient: R.into(), verified }],
+            assets: vec!["usdc".into()],
+            networks: vec![NetworkId::Eip15511155111],
+            actions: vec![Action::Transfer],
+        }
+    }
+    fn ok() -> Spend {
+        Spend {
+            merchant_alias: "acme".into(),
+            recipient: R.into(),
+            asset: "usdc".into(),
+            network: NetworkId::Eip15511155111,
+            action: Action::Transfer,
+            grant_asset: "usdc".into(),
+        }
+    }
+
+    #[test]
+    fn agt_03_each_dimension_varied_separately_is_rejected() {
+        let m = mandate(true);
+        assert!(check(&m, &ok()).is_ok());
+        let mut s = ok(); s.merchant_alias = "acme2".into(); assert!(check(&m, &s).is_err());
+        let mut s = ok(); s.recipient = R.to_uppercase().replace("0X", "0x"); assert!(check(&m, &s).is_err());
+        let mut s = ok(); s.recipient = format!("{R} "); assert!(check(&m, &s).is_err());
+        let mut s = ok(); s.asset = "usdt".into(); s.grant_asset = "usdt".into(); assert!(check(&m, &s).is_err());
+        let mut s = ok(); s.network = NetworkId::StellarTestnet; assert!(check(&m, &s).is_err());
+        let mut s = ok(); s.action = Action::ReferenceDeposit; assert!(check(&m, &s).is_err());
+    }
+
+    #[test]
+    fn agt_03_unverified_alias_and_wrong_asset_grant_rejected() {
+        assert!(check(&mandate(false), &ok()).is_err());
+        let mut s = ok(); s.grant_asset = "usdt".into();
+        assert!(check(&mandate(true), &s).is_err());
+    }
+}

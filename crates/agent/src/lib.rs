@@ -1582,3 +1582,65 @@ pub mod allowance {
         Ok(())
     }
 }
+
+/// R4 AGT-03: exact-match merchant/asset/network/action scope.
+pub mod scope {
+    use super::PlannerError;
+    use orbitra_rail_common::{Action, NetworkId};
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Merchant {
+        pub alias: String,
+        pub recipient: String,
+        pub verified: bool,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Mandate {
+        pub merchants: Vec<Merchant>,
+        pub assets: Vec<String>,
+        pub networks: Vec<NetworkId>,
+        pub actions: Vec<Action>,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Spend {
+        pub merchant_alias: String,
+        pub recipient: String,
+        pub asset: String,
+        pub network: NetworkId,
+        pub action: Action,
+        /// Asset the grant was issued for.
+        pub grant_asset: String,
+    }
+
+    /// Byte-exact matching: case, whitespace or checksum variants of a recipient are different recipients.
+    pub fn check(m: &Mandate, s: &Spend) -> Result<(), PlannerError> {
+        let merchant = m
+            .merchants
+            .iter()
+            .find(|x| x.alias == s.merchant_alias)
+            .ok_or_else(|| PlannerError::policy_denied("Merchant alias is not listed."))?;
+        if !merchant.verified {
+            return Err(PlannerError::policy_denied("Merchant alias is unverified."));
+        }
+        if merchant.recipient != s.recipient {
+            return Err(PlannerError::policy_denied(
+                "Recipient does not exactly match the listed merchant recipient.",
+            ));
+        }
+        if !m.assets.contains(&s.asset) {
+            return Err(PlannerError::policy_denied("Asset is not allowlisted."));
+        }
+        if s.grant_asset != s.asset {
+            return Err(PlannerError::policy_denied("Grant is for a different asset."));
+        }
+        if !m.networks.contains(&s.network) {
+            return Err(PlannerError::policy_denied("Network is not allowlisted."));
+        }
+        if !m.actions.contains(&s.action) {
+            return Err(PlannerError::policy_denied("Action is not allowlisted."));
+        }
+        Ok(())
+    }
+}

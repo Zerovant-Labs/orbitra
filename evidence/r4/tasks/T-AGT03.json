@@ -1,0 +1,24 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "task": "AGT03",
+  "case": "AGT-03",
+  "result": "PASS (local only)",
+  "status": "local only, TRIAL pending, no live proof",
+  "tests": [
+    "agt_03_each_dimension_varied_separately_is_rejected",
+    "agt_03_unverified_alias_and_wrong_asset_grant_rejected"
+  ],
+  "expected": "merchant alias, recipient variant, asset, network, action varied separately all rejected; unverified alias and wrong-asset grant rejected",
+  "mutationCheck": "3 mutants killed (case-insensitive recipient, grant-asset check removed, verified check removed)",
+  "commands": [
+    "cargo test -p orbitra-sdk --test e07_suite"
+  ],
+  "unavailable": [
+    "integrated API/live proof",
+    "separate peer reproduction (E01)",
+    "CI C2 gate on final candidate"
+  ],
+  "migration": "additive only; old readers unchanged",
+  "note": "agent-side check only; Rust/TS SDK surface not extended"
+}

@@ -1,0 +1,10 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "case": "AGT-03",
+  "result": "PASS (local sim)",
+  "test": "agt_03_each_dimension_varied_separately_is_rejected,agt_03_unverified_alias_and_wrong_asset_grant_rejected",
+  "expected": "merchant alias, recipient variant, asset, network, action varied separately all rejected; unverified alias and wrong-asset grant rejected",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; no live proof."
+}
