@@ -1091,6 +1091,7 @@ export class Orbitra {
     );
   }
 
+  /** Specified, but not served by this release: the API answers 404. */
   incidents(params: RequestFor<"incidents">): Promise<ResponseFor<"incidents">> {
     return this.#execute<"incidents">(
       {
@@ -1104,6 +1105,7 @@ export class Orbitra {
     );
   }
 
+  /** Specified, but not served by this release: the API answers 404. */
   assignIncident(params: RequestFor<"assignIncident">): Promise<ResponseFor<"assignIncident">> {
     return this.#execute<"assignIncident">(
       {
@@ -1117,6 +1119,7 @@ export class Orbitra {
     );
   }
 
+  /** Specified, but not served by this release: the API answers 404. */
   resolveIncident(params: RequestFor<"resolveIncident">): Promise<ResponseFor<"resolveIncident">> {
     return this.#execute<"resolveIncident">(
       {

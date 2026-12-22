@@ -107,13 +107,44 @@ for path,methods in api["paths"].items():
         op=ops[v["operationId"]]
         assert (method.upper(),path,v["x-roles"])==(op["method"],op["path"],op["roles"])
 base=load("architecture/base-operations.yaml")
-source=(root/"crates/api/src/main.rs").read_text().split("pub fn router_with_backend(")[1].split(".fallback(")[0]
-registered={(m.upper(),block.split('"')[1]) for block in source.split(".route(")[1:] for m in re.findall(r"(get|post|put|delete|patch)\(",block)}
+def routes(source):
+    # Tests start at the first cfg(test) module; their routers are not served.
+    source=source.split("#[cfg(test)]\nmod ")[0]
+    assert ".nest(" not in source, "nested routers are not parsed"
+    names=dict(re.findall(r'(?:const|let) (\w+)(?:: &str)? = "(/api/[^"]*)";',source))
+    def fill(text):
+        for k,v in names.items(): text=text.replace("{%s}"%k,v)
+        return text.replace("{{","{").replace("}}","}")
+    wrap={k:fill(v) for k,v in re.findall(r'let (\w+) = \|s: &str\| format!\("([^"]*)\{s\}"\);',source)}
+    for call in re.finditer(r"\.route\(",source):
+        depth,end=1,call.end()
+        while depth:
+            depth+={"(":1,")":-1}.get(source[end],0); end+=1
+        body=source[call.end():end-1]
+        m=re.match(r'\s*(?:&(\w+)\("([^"]*)"\)|&format!\("([^"]*)"\)|"([^"]*)"|(\w+))\s*,',body)
+        assert m, ("unparsed route",body)
+        helper,suffix,formatted,literal,name=m.groups()
+        path=wrap[helper]+suffix if helper else fill(formatted) if formatted else literal or names[name]
+        methods=re.findall(r"\b(get|post|put|delete|patch)\(",body[m.end():])
+        assert methods, ("route without method",path)
+        yield from ((x.upper(),path) for x in methods)
+# Axum binds path parameters by position, so their names are not part of the wire contract.
+def shape(ops_): return {(m,re.sub(r"\{[^}]*\}","{}",path)) for m,path in ops_}
+sources={f.stem:f.read_text() for f in (root/"crates/api/src").rglob("*.rs")}
+merged=set(re.findall(r"\b(\w+)::routes?r?\(\)",sources["main"].split("pub fn router_with_backend(")[1].split(".fallback(")[0]))
+assert merged=={k for k,v in sources.items() if k!="main" and ".route(" in v}, ("router not merged or not found",merged)
+registered={op for text in sources.values() for op in routes(text)}
 baseline={tuple(v) for k,v in base.items() if k not in ("webhooks","subscribe","unsubscribe")}
 assert baseline<=registered, ("baseline routes removed",baseline-registered)
 runtime=yaml.safe_load((root/"spec/openapi.yaml").read_text())["paths"]
 documented={(m.upper(),path) for path,item in runtime.items() for m in item if m in ("get","post","put","delete","patch")}
-assert registered<=documented, ("routes missing from spec/openapi.yaml",registered-documented)
+# x-served: false marks a specified operation this release does not route.
+planned={(m,path) for m,path in documented if runtime[path][m.lower()].get("x-served") is False}
+assert not shape(planned)&shape(registered), ("routed but marked x-served: false",sorted(shape(planned)&shape(registered)))
+undocumented,unserved=shape(registered)-shape(documented),shape(documented-planned)-shape(registered)
+assert not undocumented, ("routes missing from spec/openapi.yaml",sorted(undocumented))
+assert not unserved, ("spec/openapi.yaml operations with no route",sorted(unserved))
+print("routes",len(shape(registered)))
 controls=load("ux/interaction-matrix.yaml")
 screens=list((P/"ux/screens").glob("*.md"))
 assert len(screens)==len(set(c["route"] for c in controls))==33

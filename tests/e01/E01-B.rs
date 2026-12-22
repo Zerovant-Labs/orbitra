@@ -4582,3 +4582,92 @@ fn gov_18_hard_rules_hold_with_every_exception_present() {
         }
     }
 }
+
+// GOV-14: the rails pay intent.beneficiary, so the leg that is charged must be that payee.
+#[test]
+fn v2_leg_payee_must_be_the_paid_beneficiary() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let deadline = NOW_TS + 120;
+    let mut intent = make_intent(&f, 210, 10_000_000, deadline);
+    let tail = v2_tail(&f); // charges ben1
+    intent.beneficiary = BytesN::from_array(&f.env, &f.ben2); // pays ben2
+    let admin = f.admin1.clone();
+    let approve =
+        |f: &mut Fixture, i: &BoundIntent, t: IntentV2Tail| -> Result<(), ContractError> {
+            exec_approve_v2(&mut f.backend, admin.clone(), i.clone(), t, deadline)
+        };
+    assert_eq!(
+        approve(&mut f, &intent, tail.clone()),
+        Err(ContractError::Leg)
+    );
+
+    // No rail splits yet: a second leg is refused even when one leg matches.
+    intent.beneficiary = BytesN::from_array(&f.env, &f.ben1);
+    let mut split = tail.clone();
+    let mut second = split.legs.get(0).unwrap();
+    second.position = 1;
+    second.value = 1;
+    split.legs.push_back(second);
+    assert_eq!(approve(&mut f, &intent, split), Err(ContractError::Leg));
+    assert_eq!(approve(&mut f, &intent, tail), Ok(()));
+}
+
+#[test]
+fn reserve_requires_the_named_proposer_to_sign() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let deadline = NOW_TS + 120;
+    let mut i = make_intent(&f, 211, 10_000_000, deadline);
+    // The operator names an admin as proposer without that admin's signature.
+    i.proposer = f.admin1.clone();
+    call_approve(&mut f.backend, f.admin2.clone(), i.clone(), deadline).unwrap();
+    f.backend.mock_all_auths = false;
+    f.backend.authorized = [f.operator1.to_string().to_string()].into_iter().collect();
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), i.clone()),
+        Err(ContractError::Auth)
+    );
+    f.backend
+        .authorized
+        .insert(f.admin1.to_string().to_string());
+    assert_eq!(call_reserve(&mut f.backend, f.operator1.clone(), i), Ok(()));
+}
+
+#[test]
+fn removing_a_pool_member_needs_the_quorum() {
+    let (mut f, _) = gov02_setup();
+    let id = pool_id(&f, 0xD7);
+    let (op1, op2) = (f.operator1.clone(), f.operator2.clone());
+    let both = Vec::from_array(&f.env, [op1.clone(), op2.clone()]);
+    let only = Vec::from_array(&f.env, [op2.clone()]);
+    let admin = f.admin1.clone();
+    let set = |f: &mut Fixture, m: &Vec<Address>| {
+        exec_set_pool(&mut f.backend, admin.clone(), id.clone(), 1_000, m.clone())
+    };
+    set(&mut f, &only).unwrap();
+    set(&mut f, &both).unwrap(); // adding a member only tightens
+    assert_eq!(set(&mut f, &only), Err(ContractError::Auth));
+}
+
+#[test]
+fn rotated_out_admin_approvals_stop_counting() {
+    let mut f = setup_fixture(2, 30_000_000, 40_000_000, 60_000_000);
+    let deadline = NOW_TS + 120;
+    let held = make_intent(&f, 212, 10_000_000, deadline);
+    let pending = make_intent(&f, 213, 10_000_000, deadline);
+    for i in [&held, &pending] {
+        for a in [f.admin1.clone(), f.admin2.clone()] {
+            call_approve(&mut f.backend, a, i.clone(), deadline).unwrap();
+        }
+    }
+    call_reserve(&mut f.backend, f.operator1.clone(), held.clone()).unwrap();
+    let rotated = Vec::from_array(&f.env, [f.admin1.clone(), make_account(&f.env, 95)]);
+    f.backend.set_admins(&rotated).unwrap();
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), pending),
+        Err(ContractError::Approval)
+    );
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), held),
+        Err(ContractError::Approval)
+    );
+}

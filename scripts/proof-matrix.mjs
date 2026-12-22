@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 
 export const MATRIX_VERSION = 1;
 const SKIP_DIRS = new Set(["node_modules", "target", ".next", "dist", ".git", "out", "cache", "broadcast"]);
+const SKIP_FILES = new Set(["next-env.d.ts"]);
+const isSkippedFile = (name) => SKIP_FILES.has(name) || name.endsWith(".tsbuildinfo");
 
 // action: what the caller must do on mismatch. REL = stop release before any live action; RISK = quarantine signing.
 // scope: "current" must match the tree; "historical" records past evidence and may only be re-bound by regenerate.
@@ -32,7 +34,7 @@ function walk(root, rel, topLevelOnly, out) {
   if (st.isFile()) { out.push(rel.split(path.sep).join("/")); return; }
   if (!st.isDirectory()) return;
   for (const name of fs.readdirSync(abs).sort()) {
-    if (SKIP_DIRS.has(name)) continue;
+    if (SKIP_DIRS.has(name) || isSkippedFile(name)) continue;
     const child = path.join(rel, name);
     if (topLevelOnly && fs.lstatSync(path.join(root, child)).isDirectory()) continue;
     walk(root, child, topLevelOnly, out);

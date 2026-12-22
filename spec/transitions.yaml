@@ -35,7 +35,7 @@
   next: PAUSED
   actor: ADMIN
   evidence: pause event
-  budget: block dispatch
+  budget: treasury-wide pause blocks new approvals, holds and dispatch; policy version unchanged
   label: New transfers paused
   event: orbitra.policy.paused.v1
   terminal: false
@@ -50,7 +50,7 @@
   next: ACTIVE
   actor: ADMIN
   evidence: resume event within window
-  budget: revalidate all
+  budget: treasury-wide unpause; every dispatch revalidates
   label: Policy resumed
   event: orbitra.policy.active.v1
   terminal: false
@@ -66,7 +66,7 @@
   next: REVOKED
   actor: ADMIN
   evidence: revoke or supersede event
-  budget: void unspent approvals
+  budget: revoke flags the version so its approvals are unusable; holds stay counted until void or expiry
   label: Policy revoked
   event: orbitra.policy.revoked.v1
   terminal: true
