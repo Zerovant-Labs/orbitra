@@ -47,6 +47,12 @@ impl TreasuryPolicy {
         dispatch::exec_set_pause(&mut backend, admin, paused)
     }
 
+    /// GOV-03: free capacity of a hold made unusable by a policy change; no authority needed.
+    pub fn release_stale(env: Env, digest: BytesN<32>) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        exec_release_stale(&mut backend, digest)
+    }
+
     pub fn queue_policy(
         env: Env,
         admin: Address,
@@ -838,6 +844,40 @@ pub fn exec_void<B: PolicyBackend>(
     }
 
     Err(ContractError::State)
+}
+
+/// GOV-03: after a policy change anyone may release a hold that can no longer dispatch (bound to
+/// a superseded version, or above the current per-intent ceiling). Only the hold's reserved
+/// capacity is freed; funding approvals and used-funding records are untouched.
+pub fn exec_release_stale<B: PolicyBackend>(
+    backend: &mut B,
+    digest: BytesN<32>,
+) -> Result<(), ContractError> {
+    backend.check_resource_bounds(64, 128)?;
+    if backend.get_outcome(&digest)? != OUTCOME_HELD {
+        return Err(ContractError::State);
+    }
+    let hold = backend.get_hold(&digest)?.ok_or(ContractError::State)?;
+    let current = backend.get_current_version()?;
+    let over_ceiling = match backend.peek_policy(current)? {
+        Some(r) => hold.gross > r.per_intent,
+        None => true,
+    };
+    if hold.version == current && !over_ceiling {
+        return Err(ContractError::State);
+    }
+    let new_held = backend
+        .get_held(&hold.source_asset)?
+        .checked_sub(hold.gross)
+        .ok_or(ContractError::State)?;
+    grant_release(backend, &hold)?;
+    backend.remove_hold(&digest)?;
+    backend.set_held(&hold.source_asset, new_held)?;
+    backend.extend_nonce_ttl(&hold.nonce)?;
+    backend.set_outcome(&digest, OUTCOME_VOID)?;
+    backend.extend_instance_ttl();
+    backend.emit_released(digest);
+    Ok(())
 }
 
 pub fn exec_expire<B: PolicyBackend>(

@@ -5,6 +5,7 @@ use crate::dispatch::{
     exec_pause_route, exec_set_cfg_threshold, exec_set_guardians, exec_set_pause, exec_set_rails,
     exec_unpause_route, CFG_ACTION_SET_THRESHOLD,
 };
+use crate::exec_release_stale;
 use crate::storage::rules_loosen;
 use crate::storage::{
     address_strkey_bytes, compute_intent_digest, compute_intent_digest_v2, compute_policy_digest,
@@ -2835,4 +2836,67 @@ fn gov_02_veto_blocks_activation_until_cancelled() {
     );
     exec_cancel_pending(&mut f.backend, f.admin1.clone()).unwrap();
     assert!(f.backend.get_pending().unwrap().is_none());
+}
+
+// GOV-03: tighten promptly after quorum; over-ceiling hold becomes unusable; funded claim stays.
+#[test]
+fn gov_03_tightening_voids_over_ceiling_hold_and_keeps_funded_claim() {
+    let (mut f, cur) = gov02_setup();
+    let deadline = NOW_TS + 120;
+    let intent = make_intent(&f, 70, 10_000_000, deadline);
+    let digest = compute_intent_digest(&f.env, &intent).unwrap();
+    call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline).unwrap();
+    call_approve(&mut f.backend, f.admin2.clone(), intent.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), intent.clone()).unwrap();
+    // A funded claim made before the change (separate digest).
+    let funded = BytesN::from_array(&f.env, &[0x77; 32]);
+    let funded_until = NOW_TS + 600;
+    exec_approve_funding(
+        &mut f.backend,
+        f.admin1.clone(),
+        funded.clone(),
+        funded_until,
+    )
+    .unwrap();
+    // While the hold is still valid under the current policy nobody can release it.
+    assert_eq!(
+        exec_release_stale(&mut f.backend, digest.clone()),
+        Err(ContractError::State)
+    );
+
+    let mut tight = cur.clone();
+    tight.per_intent = 5_000_000; // below the 10_000_000 hold
+    exec_queue_policy(&mut f.backend, f.admin1.clone(), 2, tight).unwrap();
+    let p = f.backend.get_pending().unwrap().unwrap();
+    assert!(!p.loosening);
+    // One admin cannot tighten alone; the quorum can, with no delay.
+    assert_eq!(
+        exec_activate_pending(&mut f.backend, f.admin1.clone()),
+        Err(ContractError::Auth)
+    );
+    gov02_sign(&mut f, &p.digest);
+    exec_activate_pending(&mut f.backend, f.admin1.clone()).unwrap();
+
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), intent.clone()),
+        Err(ContractError::Version)
+    );
+    let (_, held_before, _) = (0, f.backend.peek_held(&f.asset).unwrap(), 0);
+    assert_eq!(held_before, 10_000_000);
+    exec_release_stale(&mut f.backend, digest.clone()).unwrap();
+    assert_eq!(f.backend.peek_held(&f.asset).unwrap(), 0);
+    assert_eq!(f.backend.peek_outcome(&digest).unwrap(), OUTCOME_VOID);
+    // Releasing twice is refused (no double release).
+    assert_eq!(
+        exec_release_stale(&mut f.backend, digest),
+        Err(ContractError::State)
+    );
+
+    // The funded claim is untouched: still recorded as used, same expiry, cannot be re-funded.
+    assert!(f.backend.has_funding_used(&funded).unwrap());
+    assert!(f.backend.has_funding_approval(&funded, &f.admin1).unwrap());
+    assert_eq!(
+        exec_approve_funding(&mut f.backend, f.admin1.clone(), funded, funded_until),
+        Err(ContractError::Replay)
+    );
 }
