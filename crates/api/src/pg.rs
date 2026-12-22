@@ -44,6 +44,7 @@ const MIGRATION_0025_SQL: &str = include_str!("../../../migrations/0025_r4_b05_b
 const MIGRATION_0026_SQL: &str = include_str!("../../../migrations/0026_r4_b09_c06.sql");
 const MIGRATION_0027_SQL: &str = include_str!("../../../migrations/0027_r4_c01_c02_c05.sql");
 const MIGRATION_0028_SQL: &str = include_str!("../../../migrations/0028_intent_binding.sql");
+const MIGRATION_0029_SQL: &str = include_str!("../../../migrations/0029_secrets_assisted.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -1125,6 +1126,19 @@ impl PgStore {
                     .execute(&mut *conn)
                     .await
                     .map_err(|e| format!("apply 0028_intent_binding.sql failed: {e}"))?;
+            }
+            // 0029 is one transaction, so its column stands for all of it.
+            let has_assisted: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orb_intent' AND column_name = 'assisted_funding')",
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| format!("schema check 0029 failed: {e}"))?;
+            if !has_assisted {
+                sqlx::raw_sql(MIGRATION_0029_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0029_secrets_assisted.sql failed: {e}"))?;
             }
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
@@ -2237,8 +2251,8 @@ impl PgStore {
             let i = &agg.intent;
             let status = enum_to_db_str(&i.status)?;
             sqlx::query(
-                "INSERT INTO orb_intent (id, org_id, treasury_id, quote_id, policy_id, proposer_id, nonce, digest, deadline, status, revision, bound) \
-                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7, $8, $9::timestamptz, $10, $11, $13) \
+                "INSERT INTO orb_intent (id, org_id, treasury_id, quote_id, policy_id, proposer_id, nonce, digest, deadline, status, revision, bound, assisted_funding) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7, $8, $9::timestamptz, $10, $11, $13, $14) \
                  ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, revision = EXCLUDED.revision \
                  WHERE orb_intent.org_id = EXCLUDED.org_id \
                    AND (EXCLUDED.revision > orb_intent.revision \
@@ -2268,6 +2282,7 @@ impl PgStore {
                 serde_json::to_string(&agg.bound)
                     .map_err(|e| format!("encode intent binding {}: {e}", i.id))?,
             )
+            .bind(agg.assisted_funding)
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("upsert orb_intent {}: {e}", i.id))?;
@@ -3038,7 +3053,7 @@ impl PgStore {
 
         let intents = sqlx::query(
             "SELECT id::text, org_id::text, treasury_id::text, quote_id::text, policy_id::text, proposer_id::text, nonce, digest, \
-             to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS deadline, status, revision, bound, row_no \
+             to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS deadline, status, revision, bound, assisted_funding, row_no \
              FROM orb_intent WHERE org_id = $1::uuid ORDER BY row_no ASC",
         )
         .bind(org_id)
@@ -3075,7 +3090,10 @@ impl PgStore {
                     row_no,
                     intent,
                     bound,
-                    assisted_funding: false,
+                    // Unknown means not assisted: dispatch then needs a held reservation.
+                    assisted_funding: r
+                        .get::<Option<bool>, _>("assisted_funding")
+                        .unwrap_or(false),
                     transitions: Vec::new(),
                     approvals: BTreeMap::new(),
                     reservation: None,
@@ -4696,6 +4714,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0026_SQL,
         MIGRATION_0027_SQL,
         MIGRATION_0028_SQL,
+        MIGRATION_0029_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {

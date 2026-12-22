@@ -46,6 +46,7 @@ services:
       <<: *orbitra-rail-env
       ORBITRA_CONTAINER: "1"
       DATABASE_URL: ${DATABASE_URL:-postgres://orbitra_fixture@db:5432/orbitra_fixture}
+      ORBITRA_WEBHOOK_SECRET_KEY: ${ORBITRA_WEBHOOK_SECRET_KEY:-}
       ORBITRA_ORIGIN: ${ORBITRA_ORIGIN:-http://localhost:3000}
     ports:
       - 127.0.0.1:${ORBITRA_API_PORT:-8080}:8080

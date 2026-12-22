@@ -441,6 +441,11 @@ async fn reloaded(e: &Env, id: &str) -> orbitra_rail_common::BoundIntent {
         .clone()
 }
 
+async fn assisted(e: &Env, id: &str) -> bool {
+    reloaded(e, id).await;
+    e.backends[1].store.read().unwrap().intents[id].assisted_funding
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs ORBITRA_TEST_DATABASE_URL"]
 async fn live_pg_b04_bound_intent_survives_reload() {
@@ -489,6 +494,31 @@ async fn live_pg_b04_bound_intent_survives_reload() {
             .bound
             .clone();
         assert_eq!(reloaded(&e, id).await, created);
+        // A new row keeps its funding mode across a reload; an unknown one is not assisted.
+        let copy = uid(TAG, 900 + u32::from(nonce[0]));
+        {
+            let mut s = e.backends[0].store.write().unwrap();
+            let mut agg = s.intents[id].clone();
+            agg.intent.id = copy.clone();
+            // One intent per quote, so the copy needs its own.
+            let mut quote = s.quotes[&agg.intent.quote_id].clone();
+            quote.quote.id = copy.clone();
+            s.quotes.insert(copy.clone(), quote);
+            agg.intent.quote_id = copy.clone();
+            agg.intent.nonce = hex32(&[nonce[0] + 100; 32]);
+            agg.intent.digest = hex32(&[nonce[0] + 120; 32]);
+            agg.assisted_funding = true;
+            agg.row_no = s.alloc_row_no();
+            s.intents.insert(copy.clone(), agg);
+        }
+        e.pg.sync_from_backend(&e.backends[0]).await.expect("sync");
+        assert!(assisted(&e, &copy).await);
+        sqlx::query("UPDATE orb_intent SET assisted_funding = NULL WHERE id = $1::uuid")
+            .bind(&copy)
+            .execute(e.pg.pool())
+            .await
+            .unwrap();
+        assert!(!assisted(&e, &copy).await);
         // The delegation the agent's grant points at survives too.
         assert_eq!(
             e.backends[1].store.read().unwrap().delegations[&uid(TAG, 21)].grant_id,

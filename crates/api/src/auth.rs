@@ -337,6 +337,7 @@ pub struct AuthState {
     clock_offset_secs: Arc<AtomicI64>,
     fixed_now_secs: Arc<AtomicU64>,
     auth_signing_secret: Arc<RwLock<Option<[u8; 32]>>>,
+    webhook_key: Arc<RwLock<Option<[u8; 32]>>>,
     store: Arc<RwLock<AuthStore>>,
 }
 
@@ -377,6 +378,12 @@ impl AuthState {
             clock_offset_secs: Arc::new(AtomicI64::new(0)),
             fixed_now_secs: Arc::new(AtomicU64::new(0)),
             auth_signing_secret: Arc::new(RwLock::new(None)),
+            // Absent or malformed leaves no key, and every webhook secret operation refuses.
+            webhook_key: Arc::new(RwLock::new(
+                std::env::var("ORBITRA_WEBHOOK_SECRET_KEY")
+                    .ok()
+                    .and_then(|raw| crate::b08::unhex::<32>(raw.trim())),
+            )),
             store: Arc::new(RwLock::new(AuthStore::default())),
         }
     }
@@ -410,6 +417,16 @@ impl AuthState {
             state.spec_digest = spec_digest;
         }
         Ok(state)
+    }
+
+    /// The key that seals webhook signing secrets at rest.
+    pub(crate) fn webhook_key(&self) -> Option<[u8; 32]> {
+        *self.webhook_key.read().expect("webhook key read lock")
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_webhook_key_for_test(&self, key: Option<[u8; 32]>) {
+        *self.webhook_key.write().expect("webhook key write lock") = key;
     }
 
     pub fn set_auth_signing_secret_for_test(&self, secret: [u8; 32]) {
