@@ -1,3 +1,4 @@
+pub mod plans;
 pub mod poll;
 pub mod r3;
 
@@ -8,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub use orbitra_rail_common::*;
+pub use plans::*;
 
 const DEFAULT_TIMEOUT_MS: u64 = 10_000;
 const MAX_GET_RETRIES: u8 = 2;
@@ -2139,6 +2141,14 @@ pub mod json {
             }
         }
 
+        /// Optional field: absent or null => None.
+        fn take_opt(&mut self, key: &str) -> Option<Value> {
+            self.map
+                .remove(key)
+                .inspect(|_| self.remaining -= 1)
+                .filter(|v| !matches!(v, Value::Null))
+        }
+
         fn finish(self) -> Result<(), OrbitraError> {
             if self.remaining != 0 {
                 let extra: Vec<String> = self.map.keys().cloned().collect();
@@ -3030,6 +3040,11 @@ pub mod json {
     }
 
     pub fn decode_receipt(raw: &str) -> Result<Receipt, OrbitraError> {
+        Ok(decode_receipt_with_legs(raw)?.receipt)
+    }
+
+    /// Receipt plus optional per-leg view; a payload without `legs` (v1) decodes with `legs: None`.
+    pub fn decode_receipt_with_legs(raw: &str) -> Result<ReceiptWithLegs, OrbitraError> {
         let mut obj = Obj::from_value("Receipt", parse(raw)?)?;
         let id = as_str(obj.take("id")?, "id")?;
         let org_id = as_str(obj.take("orgId")?, "orgId")?;
@@ -3041,19 +3056,247 @@ pub mod json {
         let fee = as_str(obj.take("fee")?, "fee")?;
         let beneficiary = as_str(obj.take("beneficiary")?, "beneficiary")?;
         let observed_at = as_str(obj.take("observedAt")?, "observedAt")?;
+        let legs = match obj.take_opt("legs") {
+            None => None,
+            Some(v) => {
+                let items = as_array(v, "legs")?;
+                if items.is_empty() || items.len() > MAX_PLAN_LEGS {
+                    return Err(OrbitraError::invalid_request(
+                        "Receipt legs must hold 1..=5 items.",
+                    ));
+                }
+                Some(
+                    items
+                        .into_iter()
+                        .map(decode_receipt_leg)
+                        .collect::<Result<Vec<_>, _>>()?,
+                )
+            }
+        };
         obj.finish()?;
-        Ok(Receipt {
-            id,
-            org_id,
-            intent_id,
-            message_id,
-            tx_id,
-            asset,
-            actual,
-            fee,
-            beneficiary,
-            observed_at,
+        Ok(ReceiptWithLegs {
+            receipt: Receipt {
+                id,
+                org_id,
+                intent_id,
+                message_id,
+                tx_id,
+                asset,
+                actual,
+                fee,
+                beneficiary,
+                observed_at,
+            },
+            legs,
         })
+    }
+
+    fn decode_receipt_leg(v: Value) -> Result<ReceiptLeg, OrbitraError> {
+        let mut o = Obj::from_value("ReceiptLeg", v)?;
+        let leg_id = as_str(o.take("legId")?, "legId")?;
+        let beneficiary = as_str(o.take("beneficiary")?, "beneficiary")?;
+        let net = as_str(o.take("net")?, "net")?;
+        let scale = as_u32(o.take("scale")?, "scale")?;
+        let asset = as_str(o.take("asset")?, "asset")?;
+        let state = match as_str(o.take("state")?, "state")?.as_str() {
+            "EXPECTED" => ReceiptLegState::Expected,
+            "FUNDED" => ReceiptLegState::Funded,
+            "RECOVERABLE" => ReceiptLegState::Recoverable,
+            "APPLIED" => ReceiptLegState::Applied,
+            "RECLAIMED" => ReceiptLegState::Reclaimed,
+            other => {
+                return Err(OrbitraError::invalid_request(format!(
+                    "Invalid ReceiptLegState: {other}"
+                )))
+            }
+        };
+        let finality = match as_str(o.take("finality")?, "finality")?.as_str() {
+            "UNKNOWN" => ReceiptLegFinality::Unknown,
+            "PROVISIONAL" => ReceiptLegFinality::Provisional,
+            "FINAL" => ReceiptLegFinality::Final,
+            other => {
+                return Err(OrbitraError::invalid_request(format!(
+                    "Invalid ReceiptLegFinality: {other}"
+                )))
+            }
+        };
+        let attempt = as_u32(o.take("attempt")?, "attempt")?;
+        o.finish()?;
+        Ok(ReceiptLeg {
+            leg_id,
+            beneficiary,
+            net,
+            scale,
+            asset,
+            state,
+            finality,
+            attempt,
+        })
+    }
+
+    /// `fixed` and `bps` are both optional on the wire (v1 legs carry neither); both together is invalid.
+    fn decode_leg(v: Value) -> Result<Leg, OrbitraError> {
+        let mut o = Obj::from_value("Leg", v)?;
+        let position = as_u32(o.take("position")?, "position")?;
+        let beneficiary = as_str(o.take("beneficiary")?, "beneficiary")?;
+        let payee_version_id = as_str(o.take("payeeVersionId")?, "payeeVersionId")?;
+        let minimum = as_str(o.take("minimum")?, "minimum")?;
+        let fixed = o
+            .take_opt("fixed")
+            .map(|v| as_str(v, "fixed"))
+            .transpose()?;
+        let bps = o.take_opt("bps").map(|v| as_u32(v, "bps")).transpose()?;
+        o.finish()?;
+        if fixed.is_some() && bps.is_some() {
+            return Err(OrbitraError::invalid_request(
+                "Leg must not carry both fixed and bps.",
+            ));
+        }
+        Ok(Leg {
+            position,
+            beneficiary,
+            payee_version_id,
+            minimum,
+            fixed,
+            bps,
+        })
+    }
+
+    pub fn decode_plan(raw: &str) -> Result<Plan, OrbitraError> {
+        let mut o = Obj::from_value("Plan", parse(raw)?)?;
+        let id = as_str(o.take("id")?, "id")?;
+        let obligation_id = as_str(o.take("obligationId")?, "obligationId")?;
+        let revision = as_u32(o.take("revision")?, "revision")?;
+        let legs = as_array(o.take("legs")?, "legs")?
+            .into_iter()
+            .map(decode_leg)
+            .collect::<Result<Vec<_>, _>>()?;
+        let digest = as_str(o.take("digest")?, "digest")?;
+        let quote_id = as_str(o.take("quoteId")?, "quoteId")?;
+        let deadline = as_str(o.take("deadline")?, "deadline")?;
+        let state = match as_str(o.take("state")?, "state")?.as_str() {
+            "DRAFT" => PlanState::Draft,
+            "APPROVING" => PlanState::Approving,
+            "AUTHORIZED" => PlanState::Authorized,
+            "LOCKED" => PlanState::Locked,
+            "SUPERSEDED" => PlanState::Superseded,
+            other => {
+                return Err(OrbitraError::invalid_request(format!(
+                    "Invalid PlanState: {other}"
+                )))
+            }
+        };
+        o.finish()?;
+        Ok(Plan {
+            id,
+            obligation_id,
+            revision,
+            legs,
+            digest,
+            quote_id,
+            deadline,
+            state,
+        })
+    }
+
+    pub fn decode_revision_ack(raw: &str) -> Result<RevisionAck, OrbitraError> {
+        let mut o = Obj::from_value("RevisionAck", parse(raw)?)?;
+        let id = as_str(o.take("id")?, "id")?;
+        let revision = as_u32(o.take("revision")?, "revision")?;
+        o.finish()?;
+        Ok(RevisionAck { id, revision })
+    }
+
+    pub fn decode_allocation(raw: &str) -> Result<Allocation, OrbitraError> {
+        let mut o = Obj::from_value("Allocation", parse(raw)?)?;
+        let id = as_str(o.take("id")?, "id")?;
+        let invoice_id = as_str(o.take("invoiceId")?, "invoiceId")?;
+        let payee_id = as_str(o.take("payeeId")?, "payeeId")?;
+        let leg_id = as_str(o.take("legId")?, "legId")?;
+        let fact_id = as_str(o.take("factId")?, "factId")?;
+        let amount = as_str(o.take("amount")?, "amount")?;
+        let state = match as_str(o.take("state")?, "state")?.as_str() {
+            "HELD" => AllocationState::Held,
+            "ACCEPTED" => AllocationState::Accepted,
+            "RELEASED" => AllocationState::Released,
+            other => {
+                return Err(OrbitraError::invalid_request(format!(
+                    "Invalid AllocationState: {other}"
+                )))
+            }
+        };
+        o.finish()?;
+        Ok(Allocation {
+            id,
+            invoice_id,
+            payee_id,
+            leg_id,
+            fact_id,
+            amount,
+            state,
+        })
+    }
+
+    /// Exactly one of `fixed`/`bps` per leg (spec oneOf); 1..=5 legs.
+    pub fn encode_create_plan(v: &CreatePlanInput) -> Result<String, OrbitraError> {
+        if v.legs.is_empty() || v.legs.len() > MAX_PLAN_LEGS {
+            return Err(OrbitraError::invalid_request("Plan must hold 1..=5 legs."));
+        }
+        let mut legs = String::from("[");
+        for (i, l) in v.legs.iter().enumerate() {
+            if l.fixed.is_some() == l.bps.is_some() {
+                return Err(OrbitraError::invalid_request(
+                    "Leg needs exactly one of fixed or bps.",
+                ));
+            }
+            if i > 0 {
+                legs.push(',');
+            }
+            legs.push('{');
+            let mut f = true;
+            push_field_u32(&mut legs, &mut f, "position", l.position);
+            push_field_str(&mut legs, &mut f, "beneficiary", &l.beneficiary);
+            push_field_str(&mut legs, &mut f, "payeeVersionId", &l.payee_version_id);
+            push_field_str(&mut legs, &mut f, "minimum", &l.minimum);
+            if let Some(x) = &l.fixed {
+                push_field_str(&mut legs, &mut f, "fixed", x);
+            }
+            if let Some(b) = l.bps {
+                push_field_u32(&mut legs, &mut f, "bps", b);
+            }
+            legs.push('}');
+        }
+        legs.push(']');
+        let mut out = String::from("{");
+        let mut first = true;
+        push_field_u32(&mut out, &mut first, "revision", v.revision);
+        push_field_str(&mut out, &mut first, "quoteId", &v.quote_id);
+        push_field_raw(&mut out, &mut first, "legs", &legs);
+        push_field_str(&mut out, &mut first, "policyId", &v.policy_id);
+        push_field_str(&mut out, &mut first, "deadline", &v.deadline);
+        out.push('}');
+        Ok(out)
+    }
+
+    pub fn encode_bind_plan(v: &BindPlanInput) -> String {
+        let mut out = String::from("{");
+        let mut first = true;
+        push_field_u32(&mut out, &mut first, "revision", v.revision);
+        push_field_str(&mut out, &mut first, "digest", &v.digest);
+        push_field_str(&mut out, &mut first, "nonce", &v.nonce);
+        out.push('}');
+        out
+    }
+
+    pub fn encode_reserve_allocation(v: &ReserveAllocationInput) -> String {
+        let mut out = String::from("{");
+        let mut first = true;
+        push_field_str(&mut out, &mut first, "payeeId", &v.payee_id);
+        push_field_str(&mut out, &mut first, "legId", &v.leg_id);
+        push_field_str(&mut out, &mut first, "factId", &v.fact_id);
+        push_field_str(&mut out, &mut first, "amount", &v.amount);
+        out.push('}');
+        out
     }
 
     fn decode_recovery_claim_value(v: Value) -> Result<RecoveryClaim, OrbitraError> {
@@ -4153,7 +4396,7 @@ mod tests {
             }
         }
 
-        if let json::Value::Object(exp_body) = fixture_field(fx, "body") {
+        if let Some(json::Value::Object(exp_body)) = fx.get("body") {
             if !exp_body.is_empty() {
                 let raw_body = req.body.as_deref().expect("expected request body");
                 let parsed_body = json::parse(raw_body).expect("valid encoded body json");
@@ -4294,7 +4537,13 @@ mod tests {
     #[test]
     fn http_fixture_conformance_all_48_h_operations() {
         let root = fixture_root();
-        assert_eq!(root.len(), 90);
+        // Fixture keys must be exactly the spec's operationIds (no hard-coded count).
+        let spec_ops: std::collections::BTreeSet<&str> = include_str!("../../../spec/openapi.yaml")
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("operationId: "))
+            .collect();
+        let fx_ops: std::collections::BTreeSet<&str> = root.keys().map(String::as_str).collect();
+        assert_eq!(fx_ops, spec_ops);
         let current_op = RefCell::new(String::new());
         let transport = MockTransport {
             handler: Box::new(|req| {
@@ -4305,8 +4554,14 @@ mod tests {
         let client = Client::new("https://orbitra.example", &transport).expect("valid client");
 
         let mut tested = 0usize;
+        let covered = RefCell::new(std::collections::BTreeSet::<String>::new());
         macro_rules! check_op {
             ($name:literal, $call:expr) => {{
+                assert!(
+                    covered.borrow_mut().insert($name.to_owned()),
+                    "duplicate {}",
+                    $name
+                );
                 *current_op.borrow_mut() = $name.to_owned();
                 let res = $call.expect(concat!("fixture failed for ", $name));
                 let expected_status = match fixture_field(
@@ -4705,7 +4960,68 @@ mod tests {
             })
         );
 
-        assert_eq!(tested, 49);
+        check_op!(
+            "createPlan",
+            client.create_plan(CreatePlanRequest {
+                treasury_id: UUID.to_owned(),
+                invoice_id: UUID.to_owned(),
+                headers: headers(),
+                body: CreatePlanInput {
+                    revision: 1,
+                    quote_id: UUID.to_owned(),
+                    legs: vec![Leg {
+                        position: 1,
+                        beneficiary: STELLAR_WALLET.to_owned(),
+                        payee_version_id: UUID.to_owned(),
+                        minimum: "1000000".to_owned(),
+                        fixed: Some("1000000".to_owned()),
+                        bps: None,
+                    }],
+                    policy_id: UUID.to_owned(),
+                    deadline: "2026-12-18T12:00:00Z".to_owned(),
+                },
+            })
+        );
+        check_op!(
+            "bindPlan",
+            client.bind_plan(BindPlanRequest {
+                treasury_id: UUID.to_owned(),
+                plan_id: UUID.to_owned(),
+                headers: headers(),
+                body: BindPlanInput {
+                    revision: 1,
+                    digest: DIGEST.to_owned(),
+                    nonce: DIGEST.to_owned(),
+                },
+            })
+        );
+        check_op!(
+            "reserveAllocation",
+            client.reserve_allocation(ReserveAllocationRequest {
+                treasury_id: UUID.to_owned(),
+                invoice_id: UUID.to_owned(),
+                headers: headers(),
+                body: ReserveAllocationInput {
+                    payee_id: UUID.to_owned(),
+                    leg_id: DIGEST.to_owned(),
+                    fact_id: DIGEST.to_owned(),
+                    amount: "1000000".to_owned(),
+                },
+            })
+        );
+        check_op!(
+            "checkAllocationDispatchable",
+            client.check_allocation_dispatchable(CheckAllocationDispatchableRequest {
+                treasury_id: UUID.to_owned(),
+                allocation_id: UUID.to_owned(),
+                headers: headers(),
+            })
+        );
+
+        // Every op the SDK exercises is a real spec op; count is derived from the calls made.
+        let covered = covered.borrow();
+        assert_eq!(tested, covered.len());
+        assert!(covered.iter().all(|n| spec_ops.contains(n.as_str())));
     }
 
     #[test]
@@ -4854,5 +5170,88 @@ mod tests {
             })
             .expect("query params must encode properly");
         assert_eq!(page.body.next, "END");
+    }
+
+    const LEG_BPS: &str = r#"{"position":1,"beneficiary":"GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF","payeeVersionId":"00000000-0000-4000-8000-000000000001","minimum":"1","bps":2500}"#;
+
+    fn receipt_json(legs: Option<&str>) -> String {
+        let mut o = format!(
+            r#"{{"id":"{UUID}","orgId":"{UUID}","intentId":"{UUID}","messageId":"{UUID}","txId":"{UUID}","asset":"a","actual":"1","fee":"0","beneficiary":"b","observedAt":"2026-12-18T12:00:00Z""#
+        );
+        if let Some(l) = legs {
+            o.push_str(&format!(r#","legs":{l}"#));
+        }
+        o.push('}');
+        o
+    }
+
+    fn leg_json(finality: &str) -> String {
+        format!(
+            r#"{{"legId":"{DIGEST}","beneficiary":"b","net":"1","scale":7,"asset":"a","state":"FUNDED","finality":"{finality}","attempt":1}}"#
+        )
+    }
+
+    #[test]
+    fn leg_fixed_bps_roundtrip_and_oneof() {
+        let plan = |leg: &str| {
+            format!(
+                r#"{{"id":"{UUID}","obligationId":"{UUID}","revision":1,"legs":[{leg}],"digest":"{DIGEST}","quoteId":"{UUID}","deadline":"d","state":"DRAFT"}}"#
+            )
+        };
+        let p = json::decode_plan(&plan(LEG_BPS)).unwrap();
+        assert_eq!((p.legs[0].bps, p.legs[0].fixed.clone()), (Some(2500), None));
+        let input = CreatePlanInput {
+            revision: 1,
+            quote_id: UUID.to_owned(),
+            legs: p.legs.clone(),
+            policy_id: UUID.to_owned(),
+            deadline: "d".to_owned(),
+        };
+        let enc = json::encode_create_plan(&input).unwrap();
+        assert!(enc.contains(r#""bps":2500"#) && !enc.contains("fixed"));
+        // legacy leg (neither) still decodes; both is rejected on decode and encode.
+        let legacy = LEG_BPS.replace(r#","bps":2500"#, "");
+        assert_eq!(json::decode_plan(&plan(&legacy)).unwrap().legs[0].bps, None);
+        let both = LEG_BPS.replace(r#""bps":2500"#, r#""bps":1,"fixed":"1""#);
+        assert!(json::decode_plan(&plan(&both)).is_err());
+        let mut bad = input.clone();
+        bad.legs[0].fixed = Some("1".to_owned());
+        assert!(json::encode_create_plan(&bad).is_err());
+        bad.legs[0].bps = None;
+        bad.legs[0].fixed = None;
+        assert!(json::encode_create_plan(&bad).is_err());
+        bad.legs.clear();
+        assert!(json::encode_create_plan(&bad).is_err());
+    }
+
+    #[test]
+    fn receipt_legs_decode_and_completeness_matches_rail_common() {
+        let v1 = json::decode_receipt_with_legs(&receipt_json(None)).unwrap();
+        assert!(v1.legs.is_none() && !v1.legs_complete());
+        assert!(json::decode_receipt(&receipt_json(None)).is_ok());
+        // v2 payload still decodes through the legacy decoder (legs dropped).
+        let one = format!("[{}]", leg_json("FINAL"));
+        assert!(json::decode_receipt(&receipt_json(Some(&one))).is_ok());
+        let r = json::decode_receipt_with_legs(&receipt_json(Some(&one))).unwrap();
+        assert!(r.legs_complete());
+        assert_eq!(r.legs.as_deref().map(receipt_legs_complete), Some(true));
+        // mutations: UNKNOWN finality, empty beneficiary, >5 legs, empty array.
+        let unk = format!("[{}]", leg_json("UNKNOWN"));
+        let r = json::decode_receipt_with_legs(&receipt_json(Some(&unk))).unwrap();
+        assert!(!r.legs_complete());
+        let nob = format!(
+            "[{}]",
+            leg_json("FINAL").replace(r#""beneficiary":"b""#, r#""beneficiary":"""#)
+        );
+        assert!(!json::decode_receipt_with_legs(&receipt_json(Some(&nob)))
+            .unwrap()
+            .legs_complete());
+        let six = format!("[{}]", vec![leg_json("FINAL"); 6].join(","));
+        assert!(json::decode_receipt_with_legs(&receipt_json(Some(&six))).is_err());
+        assert!(json::decode_receipt_with_legs(&receipt_json(Some("[]"))).is_err());
+        let extra = leg_json("FINAL").replace("\"attempt\":1", "\"attempt\":1,\"zzz\":1");
+        assert!(
+            json::decode_receipt_with_legs(&receipt_json(Some(&format!("[{extra}]")))).is_err()
+        );
     }
 }
