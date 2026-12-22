@@ -3395,4 +3395,42 @@ mod risk_b03 {
         assert_eq!(outstanding(&items), 12_000);
         assert_eq!(route_cap_check("r", 30_000, &items, 9_000), Ok(()));
     }
+
+    #[test]
+    fn risk_03_network_exposure_counts_unique_intents_once_across_providers() {
+        let mut b = ExposureBook::default();
+        b.record("i1", "circle", "r-cctp", "stellar:testnet", 10_000).unwrap();
+        b.record("i2", "layerzero", "r-lz", "stellar:testnet", 5_000).unwrap();
+        // the same intent observed again through another path is one exposure
+        b.record("i1", "circle", "r-cctp", "stellar:testnet", 10_000).unwrap();
+        assert_eq!(b.network_exposure("stellar:testnet"), 15_000);
+        assert_eq!(b.record("i1", "axelar", "r-ax", "stellar:testnet", 10_000), Err(BookError::Conflict));
+        assert_eq!(network_cap_check(&b, "stellar:testnet", 15_000, 1).unwrap_err().code, "NETWORK_EXPOSURE_CAP");
+        assert_eq!(network_cap_check(&b, "eip155:11155111", 15_000, 15_000), Ok(()), "other network untouched");
+    }
+
+    #[test]
+    fn risk_03_duplicate_receipt_does_not_reduce_exposure_twice() {
+        let mut b = ExposureBook::default();
+        b.record("i1", "circle", "r", "n", 10_000).unwrap();
+        b.record("i2", "circle", "r", "n", 4_000).unwrap();
+        assert_eq!(b.release("i1", "rcpt-1"), Ok(true));
+        assert_eq!(b.release("i1", "rcpt-1"), Ok(false));
+        assert_eq!(b.release("i1", "rcpt-2"), Ok(false));
+        assert_eq!(b.network_exposure("n"), 4_000, "i2 still counted exactly once");
+        assert_eq!(b.release("nope", "x"), Err(BookError::UnknownIntent));
+    }
+
+    #[test]
+    fn risk_04_provider_ceiling_across_routes_denies_2_at_99_of_100() {
+        let mut b = ExposureBook::default();
+        b.record("i1", "circle", "r-a", "n1", 60).unwrap();
+        b.record("i2", "circle", "r-b", "n2", 39).unwrap();
+        b.record("i3", "other", "r-c", "n1", 500).unwrap();
+        let d = provider_ceiling_check(&b, "circle", 100, 2).unwrap_err();
+        assert_eq!((d.code, d.subject.as_str(), d.used, d.requested, d.limit), ("PROVIDER_CEILING", "circle", 99, 2, 100));
+        assert_eq!(provider_ceiling_check(&b, "circle", 100, 1), Ok(()));
+        b.release("i1", "r1").unwrap();
+        assert_eq!(provider_ceiling_check(&b, "circle", 100, 2), Ok(()), "released exposure frees room");
+    }
 }
