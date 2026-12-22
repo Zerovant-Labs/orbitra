@@ -5,6 +5,7 @@ import { axePath, newContext } from "./browser.mjs";
 import { ORIGIN } from "./stack.mjs";
 import { PUBNET, TESTNET, installTestWalletStub, newKey } from "./test-wallet-stub.mjs";
 import { BENEFICIARY } from "./seed.mjs";
+import { SCREENS, runScreens } from "./screens.mjs";
 
 export const DEFERRED = "deferred: development stage, external verification pending";
 export const VIEWPORTS = [
@@ -12,7 +13,7 @@ export const VIEWPORTS = [
   { label: "mobile", width: 390, height: 844 },
 ];
 const PUBLIC = ["/", "/product", "/how-it-works", "/integrations", "/developers", "/demo", "/security", "/status", "/about", "/privacy", "/terms", "/docs"];
-const APP = ["", "/treasuries", "/accounts", "/policies", "/policies/new", "/agents", "/transfers", "/transfers/new", "/approvals", "/recovery", "/invoices", "/suppliers", "/incidents", "/ledger", "/audit", "/settings"];
+const APP = ["", "/treasuries", "/accounts", "/policies", "/policies/new", "/agents", "/transfers", "/transfers/new", "/approvals", "/recovery", "/invoices", "/suppliers", "/incidents", "/ledger", "/audit", "/settings", ...SCREENS.map((s) => `/${s}`)];
 const COMPLETE = /\bCOMPLETED\b|[Pp]ayment (is )?complete/;
 
 const assert = (ok, msg) => {
@@ -546,6 +547,8 @@ export async function runSuite({ browser, stack, data, shots }) {
       await d.page.keyboard.press("Escape");
       assert(!/Role: ?(ADMIN|OPERATOR|AUDITOR|DEVELOPER)/.test(await d.page.locator("header").first().innerText()), "role still shown");
     });
+
+    await runScreens({ check, shot, vp, data, open, signIn, go, main });
 
     /* ---------------------------------------------------------------- accessibility */
     await check("A11Y", "keyboard: skip link first, visible focus, logical order", async () => {

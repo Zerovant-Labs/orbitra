@@ -657,6 +657,10 @@ tbody tr:hover .routebadge:last-child .coin{animation-delay:.5s}
 .app-content .stack{grid-template-columns:minmax(0,1fr)}
 .app-content .stack>*,.app-content .grid>*{min-width:0}
 .app-content p.mono{overflow-wrap:anywhere}
+/* Full asset ids and CSV headers have no spaces; let them wrap inside narrow cards. */
+.app-content .kv{flex-wrap:wrap}
+.app-content .kv>span:last-child{margin-left:auto}
+.app-content .kv>span:first-child,.app-content .card-heading>div,.app-content .field .help{min-width:0;overflow-wrap:anywhere}
 .app-content .toolbar .tabs{min-width:0;max-width:100%}
 .app-content .toolbar .tab{white-space:nowrap}
 
