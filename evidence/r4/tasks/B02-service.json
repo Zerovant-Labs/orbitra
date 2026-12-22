@@ -1,0 +1,125 @@
+{
+  "generation": 1,
+  "mode": "LOCAL",
+  "status": "local only, external verification pending",
+  "commands": [
+    {
+      "cmd": "cargo fmt --check",
+      "result": "exit 0"
+    },
+    {
+      "cmd": "cargo check --workspace --tests",
+      "result": "exit 0"
+    },
+    {
+      "cmd": "cargo clippy -p orbitra-api --all-targets -- -D warnings",
+      "result": "exit 0"
+    },
+    {
+      "cmd": "cargo test -p orbitra-api -- --test-threads=1",
+      "result": "exit 0: 163 passed, 0 failed, 16 ignored"
+    },
+    {
+      "cmd": "RUST_TEST_THREADS=1 ORBITRA_PG_PORT=25611 ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh",
+      "result": "exit 0: 53/53 tables with forced RLS, 16 api + 8 indexer live_pg passed"
+    },
+    {
+      "cmd": "ORBITRA_PG_PORT=25613 bash scripts/restore-check.sh",
+      "result": "exit 0: 53/53 tables matched"
+    },
+    {
+      "cmd": "ORBITRA_PG_PORT=25614 bash scripts/verify-worker.sh E06",
+      "result": "exit 0"
+    }
+  ],
+  "gateWaiver": "start gates waived for local work (D-072); no prerequisite SHA resolved in integration.yaml",
+  "rollback": "Revert the commit. orb_governance_proposal is additive and can stay.",
+  "task": "B02-service",
+  "changes": [
+    "crates/api/src/b02.rs: limits view, preflight forecast, unsigned limit transactions; records go to orb_governance_proposal",
+    "lockout fix: self-narrowing 409; caller re-checked under a lock so one writing admin always remains; no existing test changed"
+  ],
+  "factShape": "{status: OBSERVED|UNKNOWN, value, ledger, observedAt, reason, lastObserved}; reason in NO_OBSERVER|NO_OBSERVATION|PARTIAL_OBSERVATION|LEDGER_NOT_RECORDED|STALE|INDEXER_NOT_RUNNING|INDEXER_GAP|INDEXER_STALE",
+  "proposalShape": "Proposal {id, treasuryId, action, params, effect, network, contract, function, signer, unsigned, digest, expectedTxHash, quorum{configAction,payloadHash,requiredWhen}|null, createdBy, createdAt, expiresAt, grantsAuthority:false, result{status: CONFIRMED|FAILED|UNKNOWN, reason, ledger, observedAt}}",
+  "auth": "session cookie; reads: HumanRead (narrowed members may read); POST: Admin + CSRF + Origin + Idempotency-Key, narrowed members 403",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/treasuries/{treasuryId}/limits",
+      "role": "HumanRead",
+      "response": "200 {treasuryId, authority, asOf, indexer, activePolicy(fact, value.rules holds perIntent/daily/exposure), holds{complete:false, items[{intentId,asset,amount,expiresAt,observation(fact)}]}, usage{<asset>:{held,rolling24h,utcDay,utcWeek,utcMonth,total: fact, lastObserved{atLeast}}}, rollingWindow, weeklyLimit, monthlyLimit, riskQuorum, pools, payeeGroups, exceptions (fact)}",
+      "errors": [
+        "401 unauthenticated",
+        "404 unknown or other-org treasury/object",
+        "400 invalid id",
+        "503 dependency unavailable"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/treasuries/{treasuryId}/limits/preflight?intentId={id}",
+      "role": "HumanRead",
+      "response": "200 {forecast:true, authority:CONTRACT, intentId, asOf, outcome: WOULD_REFUSE|UNKNOWN, refusedBy[], checks[{rule,outcome: WOULD_REFUSE|WITHIN|UNKNOWN,limit,wouldUseAtLeast}]}",
+      "errors": [
+        "401 unauthenticated",
+        "404 unknown or other-org treasury/object",
+        "400 invalid id",
+        "503 dependency unavailable",
+        "409 intent already dispatched or closed"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/treasuries/{treasuryId}/limits/proposals",
+      "role": "Admin",
+      "request": "{action, ...}: SET_LIMITS{payeeCap,groups[{id,aliases[evm] 1..4}] max 16,riskAt,riskQuorum,weekly,monthly}, SET_POOL{poolId,cap,members 1..8}, SET_ROLLING{on}, APPROVE_EXCEPTION{digest,rule: WEEKLY|MONTHLY|PAYEE_CAP,until}, RELEASE_STALE{digest}",
+      "response": "201 Proposal",
+      "errors": [
+        "400 invalid request",
+        "401",
+        "403 role, narrowed member or CSRF",
+        "404",
+        "409 idempotency key reused with another body",
+        "422 invalid amount",
+        "503 database or RPC unavailable",
+        "403 the proposer reviewing their own intent",
+        "404 digest is no intent of this treasury"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/treasuries/{treasuryId}/members/{userId} (changed)",
+      "role": "Admin",
+      "response": "as before",
+      "errors": [
+        "409 narrowing yourself",
+        "403 caller was narrowed concurrently"
+      ]
+    }
+  ],
+  "cases": {
+    "GOV-10": "proven: foreign 404, narrowed 403, no self-lockout",
+    "GOV-11": "pool prepared; remaining balances UNKNOWN",
+    "GOV-12": "proven for the sum: left edge excluded, holds once; rolling never refuses (window flag unobserved); midnight race is the contract's",
+    "GOV-14": "alias uniqueness proven; exposure per identity UNKNOWN",
+    "GOV-15": "DAILY refusal of 60+41 proven; pool exposure UNKNOWN",
+    "GOV-16": "risk quorum UNKNOWN",
+    "GOV-17": "observed holds listed; blocked: partial capture is not in the contract",
+    "GOV-18": "soft rules only, proposer refused; two-reviewer consume-once is the contract's"
+  },
+  "mutationChecks": [
+    "self-narrow check off: gov_10_nobody failed",
+    "caller re-check off: gov_10_nobody failed",
+    "rolling left edge made inclusive: gov_12_13 failed",
+    "proposer review check off: live_pg_b02 failed",
+    "daily forecast ignoring spend: live_pg_b02 failed"
+  ],
+  "gaps": [
+    "No observer: rolling flag, weekly/monthly limits, risk quorum, pools, payee groups, exceptions",
+    "Holds and spend count only intents prepared through this service; direct contract calls are unseen, so sums are lower bounds",
+    "Window placement uses the indexer's observation time, not ledger close time",
+    "Narrowing lock is per process",
+    "A treasury already locked out before this fix is not repaired",
+    "Testnet preparation not exercised; argument XDR not compared byte for byte with the contract"
+  ]
+}

@@ -6,15 +6,36 @@
 //! * No grant = legacy behaviour (the org role applies to every treasury of the org).
 //! * An org member never reaches another org's objects: unknown and foreign ids are both 404.
 //! * A narrowed member can read but never mutate, so a viewer never inherits signer powers.
+//! * Nobody narrows themselves, so every narrowing leaves the calling admin able to write.
+//!
+//! Also the B02 limits service: observed limit state, unsigned limit transactions and a preflight
+//! forecast. The policy contract is the authority for every limit.
 
-use crate::auth::{extract_session_token, role_permits, ApiError, Permission};
-use crate::treasury::{AppState, BackendState};
+use crate::auth::{
+    extract_session_token, format_utc_rfc3339, hex_prefixed, role_permits, sha256, ApiError,
+    Permission,
+};
+use crate::b01::{
+    amount, approval_until, begin, check_addresses, db_err, fact, finish, load_core, nonzero_hash,
+    org_tx, reader, repeated, sc_addresses, sc_i128, sc_map, sc_vec, unobserved, Begun, Call, Core,
+    Seen,
+};
+use crate::rails::{encode_sc_bytes, encode_sc_u32};
+use crate::treasury::{
+    json_private_response, parse_evm_bytes, parse_rfc3339_utc_seconds, route_code, state_conflict,
+    AppState, BackendState, SECONDS_PER_DAY,
+};
 use crate::{check_authenticated_mutation, check_treasury_scope, is_valid_uuid_v4};
-use axum::extract::{FromRequestParts, Path, RawPathParams, Request, State};
-use axum::http::{Method, StatusCode};
+use axum::extract::{FromRequestParts, Path, Query, RawPathParams, Request, State};
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
-use orbitra_rail_common::{Role, User};
-use std::collections::BTreeSet;
+use axum::routing::{get, post};
+use axum::Router;
+use orbitra_rail_common::{Role, RouteId, Rules, User};
+use serde::Deserialize;
+use serde_json::{json as j, Value};
+use sqlx::{Postgres, Row, Transaction};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{OnceLock, RwLock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -269,6 +290,19 @@ async fn member_write(
             return Err(ApiError::invalid_request(t));
         }
     }
+    // Self-narrowing cannot be undone by the caller. Refusing it, and re-checking under one lock that
+    // the caller can still write, also keeps the last writing admin: two admins cannot narrow each
+    // other concurrently. shortcut: per-process lock, use a row lock if the API runs more than once.
+    static NARROWING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _narrowing = NARROWING.lock().await;
+    if grant {
+        if user_id == ctx.session.user.id {
+            return Err(state_conflict(&t));
+        }
+        if has_grant(&org, &treasury_id, &ctx.session.user.id) {
+            return Err(ApiError::forbidden(t));
+        }
+    }
     let Some(pg) = state.backend.as_ref().and_then(|b| b.pg.as_ref()) else {
         // No durable store: a grant that would vanish on restart must not be reported as set.
         if state.backend.is_some() {
@@ -311,6 +345,608 @@ pub async fn delete_member(
 ) -> Result<Response, ApiError> {
     member_write(state, treasury_id, user_id, req, false).await
 }
+
+// ---- B02 limits service ----
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/treasuries/{treasuryId}/limits", get(get_limits))
+        .route(
+            "/api/v1/treasuries/{treasuryId}/limits/proposals",
+            post(propose),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/limits/preflight",
+            get(preflight),
+        )
+}
+
+/// One intent phase that the indexer applied from a confirmed transaction.
+struct Phase {
+    intent_id: String,
+    phase: String,
+    asset: String,
+    gross: u128,
+    held: bool,
+    expires_at: Option<u64>,
+    ledger: String,
+    observed_at: u64,
+}
+
+/// Only phases prepared through this service are seen. A direct contract call is not, so every sum
+/// built from these rows is a lower bound.
+async fn observed_phases(
+    tx: &mut Transaction<'_, Postgres>,
+    org: &str,
+    treasury: &str,
+    trace: &str,
+) -> Result<Vec<Phase>, ApiError> {
+    let rows = sqlx::query(
+        "SELECT DISTINCT ON (i.id, p.action_payload->>'phase') i.id::text AS intent_id, \
+           p.action_payload->>'phase' AS phase, q.asset, q.gross::text AS gross, \
+           coalesce(r.state = 'HELD', false) AS held, extract(epoch FROM r.expires_at)::bigint AS expires, \
+           t.height::text AS ledger, extract(epoch FROM t.observed_at)::bigint AS observed \
+         FROM orb_preparation p \
+         JOIN orb_chain_transaction t ON t.org_id = p.org_id AND t.network = p.network \
+           AND t.tx_hash = p.tx_hash AND t.result = 'CONFIRMED' \
+         JOIN orb_intent i ON i.org_id = p.org_id AND i.id::text = p.action_payload->>'intent_id' \
+         JOIN orb_quote q ON q.org_id = i.org_id AND q.id = i.quote_id \
+         LEFT JOIN orb_reservation r ON r.org_id = i.org_id AND r.intent_id = i.id \
+         WHERE p.org_id = $1::uuid AND i.treasury_id = $2::uuid AND p.projection_state = 'APPLIED' \
+           AND p.action_kind = 'INTENT_PHASE' AND p.action_payload->>'phase' IN ('RESERVE', 'DISPATCH') \
+         ORDER BY i.id, p.action_payload->>'phase', t.height DESC",
+    )
+    .bind(org)
+    .bind(treasury)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db_err("phases", trace))?;
+    rows.iter()
+        .map(|r| {
+            let bad = || ApiError::dependency_unavailable(trace);
+            Ok(Phase {
+                intent_id: r.get("intent_id"),
+                phase: r.get("phase"),
+                asset: r.get("asset"),
+                gross: r.get::<String, _>("gross").parse().map_err(|_| bad())?,
+                held: r.get("held"),
+                expires_at: r
+                    .get::<Option<i64>, _>("expires")
+                    .and_then(|v| u64::try_from(v).ok()),
+                ledger: r.get("ledger"),
+                observed_at: u64::try_from(r.get::<i64, _>("observed")).map_err(|_| bad())?,
+            })
+        })
+        .collect()
+}
+
+/// Lower bounds of what the contract has committed for one asset.
+#[derive(Default, Debug, PartialEq)]
+struct Usage {
+    held: u128,
+    rolling: u128,
+    day: u128,
+    week: u128,
+    month: u128,
+    total: u128,
+}
+
+/// Starts of the current UTC day, week (Monday) and month.
+fn window_starts(now: u64) -> Option<(u64, u64, u64)> {
+    let day = now / SECONDS_PER_DAY;
+    let week = day.saturating_sub((day + 3) % 7) * SECONDS_PER_DAY; // day 0 was a Thursday
+    let date = format_utc_rfc3339(now);
+    let month = parse_rfc3339_utc_seconds(&format!("{}-01T00:00:00Z", date.get(..7)?)).ok()?;
+    Some((day * SECONDS_PER_DAY, week, month))
+}
+
+/// Holds count once in every window. A dispatch counts in the windows it falls in; the rolling window
+/// is (now-86400, now].
+fn usage(phases: &[Phase], asset: &str, skip_intent: &str, now: u64) -> Option<Usage> {
+    let (day, week, month) = window_starts(now)?;
+    let mut u = Usage::default();
+    let mine = |p: &&Phase| p.asset == asset && p.intent_id != skip_intent;
+    for p in phases.iter().filter(mine) {
+        if p.phase == "RESERVE" && p.held {
+            u.held = u.held.checked_add(p.gross)?;
+        }
+    }
+    (u.rolling, u.day, u.week, u.month, u.total) = (u.held, u.held, u.held, u.held, u.held);
+    for p in phases.iter().filter(mine).filter(|p| p.phase == "DISPATCH") {
+        let inside = [
+            (
+                p.observed_at > now.saturating_sub(SECONDS_PER_DAY),
+                &mut u.rolling,
+            ),
+            (p.observed_at >= day, &mut u.day),
+            (p.observed_at >= week, &mut u.week),
+            (p.observed_at >= month, &mut u.month),
+            (true, &mut u.total),
+        ];
+        for (yes, sum) in inside {
+            if yes {
+                *sum = sum.checked_add(p.gross)?;
+            }
+        }
+    }
+    Some(u)
+}
+
+/// A sum that may miss on-chain spend: never current, the floor is kept apart. Nothing seen stays null.
+fn partial(at_least: u128) -> Value {
+    let mut v = unobserved();
+    v["reason"] = j!("PARTIAL_OBSERVATION");
+    if at_least > 0 {
+        v["lastObserved"] = j!({"atLeast": at_least.to_string()});
+    }
+    v
+}
+
+async fn get_limits(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let t = state.auth.next_trace_id();
+    let (backend, org, _) = reader(&state, &headers, &treasury_id, &t).await?;
+    let now = state.auth.now_secs();
+    let mut tx = org_tx(backend, &org, &t).await?;
+    let core = load_core(&mut tx, &org, &treasury_id, now, &t).await?;
+    let phases = observed_phases(&mut tx, &org, &treasury_id, &t).await?;
+    let holds: Vec<_> = phases
+        .iter()
+        .filter(|p| p.phase == "RESERVE" && p.held)
+        .map(|p| {
+            let seen = Seen::observed(j!({"state": "HELD"}), p.ledger.clone(), p.observed_at);
+            j!({"intentId": p.intent_id, "asset": p.asset, "amount": p.gross.to_string(),
+                "expiresAt": p.expires_at.map(format_utc_rfc3339),
+                "observation": fact(Some(&seen), core.fault, now)})
+        })
+        .collect();
+    let mut assets: BTreeSet<&str> = phases.iter().map(|p| p.asset.as_str()).collect();
+    if let Some(p) = &core.last_policy {
+        assets.insert(&p.rules.asset);
+    }
+    let mut spend = BTreeMap::new();
+    for asset in assets {
+        let u = usage(&phases, asset, "", now)
+            .ok_or_else(|| ApiError::dependency_unavailable(t.clone()))?;
+        spend.insert(
+            asset.to_owned(),
+            j!({"held": partial(u.held), "rolling24h": partial(u.rolling), "utcDay": partial(u.day),
+                "utcWeek": partial(u.week), "utcMonth": partial(u.month), "total": partial(u.total)}),
+        );
+    }
+    Ok(json_private_response(
+        StatusCode::OK,
+        &j!({
+            "treasuryId": treasury_id,
+            "authority": "CONTRACT",
+            "asOf": format_utc_rfc3339(now),
+            "indexer": core.indexer,
+            "activePolicy": core.policy,
+            "holds": {"complete": false, "items": holds},
+            "usage": spend,
+            "rollingWindow": unobserved(),
+            "weeklyLimit": unobserved(),
+            "monthlyLimit": unobserved(),
+            "riskQuorum": unobserved(),
+            "pools": unobserved(),
+            "payeeGroups": unobserved(),
+            "exceptions": unobserved(),
+        }),
+    ))
+}
+
+/// What the forecast knows about one intent.
+struct Planned {
+    asset: String,
+    gross: u128,
+    beneficiary: String,
+    route: u32,
+    policy_id: String,
+}
+
+fn check(rule: &str, outcome: &str, limit: Option<u128>, would_use: Option<u128>) -> Value {
+    j!({"rule": rule, "outcome": outcome, "limit": limit.map(|v| v.to_string()),
+        "wouldUseAtLeast": would_use.map(|v| v.to_string())})
+}
+
+/// Forecast of the contract's answer. A rule refuses only on current facts; a usage rule can never be
+/// `WITHIN`, because observed spend is a lower bound.
+fn forecast(core: &Core, used: &Usage, plan: &Planned) -> Vec<Value> {
+    let verdict = |refused: bool, otherwise: &'static str| {
+        if refused {
+            "WOULD_REFUSE"
+        } else {
+            otherwise
+        }
+    };
+    let paused = if core.paused["status"] != "OBSERVED" {
+        "UNKNOWN"
+    } else {
+        verdict(core.paused["value"] == true, "WITHIN")
+    };
+    let mut out = vec![check("TREASURY_PAUSED", paused, None, None)];
+    let fresh = core
+        .last_policy
+        .as_ref()
+        .filter(|_| core.policy["status"] == "OBSERVED");
+    const UNSEEN: [&str; 7] = [
+        "ROUTE_PAUSED",
+        "ASSET_PAUSED",
+        "WEEKLY",
+        "MONTHLY",
+        "PAYEE_CAP",
+        "POOL",
+        "RISK_QUORUM",
+    ];
+    if let Some(p) = fresh {
+        let r: &Rules = &p.rules;
+        out.push(check(
+            "POLICY_VERSION",
+            verdict(p.revoked || p.id != plan.policy_id, "WITHIN"),
+            None,
+            None,
+        ));
+        out.push(check(
+            "ASSET",
+            verdict(r.asset != plan.asset, "WITHIN"),
+            None,
+            None,
+        ));
+        out.push(check(
+            "ROUTE",
+            verdict(
+                !r.routes.iter().any(|x| route_code(x) == plan.route),
+                "WITHIN",
+            ),
+            None,
+            None,
+        ));
+        out.push(check(
+            "BENEFICIARY",
+            verdict(
+                !r.beneficiaries
+                    .iter()
+                    .any(|b| b.eq_ignore_ascii_case(&plan.beneficiary)),
+                "WITHIN",
+            ),
+            None,
+            None,
+        ));
+        for (rule, limit, base, complete) in [
+            ("PER_INTENT", &r.per_intent, 0, true),
+            ("DAILY", &r.daily, used.day, false),
+            ("EXPOSURE", &r.exposure, used.total, false),
+        ] {
+            let limit = limit.parse::<u128>().ok();
+            let total = base.checked_add(plan.gross);
+            let outcome = match (limit, total) {
+                (Some(l), Some(v)) if v > l => "WOULD_REFUSE",
+                (Some(_), Some(_)) if complete => "WITHIN",
+                _ => "UNKNOWN",
+            };
+            out.push(check(rule, outcome, limit, total));
+        }
+        // The window may be off on chain, so it never refuses here.
+        out.push(check(
+            "ROLLING_24H",
+            "UNKNOWN",
+            r.daily.parse().ok(),
+            used.rolling.checked_add(plan.gross),
+        ));
+    } else {
+        out.extend(
+            [
+                "POLICY_VERSION",
+                "ASSET",
+                "ROUTE",
+                "BENEFICIARY",
+                "PER_INTENT",
+                "DAILY",
+                "EXPOSURE",
+                "ROLLING_24H",
+            ]
+            .map(|rule| check(rule, "UNKNOWN", None, None)),
+        );
+    }
+    out.extend(UNSEEN.map(|rule| check(rule, "UNKNOWN", None, None)));
+    out
+}
+
+async fn preflight(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let t = state.auth.next_trace_id();
+    let (backend, org, _) = reader(&state, &headers, &treasury_id, &t).await?;
+    let id = q
+        .get("intentId")
+        .filter(|id| is_valid_uuid_v4(id))
+        .ok_or_else(|| ApiError::invalid_request(t.clone()))?;
+    let now = state.auth.now_secs();
+    let mut tx = org_tx(backend, &org, &t).await?;
+    let row = sqlx::query(
+        "SELECT i.status, i.policy_id::text AS policy_id, q.asset, q.gross::text AS gross, q.beneficiary, q.route \
+         FROM orb_intent i JOIN orb_quote q ON q.org_id = i.org_id AND q.id = i.quote_id \
+         WHERE i.org_id = $1::uuid AND i.treasury_id = $2::uuid AND i.id = $3::uuid",
+    )
+    .bind(&org)
+    .bind(&treasury_id)
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_err("intent", &t))?
+    .ok_or_else(|| ApiError::not_found(t.clone()))?;
+    if !matches!(
+        row.get::<String, _>("status").as_str(),
+        "DRAFT" | "AWAITING_APPROVAL" | "AUTHORIZED" | "RESERVED" | "PREPARED"
+    ) {
+        return Err(state_conflict(&t));
+    }
+    let bad = || ApiError::dependency_unavailable(t.clone());
+    let route: RouteId =
+        serde_json::from_value(j!(row.get::<String, _>("route"))).map_err(|_| bad())?;
+    let plan = Planned {
+        asset: row.get("asset"),
+        gross: row.get::<String, _>("gross").parse().map_err(|_| bad())?,
+        beneficiary: row.get("beneficiary"),
+        route: route_code(&route),
+        policy_id: row.get("policy_id"),
+    };
+    let core = load_core(&mut tx, &org, &treasury_id, now, &t).await?;
+    let phases = observed_phases(&mut tx, &org, &treasury_id, &t).await?;
+    let used = usage(&phases, &plan.asset, id, now).ok_or_else(bad)?;
+    let checks = forecast(&core, &used, &plan);
+    let refused: Vec<_> = checks
+        .iter()
+        .filter(|c| c["outcome"] == "WOULD_REFUSE")
+        .map(|c| c["rule"].clone())
+        .collect();
+    Ok(json_private_response(
+        StatusCode::OK,
+        &j!({
+            "forecast": true,
+            "authority": "CONTRACT",
+            "intentId": id,
+            "asOf": format_utc_rfc3339(now),
+            // Never "allowed": several limits have no observer.
+            "outcome": if refused.is_empty() { "UNKNOWN" } else { "WOULD_REFUSE" },
+            "refusedBy": refused,
+            "checks": checks,
+        }),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Group {
+    id: String,
+    aliases: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "action",
+    rename_all = "SCREAMING_SNAKE_CASE",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum LimitRequest {
+    SetLimits {
+        payee_cap: String,
+        groups: Vec<Group>,
+        risk_at: String,
+        risk_quorum: u32,
+        weekly: String,
+        monthly: String,
+    },
+    SetPool {
+        pool_id: String,
+        cap: String,
+        members: Vec<String>,
+    },
+    SetRolling {
+        on: bool,
+    },
+    ApproveException {
+        digest: String,
+        rule: SoftRule,
+        until: String,
+    },
+    ReleaseStale {
+        digest: String,
+    },
+}
+
+/// The only rules the contract lets an exception waive.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum SoftRule {
+    Weekly = 1,
+    Monthly = 2,
+    PayeeCap = 3,
+}
+
+/// XDR of the contract's `Limits`, with its bounds: 16 groups of 1 to 4 aliases, one identity per alias.
+fn limits_sc(
+    payee_cap: i128,
+    groups: &[Group],
+    risk_at: i128,
+    risk_quorum: u32,
+    weekly: i128,
+    monthly: i128,
+    trace: &str,
+) -> Result<Vec<u8>, ApiError> {
+    let bad = || ApiError::invalid_request(trace);
+    if groups.len() > 16 || (payee_cap > 0 && groups.is_empty()) {
+        return Err(bad());
+    }
+    let (mut ids, mut aliases) = (BTreeSet::new(), BTreeSet::new());
+    let mut items = Vec::new();
+    for g in groups {
+        if !(1..=4).contains(&g.aliases.len()) {
+            return Err(bad());
+        }
+        let id = nonzero_hash(&g.id, trace)?;
+        if !ids.insert(id) {
+            return Err(bad());
+        }
+        let mut list = Vec::new();
+        for a in &g.aliases {
+            let evm = parse_evm_bytes(a).ok_or_else(bad)?;
+            if !aliases.insert(evm) {
+                return Err(bad());
+            }
+            // Typed beneficiary: tag 1 is a 20-byte EVM address.
+            list.push(encode_sc_bytes(&[&[1u8][..], &evm].concat()));
+        }
+        items.push(sc_map(&[
+            ("aliases", sc_vec(&list)),
+            ("id", encode_sc_bytes(&id)),
+        ]));
+    }
+    Ok(sc_map(&[
+        ("groups", sc_vec(&items)),
+        ("monthly", sc_i128(monthly)),
+        ("payee_cap", sc_i128(payee_cap)),
+        ("risk_at", sc_i128(risk_at)),
+        ("risk_quorum", encode_sc_u32(risk_quorum)),
+        ("weekly", sc_i128(weekly)),
+    ]))
+}
+
+/// GOV-18: the proposer's review never counts on chain, so do not prepare it.
+async fn check_reviewer(b: &Begun, digest: &str) -> Result<(), ApiError> {
+    let mut tx = b.tx().await?;
+    let proposer: String = sqlx::query_scalar(
+        "SELECT proposer_id::text FROM orb_intent \
+         WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND digest = $3",
+    )
+    .bind(b.org())
+    .bind(b.treasury())
+    .bind(digest)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_err("digest", &b.trace))?
+    .ok_or_else(|| ApiError::not_found(&b.trace))?;
+    if proposer == b.ctx.session.user.id {
+        return Err(ApiError::forbidden(&b.trace));
+    }
+    Ok(())
+}
+
+async fn build(b: &Begun, req: LimitRequest) -> Result<Call, ApiError> {
+    use LimitRequest as L;
+    let t = b.trace.as_str();
+    let contract = b.row.treasury.contract.as_str();
+    Ok(match req {
+        L::SetLimits {
+            payee_cap,
+            groups,
+            risk_at,
+            risk_quorum,
+            weekly,
+            monthly,
+        } => {
+            let arg = limits_sc(
+                amount(&payee_cap, t)?,
+                &groups,
+                amount(&risk_at, t)?,
+                risk_quorum,
+                amount(&weekly, t)?,
+                amount(&monthly, t)?,
+                t,
+            )?;
+            let payload = sha256(&arg);
+            Call::admin("SET_LIMITS", "set_limits", vec![arg]).quorum(6, payload, "ALWAYS")
+        }
+        L::SetPool {
+            pool_id,
+            cap,
+            members,
+        } => {
+            let id = encode_sc_bytes(&nonzero_hash(&pool_id, t)?);
+            let cap = amount(&cap, t)?;
+            if cap <= 0 {
+                return Err(ApiError::invalid_amount(t));
+            }
+            check_addresses(&members, 1, 8, contract, t)?;
+            let members = sc_addresses(&members, t)?;
+            let cap = sc_i128(cap);
+            let def = sc_map(&[
+                ("cap", cap.clone()),
+                ("id", id.clone()),
+                ("members", members.clone()),
+            ]);
+            Call::admin("SET_POOL", "set_pool", vec![id, cap, members]).quorum(
+                9,
+                sha256(&def),
+                "CAP_RAISED",
+            )
+        }
+        L::SetRolling { on } => {
+            let arg = [0u32.to_be_bytes(), u32::from(on).to_be_bytes()].concat(); // SCV_BOOL
+            let call = Call::admin("SET_ROLLING", "set_rolling", vec![arg]);
+            if on {
+                call
+            } else {
+                call.quorum(5, sha256(&[0u8]), "THRESHOLD_ABOVE_ONE")
+            }
+        }
+        L::ApproveException {
+            digest,
+            rule,
+            until,
+        } => {
+            let hash = nonzero_hash(&digest, t)?;
+            let until = approval_until(&until, b.now, t)?;
+            check_reviewer(b, &hex_prefixed(&hash)).await?;
+            Call::admin(
+                "APPROVE_EXCEPTION",
+                "approve_exception",
+                vec![
+                    encode_sc_bytes(&hash),
+                    encode_sc_u32(rule as u32),
+                    crate::rails::encode_sc_u64(until),
+                ],
+            )
+        }
+        L::ReleaseStale { digest } => {
+            let hash = nonzero_hash(&digest, t)?;
+            Call {
+                admin_arg: false,
+                ..Call::admin(
+                    "RELEASE_STALE",
+                    "release_stale",
+                    vec![encode_sc_bytes(&hash)],
+                )
+            }
+        }
+    })
+}
+
+/// Recorded in the same append-only table as governance proposals, and read back from there.
+async fn propose(
+    State(state): State<AppState>,
+    Path(treasury_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let b = begin(&state, &treasury_id, req).await?;
+    let body: LimitRequest = b.body()?;
+    if let Some(done) = repeated(&b).await? {
+        return Ok(done);
+    }
+    let call = build(&b, body).await?;
+    finish(b, call).await
+}
+
+#[cfg(test)]
+#[path = "../../../tests/e06/B02.rs"]
+mod service_tests;
 
 #[cfg(test)]
 mod tests {
