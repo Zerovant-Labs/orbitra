@@ -1,0 +1,18 @@
+{
+  "packet": "CCTPrpc",
+  "lane": "E03",
+  "commands": [
+    {"cmd": "cargo test -p orbitra-rail-cctp", "result": "32 passed, 0 failed"},
+    {"cmd": "cargo clippy -p orbitra-rail-cctp --all-targets -- -D warnings", "result": "clean"},
+    {"cmd": "cargo fmt -p orbitra-rail-cctp", "result": "clean"},
+    {"cmd": "bash scripts/verify-worker.sh E03", "result": "PASS"},
+    {"cmd": "mutation: residual_allowance -> None", "result": "burn_evidence_rejects_residual_allowance_and_wrong_delta FAILED (guard is load-bearing)"}
+  ],
+  "change": "observe_live fills burn_balance=(pre-burn snapshot, simulated balance now) and residual_allowance=simulated allowance(burner, messenger) via Soroban simulateTransaction on the USDC SAC. Missing snapshot or any unreadable read => Pending facts, never Credit. Nonzero residual or delta != gross => Failed.",
+  "limitations": [
+    "Soroban RPC has no historical reads: 'before' is a snapshot the submitter must record via LiveCircleRail::snapshot_pre_burn_balance(tx_id, burner_strkey) before submit; not yet wired into api/indexer (outside lane). Without it observation stays Pending.",
+    "'after' is the current balance, so unrelated later movements on the burner yield Failed (CCTP_BURN_DELTA_MISMATCH) rather than a false pass.",
+    "Cargo.lock gains one line (stellar-xdr dep for orbitra-rail-cctp; workspace version already pinned).",
+    "Mock RPC fixtures only; no live network."
+  ]
+}

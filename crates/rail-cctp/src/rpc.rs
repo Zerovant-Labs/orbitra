@@ -1,8 +1,8 @@
 use crate::message::{
-    hex_encode_prefixed, parse_evm_address, sha256, validate_message_route, SEPOLIA_DOMAIN,
-    SEPOLIA_MESSENGER, SEPOLIA_NATIVE_ASSET_ID, SEPOLIA_TRANSMITTER, SEPOLIA_USDC_ASSET_ID,
-    STANDARD_MIN_FINALITY_THRESHOLD, STELLAR_MESSENGER, STELLAR_NATIVE_ASSET_ID,
-    STELLAR_TESTNET_DOMAIN, STELLAR_USDC_ASSET_ID, STELLAR_USDC_SAC,
+    decode_stellar_strkey, hex_encode_prefixed, parse_evm_address, sha256, validate_message_route,
+    SEPOLIA_DOMAIN, SEPOLIA_MESSENGER, SEPOLIA_NATIVE_ASSET_ID, SEPOLIA_TRANSMITTER,
+    SEPOLIA_USDC_ASSET_ID, STANDARD_MIN_FINALITY_THRESHOLD, STELLAR_MESSENGER,
+    STELLAR_NATIVE_ASSET_ID, STELLAR_TESTNET_DOMAIN, STELLAR_USDC_ASSET_ID, STELLAR_USDC_SAC,
 };
 use crate::observe::{
     bind_attestation_to_message, extract_attestation_metadata, observe_circle,
@@ -22,6 +22,12 @@ use orbitra_rail_common::{
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use stellar_xdr::curr::{
+    AccountId, ContractId, Hash, HostFunction, Int128Parts, InvokeContractArgs,
+    InvokeHostFunctionOp, Limits, Memo, MuxedAccount, Operation, OperationBody, Preconditions,
+    PublicKey, ReadXdr, ScAddress, ScSymbol, ScVal, SequenceNumber, Transaction,
+    TransactionEnvelope, TransactionExt, TransactionV1Envelope, Uint256, WriteXdr,
+};
 
 pub const DEFAULT_IRIS_SANDBOX_URL: &str = "https://iris-api-sandbox.circle.com";
 pub const DEFAULT_SOROBAN_TESTNET_RPC: &str = "https://soroban-testnet.stellar.org";
@@ -84,6 +90,9 @@ pub struct LiveCircleRail {
     burns: Arc<Mutex<Vec<RecordedBurn>>>,
     /// Last capability probe and when it ran.
     probe: Arc<Mutex<Probe>>,
+    /// Pre-burn source-token balance per source tx id, with the burner's StrKey. Soroban RPC has no
+    /// historical reads, so the submitter must snapshot before submit; absent snapshot = unobserved.
+    pre_burn: Arc<Mutex<Vec<(String, String, u64)>>>,
 }
 
 impl LiveCircleRail {
@@ -98,6 +107,7 @@ impl LiveCircleRail {
             http,
             burns: Arc::default(),
             probe: Arc::default(),
+            pre_burn: Arc::default(),
         })
     }
 
@@ -247,6 +257,48 @@ impl LiveCircleRail {
             .and_then(|r| r.get("status"))
             .and_then(Value::as_str)
             == Some("healthy"))
+    }
+
+    /// Read `burner`'s token balance now and record it as the pre-burn snapshot for `tx_id`.
+    pub async fn snapshot_pre_burn_balance(&self, tx_id: &str, burner: &str) -> Result<(), String> {
+        let before = self
+            .soroban_u64("balance", vec![ScVal::Address(sc_address(burner)?)])
+            .await?;
+        let mut g = self.pre_burn.lock().unwrap_or_else(|e| e.into_inner());
+        g.retain(|(id, _, _)| id != tx_id);
+        g.push((tx_id.to_owned(), burner.to_owned(), before));
+        Ok(())
+    }
+
+    /// Simulate a read-only call on the USDC SAC and decode an i128 result into u64.
+    async fn soroban_u64(&self, func: &str, args: Vec<ScVal>) -> Result<u64, String> {
+        let contract =
+            decode_stellar_strkey(STELLAR_USDC_SAC, None).map_err(|e| format!("{e:?}"))?;
+        let envelope = simulate_envelope(contract, func, args)?;
+        let payload = json!({"jsonrpc":"2.0","id":1,"method":"simulateTransaction","params":{"transaction": envelope}});
+        let url = self.cfg.soroban_rpc_url.clone();
+        let body = self
+            .send_with_retry(|| self.http.post(&url).json(&payload).send())
+            .await?;
+        parse_simulated_u64(&body)
+    }
+
+    /// (balance before/after burn, allowance left to the messenger). Any unreadable part => None.
+    async fn read_burn_evidence(&self, tx_id: &str) -> Option<((u64, u64), u64)> {
+        let (burner, before) = {
+            let g = self.pre_burn.lock().unwrap_or_else(|e| e.into_inner());
+            g.iter()
+                .find(|(id, _, _)| id == tx_id)
+                .map(|(_, b, v)| (b.clone(), *v))?
+        };
+        let from = ScVal::Address(sc_address(&burner).ok()?);
+        let after = self.soroban_u64("balance", vec![from.clone()]).await.ok()?;
+        let spender = ScVal::Address(sc_address(STELLAR_MESSENGER).ok()?);
+        let residual = self
+            .soroban_u64("allowance", vec![from, spender])
+            .await
+            .ok()?;
+        Some(((before, after), residual))
     }
 
     pub async fn check_sepolia_chain_id(&self) -> Result<bool, String> {
@@ -624,28 +676,31 @@ impl LiveCircleRail {
             if expected_beneficiary.is_empty() {
                 return Err("missing expected CCTP beneficiary address".to_owned());
             }
-            let ctx = CircleObservationContext {
-                org_id: tx.org_id.clone(),
-                treasury_id: tx.org_id.clone(),
-                intent_id: tx.id.clone(),
-                route,
-                source_tx_id: tx.id.clone(),
-                source_tx_hash: tx.tx_hash.clone(),
-                source_height: tx.height.clone(),
-                source_block_hash: tx.block_hash.clone(),
-                source_fee: tx.fee.clone(),
-                message_id: format!("cctp-msg-{expected_nonce}"),
-                receipt_id: format!("cctp-rcpt-{}", tx.id),
-                incident_id: format!("cctp-inc-{}", tx.id),
-                expected_beneficiary,
-                expected_burned_amount: burned_amount,
-                expected_forwarder,
-                max_fee: iris_fields.max_fee.unwrap_or_else(|| "0".to_owned()),
-                observed_at: tx.observed_at.clone(),
-                burn_balance: None,
-                residual_allowance: None,
-            };
-            return Ok(observe_circle(&ctx, &att, &recv).facts);
+            // Unreadable burn evidence must never pass: fall through to the Pending facts below.
+            if let Some((burn_balance, residual)) = self.read_burn_evidence(&tx.id).await {
+                let ctx = CircleObservationContext {
+                    org_id: tx.org_id.clone(),
+                    treasury_id: tx.org_id.clone(),
+                    intent_id: tx.id.clone(),
+                    route,
+                    source_tx_id: tx.id.clone(),
+                    source_tx_hash: tx.tx_hash.clone(),
+                    source_height: tx.height.clone(),
+                    source_block_hash: tx.block_hash.clone(),
+                    source_fee: tx.fee.clone(),
+                    message_id: format!("cctp-msg-{expected_nonce}"),
+                    receipt_id: format!("cctp-rcpt-{}", tx.id),
+                    incident_id: format!("cctp-inc-{}", tx.id),
+                    expected_beneficiary,
+                    expected_burned_amount: burned_amount,
+                    expected_forwarder,
+                    max_fee: iris_fields.max_fee.unwrap_or_else(|| "0".to_owned()),
+                    observed_at: tx.observed_at.clone(),
+                    burn_balance: Some(burn_balance),
+                    residual_allowance: Some(residual),
+                };
+                return Ok(observe_circle(&ctx, &att, &recv).facts);
+            }
         }
 
         Ok(vec![
@@ -845,6 +900,61 @@ impl MintV1 for LiveCircleRail {
         let relayer = hex_encode_prefixed(&self.cfg.relayer_address);
         self.prepare_mint_with_bytes(&message, raw_message, attestation, &relayer)
             .map_err(|_| DomainError::Unavailable)
+    }
+}
+
+fn sc_address(strkey: &str) -> Result<ScAddress, String> {
+    let b = decode_stellar_strkey(strkey, None).map_err(|e| format!("{e:?}"))?;
+    Ok(match strkey.as_bytes()[0] {
+        b'G' => ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(b)))),
+        _ => ScAddress::Contract(ContractId(Hash(b))),
+    })
+}
+
+/// Unsigned single-op invoke envelope; simulateTransaction needs no signature or real sequence.
+fn simulate_envelope(contract: [u8; 32], func: &str, args: Vec<ScVal>) -> Result<String, String> {
+    let e = |x: stellar_xdr::curr::Error| format!("xdr: {x}");
+    let op = Operation {
+        source_account: None,
+        body: OperationBody::InvokeHostFunction(InvokeHostFunctionOp {
+            host_function: HostFunction::InvokeContract(InvokeContractArgs {
+                contract_address: ScAddress::Contract(ContractId(Hash(contract))),
+                function_name: ScSymbol(func.try_into().map_err(e)?),
+                args: args.try_into().map_err(e)?,
+            }),
+            auth: Default::default(),
+        }),
+    };
+    let tx = Transaction {
+        source_account: MuxedAccount::Ed25519(Uint256([0u8; 32])),
+        fee: 100,
+        seq_num: SequenceNumber(0),
+        cond: Preconditions::None,
+        memo: Memo::None,
+        operations: vec![op].try_into().map_err(e)?,
+        ext: TransactionExt::V0,
+    };
+    TransactionEnvelope::Tx(TransactionV1Envelope {
+        tx,
+        signatures: Default::default(),
+    })
+    .to_xdr_base64(Limits::none())
+    .map_err(e)
+}
+
+fn parse_simulated_u64(body: &str) -> Result<u64, String> {
+    let v: Value = serde_json::from_str(body).map_err(|e| format!("soroban JSON: {e}"))?;
+    let r = v.get("result").ok_or("simulate: no result")?;
+    if r.get("error").is_some() {
+        return Err("simulate: error result".to_owned());
+    }
+    let xdr = r
+        .pointer("/results/0/xdr")
+        .and_then(Value::as_str)
+        .ok_or("simulate: no result xdr")?;
+    match ScVal::from_xdr_base64(xdr, Limits::none()).map_err(|e| format!("xdr: {e}"))? {
+        ScVal::I128(Int128Parts { hi: 0, lo }) => Ok(lo),
+        _ => Err("simulate: result is not a non-negative u64 i128".to_owned()),
     }
 }
 
@@ -1305,8 +1415,32 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn live_circle_rail_observe_confirmed_from_sepolia_logs_and_rejects_unconfigured_mint() {
+    fn sim(n: u128) -> String {
+        let xdr = ScVal::I128(Int128Parts {
+            hi: 0,
+            lo: n as u64,
+        })
+        .to_xdr_base64(Limits::none())
+        .unwrap();
+        let body = json!({"jsonrpc":"2.0","id":1,"result":{"results":[{"xdr": xdr}]}}).to_string();
+        http_json("200 OK", "Content-Type: application/json\r\n", &body)
+    }
+
+    fn is_credit(f: &[RailFact]) -> bool {
+        f.iter().any(|f| matches!(f, RailFact::Credit(_)))
+    }
+
+    fn message_outcome(f: &[RailFact]) -> Outcome {
+        f.iter()
+            .find_map(|f| match f {
+                RailFact::Message(m, _) => Some(m.outcome.clone()),
+                _ => None,
+            })
+            .expect("message fact")
+    }
+
+    /// Sepolia mint is confirmed; `snapshot` is the recorded pre-burn balance, `soroban` the mock RPC replies.
+    async fn observe_confirmed(snapshot: Option<u64>, soroban: Vec<String>) -> Vec<RailFact> {
         let vault = [0xcd; 20];
         let vault_hex: String = vault.iter().map(|b| format!("{b:02x}")).collect();
         let nonce = format!("0x{:064x}", 88u128);
@@ -1382,6 +1516,7 @@ mod tests {
         let rail = LiveCircleRail::new(CctpRpcConfig {
             iris_base_url: iris_url,
             sepolia_rpc_url: sepolia_url,
+            soroban_rpc_url: spawn_mock_http(soroban).await,
             vault_address: vault,
             relayer_address: [0x11; 20],
             retry_delays: vec![Duration::from_millis(5)],
@@ -1389,22 +1524,33 @@ mod tests {
         })
         .unwrap();
 
-        let facts = rail
-            .observe(ChainTransaction {
-                id: "00000000-0000-4000-8000-000000000010".to_owned(),
-                org_id: "00000000-0000-4000-8000-000000000001".to_owned(),
-                network: NetworkId::StellarTestnet,
-                tx_hash: format!("0x{}", "3".repeat(64)),
-                height: "101".to_owned(),
-                block_hash: format!("0x{}", "4".repeat(64)),
-                result: Outcome::Confirmed,
-                fee_asset: STELLAR_NATIVE_ASSET_ID.to_owned(),
-                fee: "1000".to_owned(),
-                observed_at: "2026-12-17T00:00:00Z".to_owned(),
-            })
-            .await
-            .expect("confirmed observation should succeed");
+        if let Some(before) = snapshot {
+            rail.pre_burn.lock().unwrap().push((
+                "00000000-0000-4000-8000-000000000010".to_owned(),
+                STELLAR_MESSENGER.to_owned(),
+                before,
+            ));
+        }
+        rail.observe(ChainTransaction {
+            id: "00000000-0000-4000-8000-000000000010".to_owned(),
+            org_id: "00000000-0000-4000-8000-000000000001".to_owned(),
+            network: NetworkId::StellarTestnet,
+            tx_hash: format!("0x{}", "3".repeat(64)),
+            height: "101".to_owned(),
+            block_hash: format!("0x{}", "4".repeat(64)),
+            result: Outcome::Confirmed,
+            fee_asset: STELLAR_NATIVE_ASSET_ID.to_owned(),
+            fee: "1000".to_owned(),
+            observed_at: "2026-12-17T00:00:00Z".to_owned(),
+        })
+        .await
+        .expect("observation should succeed")
+    }
 
+    #[tokio::test]
+    async fn live_circle_rail_observe_confirmed_from_sepolia_logs_and_rejects_unconfigured_mint() {
+        // gross 2_500_000: balance 5_000_000 -> 2_500_000, allowance cleared.
+        let facts = observe_confirmed(Some(5_000_000), vec![sim(2_500_000), sim(0)]).await;
         assert!(facts.iter().any(|f| matches!(
             f,
             RailFact::Credit(rcpt) if rcpt.actual == "2497500" && rcpt.fee == "2500"
@@ -1417,7 +1563,7 @@ mod tests {
             intent_id: "00000000-0000-4000-8000-000000000002".to_owned(),
             route: RouteId::CctpStellarSepoliaUsdcV1,
             source_tx_id: "tx-1".to_owned(),
-            message_key: nonce,
+            message_key: format!("0x{:064x}", 88u128),
             payload_hash: format!("0x{}", "5".repeat(64)),
             outcome: Outcome::Confirmed,
         };
@@ -1425,5 +1571,42 @@ mod tests {
             unconfigured.prepare_mint(dummy_msg).await,
             Err(DomainError::Unavailable)
         ));
+    }
+
+    #[tokio::test]
+    async fn burn_evidence_unreadable_stays_pending_never_credits() {
+        // no snapshot, stale/absent read (RPC error), garbage xdr: each must not complete.
+        let err = http_json(
+            "200 OK",
+            "",
+            r#"{"jsonrpc":"2.0","id":1,"result":{"error":"boom"}}"#,
+        );
+        assert!(!is_credit(
+            &observe_confirmed(None, vec![sim(2_500_000), sim(0)]).await
+        ));
+        let f = observe_confirmed(Some(5_000_000), vec![err.clone(), err]).await;
+        assert!(!is_credit(&f));
+        assert_eq!(message_outcome(&f), Outcome::Pending);
+        let bad = http_json(
+            "200 OK",
+            "",
+            r#"{"jsonrpc":"2.0","id":1,"result":{"results":[{"xdr":"AAAA"}]}}"#,
+        );
+        let f = observe_confirmed(Some(5_000_000), vec![bad.clone(), bad]).await;
+        assert_eq!(message_outcome(&f), Outcome::Pending);
+        // allowance read missing after a good balance read.
+        let f = observe_confirmed(Some(5_000_000), vec![sim(2_500_000)]).await;
+        assert_eq!(message_outcome(&f), Outcome::Pending);
+    }
+
+    #[tokio::test]
+    async fn burn_evidence_rejects_residual_allowance_and_wrong_delta() {
+        let f = observe_confirmed(Some(5_000_000), vec![sim(2_500_000), sim(1)]).await;
+        assert!(!is_credit(&f));
+        assert_eq!(message_outcome(&f), Outcome::Failed);
+        // balance did not drop by gross (stale after-read equal to before).
+        let f = observe_confirmed(Some(5_000_000), vec![sim(5_000_000), sim(0)]).await;
+        assert!(!is_credit(&f));
+        assert_eq!(message_outcome(&f), Outcome::Failed);
     }
 }
