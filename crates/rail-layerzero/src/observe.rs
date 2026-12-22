@@ -437,6 +437,8 @@ pub fn observe_oft_strict(
     observe_oft_inner(ctx, send, scan, recv_opt, extra)
 }
 
+/// Unbound legacy observer: trusts the caller's receive event. Test-only; production uses `observe_oft_strict`.
+#[cfg(test)]
 pub fn observe_oft(
     ctx: &LzObservationContext,
     send: &LzSourceSendEvent,

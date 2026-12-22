@@ -10,10 +10,10 @@ use packet::{
     compute_native_fee_cap, default_orbitra_lz_receive_options, evm_address_to_bytes32,
     hex_encode_prefixed, parse_canonical_amount, parse_evm_address, parse_hex32,
     parse_rfc3339_utc_seconds, parse_uuid, sha256, validate_and_build_packet,
-    validate_route_amount, LayerZeroError, OftMessagingFee, OftRouteConfig, OftSendParam,
-    ORBLZ_DESTINATION_ASSET_ID, ORBLZ_SOURCE_ASSET_ID, OUTBOUND_MAX_ATOMIC_STELLAR,
+    validate_orblz_request, validate_route_amount, LayerZeroError, OftMessagingFee, OftRouteConfig,
+    OftSendParam, ORBLZ_DESTINATION_ASSET_ID, ORBLZ_SOURCE_ASSET_ID, OUTBOUND_MAX_ATOMIC_STELLAR,
     OUTBOUND_MIN_ATOMIC_STELLAR, ROUTE_OFT_OUTBOUND, SEPOLIA_CHAIN_ID, SEPOLIA_EID,
-    STELLAR_NATIVE_ASSET_ID, STELLAR_TESTNET_PASSPHRASE,
+    STELLAR_NATIVE_ASSET_ID, STELLAR_TESTNET_EID, STELLAR_TESTNET_PASSPHRASE,
 };
 
 pub const OFT_CAPABILITY_CHECKED_AT: &str = "2026-12-16T00:00:00Z";
@@ -87,6 +87,7 @@ impl OftRail {
         if req.action != Action::Transfer {
             return Err(LayerZeroError::UnsupportedAction);
         }
+        validate_orblz_request(STELLAR_TESTNET_EID, SEPOLIA_EID, &req.asset, "TRANSFER")?;
         let _ = parse_uuid(&req.treasury_id)?;
         let _ = parse_uuid(&req.account_id)?;
         let beneficiary = parse_evm_address(&req.beneficiary)?;
@@ -179,6 +180,12 @@ impl OftRail {
         if intent.action != 0 {
             return Err(LayerZeroError::UnsupportedAction);
         }
+        validate_orblz_request(
+            STELLAR_TESTNET_EID,
+            SEPOLIA_EID,
+            &intent.source_asset,
+            "TRANSFER",
+        )?;
         if intent.handler != [0u8; 20] {
             return Err(LayerZeroError::NonZeroHandler);
         }
