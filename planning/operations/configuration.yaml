@@ -259,3 +259,12 @@
   source: approved manifest or local profile
   visibility: server
   rotation: approved revision
+- name: ORBITRA_MAX_SOROBAN_FEE_STROOPS
+  type: u32
+  required: optional
+  default: 50000000
+  owner: operator
+  validation: whole number of stroops; anything else refuses every Soroban prepare
+  source: approved manifest or local profile
+  visibility: server
+  rotation: approved revision
