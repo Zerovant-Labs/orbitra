@@ -148,6 +148,65 @@ pub fn roll_sum(log: &Vec<RollEntry>, now: u64) -> Result<i128, ContractError> {
     Ok(sum)
 }
 
+/// GOV-14: one verified supplier identity and every typed payee address (alias) that pays it.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PayeeGroup {
+    pub id: BytesN<32>,
+    pub aliases: Vec<Bytes>,
+}
+
+/// Limits added on top of the frozen `Rules`. Every change needs the admin quorum. An amount of 0
+/// switches that limit off.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Limits {
+    /// GOV-14: lifetime committed amount (held plus dispatched) allowed per payee group.
+    pub payee_cap: i128,
+    pub groups: Vec<PayeeGroup>,
+    /// GOV-16: once rolling 24h spend plus holds reaches this amount, `risk_quorum` approvals are
+    /// needed instead of the policy threshold.
+    pub risk_at: i128,
+    pub risk_quorum: u32,
+    /// GOV-13: calendar limits in UTC. Weeks start Monday 00:00, months on the 1st at 00:00.
+    pub weekly: i128,
+    pub monthly: i128,
+}
+
+/// GOV-18: a reviewed waiver of one soft rule for one intent digest.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RuleException {
+    pub rule: u32,
+    pub until: u64,
+    pub reviewers: Vec<Address>,
+}
+
+/// The only rules an exception may waive. Every other check is a hard ban.
+pub const SOFT_WEEKLY: u32 = 1;
+pub const SOFT_MONTHLY: u32 = 2;
+pub const SOFT_PAYEE_CAP: u32 = 3;
+pub const EXCEPTION_REVIEWERS: u32 = 2;
+
+/// UTC day index of the Monday that starts this day's week (day 0 was a Thursday).
+pub fn week_start_day(day: u64) -> u64 {
+    day.saturating_sub((day + 3) % 7)
+}
+
+/// UTC day index of the first day of this day's month (proleptic Gregorian, days since 1970-01-01).
+pub fn month_start_day(day: u64) -> u64 {
+    let z = day + 719_468; // days since 0000-03-01
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let month = (5 * doy + 2) / 153; // March = 0
+    let day_of_month = doy - (153 * month + 2) / 5; // 0-based
+    day.saturating_sub(day_of_month)
+}
+
+pub const MAX_PAYEE_GROUPS: u32 = 16;
+pub const MAX_PAYEE_ALIASES: u32 = 4;
+
 pub const MAX_POOLS: u32 = 8;
 pub const MAX_POOL_MEMBERS: u32 = 8;
 
@@ -319,6 +378,9 @@ pub enum DataKey {
     Pools,
     RollOn,
     RollLog,
+    Limits,
+    HoldCharges(BytesN<32>),
+    Exception(BytesN<32>),
 }
 
 #[contractevent(topics = ["orb1", "Initialized"])]
@@ -560,6 +622,39 @@ pub trait PolicyBackend {
         Ok(Vec::new(self.env()))
     }
     fn set_pools(&mut self, _pools: &Vec<PoolDef>) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+
+    // GOV-14: extra limits, and the pool and payee slots each hold was charged to. Defaults model a backend with none.
+    fn get_limits(&self) -> Result<Option<Limits>, ContractError> {
+        Ok(None)
+    }
+    fn set_limits(&mut self, _limits: &Limits) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+    fn get_hold_charges(&mut self, _digest: &BytesN<32>) -> Result<Vec<Bytes>, ContractError> {
+        Ok(Vec::new(self.env()))
+    }
+    fn set_hold_charges(
+        &mut self,
+        _digest: &BytesN<32>,
+        _slots: &Vec<Bytes>,
+    ) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+
+    // GOV-18: reviewed exceptions. Defaults model a backend with none.
+    fn get_exception(
+        &mut self,
+        _digest: &BytesN<32>,
+    ) -> Result<Option<RuleException>, ContractError> {
+        Ok(None)
+    }
+    fn set_exception(
+        &mut self,
+        _digest: &BytesN<32>,
+        _exception: &RuleException,
+    ) -> Result<(), ContractError> {
         Err(ContractError::State)
     }
 
@@ -995,6 +1090,50 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
 
     fn set_pools(&mut self, pools: &Vec<PoolDef>) -> Result<(), ContractError> {
         self.env.storage().instance().set(&DataKey::Pools, pools);
+        Ok(())
+    }
+
+    fn get_limits(&self) -> Result<Option<Limits>, ContractError> {
+        Ok(self.env.storage().instance().get(&DataKey::Limits))
+    }
+
+    fn set_limits(&mut self, limits: &Limits) -> Result<(), ContractError> {
+        self.env.storage().instance().set(&DataKey::Limits, limits);
+        Ok(())
+    }
+
+    fn get_hold_charges(&mut self, digest: &BytesN<32>) -> Result<Vec<Bytes>, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .persistent()
+            .get(&DataKey::HoldCharges(digest.clone()))
+            .unwrap_or_else(|| Vec::new(self.env)))
+    }
+
+    fn set_hold_charges(
+        &mut self,
+        digest: &BytesN<32>,
+        slots: &Vec<Bytes>,
+    ) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::HoldCharges(digest.clone()), slots);
+        Ok(())
+    }
+
+    fn get_exception(
+        &mut self,
+        digest: &BytesN<32>,
+    ) -> Result<Option<RuleException>, ContractError> {
+        let key = DataKey::Exception(digest.clone());
+        Ok(self.env.storage().persistent().get(&key))
+    }
+
+    fn set_exception(
+        &mut self,
+        digest: &BytesN<32>,
+        exception: &RuleException,
+    ) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::Exception(digest.clone()), exception);
         Ok(())
     }
 
@@ -1733,7 +1872,7 @@ fn push_amount_checked(buf: &mut Bytes, v: i128) -> Result<(), ContractError> {
     Ok(())
 }
 
-fn typed_beneficiary_ok(b: &Bytes) -> bool {
+pub fn typed_beneficiary_ok(b: &Bytes) -> bool {
     match b.get(0) {
         Some(1) => b.len() == 21,
         Some(2) => b.len() == 33,
@@ -2408,11 +2547,11 @@ pub fn pool_status<B: PolicyBackend>(
     Ok((pool.cap, committed, pool.cap.saturating_sub(committed)))
 }
 
-/// Reserve side: the proposer's pool must have room for the gross. Returns the new committed total.
-pub fn pool_reserve_amount<B: PolicyBackend>(
+/// Reserve side: the proposer's pool must have room for the gross. Returns that pool.
+pub fn pool_check<B: PolicyBackend>(
     backend: &mut B,
     intent: &BoundIntent,
-) -> Result<Option<(BytesN<32>, i128)>, ContractError> {
+) -> Result<Option<BytesN<32>>, ContractError> {
     let Some(pool) = pool_of(backend, &intent.proposer)? else {
         return Ok(None);
     };
@@ -2422,31 +2561,194 @@ pub fn pool_reserve_amount<B: PolicyBackend>(
     if next > pool.cap {
         return Err(ContractError::Budget);
     }
-    Ok(Some((pool.id, next)))
+    Ok(Some(pool.id))
 }
 
-pub fn pool_set_committed<B: PolicyBackend>(
-    backend: &mut B,
+pub fn payee_slot<B: PolicyBackend>(backend: &B, id: &BytesN<32>) -> Bytes {
+    let mut b = Bytes::from_slice(backend.env(), b"PAYEE");
+    b.extend_from_array(&id.to_array());
+    b
+}
+
+pub fn payee_committed<B: PolicyBackend>(
+    backend: &B,
     id: &BytesN<32>,
-    value: i128,
-) -> Result<(), ContractError> {
-    let slot = pool_slot(backend, id);
-    backend.set_used(&slot, GRANT_SLOT_DAY, value)
+) -> Result<i128, ContractError> {
+    backend.peek_used(&payee_slot(backend, id), GRANT_SLOT_DAY)
 }
 
-/// Void/expire side: give a held intent's gross back to its pool exactly once.
-// shortcut: holds reserved before their pool existed never committed, so clamp at 0; drop with the next storage migration.
-pub fn pool_release<B: PolicyBackend>(
-    backend: &mut B,
+/// GOV-14: the distinct payee groups an intent pays. Empty when the cap is off. A payee without a
+/// verified group is refused. The header beneficiary of a multi-leg plan is the custody vault, so
+/// only its legs count.
+pub fn payee_groups<B: PolicyBackend>(
+    backend: &B,
     intent: &BoundIntent,
+    tail: Option<&IntentV2Tail>,
+) -> Result<Vec<BytesN<32>>, ContractError> {
+    let env = backend.env();
+    let mut out = Vec::new(env);
+    let Some(limits) = backend.get_limits()?.filter(|l| l.payee_cap > 0) else {
+        return Ok(out);
+    };
+    let mut payees: Vec<Bytes> = Vec::new(env);
+    match tail {
+        Some(t) => payees.extend(t.legs.iter().map(|l| l.beneficiary)),
+        None => {
+            let mut typed = Bytes::from_array(env, &[1u8]);
+            typed.extend_from_array(&intent.beneficiary.to_array());
+            payees.push_back(typed);
+        }
+    }
+    for payee in payees.iter() {
+        let group = limits
+            .groups
+            .iter()
+            .find(|g| g.aliases.contains(&payee))
+            .ok_or(ContractError::Recipient)?;
+        if !out.contains(&group.id) {
+            out.push_back(group.id);
+        }
+    }
+    Ok(out)
+}
+
+/// Reserve side: every group must have room for the gross.
+// shortcut: a multi-leg plan charges its whole gross to each group it pays, which over-counts; charge per-leg amounts when split plans need tighter caps.
+pub fn payee_check<B: PolicyBackend>(
+    backend: &B,
+    groups: &Vec<BytesN<32>>,
+    gross: i128,
 ) -> Result<(), ContractError> {
-    let Some(pool) = pool_of(backend, &intent.proposer)? else {
+    let cap = backend.get_limits()?.map_or(0, |l| l.payee_cap);
+    for id in groups.iter() {
+        let next = payee_committed(backend, &id)?
+            .checked_add(gross)
+            .ok_or(ContractError::Budget)?;
+        if next > cap {
+            return Err(ContractError::Budget);
+        }
+    }
+    Ok(())
+}
+
+/// Reserve side: add the gross to each pool and payee slot and remember them, so the release returns
+/// it to exactly the slots that were charged even if pools or groups change meanwhile.
+pub fn charge_hold<B: PolicyBackend>(
+    backend: &mut B,
+    digest: &BytesN<32>,
+    pool: Option<BytesN<32>>,
+    payees: &Vec<BytesN<32>>,
+    gross: i128,
+) -> Result<(), ContractError> {
+    let mut slots = Vec::new(backend.env());
+    if let Some(id) = pool {
+        slots.push_back(pool_slot(backend, &id));
+    }
+    for id in payees.iter() {
+        slots.push_back(payee_slot(backend, &id));
+    }
+    if slots.is_empty() {
+        return Ok(());
+    }
+    for slot in slots.iter() {
+        let next = backend
+            .get_used(&slot, GRANT_SLOT_DAY)?
+            .checked_add(gross)
+            .ok_or(ContractError::Budget)?;
+        backend.set_used(&slot, GRANT_SLOT_DAY, next)?;
+    }
+    backend.set_hold_charges(digest, &slots)
+}
+
+/// GOV-16: approvals needed when `cumulative` is committed in the rolling window.
+pub fn required_approvals<B: PolicyBackend>(
+    backend: &B,
+    base: u32,
+    cumulative: i128,
+) -> Result<u32, ContractError> {
+    Ok(match backend.get_limits()? {
+        Some(l) if l.risk_at > 0 && cumulative >= l.risk_at => base.max(l.risk_quorum),
+        _ => base,
+    })
+}
+
+/// GOV-13: `committed` is this payment plus every other hold. Holds end before the next midnight, so
+/// they always belong to the current week and month. Spend comes from the UTC-day counters, so a
+/// limit set mid-period counts what was already spent.
+pub fn calendar_check<B: PolicyBackend>(
+    backend: &B,
+    asset: &Bytes,
+    now: u64,
+    committed: i128,
+    rule: u32,
+) -> Result<(), ContractError> {
+    let Some(limits) = backend.get_limits()? else {
         return Ok(());
     };
-    let next = pool_committed(backend, &pool.id)?
-        .saturating_sub(intent.gross)
-        .max(0);
-    pool_set_committed(backend, &pool.id, next)
+    let day = now / SECONDS_PER_DAY;
+    let (cap, start) = if rule == SOFT_WEEKLY {
+        (limits.weekly, week_start_day(day))
+    } else {
+        (limits.monthly, month_start_day(day))
+    };
+    if cap == 0 {
+        return Ok(());
+    }
+    let mut total = committed;
+    for d in start..=day {
+        total = total
+            .checked_add(backend.peek_used(asset, d)?)
+            .ok_or(ContractError::Budget)?;
+    }
+    if total > cap {
+        return Err(ContractError::Budget);
+    }
+    Ok(())
+}
+
+/// GOV-18: let a reviewed exception waive a `Budget` refusal of exactly one soft rule. Reviewers must
+/// still be admins and may not include the proposer. The digest dispatches at most once, which makes
+/// the exception single-use.
+pub fn or_exception<B: PolicyBackend>(
+    backend: &mut B,
+    check: Result<(), ContractError>,
+    digest: &BytesN<32>,
+    proposer: &Address,
+    rule: u32,
+) -> Result<(), ContractError> {
+    if check != Err(ContractError::Budget) {
+        return check;
+    }
+    let Some(e) = backend.get_exception(digest)? else {
+        return check;
+    };
+    let admins = backend.get_admins()?;
+    let valid = e
+        .reviewers
+        .iter()
+        .filter(|r| r != proposer && admins.contains(r))
+        .count() as u32;
+    if e.rule == rule && backend.ledger_timestamp() < e.until && valid >= EXCEPTION_REVIEWERS {
+        return Ok(());
+    }
+    check
+}
+
+/// Void/expire side: undo `charge_hold`. The caller has checked that the hold is still open.
+pub fn release_charges<B: PolicyBackend>(
+    backend: &mut B,
+    digest: &BytesN<32>,
+    gross: i128,
+) -> Result<(), ContractError> {
+    for slot in backend.get_hold_charges(digest)?.iter() {
+        let next = backend
+            .get_used(&slot, GRANT_SLOT_DAY)?
+            .checked_sub(gross)
+            .filter(|v| *v >= 0)
+            .ok_or(ContractError::State)?;
+        backend.set_used(&slot, GRANT_SLOT_DAY, next)?;
+    }
+    Ok(())
 }
 
 /// Void/expire side: give a held intent's gross back to its grant exactly once.

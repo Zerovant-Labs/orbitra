@@ -3,7 +3,11 @@
 pub mod dispatch;
 pub mod storage;
 
-use crate::storage::{pool_release, pool_reserve_amount, pool_set_committed};
+use crate::storage::{
+    calendar_check, charge_hold, or_exception, payee_check, payee_groups, pool_check,
+    release_charges, required_approvals, Limits, RuleException, SOFT_MONTHLY, SOFT_PAYEE_CAP,
+    SOFT_WEEKLY,
+};
 use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, Vec};
 
 use crate::storage::{
@@ -142,6 +146,37 @@ impl TreasuryPolicy {
     ) -> Result<(), ContractError> {
         let mut backend = SorobanBackend::new(&env);
         dispatch::exec_upgrade_bound(&mut backend, admin, new_wasm_hash, rehearsed_state)
+    }
+
+    /// GOV-14: replace the extra limits. Needs the admin quorum on `limits_digest`.
+    pub fn set_limits(env: Env, admin: Address, limits: Limits) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_set_limits(&mut backend, admin, limits)
+    }
+
+    pub fn limits(env: Env) -> Result<Option<Limits>, ContractError> {
+        SorobanBackend::new(&env).get_limits()
+    }
+
+    /// GOV-18: an admin reviews a waiver of one soft rule for one intent digest.
+    pub fn approve_exception(
+        env: Env,
+        reviewer: Address,
+        digest: BytesN<32>,
+        rule: u32,
+        until: u64,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_approve_exception(&mut backend, reviewer, digest, rule, until)
+    }
+
+    pub fn exception(env: Env, digest: BytesN<32>) -> Result<Option<RuleException>, ContractError> {
+        SorobanBackend::new(&env).get_exception(&digest)
+    }
+
+    /// Amount held plus dispatched to one payee group.
+    pub fn payee_committed(env: Env, id: BytesN<32>) -> Result<i128, ContractError> {
+        storage::payee_committed(&SorobanBackend::new(&env), &id)
     }
 
     /// GOV-11/15: define or resize a shared budget pool (department or delegate parent cap).
@@ -382,16 +417,21 @@ pub fn exec_activate<B: PolicyBackend>(
 
     backend.check_resource_bounds(40, estimate_rules_bytes(&rules))?;
 
-    // GOV-02: once an admin quorum is configured (threshold > 1) a loosening change may only
-    // arrive through queue_policy and its delay. Threshold 1 is the legacy single-test-admin mode
-    // (D-053): direct activation stays so existing deployments and E01-C keep working.
+    validate_rules_with_admins(&rules, &admins)?;
+
+    // GOV-02, D-074: a loosening change arrives only through queue_policy and its delay, whatever
+    // the quorum threshold. An unreadable current policy counts as loosening, and so does replacing a
+    // revoked one, or a single admin could undo a revocation.
     let current = backend.get_current_version()?;
-    if current > 0 && backend.cfg_threshold()? > 1 {
-        if let Some(old) = backend.peek_policy(current)? {
-            if rules_loosen(&old, &rules) {
-                return Err(ContractError::State);
-            }
-        }
+    if current > 0 && backend.is_revoked(current)? {
+        return Err(ContractError::State);
+    }
+    if current > 0
+        && backend
+            .peek_policy(current)?
+            .is_none_or(|old| rules_loosen(&old, &rules))
+    {
+        return Err(ContractError::State);
     }
     activate_core(backend, &admins, version, &rules)
 }
@@ -448,8 +488,8 @@ pub fn exec_queue_policy<B: PolicyBackend>(
     }
     validate_rules_with_admins(&rules, &admins)?;
     let loosening = match backend.peek_policy(current)? {
-        Some(old) if current > 0 => rules_loosen(&old, &rules),
-        _ => false,
+        Some(old) => rules_loosen(&old, &rules) || backend.is_revoked(current)?,
+        None => current > 0,
     };
     let now = backend.ledger_timestamp();
     let digest = compute_policy_digest(
@@ -666,6 +706,8 @@ fn approve_inner<B: PolicyBackend>(
 
     validate_intent_with_backend(backend, &intent, &rules)?;
 
+    payee_groups(backend, &intent, tail)?;
+
     let digest = bound_digest(backend, &intent, tail)?;
     if backend.has_nonce(&intent.nonce)?
         || backend.get_outcome(&digest)? != OUTCOME_ABSENT
@@ -686,6 +728,13 @@ fn approve_inner<B: PolicyBackend>(
     }
     validate_proposer_and_grant_with_backend(backend, &intent, now)?;
 
+    // GOV-09: every approval of one digest is for the same rail set; a swap needs a new intent.
+    let rev = backend.rails_rev()?;
+    match backend.get_hold_rails_rev(&digest)? {
+        None => backend.set_hold_rails_rev(&digest, rev)?,
+        Some(approved) if approved == rev => {}
+        Some(_) => return Err(ContractError::Route),
+    }
     backend.set_approval(&digest, &admin, until)?;
     backend.extend_instance_ttl();
 
@@ -706,7 +755,11 @@ pub fn exec_approve_funding<B: PolicyBackend>(
 
     backend.check_resource_bounds(112, 128)?;
 
-    if backend.is_paused()? {
+    // D-074: the digest is opaque, so any route or asset pause blocks funding approval.
+    if backend.is_paused()?
+        || backend.route_pause_mask()? != 0
+        || !backend.get_paused_assets()?.is_empty()
+    {
         return Err(ContractError::Paused);
     }
     if is_zero_b32(&digest) {
@@ -825,6 +878,18 @@ fn reserve_inner<B: PolicyBackend>(
     if valid_approvals < rules.threshold {
         return Err(ContractError::Approval);
     }
+    // GOV-16: count every hold, so splitting one payment does not avoid the larger quorum.
+    let cumulative = storage::roll_sum(&backend.get_roll_log()?, now)?
+        .checked_add(backend.get_held(&intent.source_asset)?)
+        .and_then(|v| v.checked_add(intent.gross))
+        .ok_or(ContractError::Budget)?;
+    if valid_approvals < required_approvals(backend, rules.threshold, cumulative)? {
+        return Err(ContractError::Approval);
+    }
+
+    if backend.get_hold_rails_rev(&digest)? != Some(backend.rails_rev()?) {
+        return Err(ContractError::Route);
+    }
 
     if intent.gross > rules.per_intent {
         return Err(ContractError::Budget);
@@ -854,7 +919,15 @@ fn reserve_inner<B: PolicyBackend>(
     }
 
     let grant_next = grant_reserve_amount(backend, &intent)?;
-    let pool_next = pool_reserve_amount(backend, &intent)?;
+    let pool = pool_check(backend, &intent)?;
+    let payees = payee_groups(backend, &intent, tail)?;
+    let payer = intent.proposer.clone();
+    let check = payee_check(backend, &payees, intent.gross);
+    or_exception(backend, check, &digest, &payer, SOFT_PAYEE_CAP)?;
+    for rule in [SOFT_WEEKLY, SOFT_MONTHLY] {
+        let check = calendar_check(backend, &intent.source_asset, now, new_held, rule);
+        or_exception(backend, check, &digest, &payer, rule)?;
+    }
 
     let gross = intent.gross;
     let asset = intent.source_asset.clone();
@@ -862,15 +935,11 @@ fn reserve_inner<B: PolicyBackend>(
     if let Some(next) = grant_next {
         set_grant_committed(backend, &intent.grant_id, next)?;
     }
-    if let Some((id, next)) = pool_next {
-        pool_set_committed(backend, &id, next)?;
-    }
+    charge_hold(backend, &digest, pool, &payees, gross)?;
     backend.set_hold(&digest, &intent)?;
     if let Some(t) = tail {
         backend.set_hold_v2(&digest, t)?;
     }
-    let rev = backend.rails_rev()?;
-    backend.set_hold_rails_rev(&digest, rev)?;
     backend.set_nonce(&nonce, &digest)?;
     backend.set_outcome(&digest, OUTCOME_HELD)?;
     backend.set_held(&asset, new_held)?;
@@ -899,7 +968,7 @@ pub fn exec_void<B: PolicyBackend>(
         let held = backend.get_held(&hold.source_asset)?;
         let new_held = held.checked_sub(hold.gross).ok_or(ContractError::State)?;
         grant_release(backend, &hold)?;
-        pool_release(backend, &hold)?;
+        release_charges(backend, &digest, hold.gross)?;
         backend.remove_hold(&digest)?;
         backend.set_held(&hold.source_asset, new_held)?;
         backend.extend_nonce_ttl(&hold.nonce)?;
@@ -957,7 +1026,7 @@ pub fn exec_release_stale<B: PolicyBackend>(
         .checked_sub(hold.gross)
         .ok_or(ContractError::State)?;
     grant_release(backend, &hold)?;
-    pool_release(backend, &hold)?;
+    release_charges(backend, &digest, hold.gross)?;
     backend.remove_hold(&digest)?;
     backend.set_held(&hold.source_asset, new_held)?;
     backend.extend_nonce_ttl(&hold.nonce)?;
@@ -985,7 +1054,7 @@ pub fn exec_expire<B: PolicyBackend>(
     let held = backend.get_held(&hold.source_asset)?;
     let new_held = held.checked_sub(hold.gross).ok_or(ContractError::State)?;
     grant_release(backend, &hold)?;
-    pool_release(backend, &hold)?;
+    release_charges(backend, &digest, hold.gross)?;
     backend.remove_hold(&digest)?;
     backend.set_held(&hold.source_asset, new_held)?;
     backend.extend_nonce_ttl(&hold.nonce)?;

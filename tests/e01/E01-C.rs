@@ -7,18 +7,18 @@ use std::string::ToString;
 use std::vec::Vec as StdVec;
 
 use super::dispatch::{
-    exec_dispatch, exec_pin_wasm, exec_remove, exec_revoke, exec_rollback, exec_set_pause,
-    exec_set_rails, exec_upgrade, resolve_rail,
+    cfg_digest_for, exec_cfg_approve, exec_dispatch, exec_pin_wasm, exec_remove, exec_revoke,
+    exec_rollback, exec_set_pause, exec_set_rails, exec_upgrade, resolve_rail,
 };
 use super::storage::{
-    compute_intent_digest, BoundIntent, ContractError, Grant, PolicyBackend, Rules, StoredGrant,
-    ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER, OUTCOME_ABSENT, OUTCOME_DISPATCHED, OUTCOME_HELD,
-    ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY, SEPOLIA_CHAIN_ID,
+    compute_intent_digest, BoundIntent, ContractError, Grant, PendingPolicy, PolicyBackend, Rules,
+    StoredGrant, ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER, OUTCOME_ABSENT, OUTCOME_DISPATCHED,
+    OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY, SEPOLIA_CHAIN_ID,
 };
 use super::storage::{grant_committed, set_grant_committed};
 use super::{
-    exec_activate, exec_approve, exec_constructor, exec_delegate, exec_expire, exec_reserve,
-    exec_void,
+    exec_activate, exec_activate_pending, exec_approve, exec_constructor, exec_delegate,
+    exec_expire, exec_queue_policy, exec_reserve, exec_void, CFG_ACTION_ACTIVATE_POLICY,
 };
 
 const STELLAR_TESTNET_PASSPHRASE: &[u8] = b"Test SDF Network ; September 2015";
@@ -66,6 +66,8 @@ struct IsolatedBackend {
     guardians: Option<Vec<Address>>,
     route_mask: u32,
     hold_rails: BTreeMap<[u8; 32], u64>,
+    pending: Option<PendingPolicy>,
+    cfg_seq: u64,
 }
 
 impl IsolatedBackend {
@@ -114,6 +116,8 @@ impl IsolatedBackend {
             guardians: None,
             route_mask: 0,
             hold_rails: BTreeMap::new(),
+            pending: None,
+            cfg_seq: 0,
         }
     }
 }
@@ -479,6 +483,20 @@ impl PolicyBackend for IsolatedBackend {
         self.wasm_updates.push(hash.to_array());
         Ok(())
     }
+    fn get_pending(&self) -> Result<Option<PendingPolicy>, ContractError> {
+        Ok(self.pending.clone())
+    }
+    fn set_pending(&mut self, pending: Option<&PendingPolicy>) -> Result<(), ContractError> {
+        self.pending = pending.cloned();
+        Ok(())
+    }
+    fn cfg_seq(&self) -> Result<u64, ContractError> {
+        Ok(self.cfg_seq)
+    }
+    fn bump_cfg_seq(&mut self) -> Result<(), ContractError> {
+        self.cfg_seq += 1;
+        Ok(())
+    }
     fn emit_wasm_pinned(&mut self, _wasm_hash: BytesN<32>) {
         self.events.push("WasmPinned");
     }
@@ -510,6 +528,24 @@ fn dest_asset_bytes(env: &Env) -> Bytes {
 
 fn ben_bytes(env: &Env) -> Bytes {
     Bytes::from_slice(env, &[0x12u8; 20])
+}
+
+/// D-074: a loosening version goes through the queue, its delay and the config approval.
+fn activate_loosened(backend: &mut IsolatedBackend, admin: &Address, version: u32, rules: Rules) {
+    assert_eq!(
+        exec_activate(backend, admin.clone(), version, rules.clone()),
+        Err(ContractError::State)
+    );
+    exec_queue_policy(backend, admin.clone(), version, rules).unwrap();
+    let pending = backend.pending.clone().unwrap();
+    assert!(pending.loosening);
+    let digest = cfg_digest_for(backend, CFG_ACTION_ACTIVATE_POLICY, &pending.digest).unwrap();
+    exec_cfg_approve(backend, admin.clone(), digest, pending.not_before + 60).unwrap();
+    let now = backend.timestamp;
+    backend.timestamp = pending.not_before;
+    exec_activate_pending(backend, admin.clone()).unwrap();
+    // Rewind so the fixed intent deadlines below stay valid.
+    backend.timestamp = now;
 }
 
 fn setup_harness() -> (
@@ -733,7 +769,8 @@ fn t004_pause_revoke_grant_removal_and_midnight_block_stale_dispatch() {
         Err(ContractError::Version)
     );
 
-    exec_activate(&mut backend, admin1, 2, rules).unwrap();
+    // Replacing a revoked policy, even with the same rules, goes through the queue.
+    activate_loosened(&mut backend, &admin1, 2, rules);
     assert_eq!(backend.get_lifetime(&asset_bytes(&env)).unwrap(), 4_000_000);
 }
 
@@ -850,6 +887,13 @@ fn t006_admin_gated_pin_upgrade_and_rollback() {
         Err(ContractError::State)
     );
 
+    // D-074: two admins must use the bound upgrade; only a single test admin upgrades directly.
+    assert_eq!(
+        exec_upgrade(&mut backend, admin1.clone(), wasm_v2.clone()),
+        Err(ContractError::State)
+    );
+    assert!(backend.wasm_updates.is_empty());
+    backend.admins = Vec::from_array(&env, [admin1.clone()]);
     exec_upgrade(&mut backend, admin1.clone(), wasm_v2.clone()).unwrap();
     assert_eq!(backend.active_wasm.as_ref(), Some(&wasm_v2));
     assert_eq!(backend.prev_wasm.as_ref(), Some(&wasm_v1));
@@ -956,7 +1000,7 @@ fn t007_admin_set_rails_and_multi_rail_dispatch() {
     rules.fee_cap = 0;
     rules.native_cap = 5_000_000;
     rules.minimum = 100_000;
-    exec_activate(&mut backend, admin1.clone(), 2, rules.clone()).unwrap();
+    activate_loosened(&mut backend, &admin1, 2, rules.clone());
     let oft_grant = BytesN::from_array(&env, &[0x44u8; 32]);
     exec_delegate(
         &mut backend,
@@ -1004,7 +1048,7 @@ fn t007_admin_set_rails_and_multi_rail_dispatch() {
     rules.routes = Vec::from_array(&env, [ROUTE_ITS_OUT]);
     rules.fee_cap = 100_000;
     rules.minimum = 900_000;
-    exec_activate(&mut backend, admin1.clone(), 3, rules).unwrap();
+    activate_loosened(&mut backend, &admin1, 3, rules);
     let its_grant = BytesN::from_array(&env, &[0x46u8; 32]);
     exec_delegate(
         &mut backend,

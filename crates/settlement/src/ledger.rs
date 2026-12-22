@@ -1235,6 +1235,7 @@ pub enum PlanError {
     DuplicateDestination,
     WrongNetwork(String),
     FixedExceedsNet,
+    ResidualUnallocated(u128),
     BpsSum(u32),
     BpsRange,
     Overflow,
@@ -1304,8 +1305,9 @@ pub fn validate_legs(legs: &[Leg], network: &str) -> Result<(), PlanError> {
     Ok(())
 }
 
-/// Fixed legs first; bps legs split the remainder (floor, leftover to the last bps leg).
-/// Output always sums to exactly `net` when bps legs exist and fixed total <= net.
+/// Fixed legs first; bps legs split the residual by floor, then one atom each to the largest
+/// remainders, ties to the earliest leg (financial.md). Output always sums to exactly `net`; a fully
+/// fixed plan that leaves a residual is refused.
 pub fn allocate_legs(net: u128, legs: &[Leg]) -> Result<Vec<u128>, PlanError> {
     let mut fixed = 0u128;
     let mut bps_sum = 0u32;
@@ -1327,24 +1329,30 @@ pub fn allocate_legs(net: u128, legs: &[Leg]) -> Result<Vec<u128>, PlanError> {
         return Err(PlanError::BpsSum(bps_sum));
     }
     let rest = net - fixed;
+    if bps_sum == 0 && rest > 0 {
+        return Err(PlanError::ResidualUnallocated(rest));
+    }
     let mut out = Vec::with_capacity(legs.len());
     let mut given = 0u128;
-    let mut last_bps = None;
+    let mut remainders = Vec::new();
     for (i, l) in legs.iter().enumerate() {
         match l.amount {
             LegAmount::Fixed(a) => out.push(a),
             LegAmount::Bps(b) => {
                 // floor(rest*b/10000) without overflow at u128::MAX
                 let b = u128::from(b);
-                let v = (rest / 10_000) * b + (rest % 10_000) * b / 10_000;
+                let low = (rest % 10_000) * b;
+                let v = (rest / 10_000) * b + low / 10_000;
                 given += v;
-                last_bps = Some(i);
+                remainders.push((low % 10_000, i));
                 out.push(v);
             }
         }
     }
-    if let Some(i) = last_bps {
-        out[i] += rest - given;
+    remainders.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    // Fewer leftover atoms than bps legs, because each floor drops less than one.
+    for (_, i) in remainders.into_iter().take((rest - given) as usize) {
+        out[i] += 1;
     }
     Ok(out)
 }

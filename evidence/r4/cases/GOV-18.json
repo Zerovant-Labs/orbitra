@@ -1,0 +1,16 @@
+{
+ "case": "GOV-18",
+ "task": "T-GOV18",
+ "level": "local boundary only",
+ "status": "local only, TRIAL pending, no live proof",
+ "assertion": "Exception names one soft rule and exact digest. Two disjoint reviewers before expiry consume once. Never override asset ban, wrong payee or insufficient funds.",
+ "tests": [
+  "gov_18_*"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "70 pass, 0 fail"
+  }
+ ]
+}

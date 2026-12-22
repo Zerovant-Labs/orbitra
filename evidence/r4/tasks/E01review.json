@@ -1,0 +1,42 @@
+{
+ "task": "E01review",
+ "mode": "LOCAL",
+ "branch": "work/E01b/g1",
+ "status": "local only, TRIAL pending, no live proof",
+ "deferred": "development stage, external verification pending",
+ "liveProof": false,
+ "source": "independent read-only review of the merged governance code",
+ "fixed": [
+  "rollback now needs the admin quorum when one is configured (quorum_digest, action 8)",
+  "set_rails needs the quorum (action 7); the rail revision is bound at first approval and checked at reserve and dispatch",
+  "replacing a revoked policy goes through queue, delay and quorum",
+  "enabling the rolling window seeds it from the UTC-day counters of today and yesterday (upper bound)",
+  "config approvals use a separate storage digest and can be renewed after expiry",
+  "raising a pool cap needs the quorum (action 9)",
+  "pool release only frees capacity the hold took (fixed in T-GOV14)"
+ ],
+ "correctsClaims": [
+  "T-GOV12 did not disclose that enabling the window ignored earlier spend",
+  "T-GOV09 covered a rail swap only after reserve",
+  "T-GOV20 did not state that a single-admin rollback could restore code without quorum rules"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "61 pass, 0 fail"
+  }
+ ],
+ "mutationChecks": [
+  "rollback without quorum: killed",
+  "rail swap without quorum: killed",
+  "reserve ignores rail revision: killed",
+  "revoked policy replaced directly: killed",
+  "window seed skipped: killed",
+  "config approval shares payment slot: killed",
+  "pool raise without quorum: killed"
+ ],
+ "openItems": [
+  "Unpause, guardian changes and new grants still need one admin.",
+  "Pausing is one admin by design."
+ ]
+}

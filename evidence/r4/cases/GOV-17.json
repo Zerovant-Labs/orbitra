@@ -1,0 +1,16 @@
+{
+ "case": "GOV-17",
+ "task": "T-GOV17",
+ "level": "local unit only",
+ "status": "local only, TRIAL pending, no live proof",
+ "assertion": "Hold 100, capture 40, expire 60 once. Reject capture of 61 and duplicate release. Unknown dispatch prevents expiry release.",
+ "tests": [
+  "gov_17_*"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-domain",
+   "result": "27 pass, 0 fail"
+  }
+ ]
+}

@@ -1,8 +1,10 @@
 use crate::storage::{
-    pool_committed, roll_sum, PoolDef, RollEntry, MAX_ADMINS, MAX_POOLS, MAX_POOL_MEMBERS,
-    MAX_ROLL_ENTRIES, ROLL_WINDOW_SECS,
+    calendar_check, or_exception, payee_check, payee_groups, payee_slot, pool_committed,
+    required_approvals, roll_sum, typed_beneficiary_ok, Limits, PoolDef, RollEntry, RuleException,
+    MAX_ADMINS, MAX_ATOMIC_I128, MAX_PAYEE_ALIASES, MAX_PAYEE_GROUPS, MAX_POOLS, MAX_POOL_MEMBERS,
+    MAX_ROLL_ENTRIES, ROLL_WINDOW_SECS, SOFT_MONTHLY, SOFT_PAYEE_CAP, SOFT_WEEKLY,
 };
-use soroban_sdk::{Address, Bytes, BytesN, Vec};
+use soroban_sdk::{xdr::ToXdr, Address, Bytes, BytesN, Vec};
 
 use crate::storage::{
     asset_is_paused, asset_key_is_canonical, compute_cfg_digest, compute_intent_digest,
@@ -10,7 +12,7 @@ use crate::storage::{
     is_zero_b32, push_address, route_is_paused, validate_intent_with_backend,
     validate_proposer_and_grant_with_backend, validate_tail, validate_unique_set, BoundIntent,
     ContractError, IntentV2Tail, PolicyBackend, MAX_GUARDIANS, MAX_PAUSED_ASSETS, MAX_RAILS,
-    OUTCOME_DISPATCHED, OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT,
+    OUTCOME_ABSENT, OUTCOME_DISPATCHED, OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT,
     SECONDS_PER_DAY,
 };
 
@@ -52,12 +54,44 @@ pub fn exec_cfg_approve<B: PolicyBackend>(
     if until <= now || until > now.saturating_add(CFG_APPROVAL_MAX_SECS) {
         return Err(ContractError::Expired);
     }
-    if backend.has_approval(&digest, &admin)? {
-        return Ok(());
-    }
-    backend.set_approval(&digest, &admin, until)?;
+    // Renewal replaces an earlier expiry; the count is per admin, so a repeat never adds a vote.
+    let slot = cfg_approval_slot(backend, &digest);
+    backend.set_approval(&slot, &admin, until)?;
     backend.extend_instance_ttl();
     Ok(())
+}
+
+/// Config approvals live under a derived digest so `cfg_approve` can never count as approval of a
+/// payment intent that shares the approval storage.
+fn cfg_approval_slot<B: PolicyBackend>(backend: &B, digest: &BytesN<32>) -> BytesN<32> {
+    let mut buf = Bytes::from_slice(backend.env(), b"ORBITRA/CFGAPPROVAL/1\0");
+    buf.extend_from_array(&digest.to_array());
+    backend.env().crypto().sha256(&buf).to_bytes()
+}
+
+/// Consume the admin quorum for one action when a quorum above one is configured.
+fn consume_quorum<B: PolicyBackend>(
+    backend: &mut B,
+    action: u32,
+    payload: &Bytes,
+) -> Result<(), ContractError> {
+    if backend.cfg_threshold()? <= 1 {
+        return Ok(());
+    }
+    let digest = quorum_digest(backend, action, payload)?;
+    cfg_quorum_check(backend, &digest)?;
+    backend.bump_cfg_seq()
+}
+
+/// The digest admins sign for rolling-off (`[0]`), `set_rails` (rails XDR), `rollback` (previous wasm
+/// hash) and a pool cap increase (`PoolDef` XDR).
+pub fn quorum_digest<B: PolicyBackend>(
+    backend: &B,
+    action: u32,
+    payload: &Bytes,
+) -> Result<BytesN<32>, ContractError> {
+    let hash = backend.env().crypto().sha256(payload).to_bytes();
+    cfg_digest_for(backend, action, &hash)
 }
 
 /// Count distinct current admins holding an unexpired approval for `digest`; fail below the threshold.
@@ -66,9 +100,10 @@ pub fn cfg_quorum_check<B: PolicyBackend>(
     digest: &BytesN<32>,
 ) -> Result<(), ContractError> {
     let now = backend.ledger_timestamp();
+    let slot = cfg_approval_slot(backend, digest);
     let mut valid: u32 = 0;
     for admin in backend.get_admins()?.iter() {
-        if let Some(until) = backend.get_approval(digest, &admin)? {
+        if let Some(until) = backend.get_approval(&slot, &admin)? {
             if until > now {
                 valid = valid.saturating_add(1);
             }
@@ -217,8 +252,132 @@ pub fn exec_set_pool<B: PolicyBackend>(
             return Err(ContractError::Budget);
         }
     }
-    next.push_back(PoolDef { id, cap, members });
+    let raised = existing.is_some_and(|old| cap > old.cap);
+    let pool = PoolDef { id, cap, members };
+    if raised {
+        let payload = pool.clone().to_xdr(backend.env());
+        consume_quorum(backend, CFG_ACTION_RAISE_POOL, &payload)?;
+    }
+    next.push_back(pool);
     backend.set_pools(&next)?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+pub const CFG_ACTION_SET_LIMITS: u32 = 6;
+
+/// The digest the admin quorum signs for `exec_set_limits`.
+pub fn limits_digest<B: PolicyBackend>(
+    backend: &B,
+    limits: &Limits,
+) -> Result<BytesN<32>, ContractError> {
+    let env = backend.env();
+    let payload = env.crypto().sha256(&limits.clone().to_xdr(env)).to_bytes();
+    cfg_digest_for(backend, CFG_ACTION_SET_LIMITS, &payload)
+}
+
+/// GOV-14: replace the extra limits. Any change needs the quorum, because regrouping aliases can
+/// widen a cap without changing a number.
+pub fn exec_set_limits<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    limits: Limits,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    validate_limits(&limits)?;
+    if limits.risk_at > 0 {
+        // Without the rolling window a split across midnight would avoid the larger quorum.
+        if !backend.rolling_on()? {
+            return Err(ContractError::State);
+        }
+        let current = backend.get_current_version()?;
+        let rules = backend
+            .peek_policy(current)?
+            .ok_or(ContractError::Version)?;
+        if limits.risk_quorum <= rules.threshold || limits.risk_quorum > rules.approvers.len() {
+            return Err(ContractError::Approval);
+        }
+    }
+    let digest = limits_digest(backend, &limits)?;
+    cfg_quorum_check(backend, &digest)?;
+    backend.set_limits(&limits)?;
+    backend.bump_cfg_seq()?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+fn validate_limits(l: &Limits) -> Result<(), ContractError> {
+    for amount in [l.payee_cap, l.risk_at, l.weekly, l.monthly] {
+        if !(0..=MAX_ATOMIC_I128).contains(&amount) {
+            return Err(ContractError::Amount);
+        }
+    }
+    if l.groups.len() > MAX_PAYEE_GROUPS || (l.payee_cap > 0 && l.groups.is_empty()) {
+        return Err(ContractError::Recipient);
+    }
+    for (i, g) in l.groups.iter().enumerate() {
+        if is_zero_b32(&g.id) || g.aliases.is_empty() || g.aliases.len() > MAX_PAYEE_ALIASES {
+            return Err(ContractError::Recipient);
+        }
+        for (j, a) in g.aliases.iter().enumerate() {
+            let repeated = g.aliases.iter().skip(j + 1).any(|b| b == a);
+            if repeated || !typed_beneficiary_ok(&a) {
+                return Err(ContractError::Recipient);
+            }
+        }
+        // One alias belongs to one identity.
+        for other in l.groups.iter().skip(i + 1) {
+            if other.id == g.id || g.aliases.iter().any(|a| other.aliases.contains(&a)) {
+                return Err(ContractError::Recipient);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// GOV-18: record one reviewer for a waiver of `rule` on `digest`. The second reviewer must agree on
+/// the same rule and expiry. An expired waiver may be replaced; a used or voided digest may not.
+pub fn exec_approve_exception<B: PolicyBackend>(
+    backend: &mut B,
+    reviewer: Address,
+    digest: BytesN<32>,
+    rule: u32,
+    until: u64,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&reviewer) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&reviewer)?;
+    backend.check_resource_bounds(64, 256)?;
+    if !(SOFT_WEEKLY..=SOFT_PAYEE_CAP).contains(&rule) {
+        return Err(ContractError::State);
+    }
+    let now = backend.ledger_timestamp();
+    if until <= now || until > now.saturating_add(CFG_APPROVAL_MAX_SECS) {
+        return Err(ContractError::Expired);
+    }
+    if !matches!(backend.get_outcome(&digest)?, OUTCOME_ABSENT | OUTCOME_HELD) {
+        return Err(ContractError::Replay);
+    }
+    let mut next = match backend.get_exception(&digest)? {
+        Some(e) if now < e.until => e,
+        _ => RuleException {
+            rule,
+            until,
+            reviewers: Vec::new(backend.env()),
+        },
+    };
+    if next.rule != rule || next.until != until {
+        return Err(ContractError::Evidence);
+    }
+    if next.reviewers.contains(&reviewer) {
+        return Err(ContractError::Replay);
+    }
+    next.reviewers.push_back(reviewer);
+    backend.set_exception(&digest, &next)?;
     backend.extend_instance_ttl();
     Ok(())
 }
@@ -234,15 +393,14 @@ pub fn exec_set_rolling<B: PolicyBackend>(
         return Err(ContractError::Auth);
     }
     backend.require_auth(&admin)?;
-    if !on && backend.cfg_threshold()? > 1 {
-        let payload = backend
-            .env()
-            .crypto()
-            .sha256(&Bytes::from_array(backend.env(), &[0u8]))
-            .to_bytes();
-        let digest = cfg_digest_for(backend, CFG_ACTION_ROLLING_OFF, &payload)?;
-        cfg_quorum_check(backend, &digest)?;
-        backend.bump_cfg_seq()?;
+    if !on {
+        if backend.get_limits()?.is_some_and(|l| l.risk_at > 0) {
+            return Err(ContractError::State);
+        }
+        let payload = Bytes::from_array(backend.env(), &[0u8]);
+        consume_quorum(backend, CFG_ACTION_ROLLING_OFF, &payload)?;
+    } else if !backend.rolling_on()? {
+        seed_roll_log(backend)?;
     }
     backend.set_rolling_on(on)?;
     backend.extend_instance_ttl();
@@ -250,6 +408,32 @@ pub fn exec_set_rolling<B: PolicyBackend>(
 }
 
 pub const CFG_ACTION_ROLLING_OFF: u32 = 5;
+pub const CFG_ACTION_SET_RAILS: u32 = 7;
+pub const CFG_ACTION_ROLLBACK: u32 = 8;
+pub const CFG_ACTION_RAISE_POOL: u32 = 9;
+
+/// Enabling the window must not forget spend from the last 24h. The UTC-day counters give an upper
+/// bound: yesterday's spend is dated to its last second and today's to now.
+fn seed_roll_log<B: PolicyBackend>(backend: &mut B) -> Result<(), ContractError> {
+    let mut log = Vec::new(backend.env());
+    let current = backend.get_current_version()?;
+    if current > 0 {
+        let asset = backend
+            .peek_policy(current)?
+            .ok_or(ContractError::Version)?
+            .asset;
+        let now = backend.ledger_timestamp();
+        let day = now / SECONDS_PER_DAY;
+        let yesterday = day.saturating_sub(1);
+        for (ts, d) in [(day * SECONDS_PER_DAY - 1, yesterday), (now, day)] {
+            let amount = backend.peek_used(&asset, d)?;
+            if amount > 0 {
+                log.push_back(RollEntry { ts, amount });
+            }
+        }
+    }
+    backend.set_roll_log(&log)
+}
 
 pub fn exec_set_pause<B: PolicyBackend>(
     backend: &mut B,
@@ -479,8 +663,8 @@ pub fn exec_upgrade<B: PolicyBackend>(
         return Err(ContractError::Auth);
     }
     backend.require_auth(&admin)?;
-    // GOV-20: once an admin quorum is configured, upgrades go through exec_upgrade_bound.
-    if backend.cfg_threshold()? > 1 {
+    // GOV-20, D-074: only a single test admin may upgrade directly; others use exec_upgrade_bound.
+    if backend.cfg_threshold()? > 1 || backend.get_admins()?.len() != 1 {
         return Err(ContractError::State);
     }
     upgrade_inner(backend, new_wasm_hash)
@@ -561,6 +745,9 @@ pub fn exec_rollback<B: PolicyBackend>(
     if is_zero_b32(&prev) {
         return Err(ContractError::State);
     }
+    // Older code may lack the quorum rules, so going back needs the same consent as an upgrade.
+    let payload = Bytes::from_array(backend.env(), &prev.to_array());
+    consume_quorum(backend, CFG_ACTION_ROLLBACK, &payload)?;
 
     backend.set_active_wasm(&prev)?;
     backend.set_prev_wasm(None)?;
@@ -593,6 +780,8 @@ pub fn exec_set_rails<B: PolicyBackend>(
     let est_bytes = rails.len().saturating_mul(64).saturating_add(64);
     backend.check_resource_bounds(32, est_bytes)?;
 
+    let payload = rails.clone().to_xdr(backend.env());
+    consume_quorum(backend, CFG_ACTION_SET_RAILS, &payload)?;
     backend.set_rails(&rails)?;
     backend.bump_rails_rev()?;
     backend.extend_instance_ttl();
@@ -707,7 +896,11 @@ fn dispatch_inner<B: PolicyBackend>(
             }
         }
     }
-    if valid_approvals < rules.threshold {
+    // GOV-16: recheck against what has actually been spent in the window.
+    let cumulative = roll_sum(&backend.get_roll_log()?, now)?
+        .checked_add(intent.gross)
+        .ok_or(ContractError::Budget)?;
+    if valid_approvals < required_approvals(backend, rules.threshold, cumulative)? {
         return Err(ContractError::Approval);
     }
 
@@ -766,6 +959,28 @@ fn dispatch_inner<B: PolicyBackend>(
             amount: intent.gross,
         });
         roll_after = Some(log);
+    }
+
+    // GOV-14: the hold already charged its groups; a cap lowered since then blocks dispatch.
+    // A payee moved to a group this hold never charged also blocks.
+    let payees = payee_groups(backend, &intent, tail)?;
+    let charged = backend.get_hold_charges(&digest)?;
+    if payees
+        .iter()
+        .any(|id| !charged.contains(payee_slot(backend, &id)))
+    {
+        return Err(ContractError::Recipient);
+    }
+    let payer = &intent.proposer;
+    let check = payee_check(backend, &payees, 0);
+    or_exception(backend, check, &digest, payer, SOFT_PAYEE_CAP)?;
+    let committed = intent
+        .gross
+        .checked_add(new_held)
+        .ok_or(ContractError::Budget)?;
+    for rule in [SOFT_WEEKLY, SOFT_MONTHLY] {
+        let check = calendar_check(backend, &asset, now, committed, rule);
+        or_exception(backend, check, &digest, payer, rule)?;
     }
 
     let lifetime = backend.get_lifetime(&asset)?;

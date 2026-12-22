@@ -1,0 +1,30 @@
+{
+ "task": "E02review",
+ "mode": "LOCAL",
+ "branch": "work/E01b/g1",
+ "status": "local only, TRIAL pending, no live proof",
+ "deferred": "development stage, external verification pending",
+ "source": "independent read-only review",
+ "fixed": [
+  "allocate_legs gives leftover atoms to the largest remainder (financial.md) and refuses a fully fixed plan with a residual",
+  "evaluate_funding dispatches only on confirmed commitments and stays pending while an unknown submission could complete the threshold"
+ ],
+ "correctsClaims": [
+  "T-LIQ05 tested unknown funds only below the threshold"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-settlement",
+   "result": "44 pass, 0 fail"
+  }
+ ],
+ "mutationChecks": [
+  "unknown counts as funded: killed",
+  "unwind while unknown may land: killed",
+  "ties to last leg: killed",
+  "residual allowed: killed"
+ ],
+ "openItems": [
+  "resolve_leg makes Retried terminal; a second rejection after a retry has no reclaim path in this helper. It has only test callers."
+ ]
+}

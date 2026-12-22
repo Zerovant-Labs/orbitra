@@ -1,0 +1,16 @@
+{
+ "case": "GOV-16",
+ "task": "T-GOV16",
+ "level": "local boundary only",
+ "status": "local only, TRIAL pending, no live proof",
+ "assertion": "Require heightened quorum at cumulative 100. Split 60+40 triggers the same threshold as 100. Recheck immediately before dispatch.",
+ "tests": [
+  "gov_16_*"
+ ],
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "64 pass, 0 fail"
+  }
+ ]
+}

@@ -1,0 +1,32 @@
+{
+ "task": "T-GOV19",
+ "mode": "LOCAL",
+ "branch": "work/E01b/g1",
+ "status": "local only, TRIAL pending, no live proof",
+ "deferred": "development stage, external verification pending",
+ "liveProof": false,
+ "unavailable": [
+  "TRIAL gate",
+  "separate reproduction by peer E08",
+  "C2 CI on final candidate",
+  "live/testnet proof"
+ ],
+ "assertion": "Two issuers share a ticker. Keep independent balances, convert liabilities upward with approved fresh observations only. Stale price blocks dependent spend.",
+ "enforcement": "off-chain domain logic only; not called by a handler yet and not enforced by the policy contract",
+ "design": "value_liability and value_liabilities use canonical asset keys, exact fractions and upward rounding.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-domain",
+   "result": "27 pass, 0 fail"
+  }
+ ],
+ "mutationChecks": [
+  "stale price accepted: killed",
+  "approval ignored: killed",
+  "asset key without issuer accepted: killed"
+ ],
+ "openItems": [
+  "One policy version covers one asset on-chain, so cross-asset limits are off-chain.",
+  "No price source is configured."
+ ]
+}
