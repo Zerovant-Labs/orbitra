@@ -4354,3 +4354,115 @@ async fn live_pg_evd_06_stable_payment_id_is_consumed_once_across_provider_versi
         )]
     );
 }
+
+// ---- R4 invoice controls (T-B2B06..14) ----
+mod b2b_b08 {
+    use crate::b08::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    fn key(seed: u8) -> SigningKey {
+        SigningKey::from_bytes(&[seed; 32])
+    }
+
+    fn line(sku: &str, quantity: u128, unit_price: u128) -> Line {
+        Line {
+            sku: sku.into(),
+            quantity,
+            unit_price,
+        }
+    }
+
+    fn terms() -> OrderTerms {
+        OrderTerms {
+            org_id: "org-1".into(),
+            order_id: "PO-7".into(),
+            supplier_id: "sup-1".into(),
+            revision: 1,
+            currency: "USDC".into(),
+            lines: vec![line("bolt", 10, 5_000_000), line("nut", 20, 2_500_000)],
+            destination: "GDEST".into(),
+            deliver_by: 5_000,
+        }
+    }
+
+    fn decision(t: &OrderTerms, verdict: Verdict, at: u64, k: &SigningKey) -> SupplierDecision {
+        let terms_digest = t.digest();
+        SupplierDecision {
+            terms_digest,
+            verdict,
+            signed_at: at,
+            signature: k
+                .sign(&decision_message(&terms_digest, verdict, at))
+                .to_bytes(),
+        }
+    }
+
+    fn accepted_order() -> Order {
+        let mut o = Order::new(terms(), key(1).verifying_key());
+        o.decide(decision(&terms(), Verdict::Accept, 100, &key(1)), 100)
+            .unwrap();
+        o
+    }
+
+    #[test]
+    fn b2b_06_acceptance_is_void_after_price_destination_or_delivery_change() {
+        type Edit = fn(&mut OrderTerms);
+        let edits: [Edit; 4] = [
+            |t| t.lines[0].unit_price += 1,
+            |t| t.destination = "GOTHER".into(),
+            |t| t.deliver_by += 1,
+            |t| t.lines[1].quantity += 1,
+        ];
+        for edit in edits {
+            let mut o = accepted_order();
+            assert_eq!(o.gate(), OrderGate::Accepted);
+            let mut next = terms();
+            next.revision = 2;
+            edit(&mut next);
+            o.amend(next.clone()).unwrap();
+            assert_eq!(o.gate(), OrderGate::AwaitingSupplier);
+            assert_eq!(
+                o.decide(decision(&terms(), Verdict::Accept, 100, &key(1)), 200),
+                Err(OrderError::StaleTerms)
+            );
+            assert_eq!(o.gate(), OrderGate::AwaitingSupplier);
+            assert!(o.history[0].1.is_some(), "old acceptance is retained");
+            o.decide(decision(&next, Verdict::Accept, 200, &key(1)), 200)
+                .unwrap();
+            assert_eq!(o.gate(), OrderGate::Accepted);
+        }
+    }
+
+    #[test]
+    fn b2b_06_rejection_holds_and_only_the_supplier_key_decides() {
+        let mut o = Order::new(terms(), key(1).verifying_key());
+        assert_eq!(o.gate(), OrderGate::AwaitingSupplier);
+        assert_eq!(
+            o.decide(decision(&terms(), Verdict::Accept, 100, &key(2)), 100),
+            Err(OrderError::BadSignature)
+        );
+        let mut flipped = decision(&terms(), Verdict::Reject, 100, &key(1));
+        flipped.verdict = Verdict::Accept;
+        assert_eq!(o.decide(flipped, 100), Err(OrderError::BadSignature));
+        assert_eq!(
+            o.decide(decision(&terms(), Verdict::Reject, 101, &key(1)), 100),
+            Err(OrderError::SignedInFuture)
+        );
+        let no = decision(&terms(), Verdict::Reject, 100, &key(1));
+        o.decide(no.clone(), 100).unwrap();
+        o.decide(no, 101).unwrap();
+        assert_eq!(o.gate(), OrderGate::RejectedBySupplier);
+        assert_eq!(
+            o.decide(decision(&terms(), Verdict::Accept, 102, &key(1)), 102),
+            Err(OrderError::AlreadyDecided)
+        );
+        assert_eq!(o.gate(), OrderGate::RejectedBySupplier);
+        let mut skip = terms();
+        skip.revision = 3;
+        assert_eq!(o.amend(skip), Err(OrderError::BadRevision));
+        let mut other = terms();
+        other.revision = 2;
+        other.supplier_id = "sup-2".into();
+        assert_eq!(o.amend(other), Err(OrderError::BadRevision));
+    }
+}
