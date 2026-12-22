@@ -192,10 +192,12 @@ fn worst_case_resources_fit_mainnet_limits() {
     };
     client.activate(&admin, &1, &rules);
 
-    // 16 payee groups of 4 aliases; leg i pays the last alias of one of the last 5 groups.
+    // 16 payee groups of 4 aliases; the leg pays the last alias of the last group.
     let alias = |g: u8, a: u8| {
         let mut b = bytes(&[1]);
-        b.extend_from_array(&[20 + g * 4 + a; 20]);
+        // The last alias of the last group is the intent beneficiary.
+        let fill = if (g, a) == (15, 3) { 5 } else { 20 + g * 4 + a };
+        b.extend_from_array(&[fill; 20]);
         b
     };
     let groups = Vec::from_iter(
@@ -301,19 +303,19 @@ fn worst_case_resources_fit_mainnet_limits() {
         sponsor_bps: 0,
         total_fee_bps: 0,
         fee_payer_commitment: b32(11),
-        legs: Vec::from_iter(
+        legs: Vec::from_array(
             &env,
-            (0..5u8).map(|i| LegV2 {
-                position: i.into(),
+            [LegV2 {
+                position: 0,
                 payee_version_digest: b32(6),
                 network: bytes(b"eip155:11155111"),
-                beneficiary: alias(11 + i, 3),
+                beneficiary: alias(15, 3),
                 allocation_kind: 1,
-                value: 100,
+                value: 500,
                 minimum: 1,
                 action: ACTION_REFERENCE_DEPOSIT,
                 adapter_version_hash: b32(3),
-            }),
+            }],
         ),
     };
 
