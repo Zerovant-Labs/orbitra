@@ -1,0 +1,30 @@
+{
+ "task": "GATE-B05",
+ "mode": "LOCAL",
+ "baseSha": "2dd2051",
+ "authority": "D-079",
+ "status": "PENDING: not a signed gate",
+ "decision": "L0 local reproduction only; no gate passed, no release or claim enabled",
+ "cases": {
+  "SET-01": "off-chain rule passes (live_pg B05); no on-chain attribution proof"
+ },
+ "open": [
+  "Blocker S2 stays open: unique authenticated on-chain attribution is unproven and the chain observer is deferred by D-079(e). Governed inbound stays held"
+ ],
+ "commands": [
+  "bash scripts/test-db.sh (ORBITRA_SLOT=9 ORBITRA_RUN_LIVE_PG_TESTS=1): rc 0, PostgreSQL 17.12, 107/107 tables forced RLS, live_pg 59 api + 19 indexer passed",
+  "cargo test -p orbitra-api: 178 passed, 59 ignored (run separately above)",
+  "cargo test -p orbitra-treasury-policy: 84 passed"
+ ],
+ "unavailable": [
+  "independent reproduction by E01 on a distinct session (L0 did this run)",
+  "signed human review",
+  "C2 CI on the final candidate",
+  "live or testnet proof",
+  "web/UI screen checks",
+  "restore-check, verify-worker, clippy, mutation checks"
+ ],
+ "liveProof": false,
+ "record": "evidence/lead/r4/B05.md",
+ "rollback": "Keep the capability disabled; retain data, readers, holds and claims."
+}
