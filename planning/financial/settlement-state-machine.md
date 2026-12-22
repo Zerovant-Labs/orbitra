@@ -15,9 +15,9 @@ A retry transaction that reverts before emitting an action result leaves the und
 |---|---|---|---|---|---|---|
 | TR-001 | policy | NONE | DRAFT | ADMIN · valid unsaved version hash | none | Policy drafted |
 | TR-002 | policy | DRAFT | ACTIVE | ADMIN · final activate event and next version | supersede old atomically | Policy active |
-| TR-003 | policy | ACTIVE | PAUSED | ADMIN · pause event | block dispatch | New transfers paused |
-| TR-004 | policy | PAUSED | ACTIVE | ADMIN · resume event within window | revalidate all | Policy resumed |
-| TR-005 | policy | ACTIVE, PAUSED | REVOKED | ADMIN · revoke or supersede event | void unspent approvals | Policy revoked |
+| TR-003 | policy | ACTIVE | PAUSED | ADMIN · pause event | treasury-wide pause blocks approvals, holds, dispatch; version unchanged | New transfers paused |
+| TR-004 | policy | PAUSED | ACTIVE | ADMIN · resume event within window | treasury-wide unpause; dispatch revalidates | Policy resumed |
+| TR-005 | policy | ACTIVE, PAUSED | REVOKED | ADMIN · revoke or supersede event | flag only: approvals unusable; holds stay counted until void or expiry | Policy revoked |
 | TR-006 | policy | ACTIVE, PAUSED | EXPIRED | CLOCK · final ledger at end | no new spends | Policy expired |
 | TR-007 | proposal | NONE | DRAFT | MEMBER · quote and unique canonical digest | none | Draft saved |
 | TR-008 | proposal | DRAFT | DENIED | ENGINE · failed predicate and input snapshot | none | Policy denied |
