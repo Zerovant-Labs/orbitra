@@ -16,8 +16,24 @@ Merged into `main` and deployed at `https://orbitra.zerovant-labs.tech`: SEP-10 
 
 ## R4 local work (not released, not verified on testnet)
 
-- Screens for governance, limits and holds, risk and exposure, and evidence and access. Governance and limit changes are prepared as unsigned transactions; signing them happens outside the app. Facts the service cannot observe are shown as unknown.
-- Screens for route comparison and provider outcome counts, protocol and corridor qualification (both blocked, no evidence), and valuation, concentration and liquidity stress.
+Every row is verified locally or with fixtures only. None has live proof, independent reproduction, human review or a signed-in browser walkthrough. External verification and operator trials are deferred (decision D-072). Source: `evidence/r4/tasks/*.json`.
+
+| Area | App page | Not observed, blocked or missing |
+|---|---|---|
+| Governance | `/app/governance` | Changes are unsigned transactions, signed outside the app. Admin quorum, guardians, pauses and contract WASM read unknown. |
+| Limits and holds | `/app/limits` | Only intents prepared through the service are counted, so sums are lower bounds. Rolling, weekly and monthly flags read unknown. |
+| Risk | `/app/risk` | No live price provider or oracle. Source and key IDs are typed by hand. |
+| Exposure, valuation, stress | `/app/exposure` | No valuation list. |
+| Evidence and access | `/app/evidence` | Signing happens outside the app. The browser does not verify disclosed signatures. |
+| Suppliers, invoices, ERP import | `/app/suppliers`, `/app/invoices`, `/app/enterprise` | Attachments get structural checks only, no antivirus. |
+| Mandates and orders | `/app/mandates`, `/app/orders` | No list of mandates or orders. Freeze and mandate checks apply only when dispatch is prepared. |
+| Inbound attribution | `/app/inbound` | No chain observer: inbound payments stay held. |
+| Settlement plans | `/app/settlement` | No multi-leg contract and no leg observer: leg results never arrive. No list of plans. |
+| Routing | `/app/routing` | Outcome counts only. Delivery time is not measured. |
+| Qualifications | `/app/qualifications` | Blocked: no approved netting protocol (D-076) and no corridor evidence. No netting or atomic FX claim. |
+| Agent tools, funding, forecasts | `/app/agent-tools`, `/app/funding`, `/app/forecasts` | Proposals and forecasts are advisory. |
+| Webhooks | none | Endpoints are stored and secrets sealed. No delivery is ever sent. |
+| Incidents | `/app/incidents` | The server has no incident routes. |
 
 ## Candidate next steps (hypotheses)
 

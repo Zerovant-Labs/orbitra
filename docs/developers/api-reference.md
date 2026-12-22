@@ -19,7 +19,7 @@ Responses conform strictly to `spec/openapi.yaml` and `packages/generated-types`
 
 ## Failure path
 
-Reusing an `Idempotency-Key` with a changed body returns `409 IDEMPOTENCY_MISMATCH`. P-tier webhook endpoints are excluded in H.
+Reusing an `Idempotency-Key` with a changed body returns `409 IDEMPOTENCY_MISMATCH`. The deployed release has no webhook endpoints. R4 adds them locally; see [Events and webhooks](./events-webhooks.md).
 
 ## Related evidence
 
@@ -177,3 +177,15 @@ TypeScript helpers live in `@orbitra/sdk/r3` (`packages/sdk/src/r3.ts`) and Rust
 | POST | `/api/v1/treasuries/{treasuryId}/replenishments` | `proposeReplenishment` |
 | POST | `/api/v1/treasuries/{treasuryId}/forecasts` | `createForecast` |
 | GET | `/api/v1/treasuries/{treasuryId}/forecasts` | `getForecasts` |
+
+## R4 routes (local only)
+
+Not deployed, not run on testnet and not independently reviewed. [`spec/openapi.yaml`](https://github.com/Zerovant-Labs/orbitra/blob/integration/r4/spec/openapi.yaml) is the contract for requests, responses and errors. All paths start with `/api/v1/treasuries/{treasuryId}/`.
+
+- Controls: `governance`, `limits`, `pause`, `resume`, `risk`, `exposure`, `valuations`, `stress`, `evidence`, `shares`, `disputes`
+- Payments: `suppliers`, `payees`, `attachments`, `invoices`, `invoice-batches`, `erp-connections`, `recurring`, `payroll-runs`, `allocations`
+- Mandates and funding: `departments`, `mandates`, `orders`, `mandate-orders`, `funding`, `funding-mandates`, `funding-pools`, `milestone-sources`, `replenishments`, `sponsor-allowance`
+- Settlement: `inbound`, `settlement-plans`, `settlement-adapters`, `plans`, `routing`, `routes`, `qualifications`, `forecasts`
+- Agents and integration: `agent-tools`, `agent-tool-proposals`, `webhook-endpoints`
+
+Inbound payments stay held and plan legs never report a result, because no chain observer exists.
