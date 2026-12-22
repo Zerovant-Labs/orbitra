@@ -3372,21 +3372,41 @@ mod risk_b03 {
     use crate::b03::*;
 
     fn c(id: &str, amount: u128, resolution: Resolution) -> Consumption {
-        Consumption { intent_id: id.to_owned(), amount, resolution }
+        Consumption {
+            intent_id: id.to_owned(),
+            amount,
+            resolution,
+        }
     }
 
     #[test]
     fn risk_02_outstanding_route_cap_denies_9000_over_22000_of_30000() {
-        let items = vec![c("a", 12_000, Resolution::Open), c("b", 10_000, Resolution::Open)];
+        let items = vec![
+            c("a", 12_000, Resolution::Open),
+            c("b", 10_000, Resolution::Open),
+        ];
         let d = route_cap_check("cctp-stellar-sepolia-usdc-v1", 30_000, &items, 9_000).unwrap_err();
-        assert_eq!((d.code, d.used, d.requested, d.limit), ("ROUTE_OUTSTANDING_CAP", 22_000, 9_000, 30_000));
-        assert_eq!(route_cap_check("r", 30_000, &items, 8_000), Ok(()), "exactly at cap is allowed");
-        assert!(route_cap_check("r", 30_000, &items, u128::MAX).is_err(), "overflow denies");
+        assert_eq!(
+            (d.code, d.used, d.requested, d.limit),
+            ("ROUTE_OUTSTANDING_CAP", 22_000, 9_000, 30_000)
+        );
+        assert_eq!(
+            route_cap_check("r", 30_000, &items, 8_000),
+            Ok(()),
+            "exactly at cap is allowed"
+        );
+        assert!(
+            route_cap_check("r", 30_000, &items, u128::MAX).is_err(),
+            "overflow denies"
+        );
     }
 
     #[test]
     fn risk_02_lost_response_retains_usage_until_proven_resolution() {
-        let mut items = vec![c("a", 12_000, Resolution::Open), c("b", 10_000, Resolution::Unresolved)];
+        let mut items = vec![
+            c("a", 12_000, Resolution::Open),
+            c("b", 10_000, Resolution::Unresolved),
+        ];
         assert!(route_cap_check("r", 30_000, &items, 9_000).is_err());
         // an unresolved (lost response) dispatch is not freed by time or by being unknown
         items[1].resolution = Resolution::Unresolved;
@@ -3399,14 +3419,29 @@ mod risk_b03 {
     #[test]
     fn risk_03_network_exposure_counts_unique_intents_once_across_providers() {
         let mut b = ExposureBook::default();
-        b.record("i1", "circle", "r-cctp", "stellar:testnet", 10_000).unwrap();
-        b.record("i2", "layerzero", "r-lz", "stellar:testnet", 5_000).unwrap();
+        b.record("i1", "circle", "r-cctp", "stellar:testnet", 10_000)
+            .unwrap();
+        b.record("i2", "layerzero", "r-lz", "stellar:testnet", 5_000)
+            .unwrap();
         // the same intent observed again through another path is one exposure
-        b.record("i1", "circle", "r-cctp", "stellar:testnet", 10_000).unwrap();
+        b.record("i1", "circle", "r-cctp", "stellar:testnet", 10_000)
+            .unwrap();
         assert_eq!(b.network_exposure("stellar:testnet"), 15_000);
-        assert_eq!(b.record("i1", "axelar", "r-ax", "stellar:testnet", 10_000), Err(BookError::Conflict));
-        assert_eq!(network_cap_check(&b, "stellar:testnet", 15_000, 1).unwrap_err().code, "NETWORK_EXPOSURE_CAP");
-        assert_eq!(network_cap_check(&b, "eip155:11155111", 15_000, 15_000), Ok(()), "other network untouched");
+        assert_eq!(
+            b.record("i1", "axelar", "r-ax", "stellar:testnet", 10_000),
+            Err(BookError::Conflict)
+        );
+        assert_eq!(
+            network_cap_check(&b, "stellar:testnet", 15_000, 1)
+                .unwrap_err()
+                .code,
+            "NETWORK_EXPOSURE_CAP"
+        );
+        assert_eq!(
+            network_cap_check(&b, "eip155:11155111", 15_000, 15_000),
+            Ok(()),
+            "other network untouched"
+        );
     }
 
     #[test]
@@ -3417,7 +3452,11 @@ mod risk_b03 {
         assert_eq!(b.release("i1", "rcpt-1"), Ok(true));
         assert_eq!(b.release("i1", "rcpt-1"), Ok(false));
         assert_eq!(b.release("i1", "rcpt-2"), Ok(false));
-        assert_eq!(b.network_exposure("n"), 4_000, "i2 still counted exactly once");
+        assert_eq!(
+            b.network_exposure("n"),
+            4_000,
+            "i2 still counted exactly once"
+        );
         assert_eq!(b.release("nope", "x"), Err(BookError::UnknownIntent));
     }
 
@@ -3428,10 +3467,17 @@ mod risk_b03 {
         b.record("i2", "circle", "r-b", "n2", 39).unwrap();
         b.record("i3", "other", "r-c", "n1", 500).unwrap();
         let d = provider_ceiling_check(&b, "circle", 100, 2).unwrap_err();
-        assert_eq!((d.code, d.subject.as_str(), d.used, d.requested, d.limit), ("PROVIDER_CEILING", "circle", 99, 2, 100));
+        assert_eq!(
+            (d.code, d.subject.as_str(), d.used, d.requested, d.limit),
+            ("PROVIDER_CEILING", "circle", 99, 2, 100)
+        );
         assert_eq!(provider_ceiling_check(&b, "circle", 100, 1), Ok(()));
         b.release("i1", "r1").unwrap();
-        assert_eq!(provider_ceiling_check(&b, "circle", 100, 2), Ok(()), "released exposure frees room");
+        assert_eq!(
+            provider_ceiling_check(&b, "circle", 100, 2),
+            Ok(()),
+            "released exposure frees room"
+        );
     }
 
     #[test]
@@ -3442,7 +3488,10 @@ mod risk_b03 {
         b.put_invoice("inv3", "sup-other", 9_000, InvoiceExposure::Open);
         assert_eq!(b.exposure("sup-acme"), 9_000);
         let d = supplier_cap_check(&b, "sup-acme", 10_000, 1_500).unwrap_err();
-        assert_eq!((d.code, d.used, d.requested, d.limit), ("SUPPLIER_EXPOSURE_CAP", 9_000, 1_500, 10_000));
+        assert_eq!(
+            (d.code, d.used, d.requested, d.limit),
+            ("SUPPLIER_EXPOSURE_CAP", 9_000, 1_500, 10_000)
+        );
         assert_eq!(supplier_cap_check(&b, "sup-acme", 10_000, 1_000), Ok(()));
         b.put_invoice("inv1", "sup-acme", 6_000, InvoiceExposure::Settled);
         assert_eq!(b.exposure("sup-acme"), 3_000);
@@ -3458,51 +3507,111 @@ mod risk_b03 {
         assert_eq!(b.exposure("acme ltd"), 9_000, "disputed keeps its exposure");
         assert!(supplier_cap_check(&b, "ACME LTD", 10_000, 2_000).is_err());
         // an alias already owned by another supplier cannot be rebound
-        assert_eq!(b.bind_alias("sup-evil", "acme ltd"), Err(BookError::Conflict));
+        assert_eq!(
+            b.bind_alias("sup-evil", "acme ltd"),
+            Err(BookError::Conflict)
+        );
         assert_eq!(normalize_alias("  A.C.M.E  Ltd "), "acme ltd");
     }
 
     fn obs(src: &str, up: &str, price: u128, at: u64) -> PriceObs {
-        PriceObs { source: src.to_owned(), upstream: up.to_owned(), price, observed_at: at }
+        PriceObs {
+            source: src.to_owned(),
+            upstream: up.to_owned(),
+            price,
+            observed_at: at,
+        }
     }
 
     #[test]
     fn risk_07_two_independent_fresh_agreeing_sources_decide_at_the_lower_price() {
         let now = 1_000;
-        let v = oracle_decide(&[obs("a", "ua", 1_000_000, 990), obs("b", "ub", 1_005_000, 940)], now);
-        assert_eq!(v, Ok(1_000_000), "age exactly 60s and spread exactly 50 bps pass");
+        let v = oracle_decide(
+            &[
+                obs("a", "ua", 1_000_000, 990),
+                obs("b", "ub", 1_005_000, 940),
+            ],
+            now,
+        );
+        assert_eq!(
+            v,
+            Ok(1_000_000),
+            "age exactly 60s and spread exactly 50 bps pass"
+        );
     }
 
     #[test]
     fn risk_07_stale_correlated_divergent_unknown_and_invalid_all_block() {
         let now = 1_000;
         assert_eq!(oracle_decide(&[], now), Err(OracleBlock::Unknown));
-        assert_eq!(oracle_decide(&[obs("a", "ua", 1_000_000, 900), obs("b", "ub", 1_000_000, 939)], now), Err(OracleBlock::Stale));
         assert_eq!(
-            oracle_decide(&[obs("a", "ua", 1_000_000, 990), obs("b", "ub", 1_000_000, 900)], now),
+            oracle_decide(
+                &[
+                    obs("a", "ua", 1_000_000, 900),
+                    obs("b", "ub", 1_000_000, 939)
+                ],
+                now
+            ),
+            Err(OracleBlock::Stale)
+        );
+        assert_eq!(
+            oracle_decide(
+                &[
+                    obs("a", "ua", 1_000_000, 990),
+                    obs("b", "ub", 1_000_000, 900)
+                ],
+                now
+            ),
             Err(OracleBlock::Stale),
             "one stale source leaves a single fresh source"
         );
         assert_eq!(
-            oracle_decide(&[obs("a", "same", 1_000_000, 990), obs("b", "same", 1_000_000, 990)], now),
+            oracle_decide(
+                &[
+                    obs("a", "same", 1_000_000, 990),
+                    obs("b", "same", 1_000_000, 990)
+                ],
+                now
+            ),
             Err(OracleBlock::InsufficientIndependentSources)
         );
         assert_eq!(
-            oracle_decide(&[obs("a", "ua", 1_000_000, 990), obs("a", "ub", 1_000_000, 990)], now),
+            oracle_decide(
+                &[
+                    obs("a", "ua", 1_000_000, 990),
+                    obs("a", "ub", 1_000_000, 990)
+                ],
+                now
+            ),
             Err(OracleBlock::InsufficientIndependentSources)
         );
         assert_eq!(
-            oracle_decide(&[obs("a", "ua", 1_000_000, 990), obs("b", "ub", 1_005_001, 990)], now),
+            oracle_decide(
+                &[
+                    obs("a", "ua", 1_000_000, 990),
+                    obs("b", "ub", 1_005_001, 990)
+                ],
+                now
+            ),
             Err(OracleBlock::Divergent),
             "50.0001 bps"
         );
-        assert_eq!(oracle_decide(&[obs("a", "ua", 0, 990), obs("b", "ub", 1, 990)], now), Err(OracleBlock::InvalidPrice));
         assert_eq!(
-            oracle_decide(&[obs("a", "ua", u128::MAX, 990), obs("b", "ub", 1, 990)], now),
+            oracle_decide(&[obs("a", "ua", 0, 990), obs("b", "ub", 1, 990)], now),
+            Err(OracleBlock::InvalidPrice)
+        );
+        assert_eq!(
+            oracle_decide(
+                &[obs("a", "ua", u128::MAX, 990), obs("b", "ub", 1, 990)],
+                now
+            ),
             Err(OracleBlock::Divergent),
             "overflow is divergence"
         );
-        assert!(oracle_decide(&[obs("a", "ua", 1, 2_000), obs("b", "ub", 1, 2_000)], now).is_err(), "future-dated");
+        assert!(
+            oracle_decide(&[obs("a", "ua", 1, 2_000), obs("b", "ub", 1, 2_000)], now).is_err(),
+            "future-dated"
+        );
     }
 
     #[test]
@@ -3512,7 +3621,13 @@ mod risk_b03 {
         assert!(m.allows_proposals());
         m.sample(30, 100);
         assert!(!m.allows_proposals());
-        assert_eq!(m.log, vec![DepegEvent::Held { at: 30, deviation_bps: 100 }]);
+        assert_eq!(
+            m.log,
+            vec![DepegEvent::Held {
+                at: 30,
+                deviation_bps: 100
+            }]
+        );
     }
 
     #[test]
@@ -3575,37 +3690,68 @@ mod risk_b03 {
     fn risk_13_valid_verdict_verifies_once_and_replay_is_rejected() {
         let (mut vv, sk) = verifier();
         let v = signed(&sk, VerdictKind::Allow, "n1", 2_000);
-        assert_eq!(vv.verify(&v, "user-a", "q-1", 1_000), Ok(VerdictKind::Allow));
-        assert_eq!(vv.verify(&v, "user-a", "q-1", 1_000), Err(VerdictError::Replay));
+        assert_eq!(
+            vv.verify(&v, "user-a", "q-1", 1_000),
+            Ok(VerdictKind::Allow)
+        );
+        assert_eq!(
+            vv.verify(&v, "user-a", "q-1", 1_000),
+            Err(VerdictError::Replay)
+        );
     }
 
     #[test]
     fn risk_13_signed_allow_replayed_on_another_actor_or_quote_is_rejected_without_burning_it() {
         let (mut vv, sk) = verifier();
         let v = signed(&sk, VerdictKind::Allow, "n2", 2_000);
-        assert_eq!(vv.verify(&v, "user-b", "q-1", 1_000), Err(VerdictError::WrongActor));
-        assert_eq!(vv.verify(&v, "user-a", "q-2", 1_000), Err(VerdictError::WrongQuote));
-        assert_eq!(vv.verify(&v, "user-a", "q-1", 1_000), Ok(VerdictKind::Allow), "bad attempts did not consume the nonce");
+        assert_eq!(
+            vv.verify(&v, "user-b", "q-1", 1_000),
+            Err(VerdictError::WrongActor)
+        );
+        assert_eq!(
+            vv.verify(&v, "user-a", "q-2", 1_000),
+            Err(VerdictError::WrongQuote)
+        );
+        assert_eq!(
+            vv.verify(&v, "user-a", "q-1", 1_000),
+            Ok(VerdictKind::Allow),
+            "bad attempts did not consume the nonce"
+        );
         // tampering with the signed scope invalidates the signature
         let mut t = signed(&sk, VerdictKind::Deny, "n3", 2_000);
         t.kind = VerdictKind::Allow;
-        assert_eq!(vv.verify(&t, "user-a", "q-1", 1_000), Err(VerdictError::BadSignature));
+        assert_eq!(
+            vv.verify(&t, "user-a", "q-1", 1_000),
+            Err(VerdictError::BadSignature)
+        );
     }
 
     #[test]
     fn risk_13_expired_revoked_and_untrusted_issuers_are_rejected() {
         let (mut vv, sk) = verifier();
         let v = signed(&sk, VerdictKind::Allow, "n4", 2_000);
-        assert_eq!(vv.verify(&v, "user-a", "q-1", 2_000), Err(VerdictError::Expired));
+        assert_eq!(
+            vv.verify(&v, "user-a", "q-1", 2_000),
+            Err(VerdictError::Expired)
+        );
         let rogue = SigningKey::from_bytes(&[9u8; 32]);
         let bad = signed(&rogue, VerdictKind::Allow, "n5", 2_000);
-        assert_eq!(vv.verify(&bad, "user-a", "q-1", 1_000), Err(VerdictError::BadSignature));
+        assert_eq!(
+            vv.verify(&bad, "user-a", "q-1", 1_000),
+            Err(VerdictError::BadSignature)
+        );
         let mut other = signed(&rogue, VerdictKind::Allow, "n6", 2_000);
         other.issuer = "unknown".into();
-        assert_eq!(vv.verify(&other, "user-a", "q-1", 1_000), Err(VerdictError::UntrustedIssuer));
+        assert_eq!(
+            vv.verify(&other, "user-a", "q-1", 1_000),
+            Err(VerdictError::UntrustedIssuer)
+        );
         vv.revoke("screen-1");
         let v2 = signed(&sk, VerdictKind::Allow, "n7", 2_000);
-        assert_eq!(vv.verify(&v2, "user-a", "q-1", 1_000), Err(VerdictError::Revoked));
+        assert_eq!(
+            vv.verify(&v2, "user-a", "q-1", 1_000),
+            Err(VerdictError::Revoked)
+        );
     }
 
     #[test]
@@ -3614,6 +3760,91 @@ mod risk_b03 {
         assert_eq!(combine(false, Err(VerdictError::Expired)), Final::Deny);
         assert_eq!(combine(true, Ok(VerdictKind::Deny)), Final::Deny);
         assert_eq!(combine(true, Ok(VerdictKind::Allow)), Final::Allow);
-        assert_eq!(combine(true, Err(VerdictError::BadSignature)), Final::Allow, "invalid advice adds nothing");
+        assert_eq!(
+            combine(true, Err(VerdictError::BadSignature)),
+            Final::Allow,
+            "invalid advice adds nothing"
+        );
+    }
+
+    #[test]
+    fn risk_15_three_consecutive_failed_probes_trip_but_a_success_resets_the_streak() {
+        let mut b = Breaker::default();
+        b.probe(0, false);
+        b.probe(10, false);
+        b.probe(20, true);
+        b.probe(30, false);
+        b.probe(40, false);
+        assert!(b.allows_dispatch(), "streak was broken by a good probe");
+        b.probe(50, false);
+        assert!(!b.allows_dispatch());
+        assert_eq!(b.state, BreakerState::Open { tripped_at: 50 });
+    }
+
+    #[test]
+    fn risk_15_reset_needs_quiet_time_good_probes_and_a_recorded_admin() {
+        let mut b = Breaker::default();
+        for t in [0, 10, 20] {
+            b.probe(t, false);
+        }
+        for t in [100, 110, 120] {
+            b.probe(t, true);
+        }
+        assert_eq!(
+            b.manual_reset(150, "adm", true, "vendor fixed"),
+            Err(ResetError::NotQuiet),
+            "only 130s since the last failure"
+        );
+        assert!(!b.allows_dispatch());
+        assert_eq!(
+            b.manual_reset(400, "adm", false, "x"),
+            Err(ResetError::NotAdmin)
+        );
+        assert_eq!(
+            b.manual_reset(400, "adm", true, "  "),
+            Err(ResetError::NoReason)
+        );
+        // a new failure restarts both the quiet clock and the good-probe count
+        b.probe(380, false);
+        assert_eq!(
+            b.manual_reset(400, "adm", true, "r"),
+            Err(ResetError::NotQuiet)
+        );
+        for t in [700, 710] {
+            b.probe(t, true);
+        }
+        assert_eq!(
+            b.manual_reset(720, "adm", true, "r"),
+            Err(ResetError::NotRecovered)
+        );
+        b.probe(720, true);
+        assert_eq!(b.manual_reset(730, "adm", true, "vendor fixed"), Ok(()));
+        assert!(b.allows_dispatch());
+        assert!(matches!(b.log.last(), Some(BreakerEvent::Reset { admin, .. }) if admin == "adm"));
+    }
+
+    #[test]
+    fn risk_15_observation_is_never_suppressed_while_open_and_closed_breaker_cannot_be_reset() {
+        let mut b = Breaker::default();
+        assert_eq!(
+            b.manual_reset(0, "adm", true, "r"),
+            Err(ResetError::NotOpen)
+        );
+        for t in [0, 1, 2] {
+            b.probe(t, false);
+        }
+        for t in 3..=10 {
+            b.probe(t, true);
+        }
+        let probes = b
+            .log
+            .iter()
+            .filter(|e| matches!(e, BreakerEvent::Probe { .. }))
+            .count();
+        assert_eq!(probes, 11, "every probe recorded in every state");
+        assert!(
+            !b.allows_dispatch(),
+            "good probes alone never close the breaker"
+        );
     }
 }

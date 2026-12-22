@@ -15,11 +15,23 @@ pub struct Denial {
     pub limit: u128,
 }
 
-fn within(subject: &str, code: &'static str, used: u128, requested: u128, limit: u128) -> Result<(), Denial> {
+fn within(
+    subject: &str,
+    code: &'static str,
+    used: u128,
+    requested: u128,
+    limit: u128,
+) -> Result<(), Denial> {
     // checked_add: an overflow is a denial, never a wrap into "room".
     match used.checked_add(requested) {
         Some(total) if total <= limit => Ok(()),
-        _ => Err(Denial { code, subject: subject.to_owned(), used, requested, limit }),
+        _ => Err(Denial {
+            code,
+            subject: subject.to_owned(),
+            used,
+            requested,
+            limit,
+        }),
     }
 }
 
@@ -48,8 +60,19 @@ pub fn outstanding(items: &[Consumption]) -> u128 {
         .fold(0u128, |a, c| a.saturating_add(c.amount))
 }
 
-pub fn route_cap_check(route: &str, cap: u128, items: &[Consumption], requested: u128) -> Result<(), Denial> {
-    within(route, "ROUTE_OUTSTANDING_CAP", outstanding(items), requested, cap)
+pub fn route_cap_check(
+    route: &str,
+    cap: u128,
+    items: &[Consumption],
+    requested: u128,
+) -> Result<(), Denial> {
+    within(
+        route,
+        "ROUTE_OUTSTANDING_CAP",
+        outstanding(items),
+        requested,
+        cap,
+    )
 }
 
 // ---- RISK-03 / RISK-04: network and provider exposure ------------------------------------------
@@ -78,7 +101,14 @@ pub struct ExposureBook {
 }
 
 impl ExposureBook {
-    pub fn record(&mut self, intent: &str, provider: &str, route: &str, network: &str, amount: u128) -> Result<(), BookError> {
+    pub fn record(
+        &mut self,
+        intent: &str,
+        provider: &str,
+        route: &str,
+        network: &str,
+        amount: u128,
+    ) -> Result<(), BookError> {
         let new = Entry {
             provider: provider.to_owned(),
             route: route.to_owned(),
@@ -106,7 +136,10 @@ impl ExposureBook {
     /// Release on the first verified receipt. Returns true only when this call freed exposure;
     /// a duplicate receipt (same or different receipt id) frees nothing more.
     pub fn release(&mut self, intent: &str, receipt_id: &str) -> Result<bool, BookError> {
-        let e = self.entries.get_mut(intent).ok_or(BookError::UnknownIntent)?;
+        let e = self
+            .entries
+            .get_mut(intent)
+            .ok_or(BookError::UnknownIntent)?;
         if e.released_by.is_some() {
             return Ok(false);
         }
@@ -135,13 +168,35 @@ impl ExposureBook {
     }
 }
 
-pub fn network_cap_check(book: &ExposureBook, network: &str, cap: u128, requested: u128) -> Result<(), Denial> {
-    within(network, "NETWORK_EXPOSURE_CAP", book.network_exposure(network), requested, cap)
+pub fn network_cap_check(
+    book: &ExposureBook,
+    network: &str,
+    cap: u128,
+    requested: u128,
+) -> Result<(), Denial> {
+    within(
+        network,
+        "NETWORK_EXPOSURE_CAP",
+        book.network_exposure(network),
+        requested,
+        cap,
+    )
 }
 
 /// Denial names the provider id, used, requested and limit.
-pub fn provider_ceiling_check(book: &ExposureBook, provider: &str, ceiling: u128, requested: u128) -> Result<(), Denial> {
-    within(provider, "PROVIDER_CEILING", book.provider_exposure(provider), requested, ceiling)
+pub fn provider_ceiling_check(
+    book: &ExposureBook,
+    provider: &str,
+    ceiling: u128,
+    requested: u128,
+) -> Result<(), Denial> {
+    within(
+        provider,
+        "PROVIDER_CEILING",
+        book.provider_exposure(provider),
+        requested,
+        ceiling,
+    )
 }
 
 // ---- RISK-05: supplier/counterparty exposure across outstanding invoices ------------------------
@@ -192,9 +247,16 @@ impl SupplierBook {
             .unwrap_or_else(|| name_or_id.to_owned())
     }
 
-    pub fn put_invoice(&mut self, invoice_id: &str, supplier: &str, outstanding: u128, state: InvoiceExposure) {
+    pub fn put_invoice(
+        &mut self,
+        invoice_id: &str,
+        supplier: &str,
+        outstanding: u128,
+        state: InvoiceExposure,
+    ) {
         let sid = self.resolve(supplier);
-        self.invoices.insert(invoice_id.to_owned(), (sid, outstanding, state));
+        self.invoices
+            .insert(invoice_id.to_owned(), (sid, outstanding, state));
     }
 
     pub fn exposure(&self, supplier: &str) -> u128 {
@@ -206,8 +268,19 @@ impl SupplierBook {
     }
 }
 
-pub fn supplier_cap_check(book: &SupplierBook, supplier: &str, cap: u128, requested: u128) -> Result<(), Denial> {
-    within(&book.resolve(supplier), "SUPPLIER_EXPOSURE_CAP", book.exposure(supplier), requested, cap)
+pub fn supplier_cap_check(
+    book: &SupplierBook,
+    supplier: &str,
+    cap: u128,
+    requested: u128,
+) -> Result<(), Denial> {
+    within(
+        &book.resolve(supplier),
+        "SUPPLIER_EXPOSURE_CAP",
+        book.exposure(supplier),
+        requested,
+        cap,
+    )
 }
 
 // ---- RISK-07: oracle freshness, independence and agreement -------------------------------------
@@ -255,11 +328,13 @@ pub fn oracle_decide(obs: &[PriceObs], now: u64) -> Result<u128, OracleBlock> {
     let sources: BTreeSet<&str> = fresh.iter().map(|o| o.source.as_str()).collect();
     let upstreams: BTreeSet<&str> = fresh.iter().map(|o| o.upstream.as_str()).collect();
     if sources.len() < ORACLE_MIN_SOURCES || upstreams.len() < ORACLE_MIN_SOURCES {
-        return Err(if fresh.len() < obs.len() && sources.len() < ORACLE_MIN_SOURCES {
-            OracleBlock::Stale
-        } else {
-            OracleBlock::InsufficientIndependentSources
-        });
+        return Err(
+            if fresh.len() < obs.len() && sources.len() < ORACLE_MIN_SOURCES {
+                OracleBlock::Stale
+            } else {
+                OracleBlock::InsufficientIndependentSources
+            },
+        );
     }
     let lo = fresh.iter().map(|o| o.price).min().unwrap_or(0);
     let hi = fresh.iter().map(|o| o.price).max().unwrap_or(0);
@@ -287,9 +362,15 @@ pub const DEPEG_CLEAR_SAMPLES: u8 = 3;
 pub enum DepegState {
     Normal,
     /// Dependent proposals are held. `good` counts consecutive 30s samples within 50 bps.
-    Held { since: u64, good: u8, last_sample: u64 },
+    Held {
+        since: u64,
+        good: u8,
+        last_sample: u64,
+    },
     /// Quiet again but a human must acknowledge before reevaluation.
-    AwaitingAck { since: u64 },
+    AwaitingAck {
+        since: u64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -308,7 +389,10 @@ pub struct DepegMonitor {
 
 impl Default for DepegMonitor {
     fn default() -> Self {
-        Self { state: DepegState::Normal, log: Vec::new() }
+        Self {
+            state: DepegState::Normal,
+            log: Vec::new(),
+        }
     }
 }
 
@@ -322,31 +406,55 @@ impl DepegMonitor {
         match self.state.clone() {
             DepegState::Normal => {
                 if deviation_bps >= DEPEG_HOLD_BPS {
-                    self.state = DepegState::Held { since: at, good: 0, last_sample: at };
+                    self.state = DepegState::Held {
+                        since: at,
+                        good: 0,
+                        last_sample: at,
+                    };
                     self.log.push(DepegEvent::Held { at, deviation_bps });
                 }
             }
-            DepegState::Held { since, good, last_sample } => {
+            DepegState::Held {
+                since,
+                good,
+                last_sample,
+            } => {
                 if deviation_bps > DEPEG_CLEAR_BPS {
                     // a bad sample restarts the clean streak
-                    self.state = DepegState::Held { since, good: 0, last_sample: at };
+                    self.state = DepegState::Held {
+                        since,
+                        good: 0,
+                        last_sample: at,
+                    };
                 } else if at.saturating_sub(last_sample) >= DEPEG_SAMPLE_SECS {
                     let good = good + 1;
                     if good >= DEPEG_CLEAR_SAMPLES {
                         self.state = DepegState::AwaitingAck { since };
                         self.log.push(DepegEvent::Recovered { at });
                     } else {
-                        self.state = DepegState::Held { since, good, last_sample: at };
+                        self.state = DepegState::Held {
+                            since,
+                            good,
+                            last_sample: at,
+                        };
                     }
                 }
                 // an in-spacing duplicate sample is ignored: it is not an independent observation
             }
             DepegState::AwaitingAck { since } => {
                 if deviation_bps >= DEPEG_HOLD_BPS {
-                    self.state = DepegState::Held { since: at, good: 0, last_sample: at };
+                    self.state = DepegState::Held {
+                        since: at,
+                        good: 0,
+                        last_sample: at,
+                    };
                     self.log.push(DepegEvent::Held { at, deviation_bps });
                 } else if deviation_bps > DEPEG_CLEAR_BPS {
-                    self.state = DepegState::Held { since, good: 0, last_sample: at };
+                    self.state = DepegState::Held {
+                        since,
+                        good: 0,
+                        last_sample: at,
+                    };
                 }
             }
         }
@@ -358,7 +466,10 @@ impl DepegMonitor {
             return false;
         }
         self.state = DepegState::Normal;
-        self.log.push(DepegEvent::Acknowledged { at, operator: operator.to_owned() });
+        self.log.push(DepegEvent::Acknowledged {
+            at,
+            operator: operator.to_owned(),
+        });
         true
     }
 }
@@ -427,13 +538,23 @@ impl VerdictVerifier {
 
     /// Verify scope, issuer, signature and expiry, then consume the nonce. The nonce is consumed
     /// only after every other check passes, so a bad replay attempt cannot burn a good verdict.
-    pub fn verify(&mut self, v: &Verdict, actor: &str, quote_id: &str, now: u64) -> Result<VerdictKind, VerdictError> {
-        let key = self.trusted.get(&v.issuer).ok_or(VerdictError::UntrustedIssuer)?;
+    pub fn verify(
+        &mut self,
+        v: &Verdict,
+        actor: &str,
+        quote_id: &str,
+        now: u64,
+    ) -> Result<VerdictKind, VerdictError> {
+        let key = self
+            .trusted
+            .get(&v.issuer)
+            .ok_or(VerdictError::UntrustedIssuer)?;
         if self.revoked.contains(&v.issuer) {
             return Err(VerdictError::Revoked);
         }
         let sig = ed25519_dalek::Signature::from_bytes(&v.signature);
-        key.verify_strict(&verdict_message(v), &sig).map_err(|_| VerdictError::BadSignature)?;
+        key.verify_strict(&verdict_message(v), &sig)
+            .map_err(|_| VerdictError::BadSignature)?;
         if now >= v.expires_at {
             return Err(VerdictError::Expired);
         }
@@ -463,5 +584,127 @@ pub fn combine(local_allows: bool, verdict: Result<VerdictKind, VerdictError>) -
         (true, Ok(VerdictKind::Deny)) => Final::Deny,
         (true, _) => Final::Allow,
         (false, _) => Final::Deny,
+    }
+}
+
+// ---- RISK-15: circuit breaker with hysteresis, cooldown and audited manual reset ---------------
+
+pub const BREAKER_TRIP_FAILURES: u8 = 3;
+pub const BREAKER_QUIET_SECS: u64 = 300;
+pub const BREAKER_RESET_GOOD_PROBES: u8 = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BreakerState {
+    Closed,
+    Open { tripped_at: u64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BreakerEvent {
+    Probe {
+        at: u64,
+        ok: bool,
+    },
+    Tripped {
+        at: u64,
+    },
+    Reset {
+        at: u64,
+        admin: String,
+        reason: String,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ResetError {
+    NotOpen,
+    NotAdmin,
+    NoReason,
+    /// Fewer than 5 minutes since the last failed probe.
+    NotQuiet,
+    /// Need three consecutive good probes.
+    NotRecovered,
+}
+
+#[derive(Debug, Clone)]
+pub struct Breaker {
+    pub state: BreakerState,
+    consecutive_failures: u8,
+    consecutive_good: u8,
+    last_failure_at: Option<u64>,
+    /// Append-only. Probes are recorded in every state: observation is never suppressed.
+    pub log: Vec<BreakerEvent>,
+}
+
+impl Default for Breaker {
+    fn default() -> Self {
+        Self {
+            state: BreakerState::Closed,
+            consecutive_failures: 0,
+            consecutive_good: 0,
+            last_failure_at: None,
+            log: Vec::new(),
+        }
+    }
+}
+
+impl Breaker {
+    /// New dependent dispatch is allowed only while closed.
+    pub fn allows_dispatch(&self) -> bool {
+        self.state == BreakerState::Closed
+    }
+
+    pub fn probe(&mut self, at: u64, ok: bool) {
+        self.log.push(BreakerEvent::Probe { at, ok });
+        if ok {
+            self.consecutive_failures = 0;
+            self.consecutive_good = self.consecutive_good.saturating_add(1);
+            return;
+        }
+        self.consecutive_good = 0;
+        self.last_failure_at = Some(at);
+        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+        if self.state == BreakerState::Closed && self.consecutive_failures >= BREAKER_TRIP_FAILURES
+        {
+            self.state = BreakerState::Open { tripped_at: at };
+            self.log.push(BreakerEvent::Tripped { at });
+        }
+    }
+
+    /// Hysteresis: tripping needs 3 failures, closing needs 5 quiet minutes + 3 good probes + an
+    /// admin acting with a recorded reason. Good probes alone never close it.
+    pub fn manual_reset(
+        &mut self,
+        at: u64,
+        admin: &str,
+        is_admin: bool,
+        reason: &str,
+    ) -> Result<(), ResetError> {
+        if !matches!(self.state, BreakerState::Open { .. }) {
+            return Err(ResetError::NotOpen);
+        }
+        if !is_admin || admin.is_empty() {
+            return Err(ResetError::NotAdmin);
+        }
+        if reason.trim().is_empty() {
+            return Err(ResetError::NoReason);
+        }
+        if self
+            .last_failure_at
+            .is_some_and(|f| at.saturating_sub(f) < BREAKER_QUIET_SECS)
+        {
+            return Err(ResetError::NotQuiet);
+        }
+        if self.consecutive_good < BREAKER_RESET_GOOD_PROBES {
+            return Err(ResetError::NotRecovered);
+        }
+        self.state = BreakerState::Closed;
+        self.consecutive_failures = 0;
+        self.log.push(BreakerEvent::Reset {
+            at,
+            admin: admin.to_owned(),
+            reason: reason.to_owned(),
+        });
+        Ok(())
     }
 }
