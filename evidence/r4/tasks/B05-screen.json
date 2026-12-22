@@ -1,0 +1,23 @@
+{
+  "packet": "B05-screen",
+  "lane": "E08",
+  "base_sha": "0ae4f6b074801fedcbf46f5f8057eb2ca6fa7692",
+  "commands": [
+    {
+      "cmd": "bash scripts/verify-worker.sh E08",
+      "result": "rc=0 (typecheck, production build, web tests including tests/e08/SCRNc.spec.ts)"
+    }
+  ],
+  "route_added": "/app/inbound",
+  "migration": "None. New screen only; old readers unaffected.",
+  "limitations": [
+    "Observed burns limited to the service's latest 100."
+  ],
+  "unavailable": [
+    "Named cases (SET-01) not replayed through the screen against a live service",
+    "browser walkthrough",
+    "separate-session peer reproduction",
+    "C2 CI on final candidate"
+  ],
+  "start_gate": "waived for local work (D-072)"
+}
