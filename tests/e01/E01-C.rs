@@ -769,7 +769,8 @@ fn t004_pause_revoke_grant_removal_and_midnight_block_stale_dispatch() {
         Err(ContractError::Version)
     );
 
-    exec_activate(&mut backend, admin1, 2, rules).unwrap();
+    // Replacing a revoked policy, even with the same rules, goes through the queue.
+    activate_loosened(&mut backend, &admin1, 2, rules);
     assert_eq!(backend.get_lifetime(&asset_bytes(&env)).unwrap(), 4_000_000);
 }
 

@@ -53,12 +53,44 @@ pub fn exec_cfg_approve<B: PolicyBackend>(
     if until <= now || until > now.saturating_add(CFG_APPROVAL_MAX_SECS) {
         return Err(ContractError::Expired);
     }
-    if backend.has_approval(&digest, &admin)? {
-        return Ok(());
-    }
-    backend.set_approval(&digest, &admin, until)?;
+    // Renewal replaces an earlier expiry; the count is per admin, so a repeat never adds a vote.
+    let slot = cfg_approval_slot(backend, &digest);
+    backend.set_approval(&slot, &admin, until)?;
     backend.extend_instance_ttl();
     Ok(())
+}
+
+/// Config approvals live under a derived digest so `cfg_approve` can never count as approval of a
+/// payment intent that shares the approval storage.
+fn cfg_approval_slot<B: PolicyBackend>(backend: &B, digest: &BytesN<32>) -> BytesN<32> {
+    let mut buf = Bytes::from_slice(backend.env(), b"ORBITRA/CFGAPPROVAL/1\0");
+    buf.extend_from_array(&digest.to_array());
+    backend.env().crypto().sha256(&buf).to_bytes()
+}
+
+/// Consume the admin quorum for one action when a quorum above one is configured.
+fn consume_quorum<B: PolicyBackend>(
+    backend: &mut B,
+    action: u32,
+    payload: &Bytes,
+) -> Result<(), ContractError> {
+    if backend.cfg_threshold()? <= 1 {
+        return Ok(());
+    }
+    let digest = quorum_digest(backend, action, payload)?;
+    cfg_quorum_check(backend, &digest)?;
+    backend.bump_cfg_seq()
+}
+
+/// The digest admins sign for rolling-off (`[0]`), `set_rails` (rails XDR), `rollback` (previous wasm
+/// hash) and a pool cap increase (`PoolDef` XDR).
+pub fn quorum_digest<B: PolicyBackend>(
+    backend: &B,
+    action: u32,
+    payload: &Bytes,
+) -> Result<BytesN<32>, ContractError> {
+    let hash = backend.env().crypto().sha256(payload).to_bytes();
+    cfg_digest_for(backend, action, &hash)
 }
 
 /// Count distinct current admins holding an unexpired approval for `digest`; fail below the threshold.
@@ -67,9 +99,10 @@ pub fn cfg_quorum_check<B: PolicyBackend>(
     digest: &BytesN<32>,
 ) -> Result<(), ContractError> {
     let now = backend.ledger_timestamp();
+    let slot = cfg_approval_slot(backend, digest);
     let mut valid: u32 = 0;
     for admin in backend.get_admins()?.iter() {
-        if let Some(until) = backend.get_approval(digest, &admin)? {
+        if let Some(until) = backend.get_approval(&slot, &admin)? {
             if until > now {
                 valid = valid.saturating_add(1);
             }
@@ -218,7 +251,13 @@ pub fn exec_set_pool<B: PolicyBackend>(
             return Err(ContractError::Budget);
         }
     }
-    next.push_back(PoolDef { id, cap, members });
+    let raised = existing.is_some_and(|old| cap > old.cap);
+    let pool = PoolDef { id, cap, members };
+    if raised {
+        let payload = pool.clone().to_xdr(backend.env());
+        consume_quorum(backend, CFG_ACTION_RAISE_POOL, &payload)?;
+    }
+    next.push_back(pool);
     backend.set_pools(&next)?;
     backend.extend_instance_ttl();
     Ok(())
@@ -294,15 +333,11 @@ pub fn exec_set_rolling<B: PolicyBackend>(
         return Err(ContractError::Auth);
     }
     backend.require_auth(&admin)?;
-    if !on && backend.cfg_threshold()? > 1 {
-        let payload = backend
-            .env()
-            .crypto()
-            .sha256(&Bytes::from_array(backend.env(), &[0u8]))
-            .to_bytes();
-        let digest = cfg_digest_for(backend, CFG_ACTION_ROLLING_OFF, &payload)?;
-        cfg_quorum_check(backend, &digest)?;
-        backend.bump_cfg_seq()?;
+    if !on {
+        let payload = Bytes::from_array(backend.env(), &[0u8]);
+        consume_quorum(backend, CFG_ACTION_ROLLING_OFF, &payload)?;
+    } else if !backend.rolling_on()? {
+        seed_roll_log(backend)?;
     }
     backend.set_rolling_on(on)?;
     backend.extend_instance_ttl();
@@ -310,6 +345,32 @@ pub fn exec_set_rolling<B: PolicyBackend>(
 }
 
 pub const CFG_ACTION_ROLLING_OFF: u32 = 5;
+pub const CFG_ACTION_SET_RAILS: u32 = 7;
+pub const CFG_ACTION_ROLLBACK: u32 = 8;
+pub const CFG_ACTION_RAISE_POOL: u32 = 9;
+
+/// Enabling the window must not forget spend from the last 24h. The UTC-day counters give an upper
+/// bound: yesterday's spend is dated to its last second and today's to now.
+fn seed_roll_log<B: PolicyBackend>(backend: &mut B) -> Result<(), ContractError> {
+    let mut log = Vec::new(backend.env());
+    let current = backend.get_current_version()?;
+    if current > 0 {
+        let asset = backend
+            .peek_policy(current)?
+            .ok_or(ContractError::Version)?
+            .asset;
+        let now = backend.ledger_timestamp();
+        let day = now / SECONDS_PER_DAY;
+        let yesterday = day.saturating_sub(1);
+        for (ts, d) in [(day * SECONDS_PER_DAY - 1, yesterday), (now, day)] {
+            let amount = backend.peek_used(&asset, d)?;
+            if amount > 0 {
+                log.push_back(RollEntry { ts, amount });
+            }
+        }
+    }
+    backend.set_roll_log(&log)
+}
 
 pub fn exec_set_pause<B: PolicyBackend>(
     backend: &mut B,
@@ -621,6 +682,9 @@ pub fn exec_rollback<B: PolicyBackend>(
     if is_zero_b32(&prev) {
         return Err(ContractError::State);
     }
+    // Older code may lack the quorum rules, so going back needs the same consent as an upgrade.
+    let payload = Bytes::from_array(backend.env(), &prev.to_array());
+    consume_quorum(backend, CFG_ACTION_ROLLBACK, &payload)?;
 
     backend.set_active_wasm(&prev)?;
     backend.set_prev_wasm(None)?;
@@ -653,6 +717,8 @@ pub fn exec_set_rails<B: PolicyBackend>(
     let est_bytes = rails.len().saturating_mul(64).saturating_add(64);
     backend.check_resource_bounds(32, est_bytes)?;
 
+    let payload = rails.clone().to_xdr(backend.env());
+    consume_quorum(backend, CFG_ACTION_SET_RAILS, &payload)?;
     backend.set_rails(&rails)?;
     backend.bump_rails_rev()?;
     backend.extend_instance_ttl();

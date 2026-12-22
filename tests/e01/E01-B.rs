@@ -9,6 +9,10 @@ use crate::dispatch::{
     exec_pause_asset, exec_rotate_admins, exec_unpause_asset, CFG_ACTION_ROTATE_ADMINS,
 };
 use crate::dispatch::{exec_pin_wasm, exec_upgrade, exec_upgrade_bound, upgrade_digest};
+use crate::dispatch::{
+    exec_revoke, exec_rollback, quorum_digest, CFG_ACTION_RAISE_POOL, CFG_ACTION_ROLLBACK,
+    CFG_ACTION_SET_RAILS,
+};
 use crate::dispatch::{exec_set_limits, exec_set_pool, exec_set_rolling, limits_digest};
 use crate::exec_release_stale;
 use crate::storage::{
@@ -33,6 +37,7 @@ use crate::{
     exec_activate_pending, exec_cancel_pending, exec_queue_policy, exec_veto_pending,
     CFG_ACTION_ACTIVATE_POLICY,
 };
+use soroban_sdk::xdr::ToXdr;
 use soroban_sdk::{Address, Bytes, BytesN, Env, Vec};
 use std::collections::{BTreeMap, BTreeSet};
 use std::format;
@@ -1847,6 +1852,47 @@ fn gov_09_rail_swap_after_approval_voids_dispatch() {
     assert_eq!(exec_outcome(&f.backend, digest).unwrap(), OUTCOME_HELD);
 }
 
+/// The approvals name a rail set. A swap between approval and reserve voids them.
+#[test]
+fn gov_09_rail_swap_between_approval_and_reserve_blocks_reserve() {
+    let mut f = setup_fixture(2, 30_000_000, 40_000_000, 60_000_000);
+    let deadline = NOW_TS + 120;
+    let intent = make_intent(&f, 12, 10_000_000, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline).unwrap();
+    let rails = Vec::from_array(&f.env, [make_contract_addr(&f.env, 77)]);
+    exec_set_rails(&mut f.backend, f.admin1.clone(), rails).unwrap();
+    // A later approval cannot join one given for the old rails.
+    assert_eq!(
+        call_approve(&mut f.backend, f.admin2.clone(), intent, deadline),
+        Err(ContractError::Route)
+    );
+
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let intent = make_intent(&f, 13, 10_000_000, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline).unwrap();
+    let rails = Vec::from_array(&f.env, [make_contract_addr(&f.env, 77)]);
+    exec_set_rails(&mut f.backend, f.admin1.clone(), rails).unwrap();
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), intent),
+        Err(ContractError::Route)
+    );
+}
+
+#[test]
+fn gov_09_rail_swap_needs_the_configured_quorum() {
+    let (mut f, _) = gov02_setup();
+    let (a1, a2) = (f.admin1.clone(), f.admin2.clone());
+    let rails = Vec::from_array(&f.env, [make_contract_addr(&f.env, 77)]);
+    assert_eq!(
+        exec_set_rails(&mut f.backend, a1.clone(), rails.clone()),
+        Err(ContractError::Auth)
+    );
+    let payload = rails.clone().to_xdr(&f.env);
+    let d = quorum_digest(&f.backend, CFG_ACTION_SET_RAILS, &payload).unwrap();
+    sign_all(&mut f, &d, &[&a1, &a2]);
+    exec_set_rails(&mut f.backend, a1, rails).unwrap();
+}
+
 #[test]
 fn gov_09_unchanged_rail_still_dispatches() {
     let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
@@ -3353,7 +3399,15 @@ fn gov_20_bound_upgrade_services_existing_liabilities() {
     // The liability that predates the upgrade is still serviceable.
     exec_dispatch(&mut f.backend, f.operator1.clone(), intent).unwrap();
     // The approvals are single-use: after a rollback the same signed upgrade cannot be replayed.
-    crate::dispatch::exec_rollback(&mut f.backend, f.admin1.clone()).unwrap();
+    // Rollback restores older code, so one admin alone cannot do it.
+    assert_eq!(
+        exec_rollback(&mut f.backend, s1.clone()),
+        Err(ContractError::Auth)
+    );
+    let prev = Bytes::from_array(&f.env, &[0xAA; 32]);
+    let d = quorum_digest(&f.backend, CFG_ACTION_ROLLBACK, &prev).unwrap();
+    sign_all(&mut f, &d, &[&s1, &s2]);
+    exec_rollback(&mut f.backend, s1).unwrap();
     assert_eq!(
         exec_upgrade_bound(&mut f.backend, f.admin1.clone(), b, c),
         Err(ContractError::Auth)
@@ -4073,4 +4127,92 @@ fn gov_14_limits_need_the_quorum_and_one_identity_per_alias() {
             Err(ContractError::Recipient)
         );
     }
+}
+
+// Independent review findings on the merged governance code.
+#[test]
+fn gov_01_config_approval_is_not_a_payment_approval_and_can_be_renewed() {
+    let mut f = setup_fixture(2, 30_000_000, 40_000_000, 60_000_000);
+    let a1 = f.admin1.clone();
+    let deadline = NOW_TS + 120;
+    let intent = make_intent(&f, 200, 10_000_000, deadline);
+    let d = compute_intent_digest(&f.env, &intent).unwrap();
+    // One real approval of two, plus a config approval over the intent digest.
+    call_approve(&mut f.backend, f.admin2.clone(), intent.clone(), deadline).unwrap();
+    exec_cfg_approve(&mut f.backend, a1.clone(), d, deadline).unwrap();
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), intent),
+        Err(ContractError::Approval)
+    );
+
+    let c = BytesN::from_array(&f.env, &[0x77; 32]);
+    exec_cfg_approve(&mut f.backend, a1.clone(), c.clone(), NOW_TS + 10).unwrap();
+    f.backend.timestamp = NOW_TS + 10;
+    assert_eq!(
+        cfg_quorum_check(&mut f.backend, &c),
+        Err(ContractError::Auth)
+    );
+    exec_cfg_approve(&mut f.backend, a1, c.clone(), NOW_TS + 100).unwrap();
+    cfg_quorum_check(&mut f.backend, &c).unwrap();
+}
+
+#[test]
+fn gov_02_a_revoked_policy_is_replaced_only_through_the_queue() {
+    let (mut f, cur) = gov02_setup();
+    exec_revoke(&mut f.backend, f.admin1.clone(), 1).unwrap();
+    assert_eq!(
+        exec_activate(&mut f.backend, f.admin2.clone(), 2, cur.clone()),
+        Err(ContractError::State)
+    );
+    exec_queue_policy(&mut f.backend, f.admin2.clone(), 2, cur).unwrap();
+    let p = f.backend.get_pending().unwrap().unwrap();
+    assert!(p.loosening);
+    assert_eq!(p.not_before, NOW_TS + 86_400);
+}
+
+#[test]
+fn gov_11_raising_a_pool_cap_needs_the_configured_quorum() {
+    let (mut f, _) = gov02_setup();
+    let (a1, a2) = (f.admin1.clone(), f.admin2.clone());
+    let members = Vec::from_array(&f.env, [f.operator1.clone()]);
+    let id = pool_id(&f, 0xD1);
+    let set = |f: &mut Fixture, cap: i128| {
+        exec_set_pool(&mut f.backend, a1.clone(), id.clone(), cap, members.clone())
+    };
+    set(&mut f, 2_000).unwrap();
+    set(&mut f, 1_000).unwrap(); // tightening stays immediate
+    assert_eq!(set(&mut f, 1_001), Err(ContractError::Auth));
+    let payload = PoolDef {
+        id: id.clone(),
+        cap: 1_001,
+        members: members.clone(),
+    }
+    .to_xdr(&f.env);
+    let d = quorum_digest(&f.backend, CFG_ACTION_RAISE_POOL, &payload).unwrap();
+    sign_all(&mut f, &d, &[&a1, &a2]);
+    set(&mut f, 1_001).unwrap();
+}
+
+#[test]
+fn gov_12_enabling_the_window_keeps_spend_from_the_last_day() {
+    let mut f = setup_fixture(1, 1_000_000_000, 1_000_000_000, 5_000_000_000);
+    extend_policy_window(&mut f);
+    let a = hold_at(&mut f, 201, 1_000_000_000).unwrap();
+    exec_dispatch(&mut f.backend, f.operator1.clone(), a).unwrap();
+    // Next UTC day, 13 hours later: the day counter is empty but the 24h budget is spent.
+    f.backend.timestamp = NOW_TS + 13 * 3_600;
+    exec_set_rolling(&mut f.backend, f.admin1.clone(), true).unwrap();
+    assert_eq!(
+        hold_at(&mut f, 202, 100_000_000).err(),
+        Some(ContractError::Budget)
+    );
+    // Enabling twice does not count it twice.
+    exec_set_rolling(&mut f.backend, f.admin1.clone(), true).unwrap();
+    assert_eq!(f.backend.get_roll_log().unwrap().len(), 1);
+    // Yesterday counts until 24h after its last second.
+    f.backend.timestamp = (DAY_INDEX + 2) * 86_400 - 1;
+    exec_set_rolling(&mut f.backend, f.admin1.clone(), true).unwrap();
+    hold_at(&mut f, 203, 1_000_000_000).unwrap_err(); // deadline would cross midnight
+    f.backend.timestamp = (DAY_INDEX + 2) * 86_400;
+    hold_at(&mut f, 204, 1_000_000_000).unwrap();
 }

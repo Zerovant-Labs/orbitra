@@ -400,8 +400,12 @@ pub fn exec_activate<B: PolicyBackend>(
     validate_rules_with_admins(&rules, &admins)?;
 
     // GOV-02, D-074: a loosening change arrives only through queue_policy and its delay, whatever
-    // the quorum threshold. An unreadable current policy counts as loosening.
+    // the quorum threshold. An unreadable current policy counts as loosening, and so does replacing a
+    // revoked one, or a single admin could undo a revocation.
     let current = backend.get_current_version()?;
+    if current > 0 && backend.is_revoked(current)? {
+        return Err(ContractError::State);
+    }
     if current > 0
         && backend
             .peek_policy(current)?
@@ -464,7 +468,7 @@ pub fn exec_queue_policy<B: PolicyBackend>(
     }
     validate_rules_with_admins(&rules, &admins)?;
     let loosening = match backend.peek_policy(current)? {
-        Some(old) => rules_loosen(&old, &rules),
+        Some(old) => rules_loosen(&old, &rules) || backend.is_revoked(current)?,
         None => current > 0,
     };
     let now = backend.ledger_timestamp();
@@ -704,6 +708,13 @@ fn approve_inner<B: PolicyBackend>(
     }
     validate_proposer_and_grant_with_backend(backend, &intent, now)?;
 
+    // GOV-09: every approval of one digest is for the same rail set; a swap needs a new intent.
+    let rev = backend.rails_rev()?;
+    match backend.get_hold_rails_rev(&digest)? {
+        None => backend.set_hold_rails_rev(&digest, rev)?,
+        Some(approved) if approved == rev => {}
+        Some(_) => return Err(ContractError::Route),
+    }
     backend.set_approval(&digest, &admin, until)?;
     backend.extend_instance_ttl();
 
@@ -848,6 +859,10 @@ fn reserve_inner<B: PolicyBackend>(
         return Err(ContractError::Approval);
     }
 
+    if backend.get_hold_rails_rev(&digest)? != Some(backend.rails_rev()?) {
+        return Err(ContractError::Route);
+    }
+
     if intent.gross > rules.per_intent {
         return Err(ContractError::Budget);
     }
@@ -891,8 +906,6 @@ fn reserve_inner<B: PolicyBackend>(
     if let Some(t) = tail {
         backend.set_hold_v2(&digest, t)?;
     }
-    let rev = backend.rails_rev()?;
-    backend.set_hold_rails_rev(&digest, rev)?;
     backend.set_nonce(&nonce, &digest)?;
     backend.set_outcome(&digest, OUTCOME_HELD)?;
     backend.set_held(&asset, new_held)?;
