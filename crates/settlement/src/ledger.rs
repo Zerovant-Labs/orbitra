@@ -1204,3 +1204,285 @@ pub fn recheck_plan(plan: &PoolPlan, mandates: &[Mandate]) -> Result<(), PoolErr
     }
     Ok(())
 }
+
+// ---- Multi-leg settlement plans (T-SET02..06, 10, 11, 13, 14, T-REL06) ----
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LegAmount {
+    Fixed(u128),
+    Bps(u32),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Leg {
+    pub recipient: String,
+    pub network: String,
+    pub amount: LegAmount,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SettlementPlan {
+    pub asset: String,
+    pub legs: Vec<Leg>,
+    pub fee_cap: u128,
+    pub sponsor_atoms: u128,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PlanError {
+    LegCount(usize),
+    ZeroAmount,
+    DuplicateDestination,
+    WrongNetwork(String),
+    FixedExceedsNet,
+    BpsSum(u32),
+    BpsRange,
+    Overflow,
+    ApprovalDigestMismatch,
+    SponsorExhausted,
+    SponsorAlreadyReserved,
+    AdapterNotRegistered,
+    AdapterMismatch,
+    ClosedLeg,
+    LegNotRejected,
+    AlreadyResolved,
+    AmendAfterDispatch,
+    ShortOutput { min: u128, observed: u128 },
+    WrongBeneficiary,
+    PartialPull,
+    ResidualAllowance,
+}
+
+/// Digest over the ordered legs and fee/sponsor terms: any edit or reorder changes it.
+pub fn plan_digest(p: &SettlementPlan) -> Hash {
+    let mut parts: Vec<String> = vec![
+        p.asset.clone(),
+        p.fee_cap.to_string(),
+        p.sponsor_atoms.to_string(),
+    ];
+    for l in &p.legs {
+        parts.push(l.recipient.clone());
+        parts.push(l.network.clone());
+        parts.push(match l.amount {
+            LegAmount::Fixed(a) => format!("f{a}"),
+            LegAmount::Bps(b) => format!("b{b}"),
+        });
+    }
+    let refs: Vec<&str> = parts.iter().map(String::as_str).collect();
+    derive_scoped_hash(b"orbitra:settlement-plan:v1", &refs)
+}
+
+/// An approval is bound to one digest; it carries no signatures over to an edited plan.
+pub fn approval_valid(approved_digest: &str, plan: &SettlementPlan) -> Result<(), PlanError> {
+    if approved_digest == plan_digest(plan) {
+        Ok(())
+    } else {
+        Err(PlanError::ApprovalDigestMismatch)
+    }
+}
+
+pub fn plan_leg_id(digest: &str, position: usize) -> Hash {
+    derive_scoped_hash(b"orbitra:leg:v1", &[digest, &position.to_string()])
+}
+
+pub fn validate_legs(legs: &[Leg], network: &str) -> Result<(), PlanError> {
+    if legs.is_empty() || legs.len() > 5 {
+        return Err(PlanError::LegCount(legs.len()));
+    }
+    let mut seen = BTreeSet::new();
+    for l in legs {
+        if matches!(l.amount, LegAmount::Fixed(0) | LegAmount::Bps(0)) {
+            return Err(PlanError::ZeroAmount);
+        }
+        if l.network != network {
+            return Err(PlanError::WrongNetwork(l.network.clone()));
+        }
+        if !seen.insert((l.network.as_str(), l.recipient.as_str())) {
+            return Err(PlanError::DuplicateDestination);
+        }
+    }
+    Ok(())
+}
+
+/// Fixed legs first; bps legs split the remainder (floor, leftover to the last bps leg).
+/// Output always sums to exactly `net` when bps legs exist and fixed total <= net.
+pub fn allocate_legs(net: u128, legs: &[Leg]) -> Result<Vec<u128>, PlanError> {
+    let mut fixed = 0u128;
+    let mut bps_sum = 0u32;
+    for l in legs {
+        match l.amount {
+            LegAmount::Fixed(a) => fixed = fixed.checked_add(a).ok_or(PlanError::Overflow)?,
+            LegAmount::Bps(b) => {
+                if b > 10_000 {
+                    return Err(PlanError::BpsRange);
+                }
+                bps_sum += b;
+            }
+        }
+    }
+    if fixed > net {
+        return Err(PlanError::FixedExceedsNet);
+    }
+    if bps_sum != 0 && bps_sum != 10_000 {
+        return Err(PlanError::BpsSum(bps_sum));
+    }
+    let rest = net - fixed;
+    let mut out = Vec::with_capacity(legs.len());
+    let mut given = 0u128;
+    let mut last_bps = None;
+    for (i, l) in legs.iter().enumerate() {
+        match l.amount {
+            LegAmount::Fixed(a) => out.push(a),
+            LegAmount::Bps(b) => {
+                // floor(rest*b/10000) without overflow at u128::MAX
+                let b = u128::from(b);
+                let v = (rest / 10_000) * b + (rest % 10_000) * b / 10_000;
+                given += v;
+                last_bps = Some(i);
+                out.push(v);
+            }
+        }
+    }
+    if let Some(i) = last_bps {
+        out[i] += rest - given;
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LegState {
+    Pending,
+    Applied,
+    Rejected,
+    Retried,
+    Reclaimed,
+}
+
+/// Per-leg recovery: only a Rejected leg may be retried or reclaimed, exactly one of them.
+pub fn resolve_leg(state: &mut LegState, retry: bool) -> Result<(), PlanError> {
+    match *state {
+        LegState::Applied | LegState::Reclaimed | LegState::Retried => Err(PlanError::ClosedLeg),
+        LegState::Pending => Err(PlanError::LegNotRejected),
+        LegState::Rejected => {
+            *state = if retry {
+                LegState::Retried
+            } else {
+                LegState::Reclaimed
+            };
+            Ok(())
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Sponsorship {
+    pub allowance: u128,
+    pub reserved: u128,
+    pub approved_digest: Option<Hash>,
+}
+
+impl Sponsorship {
+    pub fn reserve(&mut self, plan: &SettlementPlan) -> Result<(), PlanError> {
+        if self.reserved != 0 {
+            return Err(PlanError::SponsorAlreadyReserved);
+        }
+        if plan.sponsor_atoms > self.allowance {
+            return Err(PlanError::SponsorExhausted);
+        }
+        self.allowance -= plan.sponsor_atoms;
+        self.reserved = plan.sponsor_atoms;
+        self.approved_digest = Some(plan_digest(plan));
+        Ok(())
+    }
+    /// Self-pay fallback: drops the approval and releases the unused reservation once.
+    pub fn switch_to_self_pay(&mut self) -> u128 {
+        let r = std::mem::take(&mut self.reserved);
+        self.allowance += r;
+        self.approved_digest = None;
+        r
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdapterId {
+    pub address: String,
+    pub code_hash: String,
+    pub version: u32,
+    pub operation: String,
+}
+
+#[derive(Default)]
+pub struct AdapterRegistry(BTreeSet<(String, String, u32, String)>);
+
+impl AdapterRegistry {
+    fn key(a: &AdapterId) -> (String, String, u32, String) {
+        (
+            a.address.clone(),
+            a.code_hash.clone(),
+            a.version,
+            a.operation.clone(),
+        )
+    }
+    pub fn register(&mut self, a: &AdapterId) {
+        self.0.insert(Self::key(a));
+    }
+    pub fn unregister(&mut self, a: &AdapterId) {
+        self.0.remove(&Self::key(a));
+    }
+    /// Gate for NEW dispatch only; existing beneficiary claims never consult the registry.
+    pub fn can_dispatch(&self, a: &AdapterId) -> Result<(), PlanError> {
+        if self.0.contains(&Self::key(a)) {
+            Ok(())
+        } else if self.0.iter().any(|k| k.0 == a.address) {
+            Err(PlanError::AdapterMismatch)
+        } else {
+            Err(PlanError::AdapterNotRegistered)
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ActionObservation {
+    pub observed_shares: u128,
+    pub owner: String,
+    pub pulled: u128,
+    pub residual_allowance: u128,
+}
+
+/// Any failure means the action rolls back and the original claim stays intact.
+pub fn check_action_outcome(
+    min_shares: u128,
+    expected_owner: &str,
+    expected_pull: u128,
+    o: &ActionObservation,
+) -> Result<(), PlanError> {
+    if o.owner != expected_owner {
+        return Err(PlanError::WrongBeneficiary);
+    }
+    if o.pulled != expected_pull {
+        return Err(PlanError::PartialPull);
+    }
+    if o.residual_allowance != 0 {
+        return Err(PlanError::ResidualAllowance);
+    }
+    if o.observed_shares < min_shares {
+        return Err(PlanError::ShortOutput {
+            min: min_shares,
+            observed: o.observed_shares,
+        });
+    }
+    Ok(())
+}
+
+/// Amend only before dispatch could have occurred; the old digest is dead and approvals reset.
+pub fn amend_plan(
+    plan: &mut SettlementPlan,
+    new_legs: Vec<Leg>,
+    dispatch_possible: bool,
+) -> Result<(Hash, Vec<String>), PlanError> {
+    if dispatch_possible {
+        return Err(PlanError::AmendAfterDispatch);
+    }
+    plan.legs = new_legs;
+    Ok((plan_digest(plan), Vec::new()))
+}
