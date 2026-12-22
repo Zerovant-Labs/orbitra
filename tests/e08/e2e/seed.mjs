@@ -5,10 +5,12 @@ const uuid = (n) => `00000000-0000-4000-8e2e-${String(n).padStart(12, "0")}`;
 const hash = (n) => `0x${n.toString(16).padStart(64, "0")}`;
 const CONTRACT_A = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4";
 const CONTRACT_B = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
-const USDC = "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+export const USDC = "stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 const USDC_SEPOLIA = "eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
 const ROUTE = "cctp-stellar-sepolia-usdc-v1";
 export const BENEFICIARY = "0x1212121212121212121212121212121212121212";
+
+export const ACCOUNT = uuid(31);
 
 export function seed(sql) {
   const keys = { admin: newKey(), operator: newKey(), auditor: newKey(), developer: newKey() };
@@ -16,7 +18,7 @@ export function seed(sql) {
   const users = { admin: uuid(11), operator: uuid(12), auditor: uuid(13), developer: uuid(14) };
   const treasury = uuid(21);
   const other = uuid(22);
-  const account = uuid(31);
+  const account = ACCOUNT;
   const policy = uuid(41);
   const q = (v) => `'${String(v).replaceAll("'", "''")}'`;
   const out = [];
