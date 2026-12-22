@@ -660,3 +660,44 @@ describe("A85 ledger, audit and public verification", async () => {
     assert.equal((await c.verifyPublicShare((async () => { throw new TypeError("offline"); }) as unknown as typeof fetch, "r", "t")).kind, "OFFLINE");
   });
 });
+
+describe("B01/B02/B03/B07 screen helpers", async () => {
+  const { buildBody, factView, idempotencyKeys, r4Failure } = await import("../../apps/web/src/r4.ts");
+
+  it("never shows an unobserved fact as a value", () => {
+    const v = factView({ status: "UNKNOWN", value: null, ledger: null, observedAt: null, reason: "NO_OBSERVER", lastObserved: { atLeast: "5" } });
+    assert.equal(v.text, "Unknown");
+    assert.match(v.detail, /NO_OBSERVER; last observed \(not current\)/);
+  });
+
+  it("treats lost and 5xx responses as unknown, not refused", () => {
+    assert.equal(r4Failure(new Error("network")).kind, "unknown");
+    assert.equal(r4Failure({ status: 503 }).kind, "unknown");
+    assert.equal(r4Failure({ status: 409 }).kind, "refused");
+    assert.equal(r4Failure({ status: 404 }).kind, "notfound");
+    assert.equal(r4Failure({ status: 403 }).kind, "forbidden");
+  });
+
+  it("reuses the idempotency key only while the outcome is unknown", () => {
+    let n = 0;
+    const keys = idempotencyKeys(() => `k${++n}`);
+    assert.equal(keys.for("a"), "k1");
+    keys.settle("a", r4Failure({ status: 503 }));
+    assert.equal(keys.for("a"), "k1");
+    assert.equal(keys.for("b"), "k2");
+    keys.settle("a");
+    assert.equal(keys.for("a"), "k3");
+  });
+
+  it("builds typed bodies and rejects bad input", () => {
+    const fields = [
+      { name: "t", label: "T", type: "int" as const },
+      { name: "l", label: "L", type: "list" as const },
+      { name: "o", label: "O", optional: true },
+    ];
+    assert.deepEqual(buildBody(fields, { t: "2", l: "a, b\nc" }), { t: 2, l: ["a", "b", "c"] });
+    assert.throws(() => buildBody(fields, { t: "1.5", l: "a" }), /whole number/);
+    assert.throws(() => buildBody(fields, { t: "1" }), /required/);
+    assert.throws(() => buildBody([{ name: "j", label: "J", type: "json" }], { j: "{" }), /valid JSON/);
+  });
+});
