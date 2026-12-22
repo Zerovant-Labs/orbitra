@@ -1,0 +1,48 @@
+{
+ "task": "B08-screen",
+ "lane": "E08",
+ "mode": "LOCAL",
+ "status": "LOCAL_ONLY_VERIFICATION_PENDING",
+ "liveProof": false,
+ "note": "local only; start gates waived by D-072",
+ "initialResult": "no screen called the B08 routes",
+ "route": "/app/orders",
+ "cases": {
+  "named": "B2B-06..10, 13, 14",
+  "result": "OPEN: screen calls exist; cases not replayed through the screen"
+ },
+ "commands": [
+  {
+   "cmd": "pnpm run typecheck (apps/web)",
+   "result": "pass"
+  },
+  {
+   "cmd": "pnpm run build (apps/web)",
+   "result": "pass"
+  },
+  {
+   "cmd": "pnpm run test (apps/web, after build)",
+   "result": "pass: 12 and 95"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E08",
+   "result": "pass"
+  },
+  {
+   "cmd": "GET /app/orders on next start",
+   "result": "200"
+  }
+ ],
+ "outsidePacketPaths": [
+  "apps/web/src/ui/views/invoices.tsx (milestoneId on allocation)",
+  "apps/web/src/session.ts and app/api/v1 route (PUT)",
+  "apps/web/app/app/orders/page.tsx"
+ ],
+ "migrationImpact": "none; additive screens",
+ "open": [
+  "case replay through the screen against a running API with Postgres",
+  "browser and accessibility walkthrough",
+  "peer reproduction",
+  "docs/ROADMAP.md not updated"
+ ]
+}

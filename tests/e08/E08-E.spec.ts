@@ -660,3 +660,39 @@ describe("A85 ledger, audit and public verification", async () => {
     assert.equal((await c.verifyPublicShare((async () => { throw new TypeError("offline"); }) as unknown as typeof fetch, "r", "t")).kind, "OFFLINE");
   });
 });
+
+describe("B08/C04 screen services", async () => {
+  const c = await import("../../apps/web/src/client.ts");
+
+  it("times and line inputs are strict", () => {
+    assert.equal(c.epochSeconds("2026-12-31T00:00:00Z"), 1798675200);
+    assert.throws(() => c.epochSeconds("2026-12-31T00:00:00+05:30"));
+    assert.deepEqual(c.parseLines("a,1\n\nb,2,3\n", ["id", "amount", "threshold"], 1), [{ id: "a", amount: "1" }, { id: "b", amount: "2", threshold: "3" }]);
+    for (const bad of ["", "a", "a,,1", "a,1,2,3"]) assert.throws(() => c.parseLines(bad, ["id", "amount", "threshold"], 1));
+  });
+
+  it("an unknown outcome reuses its key; a refusal does not; no reply is invented", async () => {
+    const keys: (string | null)[] = [];
+    let status = 503;
+    const client = new session.OrbitraSessionClient({
+      baseUrl: "https://app.example",
+      origin: "https://app.example",
+      csrf: "x",
+      storage: null,
+      fetchFn: (async (_u: string, init: RequestInit) => {
+        keys.push(new Headers(init.headers).get("Idempotency-Key"));
+        return makeJsonResponse(status, status < 300 ? { id: "d1" } : { code: "STATE_CONFLICT", message: "m" });
+      }) as unknown as typeof fetch,
+    });
+    const call = () => c.tradeService.dispute(client, "t1", "a1", "why");
+    await assert.rejects(call(), (e) => c.isOutcomeUnknown(e));
+    await assert.rejects(call());
+    status = 409;
+    await assert.rejects(call(), (e) => !c.isOutcomeUnknown(e));
+    status = 201;
+    assert.equal((await call()).id, "d1");
+    assert.equal(keys[0], keys[1]);
+    assert.equal(keys[1], keys[2]);
+    assert.notEqual(keys[2], keys[3]);
+  });
+});

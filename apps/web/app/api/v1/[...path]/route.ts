@@ -61,6 +61,10 @@ export async function POST(req: Request, context: RouteContext) {
   return handle(req, context);
 }
 
+export async function PUT(req: Request, context: RouteContext) {
+  return handle(req, context);
+}
+
 export async function DELETE(req: Request, context: RouteContext) {
   return handle(req, context);
 }

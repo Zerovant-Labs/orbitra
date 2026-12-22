@@ -348,7 +348,7 @@ export class OrbitraSessionClient {
   }
 
   async requestJson<T>(
-    method: "GET" | "POST" | "DELETE",
+    method: "GET" | "POST" | "PUT" | "DELETE",
     apiPath: string,
     options?: {
       body?: unknown;
