@@ -3930,6 +3930,40 @@ mod evd_b07 {
         assert!(a.meets_threshold(&[att("k1", 1), att("k3", 1)], &[1; 32], 2));
         assert!(!a.meets_threshold(&[att("k1", 1)], &[1; 32], 1), "threshold below 2 is never accepted");
     }
+
+    #[test]
+    fn evd_07_rule_revision_is_pinned_at_creation_and_a_new_rule_does_not_rewrite_acceptance() {
+        let mut rules = RuleBook::default();
+        assert_eq!(rules.publish("bank-evidence"), 1);
+        let mut book = ObligationBook::default();
+        assert_eq!(book.create("o1", "bank-evidence", &rules), Ok(1));
+        assert_eq!(book.create("o1", "bank-evidence", &rules), Err(ObligationError::DuplicateObligation));
+        assert_eq!(book.create("o9", "nope", &rules), Err(ObligationError::UnknownRule));
+        assert_eq!(rules.publish("bank-evidence"), 2);
+        assert_eq!(book.accept("o1"), Ok(1), "accepted under the pinned revision, not the latest");
+        assert_eq!(book.get("o1").unwrap().accepted_under, Some(1));
+        assert_eq!(book.create("o2", "bank-evidence", &rules), Ok(2), "new obligations pick up the new rule");
+        assert_eq!(book.get("o1").unwrap().pinned_revision, 1);
+        assert_eq!(book.credit("o2", 5), Err(ObligationError::NotAccepted));
+    }
+
+    #[test]
+    fn evd_07_later_revocation_opens_review_before_further_credit() {
+        let mut rules = RuleBook::default();
+        rules.publish("r");
+        let mut book = ObligationBook::default();
+        book.create("o1", "r", &rules).unwrap();
+        book.accept("o1").unwrap();
+        book.credit("o1", 400).unwrap();
+        book.evidence_revoked("o1", "source key revoked").unwrap();
+        assert_eq!(book.credit("o1", 1), Err(ObligationError::ReviewOpen));
+        assert_eq!(book.get("o1").unwrap().credited, 400, "booked credit is not rewritten");
+        assert_eq!(book.resolve_review("o1", "op-1", false), Err(ObligationError::NotAReviewer));
+        assert_eq!(book.resolve_review("o1", "op-1", true), Ok(()));
+        assert_eq!(book.resolve_review("o1", "op-1", true), Err(ObligationError::NoReviewOpen));
+        assert_eq!(book.credit("o1", 1), Ok(()));
+        assert_eq!(book.audit.len(), 2);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

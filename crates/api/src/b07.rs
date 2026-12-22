@@ -167,3 +167,115 @@ impl AttestorSet {
         threshold >= 2 && self.independent_votes(atts, digest) >= threshold
     }
 }
+
+// ---- EVD-07: evidence rule version bound to the obligation --------------------------------------
+
+#[derive(Debug, Default)]
+pub struct RuleBook {
+    latest: BTreeMap<String, u32>,
+}
+
+impl RuleBook {
+    pub fn publish(&mut self, rule_id: &str) -> u32 {
+        let r = self.latest.entry(rule_id.to_owned()).or_insert(0);
+        *r += 1;
+        *r
+    }
+    pub fn latest(&self, rule_id: &str) -> Option<u32> {
+        self.latest.get(rule_id).copied()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewState {
+    None,
+    /// Evidence behind accepted credit was later revoked or disputed; no further credit until a human decides.
+    Open,
+    Cleared,
+}
+
+#[derive(Debug, Clone)]
+pub struct Obligation {
+    pub rule_id: String,
+    /// Fixed at creation and never rewritten.
+    pub pinned_revision: u32,
+    pub accepted_under: Option<u32>,
+    pub review: ReviewState,
+    pub credited: u128,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ObligationError {
+    UnknownRule,
+    UnknownObligation,
+    DuplicateObligation,
+    ReviewOpen,
+    NotAccepted,
+    NoReviewOpen,
+    NotAReviewer,
+}
+
+#[derive(Debug, Default)]
+pub struct ObligationBook {
+    items: BTreeMap<String, Obligation>,
+    /// Append-only: (obligation, note).
+    pub audit: Vec<(String, String)>,
+}
+
+impl ObligationBook {
+    pub fn create(&mut self, id: &str, rule_id: &str, rules: &RuleBook) -> Result<u32, ObligationError> {
+        let rev = rules.latest(rule_id).ok_or(ObligationError::UnknownRule)?;
+        if self.items.contains_key(id) {
+            return Err(ObligationError::DuplicateObligation);
+        }
+        self.items.insert(
+            id.to_owned(),
+            Obligation { rule_id: rule_id.to_owned(), pinned_revision: rev, accepted_under: None, review: ReviewState::None, credited: 0 },
+        );
+        Ok(rev)
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Obligation> {
+        self.items.get(id)
+    }
+
+    /// Acceptance records the pinned revision, not the latest one.
+    pub fn accept(&mut self, id: &str) -> Result<u32, ObligationError> {
+        let o = self.items.get_mut(id).ok_or(ObligationError::UnknownObligation)?;
+        o.accepted_under.get_or_insert(o.pinned_revision);
+        Ok(o.pinned_revision)
+    }
+
+    pub fn credit(&mut self, id: &str, amount: u128) -> Result<(), ObligationError> {
+        let o = self.items.get_mut(id).ok_or(ObligationError::UnknownObligation)?;
+        if o.review == ReviewState::Open {
+            return Err(ObligationError::ReviewOpen);
+        }
+        if o.accepted_under.is_none() {
+            return Err(ObligationError::NotAccepted);
+        }
+        o.credited = o.credited.checked_add(amount).ok_or(ObligationError::NotAccepted)?;
+        Ok(())
+    }
+
+    /// Revoked or disputed evidence opens review. Credit already booked is not rewritten.
+    pub fn evidence_revoked(&mut self, id: &str, why: &str) -> Result<(), ObligationError> {
+        let o = self.items.get_mut(id).ok_or(ObligationError::UnknownObligation)?;
+        o.review = ReviewState::Open;
+        self.audit.push((id.to_owned(), format!("review opened: {why}")));
+        Ok(())
+    }
+
+    pub fn resolve_review(&mut self, id: &str, reviewer: &str, is_reviewer: bool) -> Result<(), ObligationError> {
+        let o = self.items.get_mut(id).ok_or(ObligationError::UnknownObligation)?;
+        if o.review != ReviewState::Open {
+            return Err(ObligationError::NoReviewOpen);
+        }
+        if !is_reviewer || reviewer.is_empty() {
+            return Err(ObligationError::NotAReviewer);
+        }
+        o.review = ReviewState::Cleared;
+        self.audit.push((id.to_owned(), format!("review cleared by {reviewer}")));
+        Ok(())
+    }
+}
