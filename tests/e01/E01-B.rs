@@ -181,6 +181,8 @@ impl SimKey {
 }
 
 #[derive(Clone, Debug)]
+// Address is larger with the SDK test host enabled; a boxed variant would only clutter test code.
+#[allow(clippy::large_enum_variant)]
 enum SimVal {
     Rules(Rules),
     Bytes32(BytesN<32>),
