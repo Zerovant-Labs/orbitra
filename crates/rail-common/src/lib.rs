@@ -107,6 +107,18 @@ pub trait MintV1: RailV1 {
     ) -> impl Future<Output = Result<Prepared, DomainError>> + Send;
 }
 
+/// The receipt block is at or below the finalized head and is the canonical block at its height.
+pub fn evm_block_finalized(
+    height: u64,
+    block_hash: &str,
+    finalized_head: u64,
+    canonical_hash: &str,
+) -> bool {
+    height <= finalized_head
+        && !block_hash.is_empty()
+        && block_hash.eq_ignore_ascii_case(canonical_hash)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
