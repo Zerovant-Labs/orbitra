@@ -1395,9 +1395,8 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
         let token_balance_check: (Address, i128);
         let method_name = match intent.route {
             ROUTE_CCTP_OUT => {
-                let (token, provider, live_until) =
+                let (token, provider, live_until, pre_bal) =
                     prepare_cctp_burn_auth(self.env, &treasury, rail, intent)?;
-                let pre_bal = TokenClient::new(self.env, &token).balance(&treasury);
                 token_balance_check = (token.clone(), pre_bal);
                 cctp_cleanup = Some((token, provider, live_until));
                 args.push_back(treasury.clone().into_val(self.env));
@@ -2854,7 +2853,7 @@ fn prepare_cctp_burn_auth(
     treasury: &Address,
     rail: &Address,
     intent: &BoundIntent,
-) -> Result<(Address, Address, u32), ContractError> {
+) -> Result<(Address, Address, u32, i128), ContractError> {
     let provider = invoke_rail_view_address(env, rail, "provider")?;
     let token = invoke_rail_view_address(env, rail, "token")?;
     let raw_cfg = invoke_rail_view_bytes(env, rail, "config")?;
@@ -2897,6 +2896,8 @@ fn prepare_cctp_burn_auth(
     messenger_args.push_back(min_finality_threshold.into_val(env));
     messenger_args.push_back(orb1_hook.into_val(env));
 
+    // Read before authorizing: the authorization covers only the next contract call.
+    let pre_bal = TokenClient::new(env, &token).balance(treasury);
     env.authorize_as_current_contract(Vec::from_array(
         env,
         [InvokerContractAuthEntry::Contract(SubContractInvocation {
@@ -2909,7 +2910,7 @@ fn prepare_cctp_burn_auth(
         })],
     ));
 
-    Ok((token, provider, live_until))
+    Ok((token, provider, live_until, pre_bal))
 }
 
 fn prepare_rail_token_transfer_auth(

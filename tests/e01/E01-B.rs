@@ -4652,8 +4652,8 @@ fn removing_a_pool_member_needs_the_quorum() {
 fn rotated_out_admin_approvals_stop_counting() {
     let mut f = setup_fixture(2, 30_000_000, 40_000_000, 60_000_000);
     let deadline = NOW_TS + 120;
-    let held = make_intent(&f, 212, 1_000_000, deadline);
-    let pending = make_intent(&f, 213, 1_000_000, deadline);
+    let held = make_intent(&f, 212, 10_000_000, deadline);
+    let pending = make_intent(&f, 213, 10_000_000, deadline);
     for i in [&held, &pending] {
         for a in [f.admin1.clone(), f.admin2.clone()] {
             call_approve(&mut f.backend, a, i.clone(), deadline).unwrap();
