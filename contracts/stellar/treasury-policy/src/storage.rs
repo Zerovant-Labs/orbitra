@@ -1999,7 +1999,11 @@ pub fn validate_tail(
     }
     let zero = [0u8; 32];
     let n = tail.legs.len();
-    if n == 0 || n > MAX_LEGS {
+    // shortcut: rails pay intent.beneficiary alone, so only that payee may be charged; allow
+    // up to MAX_LEGS once a rail splits.
+    let mut paid = Bytes::from_array(tail.legs.env(), &[1u8]);
+    paid.extend_from_array(&intent.beneficiary.to_array());
+    if n != 1 || tail.legs.get(0).map(|l| l.beneficiary) != Some(paid) {
         return Err(ContractError::Leg);
     }
     if tail.payee_version_digest.to_array() == zero {
@@ -2024,8 +2028,7 @@ pub fn validate_tail(
         };
         *acc = acc.checked_add(l.value).ok_or(ContractError::Leg)?;
     }
-    if n == 1
-        && tail.legs.get(0).map(|l| l.payee_version_digest)
+    if tail.legs.get(0).map(|l| l.payee_version_digest)
             != Some(tail.payee_version_digest.clone())
     {
         return Err(ContractError::Leg);
@@ -2578,8 +2581,7 @@ pub fn payee_committed<B: PolicyBackend>(
 }
 
 /// GOV-14: the distinct payee groups an intent pays. Empty when the cap is off. A payee without a
-/// verified group is refused. The header beneficiary of a multi-leg plan is the custody vault, so
-/// only its legs count.
+/// verified group is refused. `validate_tail` ties the one v2 leg to the header beneficiary.
 pub fn payee_groups<B: PolicyBackend>(
     backend: &B,
     intent: &BoundIntent,
@@ -2613,7 +2615,6 @@ pub fn payee_groups<B: PolicyBackend>(
 }
 
 /// Reserve side: every group must have room for the gross.
-// shortcut: a multi-leg plan charges its whole gross to each group it pays, which over-counts; charge per-leg amounts when split plans need tighter caps.
 pub fn payee_check<B: PolicyBackend>(
     backend: &B,
     groups: &Vec<BytesN<32>>,

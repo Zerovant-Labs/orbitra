@@ -4582,3 +4582,32 @@ fn gov_18_hard_rules_hold_with_every_exception_present() {
         }
     }
 }
+
+// GOV-14: the rails pay intent.beneficiary, so the leg that is charged must be that payee.
+#[test]
+fn v2_leg_payee_must_be_the_paid_beneficiary() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let deadline = NOW_TS + 120;
+    let mut intent = make_intent(&f, 210, 10_000_000, deadline);
+    let tail = v2_tail(&f); // charges ben1
+    intent.beneficiary = BytesN::from_array(&f.env, &f.ben2); // pays ben2
+    let admin = f.admin1.clone();
+    let approve =
+        |f: &mut Fixture, i: &BoundIntent, t: IntentV2Tail| -> Result<(), ContractError> {
+            exec_approve_v2(&mut f.backend, admin.clone(), i.clone(), t, deadline)
+        };
+    assert_eq!(
+        approve(&mut f, &intent, tail.clone()),
+        Err(ContractError::Leg)
+    );
+
+    // No rail splits yet: a second leg is refused even when one leg matches.
+    intent.beneficiary = BytesN::from_array(&f.env, &f.ben1);
+    let mut split = tail.clone();
+    let mut second = split.legs.get(0).unwrap();
+    second.position = 1;
+    second.value = 1;
+    split.legs.push_back(second);
+    assert_eq!(approve(&mut f, &intent, split), Err(ContractError::Leg));
+    assert_eq!(approve(&mut f, &intent, tail), Ok(()));
+}
