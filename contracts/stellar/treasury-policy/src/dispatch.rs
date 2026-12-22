@@ -1,7 +1,8 @@
 use crate::storage::{
-    payee_check, payee_groups, payee_slot, pool_committed, roll_sum, typed_beneficiary_ok, Limits,
-    PoolDef, RollEntry, MAX_ADMINS, MAX_ATOMIC_I128, MAX_PAYEE_ALIASES, MAX_PAYEE_GROUPS,
-    MAX_POOLS, MAX_POOL_MEMBERS, MAX_ROLL_ENTRIES, ROLL_WINDOW_SECS,
+    payee_check, payee_groups, payee_slot, pool_committed, required_approvals, roll_sum,
+    typed_beneficiary_ok, Limits, PoolDef, RollEntry, MAX_ADMINS, MAX_ATOMIC_I128,
+    MAX_PAYEE_ALIASES, MAX_PAYEE_GROUPS, MAX_POOLS, MAX_POOL_MEMBERS, MAX_ROLL_ENTRIES,
+    ROLL_WINDOW_SECS,
 };
 use soroban_sdk::{xdr::ToXdr, Address, Bytes, BytesN, Vec};
 
@@ -287,6 +288,19 @@ pub fn exec_set_limits<B: PolicyBackend>(
     }
     backend.require_auth(&admin)?;
     validate_limits(&limits)?;
+    if limits.risk_at > 0 {
+        // Without the rolling window a split across midnight would avoid the larger quorum.
+        if !backend.rolling_on()? {
+            return Err(ContractError::State);
+        }
+        let current = backend.get_current_version()?;
+        let rules = backend
+            .peek_policy(current)?
+            .ok_or(ContractError::Version)?;
+        if limits.risk_quorum <= rules.threshold || limits.risk_quorum > rules.approvers.len() {
+            return Err(ContractError::Approval);
+        }
+    }
     let digest = limits_digest(backend, &limits)?;
     cfg_quorum_check(backend, &digest)?;
     backend.set_limits(&limits)?;
@@ -296,8 +310,10 @@ pub fn exec_set_limits<B: PolicyBackend>(
 }
 
 fn validate_limits(l: &Limits) -> Result<(), ContractError> {
-    if !(0..=MAX_ATOMIC_I128).contains(&l.payee_cap) {
-        return Err(ContractError::Amount);
+    for amount in [l.payee_cap, l.risk_at] {
+        if !(0..=MAX_ATOMIC_I128).contains(&amount) {
+            return Err(ContractError::Amount);
+        }
     }
     if l.groups.len() > MAX_PAYEE_GROUPS || (l.payee_cap > 0 && l.groups.is_empty()) {
         return Err(ContractError::Recipient);
@@ -334,6 +350,9 @@ pub fn exec_set_rolling<B: PolicyBackend>(
     }
     backend.require_auth(&admin)?;
     if !on {
+        if backend.get_limits()?.is_some_and(|l| l.risk_at > 0) {
+            return Err(ContractError::State);
+        }
         let payload = Bytes::from_array(backend.env(), &[0u8]);
         consume_quorum(backend, CFG_ACTION_ROLLING_OFF, &payload)?;
     } else if !backend.rolling_on()? {
@@ -833,7 +852,11 @@ fn dispatch_inner<B: PolicyBackend>(
             }
         }
     }
-    if valid_approvals < rules.threshold {
+    // GOV-16: recheck against what has actually been spent in the window.
+    let cumulative = roll_sum(&backend.get_roll_log()?, now)?
+        .checked_add(intent.gross)
+        .ok_or(ContractError::Budget)?;
+    if valid_approvals < required_approvals(backend, rules.threshold, cumulative)? {
         return Err(ContractError::Approval);
     }
 

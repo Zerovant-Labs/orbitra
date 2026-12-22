@@ -3,7 +3,9 @@
 pub mod dispatch;
 pub mod storage;
 
-use crate::storage::{charge_hold, payee_check, payee_groups, pool_check, release_charges, Limits};
+use crate::storage::{
+    charge_hold, payee_check, payee_groups, pool_check, release_charges, required_approvals, Limits,
+};
 use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, Vec};
 
 use crate::storage::{
@@ -856,6 +858,14 @@ fn reserve_inner<B: PolicyBackend>(
         }
     }
     if valid_approvals < rules.threshold {
+        return Err(ContractError::Approval);
+    }
+    // GOV-16: count every hold, so splitting one payment does not avoid the larger quorum.
+    let cumulative = storage::roll_sum(&backend.get_roll_log()?, now)?
+        .checked_add(backend.get_held(&intent.source_asset)?)
+        .and_then(|v| v.checked_add(intent.gross))
+        .ok_or(ContractError::Budget)?;
+    if valid_approvals < required_approvals(backend, rules.threshold, cumulative)? {
         return Err(ContractError::Approval);
     }
 

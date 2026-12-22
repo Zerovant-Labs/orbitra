@@ -3988,6 +3988,8 @@ fn payee_limits(f: &Fixture, cap: i128, aliases: &[[u8; 20]]) -> Limits {
                 aliases: list,
             }],
         ),
+        risk_at: 0,
+        risk_quorum: 0,
     }
 }
 
@@ -4215,4 +4217,95 @@ fn gov_12_enabling_the_window_keeps_spend_from_the_last_day() {
     hold_at(&mut f, 203, 1_000_000_000).unwrap_err(); // deadline would cross midnight
     f.backend.timestamp = (DAY_INDEX + 2) * 86_400;
     hold_at(&mut f, 204, 1_000_000_000).unwrap();
+}
+
+// GOV-16: a larger quorum from a cumulative amount.
+fn risk_fixture() -> Fixture {
+    let mut f = setup_fixture(1, 2_000_000_000, 5_000_000_000, 9_000_000_000);
+    let limits = Limits {
+        payee_cap: 0,
+        groups: Vec::new(&f.env),
+        risk_at: 1_000_000_000,
+        risk_quorum: 2,
+    };
+    // Refused until the rolling window is on.
+    assert_eq!(apply_limits(&mut f, &limits), Err(ContractError::State));
+    exec_set_rolling(&mut f.backend, f.admin1.clone(), true).unwrap();
+    apply_limits(&mut f, &limits).unwrap();
+    f
+}
+
+fn hold_with(
+    f: &mut Fixture,
+    nonce: u8,
+    gross: i128,
+    both: bool,
+) -> Result<BoundIntent, ContractError> {
+    let deadline = f.backend.timestamp + 120;
+    let i = make_intent(f, nonce, gross, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), i.clone(), deadline)?;
+    if both {
+        call_approve(&mut f.backend, f.admin2.clone(), i.clone(), deadline)?;
+    }
+    call_reserve(&mut f.backend, f.operator1.clone(), i.clone())?;
+    Ok(i)
+}
+
+#[test]
+fn gov_16_exact_boundary_and_split_need_the_larger_quorum() {
+    let mut f = risk_fixture();
+    // One unit step below 100 needs one approval; exactly 100 needs two.
+    let below = hold_with(&mut f, 210, 999_999_990, false).unwrap();
+    let d = compute_intent_digest(&f.env, &below).unwrap();
+    exec_void(&mut f.backend, f.admin1.clone(), d).unwrap();
+    assert_eq!(
+        hold_with(&mut f, 211, 1_000_000_000, false).err(),
+        Some(ContractError::Approval)
+    );
+    // Split 60 + 40 reaches the same threshold.
+    hold_with(&mut f, 212, 600_000_000, false).unwrap();
+    assert_eq!(
+        hold_with(&mut f, 213, 400_000_000, false).err(),
+        Some(ContractError::Approval)
+    );
+    hold_with(&mut f, 214, 400_000_000, true).unwrap();
+}
+
+#[test]
+fn gov_16_dispatch_rechecks_the_cumulative_amount() {
+    let mut f = risk_fixture();
+    let small = hold_with(&mut f, 215, 600_000_000, false).unwrap();
+    let second = hold_with(&mut f, 216, 400_000_000, true).unwrap();
+    // The two-approval payment goes first; now the one-approval payment would reach 100.
+    exec_dispatch(&mut f.backend, f.operator1.clone(), second).unwrap();
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), small),
+        Err(ContractError::Approval)
+    );
+}
+
+#[test]
+fn gov_16_split_across_midnight_and_disabling_the_window_do_not_evade() {
+    let mut f = risk_fixture();
+    extend_policy_window(&mut f);
+    f.backend.timestamp = (DAY_INDEX + 1) * 86_400 - 121;
+    let a = hold_with(&mut f, 217, 600_000_000, false).unwrap();
+    exec_dispatch(&mut f.backend, f.operator1.clone(), a).unwrap();
+    f.backend.timestamp = (DAY_INDEX + 1) * 86_400 + 1;
+    assert_eq!(
+        hold_with(&mut f, 218, 400_000_000, false).err(),
+        Some(ContractError::Approval)
+    );
+    assert_eq!(
+        exec_set_rolling(&mut f.backend, f.admin1.clone(), false),
+        Err(ContractError::State)
+    );
+    // A quorum that cannot be met, or is not larger, is refused.
+    for q in [1, 3] {
+        let bad = Limits {
+            risk_quorum: q,
+            ..f.backend.limits.clone().unwrap()
+        };
+        assert_eq!(apply_limits(&mut f, &bad), Err(ContractError::Approval));
+    }
 }

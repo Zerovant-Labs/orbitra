@@ -164,6 +164,10 @@ pub struct Limits {
     /// GOV-14: lifetime committed amount (held plus dispatched) allowed per payee group.
     pub payee_cap: i128,
     pub groups: Vec<PayeeGroup>,
+    /// GOV-16: once rolling 24h spend plus holds reaches this amount, `risk_quorum` approvals are
+    /// needed instead of the policy threshold.
+    pub risk_at: i128,
+    pub risk_quorum: u32,
 }
 
 pub const MAX_PAYEE_GROUPS: u32 = 16;
@@ -2587,6 +2591,18 @@ pub fn charge_hold<B: PolicyBackend>(
         backend.set_used(&slot, GRANT_SLOT_DAY, next)?;
     }
     backend.set_hold_charges(digest, &slots)
+}
+
+/// GOV-16: approvals needed when `cumulative` is committed in the rolling window.
+pub fn required_approvals<B: PolicyBackend>(
+    backend: &B,
+    base: u32,
+    cumulative: i128,
+) -> Result<u32, ContractError> {
+    Ok(match backend.get_limits()? {
+        Some(l) if l.risk_at > 0 && cumulative >= l.risk_at => base.max(l.risk_quorum),
+        _ => base,
+    })
 }
 
 /// Void/expire side: undo `charge_hold`. The caller has checked that the hold is still open.
