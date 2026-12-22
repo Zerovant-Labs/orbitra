@@ -1292,6 +1292,8 @@ pub async fn prepare_intent(
                 if snap.1.route == RouteId::CctpStellarSepoliaUsdcV1 {
                     crate::rails::snapshot_pre_burn(
                         &backend.config,
+                        backend.pg.as_ref().map(|p| p.pool()),
+                        &ctx.session.user.org_id,
                         &prep_id,
                         &snap.3.treasury.contract,
                     )
