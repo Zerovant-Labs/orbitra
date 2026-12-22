@@ -1002,3 +1002,71 @@ impl Payment {
         Ok(())
     }
 }
+
+// ---- B2B-14: separate deadlines -----------------------------------------------------------------
+
+pub const RECLAIM_DELAY_SECS: u64 = 86_400;
+
+/// The three deadlines that can stop new work. Each is exclusive: `now == deadline` is too late.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Deadlines {
+    /// Supplier decision on the order terms.
+    pub acceptance: u64,
+    /// Last moment to submit milestone evidence.
+    pub evidence: u64,
+    /// Last moment to hand off the source transaction.
+    pub execution: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Acceptance,
+    Evidence,
+    Execution,
+}
+
+impl Deadlines {
+    /// None unless the steps end in the order in which they happen.
+    pub fn new(acceptance: u64, evidence: u64, execution: u64) -> Option<Self> {
+        (acceptance < evidence && evidence < execution).then_some(Self {
+            acceptance,
+            evidence,
+            execution,
+        })
+    }
+
+    pub fn open(&self, step: Step, now: u64) -> bool {
+        now < match step {
+            Step::Acceptance => self.acceptance,
+            Step::Evidence => self.evidence,
+            Step::Execution => self.execution,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BeneficiaryRight {
+    /// Not funded, or already applied or reclaimed.
+    None,
+    Execute,
+    ExecuteOrReclaim,
+}
+
+/// Recovery opens at `funded_at + 86400` and never closes. It takes no `Deadlines`, so no deadline
+/// can remove a funded right. `capacity_rejected` is the exact on-chain rejection that opens reclaim
+/// at once.
+pub fn beneficiary_right(
+    funded_at: Option<u64>,
+    disposed: bool,
+    capacity_rejected: bool,
+    now: u64,
+) -> BeneficiaryRight {
+    let Some(at) = funded_at.filter(|_| !disposed) else {
+        return BeneficiaryRight::None;
+    };
+    if capacity_rejected || at.checked_add(RECLAIM_DELAY_SECS).is_some_and(|t| now >= t) {
+        BeneficiaryRight::ExecuteOrReclaim
+    } else {
+        BeneficiaryRight::Execute
+    }
+}

@@ -4878,4 +4878,47 @@ mod b2b_b08 {
         assert!(Stage::InFlight.explain().contains("cannot be cancelled"));
         assert!(Stage::Funded.explain().contains("beneficiary"));
     }
+
+    #[test]
+    fn b2b_14_each_deadline_is_open_one_second_before_and_closed_exactly_at_it() {
+        let d = Deadlines::new(1_000, 2_000, 3_000).unwrap();
+        for (step, at) in [
+            (Step::Acceptance, 1_000),
+            (Step::Evidence, 2_000),
+            (Step::Execution, 3_000),
+        ] {
+            assert!(d.open(step, at - 1), "{step:?} one second before");
+            assert!(!d.open(step, at), "{step:?} exactly at");
+        }
+        assert!(
+            d.open(Step::Execution, 2_000),
+            "one deadline does not close another"
+        );
+        assert_eq!(Deadlines::new(1_000, 1_000, 3_000), None);
+        assert_eq!(Deadlines::new(1_000, 3_000, 2_000), None);
+    }
+
+    #[test]
+    fn b2b_14_recovery_opens_at_the_boundary_and_no_deadline_ends_a_funded_right() {
+        use BeneficiaryRight as R;
+        let funded = 2_999;
+        let opens = funded + RECLAIM_DELAY_SECS;
+        let at = |now| beneficiary_right(Some(funded), false, false, now);
+        assert_eq!(at(opens - 1), R::Execute);
+        assert_eq!(at(opens), R::ExecuteOrReclaim);
+        let d = Deadlines::new(1_000, 2_000, 3_000).unwrap();
+        assert!(!d.open(Step::Execution, 3_000));
+        assert_eq!(at(3_000), R::Execute, "the execution deadline passed");
+        assert_eq!(at(u64::MAX), R::ExecuteOrReclaim);
+        assert_eq!(
+            beneficiary_right(Some(funded), false, true, funded),
+            R::ExecuteOrReclaim
+        );
+        assert_eq!(beneficiary_right(Some(funded), true, false, opens), R::None);
+        assert_eq!(beneficiary_right(None, false, true, u64::MAX), R::None);
+        assert_eq!(
+            beneficiary_right(Some(u64::MAX), false, false, u64::MAX),
+            R::Execute
+        );
+    }
 }
