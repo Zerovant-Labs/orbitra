@@ -1,0 +1,25 @@
+{
+ "task": "GATE-R02",
+ "mode": "LOCAL",
+ "status": "local L0 disposition under D-079, not a signed human gate",
+ "revision": "2dd2051",
+ "verdict": "no-go",
+ "record": "evidence/lead/r4/R02.md",
+ "cases": {
+  "AGT-10": "The fixture decisions hold: wrong domain, replay, over price, over cumulative cap and real URL are denied. No x402 product code exists, so nothing is enabled or claimed."
+ },
+ "checks": [
+  "inline re-evaluation of tests/e07/AGT-10.json: 8/8 decisions match"
+ ],
+ "defects": [],
+ "gaps": [
+  "the original evaluator is not committed",
+  "no sandbox implementation to test for signing or bypass"
+ ],
+ "unavailable": [
+  "independent reproduction by E01",
+  "signed human review",
+  "C2 CI on the final candidate",
+  "live or testnet proof"
+ ]
+}

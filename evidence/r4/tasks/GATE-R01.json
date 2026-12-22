@@ -1,0 +1,26 @@
+{
+ "task": "GATE-R01",
+ "mode": "LOCAL",
+ "status": "local L0 disposition under D-079, not a signed human gate",
+ "revision": "2dd2051",
+ "verdict": "no-go",
+ "record": "evidence/lead/r4/R01.md",
+ "cases": {
+  "SET-18": "No-go for OFT and ITS. Neither gives an authenticated isolated claim with an exact one-time payout owned by Orbitra."
+ },
+ "checks": [
+  "ITS model script in docs/research/ITS18.md re-run: exit 0, committed vector unchanged",
+  "tests/e04/SET-18.json and tests/e05/ITS18.json parse; docs/research/SET-18.md read"
+ ],
+ "defects": [],
+ "gaps": [
+  "models are synthetic; no provider behaviour was observed",
+  "OFT vector has no committed generator"
+ ],
+ "unavailable": [
+  "independent reproduction by E01",
+  "signed human review",
+  "C2 CI on the final candidate",
+  "live or testnet proof"
+ ]
+}

@@ -1,0 +1,30 @@
+{
+ "task": "GATE-R03",
+ "mode": "LOCAL",
+ "status": "local L0 disposition under D-079, not a signed human gate",
+ "revision": "2dd2051",
+ "verdict": "no-go",
+ "record": "evidence/lead/r4/R03.md",
+ "cases": {
+  "EVD-09": "No-go: persistent linkage measured. No anonymity promise.",
+  "EVD-10": "No-go: an omitted leaf cannot be told from ineligibility, and no reviewer exists.",
+  "EVD-11": "No-go: neither signed records nor zkTLS show physical delivery, and no dispute policy is approved."
+ },
+ "checks": [
+  "EVD-09 and EVD-11 scripts re-run: output identical to the committed vectors",
+  "EVD-10 committed vector and docs/research/EVD-10.md read, not regenerated"
+ ],
+ "defects": [
+  "EVD-10: the generator of tests/e02/EVD-10.json is not in the repository, so the vector cannot be reproduced."
+ ],
+ "gaps": [
+  "no privacy review by an independent person",
+  "all inputs are synthetic"
+ ],
+ "unavailable": [
+  "independent reproduction by E01",
+  "signed human review",
+  "C2 CI on the final candidate",
+  "live or testnet proof"
+ ]
+}

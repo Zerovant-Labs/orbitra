@@ -1,0 +1,32 @@
+{
+ "task": "GATE-C05",
+ "mode": "LOCAL",
+ "status": "local L0 disposition under D-079, not a signed human gate",
+ "revision": "2dd2051",
+ "verdict": "pending-defect",
+ "record": "evidence/lead/r4/C05.md",
+ "cases": {
+  "LIQ-01": "Local pass: mandates bind account and asset; revocation is rechecked.",
+  "LIQ-02": "Local pass for weighted split and remainder.",
+  "LIQ-03": "Local pass: shortfall moves only with consent and capacity.",
+  "LIQ-04": "Not met in the product: a refund needs a COMMITTED share and no route sets it.",
+  "LIQ-05": "Not met in the product: the threshold can never be reached; only the deadline release works.",
+  "LIQ-06": "Local pass: cooldown and duplicate suppression under the organization lock."
+ },
+ "checks": [
+  "ORBITRA_SLOT=41 bash scripts/test-db.sh at 2dd2051: 107/107 tables, 78 live_pg passed; live_pg_c05_pools_hold_unwind_once_and_replenishment_is_deduplicated passed",
+  "grep for writers of orb_pool_commitment.state: only PLANNED (insert) and UNWOUND (crates/api/src/c05.rs)"
+ ],
+ "defects": [
+  "LIQ-04 and LIQ-05: no product path writes COMMITTED or SUBMISSION_UNKNOWN to orb_pool_commitment. tests/e06/C05.rs sets the state with direct SQL, so the passing test does not show the flow. It needs a chain observer for contributions, which does not exist."
+ ],
+ "gaps": [
+  "screen cases not replayed through the UI against a running service; no browser walkthrough"
+ ],
+ "unavailable": [
+  "independent reproduction by E01",
+  "signed human review",
+  "C2 CI on the final candidate",
+  "live or testnet proof"
+ ]
+}

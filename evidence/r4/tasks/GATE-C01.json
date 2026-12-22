@@ -1,0 +1,26 @@
+{
+ "task": "GATE-C01",
+ "mode": "LOCAL",
+ "status": "local L0 disposition under D-079, not a signed human gate",
+ "revision": "2dd2051",
+ "verdict": "no-go",
+ "record": "evidence/lead/r4/C01.md",
+ "cases": {
+  "SET-12": "No-go. No external deposit protocol is approved (T-SET12, D-076). Service answers PROTOCOL_NOT_APPROVED.",
+  "SET-17": "No-go. No corridor evidence exists. corridor_gate fails closed on any missing result."
+ },
+ "checks": [
+  "ORBITRA_SLOT=41 bash scripts/test-db.sh at 2dd2051: 107/107 tables, 78 live_pg passed; live_pg_c01_unavailable_prerequisites_stay_blocked passed",
+  "cargo test -p orbitra-rail-cctp set17: 1 passed"
+ ],
+ "defects": [],
+ "gaps": [
+  "screen cases not replayed through the UI against a running service; no browser walkthrough"
+ ],
+ "unavailable": [
+  "independent reproduction by E01",
+  "signed human review",
+  "C2 CI on the final candidate",
+  "live or testnet proof"
+ ]
+}
