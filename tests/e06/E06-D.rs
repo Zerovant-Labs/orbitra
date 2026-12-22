@@ -4564,4 +4564,59 @@ mod b2b_b08 {
             "orderAcceptance"
         );
     }
+
+    const U: u128 = 1_000_000;
+
+    #[test]
+    fn b2b_08_last_milestone_cannot_grow_past_the_face() {
+        let mut p =
+            MilestonePlan::new(100 * U, &[("a", 30 * U), ("b", 30 * U), ("c", 40 * U)]).unwrap();
+        assert_eq!((p.remainder(), p.due(), p.revision()), (0, 100 * U, 1));
+        let before = p.clone();
+        for last in [41 * U, 40 * U + 1, u128::MAX] {
+            assert_eq!(
+                p.amend(1, 100 * U, &[("a", 30 * U), ("b", 30 * U), ("c", last)]),
+                Err(MilestoneError::Overpayment)
+            );
+        }
+        assert_eq!(p, before, "a refused amendment changes nothing");
+        p.amend(1, 100 * U, &[("a", 30 * U), ("b", 30 * U), ("c", 39 * U)])
+            .unwrap();
+        assert_eq!(p.remainder(), U);
+        assert_eq!(
+            p.amend(1, 100 * U, &[("a", 30 * U)]),
+            Err(MilestoneError::StaleRevision)
+        );
+        assert_eq!(
+            MilestonePlan::new(100, &[("a", 50), ("a", 50)]),
+            Err(MilestoneError::DuplicateMilestone)
+        );
+        assert_eq!(
+            MilestonePlan::new(100, &[("a", 0)]),
+            Err(MilestoneError::InvalidAmount)
+        );
+    }
+
+    #[test]
+    fn b2b_08_accepted_installments_survive_amendment_and_never_overpay() {
+        let mut p = MilestonePlan::new(100, &[("a", 30), ("b", 30), ("c", 40)]).unwrap();
+        p.accept(1, "a", 30).unwrap();
+        assert_eq!(p.accept(1, "b", 1), Err(MilestoneError::StaleRevision));
+        assert_eq!(p.accept(2, "a", 1), Err(MilestoneError::Overpayment));
+        assert_eq!(p.accept(2, "b", 31), Err(MilestoneError::Overpayment));
+        assert_eq!(p.accept(2, "z", 1), Err(MilestoneError::UnknownMilestone));
+        for items in [&[("a", 29), ("b", 71)][..], &[("b", 60), ("c", 40)]] {
+            assert_eq!(
+                p.amend(2, 100, items),
+                Err(MilestoneError::AcceptedInstallment)
+            );
+        }
+        assert_eq!(
+            p.amend(2, 29, &[("a", 30)]),
+            Err(MilestoneError::Overpayment)
+        );
+        p.amend(2, 90, &[("a", 30), ("b", 60)]).unwrap();
+        assert_eq!(p.items()[0].accepted, 30);
+        assert_eq!(p.due(), 60);
+    }
 }

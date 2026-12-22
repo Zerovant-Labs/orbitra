@@ -1,0 +1,18 @@
+{
+ "case": "V-B2B-08",
+ "task": "T-B2B08",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "integratedProof": "not done: deferred: development stage, external verification pending",
+ "assertions": [
+  {
+   "text": "Milestones 30+30+40 on 100. Revision of the last to 41 (and to 40 plus one atom) is refused. Accepted installments survive amendment.",
+   "tests": [
+    "b2b_08_accepted_installments_survive_amendment_and_never_overpay",
+    "b2b_08_last_milestone_cannot_grow_past_the_face"
+   ],
+   "result": "pass"
+  }
+ ]
+}

@@ -355,3 +355,144 @@ pub fn three_way_match(
         Err(out)
     }
 }
+
+// ---- B2B-08: milestones, revisions and remainder ------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Milestone {
+    pub id: String,
+    pub amount: u128,
+    /// Principal finance already accepted for this milestone.
+    pub accepted: u128,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MilestoneError {
+    /// Milestones would exceed the face, or an acceptance would exceed its milestone.
+    Overpayment,
+    StaleRevision,
+    /// An installment with accepted principal cannot be removed or resized.
+    AcceptedInstallment,
+    UnknownMilestone,
+    InvalidAmount,
+    DuplicateMilestone,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MilestonePlan {
+    face: u128,
+    revision: u32,
+    items: Vec<Milestone>,
+}
+
+impl MilestonePlan {
+    pub fn new(face: u128, items: &[(&str, u128)]) -> Result<Self, MilestoneError> {
+        let mut plan = Self {
+            face: 0,
+            revision: 0,
+            items: Vec::new(),
+        };
+        plan.amend(0, face, items)?;
+        Ok(plan)
+    }
+
+    pub fn revision(&self) -> u32 {
+        self.revision
+    }
+
+    pub fn items(&self) -> &[Milestone] {
+        &self.items
+    }
+
+    /// Face not assigned to any milestone. The constructor and `amend` keep the sum within the face.
+    pub fn remainder(&self) -> u128 {
+        self.face - self.items.iter().map(|m| m.amount).sum::<u128>()
+    }
+
+    /// Face not yet accepted by finance.
+    pub fn due(&self) -> u128 {
+        self.face - self.items.iter().map(|m| m.accepted).sum::<u128>()
+    }
+
+    fn next_revision(&self, expected: u32) -> Result<u32, MilestoneError> {
+        if expected != self.revision {
+            return Err(MilestoneError::StaleRevision);
+        }
+        self.revision
+            .checked_add(1)
+            .ok_or(MilestoneError::StaleRevision)
+    }
+
+    /// Replace the face and the full milestone list. Refusal changes nothing.
+    pub fn amend(
+        &mut self,
+        expected_revision: u32,
+        face: u128,
+        items: &[(&str, u128)],
+    ) -> Result<(), MilestoneError> {
+        let revision = self.next_revision(expected_revision)?;
+        if face == 0 {
+            return Err(MilestoneError::InvalidAmount);
+        }
+        let mut next: Vec<Milestone> = Vec::with_capacity(items.len());
+        let mut sum = 0u128;
+        for (id, amount) in items {
+            if *amount == 0 {
+                return Err(MilestoneError::InvalidAmount);
+            }
+            if next.iter().any(|m| m.id == *id) {
+                return Err(MilestoneError::DuplicateMilestone);
+            }
+            sum = sum
+                .checked_add(*amount)
+                .filter(|s| *s <= face)
+                .ok_or(MilestoneError::Overpayment)?;
+            let accepted = self
+                .items
+                .iter()
+                .find(|m| m.id == *id)
+                .map_or(0, |m| m.accepted);
+            next.push(Milestone {
+                id: (*id).to_owned(),
+                amount: *amount,
+                accepted,
+            });
+        }
+        if self
+            .items
+            .iter()
+            .any(|old| old.accepted > 0 && !next.contains(old))
+        {
+            return Err(MilestoneError::AcceptedInstallment);
+        }
+        self.face = face;
+        self.revision = revision;
+        self.items = next;
+        Ok(())
+    }
+
+    /// Record principal finance accepted against one milestone.
+    pub fn accept(
+        &mut self,
+        expected_revision: u32,
+        id: &str,
+        amount: u128,
+    ) -> Result<(), MilestoneError> {
+        let revision = self.next_revision(expected_revision)?;
+        if amount == 0 {
+            return Err(MilestoneError::InvalidAmount);
+        }
+        let m = self
+            .items
+            .iter_mut()
+            .find(|m| m.id == id)
+            .ok_or(MilestoneError::UnknownMilestone)?;
+        m.accepted = m
+            .accepted
+            .checked_add(amount)
+            .filter(|a| *a <= m.amount)
+            .ok_or(MilestoneError::Overpayment)?;
+        self.revision = revision;
+        Ok(())
+    }
+}
