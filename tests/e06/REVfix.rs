@@ -64,6 +64,42 @@ async fn live_pg_revfix_allowance_and_cap_are_consumed_by_commitments() {
 
 #[tokio::test]
 #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_revfix_idempotency_key_survives_the_process() {
+    let a = env(0xe4).await;
+    let (usdc, m) = one_pool_mandate(&a, 0xe4, "1000", "1000").await;
+    let key = a.auth.new_uuid();
+    let send = |e: &Env, s: &Sess, body: Value| {
+        e.http
+            .post(format!("{}/funding-pools", e.base))
+            .header("Origin", ORIGIN)
+            .header("Cookie", &s.cookie)
+            .header(CSRF_HEADER, &s.csrf)
+            .header("idempotency-key", &key)
+            .header("Content-Type", "application/json")
+            .body(body.to_string())
+            .send()
+    };
+    let first = send(&a, &a.op, pool(&usdc, &m)).await.unwrap();
+    assert_eq!(first.status(), 201);
+    // A process that never saw the reply, as after a crash between commit and response.
+    let b = env(0xe4).await;
+    let retry = send(&b, &b.op, pool(&usdc, &m)).await.unwrap();
+    assert_eq!(retry.status(), 409);
+    let mut other = pool(&usdc, &m);
+    other["amount"] = json!("9");
+    assert_eq!(send(&b, &b.op, other).await.unwrap().status(), 409);
+    let mut tx = crate::b08::tx(&a.backend, &a.org, "t").await.expect("tx");
+    let pools: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM orb_funding_pool WHERE treasury_id = $1::uuid")
+            .bind(&a.tre)
+            .fetch_one(&mut *tx)
+            .await
+            .expect("count");
+    assert_eq!(pools, 1);
+}
+
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
 async fn live_pg_revfix_supplier_holds_are_shared_between_instances() {
     let a = env(0xe5).await;
     let (sid, pid) = a.supplier().await;
