@@ -9,6 +9,9 @@ export type R3User = components["schemas"]["User"];
 export type R3Identity = components["schemas"]["Identity"];
 export type R3Prepared = components["schemas"]["Prepared"];
 export type R3Error = components["schemas"]["Error"];
+export type TreasuryMember = components["schemas"]["TreasuryMember"];
+export type TreasuryMemberInput = components["schemas"]["TreasuryMemberInput"];
+export type TreasuryMemberChange = components["schemas"]["TreasuryMemberChange"];
 
 export interface RegisterChallengeRequest {
   readonly wallet: string;
@@ -240,7 +243,7 @@ export class OrbitraR3Client {
   }
 
   async #request<T>(
-    method: "GET" | "POST" | "DELETE",
+    method: "GET" | "POST" | "PUT" | "DELETE",
     apiPath: string,
     opts?: {
       body?: unknown;
@@ -421,6 +424,44 @@ export class OrbitraR3Client {
     const { data } = await this.#request<InvitationSummary>(
       "DELETE",
       `/api/v1/organizations/${safeSegment("orgId", orgId)}/invitations/${safeSegment("invitationId", invitationId)}`,
+      { requiresCsrf: true, mutation }
+    );
+    return data;
+  }
+
+  /** Users narrowed to read-only on this treasury; everyone else keeps the organization role. */
+  async listTreasuryMembers(treasuryId: string): Promise<{ items: TreasuryMember[] }> {
+    const { data } = await this.#request<{ items: TreasuryMember[] }>(
+      "GET",
+      `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/members`
+    );
+    return data;
+  }
+
+  /** Narrows a user to read-only on this treasury. */
+  async putTreasuryMember(
+    treasuryId: string,
+    userId: string,
+    body: TreasuryMemberInput,
+    mutation?: R3MutationOptions
+  ): Promise<TreasuryMemberChange> {
+    const { data } = await this.#request<TreasuryMemberChange>(
+      "PUT",
+      `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/members/${safeSegment("userId", userId)}`,
+      { body, requiresCsrf: true, mutation }
+    );
+    return data;
+  }
+
+  /** Removes the narrowing: the user gets the full organization role back. It does not remove access. */
+  async deleteTreasuryMember(
+    treasuryId: string,
+    userId: string,
+    mutation?: R3MutationOptions
+  ): Promise<TreasuryMemberChange> {
+    const { data } = await this.#request<TreasuryMemberChange>(
+      "DELETE",
+      `/api/v1/treasuries/${safeSegment("treasuryId", treasuryId)}/members/${safeSegment("userId", userId)}`,
       { requiresCsrf: true, mutation }
     );
     return data;

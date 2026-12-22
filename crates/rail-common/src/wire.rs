@@ -494,6 +494,20 @@ pub enum VerifiedReceiptReconciliation {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum TreasuryGrantRole {
+    #[serde(rename = "AUDITOR")]
+    Auditor,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum TreasuryMemberState {
+    #[serde(rename = "AUDITOR")]
+    Auditor,
+    #[serde(rename = "NONE")]
+    None,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Organization {
     pub id: Id,
@@ -1784,4 +1798,28 @@ pub struct LinkAccountChallengeRequest {
     pub org_id: Id,
     pub wallet: Address,
     pub kind: ProofKind,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TreasuryMember {
+    #[serde(rename = "userId")]
+    pub user_id: Id,
+    pub role: TreasuryGrantRole,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TreasuryMemberInput {
+    pub role: TreasuryGrantRole,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TreasuryMemberChange {
+    #[serde(rename = "userId")]
+    pub user_id: Id,
+    pub role: TreasuryMemberState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Flag>,
 }

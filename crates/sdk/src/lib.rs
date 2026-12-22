@@ -25,6 +25,7 @@ pub fn foundation_status() -> Result<(), DomainError> {
 pub enum HttpMethod {
     Get,
     Post,
+    Put,
     Delete,
 }
 
@@ -33,13 +34,14 @@ impl HttpMethod {
         match self {
             Self::Get => "GET",
             Self::Post => "POST",
+            Self::Put => "PUT",
             Self::Delete => "DELETE",
         }
     }
 }
 
 /// Public SDK method-set version (R4). Bump on any breaking change to a public method or typed result.
-pub const SDK_API_VERSION: &str = "1.1.0";
+pub const SDK_API_VERSION: &str = "1.2.0";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FailureKind {
@@ -847,7 +849,7 @@ impl<T: Transport> Client<T> {
 
         let max_retries = match method {
             HttpMethod::Get => self.max_get_retries,
-            HttpMethod::Post | HttpMethod::Delete => 0,
+            HttpMethod::Post | HttpMethod::Put | HttpMethod::Delete => 0,
         };
 
         for attempt in 0..=max_retries {
