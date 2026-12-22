@@ -1,0 +1,19 @@
+{
+  "case": "V-EVD-13",
+  "packet": "A68",
+  "product_sha": "887af6268def1c58eaec636ed96181585fc09dd5",
+  "level": "local boundary (HTTP + live PostgreSQL 17)",
+  "tests": [
+    "e06_d_tests::a66::evd_13_share_strips_private_evidence_and_denies_expired_revoked_and_guessed",
+    "e06_d_tests::a68_share_pg_tests::live_pg_a68_share_lookup_exact_digest_expiry_revoke"
+  ],
+  "assertions": {
+    "shared_bytes_and_headers_searched_for": ["invoice number", "attachment digest", "invoice/supplier/intent/treasury/org ids", "source and destination tx hashes", "message id", "beneficiary wallet", "actor ids", "consent id", "explorer names and URLs"],
+    "found": 0,
+    "denied_with_identical_404": ["unguessed receipt id", "wrong token", "other share's token", "short token", "non-uuid id", "expired (+1s past expiresAt)", "revoked"],
+    "authority": {"anonymous_create": 401, "auditor_create": 403, "admin_create": 403, "unknown_intent": 404, "stale_digest": 409, "past_or_over_30d_expiry": 400, "revoke_repeat": 200, "revoke_unknown": 404},
+    "postgres": "public lookup requires exact receipt id and token digest; runtime role reads 0 rows without orbitra.org; revoke scoped to treasury; expiry exclusive"
+  },
+  "disclosure": "X-Orbitra-Disclosure header: underlying transfer stays visible on its public chain",
+  "result": "PASS locally; separate reproduction and C2 CI pending"
+}
