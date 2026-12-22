@@ -993,3 +993,36 @@ mod liq10 {
         assert_eq!(order, ["c", "b", "a"]);
     }
 }
+
+mod liq11 {
+    use orbitra_agent::provider_stats::{stats, Outcome, Row, WINDOW_SECS};
+
+    fn r(p: &str, age: u64, o: Outcome, delayed: bool) -> Row {
+        Row { provider: p.into(), submitted_at_secs: 10_000_000 - age, outcome: o, delayed }
+    }
+
+    #[test]
+    fn liq_11_counts_denominator_and_pending_never_success() {
+        let now = 10_000_000;
+        let rows = [
+            r("cctp", 10, Outcome::Delivered, false),
+            r("cctp", 20, Outcome::ActionComplete, true),
+            r("cctp", 30, Outcome::Pending, false),
+            r("cctp", 40, Outcome::Unresolved, true),
+            r("cctp", 50, Outcome::Recovered, false),
+            r("lz", 60, Outcome::Delivered, false),
+        ];
+        let s = stats("cctp", &rows, now);
+        assert_eq!((s.submitted, s.delivered, s.action_complete), (5, 2, 1));
+        assert_eq!((s.delayed, s.unresolved, s.recovered, s.pending), (2, 1, 1, 1));
+        assert_eq!(s.window_secs, WINDOW_SECS);
+        assert!(s.delivered + s.unresolved + s.recovered + s.pending == s.submitted);
+    }
+
+    #[test]
+    fn liq_11_rows_outside_30_day_window_excluded() {
+        let now = 10_000_000;
+        let rows = [r("cctp", WINDOW_SECS - 1, Outcome::Delivered, false), r("cctp", WINDOW_SECS, Outcome::Delivered, false)];
+        assert_eq!(stats("cctp", &rows, now).submitted, 1);
+    }
+}

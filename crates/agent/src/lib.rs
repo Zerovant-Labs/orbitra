@@ -1933,3 +1933,62 @@ pub mod compare {
             .collect()
     }
 }
+
+/// R4 LIQ-11: provider reliability counts with explicit window, sample size and denominator.
+pub mod provider_stats {
+    pub const WINDOW_SECS: u64 = 30 * 86_400;
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Outcome {
+        /// Not yet delivered: never counted as success.
+        Pending,
+        Delivered,
+        ActionComplete,
+        Unresolved,
+        Recovered,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Row {
+        pub provider: String,
+        pub submitted_at_secs: u64,
+        pub outcome: Outcome,
+        pub delayed: bool,
+    }
+
+    #[derive(Clone, Debug, Default, Eq, PartialEq)]
+    pub struct Stats {
+        pub window_secs: u64,
+        /// Denominator: every submission in the window, whatever its outcome.
+        pub submitted: u64,
+        pub delivered: u64,
+        pub action_complete: u64,
+        pub delayed: u64,
+        pub unresolved: u64,
+        pub recovered: u64,
+        pub pending: u64,
+    }
+
+    pub fn stats(provider: &str, rows: &[Row], now_secs: u64) -> Stats {
+        let mut s = Stats { window_secs: WINDOW_SECS, ..Stats::default() };
+        for r in rows.iter().filter(|r| {
+            r.provider == provider && r.submitted_at_secs <= now_secs && now_secs - r.submitted_at_secs < WINDOW_SECS
+        }) {
+            s.submitted += 1;
+            if r.delayed {
+                s.delayed += 1;
+            }
+            match r.outcome {
+                Outcome::Pending => s.pending += 1,
+                Outcome::Delivered => s.delivered += 1,
+                Outcome::ActionComplete => {
+                    s.delivered += 1;
+                    s.action_complete += 1;
+                }
+                Outcome::Unresolved => s.unresolved += 1,
+                Outcome::Recovered => s.recovered += 1,
+            }
+        }
+        s
+    }
+}
