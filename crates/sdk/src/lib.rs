@@ -36,6 +36,21 @@ impl HttpMethod {
     }
 }
 
+/// Public SDK method-set version (R4). Bump on any breaking change to a public method or typed result.
+pub const SDK_API_VERSION: &str = "1.1.0";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FailureKind {
+    /// Quote or observation expired: re-quote.
+    Stale,
+    /// Rejected by policy or authority: do not retry unchanged.
+    Denied,
+    /// Outcome unknown or evidence incomplete: never treat as success or failure; reconcile.
+    Incomplete,
+    Unavailable,
+    Other,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HttpRequest {
     pub method: HttpMethod,
@@ -128,6 +143,22 @@ impl OrbitraError {
 
     pub fn is_unavailable(&self) -> bool {
         self.status == 503 || self.error.code == ErrorCode::DependencyUnavailable
+    }
+
+    /// Coarse typed outcome so callers can branch without matching every wire code.
+    pub fn kind(&self) -> FailureKind {
+        match self.error.code {
+            ErrorCode::StaleQuote | ErrorCode::PayeeStale => FailureKind::Stale,
+            ErrorCode::PolicyDenied
+            | ErrorCode::Forbidden
+            | ErrorCode::UnsupportedRoute
+            | ErrorCode::DutyConflict => FailureKind::Denied,
+            ErrorCode::EvidenceIncomplete
+            | ErrorCode::AcceptancePending
+            | ErrorCode::SubmissionUnknown => FailureKind::Incomplete,
+            ErrorCode::DependencyUnavailable | ErrorCode::RateLimited => FailureKind::Unavailable,
+            _ => FailureKind::Other,
+        }
     }
 }
 

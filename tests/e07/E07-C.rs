@@ -1119,3 +1119,29 @@ mod agt11 {
         assert!(authorize("propose_transfer", &[("memo", "../../.env")]).is_err());
     }
 }
+
+mod rel15 {
+    use orbitra_rail_common::{Error, ErrorCode};
+    use orbitra_sdk::{FailureKind, OrbitraError, SDK_API_VERSION};
+
+    fn err(status: u16, code: ErrorCode) -> OrbitraError {
+        OrbitraError::new(status, Error { code, message: "m".into(), next_step: "n".into(), retryable: false, trace_id: "t".into() })
+    }
+
+    #[test]
+    fn rel_15_typed_stale_denied_incomplete_match_api_codes() {
+        assert_eq!(err(409, ErrorCode::StaleQuote).kind(), FailureKind::Stale);
+        assert_eq!(err(422, ErrorCode::PolicyDenied).kind(), FailureKind::Denied);
+        assert_eq!(err(403, ErrorCode::Forbidden).kind(), FailureKind::Denied);
+        assert_eq!(err(409, ErrorCode::EvidenceIncomplete).kind(), FailureKind::Incomplete);
+        assert_eq!(err(202, ErrorCode::SubmissionUnknown).kind(), FailureKind::Incomplete);
+        assert_eq!(err(503, ErrorCode::DependencyUnavailable).kind(), FailureKind::Unavailable);
+        assert_eq!(err(500, ErrorCode::Internal).kind(), FailureKind::Other);
+    }
+
+    #[test]
+    fn rel_15_rust_and_ts_versions_agree() {
+        let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../packages/sdk/src/index.ts")).unwrap();
+        assert!(ts.contains(&format!("SDK_API_VERSION = \"{SDK_API_VERSION}\"")));
+    }
+}

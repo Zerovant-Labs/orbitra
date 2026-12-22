@@ -1,0 +1,24 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "task": "REL15",
+  "case": "REL-15",
+  "result": "PASS (local only)",
+  "status": "local only, TRIAL pending, no live proof",
+  "tests": [
+    "rel_15_typed_stale_denied_incomplete_match_api_codes",
+    "rel_15_rust_and_ts_versions_agree"
+  ],
+  "expected": "versioned SDK method set (1.1.0) with typed stale/denied/incomplete failure classification in Rust and TS",
+  "mutationCheck": "2 mutants killed (stale mapping, version drift)",
+  "commands": [
+    "cargo test -p orbitra-sdk --test e07_suite"
+  ],
+  "unavailable": [
+    "integrated API/live proof",
+    "separate peer reproduction (E01)",
+    "CI C2 gate on final candidate"
+  ],
+  "migration": "additive only; old readers unchanged",
+  "note": "existing quickstart test already runs proposal->receipt in Rust and TS (node strip-types); typed failures classified from wire ErrorCode only, not exercised through a live API; pnpm typecheck unavailable (no node_modules)"
+}

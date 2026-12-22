@@ -2104,3 +2104,31 @@ export function assertWithinAllowance(remaining: string, amount: string): void {
     throw new Error(`Agent allowance exceeded: requested ${amount}, remaining ${remaining}.`);
   }
 }
+
+/** Public SDK method-set version (R4); mirrors SDK_API_VERSION in orbitra-sdk. */
+export const SDK_API_VERSION = "1.1.0";
+
+export type FailureKind = "stale" | "denied" | "incomplete" | "unavailable" | "other";
+
+/** Typed failure classification; mirrors OrbitraError::kind() in the Rust SDK. */
+export function failureKind(code: string): FailureKind {
+  switch (code) {
+    case "STALE_QUOTE":
+    case "PAYEE_STALE":
+      return "stale";
+    case "POLICY_DENIED":
+    case "FORBIDDEN":
+    case "UNSUPPORTED_ROUTE":
+    case "DUTY_CONFLICT":
+      return "denied";
+    case "EVIDENCE_INCOMPLETE":
+    case "ACCEPTANCE_PENDING":
+    case "SUBMISSION_UNKNOWN":
+      return "incomplete";
+    case "DEPENDENCY_UNAVAILABLE":
+    case "RATE_LIMITED":
+      return "unavailable";
+    default:
+      return "other";
+  }
+}

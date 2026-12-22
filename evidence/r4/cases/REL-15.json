@@ -1,0 +1,10 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "case": "REL-15",
+  "result": "PASS (local sim)",
+  "test": "rel_15_typed_stale_denied_incomplete_match_api_codes,rel_15_rust_and_ts_versions_agree",
+  "expected": "versioned SDK method set (1.1.0) with typed stale/denied/incomplete failure classification in Rust and TS",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; no live proof."
+}
