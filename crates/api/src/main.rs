@@ -3169,6 +3169,20 @@ fn sync_auth_from_backend(auth: &AuthState, backend: &BackendState) -> (usize, u
     (s.orgs.len(), s.users.len(), s.treasuries.len())
 }
 
+/// Sends nothing until a database and the webhook secret key are configured.
+fn spawn_webhook_sender(auth: &AuthState, backend: &BackendState) {
+    if backend.pg.is_none() {
+        return;
+    }
+    let (auth, backend) = (auth.clone(), backend.clone());
+    tokio::spawn(async move {
+        loop {
+            c04::send_due(&c04::PublicNet, &auth, &backend).await;
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        }
+    });
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mode_raw = std::env::var("ORBITRA_MODE").unwrap_or_else(|_| "LOCAL".into());
@@ -3204,6 +3218,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             auth.set_ready(true);
+            spawn_webhook_sender(&auth, &backend);
             let app = router_with_backend(auth, Some(backend));
             axum::serve(listener, app).await?;
         }
@@ -3254,6 +3269,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 auth_treasuries
             );
             auth.set_ready(true);
+            spawn_webhook_sender(&auth, &backend);
             let app = router_with_backend(auth, Some(backend));
             axum::serve(listener, app).await?;
         }

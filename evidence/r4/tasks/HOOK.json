@@ -1,0 +1,33 @@
+{
+  "task": "HOOK",
+  "lane": "E06",
+  "decision": "D-079(d)",
+  "requirement": "REL-14",
+  "mode": "LOCAL",
+  "status": "LOCAL_ONLY_VERIFICATION_PENDING",
+  "liveProof": false,
+  "note": "tested with a local network double only; no external request was made and no external endpoint received a delivery",
+  "built": [
+    "sender loop in the API process, every 5 s, when a database and ORBITRA_WEBHOOK_SECRET_KEY are configured",
+    "60 s lease on next_at under the organization lock; at-least-once delivery",
+    "signed at send time; 30-day backoff and dead-letter; attempts and last status recorded",
+    "server probe on the verify route (LOCAL loopback may still relay the answer)",
+    "public-address check on every fresh DNS answer, pinned connection, no redirects, no proxy"
+  ],
+  "limits": [
+    "one request at a time, 100 per organization per pass",
+    "attempt history is a counter and last status, not one row per attempt",
+    "PublicNet (real DNS and HTTPS) has no automated test",
+    "apps/web typecheck and e2e not run",
+    "/capabilities still reports webhooks: false"
+  ],
+  "migration": "none",
+  "checks": {
+    "cargo fmt": "applied",
+    "cargo clippy -p orbitra-api --all-targets -D warnings": "pass",
+    "cargo test -p orbitra-api": "173 passed, 57 ignored",
+    "scripts/test-db.sh": "pass, 57 live PostgreSQL api tests including both webhook tests",
+    "scripts/restore-check.sh": "pass, 107/107 tables",
+    "scripts/verify-worker.sh E06": "pass"
+  }
+}

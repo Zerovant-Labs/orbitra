@@ -45,5 +45,5 @@ R4 code is not released or deployed, has no live proof and has no independent re
 
 - No example has run on a clean host. Sandbox isolation is not verified.
 - CCTP burn observation cannot see outflows made by signers outside Orbitra preparations. Without a pre-burn snapshot it stays pending.
-- Webhooks are stored but never delivered.
+- Webhooks are delivered at least once to verified HTTPS endpoints, one request at a time, only when `ORBITRA_WEBHOOK_SECRET_KEY` is set. Tested against a local test double only; no external endpoint has received one.
 - Migration `0029` erases plaintext webhook secrets and disables those endpoints. Register them again.

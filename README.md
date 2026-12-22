@@ -270,7 +270,7 @@ Legend: **Contract** = on-chain code in this repo; **API** = route in `crates/ap
 | Inbound CCTP USDC funding (assisted) | Yes | Yes | Yes | `L02`; `L-R3-05` `PENDING` |
 | Outbound LayerZero OFT (`ORBLZ`) & Axelar ITS (`ORBAX`) | Yes | Yes | Yes | `L06`, `L07`; `L-R3-06`/`L-R3-07` `PENDING` |
 | Ledger, audit events, reports, PostgreSQL reconciliation | n/a | Yes (`38` forced-RLS tables) | Yes | `L08`; `L-R3-12` `PENDING` |
-| Webhook subscriptions | n/a | R4: registration only, never delivered (`/capabilities` reports `webhooks: false`) | No | None (local only) |
+| Webhook subscriptions | n/a | R4: signed delivery, tested with a local double only (`/capabilities` still reports `webhooks: false`) | No | None (local only) |
 | Orbitra CLI | No | No | No | Not provided. Use SDKs, `examples/`, `stellar` CLI and `scripts/testnet/` |
 | Autonomous agent dispatch | No | No | No | Not supported |
 

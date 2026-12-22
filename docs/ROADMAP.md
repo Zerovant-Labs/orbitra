@@ -32,7 +32,7 @@ Every row is verified locally or with fixtures only. None has live proof, indepe
 | Routing | `/app/routing` | Outcome counts only. Delivery time is not measured. |
 | Qualifications | `/app/qualifications` | Blocked: no approved netting protocol (D-076) and no corridor evidence. No netting or atomic FX claim. |
 | Agent tools, funding, forecasts | `/app/agent-tools`, `/app/funding`, `/app/forecasts` | Proposals and forecasts are advisory. |
-| Webhooks | none | Endpoints are stored and secrets sealed. No delivery is ever sent. |
+| Webhooks | none | Signed delivery with 30-day retry and endpoint probe. Tested with a local double only; no external delivery proof. |
 | Incidents | `/app/incidents` | The server has no incident routes. |
 
 ## Candidate next steps (hypotheses)

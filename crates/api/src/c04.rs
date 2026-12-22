@@ -7,6 +7,7 @@ use crate::auth::{ct_eq, hex_lower, hmac_sha256};
 use crate::b08::{digest, signed_by};
 use ed25519_dalek::VerifyingKey;
 use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
 
 // ---- B2B-11: recurring proposals ----------------------------------------------------------------
@@ -2017,7 +2018,7 @@ async fn erp_object(
     Ok(c.reply(StatusCode::OK, view_json(&view)))
 }
 
-// ---- webhooks: stored, signed, never sent by this release ----
+// ---- webhooks: stored sealed, signed, sent by `send_due` ----
 
 /// Binds a sealed secret to its own row, so it cannot be moved to another endpoint.
 fn secret_aad(org: &str, endpoint: &str) -> Aad<Vec<u8>> {
@@ -2124,12 +2125,178 @@ async fn enqueue(
     Ok(())
 }
 
-/// Record the result of one attempt and, when it will be retried, sign the next one. For the sender
-/// that a later release adds; nothing calls it over HTTP. `None` status is a transport failure.
-/// Returns false when no attempt was due.
-pub(crate) async fn record_attempt(
+/// Longer than the DNS and HTTP timeouts together, so a live holder always finishes inside it.
+const LEASE_SECS: u64 = 60;
+const DNS_TIMEOUT_SECS: u64 = 5;
+const ANSWER_LIMIT: usize = 1024;
+
+/// The outbound network. Tests replace it; nothing else decides which address is allowed.
+pub(crate) trait Net: Send + Sync {
+    fn resolve(&self, host: &str) -> impl Future<Output = Vec<IpAddr>> + Send;
+    /// Status and the start of the body. `None` is a transport failure.
+    fn post(
+        &self,
+        host: &str,
+        addr: SocketAddr,
+        url: &str,
+        headers: [(&'static str, String); 4],
+        body: String,
+    ) -> impl Future<Output = Option<(u16, String)>> + Send;
+}
+
+pub(crate) struct PublicNet;
+
+impl Net for PublicNet {
+    async fn resolve(&self, host: &str) -> Vec<IpAddr> {
+        let lookup = tokio::time::timeout(
+            std::time::Duration::from_secs(DNS_TIMEOUT_SECS),
+            tokio::net::lookup_host((host, 443)),
+        );
+        match lookup.await {
+            Ok(Ok(found)) => found.map(|a| a.ip()).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    async fn post(
+        &self,
+        host: &str,
+        addr: SocketAddr,
+        url: &str,
+        headers: [(&'static str, String); 4],
+        body: String,
+    ) -> Option<(u16, String)> {
+        // The error is dropped on purpose: it prints the URL, which may hold a token.
+        let mut req = pinned_client(host, addr).ok()?.post(url).body(body);
+        for (name, value) in headers {
+            req = req.header(name, value);
+        }
+        let mut res = req.send().await.ok()?;
+        let status = res.status().as_u16();
+        let mut answer = Vec::new();
+        while answer.len() < ANSWER_LIMIT {
+            let Ok(Some(chunk)) = res.chunk().await else {
+                break;
+            };
+            answer.extend_from_slice(&chunk[..chunk.len().min(ANSWER_LIMIT - answer.len())]);
+        }
+        Some((status, String::from_utf8_lossy(&answer).into_owned()))
+    }
+}
+
+fn signed_headers(
+    e: &Endpoint,
+    id: &str,
+    timestamp: u64,
+    body: &[u8],
+) -> [(&'static str, String); 4] {
+    [
+        ("content-type", "application/json".to_owned()),
+        ("orbitra-webhook-id", id.to_owned()),
+        ("orbitra-webhook-timestamp", timestamp.to_string()),
+        ("orbitra-webhook-signature", e.sign(id, timestamp, body)),
+    ]
+}
+
+/// One signed POST to a fresh, public resolution of the endpoint. No redirect is followed.
+async fn call<N: Net>(
+    net: &N,
+    e: &Endpoint,
+    id: &str,
+    now: u64,
+    body: String,
+) -> Option<(u16, String)> {
+    let ips = net.resolve(&e.host).await;
+    let addr = pin(&ips).ok()?;
+    let headers = signed_headers(e, id, now, body.as_bytes());
+    net.post(&e.host, addr, &e.url, headers, body).await
+}
+
+/// Ask the URL itself to answer the registration challenge.
+pub(crate) async fn probe<N: Net>(net: &N, e: &mut Endpoint, id: &str, now: u64) -> bool {
+    let body = json!({"type": "webhook.verification", "endpointId": id,
+                      "challenge": hex_lower(&e.challenge)})
+    .to_string();
+    match call(net, e, id, now, body).await {
+        Some((status, answer)) => e.verify_ownership(status, &answer, now).is_ok(),
+        None => false,
+    }
+}
+
+struct Claimed {
+    id: String,
+    url: String,
+    body: String,
+    created_at: u64,
+    secret: Option<[u8; 32]>,
+}
+
+/// Lease the oldest due delivery by pushing `next_at` past the attempt. The organization lock held by
+/// `tx` makes the claim exclusive between instances, and a crashed holder's row comes due again.
+async fn claim(
     backend: &BackendState,
     key: &[u8; 32],
+    org: &str,
+    now: u64,
+    t: &str,
+) -> Result<Option<Claimed>, ApiError> {
+    let mut tx = tx(backend, org, t).await?;
+    let Some(r) = db(
+        sqlx::query(
+            "SELECT d.id::text AS id, d.body, d.created_at, e.url, e.secret, e.id::text AS endpoint \
+             FROM orb_webhook_delivery d JOIN orb_webhook_endpoint e \
+             ON e.org_id = d.org_id AND e.id = d.endpoint_id \
+             WHERE d.org_id = $1::uuid AND d.state = 'PENDING' AND d.next_at <= $2 \
+             AND e.verified_at IS NOT NULL AND e.disabled_at IS NULL \
+             ORDER BY d.next_at, d.id LIMIT 1",
+        )
+        .bind(org)
+        .bind(secs(now, t)?)
+        .fetch_optional(&mut *tx)
+        .await,
+        t,
+    )?
+    else {
+        return Ok(None);
+    };
+    let c = Claimed {
+        id: r.get("id"),
+        url: r.get("url"),
+        body: r.get("body"),
+        created_at: r.get::<i64, _>("created_at") as u64,
+        secret: open_secret(
+            key,
+            org,
+            &r.get::<String, _>("endpoint"),
+            &r.get::<String, _>("secret"),
+        ),
+    };
+    // Each attempt is stored with its own timestamp, so a receiver can tell a retry from a replay.
+    let sig = c
+        .secret
+        .map(|s| signature(&s, &c.id, now, c.body.as_bytes()));
+    db(
+        sqlx::query(
+            "UPDATE orb_webhook_delivery SET next_at = $3, signed_at = COALESCE($4, signed_at), \
+             signature = COALESCE($5, signature) WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org)
+        .bind(&c.id)
+        .bind(secs(now + LEASE_SECS, t)?)
+        .bind(sig.is_some().then(|| secs(now, t)).transpose()?)
+        .bind(sig)
+        .execute(&mut *tx)
+        .await,
+        t,
+    )?;
+    db(tx.commit().await, t)?;
+    Ok(Some(c))
+}
+
+/// Record the result of the attempt the caller leased. `None` status is a transport failure or a
+/// refused address. Returns false when no attempt was counted: finished, or past the retry window.
+pub(crate) async fn record_attempt(
+    backend: &BackendState,
     org: &str,
     delivery_id: &str,
     status: Option<u16>,
@@ -2139,10 +2306,8 @@ pub(crate) async fn record_attempt(
     let mut tx = tx(backend, org, t).await?;
     let r = db(
         sqlx::query(
-            "SELECT d.created_at, d.attempts, d.state, d.next_at, d.body, e.secret, e.id::text AS endpoint \
-             FROM orb_webhook_delivery d JOIN orb_webhook_endpoint e \
-             ON e.org_id = d.org_id AND e.id = d.endpoint_id \
-             WHERE d.org_id = $1::uuid AND d.id = $2::uuid AND e.disabled_at IS NULL",
+            "SELECT created_at, attempts, state FROM orb_webhook_delivery \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
         )
         .bind(org)
         .bind(delivery_id)
@@ -2151,17 +2316,13 @@ pub(crate) async fn record_attempt(
         t,
     )?
     .ok_or_else(|| ApiError::not_found(t))?;
-    let state = match r.get::<String, _>("state").as_str() {
-        "PENDING" => DeliveryState::Pending {
-            next_at: r.get::<Option<i64>, _>("next_at").unwrap_or(i64::MAX) as u64,
-        },
-        "DELIVERED" => DeliveryState::Delivered,
-        _ => DeliveryState::DeadLetter,
-    };
+    if r.get::<String, _>("state") != "PENDING" {
+        return Ok(false);
+    }
     let mut d = Delivery {
         created_at: r.get::<i64, _>("created_at") as u64,
         attempts: r.get::<i32, _>("attempts") as u32,
-        state,
+        state: DeliveryState::Pending { next_at: now },
     };
     let due = d.due(now);
     if due {
@@ -2172,26 +2333,10 @@ pub(crate) async fn record_attempt(
         DeliveryState::Delivered => ("DELIVERED", None),
         DeliveryState::DeadLetter => ("DEAD_LETTER", None),
     };
-    let secret = open_secret(
-        key,
-        org,
-        &r.get::<String, _>("endpoint"),
-        &r.get::<String, _>("secret"),
-    )
-    .ok_or_else(|| stored(t))?;
-    let body: String = r.get("body");
-    // The retry carries its own timestamp, so a receiver can tell it from a replay.
-    let resign = next_at.map(|at| {
-        (
-            at,
-            signature(&secret, delivery_id, at as u64, body.as_bytes()),
-        )
-    });
     db(
         sqlx::query(
             "UPDATE orb_webhook_delivery SET attempts = $3, state = $4, next_at = $5, \
-             last_status = COALESCE($6, last_status), signed_at = COALESCE($7, signed_at), \
-             signature = COALESCE($8, signature) WHERE org_id = $1::uuid AND id = $2::uuid",
+             last_status = COALESCE($6, last_status) WHERE org_id = $1::uuid AND id = $2::uuid",
         )
         .bind(org)
         .bind(delivery_id)
@@ -2199,14 +2344,60 @@ pub(crate) async fn record_attempt(
         .bind(name)
         .bind(next_at)
         .bind(status.filter(|_| due).map(i32::from))
-        .bind(resign.as_ref().map(|r| r.0))
-        .bind(resign.as_ref().map(|r| r.1.clone()))
         .execute(&mut *tx)
         .await,
         t,
     )?;
     db(tx.commit().await, t)?;
     Ok(due)
+}
+
+/// Send what is due for every organization. Delivery is at least once. Returns the requests made.
+// shortcut: one request at a time, 100 per organization per pass. Send concurrently when slow
+// endpoints delay others.
+pub(crate) async fn send_due<N: Net>(net: &N, auth: &AuthState, backend: &BackendState) -> usize {
+    let Some(key) = auth.webhook_key() else {
+        return 0;
+    };
+    let mut sent = 0;
+    for org in auth.org_ids() {
+        for _ in 0..100 {
+            let t = auth.next_trace_id();
+            let now = auth.now_secs();
+            let c = match claim(backend, &key, &org, now, &t).await {
+                Ok(Some(c)) => c,
+                Ok(None) => break,
+                Err(_) => {
+                    eprintln!("orbitra-api webhook claim failed trace_id={t}");
+                    break;
+                }
+            };
+            let mut status = None;
+            // Past the window nothing is sent; `record_attempt` dead-letters the row.
+            if now < c.created_at.saturating_add(RETRY_WINDOW_SECS) {
+                // `register` applies the URL rules again to the stored value.
+                if let Some(mut e) = c
+                    .secret
+                    .and_then(|s| Endpoint::register(&c.url, s, [0; 32], now).ok())
+                {
+                    e.verified = true;
+                    sent += 1;
+                    status = call(net, &e, &c.id, now, c.body).await.map(|r| r.0);
+                }
+            }
+            if record_attempt(backend, &org, &c.id, status, auth.now_secs(), &t)
+                .await
+                .is_err()
+            {
+                eprintln!(
+                    "orbitra-api webhook result not stored trace_id={t} delivery={}",
+                    c.id
+                );
+                break;
+            }
+        }
+    }
+    sent
 }
 
 #[derive(Deserialize)]
@@ -2269,8 +2460,8 @@ struct OwnershipInput {
     answer: String,
 }
 
-/// Ownership means the URL itself answers the challenge, which takes an outbound call. This release
-/// makes none, so only a LOCAL loopback deployment accepts an answer relayed by the caller.
+/// Ownership means the URL itself answers the challenge: the server probes it. Only a LOCAL loopback
+/// deployment may instead relay the answer, by sending a non-zero `status`.
 async fn verify_webhook(
     State(state): State<AppState>,
     Path((tre, id)): Path<(String, String)>,
@@ -2294,13 +2485,15 @@ async fn verify_webhook(
         t,
     )?
     .ok_or_else(|| ApiError::not_found(&**t))?;
-    if !crate::suppliers::local_proof_allowed(&c.auth) {
-        return Err(ApiError::dependency_unavailable(&**t));
-    }
+    // Rolled back: no transaction or idempotency claim is held across the network.
+    drop(tx);
     let bytes = |col: &str| unhex::<32>(r.get::<String, _>(col).as_str()).ok_or_else(|| stored(t));
     let mut e = Endpoint {
         url: r.get("url"),
-        host: String::new(),
+        host: reqwest::Url::parse(r.get::<String, _>("url").as_str())
+            .ok()
+            .and_then(|u| u.domain().map(str::to_owned))
+            .ok_or_else(|| stored(t))?,
         secret: open_secret(
             &webhook_key(&c.auth, t)?,
             &c.org,
@@ -2312,8 +2505,13 @@ async fn verify_webhook(
         challenge_expires_at: r.get::<i64, _>("challenge_expires_at") as u64,
         verified: false,
     };
-    e.verify_ownership(b.status, &b.answer, c.now())
-        .map_err(|_| ApiError::invalid_proof(&**t))?;
+    if b.status != 0 && crate::suppliers::local_proof_allowed(&c.auth) {
+        e.verify_ownership(b.status, &b.answer, c.now())
+            .map_err(|_| ApiError::invalid_proof(&**t))?;
+    } else if !probe(&PublicNet, &mut e, &id, c.now()).await {
+        return Err(ApiError::invalid_proof(&**t));
+    }
+    let mut tx = c.tx().await?;
     db(
         sqlx::query(
             "UPDATE orb_webhook_endpoint SET verified_at = COALESCE(verified_at, $3) \
@@ -2410,6 +2608,6 @@ async fn list_deliveries(
         .collect();
     Ok(c.reply(
         StatusCode::OK,
-        json!({"items": items, "sending": "DISABLED"}),
+        json!({"items": items, "sending": if c.auth.webhook_key().is_some() { "ENABLED" } else { "DISABLED" }}),
     ))
 }

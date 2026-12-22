@@ -3,7 +3,10 @@
 use super::e06_b08_tests::{assert_unavailable, env, key, sign, Env, DUE, NOW};
 use crate::auth::{format_utc_rfc3339, hex_lower};
 use crate::b08::unhex;
-use crate::c04::{event_message, import_message, ownership_answer, ErpStatus};
+use crate::c04::{
+    event_message, import_message, ownership_answer, probe, send_due, Endpoint, ErpStatus, Net,
+    ReplayGuard,
+};
 use crate::treasury::STELLAR_USDC_ASSET_ID;
 use orbitra_rail_common::{
     AccountBinding, Action, BalanceObservation, NetworkId, PolicyState, PolicyVersion, RouteId,
@@ -11,6 +14,8 @@ use orbitra_rail_common::{
 };
 use serde_json::{json, Value};
 use sqlx::Row;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Mutex;
 
 /// A fresh balance and an active two-person policy whose approvers exclude nobody but the maker.
 fn fund(e: &Env) {
@@ -364,7 +369,7 @@ async fn live_pg_c04_webhooks_need_ownership_and_stop_after_thirty_days() {
     )
     .await;
 
-    // An ERP event enqueues one signed delivery; nothing is sent.
+    // An ERP event enqueues one signed delivery; no sender runs here.
     let (erp, _) = key(e.k, 60);
     let public = hex_lower(&erp.verifying_key().to_bytes());
     let v = e
@@ -382,38 +387,29 @@ async fn live_pg_c04_webhooks_need_ownership_and_stop_after_thirty_days() {
     assert_eq!(st, 200, "{v}");
     assert_eq!(
         (v["items"].as_array().map(Vec::len), v["sending"].as_str()),
-        (Some(1), Some("DISABLED"))
+        (Some(1), Some("ENABLED"))
     );
     let id = v["items"][0]["id"].as_str().unwrap().to_owned();
-    let first = v["items"][0]["signature"].clone();
     assert_eq!(e.get(&e.other, &list).await.0, 404);
 
     // Accelerated clock: retries stop inside the 30-day window and dead-letter.
     let (mut now, mut attempts) = (NOW, 0);
     loop {
-        let due =
-            crate::c04::record_attempt(&e.backend, &[7; 32], &e.org, &id, Some(500), now, "t")
-                .await
-                .unwrap();
+        let due = crate::c04::record_attempt(&e.backend, &e.org, &id, Some(500), now, "t")
+            .await
+            .unwrap();
         if !due {
             break;
         }
         attempts += 1;
         let mut tx = crate::b08::tx(&e.backend, &e.org, "t").await.unwrap();
-        let r = sqlx::query(
-            "SELECT state, next_at, signature FROM orb_webhook_delivery WHERE id = $1::uuid",
-        )
-        .bind(&id)
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+        let r = sqlx::query("SELECT state, next_at FROM orb_webhook_delivery WHERE id = $1::uuid")
+            .bind(&id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
         match r.get::<Option<i64>, _>("next_at") {
             Some(at) => {
-                assert_ne!(
-                    json!(r.get::<String, _>("signature")),
-                    first,
-                    "each retry is re-signed"
-                );
                 assert!((at as u64) < NOW + crate::c04::RETRY_WINDOW_SECS);
                 now = at as u64;
             }
@@ -426,4 +422,132 @@ async fn live_pg_c04_webhooks_need_ownership_and_stop_after_thirty_days() {
     assert_eq!(v["items"][0]["state"], json!("DEAD_LETTER"), "{v}");
     let (st, v) = e.send(reqwest::Method::DELETE, &e.admin, &hook, None).await;
     assert_eq!(st, 200, "{v}");
+}
+
+type Sent = (SocketAddr, String, [(&'static str, String); 4], String);
+
+/// Stands in for DNS and the receiver. Nothing leaves the process.
+#[derive(Default)]
+struct Double {
+    ips: Mutex<Vec<IpAddr>>,
+    replies: Mutex<Vec<(u16, String)>>,
+    sent: Mutex<Vec<Sent>>,
+}
+
+impl Net for Double {
+    async fn resolve(&self, _: &str) -> Vec<IpAddr> {
+        self.ips.lock().unwrap().clone()
+    }
+
+    async fn post(
+        &self,
+        _: &str,
+        addr: SocketAddr,
+        url: &str,
+        headers: [(&'static str, String); 4],
+        body: String,
+    ) -> Option<(u16, String)> {
+        self.sent
+            .lock()
+            .unwrap()
+            .push((addr, url.to_owned(), headers, body));
+        tokio::task::yield_now().await;
+        self.replies.lock().unwrap().pop()
+    }
+}
+
+#[tokio::test]
+async fn c04_webhook_probe_needs_the_answer_from_a_public_address() {
+    let (secret, challenge) = ([3; 32], [4; 32]);
+    let endpoint =
+        || Endpoint::register("https://hooks.example.com/x", secret, challenge, NOW).unwrap();
+    let net = Double::default();
+    for ips in [
+        vec![],
+        vec!["127.0.0.1"],
+        vec!["169.254.169.254"],
+        vec!["93.184.216.34", "10.0.0.1"],
+        vec!["::1"],
+    ] {
+        *net.ips.lock().unwrap() = ips.iter().map(|i| i.parse().unwrap()).collect();
+        assert!(!probe(&net, &mut endpoint(), "id", NOW).await, "{ips:?}");
+    }
+    assert!(net.sent.lock().unwrap().is_empty(), "nothing was sent");
+
+    *net.ips.lock().unwrap() = vec!["93.184.216.34".parse().unwrap()];
+    for reply in [(302, String::new()), (200, "echo".into())] {
+        net.replies.lock().unwrap().push(reply);
+        assert!(!probe(&net, &mut endpoint(), "id", NOW).await);
+    }
+    net.replies
+        .lock()
+        .unwrap()
+        .push((200, ownership_answer(&secret, &challenge)));
+    assert!(probe(&net, &mut endpoint(), "id", NOW).await);
+}
+
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_c04_webhook_sender_signs_retries_and_sends_once() {
+    let e = env(14).await;
+    e.auth.set_webhook_key_for_test(Some([7; 32]));
+    let url = json!({"url": "https://hooks.example.com/x"});
+    let v = e.ok(&e.admin, "/webhook-endpoints", url).await;
+    let hook = format!("/webhook-endpoints/{}", v["id"].as_str().unwrap());
+    let secret: [u8; 32] = unhex(v["secret"].as_str().unwrap()).unwrap();
+    let challenge: [u8; 32] = unhex(v["challenge"].as_str().unwrap()).unwrap();
+    let answer = json!({"status": 200, "answer": ownership_answer(&secret, &challenge)});
+    e.ok(&e.admin, &format!("{hook}/verify"), answer).await;
+    let (erp, _) = key(e.k, 60);
+    let public = hex_lower(&erp.verifying_key().to_bytes());
+    let v = e
+        .ok(&e.admin, "/erp-connections", json!({"publicKey": public}))
+        .await;
+    let conn = v["id"].as_str().unwrap();
+    let msg = event_message(&e.org, conn, "W-1", 1, ErpStatus::Posted);
+    let event =
+        json!({"externalId": "W-1", "seq": 1, "status": "POSTED", "signature": sign(&erp, &msg)});
+    e.ok(&e.admin, &format!("/erp-connections/{conn}/events"), event)
+        .await;
+    let list = format!("{hook}/deliveries");
+
+    // The name now resolves inside the network: no request, one recorded failed attempt.
+    let net = Double::default();
+    *net.ips.lock().unwrap() = vec!["10.0.0.1".parse().unwrap()];
+    assert_eq!(send_due(&net, &e.auth, &e.backend).await, 1);
+    assert!(net.sent.lock().unwrap().is_empty());
+    let (_, v) = e.get(&e.admin, &list).await;
+    assert_eq!(v["items"][0]["attempts"], json!(1), "{v}");
+    assert_eq!(v["items"][0]["state"], json!("PENDING"));
+    assert_eq!(send_due(&net, &e.auth, &e.backend).await, 0, "backoff");
+
+    // Two senders at once: the lease lets one of them send.
+    e.auth.advance_time_secs(60);
+    *net.ips.lock().unwrap() = vec!["93.184.216.34".parse().unwrap()];
+    net.replies.lock().unwrap().push((204, String::new()));
+    let (a, b) = tokio::join!(
+        send_due(&net, &e.auth, &e.backend),
+        send_due(&net, &e.auth, &e.backend)
+    );
+    assert_eq!(a + b, 1);
+    let (addr, to, headers, body) = net.sent.lock().unwrap().pop().unwrap();
+    assert_eq!(addr, "93.184.216.34:443".parse().unwrap());
+    assert_eq!(to, "https://hooks.example.com/x");
+    let [_, (_, id), (_, stamp), (_, sig)] = headers;
+    let now = e.auth.now_secs();
+    assert_eq!(stamp, now.to_string(), "signed at send time");
+    ReplayGuard::default()
+        .check(
+            &secret,
+            &id,
+            stamp.parse().unwrap(),
+            body.as_bytes(),
+            &sig,
+            now,
+        )
+        .expect("receiver accepts");
+    let (_, v) = e.get(&e.admin, &list).await;
+    assert_eq!(v["items"][0]["state"], json!("DELIVERED"), "{v}");
+    assert_eq!(v["items"][0]["lastStatus"], json!(204));
+    assert_eq!(v["items"][0]["signature"], json!(sig));
 }
