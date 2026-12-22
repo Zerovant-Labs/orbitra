@@ -1,0 +1,8 @@
+{
+ "case": "SET-06",
+ "task": "T-SET06",
+ "test": "set06_independent_legs_single_resolution",
+ "result": "pass local (Rust model only)",
+ "local_only": true,
+ "live": false
+}
