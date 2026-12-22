@@ -51,6 +51,19 @@ async fn live_pg_revfix_narrowed_member_cannot_write_even_from_another_instance(
 
 #[tokio::test]
 #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_revfix_allowance_and_cap_are_consumed_by_commitments() {
+    let e = env(0xe2).await;
+    for (seed, cap, allowance) in [(0xe2, "1000", "10"), (0xe3, "10", "1000")] {
+        let (usdc, m) = one_pool_mandate(&e, seed, cap, allowance).await;
+        let (st, v) = e.post(&e.op, "/funding-pools", pool(&usdc, &m)).await;
+        assert_eq!(st, 201, "{v}");
+        let (st, v) = e.post(&e.op, "/funding-pools", pool(&usdc, &m)).await;
+        assert_eq!(st, 409, "cap {cap} allowance {allowance}: {v}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
 async fn live_pg_revfix_supplier_holds_are_shared_between_instances() {
     let a = env(0xe5).await;
     let (sid, pid) = a.supplier().await;
