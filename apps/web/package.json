@@ -25,7 +25,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.test.mjs ../../tests/e08/docs-compose-consistency.test.mjs ../../tests/e08/verify-evidence.test.mjs ../../tests/e08/examples-parity.test.mjs && node --experimental-strip-types --test ../../tests/e08/E08-A.spec.ts ../../tests/e08/E08-B.spec.ts ../../tests/e08/E08-C.spec.ts ../../tests/e08/E08-D.spec.ts ../../tests/e08/E08-E.spec.ts ../../tests/e08/wallet-controller.spec.ts",
+    "test": "node --test test/*.test.mjs ../../tests/e08/docs-compose-consistency.test.mjs ../../tests/e08/verify-evidence.test.mjs ../../tests/e08/examples-parity.test.mjs && node --experimental-strip-types --test ../../tests/e08/E08-A.spec.ts ../../tests/e08/E08-B.spec.ts ../../tests/e08/E08-C.spec.ts ../../tests/e08/E08-D.spec.ts ../../tests/e08/E08-E.spec.ts ../../tests/e08/wallet-controller.spec.ts ../../tests/e08/incidents.spec.ts",
     "test:e2e": "node ../../tests/e08/playwright-e2e.mjs"
   }
 }

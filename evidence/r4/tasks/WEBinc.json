@@ -1,0 +1,7 @@
+{"task":"WEBinc","mode":"LOCAL","branch":"work/WEBinc/g1",
+"changedPaths":["apps/web/app/app/incidents/page.tsx","apps/web/src/ui/views/incidents.tsx","apps/web/src/incidents.ts","apps/web/src/session.ts","apps/web/package.json","tests/e08/incidents.spec.ts","tests/e08/E08-D.spec.ts","evidence/r4/tasks/WEBinc.json"],
+"commands":[
+{"cmd":"pnpm --filter @orbitra/web typecheck","result":"pass"},
+{"cmd":"bash scripts/verify-worker.sh E08","result":"exit 0 (typecheck, build, tests)"}],
+"unavailable":["live API run against a real incidents endpoint","browser walkthrough","C2 CI"],
+"openItems":["web uses OrbitraSessionClient.listIncidents (existing client pattern), not packages/sdk","empty list copy retained: not evidence of no incidents"]}

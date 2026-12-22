@@ -12,6 +12,7 @@ import { SCREEN_STATES } from "./client";
 
 export type Ack = components["schemas"]["Ack"];
 export type AccountBinding = components["schemas"]["AccountBinding"];
+export type Incident = components["schemas"]["Incident"];
 export type AgentProposal = components["schemas"]["AgentProposal"];
 export type ApprovalRequest = components["schemas"]["ApprovalRequest"];
 export type AuditEvent = components["schemas"]["AuditEvent"];
@@ -1133,6 +1134,18 @@ export class OrbitraSessionClient {
     const { data } = await this.requestJson<PageResult<AuditEvent>>(
       "GET",
       `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/audit-events${this.pageQuery(cursor, limit)}`
+    );
+    return data;
+  }
+
+  async listIncidents(
+    treasuryId: string,
+    cursor?: string,
+    limit?: number
+  ): Promise<PageResult<Incident>> {
+    const { data } = await this.requestJson<PageResult<Incident>>(
+      "GET",
+      `/api/v1/treasuries/${encodeURIComponent(treasuryId)}/incidents${this.pageQuery(cursor, limit)}`
     );
     return data;
   }
