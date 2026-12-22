@@ -1414,7 +1414,8 @@ fn put_amount(buf: &mut Vec<u8>, v: i128) -> Result<(), IntentError> {
     Ok(())
 }
 
-/// Ordered `ORBITRA/LEGS/1` digest. Does not check position order; see [`IntentV2::deny_reason`].
+/// Ordered `ORBITRA/LEGS/1` digest. Does not check position order (golden fixtures pin the
+/// digest of an unordered set); use [`IntentV2::signable_digest`] or [`IntentV2::deny_reason`].
 pub fn legs_digest(legs: &[IntentLeg]) -> Result<B32, IntentError> {
     let count =
         u8::try_from(legs.len()).map_err(|_| IntentError::InvalidRequest("too many legs"))?;
@@ -1488,6 +1489,22 @@ impl IntentV2 {
         Ok(sha256(&self.preimage()?))
     }
 
+    /// Digest for signing: like [`Self::digest_v2`] but rejects legs not at positions `0..n`,
+    /// so one leg set has exactly one signable encoding.
+    pub fn signable_digest(&self) -> Result<B32, IntentError> {
+        if self
+            .legs
+            .iter()
+            .enumerate()
+            .any(|(i, l)| usize::from(l.position) != i)
+        {
+            return Err(IntentError::InvalidRequest(
+                "legs not in canonical position order",
+            ));
+        }
+        self.digest_v2()
+    }
+
     /// Mechanical pre-dispatch denial, in the order of the reference serializer.
     pub fn deny_reason(
         &self,
@@ -1522,6 +1539,80 @@ impl IntentV2 {
         }
         if &self.base.network_hash != expected_network_hash {
             return Some("INVALID_REQUEST");
+        }
+        self.quote_leg_fee_deny(now)
+    }
+
+    /// Quote freshness, leg and fee consistency. Distinct reasons, checked after the legacy ones.
+    fn quote_leg_fee_deny(&self, now: u64) -> Option<&'static str> {
+        // Quote was issued at `quote_valid_until - max_quote_age`; its age is `now - issued`.
+        if now > self.quote_valid_until {
+            return Some("STALE_QUOTE");
+        }
+        match self.quote_valid_until.checked_sub(self.max_quote_age) {
+            Some(issued)
+                if self.max_quote_age > 0 && now.saturating_sub(issued) <= self.max_quote_age => {}
+            _ => return Some("QUOTE_AGE_EXCEEDED"),
+        }
+        let b = &self.base;
+        let (mut bps_sum, mut fixed_sum) = (0i128, 0i128);
+        for l in &self.legs {
+            if l.value <= 0 {
+                return Some("ZERO_LEG_VALUE");
+            }
+            match (l.network.split(':').next(), l.beneficiary.first()) {
+                (Some("stellar"), Some(2)) | (Some("eip155"), Some(1)) => {}
+                _ => return Some("BENEFICIARY_NETWORK_MISMATCH"),
+            }
+            if l.payee_version_digest == [0; 32] {
+                return Some("PAYEE_DIGEST_MISMATCH");
+            }
+            let acc = if l.allocation_kind == AllocationKind::Bps {
+                &mut bps_sum
+            } else {
+                &mut fixed_sum
+            };
+            match acc.checked_add(l.value) {
+                Some(v) => *acc = v,
+                None => return Some("LEG_SUM_OVERFLOW"),
+            }
+        }
+        if self.payee_version_digest == [0; 32]
+            || (self.legs.len() == 1
+                && self.legs[0].payee_version_digest != self.payee_version_digest)
+        {
+            return Some("PAYEE_DIGEST_MISMATCH");
+        }
+        let any_bps = self
+            .legs
+            .iter()
+            .any(|l| l.allocation_kind == AllocationKind::Bps);
+        if any_bps && bps_sum != 10_000 {
+            return Some("LEG_BPS_SUM");
+        }
+        let provider_plus_sponsor = self
+            .provider_fee_ceiling
+            .checked_add(self.requested_sponsor_fee);
+        let fixed_fees = provider_plus_sponsor.and_then(|f| f.checked_add(fixed_sum));
+        if fixed_fees.is_none_or(|t| t > b.gross) {
+            return Some("LEG_FIXED_EXCEEDS_GROSS");
+        }
+        if provider_plus_sponsor.is_none_or(|f| f > b.fee_cap)
+            || self.requested_sponsor_fee > self.sponsor_ceiling
+        {
+            return Some("FEE_CEILING_EXCEEDED");
+        }
+        let bps_ok = |fee: i128, bps: u16| {
+            fee.checked_mul(10_000)
+                .zip(b.gross.checked_mul(i128::from(bps)))
+                .is_some_and(|(a, c)| a <= c)
+        };
+        if self.sponsor_bps > self.total_fee_bps
+            || self.total_fee_bps > 10_000
+            || !bps_ok(self.requested_sponsor_fee, self.sponsor_bps)
+            || !provider_plus_sponsor.is_some_and(|f| bps_ok(f, self.total_fee_bps))
+        {
+            return Some("FEE_BPS_EXCEEDED");
         }
         None
     }
@@ -1811,6 +1902,138 @@ mod v2_tests {
         for m in muts {
             assert_ne!(m.digest_v2().ok(), Some(d0));
         }
+    }
+
+    #[test]
+    fn quote_leg_and_fee_denials_have_distinct_reasons_at_boundaries() {
+        let base = intent(golden().get("cases").a()[0].get("intent"));
+        let net = base.base.network_hash;
+        let now = base.quote_valid_until - 10;
+        let deny = |m: &IntentV2| m.deny_reason(now, 6, &net);
+        assert_eq!(deny(&base), None);
+        // quote expiry boundary: now == valid_until ok, +1 stale (deadline moved out of the way)
+        let mut m = base.clone();
+        m.base.deadline = u64::MAX;
+        assert_eq!(m.deny_reason(m.quote_valid_until, 6, &net), None);
+        assert_eq!(
+            m.deny_reason(m.quote_valid_until + 1, 6, &net),
+            Some("STALE_QUOTE")
+        );
+        for (name, want, f) in [
+            (
+                "age zero",
+                "QUOTE_AGE_EXCEEDED",
+                Box::new(|m: &mut IntentV2| m.max_quote_age = 0) as Box<dyn Fn(&mut IntentV2)>,
+            ),
+            (
+                "age > valid_until",
+                "QUOTE_AGE_EXCEEDED",
+                Box::new(|m| m.max_quote_age = m.quote_valid_until + 1),
+            ),
+            (
+                "bps under",
+                "LEG_BPS_SUM",
+                Box::new(|m| m.legs[0].value -= 1),
+            ),
+            (
+                "bps over",
+                "LEG_BPS_SUM",
+                Box::new(|m| m.legs[0].value += 1),
+            ),
+            (
+                "zero leg",
+                "ZERO_LEG_VALUE",
+                Box::new(|m| m.legs[2].value = 0),
+            ),
+            (
+                "negative leg",
+                "ZERO_LEG_VALUE",
+                Box::new(|m| m.legs[2].value = -1),
+            ),
+            (
+                "evm kind on stellar net",
+                "BENEFICIARY_NETWORK_MISMATCH",
+                Box::new(|m| m.legs[1].beneficiary = vec![1; 21]),
+            ),
+            (
+                "unknown net",
+                "BENEFICIARY_NETWORK_MISMATCH",
+                Box::new(|m| m.legs[1].network = "solana:x".into()),
+            ),
+            (
+                "zero leg payee",
+                "PAYEE_DIGEST_MISMATCH",
+                Box::new(|m| m.legs[0].payee_version_digest = [0; 32]),
+            ),
+            (
+                "zero top payee",
+                "PAYEE_DIGEST_MISMATCH",
+                Box::new(|m| m.payee_version_digest = [0; 32]),
+            ),
+            (
+                "single leg payee differs",
+                "PAYEE_DIGEST_MISMATCH",
+                Box::new(|m| {
+                    m.legs.truncate(1);
+                    m.legs[0].value = 10_000;
+                }),
+            ),
+            (
+                "fixed over gross",
+                "LEG_FIXED_EXCEEDS_GROSS",
+                Box::new(|m| {
+                    for l in &mut m.legs {
+                        l.allocation_kind = AllocationKind::Fixed;
+                    }
+                    m.legs[0].value = m.base.gross;
+                }),
+            ),
+            (
+                "sponsor over ceiling",
+                "FEE_CEILING_EXCEEDED",
+                Box::new(|m| m.sponsor_ceiling -= 1),
+            ),
+            (
+                "fees over fee_cap",
+                "FEE_CEILING_EXCEEDED",
+                Box::new(|m| m.base.fee_cap -= 1),
+            ),
+            (
+                "sponsor bps > total",
+                "FEE_BPS_EXCEEDED",
+                Box::new(|m| m.sponsor_bps = m.total_fee_bps + 1),
+            ),
+            (
+                "total bps too low",
+                "FEE_BPS_EXCEEDED",
+                Box::new(|m| m.total_fee_bps = 9),
+            ),
+            (
+                "total bps > 10000",
+                "FEE_BPS_EXCEEDED",
+                Box::new(|m| m.total_fee_bps = 10_001),
+            ),
+        ] {
+            let mut m = base.clone();
+            f(&mut m);
+            assert_eq!(deny(&m), Some(want), "{name}");
+        }
+    }
+
+    #[test]
+    fn signable_digest_rejects_unordered_legs() {
+        let g = golden();
+        let cases = g.get("cases").a();
+        let ok = intent(cases[0].get("intent"));
+        assert_eq!(ok.signable_digest().unwrap(), ok.digest_v2().unwrap());
+        let bad = intent(
+            cases
+                .iter()
+                .find(|c| c.get("id").s() == "altered-leg-order")
+                .unwrap()
+                .get("intent"),
+        );
+        assert!(bad.signable_digest().is_err());
     }
 
     #[test]

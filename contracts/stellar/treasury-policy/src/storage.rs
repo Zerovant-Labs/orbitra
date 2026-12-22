@@ -366,13 +366,13 @@ pub trait PolicyBackend {
         Ok(0)
     }
     fn bump_rails_rev(&mut self) -> Result<(), ContractError> {
-        Ok(())
+        Err(ContractError::State) // mutators must be implemented: a silent no-op would hide GOV-09
     }
     fn get_hold_rails_rev(&mut self, _digest: &BytesN<32>) -> Result<Option<u64>, ContractError> {
         Ok(None)
     }
     fn set_hold_rails_rev(&mut self, _digest: &BytesN<32>, _rev: u64) -> Result<(), ContractError> {
-        Ok(())
+        Err(ContractError::State)
     }
 
     // GOV-04/05: guardians may only pause one route. Defaults model a backend with no guardians and no route pauses (legacy).
@@ -380,13 +380,13 @@ pub trait PolicyBackend {
         Ok(Vec::new(self.env()))
     }
     fn set_guardians(&mut self, _guardians: &Vec<Address>) -> Result<(), ContractError> {
-        Ok(())
+        Err(ContractError::State)
     }
     fn route_pause_mask(&self) -> Result<u32, ContractError> {
         Ok(0)
     }
     fn set_route_pause_mask(&mut self, _mask: u32) -> Result<(), ContractError> {
-        Ok(())
+        Err(ContractError::State)
     }
     fn emit_route_pause_changed(&mut self, _route: u32, _paused: bool) {}
 
