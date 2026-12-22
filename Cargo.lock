@@ -1890,6 +1890,7 @@ dependencies = [
  "orbitra-rail-common",
  "reqwest",
  "serde_json",
+ "stellar-xdr",
  "tokio",
 ]
 
