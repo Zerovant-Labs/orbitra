@@ -3931,3 +3931,49 @@ mod evd_b07 {
         assert!(!a.meets_threshold(&[att("k1", 1)], &[1; 32], 1), "threshold below 2 is never accepted");
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_evd_06_stable_payment_id_is_consumed_once_across_provider_versions() {
+    use crate::pg::PaymentOutcome::*;
+    use orbitra_rail_common::Organization;
+    let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL").expect("ORBITRA_TEST_DATABASE_URL");
+    let pg = crate::pg::PgStore::connect(&db_url).await.expect("connect");
+    pg.ensure_schema().await.expect("schema");
+    let (org, other) = ("00000000-0000-4000-8000-0000000e0601", "00000000-0000-4000-8000-0000000e0602");
+    for (o, n) in [(org, "EVD06 A"), (other, "EVD06 B")] {
+        pg.bootstrap_org(&Organization { id: o.into(), name: n.into(), created_at: "2026-12-18T12:00:00Z".into() })
+            .await
+            .expect("org");
+    }
+    let pay = format!("pay-{}", std::process::id());
+    let mut tasks = Vec::new();
+    for v in 0..8 {
+        let (pg, pay) = (pg.clone(), pay.clone());
+        tasks.push(tokio::spawn(async move {
+            pg.consume_payment(org, &pay, "USDC", "1000000", &format!("provider-v{}", v % 3)).await
+        }));
+    }
+    let mut out = Vec::new();
+    for t in tasks {
+        out.push(t.await.expect("join").expect("consume"));
+    }
+    assert_eq!(out.iter().filter(|o| **o == Consumed).count(), 1, "exactly one consumption: {out:?}");
+    assert_eq!(out.iter().filter(|o| **o == Duplicate).count(), 7);
+    // same id, different org: independent
+    assert_eq!(pg.consume_payment(other, &pay, "USDC", "1000000", "provider-v0").await.unwrap(), Consumed);
+    // conflicting amount via another provider version: dispute, first amount kept, nothing new consumed
+    assert_eq!(pg.consume_payment(org, &pay, "USDC", "1000001", "provider-v9").await.unwrap(), Disputed);
+    assert_eq!(pg.consume_payment(org, &pay, "EURC", "1000000", "provider-v9").await.unwrap(), Disputed, "asset mismatch is also a conflict");
+    let mut tx = pg.pool().begin().await.unwrap();
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)").bind(org).execute(&mut *tx).await.unwrap();
+    let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT state, amount::text, conflicting_amount::text FROM orb_payment_consumption WHERE stable_payment_id = $1 AND org_id = $2::uuid",
+    )
+    .bind(&pay)
+    .bind(org)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(rows, vec![("DISPUTED".to_owned(), "1000000".to_owned(), Some("1000001".to_owned()))]);
+}

@@ -1,0 +1,2 @@
+{"case":"V-EVD-06","task":"T-EVD06","level":"local PostgreSQL","liveProof":false,"trialPending":true,
+"assertions":[{"text":"Same stable payment via two provider versions concurrently creates one consumption row. Conflicting amount triggers dispute.","test":"live_pg_evd_06_stable_payment_id_is_consumed_once_across_provider_versions","result":"pass"}]}
