@@ -87,7 +87,9 @@
     "docs/**",
     "infra/web/**",
     "tests/e08/**",
-    "evidence/e08/**"
+    "evidence/e08/**",
+    ".gitleaksignore",
+    "evidence/proof-matrix.json"
   ],
   "jobs": {
     "E01": "critical-policy",
@@ -164,7 +166,9 @@
     "README.md",
     "CHANGELOG.md",
     "CONTRIBUTING.md",
-    "SECURITY.md"
+    "SECURITY.md",
+    ".gitleaksignore",
+    "evidence/proof-matrix.json"
   ],
   "owners": {
     "E01": [
