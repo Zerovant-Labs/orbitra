@@ -870,8 +870,9 @@ fn reserve_inner<B: PolicyBackend>(
     validate_proposer_and_grant_with_backend(backend, &intent, now)?;
 
     let mut valid_approvals: u32 = 0;
+    let admins = backend.get_admins()?;
     for approver in rules.approvers.iter() {
-        if approver == intent.proposer {
+        if approver == intent.proposer || !admins.contains(&approver) {
             continue;
         }
         if let Some(until) = backend.get_approval(&digest, &approver)? {

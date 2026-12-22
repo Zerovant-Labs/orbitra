@@ -4650,3 +4650,27 @@ fn removing_a_pool_member_needs_the_quorum() {
     set(&mut f, &both).unwrap(); // adding a member only tightens
     assert_eq!(set(&mut f, &only), Err(ContractError::Auth));
 }
+
+#[test]
+fn rotated_out_admin_approvals_stop_counting() {
+    let mut f = setup_fixture(2, 30_000_000, 40_000_000, 60_000_000);
+    let deadline = NOW_TS + 120;
+    let held = make_intent(&f, 212, 1_000_000, deadline);
+    let pending = make_intent(&f, 213, 1_000_000, deadline);
+    for i in [&held, &pending] {
+        for a in [f.admin1.clone(), f.admin2.clone()] {
+            call_approve(&mut f.backend, a, i.clone(), deadline).unwrap();
+        }
+    }
+    call_reserve(&mut f.backend, f.operator1.clone(), held.clone()).unwrap();
+    let rotated = Vec::from_array(&f.env, [f.admin1.clone(), make_account(&f.env, 95)]);
+    f.backend.set_admins(&rotated).unwrap();
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), pending),
+        Err(ContractError::Approval)
+    );
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), held),
+        Err(ContractError::Approval)
+    );
+}
