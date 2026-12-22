@@ -1510,6 +1510,12 @@ pub async fn prepare_intent(
             None
         };
 
+        // Mandate gate: a passed hold stays consumed even if a later check refuses this preparation.
+        if body.phase == Phase::Dispatch {
+            let org = &ctx.session.user.org_id;
+            crate::b04::gate_dispatch(backend, org, intent_id, now, trace_id).await?;
+        }
+
         let mut s = backend.store.write().expect("backend write lock");
         let (
             treasury_id,

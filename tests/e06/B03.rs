@@ -16,7 +16,25 @@ const ROUTE: &str = "cctp-sepolia-stellar-usdc-v1";
 const BENEF: &str = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
 
 /// Put intent `k` for `gross` atoms into both instances and the database.
-async fn intent(e: &Env, tag: u32, k: u32, gross: u128, status: Status) -> (String, String) {
+pub(super) async fn intent(
+    e: &Env,
+    tag: u32,
+    k: u32,
+    gross: u128,
+    status: Status,
+) -> (String, String) {
+    intent_by(e, tag, k, gross, status, &e.admin_id).await
+}
+
+/// `intent` with a chosen proposer.
+pub(super) async fn intent_by(
+    e: &Env,
+    tag: u32,
+    k: u32,
+    gross: u128,
+    status: Status,
+    proposer: &str,
+) -> (String, String) {
     let (id, quote_id, policy_id) = (uid(tag, 400 + k), uid(tag, 500 + k), uid(tag, 600));
     let digest = hex32(&crate::auth::sha256(id.as_bytes()));
     for b in &e.backends {
@@ -102,7 +120,7 @@ async fn intent(e: &Env, tag: u32, k: u32, gross: u128, status: Status) -> (Stri
                     treasury_id: e.tre.clone(),
                     quote_id: quote_id.clone(),
                     policy_id: policy_id.clone(),
-                    proposer_id: e.admin_id.clone(),
+                    proposer_id: proposer.to_owned(),
                     nonce: digest.clone(),
                     digest: digest.clone(),
                     deadline: iso(NOW + 3600),
