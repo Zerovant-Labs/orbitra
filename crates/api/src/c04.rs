@@ -819,7 +819,7 @@ impl Delivery {
 
 // ---- C04-service: persistence and routes --------------------------------------------------------
 // Same rules as the B08 service: Postgres only, one advisory lock per organization. Nothing here
-// dispatches a payment, and nothing here sends a webhook: deliveries are stored signed and PENDING.
+// dispatches a payment, and nothing here sends a webhook: deliveries are stored PENDING and signed when sent.
 
 use crate::auth::{ApiError, AuthState, Permission};
 use crate::b08::{db, hash, held, label, secs, tx, unhex, uuid, Call, Tx};
@@ -2068,7 +2068,11 @@ fn webhook_key(auth: &AuthState, t: &str) -> Result<[u8; 32], ApiError> {
         .ok_or_else(|| ApiError::dependency_unavailable(t))
 }
 
-/// Store one signed delivery per verified endpoint of the treasury, in the caller's transaction.
+/// Live endpoints one organization may hold, so one tenant cannot fill the sender.
+pub(crate) const MAX_ENDPOINTS_PER_ORG: i64 = 10;
+
+/// Store one pending delivery per verified endpoint of the treasury, in the caller's transaction.
+/// It is signed when sent, so an unset or rotated webhook key delays it and never drops it.
 async fn enqueue(
     c: &Call,
     tx: &mut Tx,
@@ -2078,7 +2082,7 @@ async fn enqueue(
 ) -> Result<(), ApiError> {
     let endpoints = db(
         sqlx::query(
-            "SELECT id::text AS id, secret FROM orb_webhook_endpoint WHERE org_id = $1::uuid \
+            "SELECT id::text AS id FROM orb_webhook_endpoint WHERE org_id = $1::uuid \
              AND treasury_id = $2::uuid AND verified_at IS NOT NULL AND disabled_at IS NULL",
         )
         .bind(&c.org)
@@ -2088,35 +2092,20 @@ async fn enqueue(
         &c.t,
     )?;
     let body = json!({"type": kind, "data": data}).to_string();
-    let now = c.now();
+    let now = secs(c.now(), &c.t)?;
     for e in endpoints {
-        let endpoint = e.get::<String, _>("id");
-        // An unset or rotated key costs this delivery, never the event that raised it.
-        let Some(secret) = c
-            .auth
-            .webhook_key()
-            .and_then(|k| open_secret(&k, &c.org, &endpoint, &e.get::<String, _>("secret")))
-        else {
-            eprintln!(
-                "orbitra-api webhook delivery skipped, no usable key trace_id={} endpoint={endpoint}",
-                c.t
-            );
-            continue;
-        };
-        let id = c.auth.new_uuid();
         db(
             sqlx::query(
                 "INSERT INTO orb_webhook_delivery (id, org_id, endpoint_id, event_key, body, \
                  signed_at, signature, next_at, created_at) VALUES ($1::uuid, $2::uuid, $3::uuid, \
-                 $4, $5, $6, $7, $6, $6) ON CONFLICT DO NOTHING",
+                 $4, $5, $6, '', $6, $6) ON CONFLICT DO NOTHING",
             )
-            .bind(&id)
+            .bind(c.auth.new_uuid())
             .bind(&c.org)
             .bind(e.get::<String, _>("id"))
             .bind(event_key)
             .bind(&body)
-            .bind(secs(now, &c.t)?)
-            .bind(signature(&secret, &id, now, body.as_bytes()))
+            .bind(now)
             .execute(&mut **tx)
             .await,
             &c.t,
@@ -2352,49 +2341,83 @@ pub(crate) async fn record_attempt(
     Ok(due)
 }
 
+/// How long one organization may hold its lane in one pass. `send_due` runs eight lanes.
+const ORG_PASS_SECS: u64 = 10;
+
 /// Send what is due for every organization. Delivery is at least once. Returns the requests made.
-// shortcut: one request at a time, 100 per organization per pass. Send concurrently when slow
-// endpoints delay others.
+// shortcut: one request at a time within an organization, and eight slow organizations can
+// still delay the rest for a pass. Run a task per endpoint when that shows.
 pub(crate) async fn send_due<N: Net>(net: &N, auth: &AuthState, backend: &BackendState) -> usize {
     let Some(key) = auth.webhook_key() else {
         return 0;
     };
+    let orgs = std::sync::Mutex::new(auth.org_ids().into_iter());
+    let next = || orgs.lock().expect("webhook org queue").next();
+    let lane = || async {
+        let mut sent = 0;
+        while let Some(org) = next() {
+            sent += send_org(net, auth, backend, &key, &org).await;
+        }
+        sent
+    };
+    let n = tokio::join!(
+        lane(),
+        lane(),
+        lane(),
+        lane(),
+        lane(),
+        lane(),
+        lane(),
+        lane()
+    );
+    n.0 + n.1 + n.2 + n.3 + n.4 + n.5 + n.6 + n.7
+}
+
+async fn send_org<N: Net>(
+    net: &N,
+    auth: &AuthState,
+    backend: &BackendState,
+    key: &[u8; 32],
+    org: &str,
+) -> usize {
+    let started = tokio::time::Instant::now();
     let mut sent = 0;
-    for org in auth.org_ids() {
-        for _ in 0..100 {
-            let t = auth.next_trace_id();
-            let now = auth.now_secs();
-            let c = match claim(backend, &key, &org, now, &t).await {
-                Ok(Some(c)) => c,
-                Ok(None) => break,
-                Err(_) => {
-                    eprintln!("orbitra-api webhook claim failed trace_id={t}");
-                    break;
-                }
-            };
-            let mut status = None;
-            // Past the window nothing is sent; `record_attempt` dead-letters the row.
-            if now < c.created_at.saturating_add(RETRY_WINDOW_SECS) {
-                // `register` applies the URL rules again to the stored value.
-                if let Some(mut e) = c
-                    .secret
-                    .and_then(|s| Endpoint::register(&c.url, s, [0; 32], now).ok())
-                {
-                    e.verified = true;
-                    sent += 1;
-                    status = call(net, &e, &c.id, now, c.body).await.map(|r| r.0);
-                }
-            }
-            if record_attempt(backend, &org, &c.id, status, auth.now_secs(), &t)
-                .await
-                .is_err()
-            {
-                eprintln!(
-                    "orbitra-api webhook result not stored trace_id={t} delivery={}",
-                    c.id
-                );
+    for _ in 0..100 {
+        if started.elapsed().as_secs() >= ORG_PASS_SECS {
+            break;
+        }
+        let t = auth.next_trace_id();
+        let now = auth.now_secs();
+        let c = match claim(backend, key, org, now, &t).await {
+            Ok(Some(c)) => c,
+            Ok(None) => break,
+            Err(_) => {
+                eprintln!("orbitra-api webhook claim failed trace_id={t}");
                 break;
             }
+        };
+        let mut status = None;
+        // Past the window nothing is sent; `record_attempt` dead-letters the row.
+        if now < c.created_at.saturating_add(RETRY_WINDOW_SECS) {
+            // `register` applies the URL rules again to the stored value.
+            if let Some(mut e) = c
+                .secret
+                .and_then(|s| Endpoint::register(&c.url, s, [0; 32], now).ok())
+            {
+                e.verified = true;
+                sent += 1;
+                status = call(net, &e, &c.id, now, c.body).await.map(|r| r.0);
+            }
+        }
+        if record_attempt(backend, org, &c.id, status, auth.now_secs(), &t)
+            .await
+            .is_err()
+        {
+            eprintln!(
+                "orbitra-api webhook result not stored trace_id={t} delivery={}",
+                c.id
+            );
+            break;
         }
     }
     sent
@@ -2424,6 +2447,19 @@ async fn create_webhook(
     nonce.copy_from_slice(&c.auth.random_32()[..12]);
     let sealed = seal_secret(&webhook_key(&c.auth, t)?, nonce, &c.org, &id, &secret);
     let mut tx = c.tx().await?;
+    let held: i64 = db(
+        sqlx::query_scalar(
+            "SELECT count(*) FROM orb_webhook_endpoint WHERE org_id = $1::uuid \
+             AND disabled_at IS NULL",
+        )
+        .bind(&c.org)
+        .fetch_one(&mut *tx)
+        .await,
+        t,
+    )?;
+    if held >= MAX_ENDPOINTS_PER_ORG {
+        return Err(state_conflict(&**t));
+    }
     db(
         sqlx::query(
             "INSERT INTO orb_webhook_endpoint (id, org_id, treasury_id, url, secret, challenge, \

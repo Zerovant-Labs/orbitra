@@ -379,7 +379,7 @@ async fn live_pg_hafix_failed_batch_and_import_can_retry_the_same_key() {
 
 #[tokio::test]
 #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
-async fn live_pg_hafix_unusable_webhook_key_skips_the_delivery_only() {
+async fn live_pg_hafix_unusable_webhook_key_keeps_the_delivery_pending() {
     let e = env(0xeb).await;
     e.auth.set_webhook_key_for_test(Some([7; 32]));
     let url = json!({"url": "https://hooks.example.com/x"});
@@ -411,7 +411,13 @@ async fn live_pg_hafix_unusable_webhook_key_skips_the_delivery_only() {
     }
     let (st, v) = e.get(&e.admin, &format!("{hook}/deliveries")).await;
     assert_eq!(st, 200, "{v}");
-    assert_eq!(v["items"].as_array().map(Vec::len), Some(0), "{v}");
+    let states: Vec<_> = v["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|i| i["state"].as_str())
+        .collect();
+    assert_eq!(states, [Some("PENDING"); 2], "{v}");
 }
 
 #[tokio::test]

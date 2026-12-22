@@ -176,6 +176,7 @@ impl SimKey {
             | DataKey::Limits
             | DataKey::HoldCharges(_)
             | DataKey::Exception(_)
+            | DataKey::HoldCount
             | DataKey::PrevWasm => panic!("instance keys are not stored in persistent storage"),
         }
     }

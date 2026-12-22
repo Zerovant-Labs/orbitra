@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { reserveSigningHash } from "../src/reserve.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -79,19 +80,27 @@ test("parseVerdict rejects contradictions and malformed input", () => {
   assert.throws(() => parseVerdict(null));
 });
 
-test("reserveSigningHash signs only reserve on the expected contract and network", async () => {
-  // CBLC... is 32 bytes of contract id; build the preimage around it.
-  const contract = "CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526";
-  const make = (id: string, name: string) =>
-    Buffer.from(
-      "00000009" +
-        "cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472" +
-        "0000000000000001" + "00000002" + "00000000" + "00000001" + id +
-        "00000007" + Buffer.from(name).toString("hex") + "00" + "00000000" + "00000000",
-      "hex",
-    ).toString("base64");
-  const hash = await reserveSigningHash(make("01".repeat(32), "reserve"), contract);
-  assert.equal(hash.length, 32);
-  await assert.rejects(reserveSigningHash(make("02".repeat(32), "reserve"), contract));
-  await assert.rejects(reserveSigningHash(make("01".repeat(32), "reserva"), contract));
+// Printed by the Rust test `signs_only_reserve_of_the_expected_intent_contract_and_network`.
+const RESERVE_CONTRACT = "CADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQP5KR";
+const RESERVE_DIGEST = "0x6ea7218f1da7af94b94a2706fe6c6bdf0050726edcdd2b01d6f0fc424dee8978";
+const RESERVE_PREIMAGE =
+  "AAAACc7gMC1ZhE0yvcqRXIID3USzP7t+3BkFHqN6vt8o7NRyAAAAAAAAAAEAAAACAAAAAAAAAAEHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwAAAAdyZXNlcnZlAAAAAAIAAAABAAAAEQAAAAEAAAAWAAAADwAAAAZhY3Rpb24AAAAAAAMAAAABAAAADwAAAAtiZW5lZmljaWFyeQAAAAANAAAAFAUFBQUFBQUFBQUFBQUFBQUFBQUFAAAADwAAAAhjaGFpbl9pZAAAAAUAAAAAAKo2pwAAAA8AAAAIZGVhZGxpbmUAAAAFAAAAAGtJ0gAAAAAPAAAAEWRlc3RpbmF0aW9uX2Fzc2V0AAAAAAAADQAAAAx1c2RjOnNlcG9saWEAAAAPAAAABWVwb2NoAAAAAAAADQAAACABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQAAAA8AAAAHZmVlX2NhcAAAAAAKAAAAAAAAAAAAAAAAAAAAZAAAAA8AAAAIZ3JhbnRfaWQAAAANAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwAAAAVncm9zcwAAAAAAAAoAAAAAAAAAAAAAAAAAAAPoAAAADwAAAAdoYW5kbGVyAAAAAA0AAAAUBAQEBAQEBAQEBAQEBAQEBAQEBAQAAAAPAAAAB21pbmltdW0AAAAACgAAAAAAAAAAAAAAAAAAAFoAAAAPAAAACm5hdGl2ZV9jYXAAAAAAAAoAAAAAAAAAAAAAAAAAAAAAAAAADwAAAAxuZXR3b3JrX2hhc2gAAAANAAAAIAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAAAADwAAAAVub25jZQAAAAAAAA0AAAAgAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMAAAAPAAAAA29yZwAAAAANAAAAEAYGBgYGBgYGBgYGBgYGBgYAAAAPAAAAC3BvbGljeV9oYXNoAAAAAA0AAAAgBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcAAAAPAAAACHByb3Bvc2VyAAAAEgAAAAAAAAAACQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkAAAAPAAAACnF1b3RlX2hhc2gAAAAAAA0AAAAgCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgAAAAPAAAABXJvdXRlAAAAAAAAAwAAAAEAAAAPAAAADHNvdXJjZV9hc3NldAAAAA0AAAAMdXNkYzpzdGVsbGFyAAAADwAAAAh0cmVhc3VyeQAAABIAAAABBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcAAAAPAAAAB3ZlcnNpb24AAAAAAwAAAAEAAAAA";
+
+test("reserveSigningHash signs only reserve of the expected intent, contract and network", async () => {
+  const raw = Buffer.from(RESERVE_PREIMAGE, "base64");
+  const hash = await reserveSigningHash(RESERVE_PREIMAGE, RESERVE_CONTRACT, RESERVE_DIGEST);
+  assert.equal(Buffer.from(hash).toString("hex"), createHash("sha256").update(raw).digest("hex"));
+  const changed = (find: string, put: string) =>
+    Buffer.from(raw.toString("hex").replace(find, put), "hex").toString("base64");
+  for (const bad of [
+    changed("000003e8", "000003e9"), // another gross in the arguments
+    changed("07".repeat(32), "08".repeat(32)), // another contract
+    changed(Buffer.from("reserve\0").toString("hex"), Buffer.from("reserva\0").toString("hex")),
+    changed("cee0302d", "cee0302e"), // another network
+    Buffer.concat([raw, Buffer.alloc(4)]).toString("base64"),
+    "AAAA",
+  ]) {
+    await assert.rejects(reserveSigningHash(bad, RESERVE_CONTRACT, RESERVE_DIGEST));
+  }
+  await assert.rejects(reserveSigningHash(RESERVE_PREIMAGE, RESERVE_CONTRACT, "0x" + "0".repeat(64)));
 });

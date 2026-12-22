@@ -551,3 +551,80 @@ async fn live_pg_c04_webhook_sender_signs_retries_and_sends_once() {
     assert_eq!(v["items"][0]["lastStatus"], json!(204));
     assert_eq!(v["items"][0]["signature"], json!(sig));
 }
+
+/// Registers and verifies one endpoint, then raises one ERP event for it.
+async fn webhook_with_one_event(e: &Env) {
+    e.auth.set_webhook_key_for_test(Some([7; 32]));
+    let url = json!({"url": "https://hooks.example.com/x"});
+    let v = e.ok(&e.admin, "/webhook-endpoints", url).await;
+    let hook = format!("/webhook-endpoints/{}", v["id"].as_str().unwrap());
+    let secret: [u8; 32] = unhex(v["secret"].as_str().unwrap()).unwrap();
+    let challenge: [u8; 32] = unhex(v["challenge"].as_str().unwrap()).unwrap();
+    let answer = json!({"status": 200, "answer": ownership_answer(&secret, &challenge)});
+    e.ok(&e.admin, &format!("{hook}/verify"), answer).await;
+    let (erp, _) = key(e.k, 60);
+    let public = hex_lower(&erp.verifying_key().to_bytes());
+    let v = e
+        .ok(&e.admin, "/erp-connections", json!({"publicKey": public}))
+        .await;
+    let conn = v["id"].as_str().unwrap();
+    let msg = event_message(&e.org, conn, "W-1", 1, ErpStatus::Posted);
+    let event =
+        json!({"externalId": "W-1", "seq": 1, "status": "POSTED", "signature": sign(&erp, &msg)});
+    e.ok(&e.admin, &format!("/erp-connections/{conn}/events"), event)
+        .await;
+}
+
+/// Answers only once two requests are in flight together.
+struct Together(tokio::sync::Barrier);
+
+impl Net for Together {
+    async fn resolve(&self, _: &str) -> Vec<IpAddr> {
+        vec!["93.184.216.34".parse().unwrap()]
+    }
+
+    async fn post(
+        &self,
+        _: &str,
+        _: SocketAddr,
+        _: &str,
+        _: [(&'static str, String); 4],
+        _: String,
+    ) -> Option<(u16, String)> {
+        self.0.wait().await;
+        Some((204, String::new()))
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_c04_one_slow_tenant_does_not_hold_up_another() {
+    let (a, b) = (env(15).await, env(16).await);
+    webhook_with_one_event(&a).await;
+    webhook_with_one_event(&b).await;
+    a.auth.seed_org(&b.org, "second tenant");
+    let net = Together(tokio::sync::Barrier::new(2));
+    let pass = send_due(&net, &a.auth, &a.backend);
+    let sent = tokio::time::timeout(std::time::Duration::from_secs(10), pass).await;
+    assert_eq!(sent.expect("sent one at a time"), 2);
+}
+
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_c04_webhook_endpoints_are_capped_per_organization() {
+    let e = env(17).await;
+    e.auth.set_webhook_key_for_test(Some([7; 32]));
+    let url = json!({"url": "https://hooks.example.com/x"});
+    let mut first = None;
+    for _ in 0..crate::c04::MAX_ENDPOINTS_PER_ORG {
+        let v = e.ok(&e.admin, "/webhook-endpoints", url.clone()).await;
+        first.get_or_insert(v["id"].as_str().unwrap().to_owned());
+    }
+    let (st, v) = e.post(&e.admin, "/webhook-endpoints", url.clone()).await;
+    assert_eq!(st, 409, "{v}");
+    // Disabling one frees its place.
+    let hook = format!("/webhook-endpoints/{}", first.unwrap());
+    let (st, v) = e.send(reqwest::Method::DELETE, &e.admin, &hook, None).await;
+    assert_eq!(st, 200, "{v}");
+    e.ok(&e.admin, "/webhook-endpoints", url).await;
+}

@@ -7,8 +7,9 @@ extern crate std;
 
 use crate::dispatch::limits_digest;
 use crate::storage::{
-    compute_intent_digest, BoundIntent, ContractError, Limits, PayeeGroup, Rules, SorobanBackend,
-    ACTION_REFERENCE_DEPOSIT, OUTCOME_HELD, ROUTE_CCTP_OUT,
+    compute_intent_digest, roll_sum, BoundIntent, ContractError, DataKey, Limits, PayeeGroup,
+    PolicyBackend, RollEntry, Rules, SorobanBackend, ACTION_REFERENCE_DEPOSIT, OUTCOME_HELD,
+    ROUTE_CCTP_OUT,
 };
 use crate::{TreasuryPolicy, TreasuryPolicyClient};
 use orbitra_soroban_cctp::RailCctp;
@@ -272,6 +273,58 @@ impl Host {
     fn allowance(&self) -> i128 {
         TokenClient::new(&self.env, &self.token).allowance(&self.policy, &self.messenger)
     }
+}
+
+#[test]
+fn host_pre_upgrade_rail_list_fails_closed_until_set_rails() {
+    let h = Host::new();
+    let intent = h.intent(1);
+    h.hold(&intent);
+    h.env.as_contract(&h.policy, || {
+        let old = Vec::from_array(&h.env, [h.rail.clone()]);
+        h.env.storage().instance().set(&DataKey::Rails, &old);
+    });
+    let client = TreasuryPolicyClient::new(&h.env, &h.policy);
+    assert_eq!(client.rails(), crate::RailSlots::default());
+    let out = h.dispatcher(&intent).try_dispatch(&h.operator, &intent);
+    assert_eq!(out, Err(Ok(ContractError::Route)));
+    assert_eq!(h.balance(), FUNDS);
+}
+
+#[test]
+fn host_missing_roll_log_is_seeded_from_the_day_counters() {
+    let h = Host::new();
+    let intent = h.intent(1);
+    h.hold(&intent);
+    h.dispatcher(&intent).dispatch(&h.operator, &intent);
+    h.env.as_contract(&h.policy, || {
+        h.env.storage().instance().remove(&DataKey::RollLog);
+        let log = SorobanBackend::new(&h.env).get_roll_log().unwrap();
+        assert_eq!(roll_sum(&log, NOW).unwrap(), 1_000);
+    });
+}
+
+#[test]
+fn host_reserve_refuses_a_hold_the_rolling_log_cannot_take() {
+    let h = Host::new();
+    h.env.as_contract(&h.policy, || {
+        let entry = RollEntry {
+            ts: NOW - 100,
+            amount: 1,
+        };
+        let log = Vec::from_iter(&h.env, (0..127).map(|_| entry.clone()));
+        SorobanBackend::new(&h.env).set_roll_log(&log).unwrap();
+    });
+    h.hold(&h.intent(1));
+    let second = h.intent(2);
+    for admin in h.admins.iter() {
+        h.approve(&admin, &second);
+    }
+    let client = h.sign(&h.operator, "reserve", (h.operator.clone(), second.clone()));
+    assert_eq!(
+        client.try_reserve(&h.operator, &second),
+        Err(Ok(ContractError::Capacity))
+    );
 }
 
 #[test]

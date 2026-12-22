@@ -406,7 +406,8 @@ pub fn exec_set_rolling<B: PolicyBackend>(
         let payload = Bytes::from_array(backend.env(), &[0u8]);
         consume_quorum(backend, CFG_ACTION_ROLLING_OFF, &payload)?;
     } else if !backend.rolling_on()? {
-        seed_roll_log(backend)?;
+        let log = seeded_roll_log(backend)?;
+        backend.set_roll_log(&log)?;
     }
     backend.set_rolling_on(on)?;
     backend.extend_instance_ttl();
@@ -418,9 +419,9 @@ pub const CFG_ACTION_SET_RAILS: u32 = 7;
 pub const CFG_ACTION_ROLLBACK: u32 = 8;
 pub const CFG_ACTION_RAISE_POOL: u32 = 9;
 
-/// Enabling the window must not forget spend from the last 24h. The UTC-day counters give an upper
+/// Starting the window (enabled, or first read after an upgrade) must not forget spend from the last 24h. The UTC-day counters give an upper
 /// bound: yesterday's spend is dated to its last second and today's to now.
-fn seed_roll_log<B: PolicyBackend>(backend: &mut B) -> Result<(), ContractError> {
+pub fn seeded_roll_log<B: PolicyBackend>(backend: &B) -> Result<Vec<RollEntry>, ContractError> {
     let mut log = Vec::new(backend.env());
     let current = backend.get_current_version()?;
     if current > 0 {
@@ -431,14 +432,19 @@ fn seed_roll_log<B: PolicyBackend>(backend: &mut B) -> Result<(), ContractError>
         let now = backend.ledger_timestamp();
         let day = now / SECONDS_PER_DAY;
         let yesterday = day.saturating_sub(1);
-        for (ts, d) in [(day * SECONDS_PER_DAY - 1, yesterday), (now, day)] {
-            let amount = backend.peek_used(&asset, d)?;
+        if day > 0 {
+            let amount = backend.peek_used(&asset, yesterday)?;
             if amount > 0 {
+                let ts = day * SECONDS_PER_DAY - 1;
                 log.push_back(RollEntry { ts, amount });
             }
         }
+        let amount = backend.peek_used(&asset, day)?;
+        if amount > 0 {
+            log.push_back(RollEntry { ts: now, amount });
+        }
     }
-    backend.set_roll_log(&log)
+    Ok(log)
 }
 
 pub fn exec_set_pause<B: PolicyBackend>(

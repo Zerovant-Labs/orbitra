@@ -3503,7 +3503,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         if (issued.proposer !== scope.address) {
           return `Connect the proposer wallet ${issued.proposer} to sign.`;
         }
-        await reserveSigningHash(issued.preimage, contract);
+        await reserveSigningHash(issued.preimage, contract, intent.digest);
         const { signature } = await walletController.signStellarAuthEntry(issued.preimage);
         await client.proposerAuthorization(intentId, { digest: intent.digest, signature });
         return `Signed. A treasury operator can prepare the reservation until ${issued.expiresAt}.`;

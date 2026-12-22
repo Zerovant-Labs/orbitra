@@ -3,7 +3,7 @@ use soroban_sdk::{
     contracterror, contractevent, contracttype, symbol_short,
     token::TokenClient,
     xdr::ToXdr,
-    Address, Bytes, BytesN, Env, IntoVal, InvokeError, Symbol, Val, Vec,
+    Address, Bytes, BytesN, Env, IntoVal, InvokeError, Symbol, TryFromVal, Val, Vec,
 };
 
 pub const MAX_ADMINS: u32 = 8;
@@ -402,6 +402,7 @@ pub enum DataKey {
     Limits,
     HoldCharges(BytesN<32>),
     Exception(BytesN<32>),
+    HoldCount,
 }
 
 #[contractevent(topics = ["orb1", "Initialized"])]
@@ -582,6 +583,10 @@ pub trait PolicyBackend {
     fn set_hold(&mut self, digest: &BytesN<32>, intent: &BoundIntent) -> Result<(), ContractError>;
     fn get_hold(&mut self, digest: &BytesN<32>) -> Result<Option<BoundIntent>, ContractError>;
     fn remove_hold(&mut self, digest: &BytesN<32>) -> Result<(), ContractError>;
+    /// Holds not yet dispatched or released; each will need a rolling-log slot.
+    fn hold_count(&self) -> Result<u32, ContractError> {
+        Ok(0)
+    }
 
     // v2 tail bound to a hold. Defaults model a backend with no v2 support (legacy).
     fn set_hold_v2(
@@ -993,6 +998,11 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
 
     fn set_hold(&mut self, digest: &BytesN<32>, intent: &BoundIntent) -> Result<(), ContractError> {
         set_persistent(self.env, &DataKey::Hold(digest.clone()), intent);
+        let next = self.hold_count()?.saturating_add(1);
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::HoldCount, &next);
         Ok(())
     }
 
@@ -1005,6 +1015,13 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             .storage()
             .persistent()
             .remove(&DataKey::Hold(digest.clone()));
+        // shortcut: holds from before an upgrade were never counted, so this undercounts until
+        // they clear (holds live under a day).
+        let next = self.hold_count()?.saturating_sub(1);
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::HoldCount, &next);
         Ok(())
     }
 
@@ -1087,17 +1104,25 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
     }
 
     fn get_roll_log(&self) -> Result<Vec<RollEntry>, ContractError> {
-        Ok(self
-            .env
-            .storage()
-            .instance()
-            .get(&DataKey::RollLog)
-            .unwrap_or_else(|| Vec::new(self.env)))
+        // Absent after an upgrade: seed it, so spend from the last 24h is not forgotten.
+        match self.env.storage().instance().get(&DataKey::RollLog) {
+            Some(log) => Ok(log),
+            None => crate::dispatch::seeded_roll_log(self),
+        }
     }
 
     fn set_roll_log(&mut self, log: &Vec<RollEntry>) -> Result<(), ContractError> {
         self.env.storage().instance().set(&DataKey::RollLog, log);
         Ok(())
+    }
+
+    fn hold_count(&self) -> Result<u32, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::HoldCount)
+            .unwrap_or(0))
     }
 
     fn get_pools(&self) -> Result<Vec<PoolDef>, ContractError> {
@@ -1620,9 +1645,11 @@ pub fn get_operators(env: &Env) -> Vec<Address> {
 }
 
 pub fn get_rails(env: &Env) -> RailSlots {
+    // A pre-upgrade `Vec<Address>` reads as unwired: dispatch fails closed, admin recovery still works.
     env.storage()
         .instance()
-        .get(&DataKey::Rails)
+        .get::<_, Val>(&DataKey::Rails)
+        .and_then(|v| RailSlots::try_from_val(env, &v).ok())
         .unwrap_or_default()
 }
 

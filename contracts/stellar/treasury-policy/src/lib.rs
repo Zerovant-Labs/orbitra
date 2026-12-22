@@ -913,7 +913,16 @@ fn reserve_inner<B: PolicyBackend>(
     }
     // GOV-12: rolling 24h window counts dispatched spend in (now-86400, now] plus every active hold once.
     if backend.rolling_on()? {
-        let spent = storage::roll_sum(&backend.get_roll_log()?, now)?;
+        let log = backend.get_roll_log()?;
+        // Every hold needs a log slot at dispatch; refuse here rather than strand it there.
+        let live = log
+            .iter()
+            .filter(|e| e.ts.saturating_add(storage::ROLL_WINDOW_SECS) > now)
+            .count() as u32;
+        if live.saturating_add(backend.hold_count()?) >= storage::MAX_ROLL_ENTRIES {
+            return Err(ContractError::Capacity);
+        }
+        let spent = storage::roll_sum(&log, now)?;
         if spent.checked_add(new_held).ok_or(ContractError::Budget)? > rules.daily {
             return Err(ContractError::Budget);
         }
