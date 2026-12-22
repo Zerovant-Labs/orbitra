@@ -820,7 +820,7 @@ impl Delivery {
 // Same rules as the B08 service: Postgres only, one advisory lock per organization. Nothing here
 // dispatches a payment, and nothing here sends a webhook: deliveries are stored signed and PENDING.
 
-use crate::auth::{ApiError, Permission};
+use crate::auth::{ApiError, AuthState, Permission};
 use crate::b08::{db, hash, held, label, secs, tx, unhex, uuid, Call, Tx};
 use crate::treasury::{state_conflict, AppState, BackendState};
 use axum::extract::{Path, Request, State};
@@ -828,6 +828,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{delete, get, post, put};
 use orbitra_rail_common::{CreateInvoiceInput, PayeeState, PolicyState, SupplierStatus};
+use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, CHACHA20_POLY1305};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::Row;
@@ -2015,6 +2016,54 @@ async fn erp_object(
 
 // ---- webhooks: stored, signed, never sent by this release ----
 
+/// Binds a sealed secret to its own row, so it cannot be moved to another endpoint.
+fn secret_aad(org: &str, endpoint: &str) -> Aad<Vec<u8>> {
+    Aad::from(format!("orbitra/webhook-secret/v1/{org}/{endpoint}").into_bytes())
+}
+
+fn aead(key: &[u8; 32]) -> LessSafeKey {
+    LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, key).expect("32-byte key"))
+}
+
+/// `v1:` + hex nonce + hex ciphertext and tag. `nonce` must be fresh random bytes.
+fn seal_secret(
+    key: &[u8; 32],
+    nonce: [u8; 12],
+    org: &str,
+    endpoint: &str,
+    secret: &[u8; 32],
+) -> String {
+    let mut buf = secret.to_vec();
+    aead(key)
+        .seal_in_place_append_tag(
+            Nonce::assume_unique_for_key(nonce),
+            secret_aad(org, endpoint),
+            &mut buf,
+        )
+        .expect("sealing 32 bytes");
+    format!("v1:{}{}", hex_lower(&nonce), hex_lower(&buf))
+}
+
+fn open_secret(key: &[u8; 32], org: &str, endpoint: &str, stored: &str) -> Option<[u8; 32]> {
+    let (nonce, sealed) = stored.strip_prefix("v1:")?.split_at_checked(24)?;
+    let mut buf = unhex::<48>(sealed)?;
+    aead(key)
+        .open_in_place(
+            Nonce::assume_unique_for_key(unhex::<12>(nonce)?),
+            secret_aad(org, endpoint),
+            &mut buf,
+        )
+        .ok()?
+        .try_into()
+        .ok()
+}
+
+/// Without the key no webhook secret is written or used.
+fn webhook_key(auth: &AuthState, t: &str) -> Result<[u8; 32], ApiError> {
+    auth.webhook_key()
+        .ok_or_else(|| ApiError::dependency_unavailable(t))
+}
+
 /// Store one signed delivery per verified endpoint of the treasury, in the caller's transaction.
 async fn enqueue(
     c: &Call,
@@ -2037,8 +2086,13 @@ async fn enqueue(
     let body = json!({"type": kind, "data": data}).to_string();
     let now = c.now();
     for e in endpoints {
-        let secret =
-            unhex::<32>(e.get::<String, _>("secret").as_str()).ok_or_else(|| stored(&c.t))?;
+        let secret = open_secret(
+            &webhook_key(&c.auth, &c.t)?,
+            &c.org,
+            &e.get::<String, _>("id"),
+            &e.get::<String, _>("secret"),
+        )
+        .ok_or_else(|| stored(&c.t))?;
         let id = c.auth.new_uuid();
         db(
             sqlx::query(
@@ -2066,6 +2120,7 @@ async fn enqueue(
 /// Returns false when no attempt was due.
 pub(crate) async fn record_attempt(
     backend: &BackendState,
+    key: &[u8; 32],
     org: &str,
     delivery_id: &str,
     status: Option<u16>,
@@ -2075,7 +2130,7 @@ pub(crate) async fn record_attempt(
     let mut tx = tx(backend, org, t).await?;
     let r = db(
         sqlx::query(
-            "SELECT d.created_at, d.attempts, d.state, d.next_at, d.body, e.secret \
+            "SELECT d.created_at, d.attempts, d.state, d.next_at, d.body, e.secret, e.id::text AS endpoint \
              FROM orb_webhook_delivery d JOIN orb_webhook_endpoint e \
              ON e.org_id = d.org_id AND e.id = d.endpoint_id \
              WHERE d.org_id = $1::uuid AND d.id = $2::uuid AND e.disabled_at IS NULL",
@@ -2108,7 +2163,13 @@ pub(crate) async fn record_attempt(
         DeliveryState::Delivered => ("DELIVERED", None),
         DeliveryState::DeadLetter => ("DEAD_LETTER", None),
     };
-    let secret = unhex::<32>(r.get::<String, _>("secret").as_str()).ok_or_else(|| stored(t))?;
+    let secret = open_secret(
+        key,
+        org,
+        &r.get::<String, _>("endpoint"),
+        &r.get::<String, _>("secret"),
+    )
+    .ok_or_else(|| stored(t))?;
     let body: String = r.get("body");
     // The retry carries its own timestamp, so a receiver can tell it from a replay.
     let resign = next_at.map(|at| {
@@ -2159,6 +2220,9 @@ async fn create_webhook(
     let e = Endpoint::register(&b.url, secret, challenge, c.now())
         .map_err(|_| ApiError::invalid_request(&**t))?;
     let id = c.auth.new_uuid();
+    let mut nonce = [0u8; 12];
+    nonce.copy_from_slice(&c.auth.random_32()[..12]);
+    let sealed = seal_secret(&webhook_key(&c.auth, t)?, nonce, &c.org, &id, &secret);
     let mut tx = c.tx().await?;
     db(
         sqlx::query(
@@ -2170,7 +2234,7 @@ async fn create_webhook(
         .bind(&c.org)
         .bind(&c.tre)
         .bind(&e.url)
-        .bind(hex_lower(&secret))
+        .bind(sealed)
         .bind(hex_lower(&challenge))
         .bind(secs(e.challenge_expires_at, t)?)
         .bind(&c.user.id)
@@ -2228,7 +2292,13 @@ async fn verify_webhook(
     let mut e = Endpoint {
         url: r.get("url"),
         host: String::new(),
-        secret: bytes("secret")?,
+        secret: open_secret(
+            &webhook_key(&c.auth, t)?,
+            &c.org,
+            &id,
+            &r.get::<String, _>("secret"),
+        )
+        .ok_or_else(|| stored(t))?,
         challenge: bytes("challenge")?,
         challenge_expires_at: r.get::<i64, _>("challenge_expires_at") as u64,
         verified: false,

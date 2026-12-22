@@ -308,6 +308,7 @@ async fn live_pg_c04_erp_import_is_durable_idempotent_and_can_only_hold() {
 #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
 async fn live_pg_c04_webhooks_need_ownership_and_stop_after_thirty_days() {
     let e = env(8).await;
+    e.auth.set_webhook_key_for_test(Some([7; 32]));
     for url in [
         "http://hooks.example.com/x",
         "https://127.0.0.1/x",
@@ -329,11 +330,31 @@ async fn live_pg_c04_webhooks_need_ownership_and_stop_after_thirty_days() {
         e.post(&e.op, "/webhook-endpoints", url.clone()).await.0,
         403
     );
+    // No key: nothing is registered.
+    e.auth.set_webhook_key_for_test(None);
+    assert_eq!(
+        e.post(&e.admin, "/webhook-endpoints", url.clone()).await.0,
+        503
+    );
+    e.auth.set_webhook_key_for_test(Some([7; 32]));
     let v = e.ok(&e.admin, "/webhook-endpoints", url).await;
     let hook = format!("/webhook-endpoints/{}", v["id"].as_str().unwrap());
     let secret: [u8; 32] = unhex(v["secret"].as_str().unwrap()).unwrap();
     let challenge: [u8; 32] = unhex(v["challenge"].as_str().unwrap()).unwrap();
     let verify = format!("{hook}/verify");
+    let mut tx = crate::b08::tx(&e.backend, &e.org, "t").await.unwrap();
+    let rows: Vec<String> = sqlx::query_scalar("SELECT secret FROM orb_webhook_endpoint")
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    drop(tx);
+    let plain = v["secret"].as_str().unwrap();
+    assert!(
+        rows.iter()
+            .all(|s| s.starts_with("v1:") && !s.contains(plain)),
+        "secret is sealed at rest"
+    );
+    assert_eq!(rows.len(), 1);
     let wrong = json!({"status": 200, "answer": "echo"});
     assert_eq!(e.post(&e.admin, &verify, wrong).await.0, 422);
     e.ok(
@@ -370,9 +391,10 @@ async fn live_pg_c04_webhooks_need_ownership_and_stop_after_thirty_days() {
     // Accelerated clock: retries stop inside the 30-day window and dead-letter.
     let (mut now, mut attempts) = (NOW, 0);
     loop {
-        let due = crate::c04::record_attempt(&e.backend, &e.org, &id, Some(500), now, "t")
-            .await
-            .unwrap();
+        let due =
+            crate::c04::record_attempt(&e.backend, &[7; 32], &e.org, &id, Some(500), now, "t")
+                .await
+                .unwrap();
         if !due {
             break;
         }

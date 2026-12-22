@@ -1937,6 +1937,7 @@ dependencies = [
  "orbitra-rail-layerzero",
  "orbitra-settlement",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "sha3",
