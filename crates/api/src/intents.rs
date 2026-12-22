@@ -1402,9 +1402,13 @@ pub async fn prepare_intent(
                         {
                             return Err(state_conflict(trace_id));
                         }
+                        // The contract needs the proposer's signature too, so let an operator
+                        // proposer be the source account and sign once.
                         let signer = t_row
                             .operators
-                            .first()
+                            .iter()
+                            .find(|o| **o == agg.bound.proposer)
+                            .or_else(|| t_row.operators.first())
                             .or_else(|| t_row.admins.first())
                             .cloned()
                             .unwrap_or_else(|| ctx.session.user.wallet.clone());

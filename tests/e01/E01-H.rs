@@ -71,6 +71,7 @@ struct Host {
     policy: Address,
     token: Address,
     messenger: Address,
+    rail: Address,
     admins: Vec<Address>,
     operator: Address,
 }
@@ -130,7 +131,7 @@ impl Host {
                 admins.clone(),
                 Vec::from_array(&env, [operator.clone()]),
                 BytesN::from_array(&env, &[7; 32]),
-                Vec::from_array(&env, [rail]),
+                Vec::from_array(&env, [rail.clone()]),
             ),
         );
         env.set_auths(&[]);
@@ -139,6 +140,7 @@ impl Host {
             policy,
             token,
             messenger,
+            rail,
             admins,
             operator,
         };
@@ -388,4 +390,92 @@ fn host_short_burn_or_missing_funds_rolls_everything_back() {
     let messenger = StubMessengerClient::new(&h.env, &h.messenger);
     messenger.set_burn_half();
     refused(FUNDS + 999);
+}
+
+#[contract]
+struct StubToken;
+
+#[contractimpl]
+impl StubToken {
+    pub fn set(env: Env, balance: i128, refuse_reset: bool) {
+        env.storage()
+            .instance()
+            .set(&symbol_short!("bal"), &balance);
+        env.storage()
+            .instance()
+            .set(&symbol_short!("refuse"), &refuse_reset);
+    }
+
+    pub fn balance(env: Env, _id: Address) -> i128 {
+        env.storage().instance().get(&symbol_short!("bal")).unwrap()
+    }
+
+    pub fn approve(env: Env, _from: Address, _spender: Address, amount: i128, _until: u32) {
+        let refuse: bool = env
+            .storage()
+            .instance()
+            .get(&symbol_short!("refuse"))
+            .unwrap();
+        assert!(amount != 0 || !refuse);
+    }
+}
+
+/// A rail that reports success; it takes the money only when told to.
+#[contract]
+struct StubRail;
+
+#[contractimpl]
+impl StubRail {
+    pub fn set(env: Env, token: Address, takes: bool) {
+        env.storage()
+            .instance()
+            .set(&symbol_short!("token"), &token);
+        env.storage()
+            .instance()
+            .set(&symbol_short!("takes"), &takes);
+    }
+
+    pub fn token(env: Env) -> Address {
+        env.storage()
+            .instance()
+            .get(&symbol_short!("token"))
+            .unwrap()
+    }
+
+    pub fn provider(env: Env) -> Address {
+        env.current_contract_address()
+    }
+
+    pub fn config(env: Env) -> Bytes {
+        Bytes::from_array(&env, &[0; 196])
+    }
+
+    pub fn burn(env: Env, _treasury: Address, intent: BoundIntent) {
+        if env
+            .storage()
+            .instance()
+            .get(&symbol_short!("takes"))
+            .unwrap()
+        {
+            let token = StubTokenClient::new(&env, &Self::token(env.clone()));
+            token.set(&(FUNDS - intent.gross), &true);
+        }
+    }
+}
+
+#[test]
+fn host_cctp_dispatch_needs_the_debit_and_the_allowance_reset() {
+    for takes in [false, true] {
+        let h = Host::new();
+        let intent = h.intent(1);
+        h.hold(&intent);
+        h.env.register_at(&h.rail, StubRail, ());
+        let token = h.env.register(StubToken, ());
+        h.env.mock_all_auths();
+        // takes=false: nothing is debited. takes=true: debited, then the reset to 0 fails.
+        StubTokenClient::new(&h.env, &token).set(&FUNDS, &false);
+        StubRailClient::new(&h.env, &h.rail).set(&token, &takes);
+        let r = h.dispatcher(&intent).try_dispatch(&h.operator, &intent);
+        assert_eq!(r, Err(Ok(ContractError::Provider)), "takes={takes}");
+    }
 }

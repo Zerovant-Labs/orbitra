@@ -1392,27 +1392,28 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
         let treasury = self.current_contract_address();
         let mut args: Vec<Val> = Vec::new(self.env);
         let mut cctp_cleanup: Option<(Address, Address, u32)> = None;
-        let mut token_balance_check: Option<(Address, i128)> = None;
+        let token_balance_check: (Address, i128);
         let method_name = match intent.route {
             ROUTE_CCTP_OUT => {
-                cctp_cleanup = Some(prepare_cctp_burn_auth(self.env, &treasury, rail, intent)?);
+                let (token, provider, live_until, pre_bal) =
+                    prepare_cctp_burn_auth(self.env, &treasury, rail, intent)?;
+                token_balance_check = (token.clone(), pre_bal);
+                cctp_cleanup = Some((token, provider, live_until));
                 args.push_back(treasury.clone().into_val(self.env));
                 args.push_back(intent.clone().into_val(self.env));
                 "burn"
             }
             ROUTE_OFT_OUT => {
-                token_balance_check = Some(prepare_rail_token_transfer_auth(
-                    self.env, &treasury, rail, intent,
-                )?);
+                token_balance_check =
+                    prepare_rail_token_transfer_auth(self.env, &treasury, rail, intent)?;
                 args.push_back(treasury.clone().into_val(self.env));
                 args.push_back(intent.clone().into_val(self.env));
                 args.push_back(operator.clone().into_val(self.env));
                 "send_oft"
             }
             ROUTE_ITS_OUT => {
-                token_balance_check = Some(prepare_rail_token_transfer_auth(
-                    self.env, &treasury, rail, intent,
-                )?);
+                token_balance_check =
+                    prepare_rail_token_transfer_auth(self.env, &treasury, rail, intent)?;
                 args.push_back(treasury.clone().into_val(self.env));
                 args.push_back(intent.clone().into_val(self.env));
                 args.push_back(operator.clone().into_val(self.env));
@@ -1427,17 +1428,15 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
         ) {
             Ok(Ok(_)) => {
                 if let Some((token, provider, live_until)) = cctp_cleanup {
-                    let _ =
-                        invoke_token_approve(self.env, &token, &treasury, &provider, 0, live_until);
+                    invoke_token_approve(self.env, &token, &treasury, &provider, 0, live_until)?;
                 }
-                if let Some((token, pre_bal)) = token_balance_check {
-                    let post_bal = TokenClient::new(self.env, &token).balance(&treasury);
-                    let expected = pre_bal
-                        .checked_sub(intent.gross)
-                        .ok_or(ContractError::Provider)?;
-                    if post_bal != expected {
-                        return Err(ContractError::Provider);
-                    }
+                let (token, pre_bal) = token_balance_check;
+                let post_bal = TokenClient::new(self.env, &token).balance(&treasury);
+                let expected = pre_bal
+                    .checked_sub(intent.gross)
+                    .ok_or(ContractError::Provider)?;
+                if post_bal != expected {
+                    return Err(ContractError::Provider);
                 }
                 Ok(())
             }
@@ -1999,7 +1998,11 @@ pub fn validate_tail(
     }
     let zero = [0u8; 32];
     let n = tail.legs.len();
-    if n == 0 || n > MAX_LEGS {
+    // shortcut: rails pay intent.beneficiary alone, so only that payee may be charged; allow
+    // up to MAX_LEGS once a rail splits.
+    let mut paid = Bytes::from_array(tail.legs.env(), &[1u8]);
+    paid.extend_from_array(&intent.beneficiary.to_array());
+    if n != 1 || tail.legs.get(0).map(|l| l.beneficiary) != Some(paid) {
         return Err(ContractError::Leg);
     }
     if tail.payee_version_digest.to_array() == zero {
@@ -2024,10 +2027,7 @@ pub fn validate_tail(
         };
         *acc = acc.checked_add(l.value).ok_or(ContractError::Leg)?;
     }
-    if n == 1
-        && tail.legs.get(0).map(|l| l.payee_version_digest)
-            != Some(tail.payee_version_digest.clone())
-    {
+    if tail.legs.get(0).map(|l| l.payee_version_digest) != Some(tail.payee_version_digest.clone()) {
         return Err(ContractError::Leg);
     }
     if any_bps && bps_sum != 10_000 {
@@ -2578,8 +2578,7 @@ pub fn payee_committed<B: PolicyBackend>(
 }
 
 /// GOV-14: the distinct payee groups an intent pays. Empty when the cap is off. A payee without a
-/// verified group is refused. The header beneficiary of a multi-leg plan is the custody vault, so
-/// only its legs count.
+/// verified group is refused. `validate_tail` ties the one v2 leg to the header beneficiary.
 pub fn payee_groups<B: PolicyBackend>(
     backend: &B,
     intent: &BoundIntent,
@@ -2613,7 +2612,6 @@ pub fn payee_groups<B: PolicyBackend>(
 }
 
 /// Reserve side: every group must have room for the gross.
-// shortcut: a multi-leg plan charges its whole gross to each group it pays, which over-counts; charge per-leg amounts when split plans need tighter caps.
 pub fn payee_check<B: PolicyBackend>(
     backend: &B,
     groups: &Vec<BytesN<32>>,
@@ -2855,7 +2853,7 @@ fn prepare_cctp_burn_auth(
     treasury: &Address,
     rail: &Address,
     intent: &BoundIntent,
-) -> Result<(Address, Address, u32), ContractError> {
+) -> Result<(Address, Address, u32, i128), ContractError> {
     let provider = invoke_rail_view_address(env, rail, "provider")?;
     let token = invoke_rail_view_address(env, rail, "token")?;
     let raw_cfg = invoke_rail_view_bytes(env, rail, "config")?;
@@ -2898,6 +2896,8 @@ fn prepare_cctp_burn_auth(
     messenger_args.push_back(min_finality_threshold.into_val(env));
     messenger_args.push_back(orb1_hook.into_val(env));
 
+    // Read before authorizing: the authorization covers only the next contract call.
+    let pre_bal = TokenClient::new(env, &token).balance(treasury);
     env.authorize_as_current_contract(Vec::from_array(
         env,
         [InvokerContractAuthEntry::Contract(SubContractInvocation {
@@ -2910,7 +2910,7 @@ fn prepare_cctp_burn_auth(
         })],
     ));
 
-    Ok((token, provider, live_until))
+    Ok((token, provider, live_until, pre_bal))
 }
 
 fn prepare_rail_token_transfer_auth(
