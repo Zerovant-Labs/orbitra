@@ -124,3 +124,46 @@ impl SourceRegistry {
         &self.accepted
     }
 }
+
+// ---- EVD-05: threshold of distinct, independent attestors ---------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attestation {
+    pub key_id: String,
+    pub evidence_digest: [u8; 32],
+}
+
+#[derive(Debug, Default)]
+pub struct AttestorSet {
+    /// key id -> operator that controls it.
+    key_operator: BTreeMap<String, String>,
+    /// operator -> correlation group (shared ownership/infrastructure). Missing = its own group.
+    operator_group: BTreeMap<String, String>,
+}
+
+impl AttestorSet {
+    pub fn enroll(&mut self, key_id: &str, operator: &str) {
+        self.key_operator.insert(key_id.to_owned(), operator.to_owned());
+    }
+
+    pub fn correlate(&mut self, operator: &str, group: &str) {
+        self.operator_group.insert(operator.to_owned(), group.to_owned());
+    }
+
+    /// Distinct independent groups attesting exactly `digest`. Unenrolled keys and attestations of
+    /// any other digest contribute nothing; two keys of one operator, or two operators in one
+    /// correlation group, are one vote.
+    pub fn independent_votes(&self, atts: &[Attestation], digest: &[u8; 32]) -> usize {
+        let mut groups = BTreeSet::new();
+        for a in atts.iter().filter(|a| &a.evidence_digest == digest) {
+            if let Some(op) = self.key_operator.get(&a.key_id) {
+                groups.insert(self.operator_group.get(op).unwrap_or(op).clone());
+            }
+        }
+        groups.len()
+    }
+
+    pub fn meets_threshold(&self, atts: &[Attestation], digest: &[u8; 32], threshold: usize) -> bool {
+        threshold >= 2 && self.independent_votes(atts, digest) >= threshold
+    }
+}

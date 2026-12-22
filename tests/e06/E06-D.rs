@@ -3899,4 +3899,35 @@ mod evd_b07 {
         // a second revoke cannot move T later and hide the contested evidence
         assert_eq!(r.revoke("bank-feed", "k1", 9_999).unwrap(), vec!["e-late".to_string()]);
     }
+
+    fn att(k: &str, d: u8) -> Attestation {
+        Attestation { key_id: k.to_owned(), evidence_digest: [d; 32] }
+    }
+
+    #[test]
+    fn evd_05_two_keys_of_one_operator_are_one_vote() {
+        let mut a = AttestorSet::default();
+        a.enroll("k1", "opA");
+        a.enroll("k2", "opA");
+        a.enroll("k3", "opB");
+        let atts = [att("k1", 1), att("k2", 1)];
+        assert_eq!(a.independent_votes(&atts, &[1; 32]), 1);
+        assert!(!a.meets_threshold(&atts, &[1; 32], 2));
+        assert!(a.meets_threshold(&[att("k1", 1), att("k3", 1)], &[1; 32], 2));
+    }
+
+    #[test]
+    fn evd_05_correlated_operators_digest_mismatch_and_unenrolled_keys_do_not_count() {
+        let mut a = AttestorSet::default();
+        a.enroll("k1", "opA");
+        a.enroll("k3", "opB");
+        a.correlate("opA", "holding-1");
+        a.correlate("opB", "holding-1");
+        assert_eq!(a.independent_votes(&[att("k1", 1), att("k3", 1)], &[1; 32]), 1, "same corporate group");
+        a.correlate("opB", "holding-2");
+        assert_eq!(a.independent_votes(&[att("k1", 1), att("k3", 2)], &[1; 32]), 1, "other digest ignored");
+        assert_eq!(a.independent_votes(&[att("k1", 1), att("ghost", 1)], &[1; 32]), 1);
+        assert!(a.meets_threshold(&[att("k1", 1), att("k3", 1)], &[1; 32], 2));
+        assert!(!a.meets_threshold(&[att("k1", 1)], &[1; 32], 1), "threshold below 2 is never accepted");
+    }
 }
