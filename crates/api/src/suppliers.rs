@@ -14,10 +14,11 @@ use axum::{
 };
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use orbitra_rail_common::{
-    BindPlanInput, Challenge, CreateInvoiceInput, CreatePlanInput, CreateSupplierInput,
-    DecideInvoiceInput, DecideInvoiceInputDecision, ErrorCode, File, ImportInvoicesInput, Invoice,
-    InvoiceState, Leg, Mode, NetworkId, Payee, PayeeChallengeInput, PayeeState, Plan, PlanState,
-    ProofKind, RevisePayeeInput, RevisionAck, Role, Supplier, SupplierStatus, VerifyPayeeInput,
+    AttemptState, BindPlanInput, Challenge, CreateInvoiceInput, CreatePlanInput,
+    CreateSupplierInput, DecideInvoiceInput, DecideInvoiceInputDecision, ErrorCode, File,
+    ImportInvoicesInput, Invoice, InvoiceState, Leg, Mode, NetworkId, Payee, PayeeChallengeInput,
+    PayeeState, Phase, Plan, PlanState, ProofKind, RevisePayeeInput, RevisionAck, Role, Status,
+    Supplier, SupplierStatus, VerifyPayeeInput,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -1661,11 +1662,19 @@ fn unheld(st: &SupplierState, invoice: &Invoice) -> u128 {
         .saturating_sub(held)
 }
 
-/// Release held allocations. Refused while a leg was dispatched and its funds are in flight or delivered
-/// (receipt without a claim liability): releasing then would let the obligation be paid twice. Accept or
-/// reconcile first. A leg whose action failed (liability > 0) never reached the supplier and may be released.
-/// shortcut: dispatch is detected through a provider message carrying the leg's fact id; a send with no
-/// message yet is invisible here, upgrade when intents carry the leg id directly.
+/// The intent has a chain transaction, an open dispatch attempt, or a submission with an unknown outcome.
+fn maybe_sent(g: &crate::treasury::IntentAggregate) -> bool {
+    !g.chain_txs.is_empty()
+        || g.intent.status == Status::SubmissionUnknown
+        || g.attempts.iter().any(|t| {
+            t.state == AttemptState::SubmissionUnknown
+                || t.phase == Phase::Dispatch && t.state != AttemptState::FailedSource
+        })
+}
+
+/// Release held allocations. Refused while a leg was or may have been sent: releasing then would let the
+/// obligation be paid twice. That includes funds parked in a destination claim, which the supplier can still
+/// reclaim. Accept or reconcile first. Only a source failure recorded on the attempt is proof of non-execution.
 fn release_held(
     d: &mut Delta,
     st: &SupplierState,
@@ -1678,17 +1687,15 @@ fn release_held(
         .values()
         .filter(|a| a.invoice_id == invoice_id && a.state == AllocState::Held)
     {
-        let dispatched = s.intents.values().any(|g| {
+        let sent = s.intents.values().any(|g| {
             g.intent.org_id == a.org_id
-                && g.provider_message.as_ref().is_some_and(|m| {
-                    crate::treasury::settlement_fact_id(&a.org_id, &g.intent.id, &m.message_key)
-                        == a.fact_id
-                })
+                && (g.intent.digest == a.leg_id && maybe_sent(g)
+                    || g.provider_message.as_ref().is_some_and(|m| {
+                        crate::treasury::settlement_fact_id(&a.org_id, &g.intent.id, &m.message_key)
+                            == a.fact_id
+                    }))
         });
-        let undelivered =
-            crate::treasury::settlement_facts(s, &a.org_id, &a.treasury_id, &a.fact_id)
-                .is_some_and(|f| f.liability > 0);
-        if dispatched && !undelivered {
+        if sent {
             return Err(state_conflict(trace_id));
         }
     }

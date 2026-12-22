@@ -1977,6 +1977,19 @@ mod a66 {
             decide(&e, &e.op, &inv, "DISPUTE", &f2, &leg(2), "0")
                 .await
                 .0,
+            409,
+            "the supplier can still reclaim the claim, so its hold stays"
+        );
+        // a hold released under the earlier rule must still export
+        for a in held_legs(&e, &inv) {
+            let st = crate::suppliers::supplier_store(&e.backend);
+            st.lock().await.allocations.get_mut(&a.id).unwrap().state =
+                crate::suppliers::AllocState::Released;
+        }
+        assert_eq!(
+            decide(&e, &e.op, &inv, "DISPUTE", &f2, &leg(2), "0")
+                .await
+                .0,
             200
         );
         assert_eq!(
@@ -2823,6 +2836,78 @@ mod a66 {
         let err = reserve(0x41, 41).await.unwrap_err();
         assert_eq!(err.body.code, orbitra_rail_common::ErrorCode::InvalidAmount);
         reserve(0x51, 40).await.expect("the unheld remainder");
+    }
+
+    /// A hold stays while its leg may have been sent, before any provider message exists (APIfix2 finding 5).
+    #[tokio::test]
+    async fn b2b_05_a_hold_is_not_released_once_its_leg_may_have_been_sent() {
+        use orbitra_rail_common::{AttemptState, ExecutionAttempt, Phase};
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let attempt = |state| ExecutionAttempt {
+            id: ACCT.into(),
+            org_id: ORG.into(),
+            intent_id: ACCT.into(),
+            phase: Phase::Dispatch,
+            sequence: 1,
+            signer: benef(),
+            network: NetworkId::StellarTestnet,
+            unsigned_hash: h(1),
+            expires_at: iso(NOW + 60),
+            state,
+        };
+        // (intent status, chain transaction, dispatch attempt, may the hold be released)
+        let cases = [
+            (Status::Pending, true, None, false),
+            (Status::Reserved, false, Some(AttemptState::Prepared), false),
+            (
+                Status::Reserved,
+                false,
+                Some(AttemptState::SubmissionUnknown),
+                false,
+            ),
+            (Status::SubmissionUnknown, false, None, false),
+            (
+                Status::FailedSource,
+                false,
+                Some(AttemptState::FailedSource),
+                true,
+            ),
+            (Status::Authorized, false, None, true),
+        ];
+        for (n, (status, tx, att, releasable)) in cases.into_iter().enumerate() {
+            let k = n as u8 + 1;
+            let label = format!("{status:?} tx={tx} attempt={att:?}");
+            let id = put_intent(&e.backend, k, ACCT, status, 1_000_000, None);
+            {
+                let mut s = e.backend.store.write().unwrap();
+                let agg = s.intents.get_mut(&id).unwrap();
+                if !tx {
+                    agg.chain_txs.clear();
+                }
+                agg.attempts = att.into_iter().map(attempt).collect();
+            }
+            for d in ["DISPUTE", "CLOSE"] {
+                let inv = invoice(&e, &sid, &format!("INV-{k}-{d}"), "100").await;
+                reserve_allocation(
+                    &e.auth,
+                    &e.backend,
+                    ORG,
+                    &inv,
+                    &pid,
+                    &leg_of(k),
+                    &h(0x90 + k),
+                    100,
+                    U_ADMIN,
+                    "t",
+                )
+                .await
+                .unwrap();
+                let (st, v) = decide(&e, &e.op, &inv, d, &h(0), &h(0), "0").await;
+                assert_eq!(st == 200, releasable, "{d} {label}: {v}");
+                assert_eq!(held_legs(&e, &inv).is_empty(), releasable, "{d} {label}");
+            }
+        }
     }
 
     #[test]
