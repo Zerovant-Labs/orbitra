@@ -123,6 +123,16 @@ fn route_networks(route: &RouteId) -> (NetworkId, NetworkId) {
     }
 }
 
+/// The 20 bytes an intent binds for its beneficiary: the EVM address, or a hash prefix of a Stellar one.
+pub fn bound_beneficiary(address: &str) -> [u8; 20] {
+    parse_evm_bytes(address).unwrap_or_else(|| {
+        let h = sha256(address.as_bytes());
+        let mut out = [0u8; 20];
+        out.copy_from_slice(&h[..20]);
+        out
+    })
+}
+
 pub fn compute_intent_digest(bound: &BoundIntent) -> String {
     let mut pre = Vec::with_capacity(512);
     pre.extend_from_slice(b"ORBITRA/INTENT/1\0");
@@ -192,6 +202,35 @@ fn check_intent_access<'a>(
         .get(intent_id)
         .filter(|agg| agg.intent.org_id == org_id)
         .ok_or_else(|| ApiError::not_found(trace_id))
+}
+
+/// Authenticate a mutation of one intent and refuse a member narrowed on the intent's treasury (GOV-10).
+async fn auth_intent_mutation(
+    auth: &AuthState,
+    backend: &BackendState,
+    req: Request,
+    perm: Permission,
+    intent_id: &str,
+    trace_id: &str,
+) -> Result<crate::treasury::AuthMutation, ApiError> {
+    let ctx = auth_mutation(auth, backend, req, perm, true, None, trace_id).await?;
+    let user = &ctx.session.user;
+    let treasury_id = {
+        let s = backend.store.read().expect("backend read lock");
+        check_intent_access(&s, &user.org_id, intent_id, trace_id)?
+            .intent
+            .treasury_id
+            .clone()
+    };
+    crate::b02::check_write(
+        Some(backend),
+        &user.org_id,
+        &user.id,
+        &treasury_id,
+        trace_id,
+    )
+    .await?;
+    Ok(ctx)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -344,6 +383,14 @@ pub async fn create_quote(
         &body.treasury_id,
         trace_id,
     )?;
+    crate::b02::check_write(
+        Some(backend),
+        &ctx.session.user.org_id,
+        &ctx.session.user.id,
+        &body.treasury_id,
+        trace_id,
+    )
+    .await?;
     if ctx.session.user.role == Role::Agent {
         let now = auth.now_secs();
         let has_auth_grant = auth.agent_has_active_grant(
@@ -641,13 +688,7 @@ pub async fn create_intent(
         };
         let policy_hash = parse_hex32(&pol_row.policy.digest).unwrap_or([0u8; 32]);
         let grant_id = parse_hex32(&grant_id_str).unwrap_or([0u8; 32]);
-        let beneficiary_bytes =
-            parse_evm_bytes(&quote_row.quote.beneficiary).unwrap_or_else(|| {
-                let h = sha256(quote_row.quote.beneficiary.as_bytes());
-                let mut out = [0u8; 20];
-                out.copy_from_slice(&h[..20]);
-                out
-            });
+        let beneficiary_bytes = bound_beneficiary(&quote_row.quote.beneficiary);
         let handler = if quote_row.quote.action == Action::ReferenceDeposit {
             parse_evm_bytes(&backend.config.reference_deposit_evm).unwrap_or([0u8; 20])
         } else {
@@ -832,13 +873,12 @@ pub async fn evaluate_intent(
     req: Request,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let ctx = auth_mutation(
+    let ctx = auth_intent_mutation(
         auth,
         backend,
         req,
         Permission::Proposer,
-        true,
-        None,
+        intent_id,
         trace_id,
     )
     .await?;
@@ -917,7 +957,8 @@ pub async fn approve_intent(
     req: Request,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let ctx = auth_mutation(auth, backend, req, Permission::Admin, true, None, trace_id).await?;
+    let ctx =
+        auth_intent_mutation(auth, backend, req, Permission::Admin, intent_id, trace_id).await?;
     let body: ApprovalRequest = parse_json_body(&ctx.headers, &ctx.body_bytes, trace_id).await?;
     if !is_valid_hash(&body.digest) {
         return Err(ApiError::invalid_request(trace_id));
@@ -1167,7 +1208,8 @@ pub async fn prepare_intent(
     req: Request,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let ctx = auth_mutation(auth, backend, req, Permission::Signer, true, None, trace_id).await?;
+    let ctx =
+        auth_intent_mutation(auth, backend, req, Permission::Signer, intent_id, trace_id).await?;
     let body: Prepare = parse_json_body(&ctx.headers, &ctx.body_bytes, trace_id).await?;
     if !is_valid_hash(&body.digest) {
         return Err(ApiError::invalid_request(trace_id));
@@ -1712,7 +1754,8 @@ pub async fn submit_intent(
     req: Request,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let ctx = auth_mutation(auth, backend, req, Permission::Signer, true, None, trace_id).await?;
+    let ctx =
+        auth_intent_mutation(auth, backend, req, Permission::Signer, intent_id, trace_id).await?;
     let body: Submit = parse_json_body(&ctx.headers, &ctx.body_bytes, trace_id).await?;
     if !is_valid_uuid_v4(&body.preparation_id) || !is_valid_hash(&body.tx_hash) {
         return Err(ApiError::invalid_request(trace_id));
@@ -1855,13 +1898,12 @@ pub async fn cancel_intent(
     req: Request,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let ctx = auth_mutation(
+    let ctx = auth_intent_mutation(
         auth,
         backend,
         req,
         Permission::HumanWrite,
-        true,
-        None,
+        intent_id,
         trace_id,
     )
     .await?;
@@ -2074,13 +2116,12 @@ pub async fn retry_intent(
     req: Request,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let ctx = auth_mutation(
+    let ctx = auth_intent_mutation(
         auth,
         backend,
         req,
         Permission::Beneficiary,
-        true,
-        None,
+        intent_id,
         trace_id,
     )
     .await?;
@@ -2253,13 +2294,12 @@ pub async fn reclaim_intent(
     req: Request,
     trace_id: &str,
 ) -> Result<Response, ApiError> {
-    let ctx = auth_mutation(
+    let ctx = auth_intent_mutation(
         auth,
         backend,
         req,
         Permission::Beneficiary,
-        true,
-        None,
+        intent_id,
         trace_id,
     )
     .await?;

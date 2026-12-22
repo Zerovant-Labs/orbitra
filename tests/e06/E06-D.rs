@@ -1414,10 +1414,17 @@ mod a66 {
     const NOW: u64 = 1_797_595_200;
     const ORIGIN: &str = "http://localhost:3000";
     const DUE: &str = "2027-01-15T00:00:00Z";
-    const BENEF: &str = "0x1111111111111111111111111111111111111111";
 
     fn h(n: u8) -> String {
         format!("0x{}", format!("{n:02x}").repeat(32))
+    }
+    /// Destination the settled legs pay: the address `supplier_and_payee` verifies.
+    fn benef() -> String {
+        g_addr(31).1
+    }
+    /// Digest of the intent `put_intent(_, k, ..)` inserts, i.e. its leg id.
+    fn leg_of(k: u8) -> String {
+        h(0x60 + k)
     }
     fn iso(secs: u64) -> String {
         crate::auth::format_utc_rfc3339(secs)
@@ -1523,6 +1530,10 @@ mod a66 {
     }
 
     async fn env() -> Env {
+        env_on(None).await
+    }
+
+    async fn env_on(pg: Option<crate::pg::PgStore>) -> Env {
         let (_, w_admin) = g_addr(21);
         let (_, w_op) = g_addr(22);
         let (_, w_aud) = g_addr(23);
@@ -1545,7 +1556,19 @@ mod a66 {
                 enabled: true,
             });
         }
-        let backend = BackendState::empty();
+        let mut backend = BackendState::empty();
+        if let Some(pg) = &pg {
+            for (id, name) in [(ORG, "Org A"), (ORG_X, "Org X")] {
+                pg.bootstrap_org(&orbitra_rail_common::Organization {
+                    id: id.into(),
+                    name: name.into(),
+                    created_at: "2026-12-18T12:00:00Z".into(),
+                })
+                .await
+                .expect("org");
+            }
+        }
+        backend.pg = pg;
         backend.seed_org(ORG, "Org A", "2026-12-18T12:00:00Z");
         backend.seed_org(ORG_X, "Org X", "2026-12-18T12:00:00Z");
         backend.seed_treasury(
@@ -1589,7 +1612,7 @@ mod a66 {
             route: RouteId::CctpSepoliaStellarUsdcV1,
             asset: SEPOLIA.to_owned(),
             gross: "1000000".to_owned(),
-            beneficiary: BENEF.to_owned(),
+            beneficiary: benef(),
             action: Action::Transfer,
             destination_asset: STELLAR.to_owned(),
             fee: "10000".to_owned(),
@@ -1638,7 +1661,7 @@ mod a66 {
             source_asset: SEPOLIA.to_owned(),
             destination_asset: STELLAR.to_owned(),
             gross,
-            beneficiary: [0x11; 20],
+            beneficiary: crate::intents::bound_beneficiary(&benef()),
             action: 0,
             handler: [0; 20],
             minimum: 990_000,
@@ -1661,7 +1684,7 @@ mod a66 {
                     policy_id: h(0x01),
                     proposer_id: U_ADMIN.to_owned(),
                     nonce: h(0x88),
-                    digest: h(0x06),
+                    digest: leg_of(k),
                     deadline: iso(NOW + 3600),
                     status,
                     revision: 1,
@@ -1954,6 +1977,19 @@ mod a66 {
             decide(&e, &e.op, &inv, "DISPUTE", &f2, &leg(2), "0")
                 .await
                 .0,
+            409,
+            "the supplier can still reclaim the claim, so its hold stays"
+        );
+        // a hold released under the earlier rule must still export
+        for a in held_legs(&e, &inv) {
+            let st = crate::suppliers::supplier_store(&e.backend);
+            st.lock().await.allocations.get_mut(&a.id).unwrap().state =
+                crate::suppliers::AllocState::Released;
+        }
+        assert_eq!(
+            decide(&e, &e.op, &inv, "DISPUTE", &f2, &leg(2), "0")
+                .await
+                .0,
             200
         );
         assert_eq!(
@@ -2227,7 +2263,7 @@ mod a66 {
             ORG,
             &inv_c,
             &pid,
-            &h(0x63),
+            &leg_of(2),
             &f2,
             1,
             U_ADMIN,
@@ -2235,7 +2271,7 @@ mod a66 {
         )
         .await
         .unwrap();
-        let (st, v) = decide(&e, &e.op, &inv_c, "ACCEPT", &f2, &h(0x63), "1").await;
+        let (st, v) = decide(&e, &e.op, &inv_c, "ACCEPT", &f2, &leg_of(2), "1").await;
         assert_eq!(
             (st, v["code"].as_str()),
             (422, Some("INVALID_AMOUNT")),
@@ -2256,7 +2292,7 @@ mod a66 {
             ORG,
             &inv,
             &pid,
-            &h(0x71),
+            &leg_of(1),
             &f1,
             9_900_000,
             U_ADMIN,
@@ -2265,7 +2301,7 @@ mod a66 {
         .await
         .unwrap();
         for d in ["DISPUTE", "CLOSE"] {
-            let (st, v) = decide(&e, &e.op, &inv, d, &f1, &h(0x71), "0").await;
+            let (st, v) = decide(&e, &e.op, &inv, d, &f1, &leg_of(1), "0").await;
             assert_eq!(
                 (st, v["code"].as_str()),
                 (409, Some("STATE_CONFLICT")),
@@ -2283,7 +2319,7 @@ mod a66 {
         assert_eq!(held(&e), 1, "hold survives the refused release");
         // accept settles it instead
         assert_eq!(
-            decide(&e, &e.op, &inv, "ACCEPT", &f1, &h(0x71), "9900000")
+            decide(&e, &e.op, &inv, "ACCEPT", &f1, &leg_of(1), "9900000")
                 .await
                 .0,
             200
@@ -2343,6 +2379,535 @@ mod a66 {
         .await
         .unwrap_err();
         assert_eq!(err.status.as_u16(), 409);
+    }
+
+    /// GOV-10: narrowing follows the object's treasury, not the URL shape (APIfix2 finding 1).
+    #[tokio::test]
+    async fn gov_10_narrowed_member_cannot_change_treasury_objects_by_object_id() {
+        use crate::treasury::{GovernanceAction, PreparationRecord};
+        use orbitra_rail_common::Phase;
+        // own treasury id: the grant cache is process-global and other tests share TRE
+        const T2: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2";
+        const PREP: &str = "bbbbbbbb-bbbb-4bbb-8bbb-777777777701";
+        let e = env().await;
+        e.auth.seed_treasury(ORG, T2);
+        e.backend.seed_treasury(
+            Treasury {
+                id: T2.into(),
+                org_id: ORG.into(),
+                name: "T2".into(),
+                contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4".into(),
+                epoch: h(0x11),
+                paused: false,
+                created_at: "2026-12-18T12:00:00Z".into(),
+            },
+            vec![],
+            vec![],
+        );
+        let id = put_intent(&e.backend, 1, ACCT, Status::Authorized, 1_000_000, None);
+        {
+            let mut s = e.backend.store.write().unwrap();
+            let agg = s.intents.get_mut(&id).unwrap();
+            agg.intent.treasury_id = T2.to_owned();
+            agg.chain_txs.clear();
+            let digest = agg.intent.digest.clone();
+            s.preparations.insert(
+                PREP.into(),
+                PreparationRecord {
+                    id: PREP.into(),
+                    org_id: ORG.into(),
+                    subject_id: id.clone(),
+                    treasury_id: T2.into(),
+                    phase: Phase::Dispatch,
+                    signer: g_addr(22).1,
+                    network: NetworkId::StellarTestnet,
+                    nonce: h(1),
+                    digest: digest.clone(),
+                    unsigned_b64: "x".into(),
+                    expires_at: iso(NOW + 60),
+                    expires_at_secs: NOW + 60,
+                    tx_hash: None,
+                    closed: false,
+                    projection_state: "UNAPPLIED".into(),
+                    verified_observation_id: None,
+                    quarantine_reason: None,
+                    reserved_subject_id: None,
+                    action: GovernanceAction::IntentPhase {
+                        intent_id: id.clone(),
+                        phase: Phase::Dispatch,
+                        digest,
+                    },
+                },
+            );
+        }
+        let d = leg_of(1);
+        let i = |p: &str| format!("/api/v1/intents/{id}/{p}");
+        let encoded = format!("/api/v1/treasuries/%62{}/pause", &T2[1..]);
+        // cancel last: it is the one call that succeeds without the grant
+        let calls: Vec<(&Sess, String, Value)> = vec![
+            (&e.admin, encoded, json!({"digest": d})),
+            (
+                &e.admin,
+                i("approvals"),
+                json!({"digest": d, "approve": true}),
+            ),
+            (&e.op, i("evaluate"), json!({"digest": d})),
+            (
+                &e.op,
+                i("prepare"),
+                json!({"phase": "RESERVE", "digest": d}),
+            ),
+            (
+                &e.op,
+                i("submit"),
+                json!({"preparationId": id, "network": "stellar:testnet", "txHash": d}),
+            ),
+            (
+                &e.op,
+                "/api/v1/quotes".into(),
+                json!({"treasuryId": T2, "accountId": ACCT, "route": "cctp-sepolia-stellar-usdc-v1",
+                       "asset": SEPOLIA, "gross": "1000000", "beneficiary": benef(), "action": "TRANSFER"}),
+            ),
+            (
+                &e.op,
+                format!("/api/v1/preparations/{PREP}/broadcast"),
+                json!({"signedTxXdr": "x", "network": "stellar:testnet"}),
+            ),
+            (
+                &e.op,
+                format!("/api/v1/preparations/{PREP}/transactions"),
+                json!({"preparationId": PREP, "network": "eip155:11155111", "txHash": d}),
+            ),
+            (&e.op, i("retry"), json!({"digest": d})),
+            (&e.op, i("reclaim"), json!({"digest": d})),
+            (&e.op, i("cancel"), json!({"reason": "narrowed"})),
+        ];
+        let narrow = |on| {
+            crate::b02::set_grant(ORG, T2, U_OP, on);
+            crate::b02::set_grant(ORG, T2, U_ADMIN, on);
+        };
+        narrow(true);
+        let mut allowed = Vec::new();
+        for (s, path, body) in &calls {
+            let (st, v) = e.post(s, path, body.clone()).await;
+            if (st, v["code"].as_str()) != (403, Some("FORBIDDEN")) {
+                allowed.push(format!("{path} {st} {}", v["code"]));
+            }
+        }
+        assert!(allowed.is_empty(), "narrowed member got past: {allowed:#?}");
+        for s in [&e.op, &e.admin] {
+            assert_eq!(
+                e.get(s, &format!("/api/v1/intents/{id}")).await.0,
+                200,
+                "a narrowed member keeps reads"
+            );
+        }
+        assert_eq!(
+            e.backend.store.read().unwrap().intents[&id].intent.status,
+            Status::Authorized
+        );
+        // control: the same calls without the grant are never refused by role
+        narrow(false);
+        for (s, path, body) in &calls {
+            let (st, v) = e.post(s, path, body.clone()).await;
+            assert_ne!(st, 403, "{path} {v}");
+        }
+        assert_eq!(
+            e.backend.store.read().unwrap().intents[&id].intent.status,
+            Status::Cancelled
+        );
+    }
+
+    /// Funds parked in a destination claim are owed to the supplier, not paid (APIfix2 finding 2).
+    #[tokio::test]
+    async fn b2b_05_accept_refuses_an_outstanding_claim_until_it_is_paid_out() {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-CLAIM", "9900000").await;
+        let (iid, fact, _, _) = settled_leg(&e.backend, 1, false);
+        let leg = h(0x61);
+        reserve_allocation(
+            &e.auth, &e.backend, ORG, &inv, &pid, &leg, &fact, 9_900_000, U_ADMIN, "t",
+        )
+        .await
+        .unwrap();
+        let (st, v) = decide(&e, &e.op, &inv, "ACCEPT", &fact, &leg, "9900000").await;
+        assert_eq!(
+            (st, v["code"].as_str()),
+            (409, Some("STATE_CONFLICT")),
+            "{v}"
+        );
+        // the beneficiary reclaims: the claim is paid out, nothing is outstanding, finance may accept
+        let reclaim = |amount: u128, ev: String| {
+            let mut s = e.backend.store.write().unwrap();
+            post_ledger(
+                &mut s,
+                ORG,
+                TRE,
+                STELLAR,
+                Bucket::Beneficiary,
+                Bucket::Claim,
+                amount,
+                &ev,
+                &format!("claim_reclaim:{iid}"),
+                &iso(NOW),
+            )
+            .unwrap();
+        };
+        reclaim(9_899_999, h(0xe1));
+        assert_eq!(
+            decide(&e, &e.op, &inv, "ACCEPT", &fact, &leg, "9900000")
+                .await
+                .0,
+            409,
+            "a partly paid claim is still outstanding"
+        );
+        reclaim(1, h(0xe2));
+        let (st, v) = decide(&e, &e.op, &inv, "ACCEPT", &fact, &leg, "9900000").await;
+        assert_eq!((st, v["state"].as_str()), (200, Some("PAID")), "{v}");
+        let f =
+            crate::treasury::settlement_facts(&e.backend.store.read().unwrap(), ORG, TRE, &fact)
+                .unwrap();
+        assert_eq!((f.disposition, f.liability), ("RECLAIMED", 0));
+    }
+
+    /// ACCEPT binds the receipt to the obligation: leg, payee, asset and exact units (APIfix2 finding 3).
+    #[tokio::test]
+    async fn b2b_05_accept_requires_the_receipt_to_match_leg_payee_asset_and_units() {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let hold = async |number: &str, payee: &str, leg: &str, fact: &str| {
+            let inv = invoice(&e, &sid, number, "9900000").await;
+            reserve_allocation(
+                &e.auth, &e.backend, ORG, &inv, payee, leg, fact, 9_900_000, U_ADMIN, "t",
+            )
+            .await
+            .unwrap();
+            inv
+        };
+        let conflict = (409, Some("STATE_CONFLICT".to_owned()));
+        let accept = async |inv: &str, leg: &str, fact: &str, amount: &str| {
+            let (st, v) = decide(&e, &e.op, inv, "ACCEPT", fact, leg, amount).await;
+            (st, v["code"].as_str().map(str::to_owned))
+        };
+
+        // the client names a leg that is not the intent the receipt belongs to
+        let (_, f1, _, _) = settled_leg(&e.backend, 1, true);
+        let inv = hold("INV-LEG", &pid, &h(0x99), &f1).await;
+        assert_eq!(accept(&inv, &h(0x99), &f1, "1").await, conflict, "leg");
+
+        // the leg delivered another asset than the invoice is owed in
+        let i2 = put_intent(&e.backend, 2, ACCT, Status::Pending, 1_000_000, None);
+        e.backend
+            .store
+            .write()
+            .unwrap()
+            .intents
+            .get_mut(&i2)
+            .unwrap()
+            .bound
+            .destination_asset = SEPOLIA.to_owned();
+        e.backend
+            .observe_destination_outcome(ORG, &i2, &h(0xc2), &h(0xd2), 9_900_000, 10_000, true, NOW)
+            .unwrap();
+        let f2 = settlement_fact_id(ORG, &i2, &h(0xd2));
+        let inv = hold("INV-ASSET2", &pid, &h(0x62), &f2).await;
+        assert_eq!(accept(&inv, &h(0x62), &f2, "1").await, conflict, "asset");
+
+        // units: a 7-decimal receipt against a 6-decimal obligation is converted exactly
+        let rescale = |inv: &str| {
+            let st = crate::suppliers::supplier_store(&e.backend);
+            let mut st = st.try_lock().unwrap();
+            st.invoices.get_mut(inv).unwrap().invoice.scale = 6;
+        };
+        let invalid = (422, Some("INVALID_AMOUNT".to_owned()));
+        let (_, f3, _, _) = settled_leg(&e.backend, 3, true);
+        let inv = hold("INV-UNITS", &pid, &h(0x63), &f3).await;
+        rescale(&inv);
+        assert_eq!(accept(&inv, &h(0x63), &f3, "990001").await, invalid);
+        assert_eq!(accept(&inv, &h(0x63), &f3, "990000").await, (200, None));
+        // dust that the obligation's unit cannot express is refused, never rounded
+        let i4 = put_intent(&e.backend, 4, ACCT, Status::Pending, 1_000_000, None);
+        e.backend
+            .observe_destination_outcome(ORG, &i4, &h(0xc4), &h(0xd4), 9_900_005, 10_000, true, NOW)
+            .unwrap();
+        let f4 = settlement_fact_id(ORG, &i4, &h(0xd4));
+        let inv = hold("INV-DUST", &pid, &h(0x64), &f4).await;
+        rescale(&inv);
+        assert_eq!(accept(&inv, &h(0x64), &f4, "990000").await, invalid, "dust");
+
+        // the receipt paid the old address; the obligation names the new verified payee version
+        let pid2 = verified_payee(&e, &sid, 32, 2).await;
+        let (_, f5, _, _) = settled_leg(&e.backend, 5, true);
+        let inv = hold("INV-PAYEE", &pid2, &h(0x65), &f5).await;
+        assert_eq!(accept(&inv, &h(0x65), &f5, "1").await, conflict, "payee");
+    }
+
+    fn held_legs(e: &Env, inv: &str) -> Vec<crate::suppliers::AllocRec> {
+        let st = crate::suppliers::supplier_store(&e.backend);
+        let st = st.try_lock().unwrap();
+        let mut held: Vec<_> = st
+            .allocations
+            .values()
+            .filter(|a| a.invoice_id == inv && a.state == crate::suppliers::AllocState::Held)
+            .cloned()
+            .collect();
+        held.sort_by_key(|a| std::cmp::Reverse(a.amount));
+        held
+    }
+
+    async fn invoice_row(e: &Env, id: &str) -> Value {
+        let (_, l) = e
+            .get(&e.admin, &format!("/api/v1/treasuries/{TRE}/invoices"))
+            .await;
+        let items = l["items"].as_array().unwrap();
+        items.iter().find(|i| i["id"] == id).unwrap().clone()
+    }
+
+    /// Bind a 60/40 plan. Runs unchanged on both stores (APIfix2 finding 4).
+    async fn two_leg_plan(e: &Env, pid: &str, inv: &str) {
+        let leg = |p: u32, bps: u32| {
+            json!({"position": p, "beneficiary": benef(), "payeeVersionId": pid,
+                   "minimum": "1", "bps": bps})
+        };
+        let rev = revision(e, inv).await;
+        let (st, plan) = e
+            .post(
+                &e.admin,
+                &format!("/api/v1/treasuries/{TRE}/invoices/{inv}/plans"),
+                json!({"revision": rev, "quoteId": ACCT, "policyId": ACCT2,
+                       "legs": [leg(0, 6000), leg(1, 4000)], "deadline": "2099-01-01T00:00:00Z"}),
+            )
+            .await;
+        assert_eq!(st, 201, "{plan}");
+        let (st, v) = e
+            .post(
+                &e.admin,
+                &format!(
+                    "/api/v1/treasuries/{TRE}/plans/{}/intents",
+                    plan["id"].as_str().unwrap()
+                ),
+                json!({"revision": rev, "digest": plan["digest"], "nonce": h(0x22)}),
+            )
+            .await;
+        assert_eq!(st, 201, "both legs bind: {v}");
+        assert_eq!(
+            held_legs(e, inv)
+                .iter()
+                .map(|a| a.amount)
+                .collect::<Vec<_>>(),
+            [5_940_000, 3_960_000]
+        );
+        assert_eq!(invoice_row(e, inv).await["state"], "RESERVED");
+        // no third payment while the plan holds the invoice
+        let (st, v) = e
+            .post(
+                &e.admin,
+                &format!("/api/v1/treasuries/{TRE}/invoices/{inv}/allocations"),
+                json!({"payeeId": pid, "legId": h(0x31), "factId": h(0x32), "amount": "1"}),
+            )
+            .await;
+        assert_eq!(
+            (st, v["code"].as_str()),
+            (409, Some("ACCEPTANCE_PENDING")),
+            "{v}"
+        );
+    }
+
+    async fn plan_binds_and_releases_every_leg(e: Env) {
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-LEGS", "9900000").await;
+        two_leg_plan(&e, &pid, &inv).await;
+        let (st, v) = decide(&e, &e.op, &inv, "DISPUTE", &h(0), &h(0), "0").await;
+        assert_eq!((st, v["state"].as_str()), (200, Some("DISPUTED")), "{v}");
+        assert!(held_legs(&e, &inv).is_empty());
+    }
+
+    #[tokio::test]
+    async fn b2b_05_plan_binds_and_releases_every_leg() {
+        plan_binds_and_releases_every_leg(env().await).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_b2b_05_plan_binds_and_releases_every_leg() {
+        let url = std::env::var("ORBITRA_TEST_DATABASE_URL").expect("url");
+        let pg = crate::pg::PgStore::connect(&url).await.expect("connect");
+        pg.ensure_schema().await.expect("schema");
+        plan_binds_and_releases_every_leg(env_on(Some(pg)).await).await;
+    }
+
+    /// Accepting one leg leaves the invoice reserved for the others, so nothing can be paid twice.
+    #[tokio::test]
+    async fn b2b_05_accepting_one_leg_keeps_the_invoice_reserved_while_another_is_held() {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-LEGS", "9900000").await;
+        two_leg_plan(&e, &pid, &inv).await;
+        // stand in for the per-leg intents, which no route creates yet: point each hold at a settled intent
+        let (_, f1, _, _) = settled_leg(&e.backend, 1, true);
+        let (_, f2, _, _) = settled_leg(&e.backend, 2, true);
+        let ids: Vec<_> = held_legs(&e, &inv).into_iter().map(|a| a.id).collect();
+        {
+            let st = crate::suppliers::supplier_store(&e.backend);
+            let mut st = st.lock().await;
+            for (id, k, fact) in [(&ids[0], 1, &f1), (&ids[1], 2, &f2)] {
+                let a = st.allocations.get_mut(id).unwrap();
+                a.leg_id = leg_of(k);
+                a.fact_id = fact.clone();
+            }
+        }
+        let (st, v) = decide(&e, &e.op, &inv, "ACCEPT", &f1, &leg_of(1), "5940000").await;
+        assert_eq!(
+            (st, v["state"].as_str(), v["outstanding"].as_str()),
+            (200, Some("RESERVED"), Some("3960000")),
+            "{v}"
+        );
+        let err = reserve_allocation(
+            &e.auth,
+            &e.backend,
+            ORG,
+            &inv,
+            &pid,
+            &h(0x31),
+            &h(0x32),
+            3_960_000,
+            U_ADMIN,
+            "t",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.body.code,
+            orbitra_rail_common::ErrorCode::AcceptancePending
+        );
+        let (st, v) = decide(&e, &e.op, &inv, "ACCEPT", &f2, &leg_of(2), "3960000").await;
+        assert_eq!((st, v["state"].as_str()), (200, Some("PAID")), "{v}");
+    }
+
+    /// Whatever state an invoice row claims, held amounts are not available to a new payment.
+    #[tokio::test]
+    async fn b2b_05_a_new_allocation_never_reuses_a_held_amount() {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-HELD", "100").await;
+        let reserve = async |leg: u8, amount: u128| {
+            reserve_allocation(
+                &e.auth,
+                &e.backend,
+                ORG,
+                &inv,
+                &pid,
+                &h(leg),
+                &h(leg + 1),
+                amount,
+                U_ADMIN,
+                "t",
+            )
+            .await
+        };
+        reserve(0x31, 60).await.unwrap();
+        {
+            // a row the earlier code left PARTIAL while a leg was still held
+            let st = crate::suppliers::supplier_store(&e.backend);
+            let mut st = st.lock().await;
+            st.invoices.get_mut(&inv).unwrap().invoice.state =
+                orbitra_rail_common::InvoiceState::Partial;
+        }
+        let err = reserve_allocation(
+            &e.auth,
+            &e.backend,
+            ORG,
+            &inv,
+            &pid,
+            &h(0x31),
+            &h(0x33),
+            1,
+            U_ADMIN,
+            "t",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.body.code,
+            orbitra_rail_common::ErrorCode::StateConflict,
+            "one hold per leg"
+        );
+        let err = reserve(0x41, 41).await.unwrap_err();
+        assert_eq!(err.body.code, orbitra_rail_common::ErrorCode::InvalidAmount);
+        reserve(0x51, 40).await.expect("the unheld remainder");
+    }
+
+    /// A hold stays while its leg may have been sent, before any provider message exists (APIfix2 finding 5).
+    #[tokio::test]
+    async fn b2b_05_a_hold_is_not_released_once_its_leg_may_have_been_sent() {
+        use orbitra_rail_common::{AttemptState, ExecutionAttempt, Phase};
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let attempt = |state| ExecutionAttempt {
+            id: ACCT.into(),
+            org_id: ORG.into(),
+            intent_id: ACCT.into(),
+            phase: Phase::Dispatch,
+            sequence: 1,
+            signer: benef(),
+            network: NetworkId::StellarTestnet,
+            unsigned_hash: h(1),
+            expires_at: iso(NOW + 60),
+            state,
+        };
+        // (intent status, chain transaction, dispatch attempt, may the hold be released)
+        let cases = [
+            (Status::Pending, true, None, false),
+            (Status::Reserved, false, Some(AttemptState::Prepared), false),
+            (
+                Status::Reserved,
+                false,
+                Some(AttemptState::SubmissionUnknown),
+                false,
+            ),
+            (Status::SubmissionUnknown, false, None, false),
+            (
+                Status::FailedSource,
+                false,
+                Some(AttemptState::FailedSource),
+                true,
+            ),
+            (Status::Authorized, false, None, true),
+        ];
+        for (n, (status, tx, att, releasable)) in cases.into_iter().enumerate() {
+            let k = n as u8 + 1;
+            let label = format!("{status:?} tx={tx} attempt={att:?}");
+            let id = put_intent(&e.backend, k, ACCT, status, 1_000_000, None);
+            {
+                let mut s = e.backend.store.write().unwrap();
+                let agg = s.intents.get_mut(&id).unwrap();
+                if !tx {
+                    agg.chain_txs.clear();
+                }
+                agg.attempts = att.into_iter().map(attempt).collect();
+            }
+            for d in ["DISPUTE", "CLOSE"] {
+                let inv = invoice(&e, &sid, &format!("INV-{k}-{d}"), "100").await;
+                reserve_allocation(
+                    &e.auth,
+                    &e.backend,
+                    ORG,
+                    &inv,
+                    &pid,
+                    &leg_of(k),
+                    &h(0x90 + k),
+                    100,
+                    U_ADMIN,
+                    "t",
+                )
+                .await
+                .unwrap();
+                let (st, v) = decide(&e, &e.op, &inv, d, &h(0), &h(0), "0").await;
+                assert_eq!(st == 200, releasable, "{d} {label}: {v}");
+                assert_eq!(held_legs(&e, &inv).is_empty(), releasable, "{d} {label}");
+            }
+        }
     }
 
     #[test]
@@ -2445,10 +3010,10 @@ mod a66 {
                     subject_id: ia.clone(),
                     treasury_id: TRE.to_owned(),
                     phase: Phase::Reclaim,
-                    signer: BENEF.to_owned(),
+                    signer: benef(),
                     network: NetworkId::Eip15511155111,
                     nonce: "n".to_owned(),
-                    digest: h(0x06),
+                    digest: leg_of(1),
                     unsigned_b64: String::new(),
                     expires_at: iso(NOW + 60),
                     expires_at_secs: NOW + 60,
@@ -2460,7 +3025,7 @@ mod a66 {
                     reserved_subject_id: None,
                     action: GovernanceAction::IntentReclaim {
                         intent_id: ia.clone(),
-                        digest: h(0x06),
+                        digest: leg_of(1),
                     },
                 },
             );
@@ -2704,7 +3269,7 @@ mod a66 {
             &src_tx,
             &dst_tx,
             &h(0xd7),
-            BENEF,
+            &benef(),
             "explorer",
             "etherscan",
             "stellar.expert",
