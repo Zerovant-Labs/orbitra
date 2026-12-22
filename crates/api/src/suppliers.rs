@@ -1645,6 +1645,22 @@ fn scale_exact(amount: u128, from: u32, to: u32) -> Option<u128> {
     }
 }
 
+/// What a new payment may still take: the amount owed minus every amount already held for a leg. The
+/// invoice's own `outstanding` counts accepted payments only.
+fn unheld(st: &SupplierState, invoice: &Invoice) -> u128 {
+    let held: u128 = st
+        .allocations
+        .values()
+        .filter(|a| a.invoice_id == invoice.id && a.state == AllocState::Held)
+        .map(|a| a.amount)
+        .sum();
+    invoice
+        .outstanding
+        .parse::<u128>()
+        .unwrap_or(0)
+        .saturating_sub(held)
+}
+
 /// Release held allocations. Refused while a leg was dispatched and its funds are in flight or delivered
 /// (receipt without a claim liability): releasing then would let the obligation be paid twice. Accept or
 /// reconcile first. A leg whose action failed (liability > 0) never reached the supplier and may be released.
@@ -1839,7 +1855,13 @@ pub async fn decide_invoice(
                 .and_then(|o| o.checked_sub(accepted))
                 .ok_or_else(|| state_conflict(trace_id))?;
             rec.invoice.outstanding = left.to_string();
-            rec.invoice.state = if left == 0 {
+            // Other legs of the same plan still hold their share: the invoice stays reserved for them.
+            let others_held = st.allocations.values().any(|a| {
+                a.invoice_id == invoice_id && a.state == AllocState::Held && a.id != alloc.id
+            });
+            rec.invoice.state = if others_held {
+                s
+            } else if left == 0 {
                 InvoiceState::Paid
             } else {
                 InvoiceState::Partial
@@ -1981,8 +2003,14 @@ pub async fn reserve_allocation(
         | InvoiceState::FinanceAcceptancePending => return Err(acceptance_pending(trace_id)),
         _ => return Err(state_conflict(trace_id)),
     }
-    let outstanding = rec.invoice.outstanding.parse::<u128>().unwrap_or(0);
-    if amount == 0 || amount > outstanding {
+    if st
+        .allocations
+        .values()
+        .any(|a| a.invoice_id == invoice_id && a.leg_id == leg_id && a.state == AllocState::Held)
+    {
+        return Err(state_conflict(trace_id));
+    }
+    if amount == 0 || amount > unheld(&st, &rec.invoice) {
         return Err(unprocessable(
             ErrorCode::InvalidAmount,
             "The amount exceeds what is still owed.",
@@ -2426,7 +2454,7 @@ pub async fn create_plan_route(
     {
         return Err(state_conflict(trace_id));
     }
-    let outstanding = inv.invoice.outstanding.parse::<u128>().unwrap_or(0);
+    let outstanding = unheld(&st, &inv.invoice);
     orbitra_rail_common::validate_legs(&body.legs, outstanding, 0).map_err(|code| {
         let code = serde_json::from_value(serde_json::Value::String(code.to_owned()))
             .unwrap_or(ErrorCode::InvalidRequest);

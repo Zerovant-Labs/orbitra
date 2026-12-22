@@ -36,6 +36,7 @@ const MIGRATION_0016_SQL: &str = include_str!("../../../migrations/0016_r4_burn_
 const MIGRATION_0017_SQL: &str = include_str!("../../../migrations/0017_r4_treasury_members.sql");
 const MIGRATION_0018_SQL: &str =
     include_str!("../../../migrations/0018_r4_payment_consumption.sql");
+const MIGRATION_0019_SQL: &str = include_str!("../../../migrations/0019_r4_alloc_legs.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -1018,6 +1019,11 @@ impl PgStore {
                 .execute(&mut *conn)
                 .await
                 .map_err(|e| format!("apply 0018_r4_payment_consumption.sql failed: {e}"))?;
+            // 0019 is idempotent (DROP/CREATE IF [NOT] EXISTS, OR REPLACE), so it runs each start.
+            sqlx::raw_sql(MIGRATION_0019_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0019_r4_alloc_legs.sql failed: {e}"))?;
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
                 .execute(&mut *conn)
@@ -1178,7 +1184,7 @@ impl PgStore {
                 return Err("invoice upsert: stale revision".to_owned());
             }
         }
-        // Released/accepted rows first so the one-HELD partial unique index never sees two at once.
+        // Released/accepted rows first so the one-HELD-per-leg index never sees two at once.
         let mut allocs: Vec<&crate::suppliers::AllocRec> = d.allocations.iter().collect();
         allocs.sort_by_key(|a| a.state == crate::suppliers::AllocState::Held);
         for a in allocs {
@@ -4629,6 +4635,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0016_SQL,
         MIGRATION_0017_SQL,
         MIGRATION_0018_SQL,
+        MIGRATION_0019_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
@@ -4787,7 +4794,7 @@ mod tests {
         )
         .await
         .expect("reserve");
-        // database guard: a second HELD allocation on the same obligation is rejected
+        // database guard: a second HELD allocation for the same leg is rejected
         assert!(pg
             .persist_supplier_delta(
                 org,
@@ -4798,6 +4805,34 @@ mod tests {
             )
             .await
             .is_err());
+        // another leg may be held beside it, but never beyond what is owed (60 + 41 > 100)
+        for (n, amount, ok) in [(22, 41, false), (22, 40, true)] {
+            let mut leg2 = alloc(n, '1', AllocState::Held);
+            leg2.leg_id = h('2');
+            leg2.amount = amount;
+            let res = pg
+                .persist_supplier_delta(
+                    org,
+                    &Delta {
+                        allocations: vec![leg2.clone()],
+                        ..Delta::default()
+                    },
+                )
+                .await;
+            assert_eq!(res.is_ok(), ok, "second leg of {amount}: {res:?}");
+            if ok {
+                leg2.state = AllocState::Released;
+                pg.persist_supplier_delta(
+                    org,
+                    &Delta {
+                        allocations: vec![leg2],
+                        ..Delta::default()
+                    },
+                )
+                .await
+                .expect("release the second leg");
+            }
+        }
         // accepting the hold lets a new one in within one transaction
         pg.persist_supplier_delta(
             org,
@@ -4816,7 +4851,7 @@ mod tests {
         assert_eq!(d.invoices[0].invoice.state, InvoiceState::Reserved);
         assert_eq!(d.invoices[0].invoice.amount, "100");
         assert_eq!(d.invoices[0].invoice.due_at, "2027-01-15T00:00:00Z");
-        assert_eq!(d.allocations.len(), 2);
+        assert_eq!(d.allocations.len(), 3);
         let acc = d.allocations.iter().find(|a| a.id == id(16)).unwrap();
         assert_eq!((acc.state, acc.accepted), (AllocState::Accepted, Some(60)));
         // a duplicate normalized number for the same supplier is rejected; other tenants see nothing

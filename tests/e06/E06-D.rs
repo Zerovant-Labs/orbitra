@@ -1530,6 +1530,10 @@ mod a66 {
     }
 
     async fn env() -> Env {
+        env_on(None).await
+    }
+
+    async fn env_on(pg: Option<crate::pg::PgStore>) -> Env {
         let (_, w_admin) = g_addr(21);
         let (_, w_op) = g_addr(22);
         let (_, w_aud) = g_addr(23);
@@ -1552,7 +1556,19 @@ mod a66 {
                 enabled: true,
             });
         }
-        let backend = BackendState::empty();
+        let mut backend = BackendState::empty();
+        if let Some(pg) = &pg {
+            for (id, name) in [(ORG, "Org A"), (ORG_X, "Org X")] {
+                pg.bootstrap_org(&orbitra_rail_common::Organization {
+                    id: id.into(),
+                    name: name.into(),
+                    created_at: "2026-12-18T12:00:00Z".into(),
+                })
+                .await
+                .expect("org");
+            }
+        }
+        backend.pg = pg;
         backend.seed_org(ORG, "Org A", "2026-12-18T12:00:00Z");
         backend.seed_org(ORG_X, "Org X", "2026-12-18T12:00:00Z");
         backend.seed_treasury(
@@ -2612,6 +2628,201 @@ mod a66 {
         let (_, f5, _, _) = settled_leg(&e.backend, 5, true);
         let inv = hold("INV-PAYEE", &pid2, &h(0x65), &f5).await;
         assert_eq!(accept(&inv, &h(0x65), &f5, "1").await, conflict, "payee");
+    }
+
+    fn held_legs(e: &Env, inv: &str) -> Vec<crate::suppliers::AllocRec> {
+        let st = crate::suppliers::supplier_store(&e.backend);
+        let st = st.try_lock().unwrap();
+        let mut held: Vec<_> = st
+            .allocations
+            .values()
+            .filter(|a| a.invoice_id == inv && a.state == crate::suppliers::AllocState::Held)
+            .cloned()
+            .collect();
+        held.sort_by_key(|a| std::cmp::Reverse(a.amount));
+        held
+    }
+
+    async fn invoice_row(e: &Env, id: &str) -> Value {
+        let (_, l) = e
+            .get(&e.admin, &format!("/api/v1/treasuries/{TRE}/invoices"))
+            .await;
+        let items = l["items"].as_array().unwrap();
+        items.iter().find(|i| i["id"] == id).unwrap().clone()
+    }
+
+    /// Bind a 60/40 plan. Runs unchanged on both stores (APIfix2 finding 4).
+    async fn two_leg_plan(e: &Env, pid: &str, inv: &str) {
+        let leg = |p: u32, bps: u32| {
+            json!({"position": p, "beneficiary": benef(), "payeeVersionId": pid,
+                   "minimum": "1", "bps": bps})
+        };
+        let rev = revision(e, inv).await;
+        let (st, plan) = e
+            .post(
+                &e.admin,
+                &format!("/api/v1/treasuries/{TRE}/invoices/{inv}/plans"),
+                json!({"revision": rev, "quoteId": ACCT, "policyId": ACCT2,
+                       "legs": [leg(0, 6000), leg(1, 4000)], "deadline": "2099-01-01T00:00:00Z"}),
+            )
+            .await;
+        assert_eq!(st, 201, "{plan}");
+        let (st, v) = e
+            .post(
+                &e.admin,
+                &format!(
+                    "/api/v1/treasuries/{TRE}/plans/{}/intents",
+                    plan["id"].as_str().unwrap()
+                ),
+                json!({"revision": rev, "digest": plan["digest"], "nonce": h(0x22)}),
+            )
+            .await;
+        assert_eq!(st, 201, "both legs bind: {v}");
+        assert_eq!(
+            held_legs(e, inv)
+                .iter()
+                .map(|a| a.amount)
+                .collect::<Vec<_>>(),
+            [5_940_000, 3_960_000]
+        );
+        assert_eq!(invoice_row(e, inv).await["state"], "RESERVED");
+        // no third payment while the plan holds the invoice
+        let (st, v) = e
+            .post(
+                &e.admin,
+                &format!("/api/v1/treasuries/{TRE}/invoices/{inv}/allocations"),
+                json!({"payeeId": pid, "legId": h(0x31), "factId": h(0x32), "amount": "1"}),
+            )
+            .await;
+        assert_eq!(
+            (st, v["code"].as_str()),
+            (409, Some("ACCEPTANCE_PENDING")),
+            "{v}"
+        );
+    }
+
+    async fn plan_binds_and_releases_every_leg(e: Env) {
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-LEGS", "9900000").await;
+        two_leg_plan(&e, &pid, &inv).await;
+        let (st, v) = decide(&e, &e.op, &inv, "DISPUTE", &h(0), &h(0), "0").await;
+        assert_eq!((st, v["state"].as_str()), (200, Some("DISPUTED")), "{v}");
+        assert!(held_legs(&e, &inv).is_empty());
+    }
+
+    #[tokio::test]
+    async fn b2b_05_plan_binds_and_releases_every_leg() {
+        plan_binds_and_releases_every_leg(env().await).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_b2b_05_plan_binds_and_releases_every_leg() {
+        let url = std::env::var("ORBITRA_TEST_DATABASE_URL").expect("url");
+        let pg = crate::pg::PgStore::connect(&url).await.expect("connect");
+        pg.ensure_schema().await.expect("schema");
+        plan_binds_and_releases_every_leg(env_on(Some(pg)).await).await;
+    }
+
+    /// Accepting one leg leaves the invoice reserved for the others, so nothing can be paid twice.
+    #[tokio::test]
+    async fn b2b_05_accepting_one_leg_keeps_the_invoice_reserved_while_another_is_held() {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-LEGS", "9900000").await;
+        two_leg_plan(&e, &pid, &inv).await;
+        // stand in for the per-leg intents, which no route creates yet: point each hold at a settled intent
+        let (_, f1, _, _) = settled_leg(&e.backend, 1, true);
+        let (_, f2, _, _) = settled_leg(&e.backend, 2, true);
+        let ids: Vec<_> = held_legs(&e, &inv).into_iter().map(|a| a.id).collect();
+        {
+            let st = crate::suppliers::supplier_store(&e.backend);
+            let mut st = st.lock().await;
+            for (id, k, fact) in [(&ids[0], 1, &f1), (&ids[1], 2, &f2)] {
+                let a = st.allocations.get_mut(id).unwrap();
+                a.leg_id = leg_of(k);
+                a.fact_id = fact.clone();
+            }
+        }
+        let (st, v) = decide(&e, &e.op, &inv, "ACCEPT", &f1, &leg_of(1), "5940000").await;
+        assert_eq!(
+            (st, v["state"].as_str(), v["outstanding"].as_str()),
+            (200, Some("RESERVED"), Some("3960000")),
+            "{v}"
+        );
+        let err = reserve_allocation(
+            &e.auth,
+            &e.backend,
+            ORG,
+            &inv,
+            &pid,
+            &h(0x31),
+            &h(0x32),
+            3_960_000,
+            U_ADMIN,
+            "t",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.body.code,
+            orbitra_rail_common::ErrorCode::AcceptancePending
+        );
+        let (st, v) = decide(&e, &e.op, &inv, "ACCEPT", &f2, &leg_of(2), "3960000").await;
+        assert_eq!((st, v["state"].as_str()), (200, Some("PAID")), "{v}");
+    }
+
+    /// Whatever state an invoice row claims, held amounts are not available to a new payment.
+    #[tokio::test]
+    async fn b2b_05_a_new_allocation_never_reuses_a_held_amount() {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-HELD", "100").await;
+        let reserve = async |leg: u8, amount: u128| {
+            reserve_allocation(
+                &e.auth,
+                &e.backend,
+                ORG,
+                &inv,
+                &pid,
+                &h(leg),
+                &h(leg + 1),
+                amount,
+                U_ADMIN,
+                "t",
+            )
+            .await
+        };
+        reserve(0x31, 60).await.unwrap();
+        {
+            // a row the earlier code left PARTIAL while a leg was still held
+            let st = crate::suppliers::supplier_store(&e.backend);
+            let mut st = st.lock().await;
+            st.invoices.get_mut(&inv).unwrap().invoice.state =
+                orbitra_rail_common::InvoiceState::Partial;
+        }
+        let err = reserve_allocation(
+            &e.auth,
+            &e.backend,
+            ORG,
+            &inv,
+            &pid,
+            &h(0x31),
+            &h(0x33),
+            1,
+            U_ADMIN,
+            "t",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.body.code,
+            orbitra_rail_common::ErrorCode::StateConflict,
+            "one hold per leg"
+        );
+        let err = reserve(0x41, 41).await.unwrap_err();
+        assert_eq!(err.body.code, orbitra_rail_common::ErrorCode::InvalidAmount);
+        reserve(0x51, 40).await.expect("the unheld remainder");
     }
 
     #[test]
