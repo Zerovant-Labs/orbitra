@@ -322,7 +322,7 @@ fn seed_auth_and_backend() -> (AuthState, BackendState) {
     (auth, backend)
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
     let (auth, backend) = seed_auth_and_backend();
     let expected_vault_evm = format!("0x{}", hex_lower(&backend.config.rails.vault_evm));
@@ -675,16 +675,91 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
         .observe_preparation_finalized(&auth, &res_prep.id, auth.now_secs())
         .expect("finalize reserve");
 
-    let disp_r = authed_post_d!(
+    // I01 supplier re-check: an allocation bound to this intent (leg id = digest) whose hold is gone
+    // blocks dispatch with STATE_CONFLICT before any payload exists; no allocation = no check.
+    {
+        use crate::suppliers::{supplier_store, AllocRec, AllocState};
+        let store = supplier_store(&backend);
+        let mut st = store.lock().await;
+        st.loaded_orgs.insert(ORG_A.to_owned());
+        st.allocations.insert(
+            "i01-released".to_owned(),
+            AllocRec {
+                id: "i01-released".to_owned(),
+                org_id: ORG_A.to_owned(),
+                treasury_id: treasury_id.clone(),
+                invoice_id: "i01-invoice".to_owned(),
+                payee_id: "i01-payee".to_owned(),
+                fact_id: TX_D6.to_owned(),
+                leg_id: intent.digest.clone(),
+                amount: 1,
+                accepted: None,
+                state: AllocState::Released,
+                created_by: USER_ADMIN_A.to_owned(),
+            },
+        );
+    }
+    let blocked = authed_post_d!(
         addr,
         &op_a,
         &format!("/api/v1/intents/{}/prepare", intent.id),
-        "00000000-0000-4000-8000-400000000012",
+        "00000000-0000-4000-8000-400000000091",
         Prepare {
             phase: Phase::Dispatch,
             digest: intent.digest.clone(),
         }
     );
+    assert_eq!(blocked.status, StatusCode::CONFLICT);
+    assert!(backend.store.read().unwrap().intents[&intent.id]
+        .attempts
+        .iter()
+        .all(|a| a.phase != Phase::Dispatch));
+    crate::suppliers::supplier_store(&backend)
+        .lock()
+        .await
+        .allocations
+        .clear();
+
+    // I01 burn-once: two concurrent dispatch prepares with distinct idempotency keys. Exactly one wins and
+    // exactly one Dispatch attempt is persisted; the loser is a conflict, never a second burn payload.
+    let dispatch_body = Prepare {
+        phase: Phase::Dispatch,
+        digest: intent.digest.clone(),
+    };
+    let dpath = format!("/api/v1/intents/{}/prepare", intent.id);
+    let (r1, r2) = tokio::join!(
+        async {
+            authed_post_d!(
+                addr,
+                &op_a,
+                &dpath,
+                "00000000-0000-4000-8000-400000000012",
+                dispatch_body.clone()
+            )
+        },
+        async {
+            authed_post_d!(
+                addr,
+                &op_a,
+                &dpath,
+                "00000000-0000-4000-8000-400000000092",
+                dispatch_body.clone()
+            )
+        }
+    );
+    let mut results = vec![r1, r2];
+    results.sort_by_key(|r| r.status.as_u16());
+    assert_eq!(results[0].status, StatusCode::OK);
+    assert_eq!(results[1].status, StatusCode::CONFLICT);
+    assert_eq!(
+        backend.store.read().unwrap().intents[&intent.id]
+            .attempts
+            .iter()
+            .filter(|a| a.phase == Phase::Dispatch)
+            .count(),
+        1
+    );
+    let disp_r = results.remove(0);
     assert_eq!(disp_r.status, StatusCode::OK);
     let disp_prep = parse_json_d!(disp_r, Prepared);
     assert!(disp_prep.unsigned.starts_with("U09ST0JBTi9DQ1RQL0JVUk4vMQ"));
@@ -1737,6 +1812,101 @@ mod a66 {
                    "amount": amount, "reason": "per receipt"}),
         )
         .await
+    }
+
+    /// A new verified payee version for the supplier (revision = the supplier revision it supersedes).
+    async fn verified_payee(e: &Env, sid: &str, seed: u8, revision: u32) -> String {
+        let (sk, addr) = g_addr(seed);
+        let (st, p) = e
+            .post(
+                &e.admin,
+                &format!("/api/v1/treasuries/{TRE}/suppliers/{sid}/payees"),
+                json!({"revision": revision, "network": "stellar:testnet", "asset": STELLAR, "address": addr}),
+            )
+            .await;
+        assert_eq!(st, 201, "{p}");
+        let pid = p["id"].as_str().unwrap().to_owned();
+        let (st, c) = e
+            .post(
+                &e.op,
+                &format!("/api/v1/treasuries/{TRE}/payees/{pid}/challenge"),
+                json!({"revision": revision + 1}),
+            )
+            .await;
+        assert_eq!(st, 200, "{c}");
+        let payload = c["payload"].as_str().unwrap();
+        let raw = String::from_utf8(crate::auth::base64_decode(payload).unwrap()).unwrap();
+        let nonce = format!(
+            "0x{}",
+            raw.lines().find_map(|l| l.strip_prefix("nonce:")).unwrap()
+        );
+        let sig = crate::auth::base64_encode(
+            &sk.sign(&crate::auth::base64_decode(payload).unwrap())
+                .to_bytes(),
+        );
+        let (st, v) = e
+            .post(
+                &e.op,
+                &format!("/api/v1/treasuries/{TRE}/payees/{pid}/verify"),
+                json!({"revision": revision + 1, "nonce": nonce, "signature": sig}),
+            )
+            .await;
+        assert_eq!(st, 200, "{v}");
+        pid
+    }
+
+    #[tokio::test]
+    async fn i01_allocation_routes_hold_a_payment_and_recheck_payee_and_hold_at_dispatch() {
+        let e = env().await;
+        let (sid, pid) = supplier_and_payee(&e).await;
+        let inv = invoice(&e, &sid, "INV-1042", "100").await;
+        let (leg, fact) = (h(1), h(2));
+        let reserve = format!("/api/v1/treasuries/{TRE}/invoices/{inv}/allocations");
+        let body = json!({"payeeId": pid, "legId": leg, "factId": fact, "amount": "60"});
+
+        // raising a payment needs a maker; auditors and other tenants cannot
+        assert_eq!(e.post(&e.aud, &reserve, body.clone()).await.0, 403);
+        assert_ne!(e.post(&e.other, &reserve, body.clone()).await.0, 201);
+        let over = json!({"payeeId": pid, "legId": leg, "factId": fact, "amount": "101"});
+        assert_eq!(e.post(&e.admin, &reserve, over).await.0, 422);
+
+        let (st, a) = e.post(&e.admin, &reserve, body.clone()).await;
+        assert_eq!(
+            (st, a["state"].as_str(), a["amount"].as_str()),
+            (201, Some("HELD"), Some("60")),
+            "{a}"
+        );
+        let (st, again) = e.post(&e.admin, &reserve, body).await;
+        assert_eq!(
+            (st, &again["id"]),
+            (201, &a["id"]),
+            "replay is the same hold"
+        );
+        let aid = a["id"].as_str().unwrap();
+
+        // dispatch re-check over HTTP: dispatchable while the payee is the verified one
+        let check = format!("/api/v1/treasuries/{TRE}/allocations/{aid}/dispatch-check");
+        assert_eq!(e.post(&e.aud, &check, json!({})).await.0, 403);
+        assert_eq!(e.post(&e.op, &check, json!({})).await.0, 200);
+        let missing = format!(
+            "/api/v1/treasuries/{TRE}/allocations/bbbbbbbb-bbbb-4bbb-8bbb-000000000000/dispatch-check"
+        );
+        assert_eq!(e.post(&e.op, &missing, json!({})).await.0, 404);
+        crate::suppliers::check_dispatch_for_leg(&e.backend, ORG, &leg, "t")
+            .await
+            .expect("held and verified");
+        crate::suppliers::check_dispatch_for_leg(&e.backend, ORG, &h(9), "t")
+            .await
+            .expect("an unbound leg is not a supplier payment");
+
+        // destination changed after approval: PAYEE_STALE over HTTP and at intent dispatch
+        verified_payee(&e, &sid, 32, 2).await;
+        let (st, v) = e.post(&e.op, &check, json!({})).await;
+        assert_eq!((st, v["code"].as_str()), (409, Some("PAYEE_STALE")), "{v}");
+        let err = crate::suppliers::check_dispatch_for_leg(&e.backend, ORG, &leg, "t")
+            .await
+            .unwrap_err();
+        assert_eq!(err.body.code, orbitra_rail_common::ErrorCode::PayeeStale);
     }
 
     #[tokio::test]

@@ -2255,6 +2255,42 @@ async fn invoice_decide(
     .await
 }
 
+async fn allocation_reserve(
+    State(state): State<AppState>,
+    Path((treasury_id, invoice_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::reserve_allocation_route(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &invoice_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
+async fn allocation_dispatch_check(
+    State(state): State<AppState>,
+    Path((treasury_id, allocation_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    let backend = backend_or_503!(state, trace_id);
+    suppliers::check_allocation_route(
+        &state.auth,
+        backend,
+        &treasury_id,
+        &allocation_id,
+        req,
+        &trace_id,
+    )
+    .await
+}
+
 async fn payees_list(
     State(state): State<AppState>,
     Path((treasury_id, supplier_id)): Path<(String, String)>,
@@ -2543,6 +2579,14 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .route(
             "/api/v1/treasuries/{treasuryId}/payees/{payeeId}/verify",
             post(payee_verify_endpoint),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/allocations",
+            post(allocation_reserve),
+        )
+        .route(
+            "/api/v1/treasuries/{treasuryId}/allocations/{allocationId}/dispatch-check",
+            post(allocation_dispatch_check),
         )
         .route(
             "/api/v1/treasuries/{treasuryId}/attachments",
