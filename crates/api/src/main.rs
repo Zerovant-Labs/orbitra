@@ -21,6 +21,7 @@ pub mod intents;
 pub mod org_r3;
 pub mod pg;
 pub mod prep_r3;
+pub mod proposer_auth;
 pub mod rails;
 pub mod ratelimit;
 pub mod reports;
@@ -1573,6 +1574,21 @@ async fn approve_intent(
     Err(ApiError::dependency_unavailable(trace_id))
 }
 
+async fn proposer_authorization(
+    State(state): State<AppState>,
+    Path(intent_id): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let trace_id = state.auth.next_trace_id();
+    match state.backend {
+        Some(ref backend) => {
+            proposer_auth::proposer_authorization(&state.auth, backend, &intent_id, req, &trace_id)
+                .await
+        }
+        None => Err(ApiError::dependency_unavailable(trace_id)),
+    }
+}
+
 async fn prepare_intent(
     State(state): State<AppState>,
     Path(intent_id): Path<String>,
@@ -2671,6 +2687,10 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .route("/api/v1/intents/{intentId}/evaluate", post(evaluate_intent))
         .route("/api/v1/intents/{intentId}/approvals", post(approve_intent))
         .route("/api/v1/intents/{intentId}/prepare", post(prepare_intent))
+        .route(
+            "/api/v1/intents/{intentId}/proposer-authorization",
+            post(proposer_authorization),
+        )
         .route("/api/v1/intents/{intentId}/submit", post(submit_intent))
         .route("/api/v1/intents/{intentId}/cancel", post(cancel_intent))
         .route("/api/v1/intents/{intentId}/receipt", get(receipt_get))

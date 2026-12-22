@@ -987,6 +987,19 @@ export class Orbitra {
     );
   }
 
+  proposerAuthorization(params: RequestFor<"proposerAuthorization">): Promise<ResponseFor<"proposerAuthorization">> {
+    return this.#execute<"proposerAuthorization">(
+      {
+        op: "proposerAuthorization",
+        method: "POST",
+        pathTemplate: "/api/v1/intents/{intentId}/proposer-authorization",
+        hasBody: true,
+        requiresCsrf: true,
+      },
+      params as GenericParams,
+    );
+  }
+
   submit(params: RequestFor<"submit">): Promise<ResponseFor<"submit">> {
     return this.#execute<"submit">(
       {
@@ -2256,3 +2269,5 @@ export function assertSandboxRequest(url: string, headers: Record<string, string
   if (/sign|wallet|rpc/i.test(url.slice("sandbox://".length))) throw new Error("Sandbox has no signing, wallet or RPC access.");
   if (Object.keys(headers).some((k) => k.toLowerCase() === "authorization")) throw new Error("Sandbox refuses real credentials.");
 }
+
+export { reserveSigningHash } from "./reserve.ts";

@@ -1725,6 +1725,7 @@ mod a66 {
                 funded_at_secs: None,
                 action_failed: false,
                 last_action_attempt: 0,
+                proposer_auth: None,
             },
         );
         id

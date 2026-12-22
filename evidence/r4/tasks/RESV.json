@@ -1,0 +1,34 @@
+{
+  "task": "RESV",
+  "decision": "D-079(c)",
+  "branch": "work/RESV/g1",
+  "mode": "LOCAL",
+  "changes": [
+    "POST /api/v1/intents/{intentId}/proposer-authorization: returns the reserve HashIDPreimage; accepts the proposer's ed25519 signature only",
+    "server rebuilds the auth entry from the approved intent (contract, reserve, [operator, intent], no sub-invocations); no client entry is accepted",
+    "stored with intent digest, operator, nonce, ledger and wall-clock expiry (max 1h); prepare RESERVE re-verifies, re-simulates with both entries, else 422",
+    "fixed: recorded RESERVE signer now matches the envelope source when the operator proposer is not operators[0]",
+    "Rust SDK proposer_authorization/authorize_reserve; TS SDK proposerAuthorization and reserveSigningHash; web Sign as proposer",
+    "migration 0032: orb_intent.proposer_auth plus UPDATE grant (no new table)"
+  ],
+  "tests": [
+    "testnet_requires_live_quote_and_approval_requires_approver extended: issue, wrong key, wrong digest, sign, stale/changed/expired refused, reserve envelope and enforced simulation (mock RPC)",
+    "live_pg_migrations_rls_and_restart_hydration: authorization survives restart",
+    "sdk proposer::tests and TS reserveSigningHash: refuses other contract, function, network"
+  ],
+  "verification": {
+    "clippy_workspace_deny_warnings": "PASS",
+    "verify_worker_E06_includes_test_db_and_restore": "PASS (276 rust tests; 107/107 tables)",
+    "verify_worker_E07": "PASS",
+    "verify_worker_E08": "PASS (Playwright not run)",
+    "check_schema": "PASS"
+  },
+  "not_verified": [
+    "no real Soroban RPC or wallet: enforcing-mode simulation and Freighter signAuthEntry output format are untested against live software",
+    "web button not exercised in a browser",
+    "SDK preimage checks cover network, contract and function, not the intent arguments"
+  ],
+  "open_outside_scope": [
+    "operator-proposer RESERVE passes RPC-returned auth entries through without checking them"
+  ]
+}

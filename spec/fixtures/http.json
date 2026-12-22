@@ -4742,5 +4742,29 @@
         }
       ]
     }
+  },
+  "proposerAuthorization": {
+    "path": "/api/v1/intents/00000000-0000-4000-8000-000000000001/proposer-authorization",
+    "method": "POST",
+    "headers": {
+      "Idempotency-Key": "00000000-0000-4000-8000-000000000002",
+      "X-Orbitra-CSRF": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    "body": {
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "status": 200,
+    "response": {
+      "intentId": "00000000-0000-4000-8000-000000000001",
+      "digest": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "proposer": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "operator": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+      "contract": "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ",
+      "function": "reserve",
+      "preimage": "Zml4dHVyZQ==",
+      "signatureExpirationLedger": 1720,
+      "expiresAt": "2026-12-18T12:02:00Z",
+      "signed": false
+    }
   }
 }

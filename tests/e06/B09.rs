@@ -105,6 +105,7 @@ fn intent(e: &Env, quote_id: &str, status: Status, submitted: Option<u64>) {
             funded_at_secs: None,
             action_failed: false,
             last_action_attempt: 0,
+            proposer_auth: None,
         },
     );
 }
