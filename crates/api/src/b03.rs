@@ -275,3 +275,90 @@ pub fn oracle_decide(obs: &[PriceObs], now: u64) -> Result<u128, OracleBlock> {
         Err(OracleBlock::Divergent)
     }
 }
+
+// ---- RISK-08: stablecoin deviation hold and recovery -------------------------------------------
+
+pub const DEPEG_HOLD_BPS: u32 = 100;
+pub const DEPEG_CLEAR_BPS: u32 = 50;
+pub const DEPEG_SAMPLE_SECS: u64 = 30;
+pub const DEPEG_CLEAR_SAMPLES: u8 = 3;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DepegState {
+    Normal,
+    /// Dependent proposals are held. `good` counts consecutive 30s samples within 50 bps.
+    Held { since: u64, good: u8, last_sample: u64 },
+    /// Quiet again but a human must acknowledge before reevaluation.
+    AwaitingAck { since: u64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DepegEvent {
+    Held { at: u64, deviation_bps: u32 },
+    Recovered { at: u64 },
+    Acknowledged { at: u64, operator: String },
+}
+
+#[derive(Debug, Clone)]
+pub struct DepegMonitor {
+    pub state: DepegState,
+    /// Every response is recorded; never overwritten.
+    pub log: Vec<DepegEvent>,
+}
+
+impl Default for DepegMonitor {
+    fn default() -> Self {
+        Self { state: DepegState::Normal, log: Vec::new() }
+    }
+}
+
+impl DepegMonitor {
+    pub fn allows_proposals(&self) -> bool {
+        self.state == DepegState::Normal
+    }
+
+    /// Feed one sample. `deviation_bps` is the absolute deviation from peg.
+    pub fn sample(&mut self, at: u64, deviation_bps: u32) {
+        match self.state.clone() {
+            DepegState::Normal => {
+                if deviation_bps >= DEPEG_HOLD_BPS {
+                    self.state = DepegState::Held { since: at, good: 0, last_sample: at };
+                    self.log.push(DepegEvent::Held { at, deviation_bps });
+                }
+            }
+            DepegState::Held { since, good, last_sample } => {
+                if deviation_bps > DEPEG_CLEAR_BPS {
+                    // a bad sample restarts the clean streak
+                    self.state = DepegState::Held { since, good: 0, last_sample: at };
+                } else if at.saturating_sub(last_sample) >= DEPEG_SAMPLE_SECS {
+                    let good = good + 1;
+                    if good >= DEPEG_CLEAR_SAMPLES {
+                        self.state = DepegState::AwaitingAck { since };
+                        self.log.push(DepegEvent::Recovered { at });
+                    } else {
+                        self.state = DepegState::Held { since, good, last_sample: at };
+                    }
+                }
+                // an in-spacing duplicate sample is ignored: it is not an independent observation
+            }
+            DepegState::AwaitingAck { since } => {
+                if deviation_bps >= DEPEG_HOLD_BPS {
+                    self.state = DepegState::Held { since: at, good: 0, last_sample: at };
+                    self.log.push(DepegEvent::Held { at, deviation_bps });
+                } else if deviation_bps > DEPEG_CLEAR_BPS {
+                    self.state = DepegState::Held { since, good: 0, last_sample: at };
+                }
+            }
+        }
+    }
+
+    /// Operator acknowledgement allows reevaluation, only after a recorded recovery.
+    pub fn acknowledge(&mut self, at: u64, operator: &str) -> bool {
+        if operator.is_empty() || !matches!(self.state, DepegState::AwaitingAck { .. }) {
+            return false;
+        }
+        self.state = DepegState::Normal;
+        self.log.push(DepegEvent::Acknowledged { at, operator: operator.to_owned() });
+        true
+    }
+}

@@ -3504,4 +3504,47 @@ mod risk_b03 {
         );
         assert!(oracle_decide(&[obs("a", "ua", 1, 2_000), obs("b", "ub", 1, 2_000)], now).is_err(), "future-dated");
     }
+
+    #[test]
+    fn risk_08_hold_at_100_bps_and_below_does_not_hold() {
+        let mut m = DepegMonitor::default();
+        m.sample(0, 99);
+        assert!(m.allows_proposals());
+        m.sample(30, 100);
+        assert!(!m.allows_proposals());
+        assert_eq!(m.log, vec![DepegEvent::Held { at: 30, deviation_bps: 100 }]);
+    }
+
+    #[test]
+    fn risk_08_three_clean_30s_samples_plus_ack_allow_reevaluation() {
+        let mut m = DepegMonitor::default();
+        m.sample(0, 150);
+        m.sample(30, 40);
+        m.sample(60, 50);
+        assert!(!m.allows_proposals(), "two clean samples are not enough");
+        m.sample(90, 10);
+        assert!(!m.allows_proposals(), "recovered but unacknowledged");
+        assert!(!m.acknowledge(91, ""), "anonymous ack refused");
+        assert!(m.acknowledge(95, "op-1"));
+        assert!(m.allows_proposals());
+        assert!(!m.acknowledge(96, "op-1"), "ack only after a recovery");
+        assert_eq!(m.log.len(), 3);
+    }
+
+    #[test]
+    fn risk_08_false_alarm_recovery_resets_on_a_relapse_and_ignores_fast_duplicates() {
+        let mut m = DepegMonitor::default();
+        m.sample(0, 120);
+        m.sample(30, 10);
+        m.sample(35, 10); // inside 30s spacing: not a new observation
+        m.sample(60, 60); // above 50 bps: streak restarts
+        m.sample(90, 10);
+        m.sample(120, 10);
+        assert!(matches!(m.state, DepegState::Held { good: 2, .. }));
+        m.sample(150, 10);
+        assert!(matches!(m.state, DepegState::AwaitingAck { .. }));
+        m.sample(160, 130); // relapse before ack re-holds
+        assert!(matches!(m.state, DepegState::Held { .. }));
+        assert!(!m.acknowledge(170, "op-1"));
+    }
 }
