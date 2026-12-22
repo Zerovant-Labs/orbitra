@@ -144,6 +144,21 @@ impl ApiError {
         )
     }
 
+    /// The contract needs the proposer's signature on `reserve`, and only the source account can
+    /// give one here: no client signs a separate Soroban auth entry.
+    pub fn proposer_cannot_reserve(trace_id: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::PolicyDenied,
+            "Cannot reserve: the proposer is not a treasury operator, and signing a separate \
+             proposer authorization is not supported.",
+            "Have a treasury operator propose the transfer and reserve it from that wallet.",
+            false,
+            trace_id.into(),
+            None,
+        )
+    }
+
     pub fn invalid_amount(trace_id: impl Into<String>) -> Self {
         Self::new(
             StatusCode::UNPROCESSABLE_ENTITY,
