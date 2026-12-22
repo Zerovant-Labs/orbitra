@@ -1,0 +1,8 @@
+{"task":"T-EVD06","lane":"E06","mode":"LOCAL","status":"LOCAL_ONLY_TRIAL_PENDING","liveProof":false,
+"note":"local code and tests only (local PostgreSQL 17.12 host DB, not a deployed environment); TRIAL pending; no live provider proof",
+"design":"orb_payment_consumption primary key (org_id, stable_payment_id) serialises concurrent consumers; same id+asset+amount = Duplicate; different amount/asset flips row to DISPUTED, first amount kept, conflicting_amount recorded",
+"changedPaths":["migrations/0018_r4_payment_consumption.sql","crates/api/src/pg.rs","tests/e06/E06-D.rs","scripts/test-db.sh","scripts/restore-check.sh"],
+"scopeNote":"b07.rs not touched by this task; migration 0018 and 51->52 table pins are outside the exclusive diff but required by lane instructions",
+"commands":[{"cmd":"ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh","result":"52/52 tables/forced RLS/WITH CHECK; 21 live pg tests incl. live_pg_evd_06 passed; exit 0"},
+{"cmd":"mutation: ON CONFLICT DO NOTHING -> DO UPDATE","result":"live_pg_evd_06 FAILED, exit 101; restored"}],
+"limits":["8 concurrent tasks on one local pool; not a multi-process race","no API handler calls consume_payment yet (wiring outside diff)","no pure b07 unit test; behaviour proven against real PostgreSQL only"]}

@@ -33,6 +33,9 @@ const MIGRATION_0012_SQL: &str = include_str!("../../../migrations/0012_r4_incid
 const MIGRATION_0013_SQL: &str = include_str!("../../../migrations/0013_r4_shares.sql");
 const MIGRATION_0014_SQL: &str = include_str!("../../../migrations/0014_r4_review_fixes.sql");
 const MIGRATION_0016_SQL: &str = include_str!("../../../migrations/0016_r4_burn_snapshot.sql");
+const MIGRATION_0017_SQL: &str = include_str!("../../../migrations/0017_r4_treasury_members.sql");
+const MIGRATION_0018_SQL: &str =
+    include_str!("../../../migrations/0018_r4_payment_consumption.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -232,6 +235,13 @@ pub enum BroadcastClaimOutcome {
     NotFound,
     Conflict,
     Forbidden,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaymentOutcome {
+    Consumed,
+    Duplicate,
+    Disputed,
 }
 
 #[derive(Clone, Debug)]
@@ -585,6 +595,157 @@ impl PgStore {
         Ok(n == 1)
     }
 
+    /// EVD-06: consume one stable external payment id exactly once, whatever the provider version.
+    /// The primary key serialises concurrent callers. A repeat with the same amount is a duplicate;
+    /// a different amount marks the row DISPUTED (first amount kept) and consumes nothing new.
+    pub async fn consume_payment(
+        &self,
+        org_id: &str,
+        stable_payment_id: &str,
+        asset: &str,
+        amount: &str,
+        provider_version: &str,
+    ) -> Result<PaymentOutcome, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("consume begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let inserted = sqlx::query(
+            "INSERT INTO orb_payment_consumption (org_id, stable_payment_id, asset, amount, first_provider_version, state) \
+             VALUES ($1::uuid, $2, $3, $4::numeric, $5, 'CONSUMED') ON CONFLICT (org_id, stable_payment_id) DO NOTHING",
+        )
+        .bind(org_id)
+        .bind(stable_payment_id)
+        .bind(asset)
+        .bind(amount)
+        .bind(provider_version)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("consume insert: {e}"))?
+        .rows_affected();
+        let outcome = if inserted == 1 {
+            PaymentOutcome::Consumed
+        } else {
+            // Lock the winner row; the amount comparison and the dispute flip are one statement.
+            let (same_asset, same_amount): (bool, bool) = sqlx::query_as(
+                "SELECT asset = $3, amount = $4::numeric FROM orb_payment_consumption \
+                 WHERE org_id = $1::uuid AND stable_payment_id = $2 FOR UPDATE",
+            )
+            .bind(org_id)
+            .bind(stable_payment_id)
+            .bind(asset)
+            .bind(amount)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| format!("consume read: {e}"))?;
+            if same_asset && same_amount {
+                PaymentOutcome::Duplicate
+            } else {
+                sqlx::query(
+                    "UPDATE orb_payment_consumption SET state = 'DISPUTED', conflicting_amount = COALESCE(conflicting_amount, $3::numeric) \
+                     WHERE org_id = $1::uuid AND stable_payment_id = $2",
+                )
+                .bind(org_id)
+                .bind(stable_payment_id)
+                .bind(amount)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("consume dispute: {e}"))?;
+                PaymentOutcome::Disputed
+            }
+        };
+        tx.commit()
+            .await
+            .map_err(|e| format!("consume commit: {e}"))?;
+        Ok(outcome)
+    }
+
+    /// GOV-10: grant (or re-grant) a read-only treasury narrowing. Org-scoped by RLS.
+    pub async fn upsert_treasury_member(
+        &self,
+        org_id: &str,
+        treasury_id: &str,
+        user_id: &str,
+        granted_by: &str,
+    ) -> Result<(), String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("member begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        sqlx::query(
+            "INSERT INTO orb_treasury_member (org_id, treasury_id, user_id, role, granted_by) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, 'AUDITOR', $4::uuid) \
+             ON CONFLICT (org_id, treasury_id, user_id) DO UPDATE SET revoked_at = NULL, granted_by = EXCLUDED.granted_by",
+        )
+        .bind(org_id)
+        .bind(treasury_id)
+        .bind(user_id)
+        .bind(granted_by)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("upsert member: {e}"))?;
+        tx.commit().await.map_err(|e| format!("member commit: {e}"))
+    }
+
+    /// GOV-10: revoke a narrowing. Returns false when none was active. Row stays as evidence.
+    pub async fn revoke_treasury_member(
+        &self,
+        org_id: &str,
+        treasury_id: &str,
+        user_id: &str,
+    ) -> Result<bool, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("member begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let n = sqlx::query(
+            "UPDATE orb_treasury_member SET revoked_at = now() \
+             WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND user_id = $3::uuid AND revoked_at IS NULL",
+        )
+        .bind(org_id)
+        .bind(treasury_id)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("revoke member: {e}"))?
+        .rows_affected();
+        tx.commit()
+            .await
+            .map_err(|e| format!("member commit: {e}"))?;
+        Ok(n == 1)
+    }
+
+    /// GOV-10: active narrowings of one org as (treasury_id, user_id).
+    pub async fn list_treasury_members(
+        &self,
+        org_id: &str,
+    ) -> Result<Vec<(String, String)>, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("member begin: {e}"))?;
+        normalize_tx(&mut tx, org_id).await?;
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT treasury_id::text, user_id::text FROM orb_treasury_member \
+             WHERE org_id = $1::uuid AND revoked_at IS NULL ORDER BY treasury_id, user_id",
+        )
+        .bind(org_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| format!("list members: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("member commit: {e}"))?;
+        Ok(rows)
+    }
+
     /// Persist one operator-approved share. The token itself is never stored, only its digest.
     pub async fn insert_share(&self, r: &crate::reports::ShareRec) -> Result<(), String> {
         let mut tx = self
@@ -847,6 +1008,16 @@ impl PgStore {
                 .execute(&mut *conn)
                 .await
                 .map_err(|e| format!("apply 0016_r4_burn_snapshot.sql failed: {e}"))?;
+            // 0017 is idempotent (IF NOT EXISTS / DROP+CREATE POLICY), so it runs each start.
+            sqlx::raw_sql(MIGRATION_0017_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0017_r4_treasury_members.sql failed: {e}"))?;
+            // 0018 is idempotent (IF NOT EXISTS / DROP+CREATE POLICY), so it runs each start.
+            sqlx::raw_sql(MIGRATION_0018_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0018_r4_payment_consumption.sql failed: {e}"))?;
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
                 .execute(&mut *conn)
@@ -4456,6 +4627,8 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0013_SQL,
         MIGRATION_0014_SQL,
         MIGRATION_0016_SQL,
+        MIGRATION_0017_SQL,
+        MIGRATION_0018_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
@@ -4474,8 +4647,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migration_bundles_contain_all_50_tables_and_enum_roundtrips() {
-        assert_eq!(distinct_table_count_in_migrations(), 50);
+    fn migration_bundles_contain_all_52_tables_and_enum_roundtrips() {
+        assert_eq!(distinct_table_count_in_migrations(), 52);
         let status_s = enum_to_db_str(&Status::AwaitingApproval).expect("status encode");
         assert_eq!(status_s, "AWAITING_APPROVAL");
         assert_eq!(

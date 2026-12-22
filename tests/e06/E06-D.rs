@@ -3210,3 +3210,1147 @@ mod a68_share_pg_tests {
         assert!(pg.lookup_share(rid, &dig, 1_603).await.unwrap().is_none());
     }
 }
+
+// ---- GOV-10 (T-GOV10): org -> treasury role inheritance, HTTP level, auth-only router ----
+const GOV10_TREASURY_A: &str = "00000000-0000-4000-8000-00000000d1a1";
+const GOV10_TREASURY_B: &str = "00000000-0000-4000-8000-00000000d1b1";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gov_10_member_narrowing_and_object_boundaries() {
+    let (auth, _backend) = seed_auth_and_backend();
+    auth.seed_treasury(ORG_A, GOV10_TREASURY_A);
+    auth.seed_treasury(ORG_B, GOV10_TREASURY_B);
+    let addr = spawn_server_d(router_with_backend(auth.clone(), None)).await;
+    let admin_a = login_d(addr, ORG_A, WALLET_ADMIN_A, ProofKind::Sep10).await;
+    let op_a = login_d(addr, ORG_A, WALLET_OP_A, ProofKind::Sep10).await;
+    let admin_b = login_d(addr, ORG_B, WALLET_ADMIN_B, ProofKind::Sep10).await;
+
+    let get = |s: &ClientSessionD, p: String| {
+        let c = s.cookie.clone();
+        async move { send_http_d(addr, "GET", &p, &[("Cookie", &c)], None).await }
+    };
+    let put = |s: &ClientSessionD, p: String, body: &'static str, m: &'static str| {
+        let (c, t) = (s.cookie.clone(), s.csrf.clone());
+        async move {
+            send_http_d(
+                addr,
+                m,
+                &p,
+                &[
+                    ("Content-Type", "application/json"),
+                    ("Origin", "http://localhost:3000"),
+                    ("Cookie", &c),
+                    (CSRF_HEADER, &t),
+                    ("Idempotency-Key", "00000000-0000-4000-8000-00000000d1ee"),
+                ],
+                Some(body.as_bytes()),
+            )
+            .await
+        }
+    };
+    let member = |t: &str, u: &str| format!("/api/v1/treasuries/{t}/members/{u}");
+
+    // 1. Org A member guessing org B's treasury gets 404, on reads and on member admin.
+    for p in [
+        format!("/api/v1/treasuries/{GOV10_TREASURY_B}"),
+        format!("/api/v1/treasuries/{GOV10_TREASURY_B}/members"),
+    ] {
+        assert_eq!(get(&admin_a, p).await.status, StatusCode::NOT_FOUND);
+    }
+    let r = put(
+        &admin_a,
+        member(GOV10_TREASURY_B, USER_OP_A),
+        r#"{"role":"AUDITOR"}"#,
+        "PUT",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    // an unknown user id and an org B user id are indistinguishable (404).
+    let r = put(
+        &admin_a,
+        member(GOV10_TREASURY_A, USER_ADMIN_B),
+        r#"{"role":"AUDITOR"}"#,
+        "PUT",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+
+    // 2. Control: before any grant the operator's mutation reaches the handler (not the gate 403).
+    let intents = format!("/api/v1/treasuries/{GOV10_TREASURY_A}/intents");
+    let before = put(&op_a, intents.clone(), "{}", "POST").await;
+    assert_ne!(
+        before.status,
+        StatusCode::FORBIDDEN,
+        "ungranted operator must pass the gate"
+    );
+
+    // 3. Only an org admin may narrow; operator cannot, and the role must be AUDITOR.
+    let r = put(
+        &op_a,
+        member(GOV10_TREASURY_A, USER_OP_A),
+        r#"{"role":"AUDITOR"}"#,
+        "PUT",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    for bad in [r#"{"role":"OPERATOR"}"#, r#"{"role":"ADMIN"}"#, r#"{}"#] {
+        let r = put(&admin_a, member(GOV10_TREASURY_A, USER_OP_A), bad, "PUT").await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    // a grant on a non-ceiling member (an auditor already is viewer-only; agents/developers excluded) works for auditor.
+    let r = put(
+        &admin_a,
+        member(GOV10_TREASURY_A, USER_OP_A),
+        r#"{"role":"AUDITOR"}"#,
+        "PUT",
+    )
+    .await;
+    assert_eq!(
+        r.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&r.body)
+    );
+
+    // 4. Narrowed operator keeps reads but every mutation on THIS treasury is now 403.
+    let after = put(&op_a, intents, "{}", "POST").await;
+    assert_eq!(after.status, StatusCode::FORBIDDEN);
+    let pause = put(
+        &op_a,
+        format!("/api/v1/treasuries/{GOV10_TREASURY_A}/pause"),
+        "{}",
+        "POST",
+    )
+    .await;
+    assert_eq!(pause.status, StatusCode::FORBIDDEN);
+    let read = get(
+        &op_a,
+        format!("/api/v1/treasuries/{GOV10_TREASURY_A}/members"),
+    )
+    .await;
+    assert_eq!(
+        read.status,
+        StatusCode::FORBIDDEN,
+        "listing members is admin-only, unchanged"
+    );
+    let read = get(&op_a, format!("/api/v1/treasuries/{GOV10_TREASURY_A}")).await;
+    assert_ne!(
+        read.status,
+        StatusCode::FORBIDDEN,
+        "viewer keeps read access"
+    );
+
+    // 5. Narrowing is per treasury, per user and per org.
+    let other = format!("/api/v1/treasuries/{GOV10_TREASURY_B}/intents");
+    let b = put(&admin_b, other, "{}", "POST").await;
+    assert_ne!(b.status, StatusCode::FORBIDDEN);
+    let list = get(
+        &admin_a,
+        format!("/api/v1/treasuries/{GOV10_TREASURY_A}/members"),
+    )
+    .await;
+    assert_eq!(list.status, StatusCode::OK);
+    assert!(String::from_utf8_lossy(&list.body).contains(USER_OP_A));
+
+    // 6. Revoking restores the org role; a second revoke is idempotent.
+    for _ in 0..2 {
+        let r = put(&admin_a, member(GOV10_TREASURY_A, USER_OP_A), "", "DELETE").await;
+        assert_eq!(r.status, StatusCode::OK);
+    }
+    let restored = put(
+        &op_a,
+        format!("/api/v1/treasuries/{GOV10_TREASURY_A}/intents"),
+        "{}",
+        "POST",
+    )
+    .await;
+    assert_ne!(restored.status, StatusCode::FORBIDDEN);
+}
+
+// ---- R4 risk controls (T-RISK02..15) ----
+mod risk_b03 {
+    use crate::b03::*;
+
+    fn c(id: &str, amount: u128, resolution: Resolution) -> Consumption {
+        Consumption {
+            intent_id: id.to_owned(),
+            amount,
+            resolution,
+        }
+    }
+
+    #[test]
+    fn risk_02_outstanding_route_cap_denies_9000_over_22000_of_30000() {
+        let items = vec![
+            c("a", 12_000, Resolution::Open),
+            c("b", 10_000, Resolution::Open),
+        ];
+        let d = route_cap_check("cctp-stellar-sepolia-usdc-v1", 30_000, &items, 9_000).unwrap_err();
+        assert_eq!(
+            (d.code, d.used, d.requested, d.limit),
+            ("ROUTE_OUTSTANDING_CAP", 22_000, 9_000, 30_000)
+        );
+        assert_eq!(
+            route_cap_check("r", 30_000, &items, 8_000),
+            Ok(()),
+            "exactly at cap is allowed"
+        );
+        assert!(
+            route_cap_check("r", 30_000, &items, u128::MAX).is_err(),
+            "overflow denies"
+        );
+    }
+
+    #[test]
+    fn risk_02_lost_response_retains_usage_until_proven_resolution() {
+        let mut items = vec![
+            c("a", 12_000, Resolution::Open),
+            c("b", 10_000, Resolution::Unresolved),
+        ];
+        assert!(route_cap_check("r", 30_000, &items, 9_000).is_err());
+        // an unresolved (lost response) dispatch is not freed by time or by being unknown
+        items[1].resolution = Resolution::Unresolved;
+        assert_eq!(outstanding(&items), 22_000);
+        items[1].resolution = Resolution::ProvenResolved;
+        assert_eq!(outstanding(&items), 12_000);
+        assert_eq!(route_cap_check("r", 30_000, &items, 9_000), Ok(()));
+    }
+
+    #[test]
+    fn risk_03_network_exposure_counts_unique_intents_once_across_providers() {
+        let mut b = ExposureBook::default();
+        b.record("i1", "circle", "r-cctp", "stellar:testnet", 10_000)
+            .unwrap();
+        b.record("i2", "layerzero", "r-lz", "stellar:testnet", 5_000)
+            .unwrap();
+        // the same intent observed again through another path is one exposure
+        b.record("i1", "circle", "r-cctp", "stellar:testnet", 10_000)
+            .unwrap();
+        assert_eq!(b.network_exposure("stellar:testnet"), 15_000);
+        assert_eq!(
+            b.record("i1", "axelar", "r-ax", "stellar:testnet", 10_000),
+            Err(BookError::Conflict)
+        );
+        assert_eq!(
+            network_cap_check(&b, "stellar:testnet", 15_000, 1)
+                .unwrap_err()
+                .code,
+            "NETWORK_EXPOSURE_CAP"
+        );
+        assert_eq!(
+            network_cap_check(&b, "eip155:11155111", 15_000, 15_000),
+            Ok(()),
+            "other network untouched"
+        );
+    }
+
+    #[test]
+    fn risk_03_duplicate_receipt_does_not_reduce_exposure_twice() {
+        let mut b = ExposureBook::default();
+        b.record("i1", "circle", "r", "n", 10_000).unwrap();
+        b.record("i2", "circle", "r", "n", 4_000).unwrap();
+        assert_eq!(b.release("i1", "rcpt-1"), Ok(true));
+        assert_eq!(b.release("i1", "rcpt-1"), Ok(false));
+        assert_eq!(b.release("i1", "rcpt-2"), Ok(false));
+        assert_eq!(
+            b.network_exposure("n"),
+            4_000,
+            "i2 still counted exactly once"
+        );
+        assert_eq!(b.release("nope", "x"), Err(BookError::UnknownIntent));
+    }
+
+    #[test]
+    fn risk_04_provider_ceiling_across_routes_denies_2_at_99_of_100() {
+        let mut b = ExposureBook::default();
+        b.record("i1", "circle", "r-a", "n1", 60).unwrap();
+        b.record("i2", "circle", "r-b", "n2", 39).unwrap();
+        b.record("i3", "other", "r-c", "n1", 500).unwrap();
+        let d = provider_ceiling_check(&b, "circle", 100, 2).unwrap_err();
+        assert_eq!(
+            (d.code, d.subject.as_str(), d.used, d.requested, d.limit),
+            ("PROVIDER_CEILING", "circle", 99, 2, 100)
+        );
+        assert_eq!(provider_ceiling_check(&b, "circle", 100, 1), Ok(()));
+        b.release("i1", "r1").unwrap();
+        assert_eq!(
+            provider_ceiling_check(&b, "circle", 100, 2),
+            Ok(()),
+            "released exposure frees room"
+        );
+    }
+
+    #[test]
+    fn risk_05_open_invoices_share_supplier_exposure() {
+        let mut b = SupplierBook::default();
+        b.put_invoice("inv1", "sup-acme", 6_000, InvoiceExposure::Open);
+        b.put_invoice("inv2", "sup-acme", 3_000, InvoiceExposure::Open);
+        b.put_invoice("inv3", "sup-other", 9_000, InvoiceExposure::Open);
+        assert_eq!(b.exposure("sup-acme"), 9_000);
+        let d = supplier_cap_check(&b, "sup-acme", 10_000, 1_500).unwrap_err();
+        assert_eq!(
+            (d.code, d.used, d.requested, d.limit),
+            ("SUPPLIER_EXPOSURE_CAP", 9_000, 1_500, 10_000)
+        );
+        assert_eq!(supplier_cap_check(&b, "sup-acme", 10_000, 1_000), Ok(()));
+        b.put_invoice("inv1", "sup-acme", 6_000, InvoiceExposure::Settled);
+        assert_eq!(b.exposure("sup-acme"), 3_000);
+    }
+
+    #[test]
+    fn risk_05_disputed_allocation_cannot_free_room_for_a_duplicate_alias() {
+        let mut b = SupplierBook::default();
+        b.bind_alias("sup-acme", "ACME Ltd.").unwrap();
+        b.put_invoice("inv1", "sup-acme", 9_000, InvoiceExposure::Disputed);
+        // same supplier under a spelling variant is the same counterparty
+        assert_eq!(b.resolve("acme  LTD"), "sup-acme");
+        assert_eq!(b.exposure("acme ltd"), 9_000, "disputed keeps its exposure");
+        assert!(supplier_cap_check(&b, "ACME LTD", 10_000, 2_000).is_err());
+        // an alias already owned by another supplier cannot be rebound
+        assert_eq!(
+            b.bind_alias("sup-evil", "acme ltd"),
+            Err(BookError::Conflict)
+        );
+        assert_eq!(normalize_alias("  A.C.M.E  Ltd "), "acme ltd");
+    }
+
+    fn obs(src: &str, up: &str, price: u128, at: u64) -> PriceObs {
+        PriceObs {
+            source: src.to_owned(),
+            upstream: up.to_owned(),
+            price,
+            observed_at: at,
+        }
+    }
+
+    #[test]
+    fn risk_07_two_independent_fresh_agreeing_sources_decide_at_the_lower_price() {
+        let now = 1_000;
+        let v = oracle_decide(
+            &[
+                obs("a", "ua", 1_000_000, 990),
+                obs("b", "ub", 1_005_000, 940),
+            ],
+            now,
+        );
+        assert_eq!(
+            v,
+            Ok(1_000_000),
+            "age exactly 60s and spread exactly 50 bps pass"
+        );
+    }
+
+    #[test]
+    fn risk_07_stale_correlated_divergent_unknown_and_invalid_all_block() {
+        let now = 1_000;
+        assert_eq!(oracle_decide(&[], now), Err(OracleBlock::Unknown));
+        assert_eq!(
+            oracle_decide(
+                &[
+                    obs("a", "ua", 1_000_000, 900),
+                    obs("b", "ub", 1_000_000, 939)
+                ],
+                now
+            ),
+            Err(OracleBlock::Stale)
+        );
+        assert_eq!(
+            oracle_decide(
+                &[
+                    obs("a", "ua", 1_000_000, 990),
+                    obs("b", "ub", 1_000_000, 900)
+                ],
+                now
+            ),
+            Err(OracleBlock::Stale),
+            "one stale source leaves a single fresh source"
+        );
+        assert_eq!(
+            oracle_decide(
+                &[
+                    obs("a", "same", 1_000_000, 990),
+                    obs("b", "same", 1_000_000, 990)
+                ],
+                now
+            ),
+            Err(OracleBlock::InsufficientIndependentSources)
+        );
+        assert_eq!(
+            oracle_decide(
+                &[
+                    obs("a", "ua", 1_000_000, 990),
+                    obs("a", "ub", 1_000_000, 990)
+                ],
+                now
+            ),
+            Err(OracleBlock::InsufficientIndependentSources)
+        );
+        assert_eq!(
+            oracle_decide(
+                &[
+                    obs("a", "ua", 1_000_000, 990),
+                    obs("b", "ub", 1_005_001, 990)
+                ],
+                now
+            ),
+            Err(OracleBlock::Divergent),
+            "50.0001 bps"
+        );
+        assert_eq!(
+            oracle_decide(&[obs("a", "ua", 0, 990), obs("b", "ub", 1, 990)], now),
+            Err(OracleBlock::InvalidPrice)
+        );
+        assert_eq!(
+            oracle_decide(
+                &[obs("a", "ua", u128::MAX, 990), obs("b", "ub", 1, 990)],
+                now
+            ),
+            Err(OracleBlock::Divergent),
+            "overflow is divergence"
+        );
+        assert!(
+            oracle_decide(&[obs("a", "ua", 1, 2_000), obs("b", "ub", 1, 2_000)], now).is_err(),
+            "future-dated"
+        );
+    }
+
+    #[test]
+    fn risk_08_hold_at_100_bps_and_below_does_not_hold() {
+        let mut m = DepegMonitor::default();
+        m.sample(0, 99);
+        assert!(m.allows_proposals());
+        m.sample(30, 100);
+        assert!(!m.allows_proposals());
+        assert_eq!(
+            m.log,
+            vec![DepegEvent::Held {
+                at: 30,
+                deviation_bps: 100
+            }]
+        );
+    }
+
+    #[test]
+    fn risk_08_three_clean_30s_samples_plus_ack_allow_reevaluation() {
+        let mut m = DepegMonitor::default();
+        m.sample(0, 150);
+        m.sample(30, 40);
+        m.sample(60, 50);
+        assert!(!m.allows_proposals(), "two clean samples are not enough");
+        m.sample(90, 10);
+        assert!(!m.allows_proposals(), "recovered but unacknowledged");
+        assert!(!m.acknowledge(91, ""), "anonymous ack refused");
+        assert!(m.acknowledge(95, "op-1"));
+        assert!(m.allows_proposals());
+        assert!(!m.acknowledge(96, "op-1"), "ack only after a recovery");
+        assert_eq!(m.log.len(), 3);
+    }
+
+    #[test]
+    fn risk_08_false_alarm_recovery_resets_on_a_relapse_and_ignores_fast_duplicates() {
+        let mut m = DepegMonitor::default();
+        m.sample(0, 120);
+        m.sample(30, 10);
+        m.sample(35, 10); // inside 30s spacing: not a new observation
+        m.sample(60, 60); // above 50 bps: streak restarts
+        m.sample(90, 10);
+        m.sample(120, 10);
+        assert!(matches!(m.state, DepegState::Held { good: 2, .. }));
+        m.sample(150, 10);
+        assert!(matches!(m.state, DepegState::AwaitingAck { .. }));
+        m.sample(160, 130); // relapse before ack re-holds
+        assert!(matches!(m.state, DepegState::Held { .. }));
+        assert!(!m.acknowledge(170, "op-1"));
+    }
+
+    use ed25519_dalek::{Signer, SigningKey};
+
+    fn signed(sk: &SigningKey, kind: VerdictKind, nonce: &str, exp: u64) -> Verdict {
+        let mut v = Verdict {
+            issuer: "screen-1".into(),
+            actor: "user-a".into(),
+            quote_id: "q-1".into(),
+            nonce: nonce.into(),
+            expires_at: exp,
+            kind,
+            signature: [0; 64],
+        };
+        v.signature = sk.sign(&verdict_message(&v)).to_bytes();
+        v
+    }
+
+    fn verifier() -> (VerdictVerifier, SigningKey) {
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+        let mut vv = VerdictVerifier::default();
+        vv.trust("screen-1", sk.verifying_key());
+        (vv, sk)
+    }
+
+    #[test]
+    fn risk_13_valid_verdict_verifies_once_and_replay_is_rejected() {
+        let (mut vv, sk) = verifier();
+        let v = signed(&sk, VerdictKind::Allow, "n1", 2_000);
+        assert_eq!(
+            vv.verify(&v, "user-a", "q-1", 1_000),
+            Ok(VerdictKind::Allow)
+        );
+        assert_eq!(
+            vv.verify(&v, "user-a", "q-1", 1_000),
+            Err(VerdictError::Replay)
+        );
+    }
+
+    #[test]
+    fn risk_13_signed_allow_replayed_on_another_actor_or_quote_is_rejected_without_burning_it() {
+        let (mut vv, sk) = verifier();
+        let v = signed(&sk, VerdictKind::Allow, "n2", 2_000);
+        assert_eq!(
+            vv.verify(&v, "user-b", "q-1", 1_000),
+            Err(VerdictError::WrongActor)
+        );
+        assert_eq!(
+            vv.verify(&v, "user-a", "q-2", 1_000),
+            Err(VerdictError::WrongQuote)
+        );
+        assert_eq!(
+            vv.verify(&v, "user-a", "q-1", 1_000),
+            Ok(VerdictKind::Allow),
+            "bad attempts did not consume the nonce"
+        );
+        // tampering with the signed scope invalidates the signature
+        let mut t = signed(&sk, VerdictKind::Deny, "n3", 2_000);
+        t.kind = VerdictKind::Allow;
+        assert_eq!(
+            vv.verify(&t, "user-a", "q-1", 1_000),
+            Err(VerdictError::BadSignature)
+        );
+    }
+
+    #[test]
+    fn risk_13_expired_revoked_and_untrusted_issuers_are_rejected() {
+        let (mut vv, sk) = verifier();
+        let v = signed(&sk, VerdictKind::Allow, "n4", 2_000);
+        assert_eq!(
+            vv.verify(&v, "user-a", "q-1", 2_000),
+            Err(VerdictError::Expired)
+        );
+        let rogue = SigningKey::from_bytes(&[9u8; 32]);
+        let bad = signed(&rogue, VerdictKind::Allow, "n5", 2_000);
+        assert_eq!(
+            vv.verify(&bad, "user-a", "q-1", 1_000),
+            Err(VerdictError::BadSignature)
+        );
+        let mut other = signed(&rogue, VerdictKind::Allow, "n6", 2_000);
+        other.issuer = "unknown".into();
+        assert_eq!(
+            vv.verify(&other, "user-a", "q-1", 1_000),
+            Err(VerdictError::UntrustedIssuer)
+        );
+        vv.revoke("screen-1");
+        let v2 = signed(&sk, VerdictKind::Allow, "n7", 2_000);
+        assert_eq!(
+            vv.verify(&v2, "user-a", "q-1", 1_000),
+            Err(VerdictError::Revoked)
+        );
+    }
+
+    #[test]
+    fn risk_13_valid_verdict_cannot_override_local_denial() {
+        assert_eq!(combine(false, Ok(VerdictKind::Allow)), Final::Deny);
+        assert_eq!(combine(false, Err(VerdictError::Expired)), Final::Deny);
+        assert_eq!(combine(true, Ok(VerdictKind::Deny)), Final::Deny);
+        assert_eq!(combine(true, Ok(VerdictKind::Allow)), Final::Allow);
+        assert_eq!(
+            combine(true, Err(VerdictError::BadSignature)),
+            Final::Allow,
+            "invalid advice adds nothing"
+        );
+    }
+
+    #[test]
+    fn risk_15_three_consecutive_failed_probes_trip_but_a_success_resets_the_streak() {
+        let mut b = Breaker::default();
+        b.probe(0, false);
+        b.probe(10, false);
+        b.probe(20, true);
+        b.probe(30, false);
+        b.probe(40, false);
+        assert!(b.allows_dispatch(), "streak was broken by a good probe");
+        b.probe(50, false);
+        assert!(!b.allows_dispatch());
+        assert_eq!(b.state, BreakerState::Open { tripped_at: 50 });
+    }
+
+    #[test]
+    fn risk_15_reset_needs_quiet_time_good_probes_and_a_recorded_admin() {
+        let mut b = Breaker::default();
+        for t in [0, 10, 20] {
+            b.probe(t, false);
+        }
+        for t in [100, 110, 120] {
+            b.probe(t, true);
+        }
+        assert_eq!(
+            b.manual_reset(150, "adm", true, "vendor fixed"),
+            Err(ResetError::NotQuiet),
+            "only 130s since the last failure"
+        );
+        assert!(!b.allows_dispatch());
+        assert_eq!(
+            b.manual_reset(400, "adm", false, "x"),
+            Err(ResetError::NotAdmin)
+        );
+        assert_eq!(
+            b.manual_reset(400, "adm", true, "  "),
+            Err(ResetError::NoReason)
+        );
+        // a new failure restarts both the quiet clock and the good-probe count
+        b.probe(380, false);
+        assert_eq!(
+            b.manual_reset(400, "adm", true, "r"),
+            Err(ResetError::NotQuiet)
+        );
+        for t in [700, 710] {
+            b.probe(t, true);
+        }
+        assert_eq!(
+            b.manual_reset(720, "adm", true, "r"),
+            Err(ResetError::NotRecovered)
+        );
+        b.probe(720, true);
+        assert_eq!(b.manual_reset(730, "adm", true, "vendor fixed"), Ok(()));
+        assert!(b.allows_dispatch());
+        assert!(matches!(b.log.last(), Some(BreakerEvent::Reset { admin, .. }) if admin == "adm"));
+    }
+
+    #[test]
+    fn risk_15_observation_is_never_suppressed_while_open_and_closed_breaker_cannot_be_reset() {
+        let mut b = Breaker::default();
+        assert_eq!(
+            b.manual_reset(0, "adm", true, "r"),
+            Err(ResetError::NotOpen)
+        );
+        for t in [0, 1, 2] {
+            b.probe(t, false);
+        }
+        for t in 3..=10 {
+            b.probe(t, true);
+        }
+        let probes = b
+            .log
+            .iter()
+            .filter(|e| matches!(e, BreakerEvent::Probe { .. }))
+            .count();
+        assert_eq!(probes, 11, "every probe recorded in every state");
+        assert!(
+            !b.allows_dispatch(),
+            "good probes alone never close the breaker"
+        );
+    }
+}
+
+// ---- R4 evidence rules (T-EVD04..12) ----
+mod evd_b07 {
+    use crate::b07::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    pub fn key(seed: u8) -> SigningKey {
+        SigningKey::from_bytes(&[seed; 32])
+    }
+
+    fn reg() -> (SourceRegistry, SigningKey) {
+        let sk = key(3);
+        let mut r = SourceRegistry::default();
+        r.register_source("bank-feed", &[("amt", "amount"), ("ref", "payment_id")]);
+        r.register_key("bank-feed", "k1", sk.verifying_key(), 100)
+            .unwrap();
+        (r, sk)
+    }
+
+    #[test]
+    fn evd_04_registry_maps_fields_and_refuses_unknown_sources_keys_and_bad_signatures() {
+        let (mut r, sk) = reg();
+        assert_eq!(r.map_field("bank-feed", "amt"), Ok("amount"));
+        assert_eq!(
+            r.map_field("bank-feed", "secret"),
+            Err(RegistryError::UnmappedField)
+        );
+        assert_eq!(
+            r.map_field("nope", "amt"),
+            Err(RegistryError::UnknownSource)
+        );
+        assert_eq!(
+            r.register_key("nope", "k", sk.verifying_key(), 0),
+            Err(RegistryError::UnknownSource)
+        );
+        let sig = sk.sign(b"v1").to_bytes();
+        assert_eq!(
+            r.accept(
+                &Claim {
+                    evidence_id: "e0",
+                    source: "bank-feed",
+                    key_id: "k1",
+                    msg: b"v1",
+                    sig: &sig,
+                    signed_at: 50
+                },
+                60
+            ),
+            Err(RegistryError::NotYetValid)
+        );
+        assert_eq!(
+            r.accept(
+                &Claim {
+                    evidence_id: "e1",
+                    source: "bank-feed",
+                    key_id: "kX",
+                    msg: b"v1",
+                    sig: &sig,
+                    signed_at: 150
+                },
+                160
+            ),
+            Err(RegistryError::UnknownKey)
+        );
+        assert_eq!(
+            r.accept(
+                &Claim {
+                    evidence_id: "e1",
+                    source: "bank-feed",
+                    key_id: "k1",
+                    msg: b"v2",
+                    sig: &sig,
+                    signed_at: 150
+                },
+                160
+            ),
+            Err(RegistryError::BadSignature)
+        );
+        assert_eq!(
+            r.accept(
+                &Claim {
+                    evidence_id: "e1",
+                    source: "bank-feed",
+                    key_id: "k1",
+                    msg: b"v1",
+                    sig: &sig,
+                    signed_at: 150
+                },
+                160
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            r.accept(
+                &Claim {
+                    evidence_id: "e1",
+                    source: "bank-feed",
+                    key_id: "k1",
+                    msg: b"v1",
+                    sig: &sig,
+                    signed_at: 150
+                },
+                161
+            ),
+            Err(RegistryError::DuplicateEvidence)
+        );
+    }
+
+    #[test]
+    fn evd_04_revoking_a_key_at_t_rejects_new_verdicts_and_flags_contested_earlier_evidence() {
+        let (mut r, sk) = reg();
+        let m = |s: &str| (s.as_bytes().to_vec(), sk.sign(s.as_bytes()).to_bytes());
+        let (m1, s1) = m("old");
+        let (m2, s2) = m("contested");
+        r.accept(
+            &Claim {
+                evidence_id: "e-old",
+                source: "bank-feed",
+                key_id: "k1",
+                msg: &m1,
+                sig: &s1,
+                signed_at: 150,
+            },
+            160,
+        )
+        .unwrap();
+        r.accept(
+            &Claim {
+                evidence_id: "e-late",
+                source: "bank-feed",
+                key_id: "k1",
+                msg: &m2,
+                sig: &s2,
+                signed_at: 400,
+            },
+            410,
+        )
+        .unwrap(); // claims to be signed after T
+        let flagged = r.revoke("bank-feed", "k1", 300).unwrap();
+        assert_eq!(flagged, vec!["e-late".to_string()]);
+        assert!(r.review.contains("e-late") && !r.review.contains("e-old"));
+        assert_eq!(r.accepted().len(), 2, "nothing is deleted");
+        let (m3, s3) = m("new");
+        assert_eq!(
+            r.accept(
+                &Claim {
+                    evidence_id: "e-new",
+                    source: "bank-feed",
+                    key_id: "k1",
+                    msg: &m3,
+                    sig: &s3,
+                    signed_at: 299
+                },
+                301
+            ),
+            Err(RegistryError::RevokedKey),
+            "accepted after T"
+        );
+        assert_eq!(
+            r.accept(
+                &Claim {
+                    evidence_id: "e-new",
+                    source: "bank-feed",
+                    key_id: "k1",
+                    msg: &m3,
+                    sig: &s3,
+                    signed_at: 300
+                },
+                299
+            ),
+            Err(RegistryError::RevokedKey),
+            "signed at T"
+        );
+        // a second revoke cannot move T later and hide the contested evidence
+        assert_eq!(
+            r.revoke("bank-feed", "k1", 9_999).unwrap(),
+            vec!["e-late".to_string()]
+        );
+    }
+
+    fn att(k: &str, d: u8) -> Attestation {
+        Attestation {
+            key_id: k.to_owned(),
+            evidence_digest: [d; 32],
+        }
+    }
+
+    #[test]
+    fn evd_05_two_keys_of_one_operator_are_one_vote() {
+        let mut a = AttestorSet::default();
+        a.enroll("k1", "opA");
+        a.enroll("k2", "opA");
+        a.enroll("k3", "opB");
+        let atts = [att("k1", 1), att("k2", 1)];
+        assert_eq!(a.independent_votes(&atts, &[1; 32]), 1);
+        assert!(!a.meets_threshold(&atts, &[1; 32], 2));
+        assert!(a.meets_threshold(&[att("k1", 1), att("k3", 1)], &[1; 32], 2));
+    }
+
+    #[test]
+    fn evd_05_correlated_operators_digest_mismatch_and_unenrolled_keys_do_not_count() {
+        let mut a = AttestorSet::default();
+        a.enroll("k1", "opA");
+        a.enroll("k3", "opB");
+        a.correlate("opA", "holding-1");
+        a.correlate("opB", "holding-1");
+        assert_eq!(
+            a.independent_votes(&[att("k1", 1), att("k3", 1)], &[1; 32]),
+            1,
+            "same corporate group"
+        );
+        a.correlate("opB", "holding-2");
+        assert_eq!(
+            a.independent_votes(&[att("k1", 1), att("k3", 2)], &[1; 32]),
+            1,
+            "other digest ignored"
+        );
+        assert_eq!(
+            a.independent_votes(&[att("k1", 1), att("ghost", 1)], &[1; 32]),
+            1
+        );
+        assert!(a.meets_threshold(&[att("k1", 1), att("k3", 1)], &[1; 32], 2));
+        assert!(
+            !a.meets_threshold(&[att("k1", 1)], &[1; 32], 1),
+            "threshold below 2 is never accepted"
+        );
+    }
+
+    #[test]
+    fn evd_07_rule_revision_is_pinned_at_creation_and_a_new_rule_does_not_rewrite_acceptance() {
+        let mut rules = RuleBook::default();
+        assert_eq!(rules.publish("bank-evidence"), 1);
+        let mut book = ObligationBook::default();
+        assert_eq!(book.create("o1", "bank-evidence", &rules), Ok(1));
+        assert_eq!(
+            book.create("o1", "bank-evidence", &rules),
+            Err(ObligationError::DuplicateObligation)
+        );
+        assert_eq!(
+            book.create("o9", "nope", &rules),
+            Err(ObligationError::UnknownRule)
+        );
+        assert_eq!(rules.publish("bank-evidence"), 2);
+        assert_eq!(
+            book.accept("o1"),
+            Ok(1),
+            "accepted under the pinned revision, not the latest"
+        );
+        assert_eq!(book.get("o1").unwrap().accepted_under, Some(1));
+        assert_eq!(
+            book.create("o2", "bank-evidence", &rules),
+            Ok(2),
+            "new obligations pick up the new rule"
+        );
+        assert_eq!(book.get("o1").unwrap().pinned_revision, 1);
+        assert_eq!(book.credit("o2", 5), Err(ObligationError::NotAccepted));
+    }
+
+    #[test]
+    fn evd_07_later_revocation_opens_review_before_further_credit() {
+        let mut rules = RuleBook::default();
+        rules.publish("r");
+        let mut book = ObligationBook::default();
+        book.create("o1", "r", &rules).unwrap();
+        book.accept("o1").unwrap();
+        book.credit("o1", 400).unwrap();
+        book.evidence_revoked("o1", "source key revoked").unwrap();
+        assert_eq!(book.credit("o1", 1), Err(ObligationError::ReviewOpen));
+        assert_eq!(
+            book.get("o1").unwrap().credited,
+            400,
+            "booked credit is not rewritten"
+        );
+        assert_eq!(
+            book.resolve_review("o1", "op-1", false),
+            Err(ObligationError::NotAReviewer)
+        );
+        assert_eq!(book.resolve_review("o1", "op-1", true), Ok(()));
+        assert_eq!(
+            book.resolve_review("o1", "op-1", true),
+            Err(ObligationError::NoReviewOpen)
+        );
+        assert_eq!(book.credit("o1", 1), Ok(()));
+        assert_eq!(book.audit.len(), 2);
+    }
+
+    fn evidence(sk: &SigningKey) -> SignedEvidence {
+        let f = |n: &str, v: &str, s: u8| (n.to_owned(), v.to_owned(), [s; 16]);
+        SignedEvidence::issue(
+            vec![
+                f("status", "PAID", 1),
+                f("payer_iban", "DE89370400440532013000", 2),
+                f("amount", "1250000", 3),
+            ],
+            |m| sk.sign(m).to_bytes(),
+        )
+    }
+
+    #[test]
+    fn evd_08_status_only_disclosure_verifies_signature_and_leaves_hidden_values_unverified() {
+        let sk = key(5);
+        let d = evidence(&sk).disclose(&["status"]);
+        let v = d.verify(&sk.verifying_key()).unwrap();
+        assert_eq!(
+            v,
+            Verified {
+                verified: vec![("status".into(), "PAID".into())],
+                hidden_unverified: 2
+            }
+        );
+        // provenance: another issuer key does not verify
+        assert_eq!(
+            d.verify(&key(6).verifying_key()).unwrap_err(),
+            RegistryError::BadSignature
+        );
+    }
+
+    #[test]
+    fn evd_08_tampered_disclosed_value_and_no_private_field_in_payload_or_logs() {
+        let sk = key(5);
+        let e = evidence(&sk);
+        let mut d = e.disclose(&["status"]);
+        d.revealed[0].1 = "REFUNDED".into();
+        assert_eq!(
+            d.verify(&sk.verifying_key()).unwrap_err(),
+            RegistryError::BadSignature
+        );
+        let d = e.disclose(&["status"]);
+        let logged = format!("{d:?}");
+        assert!(
+            logged.contains("status")
+                && !logged.contains("PAID")
+                && !logged.contains("DE89")
+                && !logged.contains("1250000")
+        );
+        // the wire payload (everything a recipient gets) has no hidden name/value/salt
+        let mut payload = Vec::new();
+        for (n, v, s) in &d.revealed {
+            payload.extend_from_slice(n.as_bytes());
+            payload.extend_from_slice(v.as_bytes());
+            payload.extend_from_slice(s);
+        }
+        for h in &d.hidden {
+            payload.extend_from_slice(h);
+        }
+        let text = String::from_utf8_lossy(&payload);
+        assert!(
+            !text.contains("payer_iban") && !text.contains("DE89") && !text.contains("1250000")
+        );
+        // the hidden salt of a hidden field is never in the payload either
+        assert!(!payload
+            .windows(16)
+            .any(|w| w == [2u8; 16] || w == [3u8; 16]));
+    }
+
+    #[test]
+    fn evd_08_revealing_a_hidden_field_with_a_guessed_salt_does_not_verify() {
+        let sk = key(5);
+        let mut d = evidence(&sk).disclose(&["status"]);
+        // an attacker adds a claimed field and drops one hidden commitment to keep the count
+        d.revealed
+            .push(("amount".into(), "1250000".into(), [9; 16]));
+        d.hidden.pop();
+        assert!(d.verify(&sk.verifying_key()).is_err());
+    }
+
+    #[test]
+    fn evd_12_auditor_is_limited_to_named_objects_and_expiry() {
+        let mut a = AuditorAccess::default();
+        a.grant("aud-1", &["receipt-1", "receipt-2"], 1_000);
+        assert_eq!(a.read("aud-1", "receipt-1", 10), Ok(COPY_NOTICE));
+        assert_eq!(
+            a.read("aud-1", "receipt-9", 10),
+            Err(AccessRefusal::OutOfScope)
+        );
+        assert_eq!(
+            a.read("aud-2", "receipt-1", 10),
+            Err(AccessRefusal::NoGrant)
+        );
+        assert_eq!(a.read("aud-1", "receipt-1", 999), Ok(COPY_NOTICE));
+        assert_eq!(
+            a.read("aud-1", "receipt-1", 1_000),
+            Err(AccessRefusal::Expired),
+            "expiry instant is exclusive"
+        );
+    }
+
+    #[test]
+    fn evd_12_revoke_before_second_read_refuses_logs_and_discloses_that_copies_remain() {
+        let mut a = AuditorAccess::default();
+        a.grant("aud-1", &["receipt-1"], 10_000);
+        assert!(a.read("aud-1", "receipt-1", 100).is_ok());
+        let notice = a.revoke("aud-1", 200);
+        assert!(notice.contains("already downloaded") && notice.contains("cannot be recalled"));
+        assert_eq!(
+            a.read("aud-1", "receipt-1", 201),
+            Err(AccessRefusal::Revoked)
+        );
+        assert_eq!(
+            a.log.iter().map(|e| e.outcome.clone()).collect::<Vec<_>>(),
+            vec![
+                AccessOutcome::Allowed,
+                AccessOutcome::Refused(AccessRefusal::Revoked)
+            ],
+            "refusal is logged"
+        );
+        // revoking again keeps the first revocation time; the earlier read stays on record
+        a.revoke("aud-1", 5_000);
+        assert_eq!(
+            a.read("aud-1", "receipt-1", 300),
+            Err(AccessRefusal::Revoked)
+        );
+        assert_eq!(a.log.len(), 3);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_evd_06_stable_payment_id_is_consumed_once_across_provider_versions() {
+    use crate::pg::PaymentOutcome::*;
+    use orbitra_rail_common::Organization;
+    let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL").expect("ORBITRA_TEST_DATABASE_URL");
+    let pg = crate::pg::PgStore::connect(&db_url).await.expect("connect");
+    pg.ensure_schema().await.expect("schema");
+    let (org, other) = (
+        "00000000-0000-4000-8000-0000000e0601",
+        "00000000-0000-4000-8000-0000000e0602",
+    );
+    for (o, n) in [(org, "EVD06 A"), (other, "EVD06 B")] {
+        pg.bootstrap_org(&Organization {
+            id: o.into(),
+            name: n.into(),
+            created_at: "2026-12-18T12:00:00Z".into(),
+        })
+        .await
+        .expect("org");
+    }
+    let pay = format!("pay-{}", std::process::id());
+    let mut tasks = Vec::new();
+    for v in 0..8 {
+        let (pg, pay) = (pg.clone(), pay.clone());
+        tasks.push(tokio::spawn(async move {
+            pg.consume_payment(
+                org,
+                &pay,
+                "USDC",
+                "1000000",
+                &format!("provider-v{}", v % 3),
+            )
+            .await
+        }));
+    }
+    let mut out = Vec::new();
+    for t in tasks {
+        out.push(t.await.expect("join").expect("consume"));
+    }
+    assert_eq!(
+        out.iter().filter(|o| **o == Consumed).count(),
+        1,
+        "exactly one consumption: {out:?}"
+    );
+    assert_eq!(out.iter().filter(|o| **o == Duplicate).count(), 7);
+    // same id, different org: independent
+    assert_eq!(
+        pg.consume_payment(other, &pay, "USDC", "1000000", "provider-v0")
+            .await
+            .unwrap(),
+        Consumed
+    );
+    // conflicting amount via another provider version: dispute, first amount kept, nothing new consumed
+    assert_eq!(
+        pg.consume_payment(org, &pay, "USDC", "1000001", "provider-v9")
+            .await
+            .unwrap(),
+        Disputed
+    );
+    assert_eq!(
+        pg.consume_payment(org, &pay, "EURC", "1000000", "provider-v9")
+            .await
+            .unwrap(),
+        Disputed,
+        "asset mismatch is also a conflict"
+    );
+    let mut tx = pg.pool().begin().await.unwrap();
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT state, amount::text, conflicting_amount::text FROM orb_payment_consumption WHERE stable_payment_id = $1 AND org_id = $2::uuid",
+    )
+    .bind(&pay)
+    .bind(org)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        vec![(
+            "DISPUTED".to_owned(),
+            "1000000".to_owned(),
+            Some("1000001".to_owned())
+        )]
+    );
+}

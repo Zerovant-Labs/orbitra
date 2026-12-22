@@ -1,0 +1,14 @@
+{
+ "case": "V-EVD-12",
+ "task": "T-EVD12",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "assertions": [
+  {
+   "text": "Limit auditor to named objects and expiry. Revoke before second read, log refusal, disclose that existing copies remain.",
+   "test": "evd_12",
+   "result": "pass"
+  }
+ ]
+}

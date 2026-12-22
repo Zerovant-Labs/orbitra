@@ -1,0 +1,14 @@
+{
+ "case": "V-RISK-07",
+ "task": "T-RISK07",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "assertions": [
+  {
+   "text": "Two independent sources, age at most 60s and spread at most 50 bps of lower positive price. Fail stale, correlated and divergent pairs.",
+   "test": "risk_07",
+   "result": "pass"
+  }
+ ]
+}

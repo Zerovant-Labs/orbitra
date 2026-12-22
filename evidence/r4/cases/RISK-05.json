@@ -1,0 +1,14 @@
+{
+ "case": "V-RISK-05",
+ "task": "T-RISK05",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "assertions": [
+  {
+   "text": "Two open invoices for one supplier share exposure. A disputed allocation cannot free room for a duplicate supplier alias.",
+   "test": "risk_05",
+   "result": "pass"
+  }
+ ]
+}

@@ -1,0 +1,14 @@
+{
+ "case": "V-EVD-04",
+ "task": "T-EVD04",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "assertions": [
+  {
+   "text": "Revoke source key at time T. Reject new verdicts after T and flag earlier contested evidence for human review without deleting it.",
+   "test": "evd_04",
+   "result": "pass"
+  }
+ ]
+}

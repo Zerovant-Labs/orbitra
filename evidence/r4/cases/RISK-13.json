@@ -1,0 +1,14 @@
+{
+ "case": "V-RISK-13",
+ "task": "T-RISK13",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "assertions": [
+  {
+   "text": "Replay a signed allow on another actor or quote. Reject expired, revoked and untrusted issuers. A valid verdict cannot override local denial.",
+   "test": "risk_13",
+   "result": "pass"
+  }
+ ]
+}

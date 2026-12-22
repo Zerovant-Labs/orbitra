@@ -1,0 +1,14 @@
+{
+ "case": "V-EVD-05",
+ "task": "T-EVD05",
+ "level": "local boundary",
+ "liveProof": false,
+ "trialPending": true,
+ "assertions": [
+  {
+   "text": "Two keys controlled by one operator contribute one vote. Require two independent eligible operators over the same evidence digest.",
+   "test": "evd_05",
+   "result": "pass"
+  }
+ ]
+}
