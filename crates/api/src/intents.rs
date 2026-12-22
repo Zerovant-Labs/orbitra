@@ -263,6 +263,7 @@ fn build_quote_for_request(
     req: &QuoteRequest,
     now: u64,
     live_fees: Option<crate::rails::LiveQuoteFees>,
+    mode: &orbitra_rail_common::Mode,
     trace_id: &str,
 ) -> Result<QuoteRow, ApiError> {
     let acc = s
@@ -284,6 +285,9 @@ fn build_quote_for_request(
     if let Some(fees) = live_fees {
         spec.fee = fees.token_fee;
         spec.native_cap = fees.native_cap;
+    } else if *mode == orbitra_rail_common::Mode::Testnet {
+        // The heuristic fee is a local fixture only.
+        return Err(ApiError::dependency_unavailable(trace_id));
     }
     if acc.binding.network != spec.source_network || req.asset != spec.source_asset {
         return Err(unsupported_route(trace_id));
@@ -443,6 +447,7 @@ pub async fn create_quote(
             &body,
             now,
             live_fees,
+            &auth.mode,
             trace_id,
         )?;
         row.row_no = s.alloc_row_no();
@@ -1023,7 +1028,7 @@ pub async fn approve_intent(
             .rules
             .approvers
             .contains(&ctx.session.user.wallet)
-            && !t_row.admins.contains(&ctx.session.user.wallet)
+            && (body.approve || !t_row.admins.contains(&ctx.session.user.wallet))
         {
             return Err(ApiError::forbidden(trace_id));
         }
@@ -1121,7 +1126,7 @@ pub async fn approve_intent(
             .rules
             .approvers
             .contains(&ctx.session.user.wallet)
-            && !t_row.admins.contains(&ctx.session.user.wallet)
+            && (body.approve || !t_row.admins.contains(&ctx.session.user.wallet))
         {
             return Err(ApiError::forbidden(trace_id));
         }
@@ -2703,131 +2708,151 @@ pub async fn propose_plan(
     let proposal_id = auth.new_uuid();
     let quote_id = auth.new_uuid();
 
-    let proposal = {
-        let mut s = backend.store.write().expect("backend write lock");
-        let del_row = s
-            .delegations
-            .get(&body.delegation_id)
-            .filter(|d| {
-                d.delegation.org_id == ctx.session.user.org_id
-                    && d.delegation.treasury_id == treasury_id
-            })
-            .cloned()
-            .ok_or_else(|| ApiError::not_found(trace_id))?;
-        if del_row.delegation.revoked {
-            return Err(ApiError::forbidden(trace_id));
-        }
-        if ctx.session.user.role == Role::Agent && del_row.delegation.user_id != ctx.session.user.id
-        {
-            return Err(ApiError::forbidden(trace_id));
-        }
-        let del_exp = parse_rfc3339_utc_seconds(&del_row.delegation.expires_at)
-            .map_err(|_| ApiError::forbidden(trace_id))?;
-        if now >= del_exp {
-            return Err(ApiError::forbidden(trace_id));
-        }
-        let target =
-            parse_canonical_amount(&body.target).map_err(|_| ApiError::invalid_amount(trace_id))?;
-        let obs = s
-            .balances
-            .get(&(
-                ctx.session.user.org_id.clone(),
-                body.account_id.clone(),
-                del_row.delegation.asset.clone(),
-            ))
-            .cloned()
-            .ok_or_else(|| state_conflict(trace_id))?;
-        let obs_secs = parse_rfc3339_utc_seconds(&obs.obs.observed_at)
-            .map_err(|_| state_conflict(trace_id))?;
-        if now.saturating_sub(obs_secs) > AGENT_FRESH_OBS_SECS {
-            return Err(state_conflict(trace_id));
-        }
-        let observed_amt =
-            parse_canonical_amount(&obs.obs.observed).map_err(|_| state_conflict(trace_id))?;
-        let in_flight: u128 = s
-            .intents
-            .values()
-            .filter(|agg| {
-                agg.intent.org_id == ctx.session.user.org_id
-                    && agg.intent.treasury_id == treasury_id
-                    && agg.bound.source_asset == del_row.delegation.asset
-                    && matches!(
-                        agg.intent.status,
-                        Status::Reserved
-                            | Status::Pending
-                            | Status::Delivered
-                            | Status::RetryPending
-                    )
-            })
-            .map(|agg| agg.bound.gross as u128)
-            .sum();
-        let current = observed_amt.saturating_add(in_flight);
-        let mut deficit = target.saturating_sub(current);
-        if matches!(
-            del_row.delegation.route,
-            RouteId::CctpStellarSepoliaUsdcV1 | RouteId::OftStellarSepoliaOrblzV1
-        ) {
-            deficit = (deficit / 10) * 10;
-        }
-        let cap = parse_canonical_amount(&del_row.delegation.cap)
-            .map_err(|_| ApiError::policy_denied(trace_id))?;
-        if deficit == 0 || deficit > cap {
-            return Err(ApiError::policy_denied(trace_id));
-        }
+    let mut fetched: Option<(String, crate::rails::LiveQuoteFees)> = None;
+    let proposal = loop {
+        let q_req = {
+            let mut s = backend.store.write().expect("backend write lock");
+            let del_row = s
+                .delegations
+                .get(&body.delegation_id)
+                .filter(|d| {
+                    d.delegation.org_id == ctx.session.user.org_id
+                        && d.delegation.treasury_id == treasury_id
+                })
+                .cloned()
+                .ok_or_else(|| ApiError::not_found(trace_id))?;
+            if del_row.delegation.revoked {
+                return Err(ApiError::forbidden(trace_id));
+            }
+            if ctx.session.user.role == Role::Agent
+                && del_row.delegation.user_id != ctx.session.user.id
+            {
+                return Err(ApiError::forbidden(trace_id));
+            }
+            let del_exp = parse_rfc3339_utc_seconds(&del_row.delegation.expires_at)
+                .map_err(|_| ApiError::forbidden(trace_id))?;
+            if now >= del_exp {
+                return Err(ApiError::forbidden(trace_id));
+            }
+            let target = parse_canonical_amount(&body.target)
+                .map_err(|_| ApiError::invalid_amount(trace_id))?;
+            let obs = s
+                .balances
+                .get(&(
+                    ctx.session.user.org_id.clone(),
+                    body.account_id.clone(),
+                    del_row.delegation.asset.clone(),
+                ))
+                .cloned()
+                .ok_or_else(|| state_conflict(trace_id))?;
+            let obs_secs = parse_rfc3339_utc_seconds(&obs.obs.observed_at)
+                .map_err(|_| state_conflict(trace_id))?;
+            if now.saturating_sub(obs_secs) > AGENT_FRESH_OBS_SECS {
+                return Err(state_conflict(trace_id));
+            }
+            let observed_amt =
+                parse_canonical_amount(&obs.obs.observed).map_err(|_| state_conflict(trace_id))?;
+            let in_flight: u128 = s
+                .intents
+                .values()
+                .filter(|agg| {
+                    agg.intent.org_id == ctx.session.user.org_id
+                        && agg.intent.treasury_id == treasury_id
+                        && agg.bound.source_asset == del_row.delegation.asset
+                        && matches!(
+                            agg.intent.status,
+                            Status::Reserved
+                                | Status::Pending
+                                | Status::Delivered
+                                | Status::RetryPending
+                        )
+                })
+                .map(|agg| agg.bound.gross as u128)
+                .sum();
+            let current = observed_amt.saturating_add(in_flight);
+            let mut deficit = target.saturating_sub(current);
+            if matches!(
+                del_row.delegation.route,
+                RouteId::CctpStellarSepoliaUsdcV1 | RouteId::OftStellarSepoliaOrblzV1
+            ) {
+                deficit = (deficit / 10) * 10;
+            }
+            let cap = parse_canonical_amount(&del_row.delegation.cap)
+                .map_err(|_| ApiError::policy_denied(trace_id))?;
+            if deficit == 0 || deficit > cap {
+                return Err(ApiError::policy_denied(trace_id));
+            }
 
-        let q_req = QuoteRequest {
-            treasury_id: treasury_id.to_owned(),
-            account_id: body.account_id.clone(),
-            route: del_row.delegation.route.clone(),
-            asset: del_row.delegation.asset.clone(),
-            gross: deficit.to_string(),
-            beneficiary: body.beneficiary.clone(),
-            action: Action::Transfer,
-        };
-        let mut quote_row = build_quote_for_request(
-            &s,
-            backend,
-            &t_row,
-            quote_id.clone(),
-            &q_req,
-            now,
-            None,
-            trace_id,
-        )?;
-        quote_row.row_no = s.alloc_row_no();
-        let snapshot = quote_row.quote.snapshot.clone();
-        s.quotes.insert(quote_id.clone(), quote_row);
+            let q_req = QuoteRequest {
+                treasury_id: treasury_id.to_owned(),
+                account_id: body.account_id.clone(),
+                route: del_row.delegation.route.clone(),
+                asset: del_row.delegation.asset.clone(),
+                gross: deficit.to_string(),
+                beneficiary: body.beneficiary.clone(),
+                action: Action::Transfer,
+            };
+            let live_fees = match &fetched {
+                Some((gross, fees)) if *gross == q_req.gross => Some(*fees),
+                _ => None,
+            };
+            if auth.mode == orbitra_rail_common::Mode::Testnet && live_fees.is_none() {
+                q_req
+            } else {
+                let mut quote_row = build_quote_for_request(
+                    &s,
+                    backend,
+                    &t_row,
+                    quote_id.clone(),
+                    &q_req,
+                    now,
+                    live_fees,
+                    &auth.mode,
+                    trace_id,
+                )?;
+                quote_row.row_no = s.alloc_row_no();
+                let snapshot = quote_row.quote.snapshot.clone();
+                s.quotes.insert(quote_id.clone(), quote_row);
 
-        let proposal = AgentProposal {
-            id: proposal_id,
-            org_id: ctx.session.user.org_id.clone(),
-            treasury_id: treasury_id.to_owned(),
-            delegation_id: body.delegation_id,
-            quote_id,
-            reason: "DEFICIT_REBALANCE".to_owned(),
-            snapshot: snapshot.clone(),
-            target: body.target,
-            created_at: now_str.clone(),
+                let proposal = AgentProposal {
+                    id: proposal_id,
+                    org_id: ctx.session.user.org_id.clone(),
+                    treasury_id: treasury_id.to_owned(),
+                    delegation_id: body.delegation_id,
+                    quote_id,
+                    reason: "DEFICIT_REBALANCE".to_owned(),
+                    snapshot: snapshot.clone(),
+                    target: body.target,
+                    created_at: now_str.clone(),
+                };
+                let row_no = s.alloc_row_no();
+                s.proposals.push(ProposalRow {
+                    row_no,
+                    proposal: proposal.clone(),
+                    route: del_row.delegation.route,
+                    asset: del_row.delegation.asset,
+                    gross: deficit.to_string(),
+                });
+                let _ = append_audit(
+                    &mut s,
+                    &ctx.session.user.org_id,
+                    treasury_id,
+                    &ctx.session.user.wallet,
+                    "agent.proposed",
+                    &snapshot,
+                    trace_id,
+                    &now_str,
+                );
+                break proposal;
+            }
         };
-        let row_no = s.alloc_row_no();
-        s.proposals.push(ProposalRow {
-            row_no,
-            proposal: proposal.clone(),
-            route: del_row.delegation.route,
-            asset: del_row.delegation.asset,
-            gross: deficit.to_string(),
-        });
-        let _ = append_audit(
-            &mut s,
-            &ctx.session.user.org_id,
-            treasury_id,
-            &ctx.session.user.wallet,
-            "agent.proposed",
-            &snapshot,
-            trace_id,
-            &now_str,
-        );
-        proposal
+        let fees =
+            crate::rails::fetch_live_quote_fees(&backend.config, &q_req, &ctx.session.user.org_id)
+                .await
+                .ok()
+                .flatten()
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+        fetched = Some((q_req.gross, fees));
     };
 
     let resp_json = serialize_json_str(&proposal, trace_id).await?;
@@ -3627,5 +3652,294 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(void_conflict.status(), reqwest::StatusCode::CONFLICT);
+    }
+
+    /// SEP-10 login; returns (session cookie, CSRF token).
+    async fn sign_in(
+        auth: &AuthState,
+        origin: &str,
+        org_id: &str,
+        sk: &ed25519_dalek::SigningKey,
+    ) -> (String, String) {
+        let mut h = axum::http::HeaderMap::new();
+        h.insert("origin", origin.parse().unwrap());
+        h.insert("content-type", "application/json".parse().unwrap());
+        let pk = sk.verifying_key().to_bytes();
+        let wallet = stellar_strkey::ed25519::PublicKey(pk).to_string();
+        let body = format!(r#"{{"orgId":"{org_id}","wallet":"{wallet}","kind":"SEP10"}}"#);
+        let resp = handle_challenge(auth, &h, body.as_bytes(), "aud-ch")
+            .await
+            .unwrap();
+        let bytes = axum::body::to_bytes(resp.into_body(), 65536).await.unwrap();
+        let ch: orbitra_rail_common::Challenge = serde_json::from_slice(&bytes).unwrap();
+        let limits = stellar_xdr::curr::Limits::len(65_536);
+        let mut env = <stellar_xdr::curr::TransactionEnvelope as stellar_xdr::curr::ReadXdr>::from_xdr_base64(&ch.payload, limits.clone()).unwrap();
+        if let stellar_xdr::curr::TransactionEnvelope::Tx(ref mut v1) = env {
+            let payload = stellar_xdr::curr::TransactionSignaturePayload {
+                network_id: stellar_xdr::curr::Hash(sha256(
+                    crate::identity_r3::STELLAR_TESTNET_PASSPHRASE.as_bytes(),
+                )),
+                tagged_transaction:
+                    stellar_xdr::curr::TransactionSignaturePayloadTaggedTransaction::Tx(
+                        v1.tx.clone(),
+                    ),
+            };
+            let raw =
+                stellar_xdr::curr::WriteXdr::to_xdr(&payload, stellar_xdr::curr::Limits::none())
+                    .unwrap();
+            let sig: ed25519_dalek::Signature = ed25519_dalek::Signer::sign(sk, &sha256(&raw));
+            let mut sigs = v1.signatures.to_vec();
+            sigs.push(stellar_xdr::curr::DecoratedSignature {
+                hint: stellar_xdr::curr::SignatureHint(pk[28..32].try_into().unwrap()),
+                signature: stellar_xdr::curr::Signature(
+                    sig.to_bytes().to_vec().try_into().unwrap(),
+                ),
+            });
+            v1.signatures = sigs.try_into().unwrap();
+        }
+        let signed = stellar_xdr::curr::WriteXdr::to_xdr_base64(&env, limits).unwrap();
+        let body = format!(r#"{{"challengeId":"{}","signature":"{signed}"}}"#, ch.id);
+        let resp = handle_verify(auth, &h, body.as_bytes(), "aud-vf")
+            .await
+            .unwrap();
+        let header_str = |name: &str| resp.headers()[name].to_str().unwrap().to_owned();
+        let cookie = header_str(header::SET_COOKIE.as_str());
+        let cookie = cookie.split(';').next().unwrap().to_owned();
+        (cookie, header_str(CSRF_HEADER))
+    }
+
+    /// Testnet API with no route enabled, a signed-in treasury admin who is not a policy approver,
+    /// and one intent awaiting approval. `local` shares the session but runs in Local mode.
+    #[tokio::test]
+    async fn testnet_requires_live_quote_and_approval_requires_approver() {
+        const ORIGIN: &str = "https://orbitra.79-137-204-191.nip.io";
+        let id = |n: u32| format!("00000000-0000-4000-8000-{n:012}");
+        let (org_id, tr_id, pol_id, user_id) = (id(301), id(302), id(303), id(304));
+        let (acc_id, del_id, int_id) = (id(305), id(306), id(307));
+        let digest = format!("0x{}", "06".repeat(32));
+        let now = 1_797_700_000u64;
+        let contract = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[0x93u8; 32]);
+        let admin_pk = sk.verifying_key().to_bytes();
+        let admin_g = stellar_strkey::ed25519::PublicKey(admin_pk).to_string();
+        let beneficiary = "0x1111111111111111111111111111111111111111";
+
+        let mut auth = AuthState::empty(ORIGIN);
+        auth.mode = Mode::Testnet;
+        auth.set_auth_signing_secret_for_test([0x92u8; 32]);
+        auth.set_fixed_now_secs(now);
+        auth.seed_org(&org_id, "Audit Org");
+        auth.seed_user(User {
+            id: user_id.clone(),
+            org_id: org_id.clone(),
+            wallet: admin_g.clone(),
+            role: Role::Admin,
+            enabled: true,
+        });
+        auth.seed_intent(&org_id, &tr_id, &int_id);
+
+        let mut backend = BackendState::empty();
+        backend.config.rails.mode = "TESTNET".to_owned();
+        backend.config.rails.routes_enabled.clear();
+        backend.config.rails.soroban_rpc_url = "http://127.0.0.1:1".to_owned();
+        backend.seed_org(&org_id, "Audit Org", &format_utc_rfc3339(now));
+        backend.seed_treasury(
+            Treasury {
+                id: tr_id.clone(),
+                org_id: org_id.clone(),
+                name: "T".to_owned(),
+                contract: contract.to_owned(),
+                epoch: format!("0x{}", "11".repeat(32)),
+                paused: false,
+                created_at: format_utc_rfc3339(now),
+            },
+            vec![admin_g.clone()],
+            vec![admin_g.clone()],
+        );
+        backend.seed_account(orbitra_rail_common::AccountBinding {
+            id: acc_id.clone(),
+            org_id: org_id.clone(),
+            treasury_id: tr_id.clone(),
+            network: NetworkId::StellarTestnet,
+            address: admin_g.clone(),
+            verified_at: format_utc_rfc3339(now),
+            enabled: true,
+        });
+        backend.seed_policy(PolicyVersion {
+            id: pol_id.clone(),
+            org_id: org_id.clone(),
+            treasury_id: tr_id.clone(),
+            version: 1,
+            rules: Rules {
+                start: format_utc_rfc3339(now - 60),
+                end: format_utc_rfc3339(now + 7200),
+                asset: STELLAR_USDC_ASSET_ID.to_owned(),
+                routes: vec![RouteId::CctpStellarSepoliaUsdcV1],
+                beneficiaries: vec![beneficiary.to_owned()],
+                actions: vec![Action::Transfer],
+                per_intent: "10000000".to_owned(),
+                daily: "10000000".to_owned(),
+                exposure: "10000000".to_owned(),
+                fee_cap: "100000".to_owned(),
+                native_cap: "1000000".to_owned(),
+                minimum: "100".to_owned(),
+                threshold: 1,
+                approvers: vec!["GOTHERAPPROVER".to_owned()],
+            },
+            digest: format!("0x{}", "44".repeat(32)),
+            state: PolicyState::Active,
+        });
+        backend.seed_delegation(
+            orbitra_rail_common::Delegation {
+                id: del_id.clone(),
+                org_id: org_id.clone(),
+                treasury_id: tr_id.clone(),
+                user_id: user_id.clone(),
+                route: RouteId::CctpStellarSepoliaUsdcV1,
+                asset: STELLAR_USDC_ASSET_ID.to_owned(),
+                cap: "10000000".to_owned(),
+                expires_at: format_utc_rfc3339(now + 3600),
+                revoked: false,
+            },
+            "grant".to_owned(),
+        );
+        backend.seed_balance_observation(orbitra_rail_common::BalanceObservation {
+            id: id(308),
+            org_id: org_id.clone(),
+            treasury_id: tr_id.clone(),
+            account_id: acc_id.clone(),
+            asset: STELLAR_USDC_ASSET_ID.to_owned(),
+            height: "1".to_owned(),
+            block_hash: format!("0x{}", "22".repeat(32)),
+            observed: "0".to_owned(),
+            observed_at: format_utc_rfc3339(now),
+        });
+        {
+            let mut s = backend.store.write().unwrap();
+            let row_no = s.alloc_row_no();
+            s.intents.insert(
+                int_id.clone(),
+                IntentAggregate {
+                    row_no,
+                    intent: Intent {
+                        id: int_id.clone(),
+                        org_id: org_id.clone(),
+                        treasury_id: tr_id.clone(),
+                        quote_id: id(309),
+                        policy_id: pol_id.clone(),
+                        proposer_id: user_id.clone(),
+                        nonce: format!("0x{}", "88".repeat(32)),
+                        digest: digest.clone(),
+                        deadline: format_utc_rfc3339(now + 3600),
+                        status: Status::AwaitingApproval,
+                        revision: 1,
+                    },
+                    bound: BoundIntent {
+                        epoch: [0x11; 32],
+                        org: [0x22; 16],
+                        treasury: contract.to_owned(),
+                        network_hash: [0x33; 32],
+                        version: 1,
+                        policy_hash: [0x44; 32],
+                        proposer: admin_g.clone(),
+                        grant_id: [0; 32],
+                        route: 1,
+                        chain_id: SEPOLIA_CHAIN_ID,
+                        source_asset: STELLAR_USDC_ASSET_ID.to_owned(),
+                        destination_asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
+                        gross: 1_000_000,
+                        beneficiary: [0x11; 20],
+                        action: 0,
+                        handler: [0x22; 20],
+                        minimum: 99_000,
+                        fee_cap: 10_000,
+                        native_cap: 100_000,
+                        quote_hash: [0x77; 32],
+                        nonce: [0x88; 32],
+                        deadline: now + 3600,
+                    },
+                    assisted_funding: false,
+                    transitions: Vec::new(),
+                    approvals: BTreeMap::new(),
+                    reservation: None,
+                    attempts: Vec::new(),
+                    chain_txs: Vec::new(),
+                    provider_message: None,
+                    receipt: None,
+                    dest_actions: Vec::new(),
+                    recovery_claims: Vec::new(),
+                    funded_at_secs: None,
+                    action_failed: false,
+                    last_action_attempt: 0,
+                },
+            );
+        }
+
+        let operator_sk = ed25519_dalek::SigningKey::from_bytes(&[0x94u8; 32]);
+        let operator_g =
+            stellar_strkey::ed25519::PublicKey(operator_sk.verifying_key().to_bytes()).to_string();
+        auth.seed_user(User {
+            id: id(310),
+            org_id: org_id.clone(),
+            wallet: operator_g,
+            role: Role::Operator,
+            enabled: true,
+        });
+        let admin = sign_in(&auth, ORIGIN, &org_id, &sk).await;
+        let operator = sign_in(&auth, ORIGIN, &org_id, &operator_sk).await;
+
+        let testnet = spawn_api(router_with_backend(auth.clone(), Some(backend.clone()))).await;
+        let mut local_auth = auth.clone();
+        local_auth.mode = Mode::Local;
+        let local = spawn_api(router_with_backend(local_auth, Some(backend.clone()))).await;
+        let client = reqwest::Client::new();
+        let post = async |who: &(String, String), url: String, key: u32, body: String| {
+            let r = client
+                .post(url)
+                .header("Origin", ORIGIN)
+                .header("Cookie", &who.0)
+                .header(CSRF_HEADER, &who.1)
+                .header("idempotency-key", id(key))
+                .header("Content-Type", "application/json")
+                .body(body)
+                .send()
+                .await
+                .unwrap();
+            (r.status().as_u16(), r.text().await.unwrap())
+        };
+
+        // AUD-40: no live route means no quote, direct or through a proposal.
+        let quote = format!(
+            r#"{{"treasuryId":"{tr_id}","accountId":"{acc_id}","route":"{}","asset":"{STELLAR_USDC_ASSET_ID}","gross":"1000000","beneficiary":"{beneficiary}","action":"{}"}}"#,
+            serde_json::to_value(RouteId::CctpStellarSepoliaUsdcV1)
+                .unwrap()
+                .as_str()
+                .unwrap(),
+            serde_json::to_value(Action::Transfer)
+                .unwrap()
+                .as_str()
+                .unwrap(),
+        );
+        let (status, txt) = post(&admin, format!("{testnet}/api/v1/quotes"), 401, quote).await;
+        assert_eq!(status, 503, "quote: {txt}");
+        let plan = format!(
+            r#"{{"delegationId":"{del_id}","accountId":"{acc_id}","beneficiary":"{beneficiary}","target":"1000000"}}"#
+        );
+        let url = format!("{testnet}/api/v1/treasuries/{tr_id}/agent-proposals");
+        let (status, txt) = post(&operator, url, 402, plan).await;
+        assert_eq!(status, 503, "proposal: {txt}");
+        assert!(backend.store.read().unwrap().quotes.is_empty());
+
+        // AUD-41: a non-approver admin cannot prepare an approve, but can still prepare a void.
+        let approve = format!(r#"{{"digest":"{digest}","approve":true}}"#);
+        for (base, key) in [(&testnet, 403), (&local, 404)] {
+            let url = format!("{base}/api/v1/intents/{int_id}/approvals");
+            let (status, txt) = post(&admin, url, key, approve.clone()).await;
+            assert_eq!(status, 403, "approve: {txt}");
+        }
+        let void = format!(r#"{{"digest":"{digest}","approve":false}}"#);
+        let url = format!("{local}/api/v1/intents/{int_id}/approvals");
+        let (status, txt) = post(&admin, url, 405, void).await;
+        assert!(status < 300, "void: {status} {txt}");
     }
 }
