@@ -1,0 +1,55 @@
+{
+ "task": "T-GOV11",
+ "mode": "LOCAL",
+ "generation": 1,
+ "baseSha": "4273db7",
+ "branch": "work/TE01/g1",
+ "authority": {
+  "lease": "LOCAL_ONLY per D-070/D-071 prompt; lease file not independently read"
+ },
+ "status": "local only, TRIAL pending, no live proof",
+ "liveProof": false,
+ "unavailable": [
+  "TRIAL gate",
+  "separate reproduction by peer E08",
+  "C2 CI on final candidate",
+  "live/testnet proof"
+ ],
+ "assertion": "Treasury 100, department 40, used 35. Reserve 5 once. Next atom fails department even with spare parent budget.",
+ "initialGap": "Only treasury-wide daily/exposure caps and per-grant caps existed; no sub-allocation under the treasury ceiling and no per-department remaining view.",
+ "changedPaths": [
+  "contracts/stellar/treasury-policy/src/dispatch.rs",
+  "contracts/stellar/treasury-policy/src/lib.rs",
+  "contracts/stellar/treasury-policy/src/storage.rs",
+  "tests/e01/E01-B.rs"
+ ],
+ "design": "PoolDef{id,cap,members} list in instance key Pools (max 8 pools x 8 members, default empty = legacy). set_pool (admin): caps of all pools must sum <= active policy exposure (Budget), a proposer sits in one pool (Auth), members frozen while committed>0. reserve charges the proposer's pool (Budget when over cap) and stores committed in the existing used-counter store under slot POOL||id; void, expire and release_stale give the gross back once. pool_status(id) returns (cap, committed, remaining); treasury remaining stays visible through held/lifetime. Departments are modelled as sets of proposers because BoundIntent has no department field and is frozen (digest-bound).",
+ "scale": "Tests use 10x the task's 100/40/35/5 because the fixture rejects intents below ~10M atoms (minimum floor); 'next atom' is therefore the smallest valid intent (100M atoms here), not 1 atom.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "45 pass, 0 fail"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-treasury-policy --all-targets",
+   "result": "0 warnings"
+  }
+ ],
+ "mutationChecks": [
+  "pool charge removed: killed",
+  "pool release not subtracting: killed",
+  "exposure ceiling check removed: killed",
+  "exclusive membership removed: killed",
+  "member freeze removed: killed",
+  "cap+1 boundary: survives (smallest valid intent is 10M atoms so a 1-atom overshoot is not expressible)"
+ ],
+ "openItems": [
+  "GOV-10 org/treasury role model (E06/other lane) not integrated; pool membership is by address.",
+  "Used-today per department (rolling window) is not tracked; committed is held+dispatched lifetime like grants."
+ ],
+ "supersededTests": "none"
+}

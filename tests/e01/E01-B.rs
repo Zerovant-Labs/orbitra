@@ -1,5 +1,6 @@
 extern crate std;
 
+use crate::dispatch::exec_set_pool;
 use crate::dispatch::{
     cfg_digest_for, cfg_quorum_check, exec_cfg_approve, exec_dispatch, exec_dispatch_v2,
     exec_pause_route, exec_set_cfg_threshold, exec_set_guardians, exec_set_pause, exec_set_rails,
@@ -10,7 +11,6 @@ use crate::dispatch::{
 };
 use crate::dispatch::{exec_pin_wasm, exec_upgrade, exec_upgrade_bound, upgrade_digest};
 use crate::exec_release_stale;
-use crate::storage::rules_loosen;
 use crate::storage::{
     address_strkey_bytes, compute_intent_digest, compute_intent_digest_v2, compute_policy_digest,
     BoundIntent, ContractError, DataKey, Grant, IntentV2Tail, LegV2, PendingPolicy, PolicyBackend,
@@ -21,6 +21,7 @@ use crate::storage::{
     ROUTE_CCTP_IN, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SEPOLIA_CHAIN_ID,
     TTL_EXTEND_TO_LEDGERS, TTL_THRESHOLD_LEDGERS,
 };
+use crate::storage::{pool_status, rules_loosen, PoolDef};
 use crate::{
     exec_activate, exec_approve, exec_approve_funding, exec_approve_v2, exec_budget,
     exec_constructor, exec_delegate, exec_expire, exec_outcome, exec_policy, exec_reserve,
@@ -158,6 +159,7 @@ impl SimKey {
             | DataKey::Pending
             | DataKey::PausedAssets
             | DataKey::AdminsVer
+            | DataKey::Pools
             | DataKey::PrevWasm => panic!("instance keys are not stored in persistent storage"),
         }
     }
@@ -291,6 +293,7 @@ struct SimBackend {
     pending: Option<PendingPolicy>,
     paused_assets: Option<Vec<Bytes>>,
     admins_ver: u32,
+    pools: Option<Vec<PoolDef>>,
     hold_rails: BTreeMap<[u8; 32], u64>,
     epoch: Option<BytesN<32>>,
     current_version: u32,
@@ -332,6 +335,7 @@ impl SimBackend {
             pending: None,
             paused_assets: None,
             admins_ver: 0,
+            pools: None,
             hold_rails: BTreeMap::new(),
             epoch: None,
             current_version: 0,
@@ -738,6 +742,15 @@ impl PolicyBackend for SimBackend {
 
     fn set_guardians(&mut self, guardians: &Vec<Address>) -> Result<(), ContractError> {
         self.guardians = Some(guardians.clone());
+        Ok(())
+    }
+
+    fn get_pools(&self) -> Result<Vec<PoolDef>, ContractError> {
+        Ok(self.pools.clone().unwrap_or_else(|| Vec::new(&self.env)))
+    }
+
+    fn set_pools(&mut self, pools: &Vec<PoolDef>) -> Result<(), ContractError> {
+        self.pools = Some(pools.clone());
         Ok(())
     }
 
@@ -3486,5 +3499,212 @@ fn rel_08_rehearsal_blocks_an_upgrade_that_silently_changes_state() {
     assert!(
         unexplained.iter().any(|k| k.starts_with("p:Hold")),
         "{unexplained:?}"
+    );
+}
+
+// GOV-11 / GOV-15: shared pools under the treasury ceiling.
+fn pool_id(f: &Fixture, b: u8) -> BytesN<32> {
+    BytesN::from_array(&f.env, &[b; 32])
+}
+
+fn reserve_for(
+    f: &mut Fixture,
+    nonce: u8,
+    gross: i128,
+    who: &Address,
+    grant: Option<&BytesN<32>>,
+) -> Result<(), ContractError> {
+    let deadline = NOW_TS + 120;
+    let mut i = make_intent(f, nonce, gross, deadline);
+    i.proposer = who.clone();
+    if let Some(g) = grant {
+        i.grant_id = g.clone();
+    }
+    call_approve(&mut f.backend, f.admin1.clone(), i.clone(), deadline)?;
+    call_reserve(&mut f.backend, f.operator1.clone(), i)
+}
+
+#[test]
+fn gov_11_department_allocation_binds_below_treasury_ceiling() {
+    let mut f = setup_fixture(1, 500_000_000, 1_000_000_000, 1_000_000_000);
+    let dept = pool_id(&f, 0xD1);
+    let members = Vec::from_array(&f.env, [f.operator1.clone()]);
+    // Allocations may not exceed the treasury exposure ceiling (100).
+    assert_eq!(
+        exec_set_pool(
+            &mut f.backend,
+            f.admin1.clone(),
+            dept.clone(),
+            1_010_000_000,
+            members.clone()
+        ),
+        Err(ContractError::Budget)
+    );
+    exec_set_pool(
+        &mut f.backend,
+        f.admin1.clone(),
+        dept.clone(),
+        400_000_000,
+        members,
+    )
+    .unwrap();
+
+    let op = f.operator1.clone();
+    reserve_for(&mut f, 130, 350_000_000, &op, None).unwrap();
+    assert_eq!(
+        pool_status(&mut f.backend, &dept).unwrap(),
+        (400_000_000, 350_000_000, 50_000_000)
+    );
+    // The remaining 5 reserves once...
+    reserve_for(&mut f, 131, 50_000_000, &op, None).unwrap();
+    assert_eq!(
+        pool_status(&mut f.backend, &dept).unwrap(),
+        (400_000_000, 400_000_000, 0)
+    );
+    // ...and the next atom of spend fails the department although the treasury has 60 spare.
+    assert_eq!(
+        reserve_for(&mut f, 132, 100_000_000, &op, None),
+        Err(ContractError::Budget)
+    );
+    assert_eq!(f.backend.peek_held(&f.asset).unwrap(), 400_000_000);
+
+    // Voiding a hold returns its amount to the department exactly once.
+    let deadline = NOW_TS + 120;
+    let i = make_intent(&f, 131, 50_000_000, deadline);
+    let d = compute_intent_digest(&f.env, &i).unwrap();
+    exec_void(&mut f.backend, f.admin1.clone(), d.clone()).unwrap();
+    assert_eq!(
+        pool_status(&mut f.backend, &dept).unwrap(),
+        (400_000_000, 350_000_000, 50_000_000)
+    );
+    assert_eq!(
+        exec_void(&mut f.backend, f.admin1.clone(), d),
+        Err(ContractError::State)
+    );
+    assert_eq!(pool_status(&mut f.backend, &dept).unwrap().1, 350_000_000);
+}
+
+#[test]
+fn gov_11_membership_is_exclusive_and_frozen_while_committed() {
+    let mut f = setup_fixture(1, 500_000_000, 1_000_000_000, 1_000_000_000);
+    let (a, b) = (pool_id(&f, 0xD1), pool_id(&f, 0xD2));
+    let op1 = f.operator1.clone();
+    let op2 = f.operator2.clone();
+    exec_set_pool(
+        &mut f.backend,
+        f.admin1.clone(),
+        a.clone(),
+        400_000_000,
+        Vec::from_array(&f.env, [op1.clone()]),
+    )
+    .unwrap();
+    // One proposer cannot sit in two pools; the sum of caps stays under the ceiling.
+    assert_eq!(
+        exec_set_pool(
+            &mut f.backend,
+            f.admin1.clone(),
+            b.clone(),
+            100_000_000,
+            Vec::from_array(&f.env, [op1.clone()])
+        ),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(
+        exec_set_pool(
+            &mut f.backend,
+            f.admin1.clone(),
+            b.clone(),
+            610_000_000,
+            Vec::from_array(&f.env, [op2.clone()])
+        ),
+        Err(ContractError::Budget)
+    );
+    reserve_for(&mut f, 140, 100_000_000, &op1, None).unwrap();
+    // Members cannot be swapped while amounts are committed, but the cap may be tightened.
+    assert_eq!(
+        exec_set_pool(
+            &mut f.backend,
+            f.admin1.clone(),
+            a.clone(),
+            400_000_000,
+            Vec::from_array(&f.env, [op2])
+        ),
+        Err(ContractError::State)
+    );
+    exec_set_pool(
+        &mut f.backend,
+        f.admin1.clone(),
+        a.clone(),
+        120_000_000,
+        Vec::from_array(&f.env, [op1.clone()]),
+    )
+    .unwrap();
+    assert_eq!(
+        reserve_for(&mut f, 141, 30_000_000, &op1, None),
+        Err(ContractError::Budget)
+    );
+    let outsider = stranger_of(&f);
+    assert_eq!(
+        exec_set_pool(
+            &mut f.backend,
+            outsider,
+            a,
+            1,
+            Vec::from_array(&f.env, [op1])
+        ),
+        Err(ContractError::Auth)
+    );
+}
+
+fn stranger_of(f: &Fixture) -> Address {
+    make_account(&f.env, 93)
+}
+
+#[test]
+fn gov_15_delegates_share_one_parent_cap() {
+    let mut f = setup_fixture(1, 1_000_000_000, 2_000_000_000, 2_000_000_000);
+    let agent_b = make_account(&f.env, 80);
+    let agent_a = f.agent.clone();
+    let deadline = NOW_TS + 120;
+    let (ga, gb) = (pool_id(&f, 0xA1), pool_id(&f, 0xA2));
+    for (g, ag) in [(&ga, &agent_a), (&gb, &agent_b)] {
+        call_delegate(
+            &mut f.backend,
+            f.admin1.clone(),
+            Grant {
+                id: g.clone(),
+                agent: ag.clone(),
+                route: ROUTE_CCTP_OUT,
+                asset: f.asset.clone(),
+                cap: 900_000_000,
+                until: deadline,
+            },
+        )
+        .unwrap();
+    }
+    let parent = pool_id(&f, 0xAA);
+    exec_set_pool(
+        &mut f.backend,
+        f.admin1.clone(),
+        parent.clone(),
+        1_000_000_000,
+        Vec::from_array(&f.env, [agent_a.clone(), agent_b.clone()]),
+    )
+    .unwrap();
+
+    reserve_for(&mut f, 150, 600_000_000, &agent_a, Some(&ga)).unwrap();
+    // Individual caps (90) would allow 41, the shared parent (100) does not; order does not matter.
+    assert_eq!(
+        reserve_for(&mut f, 151, 410_000_000, &agent_b, Some(&gb)),
+        Err(ContractError::Budget)
+    );
+    assert_eq!(
+        reserve_for(&mut f, 152, 410_000_000, &agent_a, Some(&ga)),
+        Err(ContractError::Budget)
+    );
+    reserve_for(&mut f, 153, 400_000_000, &agent_b, Some(&gb)).unwrap();
+    assert_eq!(
+        pool_status(&mut f.backend, &parent).unwrap(),
+        (1_000_000_000, 1_000_000_000, 0)
     );
 }

@@ -1,4 +1,4 @@
-use crate::storage::MAX_ADMINS;
+use crate::storage::{pool_committed, PoolDef, MAX_ADMINS, MAX_POOLS, MAX_POOL_MEMBERS};
 use soroban_sdk::{Address, Bytes, BytesN, Vec};
 
 use crate::storage::{
@@ -158,6 +158,64 @@ pub fn exec_rotate_admins<B: PolicyBackend>(
     backend.set_pending(None)?;
     backend.bump_admins_version()?;
     backend.bump_cfg_seq()?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+/// GOV-11/15: define or resize a shared pool. The caps of all pools stay within the active
+/// policy's exposure ceiling, a proposer sits in at most one pool, and members cannot change while
+/// the pool has committed amount (so a release always finds the pool that was charged).
+pub fn exec_set_pool<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    id: BytesN<32>,
+    cap: i128,
+    members: Vec<Address>,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    backend.check_resource_bounds(48, members.len().saturating_mul(64).saturating_add(96))?;
+    if is_zero_b32(&id) || cap <= 0 {
+        return Err(ContractError::State);
+    }
+    validate_unique_set(&members, 1, MAX_POOL_MEMBERS, ContractError::Auth)?;
+    let pools = backend.get_pools()?;
+    let mut next = Vec::new(backend.env());
+    let mut total = cap;
+    let mut existing = None;
+    for p in pools.iter() {
+        if p.id == id {
+            existing = Some(p);
+            continue;
+        }
+        for m in members.iter() {
+            if p.members.contains(&m) {
+                return Err(ContractError::Auth);
+            }
+        }
+        total = total.checked_add(p.cap).ok_or(ContractError::Budget)?;
+        next.push_back(p);
+    }
+    if let Some(old) = &existing {
+        if old.members != members && pool_committed(backend, &id)? > 0 {
+            return Err(ContractError::State);
+        }
+    } else if pools.len() >= MAX_POOLS {
+        return Err(ContractError::State);
+    }
+    let current = backend.get_current_version()?;
+    if current > 0 {
+        let rules = backend
+            .peek_policy(current)?
+            .ok_or(ContractError::Version)?;
+        if total > rules.exposure {
+            return Err(ContractError::Budget);
+        }
+    }
+    next.push_back(PoolDef { id, cap, members });
+    backend.set_pools(&next)?;
     backend.extend_instance_ttl();
     Ok(())
 }

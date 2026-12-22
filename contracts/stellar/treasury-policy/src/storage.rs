@@ -116,6 +116,19 @@ pub struct PendingPolicy {
 
 pub const LOOSEN_DELAY_SECS: u64 = 86_400;
 
+/// GOV-11/15: a shared budget pool. Members (department staff or sibling delegate agents) draw
+/// from one cap; the pool sits under the policy exposure ceiling (sum of caps <= exposure).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PoolDef {
+    pub id: BytesN<32>,
+    pub cap: i128,
+    pub members: Vec<Address>,
+}
+
+pub const MAX_POOLS: u32 = 8;
+pub const MAX_POOL_MEMBERS: u32 = 8;
+
 /// True unless `new` is provably no wider than `old` on every axis. Mixed changes count as
 /// loosening; anything not comparable (asset change) also fails closed to loosening.
 pub fn rules_loosen(old: &Rules, new: &Rules) -> bool {
@@ -281,6 +294,7 @@ pub enum DataKey {
     Pending,
     PausedAssets,
     AdminsVer,
+    Pools,
 }
 
 #[contractevent(topics = ["orb1", "Initialized"])]
@@ -502,6 +516,14 @@ pub trait PolicyBackend {
         Err(ContractError::State)
     }
     fn emit_route_pause_changed(&mut self, _route: u32, _paused: bool) {}
+
+    // GOV-11/15: shared pools. Defaults model a backend with none.
+    fn get_pools(&self) -> Result<Vec<PoolDef>, ContractError> {
+        Ok(Vec::new(self.env()))
+    }
+    fn set_pools(&mut self, _pools: &Vec<PoolDef>) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
 
     // GOV-08: monotonic effective version of the admin set. Default models a legacy backend.
     fn admins_version(&self) -> Result<u32, ContractError> {
@@ -893,6 +915,20 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             .storage()
             .instance()
             .set(&DataKey::Guardians, guardians);
+        Ok(())
+    }
+
+    fn get_pools(&self) -> Result<Vec<PoolDef>, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::Pools)
+            .unwrap_or_else(|| Vec::new(self.env)))
+    }
+
+    fn set_pools(&mut self, pools: &Vec<PoolDef>) -> Result<(), ContractError> {
+        self.env.storage().instance().set(&DataKey::Pools, pools);
         Ok(())
     }
 
@@ -2264,6 +2300,87 @@ pub fn grant_reserve_amount<B: PolicyBackend>(
         return Err(ContractError::Budget);
     }
     Ok(Some(next))
+}
+
+fn pool_slot<B: PolicyBackend>(backend: &B, id: &BytesN<32>) -> Bytes {
+    let mut b = Bytes::from_slice(backend.env(), b"POOL");
+    b.extend_from_array(&id.to_array());
+    b
+}
+
+pub fn pool_of<B: PolicyBackend>(
+    backend: &B,
+    who: &Address,
+) -> Result<Option<PoolDef>, ContractError> {
+    for p in backend.get_pools()?.iter() {
+        if p.members.contains(who) {
+            return Ok(Some(p));
+        }
+    }
+    Ok(None)
+}
+
+pub fn pool_committed<B: PolicyBackend>(
+    backend: &mut B,
+    id: &BytesN<32>,
+) -> Result<i128, ContractError> {
+    let slot = pool_slot(backend, id);
+    backend.get_used(&slot, GRANT_SLOT_DAY)
+}
+
+/// (cap, committed, remaining) for one pool.
+pub fn pool_status<B: PolicyBackend>(
+    backend: &mut B,
+    id: &BytesN<32>,
+) -> Result<(i128, i128, i128), ContractError> {
+    let pool = backend
+        .get_pools()?
+        .iter()
+        .find(|p| &p.id == id)
+        .ok_or(ContractError::State)?;
+    let committed = pool_committed(backend, id)?;
+    Ok((pool.cap, committed, pool.cap.saturating_sub(committed)))
+}
+
+/// Reserve side: the proposer's pool must have room for the gross. Returns the new committed total.
+pub fn pool_reserve_amount<B: PolicyBackend>(
+    backend: &mut B,
+    intent: &BoundIntent,
+) -> Result<Option<(BytesN<32>, i128)>, ContractError> {
+    let Some(pool) = pool_of(backend, &intent.proposer)? else {
+        return Ok(None);
+    };
+    let next = pool_committed(backend, &pool.id)?
+        .checked_add(intent.gross)
+        .ok_or(ContractError::Budget)?;
+    if next > pool.cap {
+        return Err(ContractError::Budget);
+    }
+    Ok(Some((pool.id, next)))
+}
+
+pub fn pool_set_committed<B: PolicyBackend>(
+    backend: &mut B,
+    id: &BytesN<32>,
+    value: i128,
+) -> Result<(), ContractError> {
+    let slot = pool_slot(backend, id);
+    backend.set_used(&slot, GRANT_SLOT_DAY, value)
+}
+
+/// Void/expire side: give a held intent's gross back to its pool exactly once.
+// shortcut: holds reserved before their pool existed never committed, so clamp at 0; drop with the next storage migration.
+pub fn pool_release<B: PolicyBackend>(
+    backend: &mut B,
+    intent: &BoundIntent,
+) -> Result<(), ContractError> {
+    let Some(pool) = pool_of(backend, &intent.proposer)? else {
+        return Ok(());
+    };
+    let next = pool_committed(backend, &pool.id)?
+        .saturating_sub(intent.gross)
+        .max(0);
+    pool_set_committed(backend, &pool.id, next)
 }
 
 /// Void/expire side: give a held intent's gross back to its grant exactly once.

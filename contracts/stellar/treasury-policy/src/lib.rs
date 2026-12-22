@@ -3,6 +3,7 @@
 pub mod dispatch;
 pub mod storage;
 
+use crate::storage::{pool_release, pool_reserve_amount, pool_set_committed};
 use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, Vec};
 
 use crate::storage::{
@@ -141,6 +142,24 @@ impl TreasuryPolicy {
     ) -> Result<(), ContractError> {
         let mut backend = SorobanBackend::new(&env);
         dispatch::exec_upgrade_bound(&mut backend, admin, new_wasm_hash, rehearsed_state)
+    }
+
+    /// GOV-11/15: define or resize a shared budget pool (department or delegate parent cap).
+    pub fn set_pool(
+        env: Env,
+        admin: Address,
+        id: BytesN<32>,
+        cap: i128,
+        members: Vec<Address>,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_set_pool(&mut backend, admin, id, cap, members)
+    }
+
+    /// (cap, committed, remaining) of one pool.
+    pub fn pool_status(env: Env, id: BytesN<32>) -> Result<(i128, i128, i128), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        storage::pool_status(&mut backend, &id)
     }
 
     pub fn pause_asset(env: Env, caller: Address, asset: Bytes) -> Result<(), ContractError> {
@@ -822,12 +841,16 @@ fn reserve_inner<B: PolicyBackend>(
     }
 
     let grant_next = grant_reserve_amount(backend, &intent)?;
+    let pool_next = pool_reserve_amount(backend, &intent)?;
 
     let gross = intent.gross;
     let asset = intent.source_asset.clone();
     let nonce = intent.nonce.clone();
     if let Some(next) = grant_next {
         set_grant_committed(backend, &intent.grant_id, next)?;
+    }
+    if let Some((id, next)) = pool_next {
+        pool_set_committed(backend, &id, next)?;
     }
     backend.set_hold(&digest, &intent)?;
     if let Some(t) = tail {
@@ -863,6 +886,7 @@ pub fn exec_void<B: PolicyBackend>(
         let held = backend.get_held(&hold.source_asset)?;
         let new_held = held.checked_sub(hold.gross).ok_or(ContractError::State)?;
         grant_release(backend, &hold)?;
+        pool_release(backend, &hold)?;
         backend.remove_hold(&digest)?;
         backend.set_held(&hold.source_asset, new_held)?;
         backend.extend_nonce_ttl(&hold.nonce)?;
@@ -920,6 +944,7 @@ pub fn exec_release_stale<B: PolicyBackend>(
         .checked_sub(hold.gross)
         .ok_or(ContractError::State)?;
     grant_release(backend, &hold)?;
+    pool_release(backend, &hold)?;
     backend.remove_hold(&digest)?;
     backend.set_held(&hold.source_asset, new_held)?;
     backend.extend_nonce_ttl(&hold.nonce)?;
@@ -947,6 +972,7 @@ pub fn exec_expire<B: PolicyBackend>(
     let held = backend.get_held(&hold.source_asset)?;
     let new_held = held.checked_sub(hold.gross).ok_or(ContractError::State)?;
     grant_release(backend, &hold)?;
+    pool_release(backend, &hold)?;
     backend.remove_hold(&digest)?;
     backend.set_held(&hold.source_asset, new_held)?;
     backend.extend_nonce_ttl(&hold.nonce)?;
