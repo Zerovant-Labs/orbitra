@@ -1,0 +1,33 @@
+{
+ "task": "T-LIQ02",
+ "mode": "LOCAL",
+ "note": "local only, TRIAL pending, no live proof",
+ "lane": "E02",
+ "case": "LIQ-02",
+ "implementation": "allocate_weighted largest-remainder + capacity clamp",
+ "reasonCodes": "1:2 amt 10 -> 3/7; cap 6 -> 3/6 uncovered 1; sum conserved 0..200",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-settlement liq",
+   "result": "5 passed (whole crate 34 passed)"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-settlement --all-targets -- -D warnings",
+   "result": "clean"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E02",
+   "result": "passed incl. forge 6 tests"
+  }
+ ],
+ "test": "liq02_weighted_remainder_and_cap",
+ "mutationChecks": "removing capacity clamp -> 2 liq tests fail; removing revocation recheck -> 1 fails; reverted",
+ "sharedCommit": "LIQ01-05 code/tests are one shared change in ledger.rs/recovery.rs/E02-C.rs, landed in the T-LIQ01 commit; later commits add evidence only",
+ "migration": "additive new types/functions; old readers untouched; no migration",
+ "unavailable": [
+  "integrated proof (needs GATE-B06/C02 SHAs, on-chain mandate data)",
+  "separate reproduction/C2 CI",
+  "live"
+ ],
+ "designAssumptions": "mandate/pool types are local pure-Rust models; interfaces.md had no pool DTOs, field names are provisional"
+}

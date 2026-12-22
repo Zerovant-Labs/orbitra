@@ -288,3 +288,119 @@ pub fn resolve_competing_recovery_attempt(
 
     Ok(())
 }
+
+// ---- Pool refunds and threshold unwind (T-LIQ04, T-LIQ05) ----
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RefundKind {
+    /// Unused source funds returned to the contributor in the original asset.
+    Source,
+    /// Destination-side claim reclaim; never satisfies a source refund.
+    DestinationReclaim,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RefundEvent {
+    pub contributor: String,
+    pub asset: String,
+    pub amount: u128,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RefundError {
+    DestinationReclaimIsNotSourceRefund,
+    NotAContributor(String),
+    UsedExceedsAllocated(String),
+    AlreadyRefunded(String),
+}
+
+/// Refund `allocated - used` per actual contributor, once each. Zero unused emits no event.
+pub fn refund_unused(
+    plan: &crate::ledger::PoolPlan,
+    used: &std::collections::BTreeMap<String, u128>,
+    kind: RefundKind,
+    already_refunded: &mut std::collections::BTreeSet<String>,
+) -> Result<Vec<RefundEvent>, RefundError> {
+    if kind != RefundKind::Source {
+        return Err(RefundError::DestinationReclaimIsNotSourceRefund);
+    }
+    if let Some(c) = used
+        .keys()
+        .find(|c| !plan.allocations.iter().any(|a| &a.0 == *c))
+    {
+        return Err(RefundError::NotAContributor(c.clone()));
+    }
+    let mut out = Vec::new();
+    for (c, alloc) in &plan.allocations {
+        let u = used.get(c).copied().unwrap_or(0);
+        if u > *alloc {
+            return Err(RefundError::UsedExceedsAllocated(c.clone()));
+        }
+        if already_refunded.contains(c) {
+            return Err(RefundError::AlreadyRefunded(c.clone()));
+        }
+    }
+    for (c, alloc) in &plan.allocations {
+        let unused = alloc - used.get(c).copied().unwrap_or(0);
+        already_refunded.insert(c.clone());
+        if unused > 0 {
+            out.push(RefundEvent {
+                contributor: c.clone(),
+                asset: plan.asset.clone(),
+                amount: unused,
+            });
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CommitmentState {
+    Committed,
+    /// Submission outcome ambiguous: never unwound, never replayed.
+    SubmissionUnknown,
+    Unwound,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FundingDecision {
+    Pending,
+    Dispatch,
+    /// Threshold missed at deadline: dispatch prevented.
+    Blocked,
+}
+
+/// Evaluate funding threshold at `now`. Unwinds Committed commitments exactly once on miss;
+/// Unknown and already-Unwound entries are untouched, so repeat calls are no-ops.
+pub fn evaluate_funding(
+    asset: &str,
+    commitments: &mut [(String, u128, CommitmentState)],
+    threshold: u128,
+    deadline: u64,
+    now: u64,
+) -> (FundingDecision, Vec<RefundEvent>) {
+    // Unknown submissions may still land, so they count toward funding.
+    let funded: u128 = commitments
+        .iter()
+        .filter(|c| c.2 != CommitmentState::Unwound)
+        .map(|c| c.1)
+        .sum();
+    if funded >= threshold {
+        return (FundingDecision::Dispatch, vec![]);
+    }
+    if now < deadline {
+        return (FundingDecision::Pending, vec![]);
+    }
+    let mut events = Vec::new();
+    for c in commitments.iter_mut() {
+        if c.2 == CommitmentState::Committed {
+            c.2 = CommitmentState::Unwound;
+            events.push(RefundEvent {
+                contributor: c.0.clone(),
+                asset: asset.to_string(),
+                amount: c.1,
+            });
+        }
+    }
+    (FundingDecision::Blocked, events)
+}

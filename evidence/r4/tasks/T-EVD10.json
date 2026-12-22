@@ -1,0 +1,25 @@
+{
+ "task": "T-EVD10",
+ "mode": "LOCAL",
+ "note": "local only, TRIAL pending, no live proof",
+ "lane": "E02",
+ "case": "EVD-10",
+ "verdict": "no-go",
+ "commands": [
+  {
+   "cmd": "python3 -m json.tool tests/e02/EVD-10.json",
+   "result": "valid"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E02",
+   "result": "passed"
+  }
+ ],
+ "method": "synthetic python prototype; vectors committed in tests/e02/EVD-10.json; research doc docs/research/EVD-10.md",
+ "unavailable": [
+  "independent review",
+  "integrated proof",
+  "live"
+ ],
+ "migration": "docs/data only, none"
+}

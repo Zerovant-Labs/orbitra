@@ -1,0 +1,52 @@
+{
+ "synthetic": true,
+ "legs": [
+  {
+   "leg": "A->B USDC on chain X",
+   "signedMinOut": 99,
+   "expiry": 100,
+   "failureDomain": "chain X"
+  },
+  {
+   "leg": "B->A EURC on chain Y",
+   "signedMinOut": 90,
+   "expiry": 100,
+   "failureDomain": "chain Y"
+  }
+ ],
+ "cases": [
+  {
+   "case": "both within bounds",
+   "legResults": [
+    "OK",
+    "OK"
+   ]
+  },
+  {
+   "case": "leg1 below min",
+   "legResults": [
+    "REJECT",
+    "OK"
+   ]
+  },
+  {
+   "case": "expired",
+   "legResults": [
+    "REJECT",
+    "REJECT"
+   ]
+  }
+ ],
+ "partialCommit": {
+  "leg1": "OK",
+  "leg2": "REJECT",
+  "consequence": "leg1 can commit alone; no cross-domain rollback"
+ },
+ "noGo": {
+  "verdict": "NO-GO",
+  "reasons": [
+   "legs are in different failure domains and either can commit alone, so no atomicity claim",
+   "only per-leg signed minimum output and expiry guarantees are supportable"
+  ]
+ }
+}

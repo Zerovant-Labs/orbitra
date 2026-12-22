@@ -1059,3 +1059,153 @@ fn a22fix_negative_discrepancy_and_gas_exemption_guards() {
     assert_eq!(ledger.entries().len(), before);
     ledger.verify_conservation().expect("conserved");
 }
+
+// ---- Liquidity pool (T-LIQ01..05) ----
+mod liq {
+    use crate::ledger::{
+        allocate_weighted, authorize_mandate, recheck_plan, redistribute_shortfall, Mandate,
+        PoolError,
+    };
+    use crate::recovery::{
+        evaluate_funding, refund_unused, CommitmentState, FundingDecision, RefundError, RefundKind,
+    };
+    use std::collections::{BTreeMap, BTreeSet};
+
+    fn m(c: &str, w: u128, cap: u128, consent: bool) -> Mandate {
+        Mandate {
+            contributor: c.into(),
+            source: format!("src-{c}"),
+            asset: "USDC".into(),
+            weight: w,
+            balance: 1_000,
+            allowance: 1_000,
+            cap,
+            redistribute_consent: consent,
+            revoked: false,
+        }
+    }
+
+    #[test]
+    fn liq01_mandate_binds_source_asset_and_revocation_rechecked() {
+        let mut ms = vec![m("a", 1, 100, false), m("b", 2, 100, false)];
+        assert!(authorize_mandate(&ms, "a", "src-a", "USDC").is_ok());
+        assert_eq!(
+            authorize_mandate(&ms, "a", "src-b", "USDC"),
+            Err(PoolError::SourceMismatch("a".into()))
+        );
+        assert_eq!(
+            authorize_mandate(&ms, "a", "src-a", "EURC"),
+            Err(PoolError::AssetMismatch("a".into()))
+        );
+        let plan = allocate_weighted(&ms, "USDC", 10).unwrap(); // preview succeeds
+        ms[1].revoked = true; // revoked after preview
+        assert_eq!(
+            recheck_plan(&plan, &ms),
+            Err(PoolError::Revoked("b".into()))
+        );
+        assert_eq!(
+            allocate_weighted(&ms, "USDC", 10),
+            Err(PoolError::Revoked("b".into()))
+        );
+    }
+
+    #[test]
+    fn liq02_weighted_remainder_and_cap() {
+        let ms = vec![m("a", 1, 100, false), m("b", 2, 100, false)];
+        let p = allocate_weighted(&ms, "USDC", 10).unwrap();
+        assert_eq!(p.allocations, vec![("a".into(), 3), ("b".into(), 7)]);
+        assert_eq!(p.uncovered, 0);
+        let ms = vec![m("a", 1, 100, false), m("b", 2, 6, false)];
+        let p = allocate_weighted(&ms, "USDC", 10).unwrap();
+        assert_eq!(p.allocations, vec![("a".into(), 3), ("b".into(), 6)]);
+        assert_eq!(p.uncovered, 1); // raised, not silently redistributed
+                                    // sum conserved over many amounts
+        for amt in 0..200u128 {
+            let ms = vec![
+                m("a", 3, 1000, false),
+                m("b", 5, 1000, false),
+                m("c", 7, 1000, false),
+            ];
+            let p = allocate_weighted(&ms, "USDC", amt).unwrap();
+            assert_eq!(p.allocations.iter().map(|a| a.1).sum::<u128>(), amt);
+        }
+    }
+
+    #[test]
+    fn liq03_redistribution_needs_consent_and_capacity() {
+        let ms = vec![m("a", 1, 100, false), m("b", 2, 6, false)];
+        let p = allocate_weighted(&ms, "USDC", 10).unwrap();
+        assert_eq!(
+            redistribute_shortfall(&p, &ms),
+            Err(PoolError::InsufficientLeftoverCapacity {
+                uncovered: 1,
+                available: 0
+            })
+        );
+        let ms = vec![m("a", 1, 3, true), m("b", 2, 6, true)]; // consent but no room
+        let p = allocate_weighted(&ms, "USDC", 10).unwrap();
+        assert!(redistribute_shortfall(&p, &ms).is_err());
+        let ms = vec![m("a", 1, 100, true), m("b", 2, 6, false)];
+        let p = allocate_weighted(&ms, "USDC", 10).unwrap();
+        let r = redistribute_shortfall(&p, &ms).unwrap();
+        assert_eq!(r.allocations, vec![("a".into(), 4), ("b".into(), 6)]);
+        assert_eq!(r.uncovered, 0);
+    }
+
+    #[test]
+    fn liq04_refund_once_source_only() {
+        let ms = vec![m("a", 1, 100, false), m("b", 2, 100, false)];
+        let p = allocate_weighted(&ms, "USDC", 10).unwrap(); // a3 b7
+        let used = BTreeMap::from([("a".to_string(), 3u128), ("b".to_string(), 4u128)]);
+        let mut done = BTreeSet::new();
+        assert_eq!(
+            refund_unused(&p, &used, RefundKind::DestinationReclaim, &mut done),
+            Err(RefundError::DestinationReclaimIsNotSourceRefund)
+        );
+        let ev = refund_unused(&p, &used, RefundKind::Source, &mut done).unwrap();
+        assert_eq!(ev.len(), 1);
+        assert_eq!(
+            (
+                ev[0].contributor.as_str(),
+                ev[0].amount,
+                ev[0].asset.as_str()
+            ),
+            ("b", 3, "USDC")
+        );
+        assert_eq!(
+            refund_unused(&p, &used, RefundKind::Source, &mut done),
+            Err(RefundError::AlreadyRefunded("a".into()))
+        );
+        let over = BTreeMap::from([("a".to_string(), 4u128)]);
+        assert_eq!(
+            refund_unused(&p, &over, RefundKind::Source, &mut BTreeSet::new()),
+            Err(RefundError::UsedExceedsAllocated("a".into()))
+        );
+    }
+
+    #[test]
+    fn liq05_threshold_unwind_once_unknown_held() {
+        use CommitmentState::*;
+        let mut cs = vec![
+            ("a".to_string(), 60u128, Committed),
+            ("b".to_string(), 30, Committed),
+            ("c".to_string(), 9, SubmissionUnknown),
+        ];
+        assert_eq!(
+            evaluate_funding("USDC", &mut cs, 100, 50, 49).0,
+            FundingDecision::Pending
+        );
+        let (d, ev) = evaluate_funding("USDC", &mut cs, 100, 50, 50);
+        assert_eq!(d, FundingDecision::Blocked);
+        assert_eq!(ev.iter().map(|e| e.amount).sum::<u128>(), 90);
+        assert_eq!(cs[2].2, SubmissionUnknown);
+        let (d2, ev2) = evaluate_funding("USDC", &mut cs, 100, 50, 51);
+        assert_eq!((d2, ev2.len()), (FundingDecision::Blocked, 0));
+        let mut ok = vec![("a".to_string(), 100u128, Committed)];
+        assert_eq!(
+            evaluate_funding("USDC", &mut ok, 100, 50, 60).0,
+            FundingDecision::Dispatch
+        );
+        assert_eq!(ok[0].2, Committed);
+    }
+}

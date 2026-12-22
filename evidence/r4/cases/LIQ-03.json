@@ -1,0 +1,8 @@
+{
+ "case": "LIQ-03",
+ "task": "T-LIQ03",
+ "test": "liq03_redistribution_needs_consent_and_capacity",
+ "result": "pass local",
+ "local_only": true,
+ "live": false
+}

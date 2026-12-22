@@ -1,0 +1,89 @@
+{
+ "synthetic": true,
+ "signatures": "synthetic hash tags, not real signatures",
+ "obligations": [
+  {
+   "from": "A",
+   "to": "B",
+   "asset": "USDC",
+   "amount": 100,
+   "sig": "f017c351ade6847a08eb8fba9d2f6df8afb56c540d3a8b981eb59a8fe2b08f92",
+   "sigOk": true
+  },
+  {
+   "from": "B",
+   "to": "C",
+   "asset": "USDC",
+   "amount": 70,
+   "sig": "b1f39b9c4de0df56834bd59fb6fd92cc9f443e10335d5ef73f0cb25b6fd5e69f",
+   "sigOk": true
+  },
+  {
+   "from": "C",
+   "to": "A",
+   "asset": "USDC",
+   "amount": 30,
+   "sig": "34c85d3567c813fd569523b0af30e395b022ec1d5fad57e927dd882a2cb9ca18",
+   "sigOk": true
+  },
+  {
+   "from": "A",
+   "to": "C",
+   "asset": "EURC",
+   "amount": 5,
+   "sig": "44e80ae19d58db6fdd5bcccae996992ce0d9d799524a6f38120b1cbcfa8bf687",
+   "sigOk": true
+  },
+  {
+   "from": "C",
+   "to": "A",
+   "asset": "EURC",
+   "amount": 5,
+   "sig": "b6282ac6f7c420a1b0eedd31eb07812d1739f9467a5a200c70d9f7a6aa468f24",
+   "sigOk": true
+  }
+ ],
+ "grossOutByAsset": {
+  "USDC": {
+   "out": 200
+  },
+  "EURC": {
+   "out": 10
+  }
+ },
+ "netByAsset": {
+  "USDC": {
+   "A": -70,
+   "B": 30,
+   "C": 40
+  },
+  "EURC": {
+   "A": 0,
+   "C": 0
+  }
+ },
+ "residualByAsset": {
+  "USDC": 0,
+  "EURC": 0
+ },
+ "zeroResidual": true,
+ "defaultScenario": {
+  "defaulter": "B",
+  "unmetNet": {
+   "USDC": -30
+  },
+  "allocationRules": [
+   "pro-rata to net creditors",
+   "last-in",
+   "insurance fund"
+  ],
+  "specifiedInSource": false
+ },
+ "noGo": {
+  "verdict": "NO-GO",
+  "reasons": [
+   "default loss allocation is not defined by the spec; three candidate rules give different creditor outcomes",
+   "per-participant netting consent record format undefined"
+  ]
+ }
+}

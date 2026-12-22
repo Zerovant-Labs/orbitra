@@ -1006,3 +1006,201 @@ pub(crate) fn sha256(data: &[u8]) -> [u8; 32] {
     }
     out
 }
+
+// ---- Liquidity pool mandates and weighted allocation (T-LIQ01..03) ----
+
+/// One contributor's mandate: bound to an exact source account and asset.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Mandate {
+    pub contributor: String,
+    pub source: String,
+    pub asset: String,
+    pub weight: u128,
+    pub balance: u128,
+    pub allowance: u128,
+    pub cap: u128,
+    pub redistribute_consent: bool,
+    pub revoked: bool,
+}
+
+impl Mandate {
+    pub fn capacity(&self) -> u128 {
+        self.balance.min(self.allowance).min(self.cap)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PoolError {
+    Revoked(String),
+    SourceMismatch(String),
+    AssetMismatch(String),
+    ZeroWeight(String),
+    DuplicateContributor(String),
+    EmptyPool,
+    Overflow,
+    InsufficientLeftoverCapacity { uncovered: u128, available: u128 },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PoolPlan {
+    pub asset: String,
+    /// Sorted by contributor id; only non-zero amounts.
+    pub allocations: Vec<(String, u128)>,
+    pub uncovered: u128,
+}
+
+/// A mandate authorises exactly (source, asset) and only while not revoked.
+pub fn authorize_mandate<'a>(
+    mandates: &'a [Mandate],
+    contributor: &str,
+    source: &str,
+    asset: &str,
+) -> Result<&'a Mandate, PoolError> {
+    let m = mandates
+        .iter()
+        .find(|m| m.contributor == contributor)
+        .ok_or_else(|| PoolError::SourceMismatch(contributor.to_string()))?;
+    if m.revoked {
+        return Err(PoolError::Revoked(contributor.to_string()));
+    }
+    if m.source != source {
+        return Err(PoolError::SourceMismatch(contributor.to_string()));
+    }
+    if m.asset != asset {
+        return Err(PoolError::AssetMismatch(contributor.to_string()));
+    }
+    Ok(m)
+}
+
+/// Weighted largest-remainder split of `amount`, clamped to each capacity.
+/// Clamped excess is reported as `uncovered`, never silently moved (see `redistribute_shortfall`).
+pub fn allocate_weighted(
+    mandates: &[Mandate],
+    asset: &str,
+    amount: u128,
+) -> Result<PoolPlan, PoolError> {
+    let mut seen = BTreeSet::new();
+    let mut active: Vec<&Mandate> = Vec::new();
+    for m in mandates {
+        if !seen.insert(m.contributor.as_str()) {
+            return Err(PoolError::DuplicateContributor(m.contributor.clone()));
+        }
+        if m.revoked {
+            return Err(PoolError::Revoked(m.contributor.clone()));
+        }
+        if m.asset != asset {
+            return Err(PoolError::AssetMismatch(m.contributor.clone()));
+        }
+        if m.weight == 0 {
+            return Err(PoolError::ZeroWeight(m.contributor.clone()));
+        }
+        active.push(m);
+    }
+    if active.is_empty() {
+        return Err(PoolError::EmptyPool);
+    }
+    active.sort_by(|a, b| a.contributor.cmp(&b.contributor));
+    let total_w = active
+        .iter()
+        .try_fold(0u128, |s, m| s.checked_add(m.weight))
+        .ok_or(PoolError::Overflow)?;
+    let mut rows: Vec<(usize, u128, u128)> = Vec::new(); // (idx, base, remainder)
+    let mut given = 0u128;
+    for (i, m) in active.iter().enumerate() {
+        let num = amount.checked_mul(m.weight).ok_or(PoolError::Overflow)?;
+        let base = num / total_w;
+        given += base;
+        rows.push((i, base, num % total_w));
+    }
+    let mut left = amount - given;
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    // largest remainder first; ties by contributor id (already sorted)
+    order.sort_by(|&a, &b| rows[b].2.cmp(&rows[a].2).then(a.cmp(&b)));
+    for &i in &order {
+        if left == 0 {
+            break;
+        }
+        rows[i].1 += 1;
+        left -= 1;
+    }
+    let mut uncovered = 0u128;
+    let mut allocations = Vec::new();
+    for (i, base, _) in rows {
+        let m = active[i];
+        let take = base.min(m.capacity());
+        uncovered += base - take;
+        if take > 0 {
+            allocations.push((m.contributor.clone(), take));
+        }
+    }
+    Ok(PoolPlan {
+        asset: asset.to_string(),
+        allocations,
+        uncovered,
+    })
+}
+
+/// Move uncovered shortfall onto consenting contributors with leftover capacity.
+/// Fails closed (plan unchanged, caller holds) if consent+capacity cannot cover all of it.
+pub fn redistribute_shortfall(
+    plan: &PoolPlan,
+    mandates: &[Mandate],
+) -> Result<PoolPlan, PoolError> {
+    if plan.uncovered == 0 {
+        return Ok(plan.clone());
+    }
+    let mut amounts: BTreeMap<String, u128> = plan.allocations.iter().cloned().collect();
+    let mut room: Vec<(String, u128)> = mandates
+        .iter()
+        .filter(|m| m.redistribute_consent && !m.revoked && m.asset == plan.asset)
+        .map(|m| {
+            (
+                m.contributor.clone(),
+                m.capacity()
+                    - amounts
+                        .get(&m.contributor)
+                        .copied()
+                        .unwrap_or(0)
+                        .min(m.capacity()),
+            )
+        })
+        .collect();
+    room.sort();
+    let available: u128 = room.iter().map(|r| r.1).sum();
+    if available < plan.uncovered {
+        return Err(PoolError::InsufficientLeftoverCapacity {
+            uncovered: plan.uncovered,
+            available,
+        });
+    }
+    let mut left = plan.uncovered;
+    for (c, r) in room {
+        let t = r.min(left);
+        if t > 0 {
+            *amounts.entry(c).or_insert(0) += t;
+            left -= t;
+        }
+    }
+    Ok(PoolPlan {
+        asset: plan.asset.clone(),
+        allocations: amounts.into_iter().collect(),
+        uncovered: 0,
+    })
+}
+
+/// Re-verify a previewed plan against current mandates just before commit.
+pub fn recheck_plan(plan: &PoolPlan, mandates: &[Mandate]) -> Result<(), PoolError> {
+    for (c, amt) in &plan.allocations {
+        let m = mandates
+            .iter()
+            .find(|m| &m.contributor == c)
+            .ok_or_else(|| PoolError::SourceMismatch(c.clone()))?;
+        if m.revoked {
+            return Err(PoolError::Revoked(c.clone()));
+        }
+        if m.asset != plan.asset || *amt > m.capacity() {
+            return Err(PoolError::AssetMismatch(c.clone()));
+        }
+    }
+    Ok(())
+}

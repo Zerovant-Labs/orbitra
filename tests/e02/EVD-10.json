@@ -1,0 +1,55 @@
+{
+ "synthetic": true,
+ "root": "9bcea4c419518cdc4749dbc997ed2f5d9acfcf6b84e1ca7558f91cd90d276382",
+ "eligible": [
+  "rcpt-a",
+  "rcpt-b",
+  "rcpt-c"
+ ],
+ "cases": [
+  {
+   "case": "valid claim",
+   "expected": "ACCEPT",
+   "actual": "ACCEPT",
+   "pass": true
+  },
+  {
+   "case": "reuse same nullifier",
+   "expected": "REJECT_NULLIFIER_REUSED",
+   "actual": "REJECT_NULLIFIER_REUSED",
+   "pass": true
+  },
+  {
+   "case": "recipient substitution",
+   "expected": "REJECT_RECIPIENT_SUBSTITUTION",
+   "actual": "REJECT_RECIPIENT_SUBSTITUTION",
+   "pass": true
+  },
+  {
+   "case": "expired",
+   "expected": "REJECT_EXPIRED",
+   "actual": "REJECT_EXPIRED",
+   "pass": true
+  },
+  {
+   "case": "unapproved root",
+   "expected": "REJECT_ROOT_NOT_APPROVED",
+   "actual": "REJECT_ROOT_NOT_APPROVED",
+   "pass": true
+  },
+  {
+   "case": "proof of other leaf",
+   "expected": "REJECT_NOT_ELIGIBLE",
+   "actual": "REJECT_NOT_ELIGIBLE",
+   "pass": true
+  }
+ ],
+ "allPrototypeChecksPass": true,
+ "noGo": {
+  "verdict": "NO-GO",
+  "reasons": [
+   "censorship ambiguity: the root publisher can omit an eligible recipient and a claimant cannot prove omission",
+   "independent review of root construction and trust assumptions unavailable locally"
+  ]
+ }
+}
