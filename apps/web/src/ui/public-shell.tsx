@@ -20,6 +20,7 @@ const WORKSPACE_LINKS = [
   ["Overview", ""], ["Onboarding", "/onboarding"], ["Treasuries", "/treasuries"], ["Accounts", "/accounts"],
   ["Policies", "/policies"], ["New policy", "/policies/new"], ["Agents", "/agents"], ["Transfers", "/transfers"],
   ["New transfer", "/transfers/new"], ["Approvals", "/approvals"], ["Recovery", "/recovery"], ["Ledger", "/ledger"],
+  ["Invoices", "/invoices"], ["Suppliers", "/suppliers"], ["Incidents", "/incidents"],
   ["Audit", "/audit"], ["Settings", "/settings"],
 ].map(([label, path]) => ({ label, href: `/app${path}` }));
 

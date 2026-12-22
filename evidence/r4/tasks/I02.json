@@ -1,0 +1,279 @@
+{
+  "task": "I02",
+  "scope": "local only: localhost web build, real orbitra-api, scratch Postgres 17, synthetic records. No testnet, live provider or real wallet evidence.",
+  "startGate": "waived for local work by D-072",
+  "testedCommit": "18e76f24021611419493c0068fd6599311b8ef03",
+  "integrationMerged": "43bea72e8e28ee675c3a8aad4af828883f05cbc2",
+  "versions": {
+    "postgres": "17.12 (Homebrew)",
+    "playwrightCore": "1.67.0-alpha-2026-12-17",
+    "chromium": "160.0.8195.19",
+    "node": "v25.2.1"
+  },
+  "commands": [
+    "pnpm install --frozen-lockfile --offline",
+    "ORBITRA_PLAYWRIGHT_CORE=~/.npm/_npx/9833c18b2d85bc59/node_modules/playwright-core ORBITRA_E2E_OUT=<dir outside repo> node tests/e08/playwright-e2e.mjs",
+    "pnpm --filter @orbitra/web typecheck",
+    "bash scripts/verify-worker.sh E08"
+  ],
+  "dependencies": "No dependency added. playwright-core is taken from a local npx cache through ORBITRA_PLAYWRIGHT_CORE.",
+  "results": {
+    "e2e": "two consecutive runs on the merged tree: 109 passed, 0 failed, 10 deferred steps each",
+    "verifyWorkerE08": "exit 0: typecheck, production build, web tests 93/93"
+  },
+  "journeys": {
+    "PUB": {
+      "checks": [
+        "/ loads clean",
+        "/product loads clean",
+        "/how-it-works loads clean",
+        "/integrations loads clean",
+        "/developers loads clean",
+        "/demo loads clean",
+        "/security loads clean",
+        "/status loads clean",
+        "/about loads clean",
+        "/privacy loads clean",
+        "/terms loads clean",
+        "/docs loads clean",
+        "every internal link and anchor resolves",
+        "primary call to action and header navigation work by click",
+        "unknown route shows a useful 404",
+        "signed-out workspace shows a sign-in gate and no records"
+      ],
+      "passed": 32,
+      "failed": 0
+    },
+    "WALLET": {
+      "checks": [
+        "wrong network is named and cannot sign in",
+        "rejected signature leaves the session unverified"
+      ],
+      "passed": 4,
+      "failed": 0
+    },
+    "J01": {
+      "checks": [
+        "administrator signs in with a real SEP-10 challenge",
+        "a new organization registers, invites a member and the invitation is single use",
+        "creating a treasury without a chain node reports the outage and shows no treasury",
+        "linking a Stellar account signs only the ownership challenge"
+      ],
+      "passed": 8,
+      "failed": 0,
+      "deferred": [
+        "create a treasury contract and confirm it on chain (deferred: development stage, external verification pending)"
+      ]
+    },
+    "J02": {
+      "checks": [
+        "active policy is shown and a new draft is saved by the API",
+        "activation without a chain node reports the outage and stays a draft"
+      ],
+      "passed": 4,
+      "failed": 0,
+      "deferred": [
+        "sign and confirm policy activation and revocation (deferred: development stage, external verification pending)"
+      ]
+    },
+    "J03": {
+      "checks": [
+        "quote without provider access fails visibly and creates nothing",
+        "expired quote cannot become an intent",
+        "amounts come from the API or are marked as not reported",
+        "completion is shown only with a completed receipt",
+        "a final transfer offers no signing or cancellation"
+      ],
+      "passed": 10,
+      "failed": 0,
+      "deferred": [
+        "live quote, approval signature, dispatch, attestation and confirmed receipt (deferred: development stage, external verification pending)"
+      ]
+    },
+    "J04": {
+      "checks": [
+        "failed action keeps the claim visible and only its beneficiary may act"
+      ],
+      "passed": 2,
+      "failed": 0,
+      "deferred": [
+        "beneficiary retry and reclaim signatures (deferred: development stage, external verification pending)"
+      ]
+    },
+    "J05": {
+      "checks": [
+        "unknown submission blocks resending",
+        "after an API and browser restart the same intent is still unresolved",
+        "a payment row can be found by its intent identifier"
+      ],
+      "passed": 6,
+      "failed": 0,
+      "deferred": [
+        "resolve an interrupted broadcast from chain evidence (deferred: development stage, external verification pending)"
+      ]
+    },
+    "J06": {
+      "checks": [
+        "each rail states its direction and none claims a live result"
+      ],
+      "passed": 2,
+      "failed": 0,
+      "deferred": [
+        "one live transfer on each rail (deferred: development stage, external verification pending)"
+      ]
+    },
+    "J07": {
+      "checks": [
+        "Lab: the split payment replay is labelled as Lab"
+      ],
+      "passed": 2,
+      "failed": 0,
+      "deferred": [
+        "Lab: three-leg payment on testnet (deferred: development stage, external verification pending)"
+      ],
+      "label": "Lab"
+    },
+    "J08": {
+      "checks": [
+        "supplier and proposed payee are stored, and an unverified payee cannot be paid"
+      ],
+      "passed": 2,
+      "failed": 0,
+      "deferred": [
+        "payee ownership proof by a second person and a conflicting chain receipt (deferred: development stage, external verification pending)"
+      ]
+    },
+    "J09": {
+      "checks": [
+        "pausing without a chain node changes nothing"
+      ],
+      "passed": 2,
+      "failed": 0,
+      "deferred": [
+        "delegation use, pause and resume confirmed on chain (deferred: development stage, external verification pending)"
+      ]
+    },
+    "J10": {
+      "checks": [
+        "public verification refuses missing and unknown tokens",
+        "ledger and audit show persisted entries"
+      ],
+      "passed": 4,
+      "failed": 0,
+      "deferred": [
+        "shared receipt opened from a confirmed payment by an outside reviewer (deferred: development stage, external verification pending)"
+      ]
+    },
+    "STATE": {
+      "checks": [
+        "loading: records are announced as loading until the API answers",
+        "switching treasury loads that treasury, including its empty state",
+        "stale balances are labelled stale",
+        "a failed section is named instead of shown as empty",
+        "no permission: an auditor cannot create, approve or pause",
+        "incident feed outage is not shown as an all-clear",
+        "members are listed from the API",
+        "sign out removes private records, and reconnecting the wallet does not restore them",
+        "API outage during a session keeps records but says they could not be refreshed",
+        "API outage at page load shows an error, not an empty or signed-out workspace",
+        "API outage: nobody can become verified"
+      ],
+      "passed": 22,
+      "failed": 0
+    },
+    "A11Y": {
+      "checks": [
+        "keyboard: skip link first, visible focus, logical order",
+        "every form control has a name",
+        "wallet dialog closes with Escape and returns focus",
+        "workspace screens do not scroll sideways"
+      ],
+      "passed": 8,
+      "failed": 0
+    },
+    "NET": {
+      "checks": [
+        "no request left the machine"
+      ],
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  "testOnlyDevices": [
+    "OrbitraTestWalletStub signs SEP-10 login challenges with a throwaway key and refuses every other transaction; never shipped",
+    "The quote reply is supplied by the test for the expired-quote check only, because a real quote needs provider fees",
+    "Records other than those the UI creates are inserted by tests/e08/e2e/seed.mjs",
+    "One ledger request is intercepted with 503 for the partial-failure state"
+  ],
+  "defectsFixed": [
+    {
+      "files": [
+        "apps/web/src/client.ts"
+      ],
+      "reason": "TESTNET fell back to fixture sign-in and local success when the API was unreachable or after a wallet signature"
+    },
+    {
+      "files": [
+        "apps/web/src/client.ts"
+      ],
+      "reason": "Failed or forbidden reads looked like empty data; records stayed after sign out; treasury switch did not reload"
+    },
+    {
+      "files": [
+        "apps/web/src/client.ts",
+        "apps/web/src/ui/views/overview.tsx",
+        "apps/web/src/ui/views/transfers.tsx",
+        "apps/web/src/ui/views/transfer-detail.tsx",
+        "apps/web/src/controls.tsx"
+      ],
+      "reason": "Completion shown without a receipt; policy per-payment limit and first beneficiary shown as transfer values; signing and cancel offered on final transfers"
+    },
+    {
+      "files": [
+        "apps/web/src/client.ts"
+      ],
+      "reason": "Quote expiry compared with a hard-coded date; supplier and payee roles did not match the API; page cursor END was requested as a page"
+    },
+    {
+      "files": [
+        "apps/web/src/ui/app-shell.tsx",
+        "apps/web/src/ui/primitives.tsx",
+        "apps/web/src/ui/views/agents.tsx",
+        "apps/web/src/ui/views/policies.tsx",
+        "apps/web/src/ui/views/settings.tsx",
+        "apps/web/src/ui/views/transfer-bits.tsx"
+      ],
+      "reason": "No loading or error screen; live records labelled LOCAL fixture; evidence text claimed verification"
+    },
+    {
+      "files": [
+        "apps/web/app/*/page.tsx",
+        "apps/web/src/ui/marketing/legal-page.tsx",
+        "apps/web/src/ui/views/audit.tsx"
+      ],
+      "reason": "Nested main landmarks"
+    },
+    {
+      "files": [
+        "apps/web/src/ui/public-shell.tsx",
+        "apps/web/src/ui/views/invoices.tsx",
+        "apps/web/src/ui/app-shell.tsx",
+        "apps/web/src/ui/wallet-top-trigger.tsx"
+      ],
+      "reason": "Missing app links, mobile horizontal overflow, accessible names not matching visible text"
+    }
+  ],
+  "observationsNotFixed": [
+    "The home page splash covers the page for a few seconds while keyboard focus can already move behind it",
+    "Intent records carry no amount or beneficiary, so a transfer without a receipt or a known quote shows 'Not reported by the service' (API gap)",
+    "Cancel returns success to the view before the API answers; a 409 (cancel after dispatch prepare) is shown as a toast and no state changes (not exercised in the browser)",
+    "Unit tests tests/e08 rendered-route checks fail when .next holds the TESTNET build left by the e2e run; build again before running them"
+  ],
+  "notRun": [
+    "axe-core accessibility check (not installed)",
+    "firefox and webkit",
+    "any step needing a real wallet, testnet or operator",
+    "the Python harness tests/e08/playwright-e2e.py"
+  ],
+  "screenshots": "/private/tmp/claude-501/s/157365941029/scratchpad/i02run/run12/"
+}

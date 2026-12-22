@@ -19,7 +19,7 @@ export function LegalPage({
   aside?: ReactNode;
 }) {
   return (
-    <main id="main-content" tabIndex={-1}>
+    <div>
       <PubSub
         kicker={kicker}
         title={title}
@@ -43,6 +43,6 @@ export function LegalPage({
         {aside}
         <div className="notice-footer">Prototype text for a testnet product. It is not final legal advice.</div>
       </div>
-    </main>
+    </div>
   );
 }

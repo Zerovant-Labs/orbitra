@@ -223,6 +223,7 @@ export type PermissionGroup =
   | "PROPOSER"
   | "PLANNER"
   | "SIGNER"
+  | "REVIEWER"
   | "BENEFICIARY"
   | "ADMIN";
 
@@ -272,11 +273,11 @@ export const OPERATION_PERMISSION: Record<OperationId, PermissionGroup> = {
   // Server is authoritative for MAKER/OPERATOR/APPROVER; the UI role set has no MAKER, so
   // maker writes map to the human-write group (ADMIN|OPERATOR) and review writes to SIGNER.
   suppliers: "MEMBER",
-  createSupplier: "HUMAN",
+  createSupplier: "ADMIN",
   payees: "MEMBER",
-  revisePayee: "HUMAN",
-  payeeChallenge: "SIGNER",
-  verifyPayee: "SIGNER",
+  revisePayee: "ADMIN",
+  payeeChallenge: "REVIEWER",
+  verifyPayee: "REVIEWER",
   uploadAttachment: "HUMAN",
   invoices: "MEMBER",
   createInvoice: "HUMAN",
@@ -314,6 +315,8 @@ export function canRoleSatisfyPermission(
       return role === "OPERATOR" || (role === "AGENT" && Boolean(options?.hasActiveGrant ?? true));
     case "SIGNER":
       return role === "ADMIN" || role === "OPERATOR";
+    case "REVIEWER":
+      return role === "OPERATOR";
     case "BENEFICIARY":
       return (
         (role === "ADMIN" || role === "OPERATOR") &&
@@ -389,7 +392,7 @@ export function evaluateActionGuard(
     };
   }
 
-  if (ctx.simulatedState === "expired" || (options.requiresFreshQuote && options.quoteExpiresAt && Date.parse(options.quoteExpiresAt) < Date.parse("2026-12-18T12:00:00Z"))) {
+  if (ctx.simulatedState === "expired" || (options.requiresFreshQuote && options.quoteExpiresAt && Date.parse(options.quoteExpiresAt) <= Date.now())) {
     return {
       allowed: false,
       stateKey: "expired",
@@ -945,7 +948,38 @@ export interface WorkspaceState {
   toast: string | null;
   lastError: ApiError | null;
   lastObservedAt: string;
+  /** Result of the last API read. A failed or forbidden section must not look like an empty one. */
+  load: { status: "loading" | "ready" | "error"; failed: string[]; forbidden: string[] };
 }
+
+export const NOT_REPORTED = "Not reported by the service";
+
+/** The API status, except that completion is never shown before its receipt has been read. */
+export function shownStatus(bundle: Pick<IntentBundle, "intent" | "receipt">): string {
+  return bundle.intent.status === "COMPLETED" && !bundle.receipt ? "RECEIPT_PENDING" : bundle.intent.status;
+}
+
+/** Everything that belongs to a server session. Applied whenever that session ends. */
+const SIGNED_OUT = {
+  role: "PUBLIC" as Role,
+  sessionAuthenticated: false,
+  activeTreasuryId: "",
+  treasuries: [],
+  accounts: [],
+  balances: [],
+  policies: [],
+  delegations: [],
+  proposals: [],
+  quotes: [],
+  intents: [],
+  ledger: [],
+  audit: [],
+  lastSimulationDecision: null,
+  lastQuote: null,
+  lastCreatedIntentId: null,
+  activePreparation: null,
+  pendingGovernanceContext: null,
+};
 
 function makeTransition(
   subjectId: string,
@@ -1574,6 +1608,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
     toast: null,
     lastError: null,
     lastObservedAt: isTestnetEnv ? "" : "2026-12-18T12:00:00Z",
+    load: { status: isTestnetEnv ? "loading" : "ready", failed: [], forbidden: [] },
   };
 }
 
@@ -1710,6 +1745,14 @@ export function useTreasury(): TreasuryContextValue {
 
 const STORAGE_KEY = "orbitra.local.workspace.v1";
 
+const API_UNREACHABLE: ActionGuardResult = {
+  allowed: false,
+  stateKey: "error",
+  errorCode: "DEPENDENCY_UNAVAILABLE",
+  reason: "The Orbitra service could not be reached. You are not signed in.",
+  nextStep: "Check Service status, then reload this page and try again.",
+};
+
 export function TreasuryProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<WorkspaceState>(() => createInitialWorkspaceState());
   const [hydrated, setHydrated] = useState(false);
@@ -1782,6 +1825,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             ...prev,
             sessionAuthenticated: false,
             activePreparation: null,
+            ...(prev.mode === "TESTNET" ? SIGNED_OUT : {}),
             toast: SCREEN_STATES.disconnected,
           }));
         },
@@ -1823,14 +1867,34 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const hydrateRun = useRef(0);
   const hydrateWorkspaceFromApi = useCallback(
     async (client: OrbitraSessionClient, treasuryHint?: string) => {
+      const run = ++hydrateRun.current;
+      const failed: string[] = [];
+      const forbidden: string[] = [];
+      /** Items, or null when the read failed; the section is then named on screen. */
+      const read = async <T,>(section: string, page: Promise<{ items: T[] }>): Promise<T[] | null> => {
+        try {
+          return (await page).items;
+        } catch (err) {
+          (err instanceof SessionError && err.status === 403 ? forbidden : failed).push(section);
+          return null;
+        }
+      };
       try {
-        const [routesPage, treasuriesPage] = await Promise.all([
-          client.listRoutes(undefined, 100).catch(() => ({ items: [] as RouteCapability[], next: "END" })),
-          client.listTreasuries(undefined, 100).catch(() => ({ items: [] as Treasury[], next: "END" })),
+        const [routes, liveTreasuries] = await Promise.all([
+          read("routes", client.listRoutes(undefined, 100)),
+          read("treasuries", client.listTreasuries(undefined, 100)),
         ]);
-        const liveTreasuries = treasuriesPage.items;
+        if (run !== hydrateRun.current) return;
+        if (!liveTreasuries) {
+          setState((prev) => ({
+            ...prev,
+            load: { status: prev.treasuries.length > 0 ? "ready" : "error", failed, forbidden },
+          }));
+          return;
+        }
         let selectedTreasuryId = "";
         if (treasuryHint && liveTreasuries.some((t) => t.id === treasuryHint)) {
           selectedTreasuryId = treasuryHint;
@@ -1841,41 +1905,36 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         if (!selectedTreasuryId) {
           setState((prev) => ({
             ...prev,
-            routesCatalog: routesPage.items.length > 0 ? routesPage.items : prev.routesCatalog,
+            routesCatalog: routes?.length ? routes : prev.routesCatalog,
             treasuries: liveTreasuries,
             lastObservedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+            load: { status: "ready", failed, forbidden },
           }));
           return;
         }
 
-        const [
-          accountsPage,
-          balancesPage,
-          policiesPage,
-          delegationsPage,
-          proposalsPage,
-          intentsPage,
-          ledgerPage,
-          auditPage,
-        ] = await Promise.all([
-          client.listAccounts(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as AccountBinding[], next: "END" })),
-          client.listBalances(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as Balance[], next: "END" })),
-          client.listPolicies(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as PolicyVersion[], next: "END" })),
-          client.listDelegations(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as Delegation[], next: "END" })),
-          client.listAgentProposals(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as AgentProposal[], next: "END" })),
-          client.listIntents(selectedTreasuryId, undefined, 25).catch(() => ({ items: [] as Intent[], next: "END" })),
-          client.listLedger(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as LedgerEntry[], next: "END" })),
-          client.listAuditEvents(selectedTreasuryId, undefined, 100).catch(() => ({ items: [] as AuditEvent[], next: "END" })),
+        const [accounts, balances, policies, delegations, proposals, intents, ledger, audit] = await Promise.all([
+          read("accounts", client.listAccounts(selectedTreasuryId, undefined, 100)),
+          read("balances", client.listBalances(selectedTreasuryId, undefined, 100)),
+          read("policies", client.listPolicies(selectedTreasuryId, undefined, 100)),
+          read("delegations", client.listDelegations(selectedTreasuryId, undefined, 100)),
+          read("agent proposals", client.listAgentProposals(selectedTreasuryId, undefined, 100)),
+          read("transfers", client.listIntents(selectedTreasuryId, undefined, 25)),
+          read("ledger", client.listLedger(selectedTreasuryId, undefined, 100)),
+          read("audit events", client.listAuditEvents(selectedTreasuryId, undefined, 100)),
         ]);
 
         const defaultPolicy =
-          policiesPage.items.find((p) => p.state === "ACTIVE") ?? policiesPage.items[0] ?? null;
+          policies?.find((p) => p.state === "ACTIVE") ?? policies?.[0] ?? null;
 
         const bundles: IntentBundle[] = await Promise.all(
-          intentsPage.items.map(async (intent) => {
+          (intents ?? []).map(async (intent) => {
             const [tlRes, rcptRes, recRes] = await Promise.all([
               client.fetchTimeline(intent.id).catch(() => ({ items: [] as Transition[], next: "END" })),
-              client.fetchReceipt(intent.id).catch(() => null),
+              client.fetchReceipt(intent.id).catch(() => {
+                if (!failed.includes("receipts")) failed.push("receipts");
+                return null;
+              }),
               client.getRecovery(intent.id).catch(() => ({
                 claims: [],
                 mayRetry: false,
@@ -1883,14 +1942,16 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
                 reason: "Recovery unavailable.",
               })),
             ]);
-            const pol = policiesPage.items.find((p) => p.id === intent.policyId) ?? defaultPolicy;
+            const pol = policies?.find((p) => p.id === intent.policyId) ?? defaultPolicy;
             const receipt =
               rcptRes && rcptRes.status === 200 && "actual" in rcptRes.body
                 ? rcptRes.body
                 : null;
             const route = pol?.rules.routes[0] ?? defaultTreasuryRoute(pol?.rules.asset ?? "");
             const asset = pol?.rules.asset ?? FIXTURE_IDS.usdcStellarAsset;
-            const beneficiary = pol?.rules.beneficiaries[0] ?? FIXTURE_IDS.sepoliaBeneficiary;
+            // The Intent record carries no amount or beneficiary. Only a receipt or an unambiguous policy can supply one.
+            const beneficiary =
+              receipt?.beneficiary ?? (pol?.rules.beneficiaries.length === 1 ? pol.rules.beneficiaries[0] : "");
             const action = pol?.rules.actions[0] ?? "REFERENCE_DEPOSIT";
             const totalRemaining = recRes.claims
               .reduce((acc, c) => acc + BigInt(c.remaining || "0"), BigInt(0))
@@ -1900,7 +1961,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               route,
               asset,
               destinationAsset: destAssetForRoute(route),
-              sourceGross: receipt?.actual ?? pol?.rules.perIntent ?? "0",
+              sourceGross: "",
               actualFee: receipt?.fee ?? "0",
               actualCredit: receipt?.actual ?? "0",
               claimRemaining: totalRemaining,
@@ -1914,23 +1975,38 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           })
         );
 
-        setState((prev) => ({
-          ...prev,
-          routesCatalog: routesPage.items.length > 0 ? routesPage.items : prev.routesCatalog,
-          activeTreasuryId: selectedTreasuryId,
-          treasuries: liveTreasuries,
-          accounts: accountsPage.items,
-          balances: balancesPage.items,
-          policies: policiesPage.items,
-          delegations: delegationsPage.items,
-          proposals: proposalsPage.items,
-          intents: bundles,
-          ledger: ledgerPage.items,
-          audit: auditPage.items,
-          lastObservedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
-        }));
+        if (run !== hydrateRun.current) return;
+        setState((prev) => {
+          // A failed section keeps its last known records, but never another treasury's.
+          const same = prev.activeTreasuryId === selectedTreasuryId;
+          return {
+            ...prev,
+            routesCatalog: routes?.length ? routes : prev.routesCatalog,
+            activeTreasuryId: selectedTreasuryId,
+            treasuries: liveTreasuries,
+            accounts: accounts ?? (same ? prev.accounts : []),
+            balances: balances ?? (same ? prev.balances : []),
+            policies: policies ?? (same ? prev.policies : []),
+            delegations: delegations ?? (same ? prev.delegations : []),
+            proposals: proposals ?? (same ? prev.proposals : []),
+            intents: intents
+              ? bundles.map((b) => {
+                  const quote = prev.quotes.find((q) => q.id === b.intent.quoteId);
+                  return quote
+                    ? { ...b, route: quote.route, asset: quote.asset, destinationAsset: quote.destinationAsset, sourceGross: quote.gross, beneficiary: quote.beneficiary, action: quote.action }
+                    : b;
+                })
+              : same ? prev.intents : [],
+            ledger: ledger ?? (same ? prev.ledger : []),
+            audit: audit ?? (same ? prev.audit : []),
+            lastObservedAt: failed.length ? prev.lastObservedAt : new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+            load: { status: "ready", failed, forbidden },
+          };
+        });
       } catch {
-        // Keep last state when backend snapshot fetch fails
+        if (run === hydrateRun.current) {
+          setState((prev) => ({ ...prev, load: { status: "error", failed, forbidden } }));
+        }
       }
     },
     []
@@ -2036,12 +2112,18 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           ledger: isLiveTestnet && !restored.identity ? [] : prev.ledger,
           audit: isLiveTestnet && !restored.identity ? [] : prev.audit,
           toast: restored.pending ? restored.message : prev.toast,
+          load: restored.identity ? prev.load : { status: "ready", failed: [], forbidden: [] },
         }));
         if (restored.identity) {
           await hydrateWorkspaceFromApi(client, restored.pending?.treasuryId);
         }
       } catch {
         // Preserve offline LOCAL workspace gracefully when API probe is unavailable
+      } finally {
+        // Still loading here means the API never answered or is not configured.
+        if (!cancelled) {
+          setState((prev) => (prev.load.status === "loading" ? { ...prev, load: { ...prev.load, status: "error" } } : prev));
+        }
       }
     })();
     return () => {
@@ -2272,7 +2354,12 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       lastError: null,
       lastObservedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
     }));
-  }, []);
+    const client = getSessionClient();
+    if (state.backendReachable && state.sessionAuthenticated && client) {
+      setState((prev) => ({ ...prev, load: { status: "loading", failed: [], forbidden: [] } }));
+      void hydrateWorkspaceFromApi(client, treasuryId);
+    }
+  }, [getSessionClient, hydrateWorkspaceFromApi, state.backendReachable, state.sessionAuthenticated]);
 
   const refreshObservations = useCallback(() => {
     const client = getSessionClient();
@@ -2304,6 +2391,10 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         nextStep: "Enter a valid Stellar StrKey or lowercase EVM address.",
       };
     }
+    // Fixture sign-in. On testnet only the API can establish a session.
+    if (state.mode === "TESTNET") {
+      return API_UNREACHABLE;
+    }
     setState((prev) => ({
       ...prev,
       walletConnected: true,
@@ -2315,7 +2406,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       toast: TOAST_COPY.recorded,
     }));
     return { allowed: true, reason: "Verified.", nextStep: "Proceed." };
-  }, []);
+  }, [state.mode]);
 
   const createTreasuryDraft = useCallback(
     (name: string, admins: string[], operators: string[]): ActionGuardResult => {
@@ -3223,8 +3314,8 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               asset: quote.asset,
               destinationAsset: quote.destinationAsset,
               sourceGross: quote.gross,
-              actualFee: quote.fee,
-              actualCredit: quote.minimum,
+              actualFee: "0",
+              actualCredit: "0",
               claimRemaining: "0",
               beneficiary: quote.beneficiary,
               action: quote.action,
@@ -3696,7 +3787,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
   const signOutSession = useCallback(() => {
     const client = getSessionClient();
     if (state.backendReachable && client) {
-      void client.logout().catch(() => {});
+      void client.logout().catch(() =>
+        setState((prev) => ({ ...prev, toast: "Sign out did not reach the service. Close this browser to end the session." }))
+      );
     }
     setState((prev) => ({
       ...prev,
@@ -3704,6 +3797,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       sessionAuthenticated: false,
       activePreparation: null,
       pendingGovernanceContext: null,
+      ...(prev.mode === "TESTNET" ? SIGNED_OUT : {}),
       discardedPreparationReason: null,
       toast: TOAST_COPY.disconnected,
     }));
@@ -3844,13 +3938,16 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           }
         }
       }
+      if (state.mode === "TESTNET") {
+        return { guard: API_UNREACHABLE };
+      }
       return {
         guard: { allowed: true, reason: "", nextStep: "" },
         challengeId: "local-challenge",
         payload: "Orbitra LOCAL SEP-10 challenge",
       };
     },
-    [getSessionClient, state.backendReachable]
+    [getSessionClient, state.backendReachable, state.mode]
   );
 
   const verifyWalletSession = useCallback(
@@ -4241,9 +4338,14 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
 
   const confirmPreparedWithWallet = useCallback(
     (_result: SubmitReferenceResult) => {
+      if (state.mode === "TESTNET") {
+        // Status comes from the API, which was just re-read. A signature or hash alone changes nothing on screen.
+        setState((prev) => ({ ...prev, activePreparation: null, pendingGovernanceContext: null, toast: TOAST_COPY.recorded }));
+        return;
+      }
       signPreparedOperation();
     },
-    [signPreparedOperation]
+    [signPreparedOperation, state.mode]
   );
 
   const refreshWorkspace = useCallback(
@@ -4614,7 +4716,7 @@ async function listAll<T>(c: OrbitraSessionClient, path: string): Promise<T[]> {
   for (let i = 0; i < 50; i++) {
     const page = await listPaged<T>(c, path, { cursor });
     out.push(...page.items);
-    if (!page.next) return out;
+    if (!page.next || page.next === "END") return out;
     cursor = page.next;
   }
   return out;
