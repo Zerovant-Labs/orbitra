@@ -3433,4 +3433,32 @@ mod risk_b03 {
         b.release("i1", "r1").unwrap();
         assert_eq!(provider_ceiling_check(&b, "circle", 100, 2), Ok(()), "released exposure frees room");
     }
+
+    #[test]
+    fn risk_05_open_invoices_share_supplier_exposure() {
+        let mut b = SupplierBook::default();
+        b.put_invoice("inv1", "sup-acme", 6_000, InvoiceExposure::Open);
+        b.put_invoice("inv2", "sup-acme", 3_000, InvoiceExposure::Open);
+        b.put_invoice("inv3", "sup-other", 9_000, InvoiceExposure::Open);
+        assert_eq!(b.exposure("sup-acme"), 9_000);
+        let d = supplier_cap_check(&b, "sup-acme", 10_000, 1_500).unwrap_err();
+        assert_eq!((d.code, d.used, d.requested, d.limit), ("SUPPLIER_EXPOSURE_CAP", 9_000, 1_500, 10_000));
+        assert_eq!(supplier_cap_check(&b, "sup-acme", 10_000, 1_000), Ok(()));
+        b.put_invoice("inv1", "sup-acme", 6_000, InvoiceExposure::Settled);
+        assert_eq!(b.exposure("sup-acme"), 3_000);
+    }
+
+    #[test]
+    fn risk_05_disputed_allocation_cannot_free_room_for_a_duplicate_alias() {
+        let mut b = SupplierBook::default();
+        b.bind_alias("sup-acme", "ACME Ltd.").unwrap();
+        b.put_invoice("inv1", "sup-acme", 9_000, InvoiceExposure::Disputed);
+        // same supplier under a spelling variant is the same counterparty
+        assert_eq!(b.resolve("acme  LTD"), "sup-acme");
+        assert_eq!(b.exposure("acme ltd"), 9_000, "disputed keeps its exposure");
+        assert!(supplier_cap_check(&b, "ACME LTD", 10_000, 2_000).is_err());
+        // an alias already owned by another supplier cannot be rebound
+        assert_eq!(b.bind_alias("sup-evil", "acme ltd"), Err(BookError::Conflict));
+        assert_eq!(normalize_alias("  A.C.M.E  Ltd "), "acme ltd");
+    }
 }

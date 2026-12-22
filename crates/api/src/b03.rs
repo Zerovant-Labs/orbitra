@@ -143,3 +143,69 @@ pub fn network_cap_check(book: &ExposureBook, network: &str, cap: u128, requeste
 pub fn provider_ceiling_check(book: &ExposureBook, provider: &str, ceiling: u128, requested: u128) -> Result<(), Denial> {
     within(provider, "PROVIDER_CEILING", book.provider_exposure(provider), requested, ceiling)
 }
+
+// ---- RISK-05: supplier/counterparty exposure across outstanding invoices ------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvoiceExposure {
+    Open,
+    /// A disputed allocation still holds its exposure until a proven resolution.
+    Disputed,
+    Settled,
+}
+
+/// Case/space/punctuation folding so "ACME  Ltd." and "acme ltd" are one counterparty.
+pub fn normalize_alias(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .flat_map(|c| c.to_lowercase())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct SupplierBook {
+    alias_to_supplier: BTreeMap<String, String>,
+    invoices: BTreeMap<String, (String, u128, InvoiceExposure)>,
+}
+
+impl SupplierBook {
+    /// Bind an alias to a canonical supplier id. An alias already bound elsewhere is refused.
+    pub fn bind_alias(&mut self, supplier_id: &str, alias: &str) -> Result<(), BookError> {
+        let key = normalize_alias(alias);
+        match self.alias_to_supplier.get(&key) {
+            Some(existing) if existing != supplier_id => Err(BookError::Conflict),
+            _ => {
+                self.alias_to_supplier.insert(key, supplier_id.to_owned());
+                Ok(())
+            }
+        }
+    }
+
+    /// Resolve any alias or the id itself to the canonical supplier id.
+    pub fn resolve(&self, name_or_id: &str) -> String {
+        self.alias_to_supplier
+            .get(&normalize_alias(name_or_id))
+            .cloned()
+            .unwrap_or_else(|| name_or_id.to_owned())
+    }
+
+    pub fn put_invoice(&mut self, invoice_id: &str, supplier: &str, outstanding: u128, state: InvoiceExposure) {
+        let sid = self.resolve(supplier);
+        self.invoices.insert(invoice_id.to_owned(), (sid, outstanding, state));
+    }
+
+    pub fn exposure(&self, supplier: &str) -> u128 {
+        let sid = self.resolve(supplier);
+        self.invoices
+            .values()
+            .filter(|(s, _, st)| *s == sid && *st != InvoiceExposure::Settled)
+            .fold(0u128, |a, (_, o, _)| a.saturating_add(*o))
+    }
+}
+
+pub fn supplier_cap_check(book: &SupplierBook, supplier: &str, cap: u128, requested: u128) -> Result<(), Denial> {
+    within(&book.resolve(supplier), "SUPPLIER_EXPOSURE_CAP", book.exposure(supplier), requested, cap)
+}
