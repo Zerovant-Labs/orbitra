@@ -96,11 +96,7 @@ fn cache() -> &'static RwLock<BTreeSet<Key>> {
     C.get_or_init(|| RwLock::new(BTreeSet::new()))
 }
 
-fn loaded_orgs() -> &'static RwLock<BTreeSet<String>> {
-    static C: OnceLock<RwLock<BTreeSet<String>>> = OnceLock::new();
-    C.get_or_init(|| RwLock::new(BTreeSet::new()))
-}
-
+#[cfg(test)]
 pub fn has_grant(org: &str, treasury: &str, user: &str) -> bool {
     cache()
         .read()
@@ -119,26 +115,25 @@ pub(crate) fn set_grant(org: &str, treasury: &str, user: &str, on: bool) {
     }
 }
 
-/// Load one org's persisted grants once per process. Failure leaves the org unloaded so the next
-/// request retries; the gate reports 503 meanwhile instead of treating the org as un-narrowed.
-async fn ensure_loaded(backend: Option<&BackendState>, org: &str) -> Result<(), ()> {
-    if loaded_orgs()
-        .read()
-        .map(|l| l.contains(org))
-        .unwrap_or(false)
-    {
-        return Ok(());
-    }
+/// The members narrowed on `treasury`. With a database it is read on every call, because another
+/// instance may have written it; without one the process map is the only record.
+async fn narrowed(
+    backend: Option<&BackendState>,
+    org: &str,
+    treasury: &str,
+) -> Result<BTreeSet<String>, ()> {
     if let Some(pg) = backend.and_then(|b| b.pg.as_ref()) {
         let rows = pg.list_treasury_members(org).await.map_err(|_| ())?;
-        for (t, u) in rows {
-            set_grant(org, &t, &u, true);
-        }
+        return Ok(rows
+            .into_iter()
+            .filter_map(|(t, u)| (t == treasury).then_some(u))
+            .collect());
     }
-    if let Ok(mut l) = loaded_orgs().write() {
-        l.insert(org.to_owned());
-    }
-    Ok(())
+    let c = cache().read().map_err(|_| ())?;
+    Ok(c.iter()
+        .filter(|(o, t, _)| o == org && t == treasury)
+        .map(|(_, _, u)| u.clone())
+        .collect())
 }
 
 /// Refuse a mutation of `treasury` by a member narrowed on it. Handlers that reach a treasury through
@@ -150,10 +145,10 @@ pub async fn check_write(
     treasury: &str,
     trace_id: &str,
 ) -> Result<(), ApiError> {
-    ensure_loaded(backend, org)
+    let narrowed = narrowed(backend, org, treasury)
         .await
         .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
-    if has_grant(org, treasury, user) {
+    if narrowed.contains(user) {
         return Err(ApiError::forbidden(trace_id));
     }
     Ok(())
@@ -240,14 +235,14 @@ pub async fn list_members(
     let t = state.auth.next_trace_id();
     let s = crate::check_authenticated_read(&state.auth, &headers, Permission::Admin, false, &t)?;
     check_treasury_scope(&state.auth, &s.user.org_id, &treasury_id, &t)?;
-    ensure_loaded(state.backend.as_ref(), &s.user.org_id)
+    let narrowed = narrowed(state.backend.as_ref(), &s.user.org_id, &treasury_id)
         .await
         .map_err(|_| ApiError::dependency_unavailable(t.clone()))?;
     let items: Vec<_> = state
         .auth
         .list_org_users(&s.user.org_id)
         .into_iter()
-        .filter(|u| has_grant(&s.user.org_id, &treasury_id, &u.id))
+        .filter(|u| narrowed.contains(&u.id))
         .map(|u| serde_json::json!({"userId": u.id, "role": "AUDITOR"}))
         .collect();
     Ok(json(StatusCode::OK, serde_json::json!({"items": items})))
@@ -299,9 +294,14 @@ async fn member_write(
         if user_id == ctx.session.user.id {
             return Err(state_conflict(&t));
         }
-        if has_grant(&org, &treasury_id, &ctx.session.user.id) {
-            return Err(ApiError::forbidden(t));
-        }
+        check_write(
+            state.backend.as_ref(),
+            &org,
+            &ctx.session.user.id,
+            &treasury_id,
+            &t,
+        )
+        .await?;
     }
     let Some(pg) = state.backend.as_ref().and_then(|b| b.pg.as_ref()) else {
         // No durable store: a grant that would vanish on restart must not be reported as set.
@@ -323,7 +323,6 @@ async fn member_write(
             .await
     }
     .map_err(|_| ApiError::dependency_unavailable(t.clone()))?;
-    set_grant(&org, &treasury_id, &user_id, grant);
     Ok(json(
         StatusCode::OK,
         serde_json::json!({"userId": user_id, "role": if grant {"AUDITOR"} else {"NONE"}, "changed": ok}),

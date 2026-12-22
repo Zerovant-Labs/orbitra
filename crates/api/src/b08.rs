@@ -1252,6 +1252,7 @@ impl Call {
         let ctx = auth_mutation(&state.auth, &backend, req, perm, true, Some(tre), &t).await?;
         let org = ctx.session.user.org_id.clone();
         check_treasury_exists(&backend, &org, tre, &t)?;
+        crate::b02::check_write(Some(&backend), &org, &ctx.session.user.id, tre, &t).await?;
         if let Some(cached) = lookup_idem(&state.auth, &backend, &ctx, op, &t)? {
             return Ok(Err(cached));
         }
