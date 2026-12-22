@@ -1,0 +1,32 @@
+{
+ "task": "T-GOV13",
+ "mode": "LOCAL",
+ "branch": "work/E01b/g1",
+ "status": "local only, TRIAL pending, no live proof",
+ "deferred": "development stage, external verification pending",
+ "liveProof": false,
+ "unavailable": [
+  "TRIAL gate",
+  "separate reproduction by peer E08",
+  "C2 CI on final candidate",
+  "live/testnet proof"
+ ],
+ "assertion": "Use UTC Monday 00:00 and first-of-month 00:00 inclusive resets. Intersect daily, weekly and monthly limits across leap day.",
+ "design": "Limits.weekly and Limits.monthly (0 = off). Reserve and dispatch add this payment, every other hold and the UTC-day counters since the period start. The daily limit still applies separately. A limit set mid-period counts earlier spend.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "70 pass, 0 fail"
+  }
+ ],
+ "mutationChecks": [
+  "week starts Sunday: killed",
+  "month off by one: killed",
+  "calendar cap ignored: killed",
+  "dispatch ignores calendar: killed"
+ ],
+ "openItems": [
+  "A monthly check reads up to 31 day counters; real host resource use was not measured.",
+  "Counters are per asset, so a policy asset change starts a new count."
+ ]
+}

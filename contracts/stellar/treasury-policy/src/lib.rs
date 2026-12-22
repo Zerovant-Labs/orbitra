@@ -4,7 +4,9 @@ pub mod dispatch;
 pub mod storage;
 
 use crate::storage::{
-    charge_hold, payee_check, payee_groups, pool_check, release_charges, required_approvals, Limits,
+    calendar_check, charge_hold, or_exception, payee_check, payee_groups, pool_check,
+    release_charges, required_approvals, Limits, RuleException, SOFT_MONTHLY, SOFT_PAYEE_CAP,
+    SOFT_WEEKLY,
 };
 use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, Vec};
 
@@ -154,6 +156,22 @@ impl TreasuryPolicy {
 
     pub fn limits(env: Env) -> Result<Option<Limits>, ContractError> {
         SorobanBackend::new(&env).get_limits()
+    }
+
+    /// GOV-18: an admin reviews a waiver of one soft rule for one intent digest.
+    pub fn approve_exception(
+        env: Env,
+        reviewer: Address,
+        digest: BytesN<32>,
+        rule: u32,
+        until: u64,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_approve_exception(&mut backend, reviewer, digest, rule, until)
+    }
+
+    pub fn exception(env: Env, digest: BytesN<32>) -> Result<Option<RuleException>, ContractError> {
+        SorobanBackend::new(&env).get_exception(&digest)
     }
 
     /// Amount held plus dispatched to one payee group.
@@ -903,7 +921,13 @@ fn reserve_inner<B: PolicyBackend>(
     let grant_next = grant_reserve_amount(backend, &intent)?;
     let pool = pool_check(backend, &intent)?;
     let payees = payee_groups(backend, &intent, tail)?;
-    payee_check(backend, &payees, intent.gross)?;
+    let payer = intent.proposer.clone();
+    let check = payee_check(backend, &payees, intent.gross);
+    or_exception(backend, check, &digest, &payer, SOFT_PAYEE_CAP)?;
+    for rule in [SOFT_WEEKLY, SOFT_MONTHLY] {
+        let check = calendar_check(backend, &intent.source_asset, now, new_held, rule);
+        or_exception(backend, check, &digest, &payer, rule)?;
+    }
 
     let gross = intent.gross;
     let asset = intent.source_asset.clone();

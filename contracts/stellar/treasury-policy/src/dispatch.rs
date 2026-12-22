@@ -1,8 +1,8 @@
 use crate::storage::{
-    payee_check, payee_groups, payee_slot, pool_committed, required_approvals, roll_sum,
-    typed_beneficiary_ok, Limits, PoolDef, RollEntry, MAX_ADMINS, MAX_ATOMIC_I128,
-    MAX_PAYEE_ALIASES, MAX_PAYEE_GROUPS, MAX_POOLS, MAX_POOL_MEMBERS, MAX_ROLL_ENTRIES,
-    ROLL_WINDOW_SECS,
+    calendar_check, or_exception, payee_check, payee_groups, payee_slot, pool_committed,
+    required_approvals, roll_sum, typed_beneficiary_ok, Limits, PoolDef, RollEntry, RuleException,
+    MAX_ADMINS, MAX_ATOMIC_I128, MAX_PAYEE_ALIASES, MAX_PAYEE_GROUPS, MAX_POOLS, MAX_POOL_MEMBERS,
+    MAX_ROLL_ENTRIES, ROLL_WINDOW_SECS, SOFT_MONTHLY, SOFT_PAYEE_CAP, SOFT_WEEKLY,
 };
 use soroban_sdk::{xdr::ToXdr, Address, Bytes, BytesN, Vec};
 
@@ -12,7 +12,7 @@ use crate::storage::{
     is_zero_b32, push_address, route_is_paused, validate_intent_with_backend,
     validate_proposer_and_grant_with_backend, validate_tail, validate_unique_set, BoundIntent,
     ContractError, IntentV2Tail, PolicyBackend, MAX_GUARDIANS, MAX_PAUSED_ASSETS, MAX_RAILS,
-    OUTCOME_DISPATCHED, OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT,
+    OUTCOME_ABSENT, OUTCOME_DISPATCHED, OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT,
     SECONDS_PER_DAY,
 };
 
@@ -310,7 +310,7 @@ pub fn exec_set_limits<B: PolicyBackend>(
 }
 
 fn validate_limits(l: &Limits) -> Result<(), ContractError> {
-    for amount in [l.payee_cap, l.risk_at] {
+    for amount in [l.payee_cap, l.risk_at, l.weekly, l.monthly] {
         if !(0..=MAX_ATOMIC_I128).contains(&amount) {
             return Err(ContractError::Amount);
         }
@@ -335,6 +335,50 @@ fn validate_limits(l: &Limits) -> Result<(), ContractError> {
             }
         }
     }
+    Ok(())
+}
+
+/// GOV-18: record one reviewer for a waiver of `rule` on `digest`. The second reviewer must agree on
+/// the same rule and expiry. An expired waiver may be replaced; a used or voided digest may not.
+pub fn exec_approve_exception<B: PolicyBackend>(
+    backend: &mut B,
+    reviewer: Address,
+    digest: BytesN<32>,
+    rule: u32,
+    until: u64,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&reviewer) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&reviewer)?;
+    backend.check_resource_bounds(64, 256)?;
+    if !(SOFT_WEEKLY..=SOFT_PAYEE_CAP).contains(&rule) {
+        return Err(ContractError::State);
+    }
+    let now = backend.ledger_timestamp();
+    if until <= now || until > now.saturating_add(CFG_APPROVAL_MAX_SECS) {
+        return Err(ContractError::Expired);
+    }
+    if !matches!(backend.get_outcome(&digest)?, OUTCOME_ABSENT | OUTCOME_HELD) {
+        return Err(ContractError::Replay);
+    }
+    let mut next = match backend.get_exception(&digest)? {
+        Some(e) if now < e.until => e,
+        _ => RuleException {
+            rule,
+            until,
+            reviewers: Vec::new(backend.env()),
+        },
+    };
+    if next.rule != rule || next.until != until {
+        return Err(ContractError::Evidence);
+    }
+    if next.reviewers.contains(&reviewer) {
+        return Err(ContractError::Replay);
+    }
+    next.reviewers.push_back(reviewer);
+    backend.set_exception(&digest, &next)?;
+    backend.extend_instance_ttl();
     Ok(())
 }
 
@@ -927,7 +971,17 @@ fn dispatch_inner<B: PolicyBackend>(
     {
         return Err(ContractError::Recipient);
     }
-    payee_check(backend, &payees, 0)?;
+    let payer = &intent.proposer;
+    let check = payee_check(backend, &payees, 0);
+    or_exception(backend, check, &digest, payer, SOFT_PAYEE_CAP)?;
+    let committed = intent
+        .gross
+        .checked_add(new_held)
+        .ok_or(ContractError::Budget)?;
+    for rule in [SOFT_WEEKLY, SOFT_MONTHLY] {
+        let check = calendar_check(backend, &asset, now, committed, rule);
+        or_exception(backend, check, &digest, payer, rule)?;
+    }
 
     let lifetime = backend.get_lifetime(&asset)?;
     let new_lifetime = lifetime

@@ -6,6 +6,9 @@ use crate::dispatch::{
     exec_unpause_route, CFG_ACTION_SET_THRESHOLD,
 };
 use crate::dispatch::{
+    exec_approve_exception, exec_set_limits, exec_set_pool, exec_set_rolling, limits_digest,
+};
+use crate::dispatch::{
     exec_pause_asset, exec_rotate_admins, exec_unpause_asset, CFG_ACTION_ROTATE_ADMINS,
 };
 use crate::dispatch::{exec_pin_wasm, exec_upgrade, exec_upgrade_bound, upgrade_digest};
@@ -13,7 +16,6 @@ use crate::dispatch::{
     exec_revoke, exec_rollback, quorum_digest, CFG_ACTION_RAISE_POOL, CFG_ACTION_ROLLBACK,
     CFG_ACTION_SET_RAILS,
 };
-use crate::dispatch::{exec_set_limits, exec_set_pool, exec_set_rolling, limits_digest};
 use crate::exec_release_stale;
 use crate::storage::{
     address_strkey_bytes, compute_intent_digest, compute_intent_digest_v2, compute_policy_digest,
@@ -26,7 +28,8 @@ use crate::storage::{
     TTL_EXTEND_TO_LEDGERS, TTL_THRESHOLD_LEDGERS,
 };
 use crate::storage::{
-    payee_committed, pool_status, rules_loosen, Limits, PayeeGroup, PoolDef, RollEntry,
+    month_start_day, payee_committed, pool_status, rules_loosen, week_start_day, Limits,
+    PayeeGroup, PoolDef, RollEntry, RuleException, SOFT_MONTHLY, SOFT_PAYEE_CAP, SOFT_WEEKLY,
 };
 use crate::{
     exec_activate, exec_approve, exec_approve_funding, exec_approve_v2, exec_budget,
@@ -171,6 +174,7 @@ impl SimKey {
             | DataKey::RollLog
             | DataKey::Limits
             | DataKey::HoldCharges(_)
+            | DataKey::Exception(_)
             | DataKey::PrevWasm => panic!("instance keys are not stored in persistent storage"),
         }
     }
@@ -308,6 +312,7 @@ struct SimBackend {
     roll_on: bool,
     roll_log: Option<Vec<RollEntry>>,
     limits: Option<Limits>,
+    exceptions: BTreeMap<[u8; 32], RuleException>,
     hold_charges: BTreeMap<[u8; 32], Vec<Bytes>>,
     hold_rails: BTreeMap<[u8; 32], u64>,
     epoch: Option<BytesN<32>>,
@@ -354,6 +359,7 @@ impl SimBackend {
             roll_on: false,
             roll_log: None,
             limits: None,
+            exceptions: BTreeMap::new(),
             hold_charges: BTreeMap::new(),
             hold_rails: BTreeMap::new(),
             epoch: None,
@@ -797,6 +803,22 @@ impl PolicyBackend for SimBackend {
 
     fn set_limits(&mut self, limits: &Limits) -> Result<(), ContractError> {
         self.limits = Some(limits.clone());
+        Ok(())
+    }
+
+    fn get_exception(
+        &mut self,
+        digest: &BytesN<32>,
+    ) -> Result<Option<RuleException>, ContractError> {
+        Ok(self.exceptions.get(&digest.to_array()).cloned())
+    }
+
+    fn set_exception(
+        &mut self,
+        digest: &BytesN<32>,
+        exception: &RuleException,
+    ) -> Result<(), ContractError> {
+        self.exceptions.insert(digest.to_array(), exception.clone());
         Ok(())
     }
 
@@ -3990,6 +4012,8 @@ fn payee_limits(f: &Fixture, cap: i128, aliases: &[[u8; 20]]) -> Limits {
         ),
         risk_at: 0,
         risk_quorum: 0,
+        weekly: 0,
+        monthly: 0,
     }
 }
 
@@ -4227,6 +4251,8 @@ fn risk_fixture() -> Fixture {
         groups: Vec::new(&f.env),
         risk_at: 1_000_000_000,
         risk_quorum: 2,
+        weekly: 0,
+        monthly: 0,
     };
     // Refused until the rolling window is on.
     assert_eq!(apply_limits(&mut f, &limits), Err(ContractError::State));
@@ -4307,5 +4333,250 @@ fn gov_16_split_across_midnight_and_disabling_the_window_do_not_evade() {
             ..f.backend.limits.clone().unwrap()
         };
         assert_eq!(apply_limits(&mut f, &bad), Err(ContractError::Approval));
+    }
+}
+
+// GOV-13: UTC calendar limits.
+#[test]
+fn gov_13_week_and_month_starts_match_the_calendar() {
+    // Independent day-by-day calendar from 1970-01-01 (a Thursday) to 2105.
+    let (mut y, mut m, mut d) = (1970u32, 1u32, 1u32);
+    let (mut month_start, mut week_start) = (0u64, 0u64);
+    for day in 0..49_400u64 {
+        if d == 1 {
+            month_start = day;
+        }
+        if day % 7 == 4 {
+            week_start = day; // 1970-01-05 was a Monday
+        }
+        assert_eq!(month_start_day(day), month_start, "{y}-{m}-{d}");
+        assert_eq!(week_start_day(day), week_start, "{y}-{m}-{d}");
+        let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+        let len = match m {
+            2 if leap => 29,
+            2 => 28,
+            4 | 6 | 9 | 11 => 30,
+            _ => 31,
+        };
+        d += 1;
+        if d > len {
+            d = 1;
+            m += 1;
+        }
+        if m > 12 {
+            m = 1;
+            y += 1;
+        }
+    }
+}
+
+const LEAP_DAY: u64 = 21_243; // 2028-02-29, a Tuesday
+
+fn calendar_fixture(weekly: i128, monthly: i128) -> Fixture {
+    let mut f = setup_fixture(1, 1_000_000_000, 1_000_000_000, 9_000_000_000);
+    let mut r = f.backend.peek_policy(1).unwrap().unwrap();
+    r.end = (LEAP_DAY + 60) * 86_400;
+    f.backend.set_policy(1, &r).unwrap();
+    let h = compute_policy_digest(&f.env, &f.epoch, &f.treasury, 1, &r);
+    f.backend.set_policy_hash(1, &h).unwrap();
+    f.backend.timestamp = LEAP_DAY * 86_400 + 3_600;
+    let limits = Limits {
+        weekly,
+        monthly,
+        ..payee_limits(&f, 0, &[])
+    };
+    let limits = Limits {
+        groups: Vec::new(&f.env),
+        ..limits
+    };
+    apply_limits(&mut f, &limits).unwrap();
+    f
+}
+
+fn spend(f: &mut Fixture, nonce: u8, gross: i128) -> Result<(), ContractError> {
+    let i = hold_at(f, nonce, gross)?;
+    exec_dispatch(&mut f.backend, f.operator1.clone(), i)
+}
+
+#[test]
+fn gov_13_month_resets_after_leap_day_while_the_week_continues() {
+    assert_eq!(month_start_day(LEAP_DAY), LEAP_DAY - 28);
+    assert_eq!(month_start_day(LEAP_DAY + 1), LEAP_DAY + 1);
+    assert_eq!(week_start_day(LEAP_DAY), LEAP_DAY - 1);
+
+    let mut f = calendar_fixture(1_000_000_000, 700_000_000);
+    spend(&mut f, 220, 600_000_000).unwrap();
+    // Leap day: the month has 10 left, the week 40.
+    assert_eq!(spend(&mut f, 221, 110_000_000), Err(ContractError::Budget));
+    // 1 March 00:00 exactly: the month is new, the same week still counts the 60.
+    f.backend.timestamp = (LEAP_DAY + 1) * 86_400;
+    assert_eq!(spend(&mut f, 222, 410_000_000), Err(ContractError::Budget));
+    spend(&mut f, 223, 400_000_000).unwrap();
+    // Sunday 23:5x still belongs to the week; Monday 00:00 resets it, and the month keeps its 40.
+    f.backend.timestamp = (LEAP_DAY + 6) * 86_400 - 200;
+    assert_eq!(spend(&mut f, 224, 100_000_000), Err(ContractError::Budget));
+    f.backend.timestamp = (LEAP_DAY + 6) * 86_400;
+    assert_eq!(spend(&mut f, 225, 310_000_000), Err(ContractError::Budget));
+    spend(&mut f, 226, 300_000_000).unwrap();
+}
+
+#[test]
+fn gov_13_holds_count_and_a_limit_set_mid_period_sees_earlier_spend() {
+    let mut f = calendar_fixture(0, 0);
+    spend(&mut f, 227, 300_000_000).unwrap();
+    let held = hold_at(&mut f, 228, 300_000_000).unwrap();
+    let limits = Limits {
+        weekly: 599_999_999,
+        ..f.backend.limits.clone().unwrap()
+    };
+    apply_limits(&mut f, &limits).unwrap();
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), held.clone()),
+        Err(ContractError::Budget)
+    );
+    let exact = Limits {
+        weekly: 600_000_000,
+        ..limits
+    };
+    apply_limits(&mut f, &exact).unwrap();
+    assert_eq!(
+        hold_at(&mut f, 229, 100_000_000).err(),
+        Some(ContractError::Budget)
+    );
+    exec_dispatch(&mut f.backend, f.operator1.clone(), held).unwrap();
+}
+
+// GOV-18: two reviewers may waive one soft rule for one exact payment.
+fn review(
+    f: &mut Fixture,
+    who: &Address,
+    i: &BoundIntent,
+    rule: u32,
+    until: u64,
+) -> Result<(), ContractError> {
+    let d = compute_intent_digest(&f.env, i).unwrap();
+    exec_approve_exception(&mut f.backend, who.clone(), d, rule, until)
+}
+
+fn over_weekly(f: &mut Fixture, nonce: u8) -> (BoundIntent, u64) {
+    let deadline = f.backend.timestamp + 120;
+    let i = make_intent(f, nonce, 200_000_000, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), i.clone(), deadline).unwrap();
+    (i, deadline)
+}
+
+#[test]
+fn gov_18_two_reviewers_waive_one_exact_payment_once() {
+    let mut f = calendar_fixture(100_000_000, 0);
+    let (a1, a2, op) = (f.admin1.clone(), f.admin2.clone(), f.operator1.clone());
+    let (i, until) = over_weekly(&mut f, 230);
+    let reserve =
+        |f: &mut Fixture, i: &BoundIntent| call_reserve(&mut f.backend, op.clone(), i.clone());
+    assert_eq!(reserve(&mut f, &i), Err(ContractError::Budget));
+    review(&mut f, &a1, &i, SOFT_WEEKLY, until).unwrap();
+    // One reviewer, or the same one twice, is not enough.
+    assert_eq!(
+        review(&mut f, &a1, &i, SOFT_WEEKLY, until),
+        Err(ContractError::Replay)
+    );
+    assert_eq!(reserve(&mut f, &i), Err(ContractError::Budget));
+    // The second reviewer must agree on the same rule and expiry.
+    for (rule, t) in [(SOFT_MONTHLY, until), (SOFT_WEEKLY, until + 1)] {
+        assert_eq!(
+            review(&mut f, &a2, &i, rule, t),
+            Err(ContractError::Evidence)
+        );
+    }
+    review(&mut f, &a2, &i, SOFT_WEEKLY, until).unwrap();
+    // Another payment gains nothing.
+    let (other, _) = over_weekly(&mut f, 231);
+    assert_eq!(reserve(&mut f, &other), Err(ContractError::Budget));
+
+    reserve(&mut f, &i).unwrap();
+    exec_dispatch(&mut f.backend, op.clone(), i.clone()).unwrap();
+    assert_eq!(reserve(&mut f, &i), Err(ContractError::Replay));
+    assert_eq!(
+        review(&mut f, &a1, &i, SOFT_WEEKLY, until + 60),
+        Err(ContractError::Replay)
+    );
+}
+
+#[test]
+fn gov_18_expiry_wrong_rule_and_proposer_review_do_not_waive() {
+    let mut f = calendar_fixture(100_000_000, 0);
+    let (a1, a2, op) = (f.admin1.clone(), f.admin2.clone(), f.operator1.clone());
+    // Exact expiry second is already expired.
+    let (i, _) = over_weekly(&mut f, 232);
+    let until = f.backend.timestamp + 60;
+    review(&mut f, &a1, &i, SOFT_WEEKLY, until).unwrap();
+    review(&mut f, &a2, &i, SOFT_WEEKLY, until).unwrap();
+    f.backend.timestamp = until;
+    assert_eq!(
+        call_reserve(&mut f.backend, op.clone(), i),
+        Err(ContractError::Budget)
+    );
+    // A waiver of another soft rule does not apply.
+    let (i, until) = over_weekly(&mut f, 233);
+    review(&mut f, &a1, &i, SOFT_PAYEE_CAP, until).unwrap();
+    review(&mut f, &a2, &i, SOFT_PAYEE_CAP, until).unwrap();
+    assert_eq!(
+        call_reserve(&mut f.backend, op.clone(), i),
+        Err(ContractError::Budget)
+    );
+    // The proposer's own review does not count.
+    let deadline = f.backend.timestamp + 120;
+    let mut i = make_intent(&f, 234, 200_000_000, deadline);
+    i.proposer = a2.clone();
+    call_approve(&mut f.backend, a1.clone(), i.clone(), deadline).unwrap();
+    review(&mut f, &a1, &i, SOFT_WEEKLY, deadline).unwrap();
+    review(&mut f, &a2, &i, SOFT_WEEKLY, deadline).unwrap();
+    assert_eq!(
+        call_reserve(&mut f.backend, op.clone(), i),
+        Err(ContractError::Budget)
+    );
+    // Operators cannot review, and hard rules have no waiver number.
+    let (i, until) = over_weekly(&mut f, 235);
+    assert_eq!(
+        review(&mut f, &op, &i, SOFT_WEEKLY, until),
+        Err(ContractError::Auth)
+    );
+    for rule in [0, 4, u32::MAX] {
+        assert_eq!(
+            review(&mut f, &a1, &i, rule, until),
+            Err(ContractError::State)
+        );
+    }
+}
+
+#[test]
+fn gov_18_hard_rules_hold_with_every_exception_present() {
+    for rule in [SOFT_WEEKLY, SOFT_MONTHLY, SOFT_PAYEE_CAP] {
+        let mut f = calendar_fixture(0, 0);
+        let (a1, a2, op) = (f.admin1.clone(), f.admin2.clone(), f.operator1.clone());
+        let deadline = f.backend.timestamp + 120;
+        let good = make_intent(&f, 236, 200_000_000, deadline);
+        let mut wrong_payee = good.clone();
+        wrong_payee.beneficiary = BytesN::from_array(&f.env, &[0x99; 20]);
+        let mut over_cap = good.clone();
+        over_cap.gross = 1_000_000_010;
+        for (i, want) in [
+            (&wrong_payee, ContractError::Recipient),
+            (&over_cap, ContractError::Budget),
+            (&good, ContractError::Paused),
+        ] {
+            review(&mut f, &a1, i, rule, deadline).unwrap();
+            review(&mut f, &a2, i, rule, deadline).unwrap();
+            if want == ContractError::Paused {
+                call_approve(&mut f.backend, a1.clone(), i.clone(), deadline).unwrap();
+                let asset = f.asset.clone();
+                exec_pause_asset(&mut f.backend, a1.clone(), asset).unwrap();
+            } else if want == ContractError::Budget {
+                call_approve(&mut f.backend, a1.clone(), i.clone(), deadline).unwrap();
+            }
+            assert_eq!(
+                call_reserve(&mut f.backend, op.clone(), i.clone()),
+                Err(want)
+            );
+        }
     }
 }

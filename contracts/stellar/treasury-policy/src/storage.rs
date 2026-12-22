@@ -168,6 +168,40 @@ pub struct Limits {
     /// needed instead of the policy threshold.
     pub risk_at: i128,
     pub risk_quorum: u32,
+    /// GOV-13: calendar limits in UTC. Weeks start Monday 00:00, months on the 1st at 00:00.
+    pub weekly: i128,
+    pub monthly: i128,
+}
+
+/// GOV-18: a reviewed waiver of one soft rule for one intent digest.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RuleException {
+    pub rule: u32,
+    pub until: u64,
+    pub reviewers: Vec<Address>,
+}
+
+/// The only rules an exception may waive. Every other check is a hard ban.
+pub const SOFT_WEEKLY: u32 = 1;
+pub const SOFT_MONTHLY: u32 = 2;
+pub const SOFT_PAYEE_CAP: u32 = 3;
+pub const EXCEPTION_REVIEWERS: u32 = 2;
+
+/// UTC day index of the Monday that starts this day's week (day 0 was a Thursday).
+pub fn week_start_day(day: u64) -> u64 {
+    day.saturating_sub((day + 3) % 7)
+}
+
+/// UTC day index of the first day of this day's month (proleptic Gregorian, days since 1970-01-01).
+pub fn month_start_day(day: u64) -> u64 {
+    let z = day + 719_468; // days since 0000-03-01
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let month = (5 * doy + 2) / 153; // March = 0
+    let day_of_month = doy - (153 * month + 2) / 5; // 0-based
+    day.saturating_sub(day_of_month)
 }
 
 pub const MAX_PAYEE_GROUPS: u32 = 16;
@@ -346,6 +380,7 @@ pub enum DataKey {
     RollLog,
     Limits,
     HoldCharges(BytesN<32>),
+    Exception(BytesN<32>),
 }
 
 #[contractevent(topics = ["orb1", "Initialized"])]
@@ -604,6 +639,21 @@ pub trait PolicyBackend {
         &mut self,
         _digest: &BytesN<32>,
         _slots: &Vec<Bytes>,
+    ) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+
+    // GOV-18: reviewed exceptions. Defaults model a backend with none.
+    fn get_exception(
+        &mut self,
+        _digest: &BytesN<32>,
+    ) -> Result<Option<RuleException>, ContractError> {
+        Ok(None)
+    }
+    fn set_exception(
+        &mut self,
+        _digest: &BytesN<32>,
+        _exception: &RuleException,
     ) -> Result<(), ContractError> {
         Err(ContractError::State)
     }
@@ -1067,6 +1117,23 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
         slots: &Vec<Bytes>,
     ) -> Result<(), ContractError> {
         set_persistent(self.env, &DataKey::HoldCharges(digest.clone()), slots);
+        Ok(())
+    }
+
+    fn get_exception(
+        &mut self,
+        digest: &BytesN<32>,
+    ) -> Result<Option<RuleException>, ContractError> {
+        let key = DataKey::Exception(digest.clone());
+        Ok(self.env.storage().persistent().get(&key))
+    }
+
+    fn set_exception(
+        &mut self,
+        digest: &BytesN<32>,
+        exception: &RuleException,
+    ) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::Exception(digest.clone()), exception);
         Ok(())
     }
 
@@ -2603,6 +2670,68 @@ pub fn required_approvals<B: PolicyBackend>(
         Some(l) if l.risk_at > 0 && cumulative >= l.risk_at => base.max(l.risk_quorum),
         _ => base,
     })
+}
+
+/// GOV-13: `committed` is this payment plus every other hold. Holds end before the next midnight, so
+/// they always belong to the current week and month. Spend comes from the UTC-day counters, so a
+/// limit set mid-period counts what was already spent.
+pub fn calendar_check<B: PolicyBackend>(
+    backend: &B,
+    asset: &Bytes,
+    now: u64,
+    committed: i128,
+    rule: u32,
+) -> Result<(), ContractError> {
+    let Some(limits) = backend.get_limits()? else {
+        return Ok(());
+    };
+    let day = now / SECONDS_PER_DAY;
+    let (cap, start) = if rule == SOFT_WEEKLY {
+        (limits.weekly, week_start_day(day))
+    } else {
+        (limits.monthly, month_start_day(day))
+    };
+    if cap == 0 {
+        return Ok(());
+    }
+    let mut total = committed;
+    for d in start..=day {
+        total = total
+            .checked_add(backend.peek_used(asset, d)?)
+            .ok_or(ContractError::Budget)?;
+    }
+    if total > cap {
+        return Err(ContractError::Budget);
+    }
+    Ok(())
+}
+
+/// GOV-18: let a reviewed exception waive a `Budget` refusal of exactly one soft rule. Reviewers must
+/// still be admins and may not include the proposer. The digest dispatches at most once, which makes
+/// the exception single-use.
+pub fn or_exception<B: PolicyBackend>(
+    backend: &mut B,
+    check: Result<(), ContractError>,
+    digest: &BytesN<32>,
+    proposer: &Address,
+    rule: u32,
+) -> Result<(), ContractError> {
+    if check != Err(ContractError::Budget) {
+        return check;
+    }
+    let Some(e) = backend.get_exception(digest)? else {
+        return check;
+    };
+    let admins = backend.get_admins()?;
+    let valid = e
+        .reviewers
+        .iter()
+        .filter(|r| r != proposer && admins.contains(r))
+        .count() as u32;
+    if e.rule == rule && backend.ledger_timestamp() < e.until && valid >= EXCEPTION_REVIEWERS {
+        return Ok(());
+    }
+    check
 }
 
 /// Void/expire side: undo `charge_hold`. The caller has checked that the hold is still open.

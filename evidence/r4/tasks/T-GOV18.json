@@ -1,0 +1,33 @@
+{
+ "task": "T-GOV18",
+ "mode": "LOCAL",
+ "branch": "work/E01b/g1",
+ "status": "local only, TRIAL pending, no live proof",
+ "deferred": "development stage, external verification pending",
+ "liveProof": false,
+ "unavailable": [
+  "TRIAL gate",
+  "separate reproduction by peer E08",
+  "C2 CI on final candidate",
+  "live/testnet proof"
+ ],
+ "assertion": "Exception names one soft rule and exact digest. Two disjoint reviewers before expiry consume once. Never override asset ban, wrong payee or insufficient funds.",
+ "design": "approve_exception(reviewer, digest, rule, until) records admins who agree on one soft rule (weekly, monthly or payee cap) for one intent digest. Reserve and dispatch accept it only for a Budget refusal of that rule, with two reviewers who are still admins and are not the proposer, before expiry. A digest dispatches at most once, so the waiver is single-use.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "70 pass, 0 fail"
+  }
+ ],
+ "mutationChecks": [
+  "one reviewer enough: killed",
+  "any rule waived: killed",
+  "expiry inclusive: killed",
+  "proposer may review: killed",
+  "waives any refusal, not only Budget: survived, because the three soft checks return no other error today"
+ ],
+ "openItems": [
+  "A reviewer may also be one of the payment's approvers.",
+  "Balance is not checked by the policy contract; insufficient funds fail in the token transfer and roll back. That path was not run on a real host here."
+ ]
+}
