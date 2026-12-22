@@ -6,13 +6,14 @@ pub mod storage;
 use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, Vec};
 
 use crate::storage::{
-    compute_intent_digest, compute_policy_digest, ensure_disjoint, estimate_intent_bytes,
-    estimate_rules_bytes, grant_release, grant_reserve_amount, is_zero_b32, route_is_paused,
-    set_grant_committed, validate_intent_with_backend, validate_proposer_and_grant_with_backend,
-    validate_rules_with_admins, validate_unique_set, BoundIntent, ContractError, Grant,
-    PolicyBackend, Rules, SorobanBackend, StoredGrant, MAX_ADMINS, MAX_ASSET_BYTES,
-    MAX_ATOMIC_I128, MAX_OPERATORS, MAX_RAILS, OUTCOME_ABSENT, OUTCOME_HELD, OUTCOME_VOID,
-    ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY,
+    compute_intent_digest, compute_intent_digest_v2, compute_policy_digest, ensure_disjoint,
+    estimate_intent_bytes, estimate_rules_bytes, grant_release, grant_reserve_amount, is_zero_b32,
+    route_is_paused, set_grant_committed, validate_intent_with_backend,
+    validate_proposer_and_grant_with_backend, validate_rules_with_admins, validate_tail,
+    validate_unique_set, BoundIntent, ContractError, Grant, IntentV2Tail, PolicyBackend, Rules,
+    SorobanBackend, StoredGrant, MAX_ADMINS, MAX_ASSET_BYTES, MAX_ATOMIC_I128, MAX_OPERATORS,
+    MAX_RAILS, OUTCOME_ABSENT, OUTCOME_HELD, OUTCOME_VOID, ROUTE_CCTP_OUT, ROUTE_ITS_OUT,
+    ROUTE_OFT_OUT, SECONDS_PER_DAY,
 };
 
 #[contract]
@@ -135,6 +136,37 @@ impl TreasuryPolicy {
     pub fn dispatch(env: Env, operator: Address, intent: BoundIntent) -> Result<(), ContractError> {
         let mut backend = SorobanBackend::new(&env);
         dispatch::exec_dispatch(&mut backend, operator, intent)
+    }
+
+    pub fn approve_v2(
+        env: Env,
+        admin: Address,
+        intent: BoundIntent,
+        tail: IntentV2Tail,
+        until: u64,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        exec_approve_v2(&mut backend, admin, intent, tail, until)
+    }
+
+    pub fn reserve_v2(
+        env: Env,
+        operator: Address,
+        intent: BoundIntent,
+        tail: IntentV2Tail,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        exec_reserve_v2(&mut backend, operator, intent, tail)
+    }
+
+    pub fn dispatch_v2(
+        env: Env,
+        operator: Address,
+        intent: BoundIntent,
+        tail: IntentV2Tail,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_dispatch_v2(&mut backend, operator, intent, tail)
     }
 
     pub fn void(env: Env, admin: Address, digest: BytesN<32>) -> Result<(), ContractError> {
@@ -312,6 +344,39 @@ pub fn exec_approve<B: PolicyBackend>(
     intent: BoundIntent,
     until: u64,
 ) -> Result<(), ContractError> {
+    approve_inner(backend, admin, intent, until, None)
+}
+
+/// v2: approval is keyed by the `ORBITRA/INTENT/2` digest, so any altered fee, payee, leg,
+/// quote or route commitment needs fresh approvals.
+pub fn exec_approve_v2<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    intent: BoundIntent,
+    tail: IntentV2Tail,
+    until: u64,
+) -> Result<(), ContractError> {
+    approve_inner(backend, admin, intent, until, Some(&tail))
+}
+
+fn bound_digest<B: PolicyBackend>(
+    backend: &B,
+    intent: &BoundIntent,
+    tail: Option<&IntentV2Tail>,
+) -> Result<BytesN<32>, ContractError> {
+    match tail {
+        None => compute_intent_digest(backend.env(), intent),
+        Some(t) => compute_intent_digest_v2(backend.env(), intent, t),
+    }
+}
+
+fn approve_inner<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    intent: BoundIntent,
+    until: u64,
+    tail: Option<&IntentV2Tail>,
+) -> Result<(), ContractError> {
     if !backend.get_admins()?.contains(&admin) {
         return Err(ContractError::Auth);
     }
@@ -347,7 +412,7 @@ pub fn exec_approve<B: PolicyBackend>(
 
     validate_intent_with_backend(backend, &intent, &rules)?;
 
-    let digest = compute_intent_digest(backend.env(), &intent)?;
+    let digest = bound_digest(backend, &intent, tail)?;
     if backend.has_nonce(&intent.nonce)?
         || backend.get_outcome(&digest)? != OUTCOME_ABSENT
         || backend.has_funding_used(&digest)?
@@ -361,6 +426,10 @@ pub fn exec_approve<B: PolicyBackend>(
         return Err(ContractError::Expired);
     }
 
+    if let Some(t) = tail {
+        let rev = backend.rails_rev()?;
+        validate_tail(&intent, t, now, rev)?;
+    }
     validate_proposer_and_grant_with_backend(backend, &intent, now)?;
 
     backend.set_approval(&digest, &admin, until)?;
@@ -412,6 +481,24 @@ pub fn exec_reserve<B: PolicyBackend>(
     operator: Address,
     intent: BoundIntent,
 ) -> Result<(), ContractError> {
+    reserve_inner(backend, operator, intent, None)
+}
+
+pub fn exec_reserve_v2<B: PolicyBackend>(
+    backend: &mut B,
+    operator: Address,
+    intent: BoundIntent,
+    tail: IntentV2Tail,
+) -> Result<(), ContractError> {
+    reserve_inner(backend, operator, intent, Some(&tail))
+}
+
+fn reserve_inner<B: PolicyBackend>(
+    backend: &mut B,
+    operator: Address,
+    intent: BoundIntent,
+    tail: Option<&IntentV2Tail>,
+) -> Result<(), ContractError> {
     if !backend.get_operators()?.contains(&operator) {
         return Err(ContractError::Auth);
     }
@@ -438,7 +525,7 @@ pub fn exec_reserve<B: PolicyBackend>(
 
     validate_intent_with_backend(backend, &intent, &rules)?;
 
-    let digest = compute_intent_digest(backend.env(), &intent)?;
+    let digest = bound_digest(backend, &intent, tail)?;
     if backend.has_nonce(&intent.nonce)?
         || backend.get_outcome(&digest)? != OUTCOME_ABSENT
         || backend.has_funding_used(&digest)?
@@ -461,6 +548,10 @@ pub fn exec_reserve<B: PolicyBackend>(
         return Err(ContractError::Expired);
     }
 
+    if let Some(t) = tail {
+        let rev = backend.rails_rev()?;
+        validate_tail(&intent, t, now, rev)?;
+    }
     validate_proposer_and_grant_with_backend(backend, &intent, now)?;
 
     let mut valid_approvals: u32 = 0;
@@ -507,6 +598,9 @@ pub fn exec_reserve<B: PolicyBackend>(
         set_grant_committed(backend, &intent.grant_id, next)?;
     }
     backend.set_hold(&digest, &intent)?;
+    if let Some(t) = tail {
+        backend.set_hold_v2(&digest, t)?;
+    }
     let rev = backend.rails_rev()?;
     backend.set_hold_rails_rev(&digest, rev)?;
     backend.set_nonce(&nonce, &digest)?;

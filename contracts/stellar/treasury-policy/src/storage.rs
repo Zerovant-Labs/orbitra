@@ -50,6 +50,9 @@ pub const ACTION_TRANSFER: u32 = 0;
 pub const ACTION_REFERENCE_DEPOSIT: u32 = 1;
 
 const DOMAIN_INTENT: &[u8] = b"ORBITRA/INTENT/1\0";
+const DOMAIN_INTENT_V2: &[u8] = b"ORBITRA/INTENT/2\0";
+const DOMAIN_LEGS: &[u8] = b"ORBITRA/LEGS/1\0";
+pub const MAX_LEGS: u32 = 5;
 const DOMAIN_POLICY: &[u8] = b"ORBITRA/POLICY/1\0";
 
 #[contracterror]
@@ -72,6 +75,8 @@ pub enum ContractError {
     Provider = 14,
     Capacity = 15,
     Resource = 16,
+    Leg = 17,
+    Quote = 18,
 }
 
 #[contracttype]
@@ -138,6 +143,48 @@ pub struct BoundIntent {
     pub deadline: u64,
 }
 
+/// One payee leg of an `ORBITRA/INTENT/2` intent (mirrors `orbitra_domain::IntentLeg`).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LegV2 {
+    pub position: u32,
+    pub payee_version_digest: BytesN<32>,
+    pub network: Bytes,
+    /// D-070 typed beneficiary: kind byte + payload (0x01 EVM 20 B, 0x02 Stellar 32 B).
+    pub beneficiary: Bytes,
+    /// 1 = fixed, 2 = bps.
+    pub allocation_kind: u32,
+    pub value: i128,
+    pub minimum: i128,
+    pub action: u32,
+    pub adapter_version_hash: BytesN<32>,
+}
+
+/// The v2 tail of `ORBITRA/INTENT/2`; the v1 body stays in `BoundIntent`.
+/// `source_scale`, `dest_scale`, `sponsor_bps`, `total_fee_bps` are range-checked to u8/u16.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IntentV2Tail {
+    pub policy_authority_epoch: u64,
+    pub route_config_revision: u64,
+    pub source_scale: u32,
+    pub dest_scale: u32,
+    pub vault_identity: BytesN<32>,
+    pub adapter_code_hash: BytesN<32>,
+    pub rule_snapshot: BytesN<32>,
+    pub obligation_commitment: BytesN<32>,
+    pub payee_version_digest: BytesN<32>,
+    pub quote_valid_until: u64,
+    pub max_quote_age: u64,
+    pub provider_fee_ceiling: i128,
+    pub requested_sponsor_fee: i128,
+    pub sponsor_ceiling: i128,
+    pub sponsor_bps: u32,
+    pub total_fee_bps: u32,
+    pub fee_payer_commitment: BytesN<32>,
+    pub legs: Vec<LegV2>,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ApprovalKey {
@@ -180,6 +227,7 @@ pub enum DataKey {
     HoldRails(BytesN<32>),
     Guardians,
     RoutePause,
+    HoldV2(BytesN<32>),
 }
 
 #[contractevent(topics = ["orb1", "Initialized"])]
@@ -360,6 +408,18 @@ pub trait PolicyBackend {
     fn set_hold(&mut self, digest: &BytesN<32>, intent: &BoundIntent) -> Result<(), ContractError>;
     fn get_hold(&mut self, digest: &BytesN<32>) -> Result<Option<BoundIntent>, ContractError>;
     fn remove_hold(&mut self, digest: &BytesN<32>) -> Result<(), ContractError>;
+
+    // v2 tail bound to a hold. Defaults model a backend with no v2 support (legacy).
+    fn set_hold_v2(
+        &mut self,
+        _digest: &BytesN<32>,
+        _tail: &IntentV2Tail,
+    ) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+    fn get_hold_v2(&mut self, _digest: &BytesN<32>) -> Result<Option<IntentV2Tail>, ContractError> {
+        Ok(None)
+    }
 
     // GOV-09: rail code is bound by revision. Defaults model a backend with no rail revisions (legacy).
     fn rails_rev(&self) -> Result<u64, ContractError> {
@@ -679,6 +739,22 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             .persistent()
             .remove(&DataKey::Hold(digest.clone()));
         Ok(())
+    }
+
+    fn set_hold_v2(
+        &mut self,
+        digest: &BytesN<32>,
+        tail: &IntentV2Tail,
+    ) -> Result<(), ContractError> {
+        set_persistent(self.env, &DataKey::HoldV2(digest.clone()), tail);
+        Ok(())
+    }
+
+    fn get_hold_v2(&mut self, digest: &BytesN<32>) -> Result<Option<IntentV2Tail>, ContractError> {
+        Ok(get_persistent::<IntentV2Tail>(
+            self.env,
+            &DataKey::HoldV2(digest.clone()),
+        ))
     }
 
     fn rails_rev(&self) -> Result<u64, ContractError> {
@@ -1372,6 +1448,194 @@ pub fn compute_intent_digest(env: &Env, intent: &BoundIntent) -> Result<BytesN<3
     buf.extend_from_array(&intent.deadline.to_be_bytes());
 
     Ok(env.crypto().sha256(&buf).to_bytes())
+}
+
+fn push_amount_checked(buf: &mut Bytes, v: i128) -> Result<(), ContractError> {
+    if !(0..=MAX_ATOMIC_I128).contains(&v) {
+        return Err(ContractError::Amount);
+    }
+    buf.extend_from_array(&v.to_be_bytes());
+    Ok(())
+}
+
+fn typed_beneficiary_ok(b: &Bytes) -> bool {
+    match b.get(0) {
+        Some(1) => b.len() == 21,
+        Some(2) => b.len() == 33,
+        _ => false,
+    }
+}
+
+/// `ORBITRA/LEGS/1` digest; byte-identical to `orbitra_domain::legs_digest`.
+pub fn compute_legs_digest(env: &Env, legs: &Vec<LegV2>) -> Result<BytesN<32>, ContractError> {
+    let count = u8::try_from(legs.len()).map_err(|_| ContractError::Leg)?;
+    let mut buf = Bytes::new(env);
+    buf.extend_from_slice(DOMAIN_LEGS);
+    buf.push_back(count);
+    for l in legs.iter() {
+        let pos = u8::try_from(l.position).map_err(|_| ContractError::Leg)?;
+        let kind = u8::try_from(l.allocation_kind).map_err(|_| ContractError::Leg)?;
+        if !typed_beneficiary_ok(&l.beneficiary) {
+            return Err(ContractError::Leg);
+        }
+        buf.push_back(pos);
+        buf.extend_from_array(&l.payee_version_digest.to_array());
+        push_len_bytes(&mut buf, &l.network);
+        push_len_bytes(&mut buf, &l.beneficiary);
+        buf.push_back(kind);
+        push_amount_checked(&mut buf, l.value)?;
+        push_amount_checked(&mut buf, l.minimum)?;
+        buf.extend_from_array(&l.action.to_be_bytes());
+        buf.extend_from_array(&l.adapter_version_hash.to_array());
+    }
+    Ok(env.crypto().sha256(&buf).to_bytes())
+}
+
+/// `ORBITRA/INTENT/2` digest; byte-identical to `orbitra_domain::IntentV2::digest_v2`.
+/// Any altered v1 body field, fee, payee, leg, quote or route commitment changes it.
+pub fn compute_intent_digest_v2(
+    env: &Env,
+    intent: &BoundIntent,
+    tail: &IntentV2Tail,
+) -> Result<BytesN<32>, ContractError> {
+    // Same v1 field validation as the v1 digest (amount bounds, non-empty assets).
+    compute_intent_digest(env, intent)?;
+    let source_scale = u8::try_from(tail.source_scale).map_err(|_| ContractError::Amount)?;
+    let dest_scale = u8::try_from(tail.dest_scale).map_err(|_| ContractError::Amount)?;
+    let sponsor_bps = u16::try_from(tail.sponsor_bps).map_err(|_| ContractError::Fee)?;
+    let total_fee_bps = u16::try_from(tail.total_fee_bps).map_err(|_| ContractError::Fee)?;
+
+    let mut buf = Bytes::new(env);
+    buf.extend_from_slice(DOMAIN_INTENT_V2);
+    buf.extend_from_array(&intent.epoch.to_array());
+    buf.extend_from_array(&intent.org.to_array());
+    push_address(&mut buf, &intent.treasury);
+    buf.extend_from_array(&intent.network_hash.to_array());
+    buf.extend_from_array(&intent.version.to_be_bytes());
+    buf.extend_from_array(&intent.policy_hash.to_array());
+    push_address(&mut buf, &intent.proposer);
+    buf.extend_from_array(&intent.grant_id.to_array());
+    buf.extend_from_array(&intent.route.to_be_bytes());
+    buf.extend_from_array(&intent.chain_id.to_be_bytes());
+    push_len_bytes(&mut buf, &intent.source_asset);
+    push_len_bytes(&mut buf, &intent.destination_asset);
+    buf.extend_from_array(&intent.gross.to_be_bytes());
+    buf.extend_from_array(&intent.beneficiary.to_array());
+    buf.extend_from_array(&intent.action.to_be_bytes());
+    buf.extend_from_array(&intent.handler.to_array());
+    buf.extend_from_array(&intent.minimum.to_be_bytes());
+    buf.extend_from_array(&intent.fee_cap.to_be_bytes());
+    buf.extend_from_array(&intent.native_cap.to_be_bytes());
+    buf.extend_from_array(&intent.quote_hash.to_array());
+    buf.extend_from_array(&intent.nonce.to_array());
+    buf.extend_from_array(&intent.deadline.to_be_bytes());
+    buf.extend_from_array(&tail.policy_authority_epoch.to_be_bytes());
+    buf.extend_from_array(&tail.route_config_revision.to_be_bytes());
+    buf.push_back(source_scale);
+    buf.push_back(dest_scale);
+    buf.extend_from_array(&tail.vault_identity.to_array());
+    buf.extend_from_array(&tail.adapter_code_hash.to_array());
+    buf.extend_from_array(&tail.rule_snapshot.to_array());
+    buf.extend_from_array(&tail.obligation_commitment.to_array());
+    buf.extend_from_array(&tail.payee_version_digest.to_array());
+    buf.extend_from_array(&tail.quote_valid_until.to_be_bytes());
+    buf.extend_from_array(&tail.max_quote_age.to_be_bytes());
+    push_amount_checked(&mut buf, tail.provider_fee_ceiling)?;
+    push_amount_checked(&mut buf, tail.requested_sponsor_fee)?;
+    push_amount_checked(&mut buf, tail.sponsor_ceiling)?;
+    buf.extend_from_array(&sponsor_bps.to_be_bytes());
+    buf.extend_from_array(&total_fee_bps.to_be_bytes());
+    buf.extend_from_array(&tail.fee_payer_commitment.to_array());
+    buf.extend_from_array(&compute_legs_digest(env, &tail.legs)?.to_array());
+    Ok(env.crypto().sha256(&buf).to_bytes())
+}
+
+/// Mechanical v2 checks (mirror `IntentV2::deny_reason`): legs, fees, quote freshness, route revision.
+/// `rails_rev` is the current rail-set revision; `route_config_revision` must equal it.
+pub fn validate_tail(
+    intent: &BoundIntent,
+    tail: &IntentV2Tail,
+    now: u64,
+    rails_rev: u64,
+) -> Result<(), ContractError> {
+    if tail.route_config_revision != rails_rev {
+        return Err(ContractError::Route);
+    }
+    let zero = [0u8; 32];
+    let n = tail.legs.len();
+    if n == 0 || n > MAX_LEGS {
+        return Err(ContractError::Leg);
+    }
+    if tail.payee_version_digest.to_array() == zero {
+        return Err(ContractError::Leg);
+    }
+    let (mut bps_sum, mut fixed_sum) = (0i128, 0i128);
+    let mut any_bps = false;
+    for (i, l) in tail.legs.iter().enumerate() {
+        if l.position as usize != i || l.value <= 0 || l.value > MAX_ATOMIC_I128 {
+            return Err(ContractError::Leg);
+        }
+        if l.payee_version_digest.to_array() == zero || !typed_beneficiary_ok(&l.beneficiary) {
+            return Err(ContractError::Leg);
+        }
+        let acc = match l.allocation_kind {
+            1 => &mut fixed_sum,
+            2 => {
+                any_bps = true;
+                &mut bps_sum
+            }
+            _ => return Err(ContractError::Leg),
+        };
+        *acc = acc.checked_add(l.value).ok_or(ContractError::Leg)?;
+    }
+    if n == 1
+        && tail.legs.get(0).map(|l| l.payee_version_digest)
+            != Some(tail.payee_version_digest.clone())
+    {
+        return Err(ContractError::Leg);
+    }
+    if any_bps && bps_sum != 10_000 {
+        return Err(ContractError::Leg);
+    }
+    // Quote freshness: issued = valid_until - max_quote_age; age must not exceed max_quote_age.
+    if now > tail.quote_valid_until || tail.max_quote_age == 0 {
+        return Err(ContractError::Quote);
+    }
+    match tail.quote_valid_until.checked_sub(tail.max_quote_age) {
+        Some(issued) if now.saturating_sub(issued) <= tail.max_quote_age => {}
+        _ => return Err(ContractError::Quote),
+    }
+    let fees = tail
+        .provider_fee_ceiling
+        .checked_add(tail.requested_sponsor_fee)
+        .ok_or(ContractError::Fee)?;
+    let fixed_total = fees.checked_add(fixed_sum).ok_or(ContractError::Fee)?;
+    if fixed_total > intent.gross {
+        return Err(ContractError::Fee);
+    }
+    if intent
+        .minimum
+        .checked_add(fees)
+        .is_none_or(|f| intent.gross < f)
+    {
+        return Err(ContractError::Amount);
+    }
+    if fees > intent.fee_cap || tail.requested_sponsor_fee > tail.sponsor_ceiling {
+        return Err(ContractError::Fee);
+    }
+    let bps_ok = |fee: i128, bps: u32| {
+        fee.checked_mul(10_000)
+            .zip(intent.gross.checked_mul(i128::from(bps)))
+            .is_some_and(|(a, c)| a <= c)
+    };
+    if tail.sponsor_bps > tail.total_fee_bps
+        || tail.total_fee_bps > 10_000
+        || !bps_ok(tail.requested_sponsor_fee, tail.sponsor_bps)
+        || !bps_ok(fees, tail.total_fee_bps)
+    {
+        return Err(ContractError::Fee);
+    }
+    Ok(())
 }
 
 trait BytesN32Ext {
