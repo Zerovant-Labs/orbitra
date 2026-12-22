@@ -59,5 +59,6 @@
     "test": "tests/e01/E01-B.rs a11_set_rails_rejects_guardian_as_rail",
     "verify": "bash scripts/verify-worker.sh E01 exit 0, 19 domain + 16 treasury-policy",
     "fixCommit": "584cf7c"
-  }
+  },
+  "e01fixCorrection": "OPEN GAP (E01fix): IntentV2 binding is domain-level only (crates/domain digest_v2/signable_digest/deny_reason). On-chain dispatch.rs still uses the v1 compute_intent_digest; no on-chain v2 digest exists. Any wording in this record implying on-chain v2 binding is superseded by this note."
 }

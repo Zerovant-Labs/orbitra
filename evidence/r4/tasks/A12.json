@@ -70,5 +70,6 @@
   "reviewFindings": [
     "Independent review: legacy hold (no committed amount) mis-released. Actual defect: committed total is i128, so checked_sub never failed and the total went NEGATIVE (extra allowance), not a State abort. Fixed: grant_release clamps at 0 (storage.rs); test a12_legacy_hold_without_committed_amount_still_voids_and_expires; mutation (remove .max(0)) fails it.",
     "Boundary note: when deadline == grant.until, at now == until dispatch is Expired and exec_expire needs now > deadline, so only admin void works for that one second; clears next second."
-  ]
+  ],
+  "e01fixCorrection": "OPEN GAP (E01fix): IntentV2 binding is domain-level only (crates/domain digest_v2/signable_digest/deny_reason). On-chain dispatch.rs still uses the v1 compute_intent_digest; no on-chain v2 digest exists. Any wording in this record implying on-chain v2 binding is superseded by this note."
 }

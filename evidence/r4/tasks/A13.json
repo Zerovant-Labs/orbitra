@@ -14,14 +14,26 @@
   "fix": "No storage.rs change. Added REL-10 test: HELD hold and grant archive after 100 ledger-days; dispatch, re-reserve and re-delegate fail closed with State; after restore outcome and budget are unchanged, re-reserve and re-delegate give Replay, dispatch succeeds exactly once, second dispatch gives State.",
   "migrationImpact": "none; no storage layout or reader change.",
   "commands": [
-    {"cmd": "cargo test --offline rel_10 (in contracts/stellar/treasury-policy)", "result": "1 passed"},
-    {"cmd": "bash scripts/verify-worker.sh E01", "result": "exit 0; orbitra-treasury-policy executed 21 tests"}
+    {
+      "cmd": "cargo test --offline rel_10 (in contracts/stellar/treasury-policy)",
+      "result": "1 passed"
+    },
+    {
+      "cmd": "bash scripts/verify-worker.sh E01",
+      "result": "exit 0; orbitra-treasury-policy executed 21 tests"
+    }
   ],
-  "unavailable": ["real Soroban archival/restoration on a network (no live calls)", "mutation check of storage.rs TTL code", "peer E08 reproduction and C2 CI on final candidate", "wasm build"],
+  "unavailable": [
+    "real Soroban archival/restoration on a network (no live calls)",
+    "mutation check of storage.rs TTL code",
+    "peer E08 reproduction and C2 CI on final candidate",
+    "wasm build"
+  ],
   "limitations": [
     "Archival is modeled by SimBackend in tests/e01/E01-B.rs; ledger sequence advances without ledger timestamp so policy window stays valid after restore.",
     "restart is modeled as stateless re-invocation over persisted sim state; no indexer restart exercised (E06 scope).",
     "extend_persistent_ttl in storage.rs is not exercised against a real host ledger here."
   ],
-  "rollback": "revert test commit; no runtime change"
+  "rollback": "revert test commit; no runtime change",
+  "e01fixCorrection": "Reviewed in E01fix: no IntentV2 on-chain claim made here; v2 on-chain digest remains an open gap (see E01fix.json)."
 }

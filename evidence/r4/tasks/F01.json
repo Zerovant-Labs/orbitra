@@ -42,7 +42,7 @@
     }
   ],
   "storageRsDecision": "Revised: storage.rs now changed. Reviewer a1fd9acf found rail code unbound; fixed by rails revision binding at dispatch.",
-  "migrationImpact": "v1 BoundIntent digest and storage keys unchanged; v1 approvals stay readable. New MoneyError/IntentError variant AmountUnrepresentable: dust on 7-to-6 routes now reports AMOUNT_UNREPRESENTABLE (was INVALID_AMOUNT); three existing dust assertions in E01-A.rs updated accordingly. API/SDK callers that matched INVALID_AMOUNT for dust must accept the new code (wire ErrorCode already has it). Rails revision: new instance key RailsRev (absent=0) and persistent HoldRails(digest). Holds without a recorded revision stay readable; at dispatch a legacy hold is allowed only while rails revision is 0, else rejected with Route (fail closed). Trait methods have defaults, so other backends keep legacy behaviour.",
+  "migrationImpact": "v1 BoundIntent digest and storage keys unchanged; v1 approvals stay readable. New MoneyError/IntentError variant AmountUnrepresentable: dust on 7-to-6 routes now reports AMOUNT_UNREPRESENTABLE (was INVALID_AMOUNT); three existing dust assertions in E01-A.rs updated accordingly. API/SDK callers that matched INVALID_AMOUNT for dust must accept the new code (wire ErrorCode already has it). Rails revision: new instance key RailsRev (absent=0) and persistent HoldRails(digest). Holds without a recorded revision stay readable; at dispatch a legacy hold is allowed only while rails revision is 0, else rejected with Route (fail closed). Read-only trait methods keep legacy defaults; mutators set_guardians, set_route_pause_mask, bump_rails_rev, set_hold_rails_rev now default to Err(State) (E01fix) so unimplemented backends fail loudly.",
   "unavailable": [
     "Docker daemon",
     "Stellar CLI",
@@ -53,16 +53,17 @@
     "peer E08 review",
     "IntentV2 is not yet re-exported from crates/domain/src/lib.rs (outside packet); tests use crate::intent paths",
     "v2_tests use a minimal JSON reader because orbitra-domain has no serde_json dependency",
-    "deny_reason reports position holes as INVALID_REQUEST, digest_v2 does not (golden altered-leg-order must hash)",
     "contract dispatch does not yet verify the v2 digest on-chain; v2 binding is enforced via the v1 digest on-chain plus off-chain v2 digest until a later task wires it",
     "v2 digest on-chain wiring (adapterVersionHash, routeConfigRevision) still deferred",
     "IntentV2 re-export from crates/domain/src/lib.rs",
     "peer E08 review",
-    "Docker, Stellar CLI, separate-session reproduction unavailable"
+    "Docker, Stellar CLI, separate-session reproduction unavailable",
+    "deny_reason checks position order; digest_v2 does not (golden altered-leg-order must hash); use IntentV2::signable_digest for signing (E01fix)"
   ],
   "knownOutsideFailures": [
     "e06_c t025 with slot ORBITRA_ORIGIN",
     "e06_a t_020 until F06 merges"
   ],
-  "exception": "L0 extended F01 write list with treasury-policy lib.rs, dispatch.rs and tests/e01/E01-B.rs (recorded) to close the rail-code gap."
+  "exception": "L0 extended F01 write list with treasury-policy lib.rs, dispatch.rs and tests/e01/E01-B.rs (recorded) to close the rail-code gap.",
+  "e01fixCorrection": "OPEN GAP (E01fix): IntentV2 binding is domain-level only (crates/domain digest_v2/signable_digest/deny_reason). On-chain dispatch.rs still uses the v1 compute_intent_digest; no on-chain v2 digest exists. Any wording in this record implying on-chain v2 binding is superseded by this note."
 }

@@ -62,6 +62,10 @@ struct IsolatedBackend {
     fail_rail: bool,
     rail_calls: StdVec<(Address, BytesN<32>)>,
     events: StdVec<&'static str>,
+    rails_rev: u64,
+    guardians: Option<Vec<Address>>,
+    route_mask: u32,
+    hold_rails: BTreeMap<[u8; 32], u64>,
 }
 
 impl IsolatedBackend {
@@ -106,6 +110,10 @@ impl IsolatedBackend {
             fail_rail: false,
             rail_calls: StdVec::new(),
             events: StdVec::new(),
+            rails_rev: 0,
+            guardians: None,
+            route_mask: 0,
+            hold_rails: BTreeMap::new(),
         }
     }
 }
@@ -267,6 +275,37 @@ impl PolicyBackend for IsolatedBackend {
     }
     fn remove_hold(&mut self, digest: &BytesN<32>) -> Result<(), ContractError> {
         self.holds.remove(&digest.to_array());
+        Ok(())
+    }
+    fn get_guardians(&self) -> Result<Vec<Address>, ContractError> {
+        Ok(self
+            .guardians
+            .clone()
+            .unwrap_or_else(|| Vec::new(&self.env)))
+    }
+    fn set_guardians(&mut self, guardians: &Vec<Address>) -> Result<(), ContractError> {
+        self.guardians = Some(guardians.clone());
+        Ok(())
+    }
+    fn route_pause_mask(&self) -> Result<u32, ContractError> {
+        Ok(self.route_mask)
+    }
+    fn set_route_pause_mask(&mut self, mask: u32) -> Result<(), ContractError> {
+        self.route_mask = mask;
+        Ok(())
+    }
+    fn rails_rev(&self) -> Result<u64, ContractError> {
+        Ok(self.rails_rev)
+    }
+    fn bump_rails_rev(&mut self) -> Result<(), ContractError> {
+        self.rails_rev += 1;
+        Ok(())
+    }
+    fn get_hold_rails_rev(&mut self, digest: &BytesN<32>) -> Result<Option<u64>, ContractError> {
+        Ok(self.hold_rails.get(&digest.to_array()).copied())
+    }
+    fn set_hold_rails_rev(&mut self, digest: &BytesN<32>, rev: u64) -> Result<(), ContractError> {
+        self.hold_rails.insert(digest.to_array(), rev);
         Ok(())
     }
     fn has_nonce(&mut self, nonce: &BytesN<32>) -> Result<bool, ContractError> {
