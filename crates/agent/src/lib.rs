@@ -1797,3 +1797,39 @@ pub mod department {
         }
     }
 }
+
+/// R4 AGT-12: the only autonomous defense is a preauthorized route freeze for a named trigger within TTL.
+pub mod defense {
+    use super::PlannerError;
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Grant {
+        pub route: String,
+        pub trigger: String,
+        pub granted_at_secs: u64,
+        pub ttl_secs: u64,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub enum Action {
+        FreezeRoute { route: String, trigger: String },
+        Payout,
+        Unpause,
+        ChangeOwnMandate,
+    }
+
+    pub fn authorize(g: &Grant, a: &Action, now_secs: u64) -> Result<(), PlannerError> {
+        match a {
+            Action::FreezeRoute { route, trigger } => {
+                if *route != g.route || *trigger != g.trigger {
+                    return Err(PlannerError::policy_denied("Freeze route or trigger not preauthorized."));
+                }
+                if now_secs < g.granted_at_secs || now_secs - g.granted_at_secs >= g.ttl_secs {
+                    return Err(PlannerError::policy_denied("Defense grant expired."));
+                }
+                Ok(())
+            }
+            _ => Err(PlannerError::policy_denied("Action is outside preauthorized defense.")),
+        }
+    }
+}

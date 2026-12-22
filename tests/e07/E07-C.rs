@@ -904,3 +904,30 @@ mod agt08 {
         assert!(b.release("101").is_err());
     }
 }
+
+mod agt12 {
+    use orbitra_agent::defense::{authorize, Action, Grant};
+
+    fn g() -> Grant {
+        Grant { route: "r1".into(), trigger: "provider_degraded".into(), granted_at_secs: 100, ttl_secs: 60 }
+    }
+    fn freeze(r: &str, t: &str) -> Action {
+        Action::FreezeRoute { route: r.into(), trigger: t.into() }
+    }
+
+    #[test]
+    fn agt_12_named_freeze_within_ttl_only() {
+        assert!(authorize(&g(), &freeze("r1", "provider_degraded"), 159).is_ok());
+        assert!(authorize(&g(), &freeze("r1", "provider_degraded"), 160).is_err());
+        assert!(authorize(&g(), &freeze("r1", "provider_degraded"), 99).is_err());
+        assert!(authorize(&g(), &freeze("r2", "provider_degraded"), 120).is_err());
+        assert!(authorize(&g(), &freeze("r1", "other"), 120).is_err());
+    }
+
+    #[test]
+    fn agt_12_payout_unpause_and_self_grant_rejected() {
+        for a in [Action::Payout, Action::Unpause, Action::ChangeOwnMandate] {
+            assert!(authorize(&g(), &a, 120).is_err());
+        }
+    }
+}
