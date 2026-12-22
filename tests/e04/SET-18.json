@@ -1,0 +1,80 @@
+{
+ "synthetic": true,
+ "note": "model of documented design, not provider observation; local only, no live proof",
+ "oft": {
+  "ok": {
+   "events": [
+    "SourceSend(escrow lock)",
+    "PacketSent",
+    "PacketVerified",
+    "lzReceive credit"
+   ],
+   "escrow": 10000000,
+   "dstCredit": 10000000,
+   "recovery": {
+    "retrySamePayload": false,
+    "retryPayee": "fixed beneficiary in payload",
+    "orbitraClaim": false,
+    "clearOrSkip": "burns packet; escrow stays locked, no refund",
+    "refundToSource": false
+   }
+  },
+  "failed": {
+   "events": [
+    "SourceSend(escrow lock)",
+    "PacketSent",
+    "PacketVerified",
+    "lzReceive reverts (e.g. beneficiary cannot receive)"
+   ],
+   "escrow": 10000000,
+   "dstCredit": 0,
+   "recovery": {
+    "retrySamePayload": true,
+    "retryPayee": "fixed beneficiary in payload",
+    "orbitraClaim": false,
+    "clearOrSkip": "burns packet; escrow stays locked, no refund",
+    "refundToSource": false
+   }
+  },
+  "verdict": "no-go"
+ },
+ "its": {
+  "ok": {
+   "events": [
+    "interchain_transfer(source burn)",
+    "gateway approve",
+    "ITS execute mint"
+   ],
+   "srcBurned": 10000000,
+   "dstCredit": 10000000,
+   "recovery": {
+    "retrySamePayload": false,
+    "retryPayee": "fixed receiver in payload",
+    "orbitraClaim": false,
+    "refundToSource": false,
+    "dataReceiverPath": "executeWithInterchainToken to an Orbitra contract could isolate funds, but H route uses no data: unproven"
+   }
+  },
+  "failed": {
+   "events": [
+    "interchain_transfer(source burn)",
+    "gateway approve",
+    "ITS execute reverts (e.g. flow limit / receiver)"
+   ],
+   "srcBurned": 10000000,
+   "dstCredit": 0,
+   "recovery": {
+    "retrySamePayload": true,
+    "retryPayee": "fixed receiver in payload",
+    "orbitraClaim": false,
+    "refundToSource": false,
+    "dataReceiverPath": "executeWithInterchainToken to an Orbitra contract could isolate funds, but H route uses no data: unproven"
+   }
+  },
+  "verdict": "no-go"
+ },
+ "controls": {
+  "oft_recovery_ui": "hidden",
+  "its_recovery_ui": "hidden"
+ }
+}
