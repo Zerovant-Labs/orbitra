@@ -370,7 +370,8 @@ pub enum FundingDecision {
     Blocked,
 }
 
-/// Evaluate funding threshold at `now`. Unwinds Committed commitments exactly once on miss;
+/// Evaluate funding threshold at `now`. Only confirmed commitments can trigger dispatch. While an
+/// unknown submission could still complete the threshold, the decision stays pending. Unwinds Committed commitments exactly once on miss;
 /// Unknown and already-Unwound entries are untouched, so repeat calls are no-ops.
 pub fn evaluate_funding(
     asset: &str,
@@ -379,16 +380,18 @@ pub fn evaluate_funding(
     deadline: u64,
     now: u64,
 ) -> (FundingDecision, Vec<RefundEvent>) {
-    // Unknown submissions may still land, so they count toward funding.
-    let funded: u128 = commitments
-        .iter()
-        .filter(|c| c.2 != CommitmentState::Unwound)
-        .map(|c| c.1)
-        .sum();
-    if funded >= threshold {
+    let sum = |state: CommitmentState| {
+        commitments
+            .iter()
+            .filter(|c| c.2 == state)
+            .fold(0u128, |total, c| total.saturating_add(c.1))
+    };
+    let confirmed = sum(CommitmentState::Committed);
+    let possible = confirmed.saturating_add(sum(CommitmentState::SubmissionUnknown));
+    if confirmed >= threshold {
         return (FundingDecision::Dispatch, vec![]);
     }
-    if now < deadline {
+    if now < deadline || possible >= threshold {
         return (FundingDecision::Pending, vec![]);
     }
     let mut events = Vec::new();

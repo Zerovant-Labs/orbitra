@@ -1207,6 +1207,15 @@ mod liq {
             FundingDecision::Dispatch
         );
         assert_eq!(ok[0].2, Committed);
+        // 60 confirmed + 40 unknown is not funded, before or after the deadline, and nothing unwinds.
+        let mut maybe = vec![
+            ("a".to_string(), 60u128, Committed),
+            ("b".to_string(), 40, SubmissionUnknown),
+        ];
+        for now in [49, 50] {
+            let (d, ev) = evaluate_funding("USDC", &mut maybe, 100, 50, now);
+            assert_eq!((d, ev.len()), (FundingDecision::Pending, 0));
+        }
     }
 }
 
@@ -1287,6 +1296,24 @@ mod plans {
         legs.extend(two());
         assert_eq!(allocate_legs(101, &legs).unwrap(), vec![11, 54, 36]);
         assert_eq!(allocate_legs(10, &legs), Err(PlanError::FixedExceedsNet));
+        // Leftover atoms go to the largest remainder, ties to the earliest leg.
+        let half = [
+            leg("a", LegAmount::Bps(5000)),
+            leg("b", LegAmount::Bps(5000)),
+        ];
+        assert_eq!(allocate_legs(11, &half).unwrap(), vec![6, 5]);
+        let skew = [
+            leg("a", LegAmount::Bps(1000)),
+            leg("b", LegAmount::Bps(9000)),
+        ];
+        assert_eq!(allocate_legs(19, &skew).unwrap(), vec![2, 17]);
+        // A fully fixed plan must use the net exactly.
+        let fixed = [leg("a", LegAmount::Fixed(60))];
+        assert_eq!(allocate_legs(60, &fixed).unwrap(), vec![60]);
+        assert_eq!(
+            allocate_legs(100, &fixed),
+            Err(PlanError::ResidualUnallocated(40))
+        );
         let bad = vec![
             leg("a", LegAmount::Bps(6000)),
             leg("b", LegAmount::Bps(3999)),
