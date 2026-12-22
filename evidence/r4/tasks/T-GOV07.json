@@ -28,7 +28,7 @@
   },
   {
    "cmd": "bash scripts/verify-worker.sh E01",
-   "result": "see commit; run after commit"
+   "result": "PASS (re-run on final HEAD: orbitra-domain 21, orbitra-treasury-policy 48 tests)"
   }
  ],
  "mutationChecks": [
