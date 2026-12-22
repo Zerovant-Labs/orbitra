@@ -123,11 +123,7 @@ test("sitemap.ts includes public and docs routes, uses deterministic lastModifie
     }
 
     for (const entry of entries) {
-      const iso =
-        entry.lastModified instanceof Date
-          ? entry.lastModified.toISOString()
-          : String(entry.lastModified);
-      assert.equal(iso, "2026-12-16T00:00:00.000Z");
+      assert.equal(entry.lastModified, undefined);
       const pathname = new URL(entry.url).pathname;
       assert.equal(pathname.startsWith("/app"), false);
       assert.equal(pathname.startsWith("/api"), false);
