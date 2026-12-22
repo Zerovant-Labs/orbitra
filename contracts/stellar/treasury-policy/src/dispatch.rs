@@ -1,8 +1,9 @@
 use crate::storage::{
-    pool_committed, roll_sum, PoolDef, RollEntry, MAX_ADMINS, MAX_POOLS, MAX_POOL_MEMBERS,
-    MAX_ROLL_ENTRIES, ROLL_WINDOW_SECS,
+    payee_check, payee_groups, payee_slot, pool_committed, roll_sum, typed_beneficiary_ok, Limits,
+    PoolDef, RollEntry, MAX_ADMINS, MAX_ATOMIC_I128, MAX_PAYEE_ALIASES, MAX_PAYEE_GROUPS,
+    MAX_POOLS, MAX_POOL_MEMBERS, MAX_ROLL_ENTRIES, ROLL_WINDOW_SECS,
 };
-use soroban_sdk::{Address, Bytes, BytesN, Vec};
+use soroban_sdk::{xdr::ToXdr, Address, Bytes, BytesN, Vec};
 
 use crate::storage::{
     asset_is_paused, asset_key_is_canonical, compute_cfg_digest, compute_intent_digest,
@@ -220,6 +221,65 @@ pub fn exec_set_pool<B: PolicyBackend>(
     next.push_back(PoolDef { id, cap, members });
     backend.set_pools(&next)?;
     backend.extend_instance_ttl();
+    Ok(())
+}
+
+pub const CFG_ACTION_SET_LIMITS: u32 = 6;
+
+/// The digest the admin quorum signs for `exec_set_limits`.
+pub fn limits_digest<B: PolicyBackend>(
+    backend: &B,
+    limits: &Limits,
+) -> Result<BytesN<32>, ContractError> {
+    let env = backend.env();
+    let payload = env.crypto().sha256(&limits.clone().to_xdr(env)).to_bytes();
+    cfg_digest_for(backend, CFG_ACTION_SET_LIMITS, &payload)
+}
+
+/// GOV-14: replace the extra limits. Any change needs the quorum, because regrouping aliases can
+/// widen a cap without changing a number.
+pub fn exec_set_limits<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    limits: Limits,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    validate_limits(&limits)?;
+    let digest = limits_digest(backend, &limits)?;
+    cfg_quorum_check(backend, &digest)?;
+    backend.set_limits(&limits)?;
+    backend.bump_cfg_seq()?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+fn validate_limits(l: &Limits) -> Result<(), ContractError> {
+    if !(0..=MAX_ATOMIC_I128).contains(&l.payee_cap) {
+        return Err(ContractError::Amount);
+    }
+    if l.groups.len() > MAX_PAYEE_GROUPS || (l.payee_cap > 0 && l.groups.is_empty()) {
+        return Err(ContractError::Recipient);
+    }
+    for (i, g) in l.groups.iter().enumerate() {
+        if is_zero_b32(&g.id) || g.aliases.is_empty() || g.aliases.len() > MAX_PAYEE_ALIASES {
+            return Err(ContractError::Recipient);
+        }
+        for (j, a) in g.aliases.iter().enumerate() {
+            let repeated = g.aliases.iter().skip(j + 1).any(|b| b == a);
+            if repeated || !typed_beneficiary_ok(&a) {
+                return Err(ContractError::Recipient);
+            }
+        }
+        // One alias belongs to one identity.
+        for other in l.groups.iter().skip(i + 1) {
+            if other.id == g.id || g.aliases.iter().any(|a| other.aliases.contains(&a)) {
+                return Err(ContractError::Recipient);
+            }
+        }
+    }
     Ok(())
 }
 
@@ -767,6 +827,18 @@ fn dispatch_inner<B: PolicyBackend>(
         });
         roll_after = Some(log);
     }
+
+    // GOV-14: the hold already charged its groups; a cap lowered since then blocks dispatch.
+    // A payee moved to a group this hold never charged also blocks.
+    let payees = payee_groups(backend, &intent, tail)?;
+    let charged = backend.get_hold_charges(&digest)?;
+    if payees
+        .iter()
+        .any(|id| !charged.contains(payee_slot(backend, &id)))
+    {
+        return Err(ContractError::Recipient);
+    }
+    payee_check(backend, &payees, 0)?;
 
     let lifetime = backend.get_lifetime(&asset)?;
     let new_lifetime = lifetime

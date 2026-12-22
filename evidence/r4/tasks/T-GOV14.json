@@ -1,0 +1,34 @@
+{
+ "task": "T-GOV14",
+ "mode": "LOCAL",
+ "branch": "work/E01b/g1",
+ "status": "local only, TRIAL pending, no live proof",
+ "deferred": "development stage, external verification pending",
+ "liveProof": false,
+ "unavailable": [
+  "TRIAL gate",
+  "separate reproduction by peer E08",
+  "C2 CI on final candidate",
+  "live/testnet proof"
+ ],
+ "assertion": "Aliases map to one verified supplier identity. Two 60 payments exceed 100 aggregate. Missing identity blocks beneficiary-dependent approval.",
+ "design": "New quorum-gated Limits config (set_limits, limits, payee_committed). Each payee group holds up to 4 typed aliases; one alias belongs to one group. With payee_cap > 0, approve, reserve and dispatch refuse a payee without a group, and held plus dispatched gross per group stays within the cap for the life of the group. Each hold records the pool and payee slots it charged, so a release returns capacity only there. This also closes the review finding that voiding a hold made before a pool existed freed that pool.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "55 pass, 0 fail"
+  }
+ ],
+ "mutationChecks": [
+  "payee cap ignored: killed",
+  "uncharged payee allowed at dispatch: killed",
+  "release skipped: killed",
+  "limits quorum skipped: killed",
+  "alias in two groups: killed"
+ ],
+ "openItems": [
+  "The cap is lifetime, not per window; raising it needs the quorum.",
+  "A multi-leg plan charges its whole gross to each supplier it pays (over-counts).",
+  "The contract trusts the admin quorum that aliases belong to the supplier; identity verification is off-chain."
+ ]
+}

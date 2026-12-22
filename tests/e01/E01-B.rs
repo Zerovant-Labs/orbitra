@@ -9,7 +9,7 @@ use crate::dispatch::{
     exec_pause_asset, exec_rotate_admins, exec_unpause_asset, CFG_ACTION_ROTATE_ADMINS,
 };
 use crate::dispatch::{exec_pin_wasm, exec_upgrade, exec_upgrade_bound, upgrade_digest};
-use crate::dispatch::{exec_set_pool, exec_set_rolling};
+use crate::dispatch::{exec_set_limits, exec_set_pool, exec_set_rolling, limits_digest};
 use crate::exec_release_stale;
 use crate::storage::{
     address_strkey_bytes, compute_intent_digest, compute_intent_digest_v2, compute_policy_digest,
@@ -21,7 +21,9 @@ use crate::storage::{
     ROUTE_CCTP_IN, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SEPOLIA_CHAIN_ID,
     TTL_EXTEND_TO_LEDGERS, TTL_THRESHOLD_LEDGERS,
 };
-use crate::storage::{pool_status, rules_loosen, PoolDef, RollEntry};
+use crate::storage::{
+    payee_committed, pool_status, rules_loosen, Limits, PayeeGroup, PoolDef, RollEntry,
+};
 use crate::{
     exec_activate, exec_approve, exec_approve_funding, exec_approve_v2, exec_budget,
     exec_constructor, exec_delegate, exec_expire, exec_outcome, exec_policy, exec_reserve,
@@ -162,6 +164,8 @@ impl SimKey {
             | DataKey::Pools
             | DataKey::RollOn
             | DataKey::RollLog
+            | DataKey::Limits
+            | DataKey::HoldCharges(_)
             | DataKey::PrevWasm => panic!("instance keys are not stored in persistent storage"),
         }
     }
@@ -298,6 +302,8 @@ struct SimBackend {
     pools: Option<Vec<PoolDef>>,
     roll_on: bool,
     roll_log: Option<Vec<RollEntry>>,
+    limits: Option<Limits>,
+    hold_charges: BTreeMap<[u8; 32], Vec<Bytes>>,
     hold_rails: BTreeMap<[u8; 32], u64>,
     epoch: Option<BytesN<32>>,
     current_version: u32,
@@ -342,6 +348,8 @@ impl SimBackend {
             pools: None,
             roll_on: false,
             roll_log: None,
+            limits: None,
+            hold_charges: BTreeMap::new(),
             hold_rails: BTreeMap::new(),
             epoch: None,
             current_version: 0,
@@ -775,6 +783,32 @@ impl PolicyBackend for SimBackend {
 
     fn set_pools(&mut self, pools: &Vec<PoolDef>) -> Result<(), ContractError> {
         self.pools = Some(pools.clone());
+        Ok(())
+    }
+
+    fn get_limits(&self) -> Result<Option<Limits>, ContractError> {
+        Ok(self.limits.clone())
+    }
+
+    fn set_limits(&mut self, limits: &Limits) -> Result<(), ContractError> {
+        self.limits = Some(limits.clone());
+        Ok(())
+    }
+
+    fn get_hold_charges(&mut self, digest: &BytesN<32>) -> Result<Vec<Bytes>, ContractError> {
+        Ok(self
+            .hold_charges
+            .get(&digest.to_array())
+            .cloned()
+            .unwrap_or_else(|| Vec::new(&self.env)))
+    }
+
+    fn set_hold_charges(
+        &mut self,
+        digest: &BytesN<32>,
+        slots: &Vec<Bytes>,
+    ) -> Result<(), ContractError> {
+        self.hold_charges.insert(digest.to_array(), slots.clone());
         Ok(())
     }
 
@@ -3852,4 +3886,191 @@ fn gov_12_disabling_the_window_needs_the_quorum_once_configured() {
         Err(ContractError::Auth)
     );
     assert!(f.backend.rolling_on().unwrap());
+}
+
+/// A hold made before its proposer joined a pool must not give that pool capacity it never took.
+#[test]
+fn gov_11_release_of_an_uncharged_hold_does_not_free_the_pool() {
+    let mut f = setup_fixture(1, 500_000_000, 2_000_000_000, 2_000_000_000);
+    let early = hold_at(&mut f, 180, 400_000_000).unwrap();
+    let pool = pool_id(&f, 0xD1);
+    let members = Vec::from_array(&f.env, [f.operator1.clone()]);
+    exec_set_pool(
+        &mut f.backend,
+        f.admin1.clone(),
+        pool.clone(),
+        400_000_000,
+        members,
+    )
+    .unwrap();
+    hold_at(&mut f, 181, 400_000_000).unwrap();
+    let d = compute_intent_digest(&f.env, &early).unwrap();
+    exec_void(&mut f.backend, f.admin1.clone(), d).unwrap();
+    assert_eq!(pool_status(&mut f.backend, &pool).unwrap().1, 400_000_000);
+    assert_eq!(
+        hold_at(&mut f, 182, 400_000_000).err(),
+        Some(ContractError::Budget)
+    );
+}
+
+// GOV-14: payments to every alias of one supplier share one cap.
+fn evm_alias(f: &Fixture, raw: &[u8; 20]) -> Bytes {
+    let mut b = Bytes::from_array(&f.env, &[1u8]);
+    b.extend_from_array(raw);
+    b
+}
+
+fn payee_limits(f: &Fixture, cap: i128, aliases: &[[u8; 20]]) -> Limits {
+    let mut list = Vec::new(&f.env);
+    for a in aliases {
+        list.push_back(evm_alias(f, a));
+    }
+    Limits {
+        payee_cap: cap,
+        groups: Vec::from_array(
+            &f.env,
+            [PayeeGroup {
+                id: BytesN::from_array(&f.env, &[0xE1; 32]),
+                aliases: list,
+            }],
+        ),
+    }
+}
+
+fn apply_limits(f: &mut Fixture, limits: &Limits) -> Result<(), ContractError> {
+    let d = limits_digest(&f.backend, limits)?;
+    let until = f.backend.timestamp + 3_600;
+    exec_cfg_approve(&mut f.backend, f.admin1.clone(), d, until)?;
+    exec_set_limits(&mut f.backend, f.admin1.clone(), limits.clone())
+}
+
+fn pay(
+    f: &mut Fixture,
+    nonce: u8,
+    gross: i128,
+    to: [u8; 20],
+) -> Result<BoundIntent, ContractError> {
+    let deadline = f.backend.timestamp + 120;
+    let mut i = make_intent(f, nonce, gross, deadline);
+    i.beneficiary = BytesN::from_array(&f.env, &to);
+    call_approve(&mut f.backend, f.admin1.clone(), i.clone(), deadline)?;
+    call_reserve(&mut f.backend, f.operator1.clone(), i.clone())?;
+    Ok(i)
+}
+
+#[test]
+fn gov_14_two_aliases_of_one_supplier_share_the_cap() {
+    let mut f = setup_fixture(1, 1_000_000_000, 5_000_000_000, 5_000_000_000);
+    let (b1, b2) = (f.ben1, f.ben2);
+    let limits = payee_limits(&f, 1_000_000_000, &[b1, b2]);
+    apply_limits(&mut f, &limits).unwrap();
+    let id = limits.groups.get(0).unwrap().id;
+
+    // 60 to one alias, then 60 to the other: 120 > 100.
+    let first = pay(&mut f, 190, 600_000_000, b1).unwrap();
+    assert_eq!(
+        pay(&mut f, 191, 600_000_000, b2).err(),
+        Some(ContractError::Budget)
+    );
+    // Exactly the remainder fits; dispatch keeps it counted, void returns it once.
+    let second = pay(&mut f, 192, 400_000_000, b2).unwrap();
+    exec_dispatch(&mut f.backend, f.operator1.clone(), first).unwrap();
+    assert_eq!(payee_committed(&f.backend, &id).unwrap(), 1_000_000_000);
+    let d = compute_intent_digest(&f.env, &second).unwrap();
+    exec_void(&mut f.backend, f.admin1.clone(), d.clone()).unwrap();
+    assert_eq!(
+        exec_void(&mut f.backend, f.admin1.clone(), d),
+        Err(ContractError::State)
+    );
+    assert_eq!(payee_committed(&f.backend, &id).unwrap(), 600_000_000);
+}
+
+#[test]
+fn gov_14_unmapped_payee_blocks_approval_reserve_and_dispatch() {
+    let mut f = setup_fixture(1, 1_000_000_000, 5_000_000_000, 5_000_000_000);
+    let (b1, b2) = (f.ben1, f.ben2);
+    // Held before the cap exists: dispatch must refuse it once its payee needs an identity.
+    let early = pay(&mut f, 193, 100_000_000, b2).unwrap();
+    // Mapped now, but this hold never charged the group.
+    let uncharged = pay(&mut f, 196, 100_000_000, b1).unwrap();
+    let limits = payee_limits(&f, 1_000_000_000, &[b1]);
+    apply_limits(&mut f, &limits).unwrap();
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), early),
+        Err(ContractError::Recipient)
+    );
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), uncharged),
+        Err(ContractError::Recipient)
+    );
+    let deadline = NOW_TS + 120;
+    let mut i = make_intent(&f, 194, 100_000_000, deadline);
+    i.beneficiary = BytesN::from_array(&f.env, &b2);
+    assert_eq!(
+        call_approve(&mut f.backend, f.admin1.clone(), i, deadline),
+        Err(ContractError::Recipient)
+    );
+}
+
+#[test]
+fn gov_14_split_legs_charge_each_supplier_and_lowered_cap_blocks_dispatch() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let b1 = f.ben1;
+    let limits = payee_limits(&f, 25_000_000, &[b1]);
+    apply_limits(&mut f, &limits).unwrap();
+    let id = limits.groups.get(0).unwrap().id;
+    let (intent, tail) = v2_approved_held(&mut f, 195);
+    assert_eq!(payee_committed(&f.backend, &id).unwrap(), 10_000_000);
+
+    let mut unknown = tail.clone();
+    let mut leg = unknown.legs.get(0).unwrap();
+    leg.beneficiary = evm_alias(&f, &[0x99; 20]);
+    unknown.legs.set(0, leg);
+    assert_eq!(
+        crate::storage::payee_groups(&f.backend, &intent, Some(&unknown)),
+        Err(ContractError::Recipient)
+    );
+
+    let lower = payee_limits(&f, 9_999_999, &[b1]);
+    apply_limits(&mut f, &lower).unwrap();
+    assert_eq!(
+        exec_dispatch_v2(&mut f.backend, f.operator1.clone(), intent, tail),
+        Err(ContractError::Budget)
+    );
+}
+
+#[test]
+fn gov_14_limits_need_the_quorum_and_one_identity_per_alias() {
+    let (mut f, _) = gov02_setup();
+    let (b1, b2) = (f.ben1, f.ben2);
+    let good = payee_limits(&f, 1_000, &[b1]);
+    // One of two admins is not enough, and a signature for other limits does not count.
+    assert_eq!(apply_limits(&mut f, &good), Err(ContractError::Auth));
+    let d = limits_digest(&f.backend, &good).unwrap();
+    exec_cfg_approve(&mut f.backend, f.admin2.clone(), d, NOW_TS + 3_600).unwrap();
+    let wider = payee_limits(&f, 1_001, &[b1]);
+    assert_eq!(
+        exec_set_limits(&mut f.backend, f.admin1.clone(), wider),
+        Err(ContractError::Auth)
+    );
+    exec_set_limits(&mut f.backend, f.admin1.clone(), good.clone()).unwrap();
+    // Single use.
+    assert_eq!(
+        exec_set_limits(&mut f.backend, f.admin1.clone(), good.clone()),
+        Err(ContractError::Auth)
+    );
+
+    let mut shared = payee_limits(&f, 1_000, &[b1, b2]);
+    shared.groups.push_back(PayeeGroup {
+        id: BytesN::from_array(&f.env, &[0xE2; 32]),
+        aliases: Vec::from_array(&f.env, [evm_alias(&f, &b2)]),
+    });
+    let mut none = good.clone();
+    none.groups = Vec::new(&f.env);
+    for bad in [payee_limits(&f, 1_000, &[b1, b1]), shared, none] {
+        assert_eq!(
+            exec_set_limits(&mut f.backend, f.admin1.clone(), bad),
+            Err(ContractError::Recipient)
+        );
+    }
 }
