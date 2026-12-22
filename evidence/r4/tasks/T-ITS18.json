@@ -1,0 +1,15 @@
+{
+ "task": "T-ITS18",
+ "mode": "LOCAL",
+ "note": "local only, TRIAL pending, no live proof",
+ "lane": "E05",
+ "case": "SET-18 (ITS)",
+ "verdict": "no-go",
+ "commands": [
+  {"cmd": "python3 -m json.tool tests/e05/ITS18.json", "result": "valid"},
+  {"cmd": "bash scripts/verify-worker.sh E05", "result": "passed"}
+ ],
+ "method": "synthetic python model of ITS custody; vectors tests/e05/ITS18.json; doc docs/research/ITS18.md",
+ "unavailable": ["independent review", "integrated proof", "live", "destination escrow receiver contract (does not exist)"],
+ "migration": "docs/data only, none"
+}
