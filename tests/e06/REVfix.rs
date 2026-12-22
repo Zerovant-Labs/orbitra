@@ -48,3 +48,46 @@ async fn live_pg_revfix_narrowed_member_cannot_write_even_from_another_instance(
     let (st, v) = e.post(&e.staff, "/forecasts", json!({})).await;
     assert_eq!(st, 403, "{v}");
 }
+
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_revfix_supplier_holds_are_shared_between_instances() {
+    let a = env(0xe5).await;
+    let (sid, pid) = a.supplier().await;
+    let inv = a.invoice(&sid, "RF-1", "100").await;
+    assert_eq!(a.invoice_count().await, 1); // loaded here
+    let b = env(0xe5).await;
+    let hold = |n: &str| {
+        json!({"payeeId": pid, "legId": format!("0x{}", n.repeat(32)),
+               "factId": format!("0x{}", n.repeat(32)), "amount": "100"})
+    };
+    let path = format!("/invoices/{inv}/allocations");
+    let v = b.ok(&b.admin, &path, hold("01")).await;
+    let (st, _) = a.post(&a.admin, &path, hold("02")).await;
+    assert_eq!(st, 409, "the other instance's hold must count");
+
+    // A release on the other instance frees it here.
+    let release = format!("/allocations/{}/cancel", v["id"].as_str().unwrap());
+    b.ok(&b.admin, &release, json!({})).await;
+    // Read through the lock, not a write: two writing instances still collide on the audit chain.
+    let id = v["id"].as_str().unwrap();
+    let seen = crate::suppliers::lock_state(&a.backend, &a.org, "t")
+        .await
+        .expect("lock");
+    assert_eq!(
+        seen.allocations[id].state,
+        crate::suppliers::AllocState::Released
+    );
+    drop(seen);
+
+    // The check-and-write lock is held across instances.
+    let held = crate::suppliers::lock_state(&a.backend, &a.org, "t")
+        .await
+        .expect("lock");
+    let waiting = crate::suppliers::lock_state(&b.backend, &b.org, "t");
+    tokio::pin!(waiting);
+    let early = tokio::time::timeout(std::time::Duration::from_millis(500), &mut waiting).await;
+    assert!(early.is_err(), "a second instance took the lock");
+    drop(held);
+    waiting.await.expect("lock after release");
+}
