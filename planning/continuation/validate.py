@@ -109,7 +109,11 @@ for path,methods in api["paths"].items():
 base=load("architecture/base-operations.yaml")
 source=(root/"crates/api/src/main.rs").read_text().split("pub fn router_with_backend(")[1].split(".fallback(")[0]
 registered={(m.upper(),block.split('"')[1]) for block in source.split(".route(")[1:] for m in re.findall(r"(get|post|put|delete|patch)\(",block)}
-assert registered=={tuple(v) for k,v in base.items() if k not in ("webhooks","subscribe","unsubscribe")}
+baseline={tuple(v) for k,v in base.items() if k not in ("webhooks","subscribe","unsubscribe")}
+assert baseline<=registered, ("baseline routes removed",baseline-registered)
+runtime=yaml.safe_load((root/"spec/openapi.yaml").read_text())["paths"]
+documented={(m.upper(),path) for path,item in runtime.items() for m in item if m in ("get","post","put","delete","patch")}
+assert registered<=documented, ("routes missing from spec/openapi.yaml",registered-documented)
 controls=load("ux/interaction-matrix.yaml")
 screens=list((P/"ux/screens").glob("*.md"))
 assert len(screens)==len(set(c["route"] for c in controls))==33
