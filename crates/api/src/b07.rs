@@ -53,13 +53,23 @@ impl SourceRegistry {
         }
     }
 
-    pub fn register_key(&mut self, source: &str, key_id: &str, key: VerifyingKey, valid_from: u64) -> Result<(), RegistryError> {
+    pub fn register_key(
+        &mut self,
+        source: &str,
+        key_id: &str,
+        key: VerifyingKey,
+        valid_from: u64,
+    ) -> Result<(), RegistryError> {
         if !self.field_maps.contains_key(source) {
             return Err(RegistryError::UnknownSource);
         }
         self.keys
             .entry((source.to_owned(), key_id.to_owned()))
-            .or_insert(KeyRecord { key, valid_from, revoked_at: None });
+            .or_insert(KeyRecord {
+                key,
+                valid_from,
+                revoked_at: None,
+            });
         Ok(())
     }
 
@@ -74,7 +84,16 @@ impl SourceRegistry {
 
     /// Accept one signed verdict. Refused when the key is unknown, not yet valid, revoked at or
     /// before the acceptance time, or when the claim was signed at/after the revocation time.
-    pub fn accept(&mut self, evidence_id: &str, source: &str, key_id: &str, msg: &[u8], sig: &[u8; 64], signed_at: u64, now: u64) -> Result<(), RegistryError> {
+    pub fn accept(
+        &mut self,
+        evidence_id: &str,
+        source: &str,
+        key_id: &str,
+        msg: &[u8],
+        sig: &[u8; 64],
+        signed_at: u64,
+        now: u64,
+    ) -> Result<(), RegistryError> {
         let rec = self
             .keys
             .get(&(source.to_owned(), key_id.to_owned()))
@@ -103,7 +122,12 @@ impl SourceRegistry {
 
     /// Revoke at time T. Evidence from this key claiming a signing time at or after T was accepted
     /// before we knew; it stays on record and is queued for human review.
-    pub fn revoke(&mut self, source: &str, key_id: &str, t: u64) -> Result<Vec<String>, RegistryError> {
+    pub fn revoke(
+        &mut self,
+        source: &str,
+        key_id: &str,
+        t: u64,
+    ) -> Result<Vec<String>, RegistryError> {
         let rec = self
             .keys
             .get_mut(&(source.to_owned(), key_id.to_owned()))
@@ -143,11 +167,13 @@ pub struct AttestorSet {
 
 impl AttestorSet {
     pub fn enroll(&mut self, key_id: &str, operator: &str) {
-        self.key_operator.insert(key_id.to_owned(), operator.to_owned());
+        self.key_operator
+            .insert(key_id.to_owned(), operator.to_owned());
     }
 
     pub fn correlate(&mut self, operator: &str, group: &str) {
-        self.operator_group.insert(operator.to_owned(), group.to_owned());
+        self.operator_group
+            .insert(operator.to_owned(), group.to_owned());
     }
 
     /// Distinct independent groups attesting exactly `digest`. Unenrolled keys and attestations of
@@ -163,7 +189,12 @@ impl AttestorSet {
         groups.len()
     }
 
-    pub fn meets_threshold(&self, atts: &[Attestation], digest: &[u8; 32], threshold: usize) -> bool {
+    pub fn meets_threshold(
+        &self,
+        atts: &[Attestation],
+        digest: &[u8; 32],
+        threshold: usize,
+    ) -> bool {
         threshold >= 2 && self.independent_votes(atts, digest) >= threshold
     }
 }
@@ -223,14 +254,25 @@ pub struct ObligationBook {
 }
 
 impl ObligationBook {
-    pub fn create(&mut self, id: &str, rule_id: &str, rules: &RuleBook) -> Result<u32, ObligationError> {
+    pub fn create(
+        &mut self,
+        id: &str,
+        rule_id: &str,
+        rules: &RuleBook,
+    ) -> Result<u32, ObligationError> {
         let rev = rules.latest(rule_id).ok_or(ObligationError::UnknownRule)?;
         if self.items.contains_key(id) {
             return Err(ObligationError::DuplicateObligation);
         }
         self.items.insert(
             id.to_owned(),
-            Obligation { rule_id: rule_id.to_owned(), pinned_revision: rev, accepted_under: None, review: ReviewState::None, credited: 0 },
+            Obligation {
+                rule_id: rule_id.to_owned(),
+                pinned_revision: rev,
+                accepted_under: None,
+                review: ReviewState::None,
+                credited: 0,
+            },
         );
         Ok(rev)
     }
@@ -241,33 +283,54 @@ impl ObligationBook {
 
     /// Acceptance records the pinned revision, not the latest one.
     pub fn accept(&mut self, id: &str) -> Result<u32, ObligationError> {
-        let o = self.items.get_mut(id).ok_or(ObligationError::UnknownObligation)?;
+        let o = self
+            .items
+            .get_mut(id)
+            .ok_or(ObligationError::UnknownObligation)?;
         o.accepted_under.get_or_insert(o.pinned_revision);
         Ok(o.pinned_revision)
     }
 
     pub fn credit(&mut self, id: &str, amount: u128) -> Result<(), ObligationError> {
-        let o = self.items.get_mut(id).ok_or(ObligationError::UnknownObligation)?;
+        let o = self
+            .items
+            .get_mut(id)
+            .ok_or(ObligationError::UnknownObligation)?;
         if o.review == ReviewState::Open {
             return Err(ObligationError::ReviewOpen);
         }
         if o.accepted_under.is_none() {
             return Err(ObligationError::NotAccepted);
         }
-        o.credited = o.credited.checked_add(amount).ok_or(ObligationError::NotAccepted)?;
+        o.credited = o
+            .credited
+            .checked_add(amount)
+            .ok_or(ObligationError::NotAccepted)?;
         Ok(())
     }
 
     /// Revoked or disputed evidence opens review. Credit already booked is not rewritten.
     pub fn evidence_revoked(&mut self, id: &str, why: &str) -> Result<(), ObligationError> {
-        let o = self.items.get_mut(id).ok_or(ObligationError::UnknownObligation)?;
+        let o = self
+            .items
+            .get_mut(id)
+            .ok_or(ObligationError::UnknownObligation)?;
         o.review = ReviewState::Open;
-        self.audit.push((id.to_owned(), format!("review opened: {why}")));
+        self.audit
+            .push((id.to_owned(), format!("review opened: {why}")));
         Ok(())
     }
 
-    pub fn resolve_review(&mut self, id: &str, reviewer: &str, is_reviewer: bool) -> Result<(), ObligationError> {
-        let o = self.items.get_mut(id).ok_or(ObligationError::UnknownObligation)?;
+    pub fn resolve_review(
+        &mut self,
+        id: &str,
+        reviewer: &str,
+        is_reviewer: bool,
+    ) -> Result<(), ObligationError> {
+        let o = self
+            .items
+            .get_mut(id)
+            .ok_or(ObligationError::UnknownObligation)?;
         if o.review != ReviewState::Open {
             return Err(ObligationError::NoReviewOpen);
         }
@@ -275,7 +338,8 @@ impl ObligationBook {
             return Err(ObligationError::NotAReviewer);
         }
         o.review = ReviewState::Cleared;
-        self.audit.push((id.to_owned(), format!("review cleared by {reviewer}")));
+        self.audit
+            .push((id.to_owned(), format!("review cleared by {reviewer}")));
         Ok(())
     }
 }
@@ -312,11 +376,18 @@ pub struct SignedEvidence {
 }
 
 impl SignedEvidence {
-    pub fn issue(fields: Vec<(String, String, [u8; 16])>, sign: impl Fn(&[u8]) -> [u8; 64]) -> Self {
+    pub fn issue(
+        fields: Vec<(String, String, [u8; 16])>,
+        sign: impl Fn(&[u8]) -> [u8; 64],
+    ) -> Self {
         let commits: Vec<_> = fields.iter().map(|(n, v, s)| commit(n, v, s)).collect();
         let root = disclosure_root(&commits);
         let signature = sign(&root);
-        Self { fields, root, signature }
+        Self {
+            fields,
+            root,
+            signature,
+        }
     }
 
     /// Reveal only the named fields. Other fields leave as opaque commitments: no name, value or salt.
@@ -330,7 +401,11 @@ impl SignedEvidence {
                 hidden.push(commit(n, v, s));
             }
         }
-        Disclosure { revealed, hidden, signature: self.signature }
+        Disclosure {
+            revealed,
+            hidden,
+            signature: self.signature,
+        }
     }
 }
 
@@ -358,7 +433,11 @@ impl Disclosure {
             .verify_strict(&root, &Signature::from_bytes(&self.signature))
             .map_err(|_| RegistryError::BadSignature)?;
         Ok(Verified {
-            verified: self.revealed.iter().map(|(n, v, _)| (n.clone(), v.clone())).collect(),
+            verified: self
+                .revealed
+                .iter()
+                .map(|(n, v, _)| (n.clone(), v.clone()))
+                .collect(),
             hidden_unverified: self.hidden.len(),
         })
     }
@@ -368,6 +447,100 @@ impl Disclosure {
 impl std::fmt::Debug for Disclosure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let names: Vec<&str> = self.revealed.iter().map(|(n, _, _)| n.as_str()).collect();
-        write!(f, "Disclosure{{revealed:{names:?},hidden:{}}}", self.hidden.len())
+        write!(
+            f,
+            "Disclosure{{revealed:{names:?},hidden:{}}}",
+            self.hidden.len()
+        )
+    }
+}
+
+// ---- EVD-12: scoped, expiring auditor access with log and revocation ----------------------------
+
+pub const COPY_NOTICE: &str =
+    "Revocation stops further reads. Copies already downloaded cannot be recalled or deleted by Orbitra.";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AccessOutcome {
+    Allowed,
+    Refused(AccessRefusal),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccessRefusal {
+    NoGrant,
+    OutOfScope,
+    Expired,
+    Revoked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccessEntry {
+    pub at: u64,
+    pub auditor: String,
+    pub object: String,
+    pub outcome: AccessOutcome,
+}
+
+#[derive(Debug, Clone)]
+struct AuditorGrant {
+    objects: BTreeSet<String>,
+    expires_at: u64,
+    revoked_at: Option<u64>,
+}
+
+#[derive(Debug, Default)]
+pub struct AuditorAccess {
+    grants: BTreeMap<String, AuditorGrant>,
+    /// Append-only; refusals are recorded as faithfully as reads.
+    pub log: Vec<AccessEntry>,
+}
+
+impl AuditorAccess {
+    /// Grant read of the named objects only until `expires_at`. Granting again replaces the grant
+    /// and clears no history.
+    pub fn grant(&mut self, auditor: &str, objects: &[&str], expires_at: u64) {
+        self.grants.insert(
+            auditor.to_owned(),
+            AuditorGrant {
+                objects: objects.iter().map(|o| (*o).to_owned()).collect(),
+                expires_at,
+                revoked_at: None,
+            },
+        );
+    }
+
+    /// Revoke now. Returns the notice that must be shown to the revoking user.
+    pub fn revoke(&mut self, auditor: &str, at: u64) -> &'static str {
+        if let Some(g) = self.grants.get_mut(auditor) {
+            g.revoked_at.get_or_insert(at);
+        }
+        COPY_NOTICE
+    }
+
+    /// One read. Success returns the notice text that the download UI must display.
+    pub fn read(
+        &mut self,
+        auditor: &str,
+        object: &str,
+        now: u64,
+    ) -> Result<&'static str, AccessRefusal> {
+        let verdict = match self.grants.get(auditor) {
+            None => Err(AccessRefusal::NoGrant),
+            Some(g) if g.revoked_at.is_some_and(|t| now >= t) => Err(AccessRefusal::Revoked),
+            Some(g) if now >= g.expires_at => Err(AccessRefusal::Expired),
+            Some(g) if !g.objects.contains(object) => Err(AccessRefusal::OutOfScope),
+            Some(_) => Ok(COPY_NOTICE),
+        };
+        self.log.push(AccessEntry {
+            at: now,
+            auditor: auditor.to_owned(),
+            object: object.to_owned(),
+            outcome: match verdict {
+                Ok(_) => AccessOutcome::Allowed,
+                Err(r) => AccessOutcome::Refused(r),
+            },
+        });
+        verdict
     }
 }

@@ -34,7 +34,8 @@ const MIGRATION_0013_SQL: &str = include_str!("../../../migrations/0013_r4_share
 const MIGRATION_0014_SQL: &str = include_str!("../../../migrations/0014_r4_review_fixes.sql");
 const MIGRATION_0016_SQL: &str = include_str!("../../../migrations/0016_r4_burn_snapshot.sql");
 const MIGRATION_0017_SQL: &str = include_str!("../../../migrations/0017_r4_treasury_members.sql");
-const MIGRATION_0018_SQL: &str = include_str!("../../../migrations/0018_r4_payment_consumption.sql");
+const MIGRATION_0018_SQL: &str =
+    include_str!("../../../migrations/0018_r4_payment_consumption.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -605,7 +606,11 @@ impl PgStore {
         amount: &str,
         provider_version: &str,
     ) -> Result<PaymentOutcome, String> {
-        let mut tx = self.pool.begin().await.map_err(|e| format!("consume begin: {e}"))?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("consume begin: {e}"))?;
         normalize_tx(&mut tx, org_id).await?;
         let inserted = sqlx::query(
             "INSERT INTO orb_payment_consumption (org_id, stable_payment_id, asset, amount, first_provider_version, state) \
@@ -651,7 +656,9 @@ impl PgStore {
                 PaymentOutcome::Disputed
             }
         };
-        tx.commit().await.map_err(|e| format!("consume commit: {e}"))?;
+        tx.commit()
+            .await
+            .map_err(|e| format!("consume commit: {e}"))?;
         Ok(outcome)
     }
 

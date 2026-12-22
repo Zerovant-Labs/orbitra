@@ -3862,7 +3862,8 @@ mod evd_b07 {
         let sk = key(3);
         let mut r = SourceRegistry::default();
         r.register_source("bank-feed", &[("amt", "amount"), ("ref", "payment_id")]);
-        r.register_key("bank-feed", "k1", sk.verifying_key(), 100).unwrap();
+        r.register_key("bank-feed", "k1", sk.verifying_key(), 100)
+            .unwrap();
         (r, sk)
     }
 
@@ -3870,15 +3871,39 @@ mod evd_b07 {
     fn evd_04_registry_maps_fields_and_refuses_unknown_sources_keys_and_bad_signatures() {
         let (mut r, sk) = reg();
         assert_eq!(r.map_field("bank-feed", "amt"), Ok("amount"));
-        assert_eq!(r.map_field("bank-feed", "secret"), Err(RegistryError::UnmappedField));
-        assert_eq!(r.map_field("nope", "amt"), Err(RegistryError::UnknownSource));
-        assert_eq!(r.register_key("nope", "k", sk.verifying_key(), 0), Err(RegistryError::UnknownSource));
+        assert_eq!(
+            r.map_field("bank-feed", "secret"),
+            Err(RegistryError::UnmappedField)
+        );
+        assert_eq!(
+            r.map_field("nope", "amt"),
+            Err(RegistryError::UnknownSource)
+        );
+        assert_eq!(
+            r.register_key("nope", "k", sk.verifying_key(), 0),
+            Err(RegistryError::UnknownSource)
+        );
         let sig = sk.sign(b"v1").to_bytes();
-        assert_eq!(r.accept("e0", "bank-feed", "k1", b"v1", &sig, 50, 60), Err(RegistryError::NotYetValid));
-        assert_eq!(r.accept("e1", "bank-feed", "kX", b"v1", &sig, 150, 160), Err(RegistryError::UnknownKey));
-        assert_eq!(r.accept("e1", "bank-feed", "k1", b"v2", &sig, 150, 160), Err(RegistryError::BadSignature));
-        assert_eq!(r.accept("e1", "bank-feed", "k1", b"v1", &sig, 150, 160), Ok(()));
-        assert_eq!(r.accept("e1", "bank-feed", "k1", b"v1", &sig, 150, 161), Err(RegistryError::DuplicateEvidence));
+        assert_eq!(
+            r.accept("e0", "bank-feed", "k1", b"v1", &sig, 50, 60),
+            Err(RegistryError::NotYetValid)
+        );
+        assert_eq!(
+            r.accept("e1", "bank-feed", "kX", b"v1", &sig, 150, 160),
+            Err(RegistryError::UnknownKey)
+        );
+        assert_eq!(
+            r.accept("e1", "bank-feed", "k1", b"v2", &sig, 150, 160),
+            Err(RegistryError::BadSignature)
+        );
+        assert_eq!(
+            r.accept("e1", "bank-feed", "k1", b"v1", &sig, 150, 160),
+            Ok(())
+        );
+        assert_eq!(
+            r.accept("e1", "bank-feed", "k1", b"v1", &sig, 150, 161),
+            Err(RegistryError::DuplicateEvidence)
+        );
     }
 
     #[test]
@@ -3887,21 +3912,37 @@ mod evd_b07 {
         let m = |s: &str| (s.as_bytes().to_vec(), sk.sign(s.as_bytes()).to_bytes());
         let (m1, s1) = m("old");
         let (m2, s2) = m("contested");
-        r.accept("e-old", "bank-feed", "k1", &m1, &s1, 150, 160).unwrap();
-        r.accept("e-late", "bank-feed", "k1", &m2, &s2, 400, 410).unwrap(); // claims to be signed after T
+        r.accept("e-old", "bank-feed", "k1", &m1, &s1, 150, 160)
+            .unwrap();
+        r.accept("e-late", "bank-feed", "k1", &m2, &s2, 400, 410)
+            .unwrap(); // claims to be signed after T
         let flagged = r.revoke("bank-feed", "k1", 300).unwrap();
         assert_eq!(flagged, vec!["e-late".to_string()]);
         assert!(r.review.contains("e-late") && !r.review.contains("e-old"));
         assert_eq!(r.accepted().len(), 2, "nothing is deleted");
         let (m3, s3) = m("new");
-        assert_eq!(r.accept("e-new", "bank-feed", "k1", &m3, &s3, 299, 301), Err(RegistryError::RevokedKey), "accepted after T");
-        assert_eq!(r.accept("e-new", "bank-feed", "k1", &m3, &s3, 300, 299), Err(RegistryError::RevokedKey), "signed at T");
+        assert_eq!(
+            r.accept("e-new", "bank-feed", "k1", &m3, &s3, 299, 301),
+            Err(RegistryError::RevokedKey),
+            "accepted after T"
+        );
+        assert_eq!(
+            r.accept("e-new", "bank-feed", "k1", &m3, &s3, 300, 299),
+            Err(RegistryError::RevokedKey),
+            "signed at T"
+        );
         // a second revoke cannot move T later and hide the contested evidence
-        assert_eq!(r.revoke("bank-feed", "k1", 9_999).unwrap(), vec!["e-late".to_string()]);
+        assert_eq!(
+            r.revoke("bank-feed", "k1", 9_999).unwrap(),
+            vec!["e-late".to_string()]
+        );
     }
 
     fn att(k: &str, d: u8) -> Attestation {
-        Attestation { key_id: k.to_owned(), evidence_digest: [d; 32] }
+        Attestation {
+            key_id: k.to_owned(),
+            evidence_digest: [d; 32],
+        }
     }
 
     #[test]
@@ -3923,12 +3964,26 @@ mod evd_b07 {
         a.enroll("k3", "opB");
         a.correlate("opA", "holding-1");
         a.correlate("opB", "holding-1");
-        assert_eq!(a.independent_votes(&[att("k1", 1), att("k3", 1)], &[1; 32]), 1, "same corporate group");
+        assert_eq!(
+            a.independent_votes(&[att("k1", 1), att("k3", 1)], &[1; 32]),
+            1,
+            "same corporate group"
+        );
         a.correlate("opB", "holding-2");
-        assert_eq!(a.independent_votes(&[att("k1", 1), att("k3", 2)], &[1; 32]), 1, "other digest ignored");
-        assert_eq!(a.independent_votes(&[att("k1", 1), att("ghost", 1)], &[1; 32]), 1);
+        assert_eq!(
+            a.independent_votes(&[att("k1", 1), att("k3", 2)], &[1; 32]),
+            1,
+            "other digest ignored"
+        );
+        assert_eq!(
+            a.independent_votes(&[att("k1", 1), att("ghost", 1)], &[1; 32]),
+            1
+        );
         assert!(a.meets_threshold(&[att("k1", 1), att("k3", 1)], &[1; 32], 2));
-        assert!(!a.meets_threshold(&[att("k1", 1)], &[1; 32], 1), "threshold below 2 is never accepted");
+        assert!(
+            !a.meets_threshold(&[att("k1", 1)], &[1; 32], 1),
+            "threshold below 2 is never accepted"
+        );
     }
 
     #[test]
@@ -3937,12 +3992,26 @@ mod evd_b07 {
         assert_eq!(rules.publish("bank-evidence"), 1);
         let mut book = ObligationBook::default();
         assert_eq!(book.create("o1", "bank-evidence", &rules), Ok(1));
-        assert_eq!(book.create("o1", "bank-evidence", &rules), Err(ObligationError::DuplicateObligation));
-        assert_eq!(book.create("o9", "nope", &rules), Err(ObligationError::UnknownRule));
+        assert_eq!(
+            book.create("o1", "bank-evidence", &rules),
+            Err(ObligationError::DuplicateObligation)
+        );
+        assert_eq!(
+            book.create("o9", "nope", &rules),
+            Err(ObligationError::UnknownRule)
+        );
         assert_eq!(rules.publish("bank-evidence"), 2);
-        assert_eq!(book.accept("o1"), Ok(1), "accepted under the pinned revision, not the latest");
+        assert_eq!(
+            book.accept("o1"),
+            Ok(1),
+            "accepted under the pinned revision, not the latest"
+        );
         assert_eq!(book.get("o1").unwrap().accepted_under, Some(1));
-        assert_eq!(book.create("o2", "bank-evidence", &rules), Ok(2), "new obligations pick up the new rule");
+        assert_eq!(
+            book.create("o2", "bank-evidence", &rules),
+            Ok(2),
+            "new obligations pick up the new rule"
+        );
         assert_eq!(book.get("o1").unwrap().pinned_revision, 1);
         assert_eq!(book.credit("o2", 5), Err(ObligationError::NotAccepted));
     }
@@ -3957,10 +4026,20 @@ mod evd_b07 {
         book.credit("o1", 400).unwrap();
         book.evidence_revoked("o1", "source key revoked").unwrap();
         assert_eq!(book.credit("o1", 1), Err(ObligationError::ReviewOpen));
-        assert_eq!(book.get("o1").unwrap().credited, 400, "booked credit is not rewritten");
-        assert_eq!(book.resolve_review("o1", "op-1", false), Err(ObligationError::NotAReviewer));
+        assert_eq!(
+            book.get("o1").unwrap().credited,
+            400,
+            "booked credit is not rewritten"
+        );
+        assert_eq!(
+            book.resolve_review("o1", "op-1", false),
+            Err(ObligationError::NotAReviewer)
+        );
         assert_eq!(book.resolve_review("o1", "op-1", true), Ok(()));
-        assert_eq!(book.resolve_review("o1", "op-1", true), Err(ObligationError::NoReviewOpen));
+        assert_eq!(
+            book.resolve_review("o1", "op-1", true),
+            Err(ObligationError::NoReviewOpen)
+        );
         assert_eq!(book.credit("o1", 1), Ok(()));
         assert_eq!(book.audit.len(), 2);
     }
@@ -3968,7 +4047,11 @@ mod evd_b07 {
     fn evidence(sk: &SigningKey) -> SignedEvidence {
         let f = |n: &str, v: &str, s: u8| (n.to_owned(), v.to_owned(), [s; 16]);
         SignedEvidence::issue(
-            vec![f("status", "PAID", 1), f("payer_iban", "DE89370400440532013000", 2), f("amount", "1250000", 3)],
+            vec![
+                f("status", "PAID", 1),
+                f("payer_iban", "DE89370400440532013000", 2),
+                f("amount", "1250000", 3),
+            ],
             |m| sk.sign(m).to_bytes(),
         )
     }
@@ -3978,9 +4061,18 @@ mod evd_b07 {
         let sk = key(5);
         let d = evidence(&sk).disclose(&["status"]);
         let v = d.verify(&sk.verifying_key()).unwrap();
-        assert_eq!(v, Verified { verified: vec![("status".into(), "PAID".into())], hidden_unverified: 2 });
+        assert_eq!(
+            v,
+            Verified {
+                verified: vec![("status".into(), "PAID".into())],
+                hidden_unverified: 2
+            }
+        );
         // provenance: another issuer key does not verify
-        assert_eq!(d.verify(&key(6).verifying_key()).unwrap_err(), RegistryError::BadSignature);
+        assert_eq!(
+            d.verify(&key(6).verifying_key()).unwrap_err(),
+            RegistryError::BadSignature
+        );
     }
 
     #[test]
@@ -3989,10 +4081,18 @@ mod evd_b07 {
         let e = evidence(&sk);
         let mut d = e.disclose(&["status"]);
         d.revealed[0].1 = "REFUNDED".into();
-        assert_eq!(d.verify(&sk.verifying_key()).unwrap_err(), RegistryError::BadSignature);
+        assert_eq!(
+            d.verify(&sk.verifying_key()).unwrap_err(),
+            RegistryError::BadSignature
+        );
         let d = e.disclose(&["status"]);
         let logged = format!("{d:?}");
-        assert!(logged.contains("status") && !logged.contains("PAID") && !logged.contains("DE89") && !logged.contains("1250000"));
+        assert!(
+            logged.contains("status")
+                && !logged.contains("PAID")
+                && !logged.contains("DE89")
+                && !logged.contains("1250000")
+        );
         // the wire payload (everything a recipient gets) has no hidden name/value/salt
         let mut payload = Vec::new();
         for (n, v, s) in &d.revealed {
@@ -4004,9 +4104,13 @@ mod evd_b07 {
             payload.extend_from_slice(h);
         }
         let text = String::from_utf8_lossy(&payload);
-        assert!(!text.contains("payer_iban") && !text.contains("DE89") && !text.contains("1250000"));
+        assert!(
+            !text.contains("payer_iban") && !text.contains("DE89") && !text.contains("1250000")
+        );
         // the hidden salt of a hidden field is never in the payload either
-        assert!(!payload.windows(16).any(|w| w == [2u8; 16] || w == [3u8; 16]));
+        assert!(!payload
+            .windows(16)
+            .any(|w| w == [2u8; 16] || w == [3u8; 16]));
     }
 
     #[test]
@@ -4014,9 +4118,59 @@ mod evd_b07 {
         let sk = key(5);
         let mut d = evidence(&sk).disclose(&["status"]);
         // an attacker adds a claimed field and drops one hidden commitment to keep the count
-        d.revealed.push(("amount".into(), "1250000".into(), [9; 16]));
+        d.revealed
+            .push(("amount".into(), "1250000".into(), [9; 16]));
         d.hidden.pop();
         assert!(d.verify(&sk.verifying_key()).is_err());
+    }
+
+    #[test]
+    fn evd_12_auditor_is_limited_to_named_objects_and_expiry() {
+        let mut a = AuditorAccess::default();
+        a.grant("aud-1", &["receipt-1", "receipt-2"], 1_000);
+        assert_eq!(a.read("aud-1", "receipt-1", 10), Ok(COPY_NOTICE));
+        assert_eq!(
+            a.read("aud-1", "receipt-9", 10),
+            Err(AccessRefusal::OutOfScope)
+        );
+        assert_eq!(
+            a.read("aud-2", "receipt-1", 10),
+            Err(AccessRefusal::NoGrant)
+        );
+        assert_eq!(a.read("aud-1", "receipt-1", 999), Ok(COPY_NOTICE));
+        assert_eq!(
+            a.read("aud-1", "receipt-1", 1_000),
+            Err(AccessRefusal::Expired),
+            "expiry instant is exclusive"
+        );
+    }
+
+    #[test]
+    fn evd_12_revoke_before_second_read_refuses_logs_and_discloses_that_copies_remain() {
+        let mut a = AuditorAccess::default();
+        a.grant("aud-1", &["receipt-1"], 10_000);
+        assert!(a.read("aud-1", "receipt-1", 100).is_ok());
+        let notice = a.revoke("aud-1", 200);
+        assert!(notice.contains("already downloaded") && notice.contains("cannot be recalled"));
+        assert_eq!(
+            a.read("aud-1", "receipt-1", 201),
+            Err(AccessRefusal::Revoked)
+        );
+        assert_eq!(
+            a.log.iter().map(|e| e.outcome.clone()).collect::<Vec<_>>(),
+            vec![
+                AccessOutcome::Allowed,
+                AccessOutcome::Refused(AccessRefusal::Revoked)
+            ],
+            "refusal is logged"
+        );
+        // revoking again keeps the first revocation time; the earlier read stays on record
+        a.revoke("aud-1", 5_000);
+        assert_eq!(
+            a.read("aud-1", "receipt-1", 300),
+            Err(AccessRefusal::Revoked)
+        );
+        assert_eq!(a.log.len(), 3);
     }
 }
 
@@ -4028,33 +4182,71 @@ async fn live_pg_evd_06_stable_payment_id_is_consumed_once_across_provider_versi
     let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL").expect("ORBITRA_TEST_DATABASE_URL");
     let pg = crate::pg::PgStore::connect(&db_url).await.expect("connect");
     pg.ensure_schema().await.expect("schema");
-    let (org, other) = ("00000000-0000-4000-8000-0000000e0601", "00000000-0000-4000-8000-0000000e0602");
+    let (org, other) = (
+        "00000000-0000-4000-8000-0000000e0601",
+        "00000000-0000-4000-8000-0000000e0602",
+    );
     for (o, n) in [(org, "EVD06 A"), (other, "EVD06 B")] {
-        pg.bootstrap_org(&Organization { id: o.into(), name: n.into(), created_at: "2026-12-18T12:00:00Z".into() })
-            .await
-            .expect("org");
+        pg.bootstrap_org(&Organization {
+            id: o.into(),
+            name: n.into(),
+            created_at: "2026-12-18T12:00:00Z".into(),
+        })
+        .await
+        .expect("org");
     }
     let pay = format!("pay-{}", std::process::id());
     let mut tasks = Vec::new();
     for v in 0..8 {
         let (pg, pay) = (pg.clone(), pay.clone());
         tasks.push(tokio::spawn(async move {
-            pg.consume_payment(org, &pay, "USDC", "1000000", &format!("provider-v{}", v % 3)).await
+            pg.consume_payment(
+                org,
+                &pay,
+                "USDC",
+                "1000000",
+                &format!("provider-v{}", v % 3),
+            )
+            .await
         }));
     }
     let mut out = Vec::new();
     for t in tasks {
         out.push(t.await.expect("join").expect("consume"));
     }
-    assert_eq!(out.iter().filter(|o| **o == Consumed).count(), 1, "exactly one consumption: {out:?}");
+    assert_eq!(
+        out.iter().filter(|o| **o == Consumed).count(),
+        1,
+        "exactly one consumption: {out:?}"
+    );
     assert_eq!(out.iter().filter(|o| **o == Duplicate).count(), 7);
     // same id, different org: independent
-    assert_eq!(pg.consume_payment(other, &pay, "USDC", "1000000", "provider-v0").await.unwrap(), Consumed);
+    assert_eq!(
+        pg.consume_payment(other, &pay, "USDC", "1000000", "provider-v0")
+            .await
+            .unwrap(),
+        Consumed
+    );
     // conflicting amount via another provider version: dispute, first amount kept, nothing new consumed
-    assert_eq!(pg.consume_payment(org, &pay, "USDC", "1000001", "provider-v9").await.unwrap(), Disputed);
-    assert_eq!(pg.consume_payment(org, &pay, "EURC", "1000000", "provider-v9").await.unwrap(), Disputed, "asset mismatch is also a conflict");
+    assert_eq!(
+        pg.consume_payment(org, &pay, "USDC", "1000001", "provider-v9")
+            .await
+            .unwrap(),
+        Disputed
+    );
+    assert_eq!(
+        pg.consume_payment(org, &pay, "EURC", "1000000", "provider-v9")
+            .await
+            .unwrap(),
+        Disputed,
+        "asset mismatch is also a conflict"
+    );
     let mut tx = pg.pool().begin().await.unwrap();
-    sqlx::query("SELECT set_config('orbitra.org', $1, true)").bind(org).execute(&mut *tx).await.unwrap();
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
         "SELECT state, amount::text, conflicting_amount::text FROM orb_payment_consumption WHERE stable_payment_id = $1 AND org_id = $2::uuid",
     )
@@ -4063,5 +4255,12 @@ async fn live_pg_evd_06_stable_payment_id_is_consumed_once_across_provider_versi
     .fetch_all(&mut *tx)
     .await
     .unwrap();
-    assert_eq!(rows, vec![("DISPUTED".to_owned(), "1000000".to_owned(), Some("1000001".to_owned()))]);
+    assert_eq!(
+        rows,
+        vec![(
+            "DISPUTED".to_owned(),
+            "1000000".to_owned(),
+            Some("1000001".to_owned())
+        )]
+    );
 }
