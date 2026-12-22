@@ -1,0 +1,8 @@
+{
+ "case": "SET-11",
+ "task": "T-SET11",
+ "test": "set11_adapter_registry",
+ "result": "pass local (Rust model only)",
+ "local_only": true,
+ "live": false
+}
