@@ -1,0 +1,20 @@
+{
+ "task": "E02fix",
+ "mode": "LOCAL",
+ "generation": 1,
+ "branch": "work/E02fix/g1",
+ "resolves": ["review-HIGH-discrepancy-mint", "review-MED-unresolved-unwrap", "review-MED-leg-finality", "review-LOW-gas-exemption", "review-LOW-guard-test"],
+ "change": "ledger.rs: Discrepancy<0 rejected after a batch (Overdraw{Discrepancy}) and in verify_conservation; exposure() returns ConservationViolation on negative discrepancy; gas-payer exemption requires Fees to exactly offset the Free deficit. lib.rs: new IntentAggregateState.receipt_event_ref set from destination Receipt.tx_id; project_receipt_legs finality is Final only with that ref, else Unknown so receipt_legs_complete fails (source_finalized_at no longer used). Tests in tests/e02/E02-C.rs: guard test asserts exact set of allowed flows reaching Overdraw and InvalidBucketFlow otherwise; new a22fix test; missing-ref leg test.",
+ "mutations": "4/4 killed: drop Discrepancy guard, restore unwrap_or(0), finality ignores event ref, drop fee-offset check",
+ "commands": [
+  {"cmd": "cargo test -p orbitra-settlement", "result": "29 passed"},
+  {"cmd": "cargo clippy -p orbitra-settlement --all-targets -- -D warnings", "result": "clean"},
+  {"cmd": "cargo fmt --all -- --check", "result": "clean"},
+  {"cmd": "cargo check --workspace --tests", "result": "ok"},
+  {"cmd": "bash scripts/verify-worker.sh E02", "result": "exit 0"}
+ ],
+ "remainingGaps": [
+  "ReceiptLeg (crates/rail-common wire type, out of scope) has no event-ref field; the ref lives on aggregate state and project_receipt_legs yields Unknown finality without it.",
+  "No declared fee-asset registry exists; gas exemption tightened to Fees==-Free but not asset-declared."
+ ]
+}
