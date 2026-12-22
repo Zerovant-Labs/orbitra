@@ -479,8 +479,8 @@ pub fn exec_upgrade<B: PolicyBackend>(
         return Err(ContractError::Auth);
     }
     backend.require_auth(&admin)?;
-    // GOV-20: once an admin quorum is configured, upgrades go through exec_upgrade_bound.
-    if backend.cfg_threshold()? > 1 {
+    // GOV-20, D-074: only a single test admin may upgrade directly; others use exec_upgrade_bound.
+    if backend.cfg_threshold()? > 1 || backend.get_admins()?.len() != 1 {
         return Err(ContractError::State);
     }
     upgrade_inner(backend, new_wasm_hash)

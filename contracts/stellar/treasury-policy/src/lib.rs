@@ -382,16 +382,17 @@ pub fn exec_activate<B: PolicyBackend>(
 
     backend.check_resource_bounds(40, estimate_rules_bytes(&rules))?;
 
-    // GOV-02: once an admin quorum is configured (threshold > 1) a loosening change may only
-    // arrive through queue_policy and its delay. Threshold 1 is the legacy single-test-admin mode
-    // (D-053): direct activation stays so existing deployments and E01-C keep working.
+    validate_rules_with_admins(&rules, &admins)?;
+
+    // GOV-02, D-074: a loosening change arrives only through queue_policy and its delay, whatever
+    // the quorum threshold. An unreadable current policy counts as loosening.
     let current = backend.get_current_version()?;
-    if current > 0 && backend.cfg_threshold()? > 1 {
-        if let Some(old) = backend.peek_policy(current)? {
-            if rules_loosen(&old, &rules) {
-                return Err(ContractError::State);
-            }
-        }
+    if current > 0
+        && backend
+            .peek_policy(current)?
+            .is_none_or(|old| rules_loosen(&old, &rules))
+    {
+        return Err(ContractError::State);
     }
     activate_core(backend, &admins, version, &rules)
 }
@@ -448,8 +449,8 @@ pub fn exec_queue_policy<B: PolicyBackend>(
     }
     validate_rules_with_admins(&rules, &admins)?;
     let loosening = match backend.peek_policy(current)? {
-        Some(old) if current > 0 => rules_loosen(&old, &rules),
-        _ => false,
+        Some(old) => rules_loosen(&old, &rules),
+        None => current > 0,
     };
     let now = backend.ledger_timestamp();
     let digest = compute_policy_digest(
@@ -706,7 +707,11 @@ pub fn exec_approve_funding<B: PolicyBackend>(
 
     backend.check_resource_bounds(112, 128)?;
 
-    if backend.is_paused()? {
+    // D-074: the digest is opaque, so any route or asset pause blocks funding approval.
+    if backend.is_paused()?
+        || backend.route_pause_mask()? != 0
+        || !backend.get_paused_assets()?.is_empty()
+    {
         return Err(ContractError::Paused);
     }
     if is_zero_b32(&digest) {

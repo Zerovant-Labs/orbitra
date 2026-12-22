@@ -2835,6 +2835,46 @@ fn gov_02_loosening_waits_86400_seconds_then_activates_after_quorum() {
     assert!(f.backend.get_pending().unwrap().is_none());
 }
 
+/// D-074: the delay applies at threshold 1 too; tightening stays immediate.
+#[test]
+fn gov_02_threshold_one_cannot_skip_the_loosening_delay() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    assert_eq!(f.backend.cfg_threshold().unwrap(), 1);
+    let cur = f.backend.peek_policy(1).unwrap().unwrap();
+    let mut loose = cur.clone();
+    loose.daily += 1;
+    assert_eq!(
+        exec_activate(&mut f.backend, f.admin1.clone(), 2, loose),
+        Err(ContractError::State)
+    );
+    assert_eq!(f.backend.get_current_version().unwrap(), 1);
+    let mut tight = cur;
+    tight.per_intent -= 1;
+    exec_activate(&mut f.backend, f.admin1.clone(), 2, tight).unwrap();
+}
+
+/// D-074: the funding digest is opaque, so a route or asset pause blocks every funding approval.
+#[test]
+fn gov_05_06_any_route_or_asset_pause_blocks_funding_approval() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let d = BytesN::from_array(&f.env, &[0x88; 32]);
+    let until = NOW_TS + 120;
+    exec_pause_route(&mut f.backend, f.admin1.clone(), ROUTE_ITS_OUT).unwrap();
+    assert_eq!(
+        exec_approve_funding(&mut f.backend, f.admin1.clone(), d.clone(), until),
+        Err(ContractError::Paused)
+    );
+    exec_unpause_route(&mut f.backend, f.admin1.clone(), ROUTE_ITS_OUT).unwrap();
+    let asset = f.asset.clone();
+    exec_pause_asset(&mut f.backend, f.admin1.clone(), asset.clone()).unwrap();
+    assert_eq!(
+        exec_approve_funding(&mut f.backend, f.admin1.clone(), d.clone(), until),
+        Err(ContractError::Paused)
+    );
+    exec_unpause_asset(&mut f.backend, f.admin1.clone(), asset).unwrap();
+    exec_approve_funding(&mut f.backend, f.admin1.clone(), d, until).unwrap();
+}
+
 #[test]
 fn gov_02_activation_needs_quorum_even_after_delay() {
     let (mut f, cur) = gov02_setup();
