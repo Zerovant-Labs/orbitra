@@ -4,8 +4,10 @@ use crate::message::{
     STELLAR_USDC_ASSET_ID,
 };
 use crate::observe::{
-    extract_attestation_metadata, observe_circle, parse_attestation_fixture_json,
-    reconcile_fee_and_credit, AttestationReceipt, CircleObservationContext, ReceiveMessageLog,
+    attribute_inbound_mint, corridor_gate, extract_attestation_metadata, observe_circle,
+    parse_attestation_fixture_json, reconcile_fee_and_credit, AttestationReceipt,
+    CircleObservationContext, CorridorEvidence, InboundAttribution, InboundRegistration,
+    ReceiveMessageLog,
 };
 use crate::prepare::{
     reconcile_fee_components, require_allowance_cleared, require_burn_delta, require_fresh_quote,
@@ -338,4 +340,105 @@ fn fix_observe_enforces_fee_components_burn_delta_allowance_and_forwarder() {
         dispute_code(&observe_circle(&ctx_empty, &a, &empty_fwd)).as_deref(),
         Some("CCTP_FORWARDER_MISMATCH")
     );
+}
+
+fn inbound_reg(n: u8, receiver: &str) -> InboundRegistration {
+    InboundRegistration {
+        plan_digest: [0xaa; 32],
+        receiver: receiver.into(),
+        forwarder: "fwd".into(),
+        source_domain: 0,
+        nonce: [n; 32],
+        min_net: 90,
+        max_net: 100,
+        used: false,
+    }
+}
+
+fn inbound_log(n: u8, receiver: &str) -> ReceiveMessageLog {
+    ReceiveMessageLog {
+        tx_id: "t".into(),
+        tx_hash: "0xh".into(),
+        source_domain: 0,
+        destination_domain: 27,
+        nonce: [n; 32],
+        beneficiary: receiver.into(),
+        burned_amount: "100".into(),
+        amount_received: "95".into(),
+        fee_executed: "5".into(),
+        finality_threshold: 2000,
+        forwarder: "fwd".into(),
+        outcome: Outcome::Confirmed,
+    }
+}
+
+#[test]
+fn set01_single_match_credits_replay_zero_unsolicited_and_double_quarantine() {
+    let regs = [inbound_reg(1, "A"), inbound_reg(2, "B")];
+    assert_eq!(
+        attribute_inbound_mint(&regs, &inbound_log(2, "B"), [0xaa; 32], 95),
+        InboundAttribution::Credit { index: 1, net: 95 }
+    );
+    let mut used = regs.clone();
+    used[1].used = true;
+    assert_eq!(
+        attribute_inbound_mint(&used, &inbound_log(2, "B"), [0xaa; 32], 95),
+        InboundAttribution::Replay
+    );
+    assert_eq!(
+        attribute_inbound_mint(&regs, &inbound_log(9, "B"), [0xaa; 32], 95),
+        InboundAttribution::Quarantine("INBOUND_UNSOLICITED")
+    );
+    let dup = [inbound_reg(1, "A"), inbound_reg(1, "B")];
+    assert_eq!(
+        attribute_inbound_mint(&dup, &inbound_log(1, "A"), [0xaa; 32], 95),
+        InboundAttribution::Quarantine("INBOUND_AMBIGUOUS")
+    );
+}
+
+#[test]
+fn set01_mismatch_amount_and_nonfinal_quarantine() {
+    let regs = [inbound_reg(1, "A")];
+    assert_eq!(
+        attribute_inbound_mint(&regs, &inbound_log(1, "Z"), [0xaa; 32], 95),
+        InboundAttribution::Quarantine("INBOUND_MISMATCH")
+    );
+    assert_eq!(
+        attribute_inbound_mint(&regs, &inbound_log(1, "A"), [0xbb; 32], 95),
+        InboundAttribution::Quarantine("INBOUND_MISMATCH")
+    );
+    assert_eq!(
+        attribute_inbound_mint(&regs, &inbound_log(1, "A"), [0xaa; 32], 94),
+        InboundAttribution::Quarantine("INBOUND_AMOUNT")
+    );
+    let mut l = inbound_log(1, "A");
+    l.outcome = Outcome::Pending;
+    assert_eq!(
+        attribute_inbound_mint(&regs, &l, [0xaa; 32], 95),
+        InboundAttribution::Quarantine("INBOUND_NOT_FINAL")
+    );
+}
+
+#[test]
+fn set17_gate_fails_on_any_missing_or_false_result() {
+    assert_eq!(
+        corridor_gate(&CorridorEvidence::default()),
+        Err("CORRIDOR_OFFICIAL_SUPPORT")
+    );
+    let all = CorridorEvidence {
+        official_support: Some(true),
+        deployment_verified: Some(true),
+        asset_verified: Some(true),
+        fees_reconciled: Some(true),
+        fresh_mint_receipt: Some(true),
+        delay_drill: Some(true),
+        beneficiary_recovery_drill: Some(true),
+    };
+    assert_eq!(corridor_gate(&all), Ok(()));
+    let mut m = all.clone();
+    m.delay_drill = None;
+    assert_eq!(corridor_gate(&m), Err("CORRIDOR_DELAY_DRILL"));
+    m = all.clone();
+    m.beneficiary_recovery_drill = Some(false);
+    assert_eq!(corridor_gate(&m), Err("CORRIDOR_RECOVERY_DRILL"));
 }

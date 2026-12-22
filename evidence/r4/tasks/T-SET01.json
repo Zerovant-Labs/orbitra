@@ -1,0 +1,24 @@
+{
+ "task": "T-SET01",
+ "mode": "LOCAL",
+ "status": "LOCAL_PARTIAL",
+ "note": "local only, TRIAL pending, no live proof",
+ "lane": "E03",
+ "case": "SET-01",
+ "implemented": [
+  "contracts/stellar/rail-cctp/src/attribution.rs: pure predicate attribute(regs, obs) -> Credit | Replay | Quarantine(NotFinal|Unsolicited|Ambiguous|Mismatch|Amount)",
+  "crates/rail-cctp/src/observe.rs: attribute_inbound_mint over ReceiveMessageLog (same rules, reason codes INBOUND_*)"
+ ],
+ "commands": [
+  {"cmd": "cargo test -p orbitra-soroban-cctp attribution", "result": "5 passed"},
+  {"cmd": "cargo test -p orbitra-rail-cctp", "result": "35 passed"},
+  {"cmd": "bash scripts/verify-worker.sh E03", "result": "PASS (rail-cctp + soroban-cctp 9 tests)"}
+ ],
+ "mutation": "forcing the used-check to false made set01 replay test fail (reverted)",
+ "migrationImpact": "additive: new module and fns only; burn() and existing readers untouched",
+ "unavailable": [
+  "atomic on-chain credit binding to the official CctpForwarder: unproven (system.md), SET-01 and J07 deployment stay HELD",
+  "real forwarder event ordering, trustline/frozen-asset, storage restoration, sponsored fee cases: no network use",
+  "separate reproduction and C2 CI on final candidate"
+ ]
+}
