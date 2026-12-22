@@ -629,6 +629,15 @@ impl Endpoint {
         let u = reqwest::Url::parse(url).map_err(|_| WebhookError::InvalidUrl)?;
         // `domain()` is None for every IP literal, including short, octal and hex IPv4 forms.
         let host = u.domain().ok_or(WebhookError::InvalidUrl)?.to_owned();
+        // Names that only resolve inside a network. `pin` still checks every resolved address.
+        let name = host.trim_end_matches('.').to_ascii_lowercase();
+        if !name.contains('.')
+            || [".localhost", ".local", ".internal", ".home.arpa"]
+                .iter()
+                .any(|s| name.ends_with(s))
+        {
+            return Err(WebhookError::InvalidUrl);
+        }
         if u.scheme() != "https"
             || u.port().is_some()
             || !u.username().is_empty()
@@ -805,4 +814,1523 @@ impl Delivery {
             DeliveryState::Pending { next_at }
         };
     }
+}
+
+// ---- C04-service: persistence and routes --------------------------------------------------------
+// Same rules as the B08 service: Postgres only, one advisory lock per organization. Nothing here
+// dispatches a payment, and nothing here sends a webhook: deliveries are stored signed and PENDING.
+
+use crate::auth::{ApiError, Permission};
+use crate::b08::{db, hash, held, label, secs, tx, unhex, uuid, Call, Tx};
+use crate::treasury::{state_conflict, AppState, BackendState};
+use axum::extract::{Path, Request, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
+use axum::routing::{delete, get, post, put};
+use orbitra_rail_common::{CreateInvoiceInput, PayeeState, PolicyState, SupplierStatus};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sqlx::Row;
+
+/// Webhook endpoints are `webhook-endpoints`: `/webhooks` stays absent, as the H release asserts.
+pub fn routes() -> axum::Router<AppState> {
+    let base = "/api/v1/treasuries/{treasuryId}";
+    axum::Router::new()
+        .route(&format!("{base}/recurring"), post(create_recurring))
+        .route(
+            &format!("{base}/recurring/{{scheduleId}}"),
+            get(get_recurring),
+        )
+        .route(
+            &format!("{base}/recurring/{{scheduleId}}/run"),
+            post(run_recurring),
+        )
+        .route(
+            &format!("{base}/recurring/{{scheduleId}}/skip"),
+            post(skip_recurring),
+        )
+        .route(
+            &format!("{base}/recurring/{{scheduleId}}/stop"),
+            post(stop_recurring),
+        )
+        .route(&format!("{base}/payroll-runs"), post(create_payroll))
+        .route(
+            &format!("{base}/payroll-runs/{{runId}}/summary"),
+            get(payroll_summary),
+        )
+        .route(
+            &format!("{base}/payroll-runs/{{runId}}/export"),
+            get(payroll_export),
+        )
+        .route(
+            &format!("{base}/payroll-runs/{{runId}}/payslips/{{employeeId}}"),
+            get(payslip),
+        )
+        .route(
+            &format!("{base}/payroll-rights/{{userId}}"),
+            put(grant_right).delete(revoke_right),
+        )
+        .route(&format!("{base}/erp-connections"), post(create_connection))
+        .route(
+            &format!("{base}/erp-connections/{{connectionId}}/imports"),
+            post(erp_import),
+        )
+        .route(
+            &format!("{base}/erp-connections/{{connectionId}}/events"),
+            post(erp_event),
+        )
+        .route(
+            &format!("{base}/erp-connections/{{connectionId}}/objects/{{externalId}}"),
+            get(erp_object),
+        )
+        .route(&format!("{base}/webhook-endpoints"), post(create_webhook))
+        .route(
+            &format!("{base}/webhook-endpoints/{{webhookId}}"),
+            delete(disable_webhook),
+        )
+        .route(
+            &format!("{base}/webhook-endpoints/{{webhookId}}/verify"),
+            post(verify_webhook),
+        )
+        .route(
+            &format!("{base}/webhook-endpoints/{{webhookId}}/deliveries"),
+            get(list_deliveries),
+        )
+}
+
+macro_rules! write_call {
+    ($state:expr, $tre:expr, $req:expr, $perm:ident, $op:literal) => {
+        match Call::write(&$state, &$tre, $req, Permission::$perm, $op).await? {
+            Ok(v) => v,
+            Err(cached) => return Ok(cached),
+        }
+    };
+}
+
+fn stored(t: &str) -> ApiError {
+    ApiError::dependency_unavailable(t)
+}
+
+// ---- recurring proposals ----
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RecurringInput {
+    supplier_id: String,
+    payee_version: u32,
+    asset: String,
+    amount: String,
+    /// Period starts, UTC seconds, strictly ascending.
+    due: Vec<u64>,
+}
+
+async fn create_recurring(
+    State(state): State<AppState>,
+    Path(tre): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let (c, b): (Call, RecurringInput) =
+        write_call!(state, tre, req, HumanWrite, "createRecurring");
+    let t = &c.t;
+    uuid(&b.supplier_id, t)?;
+    label(&b.asset, 150, t)?;
+    let value = crate::b08::amount(&b.amount, t)?;
+    if b.due.len() > 400 || b.payee_version == 0 || b.payee_version > i32::MAX as u32 {
+        return Err(ApiError::invalid_request(&**t));
+    }
+    let due = b
+        .due
+        .iter()
+        .map(|d| secs(*d, t))
+        .collect::<Result<Vec<_>, _>>()?;
+    let terms = Template {
+        supplier_id: b.supplier_id.clone(),
+        payee_version: b.payee_version,
+        asset: b.asset.clone(),
+        amount: value,
+        maker: c.user.wallet.clone(),
+    };
+    let id = c.auth.new_uuid();
+    Recurring::new(&id, terms, b.due.clone()).ok_or_else(|| ApiError::invalid_request(&**t))?;
+    {
+        let st = crate::suppliers::lock_state(&c.backend, &c.org, t).await?;
+        st.suppliers
+            .get(&b.supplier_id)
+            .filter(|s| s.org_id == c.org && s.supplier.treasury_id == c.tre)
+            .ok_or_else(|| ApiError::not_found(&**t))?;
+    }
+    let mut tx = c.tx().await?;
+    db(
+        sqlx::query(
+            "INSERT INTO orb_recurring (id, org_id, treasury_id, supplier_id, payee_version, asset, \
+             amount, maker, due, created_by, created_at) VALUES ($1::uuid, $2::uuid, $3::uuid, \
+             $4::uuid, $5, $6, $7::numeric, $8, $9, $10::uuid, $11)",
+        )
+        .bind(&id)
+        .bind(&c.org)
+        .bind(&c.tre)
+        .bind(&b.supplier_id)
+        .bind(b.payee_version as i32)
+        .bind(&b.asset)
+        .bind(value.to_string())
+        .bind(&c.user.wallet)
+        .bind(&due)
+        .bind(&c.user.id)
+        .bind(secs(c.now(), t)?)
+        .execute(&mut *tx)
+        .await,
+        t,
+    )?;
+    db(tx.commit().await, t)?;
+    c.audit("RECURRING_CREATED", &id);
+    Ok(c.reply(StatusCode::CREATED, json!({"id": id})))
+}
+
+async fn load_recurring(c: &Call, tx: &mut Tx, id: &str) -> Result<Recurring, ApiError> {
+    uuid(id, &c.t)?;
+    let r = db(
+        sqlx::query(
+            "SELECT supplier_id::text AS supplier_id, payee_version, asset, amount::text AS amount, \
+             maker, due, handled, skip, stopped FROM orb_recurring \
+             WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND id = $3::uuid",
+        )
+        .bind(&c.org)
+        .bind(&c.tre)
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await,
+        &c.t,
+    )?
+    .ok_or_else(|| ApiError::not_found(&*c.t))?;
+    Ok(Recurring {
+        id: id.to_owned(),
+        terms: Template {
+            supplier_id: r.get("supplier_id"),
+            payee_version: r.get::<i32, _>("payee_version") as u32,
+            asset: r.get("asset"),
+            amount: r
+                .get::<String, _>("amount")
+                .parse()
+                .map_err(|_| stored(&c.t))?,
+            maker: r.get("maker"),
+        },
+        due: r
+            .get::<Vec<i64>, _>("due")
+            .into_iter()
+            .map(|d| d as u64)
+            .collect(),
+        handled: r.get::<Option<i32>, _>("handled").map(|v| v as usize),
+        skip: r.get::<Option<i32>, _>("skip").map(|v| v as usize),
+        stopped: r.get("stopped"),
+    })
+}
+
+async fn save_recurring(c: &Call, tx: &mut Tx, r: &Recurring) -> Result<(), ApiError> {
+    db(
+        sqlx::query(
+            "UPDATE orb_recurring SET handled = $3, skip = $4, stopped = $5 \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(&c.org)
+        .bind(&r.id)
+        .bind(r.handled.map(|v| v as i32))
+        .bind(r.skip.map(|v| v as i32))
+        .bind(r.stopped)
+        .execute(&mut **tx)
+        .await,
+        &c.t,
+    )?;
+    Ok(())
+}
+
+async fn get_recurring(
+    State(state): State<AppState>,
+    Path((tre, id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let c = Call::read(&state, &tre, &headers, Permission::HumanAuditExport).await?;
+    let mut tx = c.tx().await?;
+    let r = load_recurring(&c, &mut tx, &id).await?;
+    let rows = db(
+        sqlx::query(
+            "SELECT due, digest, missed_periods FROM orb_recurring_proposal \
+             WHERE org_id = $1::uuid AND schedule_id = $2::uuid ORDER BY due",
+        )
+        .bind(&c.org)
+        .bind(&id)
+        .fetch_all(&mut *tx)
+        .await,
+        &c.t,
+    )?;
+    let proposals: Vec<Value> = rows
+        .iter()
+        .map(|p| {
+            json!({"id": p.get::<String, _>("digest"), "due": p.get::<i64, _>("due"),
+                   "missedPeriods": p.get::<i32, _>("missed_periods"),
+                   "state": "AWAITING_APPROVAL"})
+        })
+        .collect();
+    Ok(c.reply(
+        StatusCode::OK,
+        json!({"id": id, "supplierId": r.terms.supplier_id, "payeeVersion": r.terms.payee_version,
+               "asset": r.terms.asset, "amount": r.terms.amount.to_string(), "due": r.due,
+               "stopped": r.stopped, "proposals": proposals}),
+    ))
+}
+
+/// Read supplier, funding and quorum again. Anything unreadable stays `None` and refuses.
+async fn cycle_facts(c: &Call, terms: &Template) -> Result<CycleFacts, ApiError> {
+    let st = crate::suppliers::lock_state(&c.backend, &c.org, &c.t).await?;
+    let supplier_active = st
+        .suppliers
+        .get(&terms.supplier_id)
+        .filter(|s| s.org_id == c.org)
+        .map(|s| s.supplier.status == SupplierStatus::Verified);
+    let verified_payee_version = st
+        .payees
+        .values()
+        .find(|p| {
+            p.org_id == c.org
+                && p.payee.supplier_id == terms.supplier_id
+                && p.payee.asset == terms.asset
+                && p.payee.state == PayeeState::Verified
+        })
+        .map(|p| p.payee.version);
+    let now = c.now();
+    let s = c.backend.store.read().expect("backend read lock");
+    let available = s
+        .balances
+        .values()
+        .filter(|b| {
+            b.obs.org_id == c.org
+                && b.obs.treasury_id == c.tre
+                && b.obs.asset == terms.asset
+                && crate::treasury::parse_rfc3339_utc_seconds(&b.obs.observed_at)
+                    .is_ok_and(|at| now.saturating_sub(at) <= crate::treasury::STALE_BALANCE_SECS)
+        })
+        .filter_map(|b| {
+            let (held, _, _) = crate::treasury::exposure_for_account(
+                &s,
+                &c.org,
+                &c.tre,
+                &b.obs.account_id,
+                &b.obs.asset,
+            );
+            let seen = crate::treasury::parse_canonical_amount(&b.obs.observed).ok()?;
+            Some(seen.saturating_sub(held))
+        })
+        .reduce(u128::saturating_add);
+    let rules = s
+        .policies
+        .values()
+        .find(|p| {
+            p.policy.org_id == c.org
+                && p.policy.treasury_id == c.tre
+                && p.policy.state == PolicyState::Active
+        })
+        .map(|p| &p.policy.rules);
+    Ok(CycleFacts {
+        supplier_active,
+        verified_payee_version,
+        available,
+        approval_threshold: rules.map(|r| r.threshold),
+        eligible_approvers: rules
+            .map(|r| r.approvers.iter().cloned().collect())
+            .unwrap_or_default(),
+    })
+}
+
+/// Evaluate the current period. Creates at most one proposal and never a payment.
+async fn run_recurring(
+    State(state): State<AppState>,
+    Path((tre, id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let (c, _): (Call, Value) = write_call!(state, tre, req, HumanWrite, "runRecurring");
+    let terms = {
+        let mut tx = c.tx().await?;
+        load_recurring(&c, &mut tx, &id).await?.terms
+    };
+    let facts = cycle_facts(&c, &terms).await?;
+    let mut tx = c.tx().await?;
+    let mut r = load_recurring(&c, &mut tx, &id).await?;
+    let now = c.now();
+    let cycle = r.tick(now, &facts).map_err(|e| {
+        let next = match e {
+            CycleRefusal::SupplierNotActive => "Verify the supplier.",
+            CycleRefusal::PayeeChanged => "Create a new schedule for the current payee.",
+            CycleRefusal::InsufficientFunding => "Fund the treasury and refresh its balance.",
+            CycleRefusal::QuorumUnreachable => "Activate a policy with enough other approvers.",
+        };
+        held("This period cannot be proposed yet.", next, &c.t)
+    })?;
+    let body = match &cycle {
+        Cycle::Proposed(p) => {
+            db(
+                sqlx::query(
+                    "INSERT INTO orb_recurring_proposal (org_id, schedule_id, due, digest, \
+                     missed_periods, created_at) VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6)",
+                )
+                .bind(&c.org)
+                .bind(&id)
+                .bind(secs(p.due, &c.t)?)
+                .bind(hash(&p.id))
+                .bind(p.missed_periods as i32)
+                .bind(secs(now, &c.t)?)
+                .execute(&mut *tx)
+                .await,
+                &c.t,
+            )?;
+            let data = json!({"scheduleId": id, "proposalId": hash(&p.id), "due": p.due});
+            let key = format!("recurring.proposed:{}", hash(&p.id));
+            enqueue(&c, &mut tx, &key, "recurring.proposed", data).await?;
+            json!({"result": "PROPOSED", "proposalId": hash(&p.id), "due": p.due,
+                   "missedPeriods": p.missed_periods, "state": "AWAITING_APPROVAL"})
+        }
+        Cycle::Skipped { due } => json!({"result": "SKIPPED", "due": due}),
+        Cycle::NothingDue => json!({"result": "NOTHING_DUE"}),
+        Cycle::Stopped => json!({"result": "STOPPED"}),
+    };
+    save_recurring(&c, &mut tx, &r).await?;
+    db(tx.commit().await, &c.t)?;
+    c.audit("RECURRING_RUN", &id);
+    Ok(c.reply(StatusCode::OK, body))
+}
+
+async fn skip_recurring(
+    State(state): State<AppState>,
+    Path((tre, id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let (c, _): (Call, Value) = write_call!(state, tre, req, HumanWrite, "skipRecurring");
+    let mut tx = c.tx().await?;
+    let mut r = load_recurring(&c, &mut tx, &id).await?;
+    let due = r.skip_next(c.now()).map_err(|_| state_conflict(&*c.t))?;
+    save_recurring(&c, &mut tx, &r).await?;
+    db(tx.commit().await, &c.t)?;
+    c.audit("RECURRING_SKIPPED", &id);
+    Ok(c.reply(StatusCode::OK, json!({"id": id, "skippedDue": due})))
+}
+
+async fn stop_recurring(
+    State(state): State<AppState>,
+    Path((tre, id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let (c, _): (Call, Value) = write_call!(state, tre, req, HumanWrite, "stopRecurring");
+    let mut tx = c.tx().await?;
+    let mut r = load_recurring(&c, &mut tx, &id).await?;
+    r.stop();
+    save_recurring(&c, &mut tx, &r).await?;
+    db(tx.commit().await, &c.t)?;
+    c.audit("RECURRING_STOPPED", &id);
+    Ok(c.reply(StatusCode::OK, json!({"id": id, "stopped": true})))
+}
+
+// ---- payroll ----
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PayRowInput {
+    employee_id: String,
+    gross: String,
+    deductions: String,
+    net: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PayrollInput {
+    period: String,
+    asset: String,
+    rows: Vec<PayRowInput>,
+}
+
+async fn member_exists(c: &Call, tx: &mut Tx, user_id: &str) -> Result<bool, ApiError> {
+    let n: i64 = db(
+        sqlx::query_scalar(
+            "SELECT count(*) FROM orb_user WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(&c.org)
+        .bind(user_id)
+        .fetch_one(&mut **tx)
+        .await,
+        &c.t,
+    )?;
+    Ok(n == 1)
+}
+
+fn summary_json(s: &PayrollSummary) -> Value {
+    json!({"employees": s.employees, "gross": s.gross.to_string(),
+           "deductions": s.deductions.to_string(), "net": s.net.to_string()})
+}
+
+fn row_json(r: &PayRow) -> Value {
+    json!({"employeeId": r.employee_id, "gross": r.gross.to_string(),
+           "deductions": r.deductions.to_string(), "net": r.net.to_string()})
+}
+
+async fn create_payroll(
+    State(state): State<AppState>,
+    Path(tre): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let (c, b): (Call, PayrollInput) = write_call!(state, tre, req, Admin, "createPayrollRun");
+    let t = &c.t;
+    label(&b.period, 7, t)?;
+    label(&b.asset, 150, t)?;
+    let month_ok = b.period.len() == 7
+        && b.period.as_bytes()[4] == b'-'
+        && b.period[..4].bytes().all(|d| d.is_ascii_digit())
+        && b.period[5..]
+            .parse::<u8>()
+            .is_ok_and(|m| (1..=12).contains(&m));
+    if !month_ok || b.rows.len() > 500 {
+        return Err(ApiError::invalid_request(&**t));
+    }
+    let mut rows = Vec::with_capacity(b.rows.len());
+    for r in &b.rows {
+        uuid(&r.employee_id, t)?;
+        let deductions = crate::treasury::parse_canonical_amount(&r.deductions)
+            .map_err(|_| ApiError::invalid_amount(&**t))?;
+        rows.push(PayRow {
+            employee_id: r.employee_id.clone(),
+            gross: crate::b08::amount(&r.gross, t)?,
+            deductions,
+            net: crate::b08::amount(&r.net, t)?,
+        });
+    }
+    let run = PayrollRun::new(rows).map_err(|e| {
+        // Row numbers only: never an amount or a name.
+        let next = match e {
+            PayrollInvalid::Empty => "Add at least one row.".to_owned(),
+            PayrollInvalid::BadRow(n) => format!("Check row {n}: net is gross minus deductions."),
+            PayrollInvalid::DuplicateEmployee(n) => format!("Row {n} repeats an employee."),
+            PayrollInvalid::TotalOverflow => "Split the run.".to_owned(),
+        };
+        crate::treasury::api_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            orbitra_rail_common::ErrorCode::InvalidAmount,
+            "The payroll rows are not valid.",
+            &next,
+            t.clone(),
+        )
+    })?;
+    let fields: Vec<String> = [b.period.clone(), b.asset.clone()]
+        .into_iter()
+        .chain(run.rows.iter().flat_map(|r| {
+            [
+                r.employee_id.clone(),
+                r.gross.to_string(),
+                r.deductions.to_string(),
+                r.net.to_string(),
+            ]
+        }))
+        .collect();
+    let fingerprint = hash(&digest(
+        "orbitra/payroll-run/v1",
+        &fields.iter().map(String::as_bytes).collect::<Vec<_>>(),
+    ));
+    let id = c.auth.new_uuid();
+    let mut tx = c.tx().await?;
+    let earlier = db(
+        sqlx::query(
+            "SELECT id::text AS id, digest FROM orb_payroll_run \
+             WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND period = $3",
+        )
+        .bind(&c.org)
+        .bind(&c.tre)
+        .bind(&b.period)
+        .fetch_optional(&mut *tx)
+        .await,
+        t,
+    )?;
+    let all: BTreeSet<String> = run.rows.iter().map(|r| r.employee_id.clone()).collect();
+    let summary = run
+        .summary(&Viewer::Administrator {
+            permitted: &all,
+            may_export: false,
+        })
+        .map_err(|_| stored(t))?;
+    if let Some(e) = earlier {
+        if e.get::<String, _>("digest") != fingerprint {
+            return Err(held(
+                "This period already has a different payroll run.",
+                "Read the existing run.",
+                t,
+            ));
+        }
+        return Ok(c.reply(
+            StatusCode::OK,
+            json!({"id": e.get::<String, _>("id"), "summary": summary_json(&summary)}),
+        ));
+    }
+    for r in &run.rows {
+        if !member_exists(&c, &mut tx, &r.employee_id).await? {
+            return Err(ApiError::not_found(&**t));
+        }
+    }
+    db(
+        sqlx::query(
+            "INSERT INTO orb_payroll_run (id, org_id, treasury_id, period, asset, digest, \
+             created_by, created_at) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7::uuid, $8)",
+        )
+        .bind(&id)
+        .bind(&c.org)
+        .bind(&c.tre)
+        .bind(&b.period)
+        .bind(&b.asset)
+        .bind(&fingerprint)
+        .bind(&c.user.id)
+        .bind(secs(c.now(), t)?)
+        .execute(&mut *tx)
+        .await,
+        t,
+    )?;
+    for r in &run.rows {
+        db(
+            sqlx::query(
+                "INSERT INTO orb_payroll_row (org_id, run_id, employee_id, gross, deductions, net) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::numeric, $5::numeric, $6::numeric)",
+            )
+            .bind(&c.org)
+            .bind(&id)
+            .bind(&r.employee_id)
+            .bind(r.gross.to_string())
+            .bind(r.deductions.to_string())
+            .bind(r.net.to_string())
+            .execute(&mut *tx)
+            .await,
+            t,
+        )?;
+    }
+    db(tx.commit().await, t)?;
+    c.audit("PAYROLL_CREATED", &id);
+    Ok(c.reply(
+        StatusCode::CREATED,
+        json!({"id": id, "summary": summary_json(&summary)}),
+    ))
+}
+
+async fn load_payroll(c: &Call, run_id: &str) -> Result<PayrollRun, ApiError> {
+    uuid(run_id, &c.t)?;
+    let mut tx = c.tx().await?;
+    let rows = db(
+        sqlx::query(
+            "SELECT w.employee_id::text AS employee_id, w.gross::text AS gross, \
+             w.deductions::text AS deductions, w.net::text AS net FROM orb_payroll_row w \
+             JOIN orb_payroll_run r ON r.org_id = w.org_id AND r.id = w.run_id \
+             WHERE r.org_id = $1::uuid AND r.treasury_id = $2::uuid AND r.id = $3::uuid \
+             ORDER BY w.employee_id",
+        )
+        .bind(&c.org)
+        .bind(&c.tre)
+        .bind(run_id)
+        .fetch_all(&mut *tx)
+        .await,
+        &c.t,
+    )?;
+    if rows.is_empty() {
+        return Err(ApiError::not_found(&*c.t));
+    }
+    let n = |r: &sqlx::postgres::PgRow, col: &str| {
+        r.get::<String, _>(col)
+            .parse::<u128>()
+            .map_err(|_| stored(&c.t))
+    };
+    let rows = rows
+        .iter()
+        .map(|r| {
+            Ok(PayRow {
+                employee_id: r.get("employee_id"),
+                gross: n(r, "gross")?,
+                deductions: n(r, "deductions")?,
+                net: n(r, "net")?,
+            })
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    PayrollRun::new(rows).map_err(|_| stored(&c.t))
+}
+
+fn everyone(run: &PayrollRun) -> BTreeSet<String> {
+    run.rows.iter().map(|r| r.employee_id.clone()).collect()
+}
+
+async fn payroll_summary(
+    State(state): State<AppState>,
+    Path((tre, run_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let c = Call::read(&state, &tre, &headers, Permission::Admin).await?;
+    let run = load_payroll(&c, &run_id).await?;
+    let permitted = everyone(&run);
+    let s = run
+        .summary(&Viewer::Administrator {
+            permitted: &permitted,
+            may_export: false,
+        })
+        .map_err(|_| ApiError::not_found(&*c.t))?;
+    Ok(c.reply(StatusCode::OK, summary_json(&s)))
+}
+
+async fn payroll_export(
+    State(state): State<AppState>,
+    Path((tre, run_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let c = Call::read(&state, &tre, &headers, Permission::Admin).await?;
+    let mut tx = c.tx().await?;
+    let may_export: bool = db(
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM orb_payroll_right WHERE org_id = $1::uuid \
+             AND treasury_id = $2::uuid AND user_id = $3::uuid AND revoked_at IS NULL)",
+        )
+        .bind(&c.org)
+        .bind(&c.tre)
+        .bind(&c.user.id)
+        .fetch_one(&mut *tx)
+        .await,
+        &c.t,
+    )?;
+    drop(tx);
+    let run = load_payroll(&c, &run_id).await?;
+    let permitted = everyone(&run);
+    let rows: Vec<Value> = run
+        .export(&Viewer::Administrator {
+            permitted: &permitted,
+            may_export,
+        })
+        .map_err(|_| ApiError::forbidden(&*c.t))?
+        .into_iter()
+        .map(row_json)
+        .collect();
+    c.audit("PAYROLL_EXPORTED", &run_id);
+    Ok(c.reply(StatusCode::OK, json!({"rows": rows})))
+}
+
+/// An employee's own payslip. Every other read, including an administrator's, is 404.
+async fn payslip(
+    State(state): State<AppState>,
+    Path((tre, run_id, employee_id)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let c = Call::read(&state, &tre, &headers, Permission::Member).await?;
+    let run = load_payroll(&c, &run_id).await?;
+    let row = run
+        .payslip(
+            &Viewer::Employee {
+                employee_id: &c.user.id,
+            },
+            &employee_id,
+        )
+        .map_err(|_| ApiError::not_found(&*c.t))?;
+    Ok(c.reply(StatusCode::OK, row_json(row)))
+}
+
+async fn set_right(
+    state: AppState,
+    tre: String,
+    user_id: String,
+    req: Request,
+    grant: bool,
+) -> Result<Response, ApiError> {
+    let op = if grant {
+        "grantPayrollExport"
+    } else {
+        "revokePayrollExport"
+    };
+    let (c, _): (Call, Value) = match Call::write(&state, &tre, req, Permission::Admin, op).await? {
+        Ok(v) => v,
+        Err(cached) => return Ok(cached),
+    };
+    uuid(&user_id, &c.t)?;
+    if grant && user_id == c.user.id {
+        return Err(ApiError::duty_conflict(&*c.t));
+    }
+    let mut tx = c.tx().await?;
+    if !member_exists(&c, &mut tx, &user_id).await? {
+        return Err(ApiError::not_found(&*c.t));
+    }
+    let sql = if grant {
+        "INSERT INTO orb_payroll_right (org_id, treasury_id, user_id, granted_by, created_at) \
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5) \
+         ON CONFLICT (org_id, treasury_id, user_id) DO UPDATE SET \
+         granted_by = EXCLUDED.granted_by, created_at = EXCLUDED.created_at, revoked_at = NULL"
+    } else {
+        "UPDATE orb_payroll_right SET revoked_at = $5 WHERE org_id = $1::uuid \
+         AND treasury_id = $2::uuid AND user_id = $3::uuid AND $4::uuid IS NOT NULL \
+         AND revoked_at IS NULL"
+    };
+    db(
+        sqlx::query(sql)
+            .bind(&c.org)
+            .bind(&c.tre)
+            .bind(&user_id)
+            .bind(&c.user.id)
+            .bind(secs(c.now(), &c.t)?)
+            .execute(&mut *tx)
+            .await,
+        &c.t,
+    )?;
+    db(tx.commit().await, &c.t)?;
+    c.audit(op, &user_id);
+    Ok(c.reply(StatusCode::OK, json!({"userId": user_id, "export": grant})))
+}
+
+async fn grant_right(
+    State(state): State<AppState>,
+    Path((tre, user_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    set_right(state, tre, user_id, req, true).await
+}
+
+async fn revoke_right(
+    State(state): State<AppState>,
+    Path((tre, user_id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    set_right(state, tre, user_id, req, false).await
+}
+
+// ---- ERP ----
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ConnectionInput {
+    public_key: String,
+}
+
+async fn create_connection(
+    State(state): State<AppState>,
+    Path(tre): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let (c, b): (Call, ConnectionInput) =
+        write_call!(state, tre, req, Admin, "createErpConnection");
+    unhex::<32>(&b.public_key)
+        .and_then(|k| VerifyingKey::from_bytes(&k).ok())
+        .ok_or_else(|| ApiError::invalid_request(&*c.t))?;
+    let id = c.auth.new_uuid();
+    let mut tx = c.tx().await?;
+    db(
+        sqlx::query(
+            "INSERT INTO orb_erp_connection (id, org_id, treasury_id, public_key, created_by, \
+             created_at) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6)",
+        )
+        .bind(&id)
+        .bind(&c.org)
+        .bind(&c.tre)
+        .bind(b.public_key.trim_start_matches("0x"))
+        .bind(&c.user.id)
+        .bind(secs(c.now(), &c.t)?)
+        .execute(&mut *tx)
+        .await,
+        &c.t,
+    )?;
+    db(tx.commit().await, &c.t)?;
+    c.audit("ERP_CONNECTED", &id);
+    Ok(c.reply(StatusCode::CREATED, json!({"id": id})))
+}
+
+/// The connection's key, or 404 for any id outside this organization and treasury.
+async fn connection_key(c: &Call, tx: &mut Tx, id: &str) -> Result<VerifyingKey, ApiError> {
+    uuid(id, &c.t)?;
+    let key: Option<String> = db(
+        sqlx::query_scalar(
+            "SELECT public_key FROM orb_erp_connection \
+             WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND id = $3::uuid",
+        )
+        .bind(&c.org)
+        .bind(&c.tre)
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await,
+        &c.t,
+    )?;
+    let key = key.ok_or_else(|| ApiError::not_found(&*c.t))?;
+    unhex::<32>(&key)
+        .and_then(|k| VerifyingKey::from_bytes(&k).ok())
+        .ok_or_else(|| stored(&c.t))
+}
+
+fn external_id_ok(id: &str, t: &str) -> Result<(), ApiError> {
+    label(id, 128, t)
+}
+
+async fn touch_object(
+    c: &Call,
+    tx: &mut Tx,
+    connection: &str,
+    external_id: &str,
+) -> Result<(), ApiError> {
+    db(
+        sqlx::query(
+            "INSERT INTO orb_erp_object (org_id, connection_id, external_id, created_at) \
+             VALUES ($1::uuid, $2::uuid, $3, $4) ON CONFLICT DO NOTHING",
+        )
+        .bind(&c.org)
+        .bind(connection)
+        .bind(external_id)
+        .bind(secs(c.now(), &c.t)?)
+        .execute(&mut **tx)
+        .await,
+        &c.t,
+    )?;
+    Ok(())
+}
+
+async fn mark_conflicted(
+    c: &Call,
+    tx: &mut Tx,
+    connection: &str,
+    external_id: &str,
+) -> Result<(), ApiError> {
+    db(
+        sqlx::query(
+            "UPDATE orb_erp_object SET conflicted = true \
+             WHERE org_id = $1::uuid AND connection_id = $2::uuid AND external_id = $3",
+        )
+        .bind(&c.org)
+        .bind(connection)
+        .bind(external_id)
+        .execute(&mut **tx)
+        .await,
+        &c.t,
+    )?;
+    Ok(())
+}
+
+fn status_name(s: ErpStatus) -> &'static str {
+    match s {
+        ErpStatus::Posted => "POSTED",
+        ErpStatus::OnHold => "ON_HOLD",
+        ErpStatus::Cancelled => "CANCELLED",
+    }
+}
+
+fn status_of(s: &str) -> Option<ErpStatus> {
+    match s {
+        "POSTED" => Some(ErpStatus::Posted),
+        "ON_HOLD" => Some(ErpStatus::OnHold),
+        "CANCELLED" => Some(ErpStatus::Cancelled),
+        _ => None,
+    }
+}
+
+/// The stored object and its events as an `ErpView`, so `ErpInbox::view` decides order and holds.
+async fn load_view(
+    tx: &mut Tx,
+    org: &str,
+    connection: &str,
+    external_id: &str,
+    t: &str,
+) -> Result<Option<ErpView>, ApiError> {
+    let Some(o) = db(
+        sqlx::query(
+            "SELECT invoice_id::text AS invoice_id, conflicted FROM orb_erp_object \
+             WHERE org_id = $1::uuid AND connection_id = $2::uuid AND external_id = $3",
+        )
+        .bind(org)
+        .bind(connection)
+        .bind(external_id)
+        .fetch_optional(&mut **tx)
+        .await,
+        t,
+    )?
+    else {
+        return Ok(None);
+    };
+    let events = db(
+        sqlx::query(
+            "SELECT seq, status FROM orb_erp_event \
+             WHERE org_id = $1::uuid AND connection_id = $2::uuid AND external_id = $3",
+        )
+        .bind(org)
+        .bind(connection)
+        .bind(external_id)
+        .fetch_all(&mut **tx)
+        .await,
+        t,
+    )?;
+    let mut object = ErpObject {
+        obligation: o
+            .get::<Option<String>, _>("invoice_id")
+            .map(|id| ([0; 32], id)),
+        conflicted: o.get("conflicted"),
+        ..ErpObject::default()
+    };
+    for e in events {
+        let status = status_of(e.get("status")).ok_or_else(|| stored(t))?;
+        object.events.insert(e.get::<i64, _>("seq") as u64, status);
+    }
+    let mut inbox = ErpInbox::new(org);
+    inbox
+        .objects
+        .insert((connection.to_owned(), external_id.to_owned()), object);
+    Ok(inbox.view(connection, external_id))
+}
+
+/// True while any ERP object for this invoice is on hold, cancelled, conflicted or has a gap.
+pub(crate) async fn erp_holds(
+    tx: &mut Tx,
+    org: &str,
+    invoice_id: &str,
+    t: &str,
+) -> Result<bool, ApiError> {
+    let objects = db(
+        sqlx::query(
+            "SELECT connection_id::text AS connection_id, external_id FROM orb_erp_object \
+             WHERE org_id = $1::uuid AND invoice_id = $2::uuid",
+        )
+        .bind(org)
+        .bind(invoice_id)
+        .fetch_all(&mut **tx)
+        .await,
+        t,
+    )?;
+    for o in objects {
+        let view = load_view(tx, org, o.get("connection_id"), o.get("external_id"), t).await?;
+        if view.is_some_and(|v| v.holds_payment) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn view_json(v: &ErpView) -> Value {
+    json!({"obligationId": v.obligation_id, "status": v.status.map(status_name),
+           "appliedSeq": v.applied_seq, "gap": v.gap, "holdsPayment": v.holds_payment})
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ImportInput {
+    external_id: String,
+    /// The signed bytes: a JSON invoice as `createInvoice` takes it.
+    body: String,
+    signature: String,
+}
+
+async fn erp_import(
+    State(state): State<AppState>,
+    Path((tre, connection)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let (c, b): (Call, ImportInput) = write_call!(state, tre, req, HumanWrite, "erpImport");
+    let t = &c.t;
+    let mut st = crate::suppliers::lock_state(&c.backend, &c.org, t).await?;
+    let mut tx = c.tx().await?;
+    let key = connection_key(&c, &mut tx, &connection).await?;
+    let msg = import_message(&c.org, &connection, &b.external_id, b.body.as_bytes());
+    let sig: [u8; 64] = unhex(&b.signature).ok_or_else(|| ApiError::invalid_request(&**t))?;
+    if !signed_by(&key, &msg, &sig) {
+        return Err(ApiError::invalid_proof(&**t));
+    }
+    external_id_ok(&b.external_id, t)?;
+    let row: CreateInvoiceInput =
+        serde_json::from_str(&b.body).map_err(|_| ApiError::invalid_request(&**t))?;
+    let earlier = db(
+        sqlx::query(
+            "SELECT body_digest, invoice_id::text AS invoice_id FROM orb_erp_object \
+             WHERE org_id = $1::uuid AND connection_id = $2::uuid AND external_id = $3",
+        )
+        .bind(&c.org)
+        .bind(&connection)
+        .bind(&b.external_id)
+        .fetch_optional(&mut *tx)
+        .await,
+        t,
+    )?
+    .and_then(|r| {
+        Some((
+            r.get::<Option<String>, _>("body_digest")?,
+            r.get::<Option<String>, _>("invoice_id")?,
+        ))
+    });
+    let (planned, result, status) = match earlier {
+        Some((first, id)) if first == hash(&msg) => (id, "EXISTING", StatusCode::OK),
+        Some(_) => {
+            mark_conflicted(&c, &mut tx, &connection, &b.external_id).await?;
+            db(tx.commit().await, t)?;
+            return Err(held(
+                "This external ID already carries different content.",
+                "Reconcile the record in the ERP system.",
+                t,
+            ));
+        }
+        None => {
+            let existing = crate::suppliers::preview_row(&st, &c.org, &c.tre, &row)
+                .map_err(|reason| held("The obligation rules refused this row.", reason, t))?;
+            let new = existing.is_none();
+            let id = existing.unwrap_or_else(|| c.auth.new_uuid());
+            touch_object(&c, &mut tx, &connection, &b.external_id).await?;
+            db(
+                sqlx::query(
+                    "UPDATE orb_erp_object SET body_digest = $4, invoice_id = $5::uuid \
+                     WHERE org_id = $1::uuid AND connection_id = $2::uuid AND external_id = $3 \
+                     AND body_digest IS NULL",
+                )
+                .bind(&c.org)
+                .bind(&connection)
+                .bind(&b.external_id)
+                .bind(hash(&msg))
+                .bind(&id)
+                .execute(&mut *tx)
+                .await,
+                t,
+            )?;
+            if new {
+                (id, "CREATED", StatusCode::CREATED)
+            } else {
+                (id, "EXISTING", StatusCode::OK)
+            }
+        }
+    };
+    db(tx.commit().await, t)?;
+    // The id is durable first: a crash here is repaired by replaying the same signed import.
+    if !st.invoices.contains_key(&planned) {
+        crate::suppliers::create_rows(
+            &c.auth,
+            &c.backend,
+            &mut st,
+            &c.org,
+            &c.tre,
+            &c.user.id,
+            &[(planned.clone(), row)],
+            t,
+        )
+        .await?;
+    }
+    c.audit("ERP_IMPORTED", &planned);
+    Ok(c.reply(status, json!({"obligationId": planned, "result": result})))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct EventInput {
+    external_id: String,
+    seq: u64,
+    status: String,
+    signature: String,
+}
+
+async fn erp_event(
+    State(state): State<AppState>,
+    Path((tre, connection)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let (c, b): (Call, EventInput) = write_call!(state, tre, req, HumanWrite, "erpEvent");
+    let t = &c.t;
+    let status = status_of(&b.status).ok_or_else(|| ApiError::invalid_request(&**t))?;
+    let seq = secs(b.seq, t)?;
+    let mut tx = c.tx().await?;
+    let key = connection_key(&c, &mut tx, &connection).await?;
+    let msg = event_message(&c.org, &connection, &b.external_id, b.seq, status);
+    let sig: [u8; 64] = unhex(&b.signature).ok_or_else(|| ApiError::invalid_request(&**t))?;
+    if !signed_by(&key, &msg, &sig) {
+        return Err(ApiError::invalid_proof(&**t));
+    }
+    external_id_ok(&b.external_id, t)?;
+    touch_object(&c, &mut tx, &connection, &b.external_id).await?;
+    let done = db(
+        sqlx::query(
+            "INSERT INTO orb_erp_event (org_id, connection_id, external_id, seq, status, \
+             signature, received_at) VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7) \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(&c.org)
+        .bind(&connection)
+        .bind(&b.external_id)
+        .bind(seq)
+        .bind(&b.status)
+        .bind(b.signature.trim_start_matches("0x"))
+        .bind(secs(c.now(), t)?)
+        .execute(&mut *tx)
+        .await,
+        t,
+    )?;
+    if done.rows_affected() == 0 {
+        let first: String = db(
+            sqlx::query_scalar(
+                "SELECT status FROM orb_erp_event WHERE org_id = $1::uuid \
+                 AND connection_id = $2::uuid AND external_id = $3 AND seq = $4",
+            )
+            .bind(&c.org)
+            .bind(&connection)
+            .bind(&b.external_id)
+            .bind(seq)
+            .fetch_one(&mut *tx)
+            .await,
+            t,
+        )?;
+        if first != b.status {
+            // Two authentic but different facts for one position: keep the first and hold.
+            mark_conflicted(&c, &mut tx, &connection, &b.external_id).await?;
+            db(tx.commit().await, t)?;
+            return Err(held(
+                "This sequence number already carries a different status.",
+                "Reconcile the record in the ERP system.",
+                t,
+            ));
+        }
+    }
+    let view = load_view(&mut tx, &c.org, &connection, &b.external_id, t)
+        .await?
+        .ok_or_else(|| stored(t))?;
+    if done.rows_affected() == 1 {
+        let data = json!({"connectionId": connection, "externalId": b.external_id,
+                          "seq": b.seq, "status": b.status});
+        let key = format!(
+            "erp.status:{}",
+            hash(&digest(
+                "orbitra/erp-status-event/v1",
+                &[
+                    connection.as_bytes(),
+                    b.external_id.as_bytes(),
+                    &b.seq.to_be_bytes()
+                ],
+            ))
+        );
+        enqueue(&c, &mut tx, &key, "erp.status", data).await?;
+    }
+    db(tx.commit().await, t)?;
+    c.audit("ERP_EVENT", &connection);
+    Ok(c.reply(StatusCode::OK, view_json(&view)))
+}
+
+async fn erp_object(
+    State(state): State<AppState>,
+    Path((tre, connection, external_id)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let c = Call::read(&state, &tre, &headers, Permission::HumanAuditExport).await?;
+    let mut tx = c.tx().await?;
+    connection_key(&c, &mut tx, &connection).await?;
+    let view = load_view(&mut tx, &c.org, &connection, &external_id, &c.t)
+        .await?
+        .ok_or_else(|| ApiError::not_found(&*c.t))?;
+    Ok(c.reply(StatusCode::OK, view_json(&view)))
+}
+
+// ---- webhooks: stored, signed, never sent by this release ----
+
+/// Store one signed delivery per verified endpoint of the treasury, in the caller's transaction.
+async fn enqueue(
+    c: &Call,
+    tx: &mut Tx,
+    event_key: &str,
+    kind: &str,
+    data: Value,
+) -> Result<(), ApiError> {
+    let endpoints = db(
+        sqlx::query(
+            "SELECT id::text AS id, secret FROM orb_webhook_endpoint WHERE org_id = $1::uuid \
+             AND treasury_id = $2::uuid AND verified_at IS NOT NULL AND disabled_at IS NULL",
+        )
+        .bind(&c.org)
+        .bind(&c.tre)
+        .fetch_all(&mut **tx)
+        .await,
+        &c.t,
+    )?;
+    let body = json!({"type": kind, "data": data}).to_string();
+    let now = c.now();
+    for e in endpoints {
+        let secret =
+            unhex::<32>(e.get::<String, _>("secret").as_str()).ok_or_else(|| stored(&c.t))?;
+        let id = c.auth.new_uuid();
+        db(
+            sqlx::query(
+                "INSERT INTO orb_webhook_delivery (id, org_id, endpoint_id, event_key, body, \
+                 signed_at, signature, next_at, created_at) VALUES ($1::uuid, $2::uuid, $3::uuid, \
+                 $4, $5, $6, $7, $6, $6) ON CONFLICT DO NOTHING",
+            )
+            .bind(&id)
+            .bind(&c.org)
+            .bind(e.get::<String, _>("id"))
+            .bind(event_key)
+            .bind(&body)
+            .bind(secs(now, &c.t)?)
+            .bind(signature(&secret, &id, now, body.as_bytes()))
+            .execute(&mut **tx)
+            .await,
+            &c.t,
+        )?;
+    }
+    Ok(())
+}
+
+/// Record the result of one attempt and, when it will be retried, sign the next one. For the sender
+/// that a later release adds; nothing calls it over HTTP. `None` status is a transport failure.
+/// Returns false when no attempt was due.
+pub(crate) async fn record_attempt(
+    backend: &BackendState,
+    org: &str,
+    delivery_id: &str,
+    status: Option<u16>,
+    now: u64,
+    t: &str,
+) -> Result<bool, ApiError> {
+    let mut tx = tx(backend, org, t).await?;
+    let r = db(
+        sqlx::query(
+            "SELECT d.created_at, d.attempts, d.state, d.next_at, d.body, e.secret \
+             FROM orb_webhook_delivery d JOIN orb_webhook_endpoint e \
+             ON e.org_id = d.org_id AND e.id = d.endpoint_id \
+             WHERE d.org_id = $1::uuid AND d.id = $2::uuid AND e.disabled_at IS NULL",
+        )
+        .bind(org)
+        .bind(delivery_id)
+        .fetch_optional(&mut *tx)
+        .await,
+        t,
+    )?
+    .ok_or_else(|| ApiError::not_found(t))?;
+    let state = match r.get::<String, _>("state").as_str() {
+        "PENDING" => DeliveryState::Pending {
+            next_at: r.get::<Option<i64>, _>("next_at").unwrap_or(i64::MAX) as u64,
+        },
+        "DELIVERED" => DeliveryState::Delivered,
+        _ => DeliveryState::DeadLetter,
+    };
+    let mut d = Delivery {
+        created_at: r.get::<i64, _>("created_at") as u64,
+        attempts: r.get::<i32, _>("attempts") as u32,
+        state,
+    };
+    let due = d.due(now);
+    if due {
+        d.record(now, status);
+    }
+    let (name, next_at) = match d.state() {
+        DeliveryState::Pending { next_at } => ("PENDING", Some(secs(next_at, t)?)),
+        DeliveryState::Delivered => ("DELIVERED", None),
+        DeliveryState::DeadLetter => ("DEAD_LETTER", None),
+    };
+    let secret = unhex::<32>(r.get::<String, _>("secret").as_str()).ok_or_else(|| stored(t))?;
+    let body: String = r.get("body");
+    // The retry carries its own timestamp, so a receiver can tell it from a replay.
+    let resign = next_at.map(|at| {
+        (
+            at,
+            signature(&secret, delivery_id, at as u64, body.as_bytes()),
+        )
+    });
+    db(
+        sqlx::query(
+            "UPDATE orb_webhook_delivery SET attempts = $3, state = $4, next_at = $5, \
+             last_status = COALESCE($6, last_status), signed_at = COALESCE($7, signed_at), \
+             signature = COALESCE($8, signature) WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(org)
+        .bind(delivery_id)
+        .bind(d.attempts() as i32)
+        .bind(name)
+        .bind(next_at)
+        .bind(status.filter(|_| due).map(i32::from))
+        .bind(resign.as_ref().map(|r| r.0))
+        .bind(resign.as_ref().map(|r| r.1.clone()))
+        .execute(&mut *tx)
+        .await,
+        t,
+    )?;
+    db(tx.commit().await, t)?;
+    Ok(due)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WebhookInput {
+    url: String,
+}
+
+async fn create_webhook(
+    State(state): State<AppState>,
+    Path(tre): Path<String>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let (c, b): (Call, WebhookInput) = write_call!(state, tre, req, Admin, "createWebhook");
+    let t = &c.t;
+    if b.url.len() > 2048 {
+        return Err(ApiError::invalid_request(&**t));
+    }
+    let (secret, challenge) = (c.auth.random_32(), c.auth.random_32());
+    let e = Endpoint::register(&b.url, secret, challenge, c.now())
+        .map_err(|_| ApiError::invalid_request(&**t))?;
+    let id = c.auth.new_uuid();
+    let mut tx = c.tx().await?;
+    db(
+        sqlx::query(
+            "INSERT INTO orb_webhook_endpoint (id, org_id, treasury_id, url, secret, challenge, \
+             challenge_expires_at, created_by, created_at) VALUES ($1::uuid, $2::uuid, $3::uuid, \
+             $4, $5, $6, $7, $8::uuid, $9)",
+        )
+        .bind(&id)
+        .bind(&c.org)
+        .bind(&c.tre)
+        .bind(&e.url)
+        .bind(hex_lower(&secret))
+        .bind(hex_lower(&challenge))
+        .bind(secs(e.challenge_expires_at, t)?)
+        .bind(&c.user.id)
+        .bind(secs(c.now(), t)?)
+        .execute(&mut *tx)
+        .await,
+        t,
+    )?;
+    db(tx.commit().await, t)?;
+    c.audit("WEBHOOK_REGISTERED", &id);
+    let shown = json!({"id": id, "challenge": hex_lower(&challenge),
+                       "challengeExpiresAt": e.challenge_expires_at});
+    let mut once = shown.clone();
+    once["secret"] = json!(hex_lower(&secret));
+    // A replay of the same key returns the endpoint without the secret, which is never stored twice.
+    Ok(c.reply_once(StatusCode::CREATED, once, shown))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OwnershipInput {
+    status: u16,
+    answer: String,
+}
+
+/// Ownership means the URL itself answers the challenge, which takes an outbound call. This release
+/// makes none, so only a LOCAL loopback deployment accepts an answer relayed by the caller.
+async fn verify_webhook(
+    State(state): State<AppState>,
+    Path((tre, id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let (c, b): (Call, OwnershipInput) = write_call!(state, tre, req, Admin, "verifyWebhook");
+    let t = &c.t;
+    uuid(&id, t)?;
+    let mut tx = c.tx().await?;
+    let r = db(
+        sqlx::query(
+            "SELECT url, secret, challenge, challenge_expires_at FROM orb_webhook_endpoint \
+             WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND id = $3::uuid \
+             AND disabled_at IS NULL",
+        )
+        .bind(&c.org)
+        .bind(&c.tre)
+        .bind(&id)
+        .fetch_optional(&mut *tx)
+        .await,
+        t,
+    )?
+    .ok_or_else(|| ApiError::not_found(&**t))?;
+    if !crate::suppliers::local_proof_allowed(&c.auth) {
+        return Err(ApiError::dependency_unavailable(&**t));
+    }
+    let bytes = |col: &str| unhex::<32>(r.get::<String, _>(col).as_str()).ok_or_else(|| stored(t));
+    let mut e = Endpoint {
+        url: r.get("url"),
+        host: String::new(),
+        secret: bytes("secret")?,
+        challenge: bytes("challenge")?,
+        challenge_expires_at: r.get::<i64, _>("challenge_expires_at") as u64,
+        verified: false,
+    };
+    e.verify_ownership(b.status, &b.answer, c.now())
+        .map_err(|_| ApiError::invalid_proof(&**t))?;
+    db(
+        sqlx::query(
+            "UPDATE orb_webhook_endpoint SET verified_at = COALESCE(verified_at, $3) \
+             WHERE org_id = $1::uuid AND id = $2::uuid",
+        )
+        .bind(&c.org)
+        .bind(&id)
+        .bind(secs(c.now(), t)?)
+        .execute(&mut *tx)
+        .await,
+        t,
+    )?;
+    db(tx.commit().await, t)?;
+    c.audit("WEBHOOK_VERIFIED", &id);
+    Ok(c.reply(StatusCode::OK, json!({"id": id, "verified": true})))
+}
+
+async fn disable_webhook(
+    State(state): State<AppState>,
+    Path((tre, id)): Path<(String, String)>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let (c, _): (Call, Value) = write_call!(state, tre, req, Admin, "disableWebhook");
+    uuid(&id, &c.t)?;
+    let mut tx = c.tx().await?;
+    let done = db(
+        sqlx::query(
+            "UPDATE orb_webhook_endpoint SET disabled_at = COALESCE(disabled_at, $4) \
+             WHERE org_id = $1::uuid AND treasury_id = $2::uuid AND id = $3::uuid",
+        )
+        .bind(&c.org)
+        .bind(&c.tre)
+        .bind(&id)
+        .bind(secs(c.now(), &c.t)?)
+        .execute(&mut *tx)
+        .await,
+        &c.t,
+    )?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::not_found(&*c.t));
+    }
+    db(tx.commit().await, &c.t)?;
+    c.audit("WEBHOOK_DISABLED", &id);
+    Ok(c.reply(StatusCode::OK, json!({"id": id, "disabled": true})))
+}
+
+async fn list_deliveries(
+    State(state): State<AppState>,
+    Path((tre, id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let c = Call::read(&state, &tre, &headers, Permission::Admin).await?;
+    uuid(&id, &c.t)?;
+    let mut tx = c.tx().await?;
+    let known: bool = db(
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM orb_webhook_endpoint WHERE org_id = $1::uuid \
+             AND treasury_id = $2::uuid AND id = $3::uuid)",
+        )
+        .bind(&c.org)
+        .bind(&c.tre)
+        .bind(&id)
+        .fetch_one(&mut *tx)
+        .await,
+        &c.t,
+    )?;
+    if !known {
+        return Err(ApiError::not_found(&*c.t));
+    }
+    let rows = db(
+        sqlx::query(
+            "SELECT id::text AS id, body, signed_at, signature, attempts, state, next_at, \
+             last_status, created_at FROM orb_webhook_delivery \
+             WHERE org_id = $1::uuid AND endpoint_id = $2::uuid ORDER BY created_at DESC, id \
+             LIMIT 100",
+        )
+        .bind(&c.org)
+        .bind(&id)
+        .fetch_all(&mut *tx)
+        .await,
+        &c.t,
+    )?;
+    let items: Vec<Value> = rows
+        .iter()
+        .map(|r| {
+            json!({"id": r.get::<String, _>("id"), "body": r.get::<String, _>("body"),
+                   "signedAt": r.get::<i64, _>("signed_at"),
+                   "signature": r.get::<String, _>("signature"),
+                   "attempts": r.get::<i32, _>("attempts"), "state": r.get::<String, _>("state"),
+                   "nextAt": r.get::<Option<i64>, _>("next_at"),
+                   "lastStatus": r.get::<Option<i32>, _>("last_status"),
+                   "createdAt": r.get::<i64, _>("created_at")})
+        })
+        .collect();
+    Ok(c.reply(
+        StatusCode::OK,
+        json!({"items": items, "sending": "DISABLED"}),
+    ))
 }

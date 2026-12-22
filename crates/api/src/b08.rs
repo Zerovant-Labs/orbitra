@@ -1798,6 +1798,13 @@ async fn gate_common(
             t,
         ));
     }
+    if crate::c04::erp_holds(tx, org, inv, t).await? {
+        return Err(held(
+            "The ERP system holds this invoice.",
+            "Reconcile the ERP status first.",
+            t,
+        ));
+    }
     Ok(())
 }
 

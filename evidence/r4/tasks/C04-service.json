@@ -1,0 +1,309 @@
+{
+ "lane": "E06",
+ "mode": "LOCAL",
+ "status": "LOCAL_ONLY_VERIFICATION_PENDING",
+ "liveProof": false,
+ "note": "local only, external verification pending; gate start-dependencies waived by D-072, not verified; no operator, peer or live check happened",
+ "initialResult": "rules existed in b08.rs/c04.rs as tested pure code; no handler called them and nothing was stored",
+ "task": "C04-service",
+ "changedPaths": [
+  "crates/api/src/c04.rs",
+  "crates/api/src/b08.rs",
+  "crates/api/src/main.rs",
+  "tests/e06/C04.rs",
+  "evidence/r4/tasks/C04-service.json"
+ ],
+ "suppliersHooks": [
+  "ERP import uses lock_state, preview_row and create_rows added for B08",
+  "ERP hold, gap, conflict or cancel holds reserve, dispatch and finance acceptance through b08::gate_common"
+ ],
+ "otherChanges": [
+  "Endpoint::register now refuses single-label, .localhost, .local, .internal and .home.arpa hosts"
+ ],
+ "routeConventions": "As in B08-service.json.",
+ "routes": [
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/recurring",
+   "role": "ADMIN|OPERATOR",
+   "request": "{supplierId,payeeVersion,asset,amount,due:[secs]}",
+   "response": "201 {id}",
+   "errors": [
+    400,
+    404
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/treasuries/{treasuryId}/recurring/{scheduleId}",
+   "role": "ADMIN|OPERATOR|AUDITOR",
+   "request": null,
+   "response": "200 {id,supplierId,payeeVersion,asset,amount,due,stopped,proposals:[{id,due,missedPeriods,state}]}",
+   "errors": [
+    404
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/recurring/{scheduleId}/run",
+   "role": "ADMIN|OPERATOR",
+   "request": null,
+   "response": "200 {result:PROPOSED|SKIPPED|NOTHING_DUE|STOPPED,...}",
+   "errors": [
+    404,
+    409
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/recurring/{scheduleId}/skip",
+   "role": "ADMIN|OPERATOR",
+   "request": null,
+   "response": "200 {id,skippedDue}",
+   "errors": [
+    404,
+    409
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/recurring/{scheduleId}/stop",
+   "role": "ADMIN|OPERATOR",
+   "request": null,
+   "response": "200 {id,stopped}",
+   "errors": [
+    404
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/payroll-runs",
+   "role": "ADMIN",
+   "request": "{period:YYYY-MM,asset,rows:[{employeeId,gross,deductions,net}]}",
+   "response": "201 {id,summary}; 200 identical replay",
+   "errors": [
+    404,
+    409,
+    422
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/treasuries/{treasuryId}/payroll-runs/{runId}/summary",
+   "role": "ADMIN",
+   "request": null,
+   "response": "200 {employees,gross,deductions,net}",
+   "errors": [
+    403,
+    404
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/treasuries/{treasuryId}/payroll-runs/{runId}/export",
+   "role": "ADMIN with export right",
+   "request": null,
+   "response": "200 {rows}",
+   "errors": [
+    403,
+    404
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/treasuries/{treasuryId}/payroll-runs/{runId}/payslips/{employeeId}",
+   "role": "the employee only",
+   "request": null,
+   "response": "200 {employeeId,gross,deductions,net}",
+   "errors": [
+    404
+   ]
+  },
+  {
+   "method": "PUT",
+   "path": "/api/v1/treasuries/{treasuryId}/payroll-rights/{userId}",
+   "role": "ADMIN for another user",
+   "request": null,
+   "response": "200 {userId,export:true}",
+   "errors": [
+    403,
+    404
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/treasuries/{treasuryId}/payroll-rights/{userId}",
+   "role": "ADMIN",
+   "request": null,
+   "response": "200 {userId,export:false}",
+   "errors": [
+    404
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/erp-connections",
+   "role": "ADMIN",
+   "request": "{publicKey}",
+   "response": "201 {id}",
+   "errors": [
+    400
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/erp-connections/{connectionId}/imports",
+   "role": "ADMIN|OPERATOR",
+   "request": "{externalId,body: invoice JSON string,signature}",
+   "response": "201 {obligationId,result:CREATED}; 200 EXISTING",
+   "errors": [
+    404,
+    409,
+    422
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/erp-connections/{connectionId}/events",
+   "role": "ADMIN|OPERATOR",
+   "request": "{externalId,seq,status:POSTED|ON_HOLD|CANCELLED,signature}",
+   "response": "200 {obligationId,status,appliedSeq,gap,holdsPayment}",
+   "errors": [
+    404,
+    409,
+    422
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/treasuries/{treasuryId}/erp-connections/{connectionId}/objects/{externalId}",
+   "role": "ADMIN|OPERATOR|AUDITOR",
+   "request": null,
+   "response": "same view",
+   "errors": [
+    404
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/webhook-endpoints",
+   "role": "ADMIN",
+   "request": "{url}",
+   "response": "201 {id,secret (first reply only),challenge,challengeExpiresAt}",
+   "errors": [
+    400
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/api/v1/treasuries/{treasuryId}/webhook-endpoints/{webhookId}/verify",
+   "role": "ADMIN",
+   "request": "{status,answer}",
+   "response": "200 {id,verified}",
+   "errors": [
+    404,
+    422,
+    503
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/v1/treasuries/{treasuryId}/webhook-endpoints/{webhookId}",
+   "role": "ADMIN",
+   "request": null,
+   "response": "200 {id,disabled}",
+   "errors": [
+    404
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/treasuries/{treasuryId}/webhook-endpoints/{webhookId}/deliveries",
+   "role": "ADMIN",
+   "request": null,
+   "response": "200 {items,sending:DISABLED}",
+   "errors": [
+    404
+   ]
+  }
+ ],
+ "tables": [
+  "orb_recurring",
+  "orb_recurring_proposal",
+  "orb_payroll_run",
+  "orb_payroll_row",
+  "orb_payroll_right",
+  "orb_erp_connection",
+  "orb_erp_object",
+  "orb_erp_event",
+  "orb_webhook_endpoint",
+  "orb_webhook_delivery"
+ ],
+ "cases": {
+  "B2B-11": "proven: live_pg_c04_recurring_proposes_once_per_period_and_never_pays",
+  "B2B-12": "proven except reconciliation against finalized debits, which is blocked: no payroll payment path exists",
+  "B2B-16": "proven: live_pg_c04_erp_import_is_durable_idempotent_and_can_only_hold",
+  "REL-14": "proven locally for URL rules, signed outbox, retry bound and 30-day window with an accelerated clock; blocked: real ownership probe, send, resolved-address check and redirect refusal need an outbound sender"
+ },
+ "webhookSending": "DISABLED: no code path makes an outbound call. Ownership answers are accepted only from a LOCAL loopback deployment, so a deployed environment cannot verify an endpoint yet.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-api live_pg_c04 -- --ignored --test-threads=1",
+   "result": "pass (within test-db.sh)"
+  },
+  {
+   "cmd": "cargo fmt --check",
+   "result": "pass"
+  },
+  {
+   "cmd": "cargo check --workspace --tests",
+   "result": "pass"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-api --all-targets -- -D warnings",
+   "result": "pass"
+  },
+  {
+   "cmd": "cargo test -p orbitra-api -- --test-threads=1",
+   "result": "pass: 165 passed, 0 failed, 29 ignored"
+  },
+  {
+   "cmd": "ORBITRA_PG_PORT=15499 ORBITRA_RUN_LIVE_PG_TESTS=1 bash scripts/test-db.sh",
+   "result": "pass: 88/88 forced RLS tables, 47 live_pg tests (29 api, 18 indexer), migrations 0001..0023, PostgreSQL 17.12 host"
+  },
+  {
+   "cmd": "ORBITRA_PG_PORT=15499 bash scripts/restore-check.sh",
+   "result": "pass: 88/88 tables matched"
+  },
+  {
+   "cmd": "ORBITRA_PG_PORT=15499 bash scripts/verify-worker.sh E06",
+   "result": "pass"
+  },
+  {
+   "cmd": "mutation check: another employee may read a payslip",
+   "result": "fails under mutation: live_pg_c04_payroll; restored (run before integration/r4 was merged)"
+  },
+  {
+   "cmd": "mutation check: ERP hold ignored",
+   "result": "fails under mutation: live_pg_c04_erp; restored (run before integration/r4 was merged)"
+  },
+  {
+   "cmd": "mutation check: wrong ownership answer accepted",
+   "result": "fails under mutation: live_pg_c04_webhooks; restored (run before integration/r4 was merged)"
+  },
+  {
+   "cmd": "mutation check: period proposed again",
+   "result": "fails under mutation: live_pg_c04_recurring; restored (run before integration/r4 was merged)"
+  }
+ ],
+ "limits": [
+  "path is webhook-endpoints, not webhooks: E06-A t_020 asserts /webhooks is absent in the H release",
+  "no scheduler: the run route is the trigger; funding check is the fresh balance minus holds and ignores other open proposals",
+  "a proposal is a stored record; approving it and creating the payment is not implemented",
+  "ERP calls need a member session as well as the ERP signature; no key rotation or revocation route",
+  "webhook signing secrets are stored unencrypted, protected by row security",
+  "the receiver replay guard is a pure reference rule, not a route",
+  "independent reproduction, peer review and live proof pending"
+ ],
+ "integrationBase": "75388df (B01B02 and B03B07 included); all commands except mutation checks ran on the merged tree"
+}
