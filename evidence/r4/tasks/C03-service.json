@@ -1,0 +1,36 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "status": "deferred: development stage, external verification pending",
+  "result": "PASS (local only)",
+  "commands": [
+    "cargo fmt --all -- --check",
+    "cargo clippy -p orbitra-api --all-targets -- -D warnings",
+    "bash scripts/test-db.sh (94/94 tables, 32 api live_pg)",
+    "bash scripts/restore-check.sh",
+    "bash scripts/verify-worker.sh E06"
+  ],
+  "migration": "0024_r4_b04_c03.sql (shared, D-075), 6 new tables, no existing table changed; rollback = unroute modules and remove dispatch gate, rows kept",
+  "unavailable": [
+    "independent peer reproduction (E01)",
+    "C2 CI on final candidate",
+    "live proof",
+    "mutation check"
+  ],
+  "task": "C03-service",
+  "initial": "crates/agent mcp allowlist existed with no service or transport",
+  "tests": [
+    "live_pg_c03_tools_read_and_propose_only"
+  ],
+  "cases": {
+    "AGT-11": "unlisted or privileged tool, secret key, file path, URL: 403 TOOL_DENIED; extra argument 400; proposal creates no intent; agent cannot list proposals; other org 404"
+  },
+  "deviations": [
+    "migration 0024 shared with B04, not 0025; tests in tests/e06/C03.rs (D-078)"
+  ],
+  "limits": [
+    "HTTP tool surface only, no MCP stdio transport",
+    "refused calls are not audit-logged",
+    "proposal list returns newest 100"
+  ]
+}

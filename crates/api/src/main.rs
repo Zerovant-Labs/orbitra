@@ -3,6 +3,7 @@ pub mod auth_r3;
 pub mod b01;
 pub mod b02;
 pub mod b03;
+pub mod b04;
 pub mod b05;
 pub mod b06;
 pub mod b07;
@@ -10,6 +11,7 @@ pub mod b08;
 pub mod b09;
 pub mod c01;
 pub mod c02;
+pub mod c03;
 pub mod c04;
 pub mod c05;
 pub mod c06;
@@ -2726,6 +2728,8 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .merge(c05::routes())
         .merge(b09::routes())
         .merge(c06::routes())
+        .merge(b04::routes())
+        .merge(c03::routes())
         .fallback(fallback_not_found)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -3812,3 +3816,11 @@ mod e06_c02_tests;
 #[cfg(test)]
 #[path = "../../../tests/e06/C05.rs"]
 mod e06_c05_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/B04.rs"]
+mod e06_b04_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/C03.rs"]
+mod e06_c03_tests;

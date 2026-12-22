@@ -28,7 +28,7 @@ pub(super) struct Sess {
     csrf: String,
 }
 
-async fn login(auth: &AuthState, org: &str, wallet: &str) -> Sess {
+pub(super) async fn login(auth: &AuthState, org: &str, wallet: &str) -> Sess {
     let mut hd = axum::http::HeaderMap::new();
     hd.insert(header::ORIGIN, ORIGIN.parse().unwrap());
     hd.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
@@ -103,6 +103,24 @@ impl Env {
                 .body(body.to_string());
         }
         let r = r.send().await.unwrap();
+        (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+    }
+
+    /// POST to instance A without forcing its projection to reload first.
+    pub async fn post_as_is(&self, s: &Sess, path: &str, body: Value) -> (u16, Value) {
+        let k = self.n.fetch_add(1, Ordering::SeqCst);
+        let r = self
+            .c
+            .post(format!("{}{path}", self.a))
+            .header("Cookie", &s.cookie)
+            .header("Origin", ORIGIN)
+            .header(CSRF_HEADER, &s.csrf)
+            .header("idempotency-key", uid(0xfffe, k))
+            .header("Content-Type", "application/json")
+            .body(body.to_string())
+            .send()
+            .await
+            .unwrap();
         (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
     }
 
