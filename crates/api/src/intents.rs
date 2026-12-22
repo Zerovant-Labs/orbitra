@@ -1498,6 +1498,18 @@ pub async fn prepare_intent(
         };
 
     let prepared = {
+        // Checked again under the supplier lock and held until the preparation is stored, so no release can
+        // slip in between.
+        let _holds = if body.phase == Phase::Dispatch {
+            let org = &ctx.session.user.org_id;
+            Some(
+                crate::suppliers::check_dispatch_for_leg(backend, org, &body.digest, trace_id)
+                    .await?,
+            )
+        } else {
+            None
+        };
+
         let mut s = backend.store.write().expect("backend write lock");
         let (
             treasury_id,
@@ -1949,7 +1961,13 @@ pub async fn cancel_intent(
                 !agg.chain_txs.is_empty(),
             )
         };
+        // A prepared dispatch may already be signed and sent: only the chain can void it then.
+        let dispatch_prepared = s
+            .preparations
+            .values()
+            .any(|p| p.subject_id == intent_id && p.phase == Phase::Dispatch);
         if has_submitted
+            || dispatch_prepared
             || !matches!(
                 status,
                 Status::Draft | Status::AwaitingApproval | Status::Authorized | Status::Reserved
