@@ -252,9 +252,11 @@ pub fn exec_set_pool<B: PolicyBackend>(
             return Err(ContractError::Budget);
         }
     }
-    let raised = existing.is_some_and(|old| cap > old.cap);
+    // A removed member escapes the cap, so that loosens it as much as raising the number.
+    let loosened = existing
+        .is_some_and(|old| cap > old.cap || old.members.iter().any(|m| !members.contains(&m)));
     let pool = PoolDef { id, cap, members };
-    if raised {
+    if loosened {
         let payload = pool.clone().to_xdr(backend.env());
         consume_quorum(backend, CFG_ACTION_RAISE_POOL, &payload)?;
     }
