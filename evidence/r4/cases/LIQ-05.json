@@ -1,0 +1,8 @@
+{
+ "case": "LIQ-05",
+ "task": "T-LIQ05",
+ "test": "liq05_threshold_unwind_once_unknown_held",
+ "result": "pass local",
+ "local_only": true,
+ "live": false
+}
