@@ -1,0 +1,12 @@
+{
+  "packet": "IDXcfg",
+  "lane": "E06",
+  "change": "daemon reads ORBITRA_LZ_SEPOLIA_OFT, ORBITRA_AXELAR_EPOCH/_SALT/_STELLAR_TOKEN/_STELLAR_MANAGER/_SEPOLIA_TOKEN/_SEPOLIA_MANAGER; unset => UNKNOWN (fail closed); malformed, zero OFT or partial Axelar set => startup error",
+  "commands": [
+    {"cmd": "cargo test -p orbitra-indexer", "result": "22 passed, 0 failed, 7 ignored (PG)"},
+    {"cmd": "cargo clippy -p orbitra-indexer --all-targets -- -D warnings", "result": "clean"},
+    {"cmd": "cargo fmt --check -p orbitra-indexer", "result": "clean"},
+    {"cmd": "bash scripts/verify-worker.sh E06", "result": "PASS"}
+  ],
+  "limitations": ["Strict path verified at config-propagation level (lz_rpc_config/axelar_rpc_config); mock rail server cannot exercise the strict observers end to end. Parsing is reimplemented in the indexer (crates/api not reusable without edits)."]
+}

@@ -1,4 +1,5 @@
-use orbitra_rail_axelar::command::parse_hex32 as axelar_parse_hex32;
+use orbitra_rail_axelar::command::{hex_encode_prefixed, parse_hex32 as axelar_parse_hex32};
+use orbitra_rail_axelar::registration::ManagerVerificationReport;
 use orbitra_rail_axelar::rpc::{AxelarRpcConfig, LiveItsRail, DEFAULT_AXELARSCAN_TESTNET_URL};
 use orbitra_rail_cctp::message::{
     decode_stellar_strkey, parse_evm_address_hex, StellarAddressKind, SEPOLIA_NATIVE_ASSET_ID,
@@ -61,6 +62,11 @@ pub struct DaemonConfig {
     pub lz_stellar_endpoint: String,
     pub axelar_its_gateway: String,
     pub axelar_token_id: [u8; 32],
+    /// Empty = unset: strict LayerZero observe stays UNKNOWN.
+    pub lz_sepolia_oft: String,
+    pub axelar_epoch: [u8; 32],
+    /// None = unset: strict Axelar observe stays UNKNOWN.
+    pub axelar_registration: Option<ManagerVerificationReport>,
     pub request_timeout: Duration,
 }
 
@@ -153,6 +159,7 @@ impl DaemonConfig {
         let axelar_token_id = env_non_empty("ORBITRA_AXELAR_TOKEN_ID")
             .and_then(|v| axelar_parse_hex32(&v).ok())
             .unwrap_or([0u8; 32]);
+        let strict = parse_strict_rail_env(&env_non_empty, axelar_token_id)?;
 
         Ok(Self {
             database_url,
@@ -176,8 +183,43 @@ impl DaemonConfig {
             lz_stellar_endpoint,
             axelar_its_gateway,
             axelar_token_id,
+            lz_sepolia_oft: strict.lz_sepolia_oft,
+            axelar_epoch: strict.axelar_epoch,
+            axelar_registration: strict.axelar_registration,
             request_timeout: Duration::from_secs(5),
         })
+    }
+
+    fn lz_rpc_config(&self, org_id: &str) -> LayerZeroRpcConfig {
+        LayerZeroRpcConfig {
+            lz_scan_base_url: self.lz_scan_base_url.clone(),
+            soroban_rpc_url: self.soroban_rpc_url.clone(),
+            sepolia_rpc_url: self.sepolia_rpc_url.clone(),
+            timeout: self.request_timeout,
+            retry_delays: vec![Duration::from_millis(150)],
+            oft_contract: self.lz_oft_contract.clone(),
+            sepolia_oft: self.lz_sepolia_oft.clone(),
+            stellar_endpoint: self.lz_stellar_endpoint.clone(),
+            dst_eid: SEPOLIA_EID,
+            org_id: org_id.to_owned(),
+            policy_native_cap: 5_000_000,
+        }
+    }
+
+    fn axelar_rpc_config(&self, org_id: &str) -> AxelarRpcConfig {
+        AxelarRpcConfig {
+            axelarscan_base_url: self.axelarscan_base_url.clone(),
+            soroban_rpc_url: self.soroban_rpc_url.clone(),
+            sepolia_rpc_url: self.sepolia_rpc_url.clone(),
+            timeout: self.request_timeout,
+            retry_delays: vec![Duration::from_millis(150)],
+            its_gateway: self.axelar_its_gateway.clone(),
+            registration: self.axelar_registration.clone(),
+            epoch: self.axelar_epoch,
+            token_id: self.axelar_token_id,
+            org_id: org_id.to_owned(),
+            policy_native_cap: 5_000_000,
+        }
     }
 
     pub async fn observe_transaction(
@@ -204,37 +246,11 @@ impl DaemonConfig {
                 rail.observe_live(tx).await
             }
             RouteId::OftStellarSepoliaOrblzV1 => {
-                let rail = LiveOftRail::new(LayerZeroRpcConfig {
-                    lz_scan_base_url: self.lz_scan_base_url.clone(),
-                    soroban_rpc_url: self.soroban_rpc_url.clone(),
-                    sepolia_rpc_url: self.sepolia_rpc_url.clone(),
-                    timeout: self.request_timeout,
-                    retry_delays: vec![Duration::from_millis(150)],
-                    oft_contract: self.lz_oft_contract.clone(),
-                    // shortcut: unset until daemon config carries the Sepolia OFT; strict observe then stays UNKNOWN (fail closed)
-                    sepolia_oft: String::new(),
-                    stellar_endpoint: self.lz_stellar_endpoint.clone(),
-                    dst_eid: SEPOLIA_EID,
-                    org_id: tx.org_id.clone(),
-                    policy_native_cap: 5_000_000,
-                })?;
+                let rail = LiveOftRail::new(self.lz_rpc_config(&tx.org_id))?;
                 rail.observe_live(tx).await
             }
             RouteId::ItsStellarSepoliaOrbaxV1 => {
-                let rail = LiveItsRail::new(AxelarRpcConfig {
-                    axelarscan_base_url: self.axelarscan_base_url.clone(),
-                    soroban_rpc_url: self.soroban_rpc_url.clone(),
-                    sepolia_rpc_url: self.sepolia_rpc_url.clone(),
-                    timeout: self.request_timeout,
-                    retry_delays: vec![Duration::from_millis(150)],
-                    its_gateway: self.axelar_its_gateway.clone(),
-                    // shortcut: no registration report in daemon config yet; strict observe stays UNKNOWN (fail closed)
-                    registration: None,
-                    epoch: [0u8; 32],
-                    token_id: self.axelar_token_id,
-                    org_id: tx.org_id.clone(),
-                    policy_native_cap: 5_000_000,
-                })?;
+                let rail = LiveItsRail::new(self.axelar_rpc_config(&tx.org_id))?;
                 rail.observe_live(tx).await
             }
         }
@@ -4946,6 +4962,68 @@ async fn insert_inbox_event(
     Ok(())
 }
 
+struct StrictRailEnv {
+    lz_sepolia_oft: String,
+    axelar_epoch: [u8; 32],
+    axelar_registration: Option<ManagerVerificationReport>,
+}
+
+/// Same env names as crates/api/src/rails.rs, but a set-and-malformed value is a startup
+/// error and a partial Axelar registration set is rejected; unset yields fail-closed values.
+fn parse_strict_rail_env(
+    get: &dyn Fn(&str) -> Option<String>,
+    token_id: [u8; 32],
+) -> Result<StrictRailEnv, String> {
+    let hex32 = |k: &str| -> Result<Option<[u8; 32]>, String> {
+        get(k)
+            .map(|v| axelar_parse_hex32(&v).map_err(|e| format!("{k} malformed: {e}")))
+            .transpose()
+    };
+    let evm20 = |k: &str| -> Result<Option<[u8; 20]>, String> {
+        get(k)
+            .map(|v| parse_evm_address_hex(&v).map_err(|e| format!("{k} malformed: {e}")))
+            .transpose()
+    };
+    let lz_sepolia_oft = match evm20("ORBITRA_LZ_SEPOLIA_OFT")? {
+        Some(a) if a != [0u8; 20] => hex_encode_prefixed(&a),
+        Some(_) => return Err("ORBITRA_LZ_SEPOLIA_OFT must not be the zero address".to_owned()),
+        None => String::new(),
+    };
+    if get("ORBITRA_AXELAR_TOKEN_ID").is_some() && token_id == [0u8; 32] {
+        return Err("ORBITRA_AXELAR_TOKEN_ID malformed or zero".to_owned());
+    }
+    let axelar_epoch = hex32("ORBITRA_AXELAR_EPOCH")?.unwrap_or([0u8; 32]);
+    let parts = (
+        hex32("ORBITRA_AXELAR_SALT")?,
+        hex32("ORBITRA_AXELAR_STELLAR_TOKEN")?,
+        hex32("ORBITRA_AXELAR_STELLAR_MANAGER")?,
+        evm20("ORBITRA_AXELAR_SEPOLIA_TOKEN")?,
+        evm20("ORBITRA_AXELAR_SEPOLIA_MANAGER")?,
+    );
+    let axelar_registration = match parts {
+        (None, None, None, None, None) => None,
+        (Some(salt), Some(stellar_token), Some(stellar_manager), Some(st), Some(sm)) => {
+            if token_id == [0u8; 32] {
+                return Err("Axelar registration set but ORBITRA_AXELAR_TOKEN_ID unset".to_owned());
+            }
+            Some(ManagerVerificationReport {
+                token_id,
+                salt,
+                stellar_token,
+                stellar_manager,
+                sepolia_token: st,
+                sepolia_manager: sm,
+            })
+        }
+        _ => return Err("Axelar registration env set must be complete (SALT, STELLAR_TOKEN, STELLAR_MANAGER, SEPOLIA_TOKEN, SEPOLIA_MANAGER)".to_owned()),
+    };
+    Ok(StrictRailEnv {
+        lz_sepolia_oft,
+        axelar_epoch,
+        axelar_registration,
+    })
+}
+
 fn env_non_empty(name: &str) -> Option<String> {
     std::env::var(name)
         .ok()
@@ -5270,6 +5348,110 @@ mod tests {
         (base, handle)
     }
 
+    fn env_of(pairs: &[(&str, String)]) -> impl Fn(&str) -> Option<String> {
+        let m: std::collections::HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), v.clone()))
+            .collect();
+        move |k| m.get(k).cloned()
+    }
+
+    #[test]
+    fn strict_env_unset_is_fail_closed() {
+        let r = parse_strict_rail_env(&env_of(&[]), [0u8; 32]).unwrap();
+        assert!(r.lz_sepolia_oft.is_empty());
+        assert_eq!(r.axelar_epoch, [0u8; 32]);
+        assert!(r.axelar_registration.is_none());
+    }
+
+    #[test]
+    fn strict_env_set_populates_config() {
+        let h = |c: &str| format!("0x{}", c.repeat(64));
+        let a = |c: &str| format!("0x{}", c.repeat(40));
+        let env = env_of(&[
+            ("ORBITRA_LZ_SEPOLIA_OFT", a("a")),
+            ("ORBITRA_AXELAR_EPOCH", h("e")),
+            ("ORBITRA_AXELAR_SALT", h("1")),
+            ("ORBITRA_AXELAR_STELLAR_TOKEN", h("2")),
+            ("ORBITRA_AXELAR_STELLAR_MANAGER", h("3")),
+            ("ORBITRA_AXELAR_SEPOLIA_TOKEN", a("4")),
+            ("ORBITRA_AXELAR_SEPOLIA_MANAGER", a("5")),
+        ]);
+        let r = parse_strict_rail_env(&env, [0x11; 32]).unwrap();
+        assert_eq!(r.lz_sepolia_oft, a("a"));
+        assert_eq!(r.axelar_epoch, [0xee; 32]);
+        let reg = r.axelar_registration.unwrap();
+        assert_eq!(reg.token_id, [0x11; 32]);
+        assert_eq!(reg.sepolia_manager, [0x55; 20]);
+    }
+
+    #[test]
+    fn strict_env_malformed_or_partial_errors() {
+        let bad = |k: &'static str, v: &str| {
+            parse_strict_rail_env(&env_of(&[(k, v.to_owned())]), [0x11; 32]).is_err()
+        };
+        assert!(bad("ORBITRA_LZ_SEPOLIA_OFT", "0x12"));
+        assert!(bad(
+            "ORBITRA_LZ_SEPOLIA_OFT",
+            &format!("0x{}", "0".repeat(40))
+        ));
+        assert!(bad("ORBITRA_AXELAR_EPOCH", "nothex"));
+        assert!(bad("ORBITRA_AXELAR_SALT", &format!("0x{}", "1".repeat(64)))); // partial set
+        assert!(parse_strict_rail_env(
+            &env_of(&[("ORBITRA_AXELAR_TOKEN_ID", "zz".to_owned())]),
+            [0u8; 32]
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn daemon_rail_configs_carry_strict_inputs() {
+        let mut cfg = DaemonConfig {
+            database_url: String::new(),
+            discovery_database_url: None,
+            org_ids: vec![],
+            worker_id: "t".to_owned(),
+            poll_secs: 1,
+            once: true,
+            soroban_rpc_url: String::new(),
+            sepolia_rpc_url: String::new(),
+            iris_base_url: String::new(),
+            lz_scan_base_url: String::new(),
+            axelarscan_base_url: String::new(),
+            vault_evm: DEFAULT_LOCAL_VAULT_EVM,
+            reference_deposit_evm: DEFAULT_REFERENCE_DEPOSIT_EVM,
+            lz_oft_contract: String::new(),
+            lz_stellar_endpoint: DEFAULT_LZ_ENDPOINT_STELLAR.to_owned(),
+            axelar_its_gateway: DEFAULT_AXELAR_ITS_STELLAR.to_owned(),
+            axelar_token_id: [0x11; 32],
+            lz_sepolia_oft: String::new(),
+            axelar_epoch: [0u8; 32],
+            axelar_registration: None,
+            request_timeout: Duration::from_secs(3),
+        };
+        assert!(cfg.lz_rpc_config("o").sepolia_oft.is_empty());
+        assert!(cfg.axelar_rpc_config("o").registration.is_none());
+        let h = |c: &str| format!("0x{}", c.repeat(64));
+        let a = |c: &str| format!("0x{}", c.repeat(40));
+        let env = env_of(&[
+            ("ORBITRA_LZ_SEPOLIA_OFT", a("a")),
+            ("ORBITRA_AXELAR_EPOCH", h("e")),
+            ("ORBITRA_AXELAR_SALT", h("1")),
+            ("ORBITRA_AXELAR_STELLAR_TOKEN", h("2")),
+            ("ORBITRA_AXELAR_STELLAR_MANAGER", h("3")),
+            ("ORBITRA_AXELAR_SEPOLIA_TOKEN", a("4")),
+            ("ORBITRA_AXELAR_SEPOLIA_MANAGER", a("5")),
+        ]);
+        let r = parse_strict_rail_env(&env, [0x11; 32]).unwrap();
+        cfg.lz_sepolia_oft = r.lz_sepolia_oft;
+        cfg.axelar_epoch = r.axelar_epoch;
+        cfg.axelar_registration = r.axelar_registration;
+        assert_eq!(cfg.lz_rpc_config("o").sepolia_oft, a("a"));
+        let ax = cfg.axelar_rpc_config("o");
+        assert_eq!(ax.epoch, [0xee; 32]);
+        assert!(ax.registration.is_some());
+    }
+
     #[test]
     fn parse_daemon_args_and_hash_helpers_work() {
         std::env::set_var(
@@ -5320,6 +5502,9 @@ mod tests {
             lz_stellar_endpoint: DEFAULT_LZ_ENDPOINT_STELLAR.to_owned(),
             axelar_its_gateway: DEFAULT_AXELAR_ITS_STELLAR.to_owned(),
             axelar_token_id: [0x11; 32],
+            lz_sepolia_oft: String::new(),
+            axelar_epoch: [0u8; 32],
+            axelar_registration: None,
             request_timeout: Duration::from_secs(3),
         };
         let http = reqwest::Client::new();
@@ -5462,6 +5647,9 @@ mod tests {
             lz_stellar_endpoint: DEFAULT_LZ_ENDPOINT_STELLAR.to_owned(),
             axelar_its_gateway: DEFAULT_AXELAR_ITS_STELLAR.to_owned(),
             axelar_token_id: [0x11; 32],
+            lz_sepolia_oft: String::new(),
+            axelar_epoch: [0u8; 32],
+            axelar_registration: None,
             request_timeout: Duration::from_secs(3),
         };
         let read = |q: &'static str| {
