@@ -32,6 +32,7 @@ use crate::{
 };
 use soroban_sdk::{Address, Bytes, BytesN, Env, Vec};
 use std::collections::{BTreeMap, BTreeSet};
+use std::format;
 use std::string::{String, ToString};
 use std::vec::Vec as StdVec;
 
@@ -162,7 +163,7 @@ impl SimKey {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 enum SimVal {
     Rules(Rules),
     Bytes32(BytesN<32>),
@@ -3298,4 +3299,192 @@ fn gov_20_wrong_artifact_altered_permission_or_missing_quorum_blocks_upgrade() {
     let d2 = upgrade_digest(&f.backend, &b, &c2).unwrap();
     sign_all(&mut f, &d2, &[&a1, &a2]);
     exec_upgrade_bound(&mut f.backend, a1, b, c2).unwrap();
+}
+
+// REL-08: rehearse an upgrade on an isolated copy of the accepted history and block any change
+// that is not explained by the upgrade itself.
+fn rehearsal_snapshot(b: &SimBackend, asset: &Bytes) -> BTreeMap<String, String> {
+    let list = |v: &Option<Vec<Address>>| {
+        format!(
+            "{:?}",
+            v.as_ref().map(|l| l
+                .iter()
+                .map(|a| a.to_string().to_string())
+                .collect::<StdVec<_>>())
+        )
+    };
+    let mut m = BTreeMap::new();
+    m.insert("admins".into(), list(&b.admins));
+    m.insert("operators".into(), list(&b.operators));
+    m.insert("rails".into(), list(&b.rails));
+    m.insert("guardians".into(), list(&b.guardians));
+    m.insert("rails_rev".into(), b.rails_rev.to_string());
+    m.insert("route_mask".into(), b.route_mask.to_string());
+    m.insert("cfg_threshold".into(), b.cfg_threshold.to_string());
+    m.insert("cfg_seq".into(), b.cfg_seq.to_string());
+    m.insert("admins_ver".into(), b.admins_ver.to_string());
+    m.insert("current_version".into(), b.current_version.to_string());
+    m.insert("paused".into(), b.paused.to_string());
+    m.insert(
+        "active_wasm".into(),
+        format!("{:?}", b.active_wasm.as_ref().map(|h| h.to_array())),
+    );
+    m.insert(
+        "prev_wasm".into(),
+        format!("{:?}", b.prev_wasm.as_ref().map(|h| h.to_array())),
+    );
+    m.insert("wasm_updates".into(), format!("{:?}", b.wasm_updates));
+    m.insert("held".into(), b.peek_held(asset).unwrap().to_string());
+    m.insert(
+        "used_today".into(),
+        b.peek_used(asset, DAY_INDEX).unwrap().to_string(),
+    );
+    m.insert(
+        "lifetime".into(),
+        b.peek_lifetime(asset).unwrap().to_string(),
+    );
+    m.insert("events_len".into(), b.events.len().to_string());
+    for (k, e) in b.persistent.iter() {
+        m.insert(format!("p:{:?}", k), format!("{:?}", e.val));
+    }
+    m
+}
+
+/// Keys whose change the upgrade itself explains; anything else is unexplained and blocks.
+fn unexplained_changes(
+    before: &BTreeMap<String, String>,
+    after: &BTreeMap<String, String>,
+) -> StdVec<String> {
+    const EXPLAINED: [&str; 5] = [
+        "active_wasm",
+        "prev_wasm",
+        "wasm_updates",
+        "cfg_seq",
+        "events_len",
+    ];
+    let mut out = StdVec::new();
+    for k in before.keys().chain(after.keys()).collect::<BTreeSet<_>>() {
+        if before.get(k) != after.get(k) && !EXPLAINED.contains(&k.as_str()) {
+            out.push(k.clone());
+        }
+    }
+    out
+}
+
+fn auth_probe(f: &mut Fixture, held: &BoundIntent) -> StdVec<String> {
+    let stranger = make_account(&f.env, 91);
+    let digest = BytesN::from_array(&f.env, &[0x31; 32]);
+    let r = [
+        format!(
+            "{:?}",
+            exec_cfg_approve(
+                &mut f.backend,
+                stranger.clone(),
+                digest.clone(),
+                NOW_TS + 60
+            )
+        ),
+        format!(
+            "{:?}",
+            exec_pause_route(&mut f.backend, stranger.clone(), ROUTE_CCTP_OUT)
+        ),
+        format!(
+            "{:?}",
+            exec_unpause_asset(&mut f.backend, stranger.clone(), f.asset.clone())
+        ),
+        format!("{:?}", exec_veto_pending(&mut f.backend, stranger.clone())),
+        format!(
+            "{:?}",
+            exec_dispatch(&mut f.backend, stranger, held.clone())
+        ),
+        format!("{:?}", exec_release_stale(&mut f.backend, digest)),
+    ];
+    r.into()
+}
+
+fn rehearsal_history() -> (Fixture, BoundIntent, BytesN<32>, BytesN<32>) {
+    let (mut f, c) = gov20_ready();
+    let deadline = NOW_TS + 120;
+    let funded = BytesN::from_array(&f.env, &[0x79; 32]);
+    exec_approve_funding(
+        &mut f.backend,
+        f.admin1.clone(),
+        funded.clone(),
+        NOW_TS + 600,
+    )
+    .unwrap();
+    let held = make_intent(&f, 120, 10_000_000, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), held.clone(), deadline).unwrap();
+    call_approve(&mut f.backend, f.admin2.clone(), held.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), held.clone()).unwrap();
+    let done = make_intent(&f, 121, 10_000_000, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), done.clone(), deadline).unwrap();
+    call_approve(&mut f.backend, f.admin2.clone(), done.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), done.clone()).unwrap();
+    exec_dispatch(&mut f.backend, f.operator1.clone(), done).unwrap();
+    (f, held, funded, c)
+}
+
+#[test]
+fn rel_08_rehearsal_of_accepted_history_shows_only_upgrade_explained_changes() {
+    let (mut f, held, funded, c) = rehearsal_history();
+    let b = BytesN::from_array(&f.env, &[0xBB; 32]);
+    let d = upgrade_digest(&f.backend, &b, &c).unwrap();
+    let (s1, s2) = (f.admin1.clone(), f.admin2.clone());
+    sign_all(&mut f, &d, &[&s1, &s2]);
+    let before = rehearsal_snapshot(&f.backend, &f.asset);
+    let auth_before = auth_probe(&mut f, &held);
+    assert_eq!(before["held"], "10000000");
+
+    exec_upgrade_bound(&mut f.backend, f.admin1.clone(), b, c).unwrap();
+
+    let after = rehearsal_snapshot(&f.backend, &f.asset);
+    assert_eq!(
+        unexplained_changes(&before, &after),
+        StdVec::<String>::new()
+    );
+    // Exactly one new event: Upgraded. Authorization decisions are unchanged.
+    assert_eq!(
+        f.backend.events.len(),
+        before["events_len"].parse::<usize>().unwrap() + 1
+    );
+    assert_eq!(f.backend.events.last().unwrap().1, "Upgraded");
+    assert_eq!(auth_probe(&mut f, &held), auth_before);
+
+    // Balances and unresolved claims recover as before: funded record kept, held hold voidable.
+    assert!(f.backend.has_funding_used(&funded).unwrap());
+    let digest = compute_intent_digest(&f.env, &held).unwrap();
+    exec_void(&mut f.backend, f.admin1.clone(), digest).unwrap();
+    assert_eq!(f.backend.peek_held(&f.asset).unwrap(), 0);
+}
+
+#[test]
+fn rel_08_rehearsal_blocks_an_upgrade_that_silently_changes_state() {
+    let (mut f, held, _funded, c) = rehearsal_history();
+    let before = rehearsal_snapshot(&f.backend, &f.asset);
+    let b = BytesN::from_array(&f.env, &[0xBB; 32]);
+    let d = upgrade_digest(&f.backend, &b, &c).unwrap();
+    let (s1, s2) = (f.admin1.clone(), f.admin2.clone());
+    sign_all(&mut f, &d, &[&s1, &s2]);
+    exec_upgrade_bound(&mut f.backend, f.admin1.clone(), b, c).unwrap();
+
+    // Simulated faulty new code: widens permission and drops a hold.
+    let rogue = make_account(&f.env, 92);
+    f.backend.admins = Some(sorted_set(
+        &f.env,
+        std::vec![f.admin1.clone(), f.admin2.clone(), rogue],
+    ));
+    let digest = compute_intent_digest(&f.env, &held).unwrap();
+    f.backend
+        .persistent
+        .remove(&SimKey::Hold(digest.to_array()));
+    let unexplained = unexplained_changes(&before, &rehearsal_snapshot(&f.backend, &f.asset));
+    assert!(
+        unexplained.contains(&"admins".to_string()),
+        "{unexplained:?}"
+    );
+    assert!(
+        unexplained.iter().any(|k| k.starts_with("p:Hold")),
+        "{unexplained:?}"
+    );
 }
