@@ -1395,7 +1395,11 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
         let mut token_balance_check: Option<(Address, i128)> = None;
         let method_name = match intent.route {
             ROUTE_CCTP_OUT => {
-                cctp_cleanup = Some(prepare_cctp_burn_auth(self.env, &treasury, rail, intent)?);
+                let (token, provider, live_until) =
+                    prepare_cctp_burn_auth(self.env, &treasury, rail, intent)?;
+                let pre_bal = TokenClient::new(self.env, &token).balance(&treasury);
+                token_balance_check = Some((token.clone(), pre_bal));
+                cctp_cleanup = Some((token, provider, live_until));
                 args.push_back(treasury.clone().into_val(self.env));
                 args.push_back(intent.clone().into_val(self.env));
                 "burn"
@@ -1427,8 +1431,7 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
         ) {
             Ok(Ok(_)) => {
                 if let Some((token, provider, live_until)) = cctp_cleanup {
-                    let _ =
-                        invoke_token_approve(self.env, &token, &treasury, &provider, 0, live_until);
+                    invoke_token_approve(self.env, &token, &treasury, &provider, 0, live_until)?;
                 }
                 if let Some((token, pre_bal)) = token_balance_check {
                     let post_bal = TokenClient::new(self.env, &token).balance(&treasury);
