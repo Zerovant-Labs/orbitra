@@ -1368,6 +1368,10 @@ pub struct Leg {
     #[serde(rename = "payeeVersionId")]
     pub payee_version_id: Id,
     pub minimum: Amount,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed: Option<Amount>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bps: Option<Count>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

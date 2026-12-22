@@ -15120,6 +15120,334 @@ paths:
                 nextStep: Check status before continuing.
                 retryable: true
                 traceId: 00000000-0000-4000-8000-000000000001
+  /api/v1/treasuries/{treasuryId}/invoices/{invoiceId}/allocations:
+    post:
+      operationId: reserveAllocation
+      summary: reserve allocation
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: invoiceId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Hash'
+        in: header
+      security:
+      - session: []
+      x-actor: MAKER
+      x-tier: H
+      x-boundary: single transaction plus durable observation when asynchronous
+      x-test: API-91
+      x-authority: reserve allocation
+      x-consumers:
+      - sdk.reserveAllocation
+      - web via SDK
+      x-roles:
+      - maker
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReserveAllocationInput'
+            example:
+              payeeId: 00000000-0000-4000-8000-000000000001
+              legId: '0x0000000000000000000000000000000000000000000000000000000000000001'
+              factId: '0x0000000000000000000000000000000000000000000000000000000000000001'
+              amount: '1000000'
+      responses:
+        '201':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Allocation'
+              example:
+                id: 00000000-0000-4000-8000-000000000001
+                invoiceId: 00000000-0000-4000-8000-000000000001
+                payeeId: 00000000-0000-4000-8000-000000000001
+                legId: '0x0000000000000000000000000000000000000000000000000000000000000001'
+                factId: '0x0000000000000000000000000000000000000000000000000000000000000001'
+                amount: '1000000'
+                state: HELD
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INVALID_REQUEST
+                message: Check the highlighted fields.
+                nextStep: Edit the request.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: SESSION_REQUIRED
+                message: Your session has ended.
+                nextStep: Connect your wallet again.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: You lack the required permission.
+                nextStep: Ask a treasury administrator.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: NOT_FOUND
+                message: This record is unavailable.
+                nextStep: Check the treasury and identifier.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: ACCEPTANCE_PENDING
+                message: The operation changed.
+                nextStep: Refresh the timeline.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: TOO_LARGE
+                message: Request exceeds the limit.
+                nextStep: Reduce the request size.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: POLICY_DENIED
+                message: Policy prevents this transfer.
+                nextStep: Review policy limits.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: RATE_LIMITED
+                message: Too many requests.
+                nextStep: Wait for Retry-After.
+                retryable: true
+                traceId: 00000000-0000-4000-8000-000000000001
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: DEPENDENCY_UNAVAILABLE
+                message: A required service is unavailable.
+                nextStep: Check status before continuing.
+                retryable: true
+                traceId: 00000000-0000-4000-8000-000000000001
+      description: 'Holds part of an obligation for one payment leg. Replaying the same factId with identical fields returns the existing allocation. 409: STATE_CONFLICT (different fields or invoice not open), ACCEPTANCE_PENDING (an earlier allocation is held), PAYEE_STALE (payee no longer approvable). 422: INVALID_AMOUNT.'
+  /api/v1/treasuries/{treasuryId}/allocations/{allocationId}/dispatch-check:
+    post:
+      operationId: checkAllocationDispatchable
+      summary: check allocation dispatchable
+      parameters:
+      - name: treasuryId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: allocationId
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        in: header
+      - name: X-Orbitra-CSRF
+        required: true
+        schema:
+          $ref: '#/components/schemas/Hash'
+        in: header
+      security:
+      - session: []
+      x-actor: SIGNER
+      x-tier: H
+      x-boundary: single transaction plus durable observation when asynchronous
+      x-test: API-92
+      x-authority: check allocation dispatchable
+      x-consumers:
+      - sdk.checkAllocationDispatchable
+      - web via SDK
+      x-roles:
+      - operator
+      responses:
+        '200':
+          description: Scoped result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+              example:
+                id: 00000000-0000-4000-8000-000000000001
+                accepted: true
+        '400':
+          description: Malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INVALID_REQUEST
+                message: Check the highlighted fields.
+                nextStep: Edit the request.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '401':
+          description: Authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: SESSION_REQUIRED
+                message: Your session has ended.
+                nextStep: Connect your wallet again.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: You lack the required permission.
+                nextStep: Ask a treasury administrator.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '404':
+          description: Unavailable object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: NOT_FOUND
+                message: This record is unavailable.
+                nextStep: Check the treasury and identifier.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: PAYEE_STALE
+                message: The operation changed.
+                nextStep: Refresh the timeline.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '413':
+          description: Oversize
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: TOO_LARGE
+                message: Request exceeds the limit.
+                nextStep: Reduce the request size.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '422':
+          description: Domain rejection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: POLICY_DENIED
+                message: Policy prevents this transfer.
+                nextStep: Review policy limits.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '429':
+          description: Rate limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: RATE_LIMITED
+                message: Too many requests.
+                nextStep: Wait for Retry-After.
+                retryable: true
+                traceId: 00000000-0000-4000-8000-000000000001
+        '503':
+          description: Unavailable dependency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: DEPENDENCY_UNAVAILABLE
+                message: A required service is unavailable.
+                nextStep: Check status before continuing.
+                retryable: true
+                traceId: 00000000-0000-4000-8000-000000000001
+      description: 'Dispatch-time re-check, never cached. 200 when the allocation is still HELD and its payee approvable. 409: PAYEE_STALE (destination changed) or STATE_CONFLICT (hold released or accepted).'
 components:
   schemas:
     Id:
@@ -15744,6 +16072,12 @@ components:
           $ref: '#/components/schemas/Address'
         observedAt:
           $ref: '#/components/schemas/Time'
+        legs:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReceiptLeg'
+          minItems: 1
+          maxItems: 5
       required:
       - id
       - orgId
@@ -17946,6 +18280,53 @@ components:
       - items
       - next
       type: object
+    ReserveAllocationInput:
+      type: object
+      properties:
+        payeeId:
+          $ref: '#/components/schemas/Id'
+        legId:
+          $ref: '#/components/schemas/Hash'
+        factId:
+          $ref: '#/components/schemas/Hash'
+        amount:
+          $ref: '#/components/schemas/Amount'
+      required:
+      - payeeId
+      - legId
+      - factId
+      - amount
+      additionalProperties: false
+    Allocation:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        invoiceId:
+          $ref: '#/components/schemas/Id'
+        payeeId:
+          $ref: '#/components/schemas/Id'
+        legId:
+          $ref: '#/components/schemas/Hash'
+        factId:
+          $ref: '#/components/schemas/Hash'
+        amount:
+          $ref: '#/components/schemas/Amount'
+        state:
+          type: string
+          enum:
+          - HELD
+          - ACCEPTED
+          - RELEASED
+      required:
+      - id
+      - invoiceId
+      - payeeId
+      - legId
+      - factId
+      - amount
+      - state
+      additionalProperties: false
   securitySchemes:
     session:
       type: apiKey

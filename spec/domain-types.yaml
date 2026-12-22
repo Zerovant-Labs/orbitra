@@ -502,6 +502,8 @@ fields:
     beneficiary: Address
     payeeVersionId: Id
     minimum: Amount
+    fixed?: Amount
+    bps?: Count
   Plan:
     id: Id
     obligationId: Id

@@ -1,0 +1,29 @@
+{
+  "task": "SPECplan",
+  "mode": "LOCAL",
+  "generation": 1,
+  "branch": "work/SPECplan/g1",
+  "changedPaths": [
+    "spec/openapi.yaml", "spec/domain-types.yaml", "spec/fixtures/http.json", "spec/SHA256SUMS",
+    "packages/generated-types/src/index.ts", "crates/rail-common/src/wire.rs", "crates/rail-common/src/lib.rs",
+    "scripts/generate-wire.py", "scripts/validate-spec.py", "crates/api/src/main.rs",
+    "crates/api/src/suppliers.rs", "tests/e06/E06-B.rs"
+  ],
+  "changes": [
+    "openapi: reserveAllocation (201) and checkAllocationDispatchable (200) with Allocation/ReserveAllocationInput; H ops 87 -> 89",
+    "Leg gains optional fixed/bps (domain-types optional marker '?'); Receipt gains optional legs; v1 fixtures unchanged",
+    "rail-common: validate_legs (bps sum 10000, fixed + fees fit gross), receipt_legs_complete gate, ReceiptView",
+    "api: createPlan and bindPlan routes; bind holds one allocation per leg atomically, leg id keccak(ORBITRA/LEG/1, digest, pos)"
+  ],
+  "shortcuts": [
+    "plans held in memory only (no orb_plan table); bindPlan stops at held allocations, no per-leg intent yet",
+    "GET receipt body not changed: its sha256 is the documented share digest; legs served once multi-leg receipts exist",
+    "validate_legs error codes LEG_* fall back to INVALID_REQUEST at the API (not in ErrorCode enum)"
+  ],
+  "commands": [
+    {"cmd": "python3 scripts/validate-spec.py", "after": "passed ops H 89 P 3"},
+    {"cmd": "cargo test -p orbitra-api -p orbitra-rail-common", "after": "85 + 3 passed"},
+    {"cmd": "cargo clippy -D warnings; cargo fmt --check", "after": "clean"},
+    {"cmd": "bash scripts/verify-worker.sh E06", "after": "exit 0"}
+  ]
+}
