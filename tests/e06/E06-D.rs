@@ -4698,4 +4698,102 @@ mod b2b_b08 {
             .unwrap();
         assert_eq!(m.gate(&reg, &set), EvidenceGate::Dispute);
     }
+
+    fn csv(rows: &[(&str, &str)]) -> String {
+        let mut s = CSV_HEADER.join(",");
+        for (number, amount) in rows {
+            s += &format!(
+                "\r\nsup-1,{number},USDC,7,{amount},2027-01-31T00:00:00Z,file-1,0x{}",
+                "a".repeat(64)
+            );
+        }
+        s
+    }
+
+    fn all_new(_: &orbitra_rail_common::CreateInvoiceInput) -> Result<Placement, &'static str> {
+        Ok(Placement::New)
+    }
+
+    fn reasons(b: &Batch) -> Vec<(usize, &'static str)> {
+        b.results.iter().map(|r| (r.row, r.reason)).collect()
+    }
+
+    #[test]
+    fn b2b_10_dry_run_numbers_each_row_and_a_changed_row_makes_the_approval_stale() {
+        let file = csv(&[("INV-1", "100"), ("INV-2", "1.5"), ("\"inv 1\"", "100")]);
+        let b = dry_run("org", "t", &file, all_new).unwrap();
+        assert_eq!(
+            reasons(&b),
+            [(1, "WOULD_CREATE"), (2, "INVALID_AMOUNT"), (3, "DUPLICATE")]
+        );
+        assert_eq!(b.accepted.len(), 1);
+
+        let edited = csv(&[("INV-1", "101"), ("INV-2", "1.5"), ("\"inv 1\"", "101")]);
+        assert_eq!(
+            confirm("org", "t", &edited, &b.digest, all_new).unwrap_err(),
+            BatchError::StaleDigest
+        );
+        assert_eq!(
+            confirm("other-org", "t", &file, &b.digest, all_new).unwrap_err(),
+            BatchError::StaleDigest
+        );
+        // The row was valid at approval but another path stored it before confirmation.
+        assert_eq!(
+            confirm("org", "t", &file, &b.digest, |_| Ok(Placement::Duplicate)).unwrap_err(),
+            BatchError::StaleDigest
+        );
+        let done = confirm("org", "t", &file, &b.digest, all_new).unwrap();
+        assert_eq!(
+            reasons(&done),
+            [(1, "CREATED"), (2, "INVALID_AMOUNT"), (3, "DUPLICATE")]
+        );
+        assert_eq!(done.accepted[0].amount, "100");
+    }
+
+    #[test]
+    fn b2b_10_conflicts_placement_errors_and_malformed_files_are_refused() {
+        let b = dry_run(
+            "o",
+            "t",
+            &csv(&[("INV-1", "100"), ("INV1", "101"), ("INV-3", "0")]),
+            all_new,
+        )
+        .unwrap();
+        assert_eq!(
+            reasons(&b),
+            [
+                (1, "WOULD_CREATE"),
+                (2, "DUPLICATE_CONFLICT"),
+                (3, "INVALID_AMOUNT")
+            ]
+        );
+        let b = dry_run("o", "t", &csv(&[("INV-1", "100")]), |_| {
+            Err("SUPPLIER_SUSPENDED")
+        })
+        .unwrap();
+        assert_eq!(reasons(&b), [(1, "SUPPLIER_SUSPENDED")]);
+        assert!(b.accepted.is_empty());
+
+        let run = |s: &str| dry_run("o", "t", s, all_new).map(|b| b.results[0].reason);
+        assert_eq!(run(""), Err(BatchError::WrongHeader));
+        assert_eq!(run("a,b\n1,2"), Err(BatchError::WrongHeader));
+        assert_eq!(run(&csv(&[])), Err(BatchError::RowCount));
+        assert_eq!(
+            run(&csv(&[("\"INV-1", "1")])),
+            Err(BatchError::MalformedCsv)
+        );
+        assert_eq!(
+            run(&csv(&[("\"INV\"-1", "1")])),
+            Err(BatchError::MalformedCsv)
+        );
+        assert_eq!(
+            run(&csv(&[("INV-1", "1,000")])),
+            Ok("WRONG_COLUMN_COUNT"),
+            "an unquoted thousands separator never shifts cells"
+        );
+        assert_eq!(
+            run(&csv(&vec![("INV-1", "1"); 501])),
+            Err(BatchError::RowCount)
+        );
+    }
 }

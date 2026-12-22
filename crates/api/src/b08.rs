@@ -5,6 +5,7 @@
 
 use crate::b07::{Attestation, AttestorSet, Claim, RegistryError, SourceRegistry};
 use ed25519_dalek::{Signature, VerifyingKey};
+use orbitra_rail_common::CreateInvoiceInput;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// SHA-256 over a domain and length-prefixed fields, so two different field lists never share bytes.
@@ -626,4 +627,202 @@ impl MilestoneEvidence {
             (votes, 0) => EvidenceGate::Pending { votes },
         }
     }
+}
+
+// ---- B2B-10: CSV dry run and batch approval digest ----------------------------------------------
+
+pub const CSV_HEADER: [&str; 8] = [
+    "supplierId",
+    "invoiceNumber",
+    "asset",
+    "scale",
+    "amount",
+    "dueAt",
+    "attachmentId",
+    "attachmentDigest",
+];
+
+/// Outcome of one row against stored obligations. The service answers with its own placement rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Placement {
+    New,
+    /// The same obligation with identical terms already exists.
+    Duplicate,
+}
+
+/// `row` is 1 for the first data row below the header. `reason` never repeats cell content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowResult {
+    pub row: usize,
+    pub reason: &'static str,
+}
+
+#[derive(Debug, Clone)]
+pub struct Batch {
+    /// Covers the scope, every cell and every row outcome. This is what an approver approves.
+    pub digest: [u8; 32],
+    pub results: Vec<RowResult>,
+    /// Rows to create, in file order. Empty of effects until the service commits them.
+    pub accepted: Vec<CreateInvoiceInput>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatchError {
+    MalformedCsv,
+    WrongHeader,
+    RowCount,
+    /// The file or a row outcome changed after approval.
+    StaleDigest,
+}
+
+/// RFC 4180 records. A quote inside an unquoted cell, or an unclosed quote, is malformed.
+fn parse_csv(text: &str) -> Result<Vec<Vec<String>>, BatchError> {
+    let mut records = Vec::new();
+    let (mut record, mut cell) = (Vec::new(), String::new());
+    let (mut quoted, mut closed) = (false, false);
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if quoted {
+            match c {
+                '"' if chars.peek() == Some(&'"') => {
+                    chars.next();
+                    cell.push('"');
+                }
+                '"' => (quoted, closed) = (false, true),
+                _ => cell.push(c),
+            }
+            continue;
+        }
+        match c {
+            ',' => {
+                record.push(std::mem::take(&mut cell));
+                closed = false;
+            }
+            '\r' if chars.peek() == Some(&'\n') => {}
+            '\n' => {
+                record.push(std::mem::take(&mut cell));
+                records.push(std::mem::take(&mut record));
+                closed = false;
+            }
+            '"' if cell.is_empty() && !closed => quoted = true,
+            _ if closed || c == '"' => return Err(BatchError::MalformedCsv),
+            _ => cell.push(c),
+        }
+    }
+    if quoted {
+        return Err(BatchError::MalformedCsv);
+    }
+    if closed || !cell.is_empty() || !record.is_empty() {
+        record.push(cell);
+        records.push(record);
+    }
+    Ok(records)
+}
+
+fn parse_row(cells: &[String]) -> Result<CreateInvoiceInput, &'static str> {
+    let [supplier_id, invoice_number, asset, scale, amount, due_at, attachment_id, attachment_digest] =
+        cells
+    else {
+        return Err("WRONG_COLUMN_COUNT");
+    };
+    if crate::treasury::parse_canonical_amount(amount).map_or(true, |v| v == 0) {
+        return Err("INVALID_AMOUNT");
+    }
+    if crate::treasury::parse_rfc3339_utc_seconds(due_at).is_err() {
+        return Err("INVALID_DUE_DATE");
+    }
+    Ok(CreateInvoiceInput {
+        supplier_id: supplier_id.clone(),
+        invoice_number: invoice_number.clone(),
+        asset: asset.clone(),
+        scale: scale.parse().map_err(|_| "INVALID_SCALE")?,
+        amount: amount.clone(),
+        due_at: due_at.clone(),
+        attachment_id: attachment_id.clone(),
+        attachment_digest: attachment_digest.clone(),
+    })
+}
+
+/// Same folding as the stored obligation key in `suppliers.rs`: "INV-1042" equals "inv 1042".
+fn number_key(n: &str) -> String {
+    n.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// Evaluate a file. Writes nothing; `place` must be a read-only check against stored obligations.
+pub fn dry_run(
+    org_id: &str,
+    treasury_id: &str,
+    csv: &str,
+    place: impl Fn(&CreateInvoiceInput) -> Result<Placement, &'static str>,
+) -> Result<Batch, BatchError> {
+    let records = parse_csv(csv)?;
+    let (header, rows) = records.split_first().ok_or(BatchError::WrongHeader)?;
+    if header.iter().map(String::as_str).ne(CSV_HEADER) {
+        return Err(BatchError::WrongHeader);
+    }
+    if rows.is_empty() || rows.len() > crate::suppliers::MAX_IMPORT_ROWS {
+        return Err(BatchError::RowCount);
+    }
+    let mut accepted: Vec<CreateInvoiceInput> = Vec::new();
+    let mut results = Vec::with_capacity(rows.len());
+    let mut fields = vec![org_id.as_bytes().to_vec(), treasury_id.as_bytes().to_vec()];
+    for (i, cells) in rows.iter().enumerate() {
+        let reason = parse_row(cells).and_then(|input| {
+            let earlier = accepted.iter().find(|a| {
+                a.supplier_id == input.supplier_id
+                    && number_key(&a.invoice_number) == number_key(&input.invoice_number)
+            });
+            match (earlier, place(&input)?) {
+                (None, Placement::New) => {
+                    accepted.push(input);
+                    Ok("WOULD_CREATE")
+                }
+                (Some(a), _)
+                    if (&a.asset, &a.amount, &a.due_at, &a.attachment_digest)
+                        != (
+                            &input.asset,
+                            &input.amount,
+                            &input.due_at,
+                            &input.attachment_digest,
+                        ) =>
+                {
+                    Err("DUPLICATE_CONFLICT")
+                }
+                _ => Ok("DUPLICATE"),
+            }
+        });
+        let reason = reason.unwrap_or_else(|e| e);
+        fields.push((cells.len() as u64).to_be_bytes().to_vec());
+        fields.extend(cells.iter().map(|c| c.as_bytes().to_vec()));
+        fields.push(reason.as_bytes().to_vec());
+        results.push(RowResult { row: i + 1, reason });
+    }
+    Ok(Batch {
+        digest: digest_owned("orbitra/invoice-batch/v1", &fields),
+        results,
+        accepted,
+    })
+}
+
+/// Re-evaluate the file and return the rows to create only if it is exactly the approved batch.
+pub fn confirm(
+    org_id: &str,
+    treasury_id: &str,
+    csv: &str,
+    approved: &[u8; 32],
+    place: impl Fn(&CreateInvoiceInput) -> Result<Placement, &'static str>,
+) -> Result<Batch, BatchError> {
+    let mut batch = dry_run(org_id, treasury_id, csv, place)?;
+    if &batch.digest != approved {
+        return Err(BatchError::StaleDigest);
+    }
+    for r in &mut batch.results {
+        if r.reason == "WOULD_CREATE" {
+            r.reason = "CREATED";
+        }
+    }
+    Ok(batch)
 }
