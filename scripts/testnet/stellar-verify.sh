@@ -55,7 +55,7 @@ CONTRACT_ID="$(stellar contract deploy \
   --admins "[\"$ADMIN_ADDR\"]" \
   --operators "[\"$OP_ADDR\"]" \
   --epoch "\"$EPOCH_HEX\"" \
-  --rails "[\"$RAIL_CONTRACT_ID\"]" | tail -n 1 | tr -d '\r')"
+  --rails "{\"cctp\":\"$RAIL_CONTRACT_ID\",\"oft\":null,\"its\":null}" | tail -n 1 | tr -d '\r')"
 echo "Deployed TreasuryPolicy contract: $CONTRACT_ID"
 
 echo "== 2. Pin active WASM, upgrade to second hash, and rollback on L1 =="

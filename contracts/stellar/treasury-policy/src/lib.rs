@@ -16,8 +16,8 @@ use crate::storage::{
     grant_reserve_amount, is_zero_b32, route_is_paused, rules_loosen, set_grant_committed,
     validate_intent_with_backend, validate_proposer_and_grant_with_backend,
     validate_rules_with_admins, validate_tail, validate_unique_set, BoundIntent, ContractError,
-    Grant, IntentV2Tail, PendingPolicy, PolicyBackend, Rules, SorobanBackend, StoredGrant,
-    LOOSEN_DELAY_SECS, MAX_ADMINS, MAX_ASSET_BYTES, MAX_ATOMIC_I128, MAX_OPERATORS, MAX_RAILS,
+    Grant, IntentV2Tail, PendingPolicy, PolicyBackend, RailSlots, Rules, SorobanBackend,
+    StoredGrant, LOOSEN_DELAY_SECS, MAX_ADMINS, MAX_ASSET_BYTES, MAX_ATOMIC_I128, MAX_OPERATORS,
     OUTCOME_ABSENT, OUTCOME_HELD, OUTCOME_VOID, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT,
     SECONDS_PER_DAY,
 };
@@ -32,7 +32,7 @@ impl TreasuryPolicy {
         admins: Vec<Address>,
         operators: Vec<Address>,
         epoch: BytesN<32>,
-        rails: Vec<Address>,
+        rails: RailSlots,
     ) -> Result<(), ContractError> {
         let mut backend = SorobanBackend::new(&env);
         exec_constructor(&mut backend, admins, operators, epoch, rails)
@@ -359,12 +359,12 @@ impl TreasuryPolicy {
         storage::get_prev_wasm(&env)
     }
 
-    pub fn set_rails(env: Env, admin: Address, rails: Vec<Address>) -> Result<(), ContractError> {
+    pub fn set_rails(env: Env, admin: Address, rails: RailSlots) -> Result<(), ContractError> {
         let mut backend = SorobanBackend::new(&env);
         dispatch::exec_set_rails(&mut backend, admin, rails)
     }
 
-    pub fn rails(env: Env) -> Vec<Address> {
+    pub fn rails(env: Env) -> RailSlots {
         storage::get_rails(&env)
     }
 }
@@ -374,19 +374,20 @@ pub fn exec_constructor<B: PolicyBackend>(
     admins: Vec<Address>,
     operators: Vec<Address>,
     epoch: BytesN<32>,
-    rails: Vec<Address>,
+    rails: RailSlots,
 ) -> Result<(), ContractError> {
     validate_unique_set(&admins, 1, MAX_ADMINS, ContractError::Auth)?;
     validate_unique_set(&operators, 1, MAX_OPERATORS, ContractError::Auth)?;
-    validate_unique_set(&rails, 1, MAX_RAILS, ContractError::Route)?;
+    let wired = rails.wired(backend.env());
+    validate_unique_set(&wired, 1, 3, ContractError::Route)?;
     ensure_disjoint(&admins, &operators, ContractError::Auth)?;
-    ensure_disjoint(&admins, &rails, ContractError::Auth)?;
-    ensure_disjoint(&operators, &rails, ContractError::Auth)?;
+    ensure_disjoint(&admins, &wired, ContractError::Auth)?;
+    ensure_disjoint(&operators, &wired, ContractError::Auth)?;
 
     let first_admin = admins.get(0).ok_or(ContractError::Auth)?;
     backend.require_auth(&first_admin)?;
 
-    let est_bytes = (admins.len() + operators.len() + rails.len())
+    let est_bytes = (admins.len() + operators.len() + wired.len())
         .saturating_mul(64)
         .saturating_add(64);
     backend.check_resource_bounds(32, est_bytes)?;

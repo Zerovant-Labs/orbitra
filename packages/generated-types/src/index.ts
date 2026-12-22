@@ -4313,7 +4313,9 @@ export interface components {
         } | {
             /** @enum {string} */
             action: "SET_RAILS";
-            rails: string[];
+            cctp?: string;
+            oft?: string;
+            its?: string;
         } | {
             /** @enum {string} */
             action: "UPGRADE_BOUND";
@@ -43501,12 +43503,7 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "proposal": {
-                     *         "id": "00000000-0000-4000-8000-000000000001",
-                     *         "asset": "example",
-                     *         "shortfall": "1"
-                     *       },
-                     *       "authorizesSpend": false
+                     *       "proposal": null
                      *     }
                      */
                     "application/json": components["schemas"]["Replenishment"];

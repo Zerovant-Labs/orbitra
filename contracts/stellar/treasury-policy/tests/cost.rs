@@ -11,8 +11,8 @@
 use orbitra_treasury_policy::dispatch::limits_digest;
 use orbitra_treasury_policy::storage::{
     compute_policy_digest, BoundIntent, Grant, IntentV2Tail, LegV2, Limits, PayeeGroup,
-    PolicyBackend, RollEntry, Rules, SorobanBackend, ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER,
-    OUTCOME_DISPATCHED, ROUTE_CCTP_OUT,
+    PolicyBackend, RailSlots, RollEntry, Rules, SorobanBackend, ACTION_REFERENCE_DEPOSIT,
+    ACTION_TRANSFER, OUTCOME_DISPATCHED, ROUTE_CCTP_OUT,
 };
 use orbitra_treasury_policy::TreasuryPolicyClient;
 use soroban_sdk::testutils::{Address as _, Ledger};
@@ -122,7 +122,7 @@ fn worst_case_resources_fit_mainnet_limits() {
         l.network_id = network;
     });
 
-    // Maximum sizes: 8 admins and approvers, 8 operators, 4 rails, 150-byte asset.
+    // Maximum sizes: 8 admins and approvers, 8 operators, 3 rails, 150-byte asset.
     let mut admin_list: std::vec::Vec<Address> = (0..8).map(|_| Address::generate(&env)).collect();
     admin_list.sort_by_key(|a| a.to_string().to_string());
     let admins = Vec::from_iter(&env, admin_list.iter().cloned());
@@ -158,10 +158,11 @@ fn worst_case_resources_fit_mainnet_limits() {
             Bytes::from_array(&env, &config),
         ),
     );
-    let mut rails = Vec::from_array(&env, [rail]);
-    for _ in 0..3 {
-        rails.push_back(Address::generate(&env));
-    }
+    let rails = RailSlots {
+        cctp: Some(rail),
+        oft: Some(Address::generate(&env)),
+        its: Some(Address::generate(&env)),
+    };
     env.register_at(
         &policy,
         policy_wasm.as_slice(),

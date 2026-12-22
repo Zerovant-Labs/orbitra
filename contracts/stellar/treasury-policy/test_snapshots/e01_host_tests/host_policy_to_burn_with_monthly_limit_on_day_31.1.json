@@ -78,9 +78,26 @@
                   "bytes": "0707070707070707070707070707070707070707070707070707070707070707"
                 },
                 {
-                  "vec": [
+                  "map": [
                     {
-                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARQG5"
+                      "key": {
+                        "symbol": "cctp"
+                      },
+                      "val": {
+                        "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARQG5"
+                      }
+                    },
+                    {
+                      "key": {
+                        "symbol": "its"
+                      },
+                      "val": "void"
+                    },
+                    {
+                      "key": {
+                        "symbol": "oft"
+                      },
+                      "val": "void"
                     }
                   ]
                 }
@@ -2261,9 +2278,59 @@
                         ]
                       },
                       "val": {
+                        "map": [
+                          {
+                            "key": {
+                              "symbol": "cctp"
+                            },
+                            "val": {
+                              "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARQG5"
+                            }
+                          },
+                          {
+                            "key": {
+                              "symbol": "its"
+                            },
+                            "val": "void"
+                          },
+                          {
+                            "key": {
+                              "symbol": "oft"
+                            },
+                            "val": "void"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "key": {
                         "vec": [
                           {
-                            "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARQG5"
+                            "symbol": "RollLog"
+                          }
+                        ]
+                      },
+                      "val": {
+                        "vec": [
+                          {
+                            "map": [
+                              {
+                                "key": {
+                                  "symbol": "amount"
+                                },
+                                "val": {
+                                  "i128": "1000"
+                                }
+                              },
+                              {
+                                "key": {
+                                  "symbol": "ts"
+                                },
+                                "val": {
+                                  "u64": "1798718400"
+                                }
+                              }
+                            ]
                           }
                         ]
                       }

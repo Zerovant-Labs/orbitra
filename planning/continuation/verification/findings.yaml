@@ -152,28 +152,34 @@
   observation: 'contracts/stellar/treasury-policy/src/storage.rs:829-831,845-847: the CCTP allowance reset to 0 ignores its
     result (`let _ =`). There is also no post-burn treasury balance-delta check, unlike OFT/ITS (storage.rs:833-840).'
   disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+  resolution: 'Fixed in 99f23d5 and f6b821b (CONfix): the CCTP debit is checked and a failed allowance reset fails the dispatch.'
 - id: AUD-37
   observation: 'contracts/stellar/treasury-policy/src/dispatch.rs:320-337: resolve_rail maps rails by list position. With
     4 rails, index 1 is never used and OFT maps to index 2. A set_rails reorder by one admin silently reroutes a route to
     a different contract.'
   disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+  resolution: 'Fixed by [SLOT] under D-079(b): rails are typed per-route slots (RailSlots); no list positions.'
 - id: AUD-38
   observation: 'contracts/stellar/treasury-policy/src/lib.rs:431 + dispatch.rs:232: the daily budget uses the UTC calendar
     day, not rolling 24h. Spend can reach 2x daily across midnight. This contradicts GOV-12.'
   disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+  resolution: 'Fixed by [SLOT] under D-079(a): the rolling 24h window is on unless the admin quorum switches it off.'
 - id: AUD-39
   observation: spec/transitions.yaml TR-003/TR-004 model pause on the policy machine, but the contract pause is treasury-global
     (dispatch.rs:10-29). TR-005 says 'void unspent approvals', but revoke only sets a flag (dispatch.rs:50) and holds stay
     counted in held until expire/void.
   disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+  resolution: 'Fixed in b09c6e0 (CONfix): spec states pause scope and revoke effect as the contract behaves. Docs and spec only.'
 - id: AUD-40
   observation: 'crates/api/src/intents.rs:66,78,105: the quote fee is a hardcoded gross/1000 heuristic unless live fees are
     present. It is presented as a quote, not a provider-sourced figure.'
   disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+  resolution: 'Fixed in 0bcaa31 (AUDfix): testnet requires a live quote. The gross/1000 figure remains only outside that mode.'
 - id: AUD-41
   observation: 'crates/api/src/intents.rs:965-971: the API lets a treasury admin who is not in policy approvers prepare an
     approve. The contract then rejects it (lib.rs:312), so the UI shows an action that cannot succeed.'
   disposition: Reproduce at baseline before change. Use D-060–069 and baseline.md corrections for scope.
+  resolution: 'Fixed in 0bcaa31 (AUDfix): the API refuses approve from an admin who is not a policy approver.'
 - id: AUD-42
   observation: 'Evidence: all evidence/lead/live/L0*.json and deployment.json are bound to commit 563cc69. OrbitraVault.sol,
     rail-*/lib.rs and treasury-policy/storage.rs changed after that, so the live proof is stale for 6f52297.'

@@ -11,7 +11,7 @@ use crate::storage::{
     compute_intent_digest_v2, compute_state_commitment, ensure_disjoint, estimate_intent_bytes,
     is_zero_b32, push_address, route_is_paused, validate_intent_with_backend,
     validate_proposer_and_grant_with_backend, validate_tail, validate_unique_set, BoundIntent,
-    ContractError, IntentV2Tail, PolicyBackend, MAX_GUARDIANS, MAX_PAUSED_ASSETS, MAX_RAILS,
+    ContractError, IntentV2Tail, PolicyBackend, RailSlots, MAX_GUARDIANS, MAX_PAUSED_ASSETS,
     OUTCOME_ABSENT, OUTCOME_DISPATCHED, OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT,
     SECONDS_PER_DAY,
 };
@@ -164,7 +164,11 @@ pub fn exec_rotate_admins<B: PolicyBackend>(
         return Err(ContractError::Auth);
     }
     ensure_disjoint(&new_admins, &backend.get_operators()?, ContractError::Auth)?;
-    ensure_disjoint(&new_admins, &backend.get_rails()?, ContractError::Auth)?;
+    ensure_disjoint(
+        &new_admins,
+        &backend.get_rails()?.wired(backend.env()),
+        ContractError::Auth,
+    )?;
     ensure_disjoint(&new_admins, &backend.get_guardians()?, ContractError::Auth)?;
     if new_admins.contains(backend.current_contract_address()) {
         return Err(ContractError::Auth);
@@ -472,7 +476,11 @@ pub fn exec_set_guardians<B: PolicyBackend>(
     validate_unique_set(&guardians, 0, MAX_GUARDIANS, ContractError::Auth)?;
     ensure_disjoint(&guardians, &admins, ContractError::Auth)?;
     ensure_disjoint(&guardians, &backend.get_operators()?, ContractError::Auth)?;
-    ensure_disjoint(&guardians, &backend.get_rails()?, ContractError::Auth)?;
+    ensure_disjoint(
+        &guardians,
+        &backend.get_rails()?.wired(backend.env()),
+        ContractError::Auth,
+    )?;
     if guardians.contains(backend.current_contract_address()) {
         return Err(ContractError::Auth);
     }
@@ -762,7 +770,7 @@ pub fn exec_rollback<B: PolicyBackend>(
 pub fn exec_set_rails<B: PolicyBackend>(
     backend: &mut B,
     admin: Address,
-    rails: Vec<Address>,
+    rails: RailSlots,
 ) -> Result<(), ContractError> {
     let admins = backend.get_admins()?;
     if !admins.contains(&admin) {
@@ -770,16 +778,17 @@ pub fn exec_set_rails<B: PolicyBackend>(
     }
     backend.require_auth(&admin)?;
 
-    validate_unique_set(&rails, 1, MAX_RAILS, ContractError::Route)?;
+    let wired = rails.wired(backend.env());
+    validate_unique_set(&wired, 1, 3, ContractError::Route)?;
     let operators = backend.get_operators()?;
-    ensure_disjoint(&admins, &rails, ContractError::Auth)?;
-    ensure_disjoint(&operators, &rails, ContractError::Auth)?;
-    ensure_disjoint(&backend.get_guardians()?, &rails, ContractError::Auth)?;
-    if rails.contains(backend.current_contract_address()) {
+    ensure_disjoint(&admins, &wired, ContractError::Auth)?;
+    ensure_disjoint(&operators, &wired, ContractError::Auth)?;
+    ensure_disjoint(&backend.get_guardians()?, &wired, ContractError::Auth)?;
+    if wired.contains(backend.current_contract_address()) {
         return Err(ContractError::Route);
     }
 
-    let est_bytes = rails.len().saturating_mul(64).saturating_add(64);
+    let est_bytes = wired.len().saturating_mul(64).saturating_add(64);
     backend.check_resource_bounds(32, est_bytes)?;
 
     let payload = rails.clone().to_xdr(backend.env());
@@ -787,7 +796,7 @@ pub fn exec_set_rails<B: PolicyBackend>(
     backend.set_rails(&rails)?;
     backend.bump_rails_rev()?;
     backend.extend_instance_ttl();
-    backend.emit_rails_updated(rails.len());
+    backend.emit_rails_updated(wired.len());
     Ok(())
 }
 
@@ -1027,21 +1036,12 @@ fn dispatch_inner<B: PolicyBackend>(
     Ok(())
 }
 
-pub fn resolve_rail(rails: &Vec<Address>, route: u32) -> Result<Address, ContractError> {
-    let idx: Option<u32> = match (rails.len(), route) {
-        (1, ROUTE_CCTP_OUT) => Some(0),
-        (2, ROUTE_CCTP_OUT) => Some(0),
-        (2, ROUTE_OFT_OUT) => Some(1),
-        (3, ROUTE_CCTP_OUT) => Some(0),
-        (3, ROUTE_OFT_OUT) => Some(1),
-        (3, ROUTE_ITS_OUT) => Some(2),
-        (4, ROUTE_CCTP_OUT) => Some(0),
-        (4, ROUTE_OFT_OUT) => Some(2),
-        (4, ROUTE_ITS_OUT) => Some(3),
-        _ => None,
+pub fn resolve_rail(rails: &RailSlots, route: u32) -> Result<Address, ContractError> {
+    let slot = match route {
+        ROUTE_CCTP_OUT => &rails.cctp,
+        ROUTE_OFT_OUT => &rails.oft,
+        ROUTE_ITS_OUT => &rails.its,
+        _ => return Err(ContractError::Route),
     };
-    match idx {
-        Some(i) => rails.get(i).ok_or(ContractError::Provider),
-        None => Err(ContractError::Route),
-    }
+    slot.clone().ok_or(ContractError::Route)
 }

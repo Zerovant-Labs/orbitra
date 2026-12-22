@@ -4,7 +4,7 @@
   "status": "PASS_LOCAL",
   "liveProof": false,
   "note": "Release WASM run on the local Soroban test host (soroban-sdk 25.3.0). No network transaction, signing, deployment or CI run.",
-  "branch": "work/COST/g1",
+  "branch": "work/SLOT/g1",
   "limitsSource": {
     "url": "https://developers.stellar.org/docs/networks/resource-limits-fees",
     "table": "Per-transaction limits, Mainnet, 2026-12-03",
@@ -17,14 +17,14 @@
   "result": "1 passed",
   "limits": { "instructions": 400000000, "memoryBytes": 41943040, "footprintEntries": 400, "diskReadEntries": 200, "diskReadBytes": 200000, "writeEntries": 200, "writeBytes": 132096, "eventBytes": 16384, "entryBytes": 65536, "wasmBytes": 131072 },
   "measured": {
-    "dispatch_v2_with_cctp_burn": { "instructions": 16912859, "memoryBytes": 7384569, "footprintEntries": 77, "diskReadEntries": 0, "diskReadBytes": 0, "writeEntries": 10, "writeBytes": 19552, "eventBytes": 1108 },
-    "reserve_v2": { "instructions": 13285641, "memoryBytes": 2216568, "footprintEntries": 77, "diskReadEntries": 0, "diskReadBytes": 0, "writeEntries": 14, "writeBytes": 6628, "eventBytes": 180 },
-    "approve_v2_eighth": { "instructions": 4697490, "memoryBytes": 1702473, "footprintEntries": 15, "diskReadEntries": 0, "diskReadBytes": 0, "writeEntries": 2, "writeBytes": 292, "eventBytes": 232 },
-    "activate_over_full_policy": { "instructions": 4421969, "memoryBytes": 1878601, "footprintEntries": 14, "diskReadEntries": 0, "diskReadBytes": 0, "writeEntries": 5, "writeBytes": 19768, "eventBytes": 176 },
-    "largestLedgerEntryBytes": 17860,
-    "wasmBytes": { "treasury_policy": 87802, "rail_cctp": 12995, "rail_layerzero": 17116, "rail_axelar": 17227 }
+    "dispatch_v2_with_cctp_burn": { "instructions": 15972266, "memoryBytes": 7358735, "footprintEntries": 73, "diskReadEntries": 0, "diskReadBytes": 0, "writeEntries": 10, "writeBytes": 19548, "eventBytes": 1108 },
+    "reserve_v2": { "instructions": 11320652, "memoryBytes": 2070804, "footprintEntries": 72, "diskReadEntries": 0, "diskReadBytes": 0, "writeEntries": 11, "writeBytes": 4140, "eventBytes": 180 },
+    "approve_v2_eighth": { "instructions": 3993731, "memoryBytes": 1671489, "footprintEntries": 15, "diskReadEntries": 0, "diskReadBytes": 0, "writeEntries": 2, "writeBytes": 292, "eventBytes": 232 },
+    "activate_over_full_policy": { "instructions": 4421665, "memoryBytes": 1877937, "footprintEntries": 14, "diskReadEntries": 0, "diskReadBytes": 0, "writeEntries": 5, "writeBytes": 19764, "eventBytes": 176 },
+    "largestLedgerEntryBytes": 17856,
+    "wasmBytes": { "treasury_policy": 89513, "rail_cctp": 12995, "rail_layerzero": 17116, "rail_axelar": 17227 }
   },
-  "worstCaseState": "31-day month with spend on every day; 127-entry rolling log; 8 admins/approvers; 8 operators; 4 rails; 16 payee groups x 4 aliases; 8 pools x 8 members; agent grant; 5-leg v2 intent; 150-byte asset",
+  "worstCaseState": "31-day month with spend on every day; 127-entry rolling log; 8 admins/approvers; 8 operators; 3 rail slots; 16 payee groups x 4 aliases; 8 pools x 8 members; agent grant; 5-leg v2 intent; 150-byte asset",
   "exceeded": [],
   "notCovered": [
     "Real Circle TokenMessenger is stubbed: its CPU, memory, footprint and write cost are not counted.",

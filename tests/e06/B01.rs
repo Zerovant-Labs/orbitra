@@ -518,3 +518,13 @@ async fn live_pg_b01_governance_state_proposals_and_restart() {
         a.body["id"]
     );
 }
+
+#[test]
+fn aud_37_rail_slots_encode_as_the_contract_struct() {
+    let rail = stellar_strkey::Contract([9; 32]).to_string();
+    let arg = sc_rail_slots(&None, &Some(rail), &None, "t").unwrap();
+    // The treasury-policy test pins the same bytes from `RailSlots::to_xdr`.
+    let hex: String = arg.iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(hex, RAIL_SLOTS_OFT_ONLY);
+}
+const RAIL_SLOTS_OFT_ONLY: &str = "0000001100000001000000030000000f0000000463637470000000010000000f0000000369747300000000010000000f000000036f66740000000012000000010909090909090909090909090909090909090909090909090909090909090909";
