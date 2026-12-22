@@ -1,10 +1,9 @@
 use crate::auth::{format_utc_rfc3339, format_uuid_v4, hex_prefixed, sha256};
 use crate::treasury::{
     action_code, derive_scoped_hash, network_str, parse_canonical_amount, parse_hex32,
-    parse_rfc3339_utc_seconds, parse_uuid_bytes, route_code, AccountRow, AuditRow, BackendConfig,
-    BackendState, BackendStore, BalanceObsRow, DelegationRow, GovernanceAction, IntentAggregate,
-    IssuedLinkChallenge, LedgerRow, PolicyRow, PreparationRecord, ProposalRow, QuoteRow,
-    TreasuryRow, DEFAULT_EPOCH_HEX, SECONDS_PER_DAY, SEPOLIA_CHAIN_ID, ZERO_HASH,
+    parse_rfc3339_utc_seconds, route_code, AccountRow, AuditRow, BackendState, BackendStore,
+    BalanceObsRow, DelegationRow, GovernanceAction, IntentAggregate, IssuedLinkChallenge,
+    LedgerRow, PolicyRow, PreparationRecord, ProposalRow, QuoteRow, TreasuryRow, SECONDS_PER_DAY,
 };
 use orbitra_rail_common::{
     AccountBinding, Action, AgentProposal, Approval, ApprovalState, AttemptState, AuditEvent,
@@ -44,6 +43,7 @@ const MIGRATION_0024_SQL: &str = include_str!("../../../migrations/0024_r4_b04_c
 const MIGRATION_0025_SQL: &str = include_str!("../../../migrations/0025_r4_b05_b06.sql");
 const MIGRATION_0026_SQL: &str = include_str!("../../../migrations/0026_r4_b09_c06.sql");
 const MIGRATION_0027_SQL: &str = include_str!("../../../migrations/0027_r4_c01_c02_c05.sql");
+const MIGRATION_0028_SQL: &str = include_str!("../../../migrations/0028_intent_binding.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -1113,6 +1113,19 @@ impl PgStore {
                     .await
                     .map_err(|e| format!("apply 0027_r4_c01_c02_c05.sql failed: {e}"))?;
             }
+            // 0028 adds both columns in one transaction, so one of them stands for both.
+            let has_binding: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orb_intent' AND column_name = 'bound')",
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| format!("schema check 0028 failed: {e}"))?;
+            if !has_binding {
+                sqlx::raw_sql(MIGRATION_0028_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0028_intent_binding.sql failed: {e}"))?;
+            }
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
                 .execute(&mut *conn)
@@ -2160,8 +2173,8 @@ impl PgStore {
             let d = &row.delegation;
             let route = enum_to_db_str(&d.route)?;
             sqlx::query(
-                "INSERT INTO orb_delegation (id, org_id, treasury_id, user_id, route, asset, cap, expires_at, revoked) \
-                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7::numeric(38,0), $8::timestamptz, $9) \
+                "INSERT INTO orb_delegation (id, org_id, treasury_id, user_id, route, asset, cap, expires_at, revoked, grant_id) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7::numeric(38,0), $8::timestamptz, $9, $11) \
                  ON CONFLICT (id) DO UPDATE SET revoked = (orb_delegation.revoked OR EXCLUDED.revoked) \
                  WHERE orb_delegation.org_id = EXCLUDED.org_id \
                    AND NOT EXISTS ( \
@@ -2183,6 +2196,7 @@ impl PgStore {
             .bind(&d.expires_at)
             .bind(d.revoked)
             .bind(&known_applied_prep_ids)
+            .bind(&row.grant_id)
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("upsert orb_delegation {}: {e}", d.id))?;
@@ -2223,8 +2237,8 @@ impl PgStore {
             let i = &agg.intent;
             let status = enum_to_db_str(&i.status)?;
             sqlx::query(
-                "INSERT INTO orb_intent (id, org_id, treasury_id, quote_id, policy_id, proposer_id, nonce, digest, deadline, status, revision) \
-                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7, $8, $9::timestamptz, $10, $11) \
+                "INSERT INTO orb_intent (id, org_id, treasury_id, quote_id, policy_id, proposer_id, nonce, digest, deadline, status, revision, bound) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7, $8, $9::timestamptz, $10, $11, $13) \
                  ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, revision = EXCLUDED.revision \
                  WHERE orb_intent.org_id = EXCLUDED.org_id \
                    AND (EXCLUDED.revision > orb_intent.revision \
@@ -2250,6 +2264,10 @@ impl PgStore {
             .bind(&status)
             .bind(i32::try_from(i.revision).unwrap_or(0))
             .bind(&known_applied_prep_ids)
+            .bind(
+                serde_json::to_string(&agg.bound)
+                    .map_err(|e| format!("encode intent binding {}: {e}", i.id))?,
+            )
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("upsert orb_intent {}: {e}", i.id))?;
@@ -2786,7 +2804,6 @@ impl PgStore {
     async fn load_org_projection_tx(
         tx: &mut Transaction<'_, Postgres>,
         org_id: &str,
-        cfg: &BackendConfig,
         loaded: &mut BackendStore,
     ) -> Result<usize, String> {
         let mut count = 0usize;
@@ -2932,7 +2949,7 @@ impl PgStore {
 
         let delegations = sqlx::query(
             "SELECT id::text, org_id::text, treasury_id::text, user_id::text, route, asset, cap::text, \
-             to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, revoked, row_no \
+             to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at, revoked, grant_id, row_no \
              FROM orb_delegation WHERE org_id = $1::uuid ORDER BY row_no ASC",
         )
         .bind(org_id)
@@ -2960,7 +2977,8 @@ impl PgStore {
                 DelegationRow {
                     row_no,
                     delegation: d,
-                    grant_id: derive_scoped_hash(b"GRANT", &[&id]),
+                    // No stored grant: matches no bound intent.
+                    grant_id: r.get::<Option<String>, _>("grant_id").unwrap_or_default(),
                 },
             );
             count += 1;
@@ -3010,7 +3028,7 @@ impl PgStore {
                 id.clone(),
                 QuoteRow {
                     row_no,
-                    quote_hash: derive_scoped_hash(b"QUOTE", &[&id, &q.snapshot]),
+                    quote_hash: crate::intents::compute_quote_hash(&q),
                     quote: q,
                     account_network,
                 },
@@ -3020,7 +3038,7 @@ impl PgStore {
 
         let intents = sqlx::query(
             "SELECT id::text, org_id::text, treasury_id::text, quote_id::text, policy_id::text, proposer_id::text, nonce, digest, \
-             to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS deadline, status, revision, row_no \
+             to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS deadline, status, revision, bound, row_no \
              FROM orb_intent WHERE org_id = $1::uuid ORDER BY row_no ASC",
         )
         .bind(org_id)
@@ -3045,7 +3063,12 @@ impl PgStore {
                 status,
                 revision: u32::try_from(r.get::<i32, _>("revision")).unwrap_or(0),
             };
-            let bound = reconstruct_bound_intent(&intent, loaded, cfg);
+            // Only the stored binding that reproduces the approved digest carries authority.
+            let bound = r
+                .get::<Option<String>, _>("bound")
+                .and_then(|j| serde_json::from_str::<BoundIntent>(&j).ok())
+                .filter(|b| crate::intents::compute_intent_digest(b) == intent.digest)
+                .unwrap_or_else(|| unbound_intent(&intent, loaded));
             loaded.intents.insert(
                 id,
                 IntentAggregate {
@@ -3799,8 +3822,7 @@ impl PgStore {
             );
         }
 
-        let merged =
-            Self::load_org_projection_tx(&mut tx, org_id, &backend.config, &mut org_buf).await?;
+        let merged = Self::load_org_projection_tx(&mut tx, org_id, &mut org_buf).await?;
         tx.commit()
             .await
             .map_err(|e| format!("commit refresh tx: {e}"))?;
@@ -4001,8 +4023,7 @@ impl PgStore {
                 .await
                 .map_err(|e| format!("begin hydrate tx: {e}"))?;
             normalize_tx(&mut tx, &org_id).await?;
-            let _ = Self::load_org_projection_tx(&mut tx, &org_id, &backend.config, &mut loaded)
-                .await?;
+            let _ = Self::load_org_projection_tx(&mut tx, &org_id, &mut loaded).await?;
             tx.commit()
                 .await
                 .map_err(|e| format!("commit hydrate tx: {e}"))?;
@@ -4607,95 +4628,37 @@ impl OrgSnapshot {
     }
 }
 
-fn reconstruct_bound_intent(
-    intent: &Intent,
-    store: &BackendStore,
-    config: &BackendConfig,
-) -> BoundIntent {
-    let t_row = store.treasuries.get(&intent.treasury_id);
-    let q_row = store.quotes.get(&intent.quote_id);
-    let p_row = store.policies.get(&intent.policy_id);
-    let proposer_wallet = store
-        .users
-        .get(&intent.proposer_id)
-        .map(|u| u.wallet.clone())
-        .unwrap_or_default();
-
-    let epoch_hex = t_row
-        .map(|t| t.treasury.epoch.as_str())
-        .unwrap_or(DEFAULT_EPOCH_HEX);
-    let network_tag = q_row
-        .map(|q| network_str(&q.account_network))
-        .unwrap_or("stellar:testnet");
-
-    let network_hash = if network_tag == "stellar:testnet" {
-        crate::rails::stellar_testnet_passphrase_hash()
-    } else {
-        parse_hex32(&derive_scoped_hash(b"ORBITRA/NET/1", &[network_tag])).unwrap_or([0u8; 32])
-    };
-    let deadline_secs = crate::treasury::parse_rfc3339_utc_seconds(&intent.deadline).unwrap_or(0);
-
+/// Stand-in for a row with no usable binding. Every authority field is zero, so approval and
+/// preparation fail closed. Amount, assets and route come from the quote so limits still count it.
+fn unbound_intent(intent: &Intent, store: &BackendStore) -> BoundIntent {
+    let q = store.quotes.get(&intent.quote_id).map(|r| &r.quote);
     BoundIntent {
-        epoch: parse_hex32(epoch_hex).unwrap_or([0u8; 32]),
-        org: parse_uuid_bytes(&intent.org_id).unwrap_or([0u8; 16]),
-        treasury: t_row
-            .map(|t| t.treasury.contract.clone())
-            .unwrap_or_default(),
-        network_hash,
-        version: p_row.map(|p| p.policy.version).unwrap_or(1),
-        policy_hash: p_row
-            .and_then(|p| parse_hex32(&p.policy.digest))
-            .unwrap_or([0u8; 32]),
-        proposer: proposer_wallet,
-        grant_id: parse_hex32(ZERO_HASH).unwrap_or([0u8; 32]),
-        route: q_row.map(|q| route_code(&q.quote.route)).unwrap_or(1),
-        chain_id: SEPOLIA_CHAIN_ID,
-        source_asset: q_row.map(|q| q.quote.asset.clone()).unwrap_or_default(),
-        destination_asset: q_row
-            .map(|q| q.quote.destination_asset.clone())
-            .unwrap_or_default(),
-        gross: q_row
-            .and_then(|q| parse_canonical_amount(&q.quote.gross).ok())
+        epoch: [0; 32],
+        org: [0; 16],
+        treasury: String::new(),
+        network_hash: [0; 32],
+        version: 0,
+        policy_hash: [0; 32],
+        proposer: String::new(),
+        grant_id: [0; 32],
+        route: q.map(|q| route_code(&q.route)).unwrap_or(0),
+        chain_id: 0,
+        source_asset: q.map(|q| q.asset.clone()).unwrap_or_default(),
+        destination_asset: q.map(|q| q.destination_asset.clone()).unwrap_or_default(),
+        gross: q
+            .and_then(|q| parse_canonical_amount(&q.gross).ok())
             .and_then(|v| i128::try_from(v).ok())
             .unwrap_or(0),
-        beneficiary: q_row
-            .and_then(|q| parse_evm_addr20(&q.quote.beneficiary))
-            .unwrap_or([0u8; 20]),
-        action: q_row.map(|q| action_code(&q.quote.action)).unwrap_or(1),
-        handler: parse_evm_addr20(&config.reference_deposit_evm).unwrap_or([0u8; 20]),
-        minimum: q_row
-            .and_then(|q| parse_canonical_amount(&q.quote.minimum).ok())
-            .and_then(|v| i128::try_from(v).ok())
-            .unwrap_or(0),
-        fee_cap: q_row
-            .and_then(|q| parse_canonical_amount(&q.quote.fee_cap).ok())
-            .and_then(|v| i128::try_from(v).ok())
-            .unwrap_or(0),
-        native_cap: q_row
-            .and_then(|q| parse_canonical_amount(&q.quote.native_cap).ok())
-            .and_then(|v| i128::try_from(v).ok())
-            .unwrap_or(0),
-        quote_hash: q_row
-            .and_then(|q| parse_hex32(&q.quote_hash))
-            .unwrap_or([0u8; 32]),
-        nonce: parse_hex32(&intent.nonce).unwrap_or([0u8; 32]),
-        deadline: deadline_secs,
+        beneficiary: [0; 20],
+        action: q.map(|q| action_code(&q.action)).unwrap_or(0),
+        handler: [0; 20],
+        minimum: 0,
+        fee_cap: 0,
+        native_cap: 0,
+        quote_hash: [0; 32],
+        nonce: [0; 32],
+        deadline: 0,
     }
-}
-
-fn parse_evm_addr20(addr: &str) -> Option<[u8; 20]> {
-    let raw = addr.strip_prefix("0x")?;
-    if raw.len() != 40 {
-        return None;
-    }
-    let bytes = raw.as_bytes();
-    let mut out = [0u8; 20];
-    for (idx, chunk) in bytes.as_chunks::<2>().0.iter().enumerate() {
-        let hi = (chunk[0] as char).to_digit(16)? as u8;
-        let lo = (chunk[1] as char).to_digit(16)? as u8;
-        out[idx] = (hi << 4) | lo;
-    }
-    Some(out)
 }
 
 pub fn audit_chain_head(store: &BackendStore, org_id: &str, treasury_id: &str) -> Option<String> {
@@ -4732,6 +4695,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0025_SQL,
         MIGRATION_0026_SQL,
         MIGRATION_0027_SQL,
+        MIGRATION_0028_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
@@ -5068,7 +5032,7 @@ mod tests {
                 org_id: org_a.to_owned(),
                 name: "Alpha Treasury".to_owned(),
                 contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM".to_owned(),
-                epoch: DEFAULT_EPOCH_HEX.to_owned(),
+                epoch: crate::treasury::DEFAULT_EPOCH_HEX.to_owned(),
                 paused: false,
                 created_at: "2026-12-17T00:00:00Z".to_owned(),
             },
@@ -5209,7 +5173,7 @@ mod tests {
                 status: Status::Recoverable,
                 revision: 2,
             };
-            let bound = reconstruct_bound_intent(&intent, &s, &backend.config);
+            let bound = unbound_intent(&intent, &s);
             s.intents.insert(
                 int_a.to_owned(),
                 IntentAggregate {

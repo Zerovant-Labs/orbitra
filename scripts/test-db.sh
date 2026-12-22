@@ -439,4 +439,4 @@ if [[ "$should_run_live" -eq 1 ]]; then
   live_tests_status="${live_tests_total} passed (orbitra-api + orbitra-indexer)"
 fi
 
-echo "DB verification summary: ${total_tables}/107 tables, ${rls_forced_tables}/107 forced RLS, ${policy_tables}/107 tenant policies (${policy_with_check}/107 with explicit WITH CHECK), migrations 0001..0027 applied, orb_balance_projection security_invoker=true, cross-tenant RLS probe passed (orbitra_runtime), live_pg_tests=${live_tests_status}, postgres=${pg_version} (${pg_mode})"
+echo "DB verification summary: ${total_tables}/107 tables, ${rls_forced_tables}/107 forced RLS, ${policy_tables}/107 tenant policies (${policy_with_check}/107 with explicit WITH CHECK), migrations 0001..0028 applied, orb_balance_projection security_invoker=true, cross-tenant RLS probe passed (orbitra_runtime), live_pg_tests=${live_tests_status}, postgres=${pg_version} (${pg_mode})"

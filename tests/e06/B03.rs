@@ -36,7 +36,61 @@ pub(super) async fn intent_by(
     proposer: &str,
 ) -> (String, String) {
     let (id, quote_id, policy_id) = (uid(tag, 400 + k), uid(tag, 500 + k), uid(tag, 600));
-    let digest = hex32(&crate::auth::sha256(id.as_bytes()));
+    let nonce = crate::auth::sha256(id.as_bytes());
+    let quote = Quote {
+        id: quote_id.clone(),
+        org_id: e.org.clone(),
+        treasury_id: e.tre.clone(),
+        account_id: uid(tag, 700),
+        route: RouteId::CctpSepoliaStellarUsdcV1,
+        asset: SEPOLIA.into(),
+        gross: gross.to_string(),
+        beneficiary: BENEF.into(),
+        action: Action::Transfer,
+        destination_asset: STELLAR.into(),
+        fee: "0".into(),
+        fee_cap: "0".into(),
+        native_asset: "eip155:11155111/native/ETH".into(),
+        native_cap: "100000".into(),
+        minimum: "1".into(),
+        expires_at: iso(NOW + 3600),
+        snapshot: hex32(&[0xaa; 32]),
+    };
+    let quote_hash = crate::intents::compute_quote_hash(&quote);
+    // What creation would bind, so the reload from the database accepts it.
+    let bound = {
+        let s = e.backends[0].store.read().unwrap();
+        let t = &s.treasuries[&e.tre].treasury;
+        BoundIntent {
+            epoch: [0x11; 32],
+            org: [0x22; 16],
+            treasury: t.contract.clone(),
+            network_hash: [0x33; 32],
+            version: 1,
+            policy_hash: [0x44; 32],
+            proposer: BENEF.into(),
+            grant_id: crate::treasury::parse_hex32(&crate::treasury::derive_scoped_hash(
+                b"ORBITRA/HUMAN_GRANT/1",
+                &[proposer],
+            ))
+            .unwrap(),
+            route: crate::treasury::route_code(&quote.route),
+            chain_id: 11_155_111,
+            source_asset: SEPOLIA.into(),
+            destination_asset: STELLAR.into(),
+            gross: gross as i128,
+            beneficiary: crate::intents::bound_beneficiary(BENEF),
+            action: crate::treasury::action_code(&quote.action),
+            handler: [0; 20],
+            minimum: 1,
+            fee_cap: 0,
+            native_cap: 100_000,
+            quote_hash: crate::treasury::parse_hex32(&quote_hash).unwrap(),
+            nonce,
+            deadline: NOW + 3600,
+        }
+    };
+    let digest = crate::intents::compute_intent_digest(&bound);
     for b in &e.backends {
         let mut s = b.store.write().unwrap();
         let row_no = s.alloc_row_no();
@@ -59,7 +113,8 @@ pub(super) async fn intent_by(
                     daily: "1000000000".into(),
                     exposure: "1000000000".into(),
                     fee_cap: "10000".into(),
-                    native_cap: "100000".into(),
+                    // Room for a live quote made through the API.
+                    native_cap: "1000000000000000000".into(),
                     minimum: "1".into(),
                     threshold: 1,
                     approvers: vec![],
@@ -86,27 +141,9 @@ pub(super) async fn intent_by(
             quote_id.clone(),
             QuoteRow {
                 row_no,
-                quote_hash: hex32(&[0x77; 32]),
+                quote_hash: quote_hash.clone(),
                 account_network: NetworkId::Eip15511155111,
-                quote: Quote {
-                    id: quote_id.clone(),
-                    org_id: e.org.clone(),
-                    treasury_id: e.tre.clone(),
-                    account_id: uid(tag, 700),
-                    route: RouteId::CctpSepoliaStellarUsdcV1,
-                    asset: SEPOLIA.into(),
-                    gross: gross.to_string(),
-                    beneficiary: BENEF.into(),
-                    action: Action::Transfer,
-                    destination_asset: STELLAR.into(),
-                    fee: "0".into(),
-                    fee_cap: "0".into(),
-                    native_asset: "eip155:11155111/native/ETH".into(),
-                    native_cap: "100000".into(),
-                    minimum: "1".into(),
-                    expires_at: iso(NOW + 3600),
-                    snapshot: hex32(&[0xaa; 32]),
-                },
+                quote: quote.clone(),
             },
         );
         let row_no = s.alloc_row_no();
@@ -121,36 +158,13 @@ pub(super) async fn intent_by(
                     quote_id: quote_id.clone(),
                     policy_id: policy_id.clone(),
                     proposer_id: proposer.to_owned(),
-                    nonce: digest.clone(),
+                    nonce: hex32(&nonce),
                     digest: digest.clone(),
                     deadline: iso(NOW + 3600),
                     status: status.clone(),
                     revision: 1,
                 },
-                bound: BoundIntent {
-                    epoch: [0x11; 32],
-                    org: [0x22; 16],
-                    treasury: stellar_strkey::Contract([9u8; 32]).to_string(),
-                    network_hash: [0x33; 32],
-                    version: 1,
-                    policy_hash: [0x44; 32],
-                    proposer: BENEF.into(),
-                    grant_id: [0x55; 32],
-                    route: 2,
-                    chain_id: 11_155_111,
-                    source_asset: SEPOLIA.into(),
-                    destination_asset: STELLAR.into(),
-                    gross: gross as i128,
-                    beneficiary: crate::intents::bound_beneficiary(BENEF),
-                    action: 0,
-                    handler: [0; 20],
-                    minimum: 1,
-                    fee_cap: 10_000,
-                    native_cap: 100_000,
-                    quote_hash: [0x77; 32],
-                    nonce: [0x88; 32],
-                    deadline: NOW + 3600,
-                },
+                bound: bound.clone(),
                 assisted_funding: false,
                 transitions: Vec::new(),
                 approvals: BTreeMap::new(),

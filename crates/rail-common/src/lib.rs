@@ -26,7 +26,7 @@ impl std::error::Error for DomainError {}
 
 pub type B32 = [u8; 32];
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BoundIntent {
     pub epoch: B32,
     pub org: [u8; 16],

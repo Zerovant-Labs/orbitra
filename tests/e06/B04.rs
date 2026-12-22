@@ -3,7 +3,7 @@ use super::b03_tests::intent_by;
 use super::b07_tests::{env, hex32, iso, login, uid, Env, Sess, NOW};
 use crate::treasury::{SEPOLIA_USDC_ASSET_ID as SEPOLIA, STELLAR_USDC_ASSET_ID as STELLAR};
 use ed25519_dalek::{Signer, SigningKey};
-use orbitra_rail_common::{Approval, ApprovalState, Role, Status, User};
+use orbitra_rail_common::{Approval, ApprovalState, Role, RouteId, Status, User};
 use serde_json::{json, Value};
 
 const BENEF: &str = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
@@ -59,8 +59,6 @@ pub(super) async fn spend(
 }
 
 /// DISPATCH prepare with the intent passing every authorization check, so it reaches the mandate gate.
-/// A reload from the database does not keep the bound grant or Stellar beneficiary, so both are set
-/// on the fresh projection and the request is sent without another reload.
 async fn dispatch(e: &Env, i: &(String, String)) -> (u16, Value) {
     crate::treasury::invalidate_org_refresh_cache(&e.org);
     e.backends[0].maybe_refresh_org(&e.auth, &e.org).await;
@@ -68,12 +66,6 @@ async fn dispatch(e: &Env, i: &(String, String)) -> (u16, Value) {
         let mut s = e.backends[0].store.write().unwrap();
         let wallet = s.users[&e.admin_id].wallet.clone();
         let a = s.intents.get_mut(&i.0).unwrap();
-        a.bound.beneficiary = crate::intents::bound_beneficiary(BENEF);
-        a.bound.grant_id = crate::treasury::parse_hex32(&crate::treasury::derive_scoped_hash(
-            b"ORBITRA/HUMAN_GRANT/1",
-            &[&a.intent.proposer_id],
-        ))
-        .unwrap();
         let policy = a.intent.policy_id.clone();
         a.approvals.insert(
             e.admin_id.clone(),
@@ -437,4 +429,88 @@ async fn live_pg_b04_department_defense_and_machine_sequence() {
         .get(&e.other, &e.t(&format!("/mandates/{dm}/allowance")))
         .await;
     assert_eq!(st, 404);
+}
+
+/// Reload the organization from the database on instance `b` and return what it holds.
+async fn reloaded(e: &Env, id: &str) -> orbitra_rail_common::BoundIntent {
+    e.backends[1].store.write().unwrap().intents.remove(id);
+    crate::treasury::invalidate_org_refresh_cache(&e.org);
+    e.backends[1].maybe_refresh_org(&e.auth, &e.org).await;
+    e.backends[1].store.read().unwrap().intents[id]
+        .bound
+        .clone()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs ORBITRA_TEST_DATABASE_URL"]
+async fn live_pg_b04_bound_intent_survives_reload() {
+    const TAG: u32 = 0xb403;
+    let e = env(TAG).await;
+    let (who, ag) = agent(&e, TAG).await;
+    // Seeds the policy and source account.
+    spend(&e, TAG, 1, 5, &who).await;
+    let grant = hex32(&[0x35; 32]);
+    e.backends[0].seed_delegation(
+        orbitra_rail_common::Delegation {
+            id: uid(TAG, 21),
+            org_id: e.org.clone(),
+            treasury_id: e.tre.clone(),
+            user_id: who.clone(),
+            route: RouteId::CctpSepoliaStellarUsdcV1,
+            asset: SEPOLIA.into(),
+            cap: "1000000".into(),
+            expires_at: iso(NOW + 3000),
+            revoked: false,
+        },
+        grant.clone(),
+    );
+    e.pg.sync_from_backend(&e.backends[0]).await.expect("sync");
+
+    for (session, nonce) in [(&e.op, [1u8; 32]), (&ag, [2u8; 32])] {
+        let (st, q) = e
+            .post(
+                session,
+                "/api/v1/quotes",
+                json!({"treasuryId": e.tre, "accountId": uid(TAG, 700), "route": "cctp-sepolia-stellar-usdc-v1",
+                    "asset": SEPOLIA, "gross": "100000", "beneficiary": BENEF, "action": "TRANSFER"}),
+            )
+            .await;
+        assert_eq!(st, 200, "{q}");
+        let (st, i) = e
+            .post(
+                session,
+                &e.t("/intents"),
+                json!({"quoteId": q["id"], "policyId": uid(TAG, 600), "nonce": hex32(&nonce)}),
+            )
+            .await;
+        assert_eq!(st, 201, "{i}");
+        let id = i["id"].as_str().unwrap();
+        let created = e.backends[0].store.read().unwrap().intents[id]
+            .bound
+            .clone();
+        assert_eq!(reloaded(&e, id).await, created);
+        // The delegation the agent's grant points at survives too.
+        assert_eq!(
+            e.backends[1].store.read().unwrap().delegations[&uid(TAG, 21)].grant_id,
+            grant
+        );
+
+        // A row without its binding, or with one the digest does not cover, carries no authority.
+        let mut forged = created.clone();
+        forged.gross += 1;
+        for stored in [None, Some(serde_json::to_string(&forged).unwrap())] {
+            sqlx::query("UPDATE orb_intent SET bound = $2 WHERE id = $1::uuid")
+                .bind(id)
+                .bind(stored)
+                .execute(e.pg.pool())
+                .await
+                .unwrap();
+            let got = reloaded(&e, id).await;
+            assert_eq!(
+                (got.grant_id, got.quote_hash, got.epoch, got.beneficiary),
+                ([0; 32], [0; 32], [0; 32], [0; 20])
+            );
+            assert_eq!(got.gross, created.gross);
+        }
+    }
 }
