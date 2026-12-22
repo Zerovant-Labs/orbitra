@@ -3,11 +3,12 @@ use soroban_sdk::{Address, Bytes, BytesN, Vec};
 
 use crate::storage::{
     asset_is_paused, asset_key_is_canonical, compute_cfg_digest, compute_intent_digest,
-    compute_intent_digest_v2, ensure_disjoint, estimate_intent_bytes, is_zero_b32, push_address,
-    route_is_paused, validate_intent_with_backend, validate_proposer_and_grant_with_backend,
-    validate_tail, validate_unique_set, BoundIntent, ContractError, IntentV2Tail, PolicyBackend,
-    MAX_GUARDIANS, MAX_PAUSED_ASSETS, MAX_RAILS, OUTCOME_DISPATCHED, OUTCOME_HELD, ROUTE_CCTP_OUT,
-    ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY,
+    compute_intent_digest_v2, compute_state_commitment, ensure_disjoint, estimate_intent_bytes,
+    is_zero_b32, push_address, route_is_paused, validate_intent_with_backend,
+    validate_proposer_and_grant_with_backend, validate_tail, validate_unique_set, BoundIntent,
+    ContractError, IntentV2Tail, PolicyBackend, MAX_GUARDIANS, MAX_PAUSED_ASSETS, MAX_RAILS,
+    OUTCOME_DISPATCHED, OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT,
+    SECONDS_PER_DAY,
 };
 
 pub const CFG_ACTION_SET_THRESHOLD: u32 = 1;
@@ -389,6 +390,17 @@ pub fn exec_upgrade<B: PolicyBackend>(
         return Err(ContractError::Auth);
     }
     backend.require_auth(&admin)?;
+    // GOV-20: once an admin quorum is configured, upgrades go through exec_upgrade_bound.
+    if backend.cfg_threshold()? > 1 {
+        return Err(ContractError::State);
+    }
+    upgrade_inner(backend, new_wasm_hash)
+}
+
+fn upgrade_inner<B: PolicyBackend>(
+    backend: &mut B,
+    new_wasm_hash: BytesN<32>,
+) -> Result<(), ContractError> {
     backend.check_resource_bounds(32, 64)?;
 
     if is_zero_b32(&new_wasm_hash) {
@@ -406,6 +418,44 @@ pub fn exec_upgrade<B: PolicyBackend>(
     backend.extend_instance_ttl();
     backend.emit_upgraded(new_wasm_hash);
     Ok(())
+}
+
+pub const CFG_ACTION_UPGRADE: u32 = 4;
+
+/// GOV-20: the quorum signs (wasm hash, rehearsed state commitment). A different artifact breaks
+/// the signed digest (Auth); any change to authority, rails or policy since the rehearsal breaks the
+/// commitment (Evidence). Existing holds and claims are untouched by the code swap.
+pub fn exec_upgrade_bound<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    new_wasm_hash: BytesN<32>,
+    rehearsed_state: BytesN<32>,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    if compute_state_commitment(backend)? != rehearsed_state {
+        return Err(ContractError::Evidence);
+    }
+    let digest = upgrade_digest(backend, &new_wasm_hash, &rehearsed_state)?;
+    cfg_quorum_check(backend, &digest)?;
+    upgrade_inner(backend, new_wasm_hash)?;
+    backend.bump_cfg_seq()?;
+    Ok(())
+}
+
+/// The digest the admin quorum signs for `exec_upgrade_bound`.
+pub fn upgrade_digest<B: PolicyBackend>(
+    backend: &B,
+    new_wasm_hash: &BytesN<32>,
+    rehearsed_state: &BytesN<32>,
+) -> Result<BytesN<32>, ContractError> {
+    let mut buf = Bytes::new(backend.env());
+    buf.extend_from_array(&new_wasm_hash.to_array());
+    buf.extend_from_array(&rehearsed_state.to_array());
+    let payload = backend.env().crypto().sha256(&buf).to_bytes();
+    cfg_digest_for(backend, CFG_ACTION_UPGRADE, &payload)
 }
 
 pub fn exec_rollback<B: PolicyBackend>(

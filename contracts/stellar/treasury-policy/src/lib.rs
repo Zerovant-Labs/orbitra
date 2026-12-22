@@ -128,6 +128,21 @@ impl TreasuryPolicy {
         SorobanBackend::new(&env).admins_version().unwrap_or(0)
     }
 
+    pub fn state_commitment(env: Env) -> Result<BytesN<32>, ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        storage::compute_state_commitment(&mut backend)
+    }
+
+    pub fn upgrade_bound(
+        env: Env,
+        admin: Address,
+        new_wasm_hash: BytesN<32>,
+        rehearsed_state: BytesN<32>,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_upgrade_bound(&mut backend, admin, new_wasm_hash, rehearsed_state)
+    }
+
     pub fn pause_asset(env: Env, caller: Address, asset: Bytes) -> Result<(), ContractError> {
         let mut backend = SorobanBackend::new(&env);
         dispatch::exec_pause_asset(&mut backend, caller, asset)

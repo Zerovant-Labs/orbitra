@@ -52,6 +52,7 @@ pub const ACTION_REFERENCE_DEPOSIT: u32 = 1;
 const DOMAIN_INTENT: &[u8] = b"ORBITRA/INTENT/1\0";
 const DOMAIN_INTENT_V2: &[u8] = b"ORBITRA/INTENT/2\0";
 const DOMAIN_CFG: &[u8] = b"ORBITRA/CFG/1\0";
+const DOMAIN_STATE: &[u8] = b"ORBITRA/STATE/1\0";
 const DOMAIN_LEGS: &[u8] = b"ORBITRA/LEGS/1\0";
 pub const MAX_LEGS: u32 = 5;
 const DOMAIN_POLICY: &[u8] = b"ORBITRA/POLICY/1\0";
@@ -1844,6 +1845,37 @@ impl BytesN32Ext for BytesN<32> {
 
 /// True when `route` (1..=4) has its pause bit set. Routes outside 1..=31 are never paused.
 pub const MAX_PAUSED_ASSETS: u32 = 16;
+
+/// GOV-20: commitment to everything an upgrade must not silently change: who may act (admins,
+/// operators, guardians, rails and their revision, quorum threshold, admin-set version) and which
+/// policy version and hash are active. A rehearsal records it; the upgrade recomputes and compares.
+pub fn compute_state_commitment<B: PolicyBackend>(
+    backend: &mut B,
+) -> Result<BytesN<32>, ContractError> {
+    let env = backend.env().clone();
+    let mut buf = Bytes::new(&env);
+    buf.extend_from_slice(DOMAIN_STATE);
+    for list in [
+        backend.get_admins()?,
+        backend.get_operators()?,
+        backend.get_guardians()?,
+        backend.get_rails()?,
+    ] {
+        buf.extend_from_array(&list.len().to_be_bytes());
+        for a in list.iter() {
+            push_address(&mut buf, &a);
+        }
+    }
+    buf.extend_from_array(&backend.cfg_threshold()?.to_be_bytes());
+    buf.extend_from_array(&backend.admins_version()?.to_be_bytes());
+    buf.extend_from_array(&backend.rails_rev()?.to_be_bytes());
+    let current = backend.get_current_version()?;
+    buf.extend_from_array(&current.to_be_bytes());
+    if let Some(h) = backend.get_policy_hash(current)? {
+        buf.extend_from_array(&h.to_array());
+    }
+    Ok(env.crypto().sha256(&buf).to_bytes())
+}
 
 /// GOV-06: a canonical asset key is `<chain-namespace>:<ref>/<kind>/<id>` (issuer or contract).
 /// A bare ticker like `USDC` is not an identity and is refused.

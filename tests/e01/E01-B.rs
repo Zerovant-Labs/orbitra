@@ -8,6 +8,7 @@ use crate::dispatch::{
 use crate::dispatch::{
     exec_pause_asset, exec_rotate_admins, exec_unpause_asset, CFG_ACTION_ROTATE_ADMINS,
 };
+use crate::dispatch::{exec_pin_wasm, exec_upgrade, exec_upgrade_bound, upgrade_digest};
 use crate::exec_release_stale;
 use crate::storage::rules_loosen;
 use crate::storage::{
@@ -3209,4 +3210,92 @@ fn gov_08_rotation_cannot_strand_the_policy_approvers() {
         exec_rotate_admins(&mut f.backend, a1, next),
         Err(ContractError::Approval)
     );
+}
+
+// GOV-20: upgrade bound to the reviewed artifact and the rehearsed authority/policy state.
+fn gov20_ready() -> (Fixture, BytesN<32>) {
+    let (mut f, _cur) = gov02_setup();
+    let a = BytesN::from_array(&f.env, &[0xAA; 32]);
+    exec_pin_wasm(&mut f.backend, f.admin1.clone(), a).unwrap();
+    let c = crate::storage::compute_state_commitment(&mut f.backend).unwrap();
+    (f, c)
+}
+
+#[test]
+fn gov_20_bound_upgrade_services_existing_liabilities() {
+    let (mut f, c) = gov20_ready();
+    let deadline = NOW_TS + 120;
+    let intent = make_intent(&f, 110, 10_000_000, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline).unwrap();
+    call_approve(&mut f.backend, f.admin2.clone(), intent.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), intent.clone()).unwrap();
+
+    let b = BytesN::from_array(&f.env, &[0xBB; 32]);
+    let d = upgrade_digest(&f.backend, &b, &c).unwrap();
+    let (s1, s2) = (f.admin1.clone(), f.admin2.clone());
+    sign_all(&mut f, &d, &[&s1, &s2]);
+    exec_upgrade_bound(&mut f.backend, f.admin1.clone(), b.clone(), c.clone()).unwrap();
+    assert_eq!(f.backend.get_active_wasm().unwrap(), Some(b.clone()));
+    assert_eq!(f.backend.wasm_updates, std::vec![b.to_array()]);
+
+    // The liability that predates the upgrade is still serviceable.
+    exec_dispatch(&mut f.backend, f.operator1.clone(), intent).unwrap();
+    // The approvals are single-use: after a rollback the same signed upgrade cannot be replayed.
+    crate::dispatch::exec_rollback(&mut f.backend, f.admin1.clone()).unwrap();
+    assert_eq!(
+        exec_upgrade_bound(&mut f.backend, f.admin1.clone(), b, c),
+        Err(ContractError::Auth)
+    );
+}
+
+#[test]
+fn gov_20_wrong_artifact_altered_permission_or_missing_quorum_blocks_upgrade() {
+    let (mut f, c) = gov20_ready();
+    let a1 = f.admin1.clone();
+    let a2 = f.admin2.clone();
+    let b = BytesN::from_array(&f.env, &[0xBB; 32]);
+    let other = BytesN::from_array(&f.env, &[0xDD; 32]);
+    let d = upgrade_digest(&f.backend, &b, &c).unwrap();
+
+    // Single-admin upgrade is closed once a quorum exists.
+    assert_eq!(
+        exec_upgrade(&mut f.backend, a1.clone(), b.clone()),
+        Err(ContractError::State)
+    );
+    // One signature is below quorum.
+    sign_all(&mut f, &d, &[&a1]);
+    assert_eq!(
+        exec_upgrade_bound(&mut f.backend, a1.clone(), b.clone(), c.clone()),
+        Err(ContractError::Auth)
+    );
+    sign_all(&mut f, &d, &[&a2]);
+    // Signed artifact is B: a different artifact does not ride the same approvals.
+    assert_eq!(
+        exec_upgrade_bound(&mut f.backend, a1.clone(), other, c.clone()),
+        Err(ContractError::Auth)
+    );
+
+    // A permission change after the rehearsal (new guardian) invalidates the rehearsed state.
+    let guardian = make_account(&f.env, 50);
+    exec_set_guardians(
+        &mut f.backend,
+        a1.clone(),
+        Vec::from_array(&f.env, [guardian]),
+    )
+    .unwrap();
+    assert_eq!(
+        exec_upgrade_bound(&mut f.backend, a1.clone(), b.clone(), c),
+        Err(ContractError::Evidence)
+    );
+    assert_eq!(
+        f.backend.get_active_wasm().unwrap(),
+        Some(BytesN::from_array(&f.env, &[0xAA; 32]))
+    );
+    assert!(f.backend.wasm_updates.is_empty());
+
+    // Re-rehearse against the new state, sign again, and it passes.
+    let c2 = crate::storage::compute_state_commitment(&mut f.backend).unwrap();
+    let d2 = upgrade_digest(&f.backend, &b, &c2).unwrap();
+    sign_all(&mut f, &d2, &[&a1, &a2]);
+    exec_upgrade_bound(&mut f.backend, a1, b, c2).unwrap();
 }

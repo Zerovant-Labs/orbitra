@@ -1,0 +1,55 @@
+{
+ "task": "T-GOV20",
+ "mode": "LOCAL",
+ "generation": 1,
+ "baseSha": "658953d",
+ "branch": "work/TE01/g1",
+ "authority": {
+  "lease": "LOCAL_ONLY per D-070/D-071 prompt; lease file not independently read"
+ },
+ "status": "local only, TRIAL pending, no live proof",
+ "liveProof": false,
+ "unavailable": [
+  "TRIAL gate",
+  "separate reproduction by peer E08",
+  "C2 CI on final candidate",
+  "live/testnet proof"
+ ],
+ "assertion": "Replay accepted state before code change. Compare immutable claims and authorization. Mismatched artifact or altered permission blocks change. Service old liabilities.",
+ "initialGap": "upgrade/rollback needed one admin and bound nothing: any wasm hash, any state.",
+ "changedPaths": [
+  "contracts/stellar/treasury-policy/src/dispatch.rs",
+  "contracts/stellar/treasury-policy/src/lib.rs",
+  "contracts/stellar/treasury-policy/src/storage.rs",
+  "tests/e01/E01-B.rs"
+ ],
+ "design": "compute_state_commitment = sha256(ORBITRA/STATE/1 | admins | operators | guardians | rails | threshold | admins_version | rails_rev | current version | active policy hash), exposed as state_commitment(). upgrade_bound(admin, wasm, rehearsed_state): recompute commitment and compare (mismatch -> Evidence), require admin quorum on cfg digest action 4 over sha256(wasm|commitment) (different artifact -> Auth), run the same upgrade body, bump cfg_seq (single use). Direct upgrade() is refused (State) once threshold>1; threshold-1 legacy mode and E01-C t006 unchanged. rollback() still single admin so recovery is fast.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "40 pass, 0 fail"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS"
+  },
+  {
+   "cmd": "cargo clippy -p orbitra-treasury-policy --all-targets",
+   "result": "0 warnings"
+  }
+ ],
+ "mutationChecks": [
+  "commitment compare removed: killed",
+  "quorum removed: killed",
+  "direct-upgrade gate removed: killed",
+  "cfg_seq bump removed: killed after test strengthened (rollback + replay)",
+  "guardians dropped from commitment: killed"
+ ],
+ "openItems": [
+  "The reviewed wasm hash is not independently checked against build provenance; the quorum is the review attestation.",
+  "Commitment covers authority and active policy, not holds/claims balances (not enumerable on chain; claim parity is E02 vault + REL-08 rehearsal off chain).",
+  "Rollback is not quorum-gated and does not bump cfg_seq.",
+  "Sim backend only: update_contract_wasm is recorded, not executed."
+ ],
+ "supersededTests": "none"
+}
