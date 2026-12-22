@@ -11,8 +11,10 @@ use orbitra_rail_axelar::command::{
     parse_hex32 as axelar_parse_hex32, AXELAR_STELLAR_CHAIN, ORBAX_DECIMALS,
 };
 use orbitra_rail_axelar::observe::compute_command_id as axelar_command_id;
+use orbitra_rail_axelar::registration::ManagerVerificationReport;
 use orbitra_rail_axelar::rpc::{AxelarRpcConfig, LiveItsRail, DEFAULT_AXELARSCAN_TESTNET_URL};
 use orbitra_rail_axelar::{ItsPrepareFixtureParams, ItsRail};
+use orbitra_rail_cctp::message::CctpError;
 use orbitra_rail_cctp::message::{
     base64_encode as cctp_b64, decode_stellar_strkey, hex_encode_prefixed as cctp_hex_prefixed,
     parse_evm_address_hex, stellar_testnet_network_hash, StellarAddressKind, SEPOLIA_DOMAIN,
@@ -20,13 +22,14 @@ use orbitra_rail_cctp::message::{
     STELLAR_TESTNET_DOMAIN, STELLAR_USDC_SAC,
 };
 use orbitra_rail_cctp::prepare::{
-    prepare_burn, prepare_funding, OutboundBurnConfig, PrepareFundingParams,
+    intent_digest, prepare_burn_once, prepare_funding, OutboundBurnConfig, PrepareFundingParams,
+    RecordedBurn,
 };
 use orbitra_rail_cctp::rpc::{
     CctpRpcConfig, LiveCircleRail, DEFAULT_IRIS_SANDBOX_URL, DEFAULT_SOROBAN_TESTNET_RPC,
 };
 use orbitra_rail_common::{
-    Action, EvidenceLevel, NetworkId, Phase, Prepared, Quote, QuoteRequest, RailV1,
+    Action, AttemptState, EvidenceLevel, NetworkId, Phase, Prepared, Quote, QuoteRequest, RailV1,
     RouteCapability, RouteId,
 };
 use orbitra_rail_layerzero::packet::{
@@ -58,6 +61,9 @@ pub struct ApiRailConfig {
     pub lz_sepolia_oft: [u8; 20],
     pub axelar_its_gateway: String,
     pub axelar_token_id: [u8; 32],
+    /// Registered ORBAX identity from operator env; None keeps ITS observation unproven.
+    pub axelar_registration: Option<ManagerVerificationReport>,
+    pub axelar_epoch: [u8; 32],
     pub funding_source_eoa: String,
     pub live_probe_routes: bool,
     pub live_verified_routes: BTreeSet<String>,
@@ -97,6 +103,38 @@ impl Default for ApiRailConfig {
             .ok()
             .and_then(|v| axelar_parse_hex32(v.trim()).ok())
             .unwrap_or([0u8; 32]);
+        let env32 = |k: &str| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| axelar_parse_hex32(v.trim()).ok())
+        };
+        let env20 = |k: &str| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| parse_evm_bytes(v.trim()))
+        };
+        let axelar_epoch = env32("ORBITRA_AXELAR_EPOCH").unwrap_or([0u8; 32]);
+        let axelar_registration = match (
+            env32("ORBITRA_AXELAR_SALT"),
+            env32("ORBITRA_AXELAR_STELLAR_TOKEN"),
+            env32("ORBITRA_AXELAR_STELLAR_MANAGER"),
+            env20("ORBITRA_AXELAR_SEPOLIA_TOKEN"),
+            env20("ORBITRA_AXELAR_SEPOLIA_MANAGER"),
+        ) {
+            (Some(salt), Some(stellar_token), Some(stellar_manager), Some(st), Some(sm))
+                if axelar_token_id != [0u8; 32] =>
+            {
+                Some(ManagerVerificationReport {
+                    token_id: axelar_token_id,
+                    salt,
+                    stellar_token,
+                    stellar_manager,
+                    sepolia_token: st,
+                    sepolia_manager: sm,
+                })
+            }
+            _ => None,
+        };
         let funding_source_eoa = std::env::var("ORBITRA_FUNDING_EOA")
             .unwrap_or_default()
             .trim()
@@ -163,6 +201,8 @@ impl Default for ApiRailConfig {
             lz_sepolia_oft,
             axelar_its_gateway,
             axelar_token_id,
+            axelar_registration,
+            axelar_epoch,
             funding_source_eoa,
             live_probe_routes,
             live_verified_routes,
@@ -214,6 +254,11 @@ fn build_oft_client(cfg: &BackendConfig, org_id: &str) -> Result<LiveOftRail, St
         lz_scan_base_url: cfg.rails.lz_scan_base_url.clone(),
         soroban_rpc_url: cfg.rails.soroban_rpc_url.clone(),
         sepolia_rpc_url: cfg.rails.sepolia_rpc_url.clone(),
+        sepolia_oft: if cfg.rails.lz_sepolia_oft == [0u8; 20] {
+            String::new()
+        } else {
+            lz_hex_prefixed(&cfg.rails.lz_sepolia_oft)
+        },
         timeout: Duration::from_secs(5),
         retry_delays: vec![Duration::from_millis(200)],
         oft_contract: cfg.rails.lz_oft_contract.clone(),
@@ -232,6 +277,8 @@ fn build_its_client(cfg: &BackendConfig, org_id: &str) -> Result<LiveItsRail, St
         timeout: Duration::from_secs(5),
         retry_delays: vec![Duration::from_millis(200)],
         its_gateway: cfg.rails.axelar_its_gateway.clone(),
+        registration: cfg.rails.axelar_registration.clone(),
+        epoch: cfg.rails.axelar_epoch,
         token_id: cfg.rails.axelar_token_id,
         org_id: org_id.to_owned(),
         policy_native_cap: 5_000_000,
@@ -1305,6 +1352,37 @@ pub async fn fetch_sepolia_usdc_allowance(
     u128::from_str_radix(trimmed, 16).map_err(|_| "sepolia rpc result malformed".to_owned())
 }
 
+/// Prior burn attempts for this intent, read from the persisted attempts (written at prepare,
+/// before any submit). A lost submit response leaves the attempt without a hash (tx None) so a
+/// retry is refused; only an attempt that definitively failed at the source is forgotten.
+pub fn recorded_burns(
+    agg: &IntentAggregate,
+    bound: &orbitra_rail_common::BoundIntent,
+) -> Vec<RecordedBurn> {
+    let Ok(digest) = intent_digest(bound) else {
+        return Vec::new();
+    };
+    agg.attempts
+        .iter()
+        .filter(|a| {
+            a.phase == Phase::Dispatch
+                && a.network == NetworkId::StellarTestnet
+                && a.state != AttemptState::FailedSource
+        })
+        .map(|a| RecordedBurn {
+            digest,
+            tx_hash: matches!(a.state, AttemptState::Submitted | AttemptState::Finalized)
+                .then(|| {
+                    agg.chain_txs
+                        .iter()
+                        .find(|t| t.network == NetworkId::StellarTestnet)
+                        .map(|t| t.tx_hash.clone())
+                })
+                .flatten(),
+        })
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_dispatch_payload(
     cfg: &BackendConfig,
@@ -1353,12 +1431,18 @@ pub async fn prepare_dispatch_payload(
                 reference_deposit: ref_dep,
                 expires_at: expires_at.to_owned(),
             };
-            match prepare_burn(&normalized_bound, &burn_cfg, now_secs) {
+            let recorded = recorded_burns(agg, &normalized_bound);
+            match prepare_burn_once(&normalized_bound, &burn_cfg, now_secs, &recorded) {
                 Ok(mut bundle) => {
                     bundle.prepared.digest = agg.intent.digest.clone();
                     let unsigned_b64 = bundle.prepared.unsigned.clone();
                     Ok(Some((bundle.prepared, unsigned_b64)))
                 }
+                // A burn attempt already exists: never prepare a second one; resolve the original.
+                Err(CctpError::SecondBurn) if recorded.iter().any(|r| r.tx_hash.is_none()) => {
+                    Err(crate::treasury::submission_unknown_err(trace_id))
+                }
+                Err(CctpError::SecondBurn) => Err(crate::treasury::state_conflict(trace_id)),
                 Err(_) if strict_live => Err(ApiError::dependency_unavailable(trace_id)),
                 Err(_) => Ok(None),
             }
@@ -1911,6 +1995,56 @@ mod tests {
             .unwrap()
             .expect("prepares real SOROBAN/CCTP/BURN/1 payload");
         assert!(prepared.unsigned.starts_with("U09ST0JBTi9DQ1RQL0JVUk4vMQ"));
+
+        // Retry after a lost submit response must not burn twice (burn_once guard).
+        let attempt =
+            |state: orbitra_rail_common::AttemptState| orbitra_rail_common::ExecutionAttempt {
+                id: "11111111-1111-4111-8111-700000000001".to_owned(),
+                org_id: agg.intent.org_id.clone(),
+                intent_id: agg.intent.id.clone(),
+                phase: Phase::Dispatch,
+                sequence: 1,
+                signer: agg.bound.proposer.clone(),
+                network: NetworkId::StellarTestnet,
+                unsigned_hash: "0x00".to_owned(),
+                expires_at: "2026-12-20T00:00:00Z".to_owned(),
+                state,
+            };
+        let retry = |a: &IntentAggregate| {
+            rt.block_on(prepare_dispatch_payload(
+                &local_cfg,
+                a,
+                &quote,
+                [0x44; 32],
+                &t_row,
+                &a.bound.proposer,
+                "11111111-1111-4111-8111-700000000002",
+                1_800_000_000,
+                "2026-12-20T00:00:00Z",
+                "0x01",
+            ))
+        };
+        for st in [
+            orbitra_rail_common::AttemptState::Prepared,
+            orbitra_rail_common::AttemptState::SubmissionUnknown,
+        ] {
+            let mut again = agg.clone();
+            again.attempts.push(attempt(st));
+            let err = retry(&again).expect_err("unknown burn must block a second prepare");
+            assert_eq!(err.status, axum::http::StatusCode::CONFLICT);
+            assert!(format!("{:?}", err.body.code).contains("SubmissionUnknown"));
+        }
+        let mut submitted = agg.clone();
+        submitted
+            .attempts
+            .push(attempt(orbitra_rail_common::AttemptState::Submitted));
+        assert!(retry(&submitted).is_err());
+        // A definitive source failure is the only state that frees the intent for a new burn.
+        let mut failed = agg.clone();
+        failed
+            .attempts
+            .push(attempt(orbitra_rail_common::AttemptState::FailedSource));
+        assert!(retry(&failed).unwrap().is_some());
     }
 
     #[test]
