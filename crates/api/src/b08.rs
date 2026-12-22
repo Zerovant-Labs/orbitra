@@ -2717,6 +2717,23 @@ async fn put_milestones(
             }
             plan.amend(b.expected_revision, face, &pairs)
                 .map_err(refused)?;
+            // An evidence condition only tightens: dropping, lowering or moving money out from
+            // under it would let one operator pay without the evidence.
+            let weakened = p.items.iter().any(|old| {
+                old.threshold.is_some()
+                    && !b.items.iter().zip(&pairs).any(|(n, (_, amount))| {
+                        n.id == old.id
+                            && n.threshold >= old.threshold
+                            && old.amount.parse::<u128>().is_ok_and(|a| *amount >= a)
+                    })
+            });
+            if weakened {
+                return Err(held(
+                    "An evidence condition cannot be removed or weakened.",
+                    "Keep that installment, its amount and its threshold.",
+                    t,
+                ));
+            }
             let moved = p.items.iter().any(|old| {
                 p.held.contains_key(&old.id)
                     && !b

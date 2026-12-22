@@ -104,3 +104,26 @@ async fn live_pg_revfix_supplier_holds_are_shared_between_instances() {
     drop(held);
     waiting.await.expect("lock after release");
 }
+
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_revfix_milestone_evidence_cannot_be_weakened() {
+    let e = env(0xe6).await;
+    let (sid, _) = e.supplier().await;
+    let inv = e.invoice(&sid, "RF-MS", "100").await;
+    let path = format!("/invoices/{inv}/milestones");
+    let m = |amount: &str, threshold: Option<u8>| json!({"id": "m1", "amount": amount, "threshold": threshold});
+    let put = |revision: u32, items: Value| json!({"expectedRevision": revision, "items": items});
+    e.ok(&e.op, &path, put(0, json!([m("40", Some(3))]))).await;
+    let split = json!([m("1", Some(3)), {"id": "m2", "amount": "39"}]);
+    for weaker in [
+        json!([m("40", None)]),
+        json!([m("40", Some(2))]),
+        json!([{"id": "m2", "amount": "40"}]),
+        split,
+    ] {
+        let (st, v) = e.post(&e.op, &path, put(1, weaker.clone())).await;
+        assert_eq!(st, 409, "{weaker}: {v}");
+    }
+    e.ok(&e.op, &path, put(1, json!([m("40", Some(4))]))).await;
+}
