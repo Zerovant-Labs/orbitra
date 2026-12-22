@@ -1,9 +1,10 @@
 use soroban_sdk::{Address, BytesN, Vec};
 
 use crate::storage::{
-    compute_intent_digest, ensure_disjoint, estimate_intent_bytes, is_zero_b32, route_is_paused,
-    validate_intent_with_backend, validate_proposer_and_grant_with_backend, validate_unique_set,
-    BoundIntent, ContractError, PolicyBackend, MAX_GUARDIANS, MAX_RAILS, OUTCOME_DISPATCHED,
+    compute_intent_digest, compute_intent_digest_v2, ensure_disjoint, estimate_intent_bytes,
+    is_zero_b32, route_is_paused, validate_intent_with_backend,
+    validate_proposer_and_grant_with_backend, validate_tail, validate_unique_set, BoundIntent,
+    ContractError, IntentV2Tail, PolicyBackend, MAX_GUARDIANS, MAX_RAILS, OUTCOME_DISPATCHED,
     OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY,
 };
 
@@ -269,6 +270,25 @@ pub fn exec_dispatch<B: PolicyBackend>(
     operator: Address,
     intent: BoundIntent,
 ) -> Result<(), ContractError> {
+    dispatch_inner(backend, operator, intent, None)
+}
+
+/// v2: verifies the `ORBITRA/INTENT/2` digest and that the stored hold tail is byte-equal.
+pub fn exec_dispatch_v2<B: PolicyBackend>(
+    backend: &mut B,
+    operator: Address,
+    intent: BoundIntent,
+    tail: IntentV2Tail,
+) -> Result<(), ContractError> {
+    dispatch_inner(backend, operator, intent, Some(&tail))
+}
+
+fn dispatch_inner<B: PolicyBackend>(
+    backend: &mut B,
+    operator: Address,
+    intent: BoundIntent,
+    tail: Option<&IntentV2Tail>,
+) -> Result<(), ContractError> {
     if !backend.get_operators()?.contains(&operator) {
         return Err(ContractError::Auth);
     }
@@ -295,13 +315,23 @@ pub fn exec_dispatch<B: PolicyBackend>(
 
     validate_intent_with_backend(backend, &intent, &rules)?;
 
-    let digest = compute_intent_digest(backend.env(), &intent)?;
+    let digest = match tail {
+        None => compute_intent_digest(backend.env(), &intent)?,
+        Some(t) => compute_intent_digest_v2(backend.env(), &intent, t)?,
+    };
     if backend.get_outcome(&digest)? != OUTCOME_HELD {
         return Err(ContractError::State);
     }
     let hold = backend.get_hold(&digest)?.ok_or(ContractError::State)?;
     if hold != intent {
         return Err(ContractError::Evidence);
+    }
+    if let Some(t) = tail {
+        if backend.get_hold_v2(&digest)?.as_ref() != Some(t) {
+            return Err(ContractError::Evidence);
+        }
+        let rev = backend.rails_rev()?;
+        validate_tail(&intent, t, backend.ledger_timestamp(), rev)?;
     }
     // GOV-09: a rail swap after approval/hold voids dispatch. Legacy holds (no recorded revision) fail closed once any swap happened.
     let cur_rev = backend.rails_rev()?;

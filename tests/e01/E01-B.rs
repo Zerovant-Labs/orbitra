@@ -1,21 +1,23 @@
 extern crate std;
 
 use crate::dispatch::{
-    exec_dispatch, exec_pause_route, exec_set_guardians, exec_set_pause, exec_set_rails,
-    exec_unpause_route,
+    exec_dispatch, exec_dispatch_v2, exec_pause_route, exec_set_guardians, exec_set_pause,
+    exec_set_rails, exec_unpause_route,
 };
 use crate::storage::{
-    address_strkey_bytes, compute_intent_digest, compute_policy_digest, BoundIntent, ContractError,
-    DataKey, Grant, PolicyBackend, Rules, StoredGrant, ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER,
-    LEDGERS_PER_DAY, MAINNET_DISK_READ_BYTES_80, MAINNET_DISK_READ_ENTRIES_80,
-    MAINNET_ENTRY_BYTES_80, MAINNET_EVENTS_BYTES_80, MAINNET_INSTRUCTIONS_80, MAINNET_KEY_BYTES_80,
-    MAINNET_MEM_BYTES_80, MAINNET_WRITE_BYTES_80, MAINNET_WRITE_ENTRIES_80, OUTCOME_ABSENT,
-    OUTCOME_HELD, OUTCOME_VOID, ROUTE_CCTP_IN, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT,
-    SEPOLIA_CHAIN_ID, TTL_EXTEND_TO_LEDGERS, TTL_THRESHOLD_LEDGERS,
+    address_strkey_bytes, compute_intent_digest, compute_intent_digest_v2, compute_policy_digest,
+    BoundIntent, ContractError, DataKey, Grant, IntentV2Tail, LegV2, PolicyBackend, Rules,
+    StoredGrant, ACTION_REFERENCE_DEPOSIT, ACTION_TRANSFER, LEDGERS_PER_DAY,
+    MAINNET_DISK_READ_BYTES_80, MAINNET_DISK_READ_ENTRIES_80, MAINNET_ENTRY_BYTES_80,
+    MAINNET_EVENTS_BYTES_80, MAINNET_INSTRUCTIONS_80, MAINNET_KEY_BYTES_80, MAINNET_MEM_BYTES_80,
+    MAINNET_WRITE_BYTES_80, MAINNET_WRITE_ENTRIES_80, OUTCOME_ABSENT, OUTCOME_HELD, OUTCOME_VOID,
+    ROUTE_CCTP_IN, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SEPOLIA_CHAIN_ID,
+    TTL_EXTEND_TO_LEDGERS, TTL_THRESHOLD_LEDGERS,
 };
 use crate::{
-    exec_activate, exec_approve, exec_approve_funding, exec_budget, exec_constructor,
-    exec_delegate, exec_expire, exec_outcome, exec_policy, exec_reserve, exec_void,
+    exec_activate, exec_approve, exec_approve_funding, exec_approve_v2, exec_budget,
+    exec_constructor, exec_delegate, exec_expire, exec_outcome, exec_policy, exec_reserve,
+    exec_reserve_v2, exec_void,
 };
 use soroban_sdk::{Address, Bytes, BytesN, Env, Vec};
 use std::collections::{BTreeMap, BTreeSet};
@@ -104,6 +106,7 @@ enum SimKey {
     Lifetime(StdVec<u8>),
     Funding([u8; 32], String),
     FundUsed([u8; 32]),
+    HoldV2([u8; 32]),
 }
 
 impl SimKey {
@@ -126,6 +129,7 @@ impl SimKey {
                 Self::Funding(k.digest.to_array(), k.admin.to_string().to_string())
             }
             DataKey::FundUsed(d) => Self::FundUsed(d.to_array()),
+            DataKey::HoldV2(d) => Self::HoldV2(d.to_array()),
             DataKey::Admins
             | DataKey::Operators
             | DataKey::Epoch
@@ -152,6 +156,7 @@ enum SimVal {
     U32(u32),
     I128(i128),
     Intent(BoundIntent),
+    Tail(IntentV2Tail),
 }
 
 #[derive(Clone)]
@@ -666,6 +671,26 @@ impl PolicyBackend for SimBackend {
     fn get_hold(&mut self, digest: &BytesN<32>) -> Result<Option<BoundIntent>, ContractError> {
         match self.get_sim_entry(SimKey::Hold(digest.to_array()))? {
             Some(SimVal::Intent(i)) => Ok(Some(i)),
+            Some(_) => Err(ContractError::State),
+            None => Ok(None),
+        }
+    }
+
+    fn set_hold_v2(
+        &mut self,
+        digest: &BytesN<32>,
+        tail: &IntentV2Tail,
+    ) -> Result<(), ContractError> {
+        self.set_sim_entry(
+            SimKey::HoldV2(digest.to_array()),
+            SimVal::Tail(tail.clone()),
+        );
+        Ok(())
+    }
+
+    fn get_hold_v2(&mut self, digest: &BytesN<32>) -> Result<Option<IntentV2Tail>, ContractError> {
+        match self.get_sim_entry(SimKey::HoldV2(digest.to_array()))? {
+            Some(SimVal::Tail(t)) => Ok(Some(t)),
             Some(_) => Err(ContractError::State),
             None => Ok(None),
         }
@@ -2255,4 +2280,298 @@ fn rel_10_archived_hold_restores_before_spending_without_duplicate_or_loss() {
         exec_dispatch(&mut f.backend, f.operator1.clone(), intent),
         Err(ContractError::State)
     );
+}
+
+// ---- ORBITRA/INTENT/2 binding (E01v2) ----
+
+fn v2_tail(f: &Fixture) -> IntentV2Tail {
+    let payee = BytesN::from_array(&f.env, &[0x51; 32]);
+    let mut ben = [0u8; 21];
+    ben[0] = 1;
+    ben[1..].copy_from_slice(&f.ben1);
+    IntentV2Tail {
+        policy_authority_epoch: 1,
+        route_config_revision: 0,
+        source_scale: 6,
+        dest_scale: 6,
+        vault_identity: BytesN::from_array(&f.env, &[0x52; 32]),
+        adapter_code_hash: BytesN::from_array(&f.env, &[0x53; 32]),
+        rule_snapshot: BytesN::from_array(&f.env, &[0x54; 32]),
+        obligation_commitment: BytesN::from_array(&f.env, &[0x55; 32]),
+        payee_version_digest: payee.clone(),
+        quote_valid_until: NOW_TS + 100,
+        max_quote_age: 300,
+        provider_fee_ceiling: 30_000,
+        requested_sponsor_fee: 0,
+        sponsor_ceiling: 0,
+        sponsor_bps: 0,
+        total_fee_bps: 100,
+        fee_payer_commitment: BytesN::from_array(&f.env, &[0x56; 32]),
+        legs: Vec::from_array(
+            &f.env,
+            [LegV2 {
+                position: 0,
+                payee_version_digest: payee,
+                network: Bytes::from_slice(&f.env, b"eip155:11155111"),
+                beneficiary: Bytes::from_slice(&f.env, &ben),
+                allocation_kind: 1,
+                value: 9_000_000,
+                minimum: 1,
+                action: ACTION_REFERENCE_DEPOSIT,
+                adapter_version_hash: BytesN::from_array(&f.env, &[0x57; 32]),
+            }],
+        ),
+    }
+}
+
+fn v2_approved_held(f: &mut Fixture, nonce: u8) -> (BoundIntent, IntentV2Tail) {
+    let deadline = NOW_TS + 120;
+    let intent = make_intent(f, nonce, 10_000_000, deadline);
+    let tail = v2_tail(f);
+    exec_approve_v2(
+        &mut f.backend,
+        f.admin1.clone(),
+        intent.clone(),
+        tail.clone(),
+        deadline,
+    )
+    .unwrap();
+    exec_reserve_v2(
+        &mut f.backend,
+        f.operator1.clone(),
+        intent.clone(),
+        tail.clone(),
+    )
+    .unwrap();
+    (intent, tail)
+}
+
+#[test]
+fn v2_happy_path_binds_v2_digest_and_v1_stays_independent() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let (intent, tail) = v2_approved_held(&mut f, 60);
+    let d2 = compute_intent_digest_v2(&f.env, &intent, &tail).unwrap();
+    let d1 = compute_intent_digest(&f.env, &intent).unwrap();
+    assert_ne!(d1, d2);
+    assert_eq!(exec_outcome(&f.backend, d2.clone()).unwrap(), OUTCOME_HELD);
+    assert_eq!(
+        exec_outcome(&f.backend, d1.clone()).unwrap(),
+        OUTCOME_ABSENT
+    );
+    // A v2 hold cannot be released through the v1 reader.
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), intent.clone()),
+        Err(ContractError::State)
+    );
+    exec_dispatch_v2(&mut f.backend, f.operator1.clone(), intent, tail).unwrap();
+    assert_eq!(exec_outcome(&f.backend, d2).unwrap(), 2);
+}
+
+#[test]
+fn v2_v1_approval_does_not_authorize_v2() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let deadline = NOW_TS + 120;
+    let intent = make_intent(&f, 61, 10_000_000, deadline);
+    call_approve(&mut f.backend, f.admin1.clone(), intent.clone(), deadline).unwrap();
+    let tail = v2_tail(&f);
+    assert_eq!(
+        exec_reserve_v2(&mut f.backend, f.operator1.clone(), intent, tail),
+        Err(ContractError::Approval)
+    );
+}
+
+#[test]
+fn v2_altered_fee_payee_leg_quote_or_route_invalidates_approval() {
+    type Mut = fn(&mut BoundIntent, &mut IntentV2Tail);
+    let muts: [(&str, Mut); 7] = [
+        ("fee", |_, t| t.provider_fee_ceiling = 31_000),
+        ("payee", |_, t| {
+            let d = BytesN::from_array(t.payee_version_digest.env(), &[0x99; 32]);
+            t.payee_version_digest = d.clone();
+            let mut l = t.legs.get(0).unwrap();
+            l.payee_version_digest = d;
+            t.legs.set(0, l);
+        }),
+        ("leg-beneficiary", |_, t| {
+            let mut l = t.legs.get(0).unwrap();
+            let mut b = [0u8; 21];
+            b[0] = 1;
+            b[1..].fill(0x77);
+            l.beneficiary = Bytes::from_slice(t.legs.env(), &b);
+            t.legs.set(0, l);
+        }),
+        ("leg-value", |_, t| {
+            let mut l = t.legs.get(0).unwrap();
+            l.value = 8_000_000;
+            t.legs.set(0, l);
+        }),
+        ("quote-expiry", |_, t| t.quote_valid_until += 1),
+        ("quote-hash", |i, _| {
+            i.quote_hash = BytesN::from_array(i.quote_hash.env(), &[0x44; 32])
+        }),
+        ("route", |_, t| t.route_config_revision = 1),
+    ];
+    for (name, m) in muts {
+        let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+        let deadline = NOW_TS + 120;
+        let intent = make_intent(&f, 62, 10_000_000, deadline);
+        let tail = v2_tail(&f);
+        exec_approve_v2(
+            &mut f.backend,
+            f.admin1.clone(),
+            intent.clone(),
+            tail.clone(),
+            deadline,
+        )
+        .unwrap();
+        let (mut i2, mut t2) = (intent.clone(), tail.clone());
+        m(&mut i2, &mut t2);
+        let r = exec_reserve_v2(&mut f.backend, f.operator1.clone(), i2.clone(), t2.clone());
+        assert!(r.is_err(), "{name}: reserve accepted altered intent");
+        // Held under the original digest, then altered dispatch must also fail.
+        exec_reserve_v2(&mut f.backend, f.operator1.clone(), intent, tail).unwrap();
+        let r = exec_dispatch_v2(&mut f.backend, f.operator1.clone(), i2, t2);
+        assert!(r.is_err(), "{name}: dispatch accepted altered intent");
+    }
+}
+
+#[test]
+fn v2_rejects_invalid_tail_and_stale_quote() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let deadline = NOW_TS + 120;
+    let intent = make_intent(&f, 63, 10_000_000, deadline);
+    let mut t = v2_tail(&f);
+    t.quote_valid_until = NOW_TS - 1;
+    assert_eq!(
+        exec_approve_v2(
+            &mut f.backend,
+            f.admin1.clone(),
+            intent.clone(),
+            t,
+            deadline
+        ),
+        Err(ContractError::Quote)
+    );
+    let mut t = v2_tail(&f);
+    t.legs = Vec::new(&f.env);
+    assert_eq!(
+        exec_approve_v2(
+            &mut f.backend,
+            f.admin1.clone(),
+            intent.clone(),
+            t,
+            deadline
+        ),
+        Err(ContractError::Leg)
+    );
+    let mut t = v2_tail(&f);
+    t.provider_fee_ceiling = 70_000; // above intent.fee_cap 60_000
+    assert_eq!(
+        exec_approve_v2(&mut f.backend, f.admin1.clone(), intent, t, deadline),
+        Err(ContractError::Fee)
+    );
+}
+
+fn golden_hex(s: &str) -> std::vec::Vec<u8> {
+    let s = s.strip_prefix("0x").unwrap_or(s);
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+/// Contract digest equals the domain digest pinned by spec/fixtures/intent-v2/golden.json
+/// (the domain crate's own test asserts `digest_v2` against the same vectors).
+#[test]
+fn v2_contract_digest_matches_domain_golden_vectors() {
+    let doc: serde_json::Value =
+        serde_json::from_str(include_str!("../../spec/fixtures/intent-v2/golden.json")).unwrap();
+    let env = Env::default();
+    let mut checked = 0;
+    for c in doc["cases"].as_array().unwrap() {
+        let i = &c["intent"];
+        let sv = |k: &str| i[k].as_str().unwrap();
+        let n = |k: &str| sv(k).parse::<i128>().unwrap();
+        let b32 = |s: &str| BytesN::<32>::from_array(&env, &golden_hex(s).try_into().unwrap());
+        let by = |s: &str| Bytes::from_slice(&env, s.as_bytes());
+        let intent = BoundIntent {
+            epoch: b32(sv("epoch")),
+            org: BytesN::from_array(
+                &env,
+                &golden_hex(&sv("org").replace('-', "")).try_into().unwrap(),
+            ),
+            treasury: Address::from_str(&env, sv("treasury")),
+            network_hash: b32(sv("networkHash")),
+            version: i["version"].as_u64().unwrap() as u32,
+            policy_hash: b32(sv("policyHash")),
+            proposer: Address::from_str(&env, sv("proposer")),
+            grant_id: b32(sv("grantId")),
+            route: i["route"].as_u64().unwrap() as u32,
+            chain_id: i["chainId"].as_u64().unwrap(),
+            source_asset: by(sv("sourceAsset")),
+            destination_asset: by(sv("destinationAsset")),
+            gross: n("gross"),
+            beneficiary: BytesN::from_array(
+                &env,
+                &golden_hex(sv("beneficiary")).try_into().unwrap(),
+            ),
+            action: i["action"].as_u64().unwrap() as u32,
+            handler: BytesN::from_array(&env, &golden_hex(sv("handler")).try_into().unwrap()),
+            minimum: n("minimum"),
+            fee_cap: n("feeCap"),
+            native_cap: n("nativeCap"),
+            quote_hash: b32(sv("quoteHash")),
+            nonce: b32(sv("nonce")),
+            deadline: i["deadline"].as_u64().unwrap(),
+        };
+        let mut legs = Vec::new(&env);
+        for l in i["legs"].as_array().unwrap() {
+            let ls = |k: &str| l[k].as_str().unwrap();
+            legs.push_back(LegV2 {
+                position: l["position"].as_u64().unwrap() as u32,
+                payee_version_digest: b32(ls("payeeVersionDigest")),
+                network: by(ls("network")),
+                beneficiary: Bytes::from_slice(&env, &golden_hex(ls("beneficiary"))),
+                allocation_kind: if ls("allocationKind") == "bps" { 2 } else { 1 },
+                value: ls("value").parse().unwrap(),
+                minimum: ls("minimum").parse().unwrap(),
+                action: l["action"].as_u64().unwrap() as u32,
+                adapter_version_hash: b32(ls("adapterVersionHash")),
+            });
+        }
+        let tail = IntentV2Tail {
+            policy_authority_epoch: i["policyAuthorityEpoch"].as_u64().unwrap(),
+            route_config_revision: i["routeConfigRevision"].as_u64().unwrap(),
+            source_scale: i["sourceScale"].as_u64().unwrap() as u32,
+            dest_scale: i["destScale"].as_u64().unwrap() as u32,
+            vault_identity: b32(sv("vaultIdentity")),
+            adapter_code_hash: b32(sv("adapterCodeHash")),
+            rule_snapshot: b32(sv("ruleSnapshot")),
+            obligation_commitment: b32(sv("obligationCommitment")),
+            payee_version_digest: b32(sv("payeeVersionDigest")),
+            quote_valid_until: i["quoteValidUntil"].as_u64().unwrap(),
+            max_quote_age: i["maxQuoteAge"].as_u64().unwrap(),
+            provider_fee_ceiling: n("providerFeeCeiling"),
+            requested_sponsor_fee: n("requestedSponsorFee"),
+            sponsor_ceiling: n("sponsorCeiling"),
+            sponsor_bps: i["sponsorBps"].as_u64().unwrap() as u32,
+            total_fee_bps: i["totalFeeBps"].as_u64().unwrap() as u32,
+            fee_payer_commitment: b32(sv("feePayerCommitment")),
+            legs,
+        };
+        let want: [u8; 32] = golden_hex(c["digest"].as_str().unwrap())
+            .try_into()
+            .unwrap();
+        let got = compute_intent_digest_v2(&env, &intent, &tail).unwrap();
+        assert_eq!(got.to_array(), want, "case {}", c["id"]);
+        if let Some(v1) = c.get("v1Digest").and_then(|v| v.as_str()) {
+            let want1: [u8; 32] = golden_hex(v1).try_into().unwrap();
+            assert_eq!(
+                compute_intent_digest(&env, &intent).unwrap().to_array(),
+                want1
+            );
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 8);
 }
