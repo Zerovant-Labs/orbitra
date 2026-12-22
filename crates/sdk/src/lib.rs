@@ -42,7 +42,7 @@ impl HttpMethod {
 }
 
 /// Public SDK method-set version (R4). Bump on any breaking change to a public method or typed result.
-pub const SDK_API_VERSION: &str = "1.3.0";
+pub const SDK_API_VERSION: &str = "1.4.0";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FailureKind {

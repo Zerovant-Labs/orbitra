@@ -265,3 +265,27 @@ test("service methods build paths and queries, send CSRF on writes, and return P
     "GET /evidence/e1/document false",
   ]);
 });
+test("mandate, funding and forecast methods send the body shapes the server accepts", async () => {
+  const seen: string[] = [];
+  const client = new OrbitraR3Client({
+    baseUrl: "http://127.0.0.1:8087",
+    csrf: "0x0000000000000000000000000000000000000000000000000000000000000003",
+    fetch: async (input, init) => {
+      const url = new URL(String(input));
+      seen.push(`${init?.method} ${url.pathname.split(TR_ID)[1]}${url.search} ${String(init?.body)}`);
+      return new Response("{}");
+    },
+  });
+  await client.revokeFundingMandate(TR_ID, "m1");
+  await client.releaseMandateOrder(TR_ID, "o1");
+  await client.getForecasts(TR_ID, "a", 7);
+  await client.getLiquidityStress(TR_ID);
+  await client.resolveSettlementLeg(TR_ID, "p1", 0, { digest: "d", action: "RETRY" });
+  assert.deepEqual(seen, [
+    "POST /funding-mandates/m1/revoke undefined",
+    "POST /mandate-orders/o1/release {}",
+    "GET /forecasts?asset=a&horizonDays=7 undefined",
+    "GET /stress undefined",
+    'POST /settlement-plans/p1/legs/0/resolution {"digest":"d","action":"RETRY"}',
+  ]);
+});

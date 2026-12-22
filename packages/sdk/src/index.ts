@@ -2198,7 +2198,7 @@ export function assertWithinAllowance(remaining: string, amount: string): void {
 }
 
 /** Public SDK method-set version (R4); mirrors SDK_API_VERSION in orbitra-sdk. */
-export const SDK_API_VERSION = "1.3.0";
+export const SDK_API_VERSION = "1.4.0";
 
 export type FailureKind = "stale" | "denied" | "incomplete" | "unavailable" | "other";
 
