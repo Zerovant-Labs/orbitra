@@ -1,0 +1,9 @@
+{
+  "case": "RISK-16",
+  "packet": "A67",
+  "test": "e06_d_tests::a67_incident_tests::live_pg_a67_cases_probes_and_audited_resolution",
+  "expected_and_actual": "one orb_operator_case per (org,subject_key); repeat notification bumps notify_count/last_seen only; owner, first_seen, next_review set",
+  "result": "PASS",
+  "level": "local (pure unit + local PG17 live test)",
+  "live_provider_calls": false
+}
