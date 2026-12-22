@@ -353,8 +353,8 @@ def main() -> int:
     assert not orphans, f"Orphan spec files: {orphans}"
 
     tier_counts = dict(Counter(op["x-tier"] for op in ops.values()))
-    # Lockstep with the R4 inventory: 62 baseline H + 30 additions, 3 P, 56 transitions.
-    assert tier_counts == {"H": 92, "P": 3}, tier_counts
+    # Lockstep with the R4 inventory: 62 baseline H + 96 additions, 3 P, 56 transitions.
+    assert tier_counts == {"H": 158, "P": 3}, tier_counts
     assert len(fsm) == 56, len(fsm)
     print(
         f"Spec validation passed: ops={tier_counts} transitions={len(fsm)} "

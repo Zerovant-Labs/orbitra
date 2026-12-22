@@ -9,7 +9,8 @@ use crate::treasury::{BackendState, IntentAggregate, PreparationRecord, STELLAR_
 use axum::http::header;
 use ed25519_dalek::{Signer, SigningKey};
 use orbitra_rail_common::{
-    BoundIntent, Intent, NetworkId, Organization, Phase, Role, Status, Treasury, User,
+    BoundIntent, Intent, NetworkId, Organization, Phase, Reservation, ReservationState, Role,
+    Status, Treasury, User,
 };
 use serde_json::{json, Value};
 
@@ -902,6 +903,36 @@ async fn live_pg_b08_cancel_needs_proof_and_a_dispute_holds() {
         },
     );
     assert_eq!(e.post(&e.admin, &path("cancel"), json!({})).await.0, 409);
+    // Nor may an invoice decision release the hold, nor an intent cancel release its reservation.
+    // The only invoice in this organisation.
+    let (_, l) = e.get(&e.op, "/invoices").await;
+    for decision in ["DISPUTE", "CLOSE"] {
+        let body = json!({"revision": l["items"][0]["revision"], "decision": decision, "factId": h(0),
+                          "legId": h(0), "amount": "1", "reason": "prepared"});
+        let (st, v) = e
+            .post(&e.op, &format!("/invoices/{inv}/decisions"), body)
+            .await;
+        assert_eq!(st, 409, "{decision}: {v}");
+    }
+    {
+        let mut s = e.backend.store.write().unwrap();
+        let g = s.intents.get_mut(&intent).unwrap();
+        g.intent.status = Status::Reserved;
+        g.reservation = Some(Reservation {
+            id: e.auth.new_uuid(),
+            org_id: e.org.clone(),
+            intent_id: intent.clone(),
+            gross: "1".into(),
+            asset: STELLAR_USDC_ASSET_ID.into(),
+            expires_at: format_utc_rfc3339(NOW),
+            state: ReservationState::Held,
+        });
+    }
+    let cancel_intent = format!("/../../intents/{intent}/cancel");
+    let (st, v) = e
+        .post(&e.admin, &cancel_intent, json!({"reason": "stop"}))
+        .await;
+    assert_eq!(st, 409, "{v}");
 
     // Recovery opens at fundedAt + 86400, and a dispute does not remove it.
     e.backend

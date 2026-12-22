@@ -1928,6 +1928,7 @@ mod a66 {
         assert_eq!((st, v["code"].as_str()), (409, Some("PAYEE_STALE")), "{v}");
         let err = crate::suppliers::check_dispatch_for_leg(&e.backend, ORG, &leg, "t")
             .await
+            .map(drop)
             .unwrap_err();
         assert_eq!(err.body.code, orbitra_rail_common::ErrorCode::PayeeStale);
     }
@@ -2512,6 +2513,12 @@ mod a66 {
             let (st, v) = e.post(s, path, body.clone()).await;
             assert_ne!(st, 403, "{path} {v}");
         }
+        // The seeded dispatch preparation blocks cancel for everyone; without it cancel succeeds.
+        e.backend.store.write().unwrap().preparations.clear();
+        let (st, v) = e
+            .post(&e.op, &i("cancel"), json!({"reason": "narrowed"}))
+            .await;
+        assert_eq!(st, 202, "{v}");
         assert_eq!(
             e.backend.store.read().unwrap().intents[&id].intent.status,
             Status::Cancelled
