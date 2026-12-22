@@ -2991,3 +2991,54 @@ fn gov_06_asset_pause_blocks_every_route_for_that_issuer_only() {
     assert!(f.backend.get_paused_assets().unwrap().contains(&other));
     exec_dispatch(&mut f.backend, f.operator1.clone(), held).unwrap();
 }
+
+// GOV-07: disabling an adapter (route) between funding and execute suppresses deposits and retries
+// but leaves recovery of the held capacity and the funded claim reachable.
+#[test]
+fn gov_07_disabled_adapter_blocks_new_risk_but_recovery_stays_reachable() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let guardian = make_account(&f.env, 50);
+    exec_set_guardians(
+        &mut f.backend,
+        f.admin1.clone(),
+        Vec::from_array(&f.env, [guardian.clone()]),
+    )
+    .unwrap();
+    let deadline = NOW_TS + 120;
+
+    let funded = BytesN::from_array(&f.env, &[0x78; 32]);
+    exec_approve_funding(
+        &mut f.backend,
+        f.admin1.clone(),
+        funded.clone(),
+        NOW_TS + 600,
+    )
+    .unwrap();
+    let held = make_intent(&f, 100, 10_000_000, deadline);
+    let digest = compute_intent_digest(&f.env, &held).unwrap();
+    call_approve(&mut f.backend, f.admin1.clone(), held.clone(), deadline).unwrap();
+    call_reserve(&mut f.backend, f.operator1.clone(), held.clone()).unwrap();
+
+    // Adapter disabled after funding, before execute.
+    exec_pause_route(&mut f.backend, guardian.clone(), held.route).unwrap();
+    assert_eq!(
+        exec_dispatch(&mut f.backend, f.operator1.clone(), held.clone()),
+        Err(ContractError::Paused)
+    );
+    let fresh = make_intent(&f, 101, 10_000_000, deadline);
+    assert_eq!(
+        call_approve(&mut f.backend, f.admin1.clone(), fresh.clone(), deadline),
+        Err(ContractError::Paused)
+    );
+    assert_eq!(
+        call_reserve(&mut f.backend, f.operator1.clone(), fresh),
+        Err(ContractError::Paused)
+    );
+    // Recovery is not gated by the pause: the admin releases the hold, the funded claim stays.
+    assert_eq!(f.backend.peek_held(&f.asset).unwrap(), 10_000_000);
+    exec_void(&mut f.backend, f.admin1.clone(), digest.clone()).unwrap();
+    assert_eq!(f.backend.peek_held(&f.asset).unwrap(), 0);
+    assert_eq!(f.backend.peek_outcome(&digest).unwrap(), OUTCOME_VOID);
+    assert!(f.backend.has_funding_used(&funded).unwrap());
+    assert!(f.backend.has_funding_approval(&funded, &f.admin1).unwrap());
+}
