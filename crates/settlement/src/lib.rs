@@ -878,15 +878,30 @@ fn apply_proposal_authorized(
     }
 }
 
+/// A prepared transaction may still be signed and sent. Only the on-chain release of its
+/// hold (void/expiry in the contract) proves it cannot execute.
+fn may_still_execute(state: &IntentAggregateState) -> bool {
+    if state.proposal == ProposalState::Dispatched {
+        return true;
+    }
+    match state.source {
+        Some(AttemptState::Prepared) => state.reservation != Some(ReservationState::Released),
+        Some(
+            AttemptState::SubmissionUnknown | AttemptState::Submitted | AttemptState::Finalized,
+        ) => true,
+        _ => false,
+    }
+}
+
 fn apply_proposal_cancelled(
     state: &mut IntentAggregateState,
     input: &ReducerInput,
 ) -> Result<StepResult, ReduceError> {
-    if matches!(
-        state.source,
-        Some(AttemptState::SubmissionUnknown | AttemptState::Submitted | AttemptState::Finalized)
-    ) || state.proposal == ProposalState::Dispatched
-    {
+    // Prepared waits for the on-chain release, then the deferred cancel applies.
+    if state.source == Some(AttemptState::Prepared) && may_still_execute(state) {
+        return Ok(StepResult::Defer);
+    }
+    if may_still_execute(state) {
         return Ok(StepResult::Conflict {
             code: "CANCEL_AFTER_DISPATCH",
         });
@@ -932,7 +947,8 @@ fn apply_proposal_cancelled(
                 incidents: Vec::new(),
             })
         }
-        ProposalState::Cancelled => Ok(StepResult::Duplicate),
+        // A deferred cancel and expiry can both replay: the first one closes it.
+        ProposalState::Cancelled | ProposalState::Expired => Ok(StepResult::Duplicate),
         ProposalState::None => Ok(StepResult::Defer),
         _ => Ok(StepResult::Conflict {
             code: "PROPOSAL_CANCEL_CONFLICT",
@@ -944,12 +960,8 @@ fn apply_proposal_expired(
     state: &mut IntentAggregateState,
     input: &ReducerInput,
 ) -> Result<StepResult, ReduceError> {
-    // Unknown takes precedence over wall-clock expiry; cannot expire dispatched or active broadcast.
-    if matches!(
-        state.source,
-        Some(AttemptState::SubmissionUnknown | AttemptState::Submitted | AttemptState::Finalized)
-    ) || state.proposal == ProposalState::Dispatched
-    {
+    // Unknown takes precedence over wall-clock expiry.
+    if may_still_execute(state) {
         return Ok(StepResult::Defer);
     }
     match state.proposal {
@@ -993,7 +1005,8 @@ fn apply_proposal_expired(
                 incidents: Vec::new(),
             })
         }
-        ProposalState::Expired => Ok(StepResult::Duplicate),
+        // A deferred cancel and expiry can both replay: the first one closes it.
+        ProposalState::Cancelled | ProposalState::Expired => Ok(StepResult::Duplicate),
         ProposalState::None => Ok(StepResult::Defer),
         _ => Ok(StepResult::Conflict {
             code: "PROPOSAL_EXPIRE_CONFLICT",

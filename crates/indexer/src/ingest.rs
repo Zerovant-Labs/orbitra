@@ -127,6 +127,21 @@ pub struct IntentProjection {
 }
 
 impl IntentProjection {
+    /// A prepared transaction may still be signed and sent. Only the on-chain release of its
+    /// hold (void/expiry in the contract) proves it cannot execute.
+    fn may_still_execute(&self) -> bool {
+        if self.proposal == ProposalStage::Dispatched {
+            return true;
+        }
+        match self.source {
+            Some(AttemptState::Prepared) => self.reservation != Some(ReservationState::Released),
+            Some(
+                AttemptState::SubmissionUnknown | AttemptState::Submitted | AttemptState::Finalized,
+            ) => true,
+            _ => false,
+        }
+    }
+
     pub fn new(spec: IntentSpec) -> Self {
         Self {
             spec,
@@ -1123,20 +1138,16 @@ fn try_apply_event(
             _ => Ok(ApplyStep::Conflict("PROPOSAL_AUTH_CONFLICT")),
         },
         ObserveFact::ProposalCancelled => {
-            if matches!(
-                proj.source,
-                Some(
-                    AttemptState::SubmissionUnknown
-                        | AttemptState::Submitted
-                        | AttemptState::Finalized
-                )
-            ) || proj.proposal == ProposalStage::Dispatched
-            {
+            // Prepared waits for the on-chain release, then the deferred cancel applies.
+            if proj.source == Some(AttemptState::Prepared) && proj.may_still_execute() {
+                return Ok(ApplyStep::Defer);
+            }
+            if proj.may_still_execute() {
                 return Ok(ApplyStep::Conflict("CANCEL_AFTER_DISPATCH"));
             }
             match proj.proposal {
                 ProposalStage::None => Ok(ApplyStep::Defer),
-                ProposalStage::Cancelled => Ok(ApplyStep::Duplicate),
+                ProposalStage::Cancelled | ProposalStage::Expired => Ok(ApplyStep::Duplicate),
                 ProposalStage::Draft
                 | ProposalStage::AwaitingApproval
                 | ProposalStage::Authorized => {
@@ -1184,20 +1195,12 @@ fn try_apply_event(
             }
         }
         ObserveFact::ProposalExpired => {
-            if matches!(
-                proj.source,
-                Some(
-                    AttemptState::SubmissionUnknown
-                        | AttemptState::Submitted
-                        | AttemptState::Finalized
-                )
-            ) || proj.proposal == ProposalStage::Dispatched
-            {
+            if proj.may_still_execute() {
                 return Ok(ApplyStep::Defer);
             }
             match proj.proposal {
                 ProposalStage::None => Ok(ApplyStep::Defer),
-                ProposalStage::Expired => Ok(ApplyStep::Duplicate),
+                ProposalStage::Cancelled | ProposalStage::Expired => Ok(ApplyStep::Duplicate),
                 ProposalStage::Draft
                 | ProposalStage::AwaitingApproval
                 | ProposalStage::Authorized => {
@@ -3357,6 +3360,59 @@ pub(crate) mod rewind_tests {
     }
 
     const NOW: &str = "2026-12-22T10:00:02Z";
+
+    /// A prepared transaction can still be signed: only the on-chain void frees its hold.
+    #[test]
+    fn redfix_cancel_and_expiry_after_prepare_keep_the_hold() {
+        let ev = |height, tag: &str, fact| ObserveEvent {
+            fact,
+            ..evm_event(height, tag, 0)
+        };
+        for (i, end) in [ObserveFact::ProposalCancelled, ObserveFact::ProposalExpired]
+            .into_iter()
+            .enumerate()
+        {
+            let mut store = IndexerStore::default();
+            store.register_intent(spec()).unwrap();
+            let mut events = vec![evm_event(100, "a", 9_000_000)];
+            for (n, fact) in [
+                ObserveFact::ProposalDraft,
+                ObserveFact::ProposalAwaitingApproval,
+                ObserveFact::ProposalAuthorized,
+                ObserveFact::ReservationHeld,
+                ObserveFact::SourcePrepared,
+                end.clone(),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                events.push(ev(101 + n as u64, "s", fact));
+            }
+            ingest(&mut store, &events, NOW).unwrap();
+            assert_eq!(
+                store.intents[INTENT].reservation,
+                Some(ReservationState::Held),
+                "case {i}"
+            );
+            assert_eq!(store.intents[INTENT].proposal, ProposalStage::Authorized);
+
+            ingest(
+                &mut store,
+                &[
+                    ev(110, "void", ObserveFact::ReservationReleased),
+                    ev(111, "end", end),
+                ],
+                NOW,
+            )
+            .unwrap();
+            assert_eq!(
+                store.intents[INTENT].reservation,
+                Some(ReservationState::Released)
+            );
+            assert_ne!(store.intents[INTENT].proposal, ProposalStage::Authorized);
+            assert!(store.verify_ledger_balanced(ORG, TREASURY));
+        }
+    }
 
     #[test]
     fn rel11_rewind_appends_inverse_postings_and_keeps_history() {

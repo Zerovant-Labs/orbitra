@@ -1895,15 +1895,54 @@ fn cancellation_expiry_dispute_conflict_and_sha256_determinism() {
         ],
     )
     .unwrap();
-    assert_eq!(out_c.status, Status::Cancelled);
-    assert_eq!(st_cancel.reservation, Some(ReservationState::Released));
-    assert_eq!(
-        st_cancel
-            .ledger
+    assert_eq!(out_c.status, Status::Prepared);
+    assert_eq!(st_cancel.reservation, Some(ReservationState::Held));
+    let free = |st: &IntentAggregateState| {
+        st.ledger
             .totals(ORG_ID, TREASURY_ID, ASSET_STELLAR_USDC)
-            .free,
-        100_000_000
-    );
+            .free
+    };
+    assert_eq!(free(&st_cancel), 90_000_000);
+
+    // Wall-clock expiry proves nothing either.
+    let out_e = reduce(
+        &mut st_cancel,
+        &[fact(
+            &id_cancel,
+            8,
+            1,
+            "2026-12-19T00:00:00Z",
+            FactKind::ProposalExpired,
+        )],
+    )
+    .unwrap();
+    assert_eq!(out_e.status, Status::Prepared);
+    assert_eq!(st_cancel.reservation, Some(ReservationState::Held));
+
+    // The on-chain void is the proof; only then may the proposal close.
+    let out_v = reduce(
+        &mut st_cancel,
+        &[
+            fact(
+                &id_cancel,
+                9,
+                1,
+                "2026-12-19T00:00:01Z",
+                FactKind::ReservationReleased,
+            ),
+            fact(
+                &id_cancel,
+                10,
+                1,
+                "2026-12-19T00:00:02Z",
+                FactKind::ProposalCancelled,
+            ),
+        ],
+    )
+    .unwrap();
+    assert!(matches!(out_v.status, Status::Cancelled | Status::Expired));
+    assert_eq!(st_cancel.reservation, Some(ReservationState::Released));
+    assert_eq!(free(&st_cancel), 100_000_000);
 
     let id_disp = uuid(402);
     let mut st_disp =
