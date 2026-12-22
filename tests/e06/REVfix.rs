@@ -1,8 +1,11 @@
 //! Regressions from the static review, through the router against PostgreSQL 17. `env(k)` called
 //! twice gives two API instances sharing one database.
-use super::e06_b08_tests::{env, Env, Sess, NOW, ORIGIN};
+use super::e06_b08_tests::{env, key, sign, Env, Sess, DUE, NOW, ORIGIN};
 use super::e06_c02_tests::{account, asset, observe};
-use crate::auth::CSRF_HEADER;
+use crate::auth::{hex_lower, CSRF_HEADER};
+use crate::b08::unhex;
+use crate::c04::{event_message, import_message, ownership_answer, ErpStatus};
+use crate::treasury::STELLAR_USDC_ASSET_ID;
 use serde_json::{json, Value};
 
 async fn mandate(e: &Env, account: &str, asset: &str, cap: &str, allowance: &str) -> String {
@@ -162,4 +165,270 @@ async fn live_pg_revfix_milestone_evidence_cannot_be_weakened() {
         assert_eq!(st, 409, "{weaker}: {v}");
     }
     e.ok(&e.op, &path, put(1, json!([m("40", Some(4))]))).await;
+}
+
+// ---- HAfix: two API instances -------------------------------------------------------------------
+
+async fn keyed(e: &Env, s: &Sess, path: &str, key: &str, body: &Value) -> (u16, Value) {
+    let r = e
+        .http
+        .post(format!("{}{path}", e.base))
+        .header("Origin", ORIGIN)
+        .header("Cookie", &s.cookie)
+        .header(CSRF_HEADER, &s.csrf)
+        .header("idempotency-key", key)
+        .header("Content-Type", "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+}
+
+/// Holds back every write to `table` (reads pass) until the returned transaction ends, so two
+/// requests are both past their checks before either one writes.
+async fn hold_writes(e: &Env, table: &str) -> sqlx::Transaction<'static, sqlx::Postgres> {
+    let mut tx = e.backend.pg.as_ref().unwrap().pool().begin().await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "LOCK TABLE {table} IN EXCLUSIVE MODE"
+    )))
+    .execute(&mut *tx)
+    .await
+    .expect("lock");
+    tx
+}
+
+async fn release_later(tx: sqlx::Transaction<'static, sqlx::Postgres>) {
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    tx.commit().await.expect("release");
+}
+
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_hafix_concurrent_instances_do_not_fork_the_audit_chain() {
+    let a = env(0xe7).await;
+    let b = env(0xe7).await;
+    let gate = hold_writes(&a, "orb_audit_event").await;
+    let body = |n: &str, e: &Env| json!({"name": n, "ownerId": e.admin.id});
+    let (x, y, ()) = tokio::join!(
+        a.post(&a.admin, "/suppliers", body("Audit A", &a)),
+        b.post(&b.admin, "/suppliers", body("Audit B", &b)),
+        release_later(gate),
+    );
+    assert_eq!((x.0, y.0), (201, 201), "{} {}", x.1, y.1);
+    // The loser's memory must hold the re-chained event, so its next write still persists.
+    for (e, n) in [(&a, "Audit C"), (&b, "Audit D")] {
+        e.ok(&e.admin, "/suppliers", body(n, e)).await;
+    }
+    let mut tx = crate::b08::tx(&a.backend, &a.org, "t").await.expect("tx");
+    let (events, heads): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM orb_audit_event n \
+         WHERE n.treasury_id = e.treasury_id AND n.previous = e.digest)) \
+         FROM orb_audit_event e WHERE treasury_id = $1::uuid",
+    )
+    .bind(&a.tre)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("count");
+    assert_eq!((events, heads), (4, 1));
+}
+
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_hafix_supplier_and_treasury_keys_survive_the_process() {
+    let a = env(0xe8).await;
+    let v = a
+        .ok(
+            &a.admin,
+            "/suppliers",
+            json!({"name": "Keys Ltd", "ownerId": a.admin.id}),
+        )
+        .await;
+    let sid = v["id"].as_str().unwrap();
+    let p = a
+        .ok(
+            &a.admin,
+            &format!("/suppliers/{sid}/payees"),
+            json!({"revision": 1, "network": "stellar:testnet",
+                   "asset": crate::treasury::STELLAR_USDC_ASSET_ID, "address": key(a.k, 31).1}),
+        )
+        .await;
+    // Supplier route (its own transaction) and treasury route (the snapshot transaction).
+    let challenge = format!("/payees/{}/challenge", p["id"].as_str().unwrap());
+    let policy = json!({"rules": {"start": "2026-01-01T00:00:00Z", "end": "2030-01-01T00:00:00Z",
+        "asset": asset(&a), "routes": ["cctp-sepolia-stellar-usdc-v1"], "beneficiaries": [key(a.k, 31).1],
+        "actions": ["TRANSFER"], "perIntent": "10", "daily": "10", "exposure": "10",
+        "feeCap": "1", "nativeCap": "1", "minimum": "1", "threshold": 1, "approvers": [key(a.k, 31).1]}});
+    let calls = [
+        ("/policies".to_owned(), policy, false),
+        (challenge, json!({"revision": 2}), true),
+    ];
+    let keys = [a.auth.new_uuid(), a.auth.new_uuid()];
+    for ((path, body, by_op), k) in calls.iter().zip(&keys) {
+        let s = if *by_op { &a.op } else { &a.admin };
+        let (st, v) = keyed(&a, s, path, k, body).await;
+        assert!(st < 300, "{path}: {st} {v}");
+    }
+    // A process that never saw the replies.
+    let b = env(0xe8).await;
+    for ((path, body, by_op), k) in calls.iter().zip(&keys) {
+        let s = if *by_op { &b.op } else { &b.admin };
+        let (st, v) = keyed(&b, s, path, k, body).await;
+        assert_eq!(st, 409, "{path}: {v}");
+    }
+}
+
+/// Both test instances share this process, so the other process is played by hand: it holds the
+/// database lock, narrows the caller, and lets go.
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_hafix_narrowing_is_serialized_across_processes() {
+    let e = env(0xe9).await;
+    e.auth.seed_treasury(&e.org, &e.tre);
+    let pg = e.backend.pg.as_ref().unwrap();
+    let mut other = pg.pool().begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('orbitra.narrowing:' || $1, 0))")
+        .bind(&e.org)
+        .execute(&mut *other)
+        .await
+        .expect("lock");
+    let path = format!("/members/{}", e.op.id);
+    let (got, ()) = tokio::join!(
+        e.send(
+            reqwest::Method::PUT,
+            &e.admin,
+            &path,
+            Some(json!({"role": "AUDITOR"}))
+        ),
+        async {
+            tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+            pg.upsert_treasury_member(&e.org, &e.tre, &e.admin.id, &e.staff.id)
+                .await
+                .expect("narrow");
+            other.commit().await.expect("release");
+        },
+    );
+    assert_eq!(got.0, 403, "{}", got.1);
+}
+
+/// Every invoice insert of this organization fails until the returned trigger is dropped.
+async fn break_invoices(e: &Env, on: bool) {
+    let name = format!("hafix_refuse_{}", e.k);
+    let sql = if on {
+        format!(
+            "CREATE OR REPLACE FUNCTION hafix_refuse() RETURNS trigger LANGUAGE plpgsql \
+             AS 'BEGIN RAISE EXCEPTION ''injected''; END'; \
+             CREATE TRIGGER {name} BEFORE INSERT ON orb_invoice FOR EACH ROW \
+             WHEN (NEW.org_id = '{}') EXECUTE FUNCTION hafix_refuse()",
+            e.org
+        )
+    } else {
+        format!("DROP TRIGGER {name} ON orb_invoice")
+    };
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+        .execute(e.backend.pg.as_ref().unwrap().pool())
+        .await
+        .expect("trigger");
+}
+
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_hafix_failed_batch_and_import_can_retry_the_same_key() {
+    let e = env(0xea).await;
+    let (sid, _) = e.supplier().await;
+    let att = e.upload().await;
+    let (a, d) = (att["id"].as_str().unwrap(), att["digest"].as_str().unwrap());
+    let csv = format!(
+        "{}\n{sid},HA-1,{STELLAR_USDC_ASSET_ID},7,100,{DUE},{a},{d}\n",
+        crate::b08::CSV_HEADER.join(",")
+    );
+    let dry = e
+        .ok(&e.admin, "/invoice-batches/dry-run", json!({"csv": csv}))
+        .await;
+    let (erp, _) = key(e.k, 60);
+    let public = hex_lower(&erp.verifying_key().to_bytes());
+    let v = e
+        .ok(&e.admin, "/erp-connections", json!({"publicKey": public}))
+        .await;
+    let conn = v["id"].as_str().unwrap();
+    let row = json!({"supplierId": sid, "invoiceNumber": "HA-ERP", "asset": STELLAR_USDC_ASSET_ID,
+        "scale": 7, "amount": "100", "dueAt": DUE, "attachmentId": a, "attachmentDigest": d})
+    .to_string();
+    let msg = import_message(&e.org, conn, "X-1", row.as_bytes());
+    let calls = [
+        (
+            "/invoice-batches".to_owned(),
+            json!({"csv": csv, "digest": dry["digest"]}),
+        ),
+        (
+            format!("/erp-connections/{conn}/imports"),
+            json!({"externalId": "X-1", "body": row, "signature": sign(&erp, &msg)}),
+        ),
+    ];
+    for (n, (path, body)) in calls.iter().enumerate() {
+        let k = e.auth.new_uuid();
+        break_invoices(&e, true).await;
+        let (st, v) = keyed(&e, &e.admin, path, &k, body).await;
+        break_invoices(&e, false).await;
+        assert_eq!(st, 503, "{path}: {v}");
+        let (st, v) = keyed(&e, &e.admin, path, &k, body).await;
+        assert!(st == 200 || st == 201, "{path}: {st} {v}");
+        assert_eq!(e.invoice_count().await, n + 1, "{path}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_hafix_unusable_webhook_key_skips_the_delivery_only() {
+    let e = env(0xeb).await;
+    e.auth.set_webhook_key_for_test(Some([7; 32]));
+    let url = json!({"url": "https://hooks.example.com/x"});
+    let v = e.ok(&e.admin, "/webhook-endpoints", url).await;
+    let hook = format!("/webhook-endpoints/{}", v["id"].as_str().unwrap());
+    let secret: [u8; 32] = unhex(v["secret"].as_str().unwrap()).unwrap();
+    let challenge: [u8; 32] = unhex(v["challenge"].as_str().unwrap()).unwrap();
+    let answer = ownership_answer(&secret, &challenge);
+    e.ok(
+        &e.admin,
+        &format!("{hook}/verify"),
+        json!({"status": 200, "answer": answer}),
+    )
+    .await;
+    let (erp, _) = key(e.k, 60);
+    let public = hex_lower(&erp.verifying_key().to_bytes());
+    let v = e
+        .ok(&e.admin, "/erp-connections", json!({"publicKey": public}))
+        .await;
+    let conn = v["id"].as_str().unwrap();
+    // Unset, then rotated.
+    for (seq, unusable) in [(1, None), (2, Some([8; 32]))] {
+        e.auth.set_webhook_key_for_test(unusable);
+        let msg = event_message(&e.org, conn, "W-1", seq, ErpStatus::Posted);
+        let event = json!({"externalId": "W-1", "seq": seq, "status": "POSTED",
+                           "signature": sign(&erp, &msg)});
+        e.ok(&e.admin, &format!("/erp-connections/{conn}/events"), event)
+            .await;
+    }
+    let (st, v) = e.get(&e.admin, &format!("{hook}/deliveries")).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["items"].as_array().map(Vec::len), Some(0), "{v}");
+}
+
+#[tokio::test]
+#[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+async fn live_pg_hafix_supplier_lock_wait_is_bounded() {
+    let e = env(0xec).await;
+    let mut other = e.backend.pg.as_ref().unwrap().pool().begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('orbitra.supplier:' || $1, 0))")
+        .bind(&e.org)
+        .execute(&mut *other)
+        .await
+        .expect("lock");
+    let got = tokio::time::timeout(
+        std::time::Duration::from_secs(15),
+        crate::suppliers::lock_state(&e.backend, &e.org, "t"),
+    )
+    .await
+    .expect("the wait never ended");
+    assert!(got.is_err());
 }

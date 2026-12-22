@@ -31,7 +31,7 @@ use crate::auth::{
 use crate::treasury::{
     api_error, append_audit, auth_mutation, auth_read_fresh, check_treasury_exists,
     derive_scoped_hash, lookup_idem, save_idem, serialize_json_str, state_conflict, BackendState,
-    ZERO_HASH,
+    IdemClaim, ZERO_HASH,
 };
 
 pub const MAX_ATTACHMENT_BYTES: usize = 5 * 1024 * 1024;
@@ -122,6 +122,8 @@ pub struct Delta {
     pub invoices: Vec<InvoiceRec>,
     pub allocations: Vec<AllocRec>,
     pub decisions: Vec<DecisionRec>,
+    /// The request's idempotency key, written in the same transaction as these rows.
+    pub claim: Option<IdemClaim>,
 }
 
 pub type SupplierStore = Arc<Mutex<SupplierState>>;
@@ -255,6 +257,11 @@ pub(crate) async fn lock_state(
     if let Some(pg) = &backend.pg {
         let unavailable = |_| ApiError::dependency_unavailable(trace_id);
         let mut tx = pg.pool().begin().await.map_err(unavailable)?;
+        // The wait holds this process's supplier mutex, so it must end.
+        sqlx::query("SET LOCAL lock_timeout = '5s'")
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('orbitra.supplier:' || $1, 0))")
             .bind(org_id)
             .execute(&mut *tx)
@@ -302,6 +309,20 @@ fn apply(st: &mut SupplierState, d: Delta) {
     }
 }
 
+/// The reply to a key that another process, or this one before a restart, already applied.
+pub(crate) fn idem_error(err: &str, trace_id: &str) -> Option<ApiError> {
+    if err.starts_with(crate::pg::IDEM_MISMATCH) {
+        return Some(ApiError::idempotency_mismatch(trace_id));
+    }
+    err.starts_with(crate::pg::IDEM_APPLIED).then(|| {
+        crate::b08::held(
+            "This idempotency key was already applied.",
+            "Read the resource before sending a new request.",
+            trace_id,
+        )
+    })
+}
+
 /// Persist first; only a durable write is allowed to change memory (never a half-applied state).
 async fn commit(
     backend: &BackendState,
@@ -311,9 +332,9 @@ async fn commit(
     trace_id: &str,
 ) -> Result<(), ApiError> {
     if let Some(pg) = &backend.pg {
-        pg.persist_supplier_delta(org_id, &d)
-            .await
-            .map_err(|_| ApiError::dependency_unavailable(trace_id))?;
+        pg.persist_supplier_delta(org_id, &d).await.map_err(|e| {
+            idem_error(&e, trace_id).unwrap_or_else(|| ApiError::dependency_unavailable(trace_id))
+        })?;
         // The body now lives in orb_file; memory keeps metadata only.
         for (_, bytes) in d.files.iter_mut() {
             bytes.clear();
@@ -453,6 +474,7 @@ pub async fn create_supplier(
         &org,
         Delta {
             suppliers: vec![rec],
+            claim: ctx.idem_claim(auth, "createSupplier"),
             ..Delta::default()
         },
         trace_id,
@@ -692,6 +714,7 @@ pub async fn revise_payee(
         Delta {
             suppliers: vec![sup],
             payees: changed,
+            claim: ctx.idem_claim(auth, "revisePayee"),
             ..Delta::default()
         },
         trace_id,
@@ -858,6 +881,7 @@ pub async fn payee_challenge(
         &org,
         Delta {
             challenges: vec![rec],
+            claim: ctx.idem_claim(auth, "payeeChallenge"),
             ..Delta::default()
         },
         trace_id,
@@ -1026,6 +1050,7 @@ pub async fn verify_payee(
             suppliers: vec![sup],
             payees: vec![np],
             challenges: vec![ch],
+            claim: ctx.idem_claim(auth, "verifyPayee"),
             ..Delta::default()
         },
         trace_id,
@@ -1626,6 +1651,7 @@ pub async fn create_invoice(
                 &org,
                 Delta {
                     invoices: vec![rec.clone()],
+                    claim: ctx.idem_claim(auth, "createInvoice"),
                     ..Delta::default()
                 },
                 trace_id,
@@ -1711,6 +1737,7 @@ pub async fn import_invoices(
             &org,
             Delta {
                 invoices: pending,
+                claim: ctx.idem_claim(auth, "importInvoices"),
                 ..Delta::default()
             },
             trace_id,
@@ -2033,6 +2060,7 @@ pub async fn decide_invoice(
     rec.invoice.revision += 1;
     let out = rec.invoice.clone();
     d.invoices.push(rec);
+    d.claim = ctx.idem_claim(auth, "decideInvoice");
     commit(backend, &mut st, &org, d, trace_id).await?;
     audit(
         backend,
@@ -2070,6 +2098,7 @@ pub async fn reserve_allocation(
     fact_id: &str,
     amount: u128,
     actor: &str,
+    claim: Option<IdemClaim>,
     trace_id: &str,
 ) -> Result<AllocRec, ApiError> {
     if !is_hash(leg_id) || !is_hash(fact_id) {
@@ -2155,6 +2184,7 @@ pub async fn reserve_allocation(
         Delta {
             invoices: vec![rec],
             allocations: vec![a.clone()],
+            claim,
             ..Delta::default()
         },
         trace_id,
@@ -2346,6 +2376,7 @@ pub async fn reserve_allocation_route(
         &body.fact_id,
         amount,
         &ctx.session.user.id,
+        ctx.idem_claim(auth, "reserveAllocation"),
         trace_id,
     )
     .await?;
@@ -2758,6 +2789,7 @@ pub async fn bind_plan_route(
         Delta {
             invoices: vec![inv],
             allocations: allocs,
+            claim: ctx.idem_claim(auth, "bindPlan"),
             ..Delta::default()
         },
         trace_id,

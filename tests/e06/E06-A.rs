@@ -2101,6 +2101,10 @@ mod a63 {
                 .await
                 .expect("bootstrap org");
             }
+            // As in production, a user with a session already has a row.
+            for user in [ORG, ORG_X].iter().flat_map(|o| auth.list_org_users(o)) {
+                pg.bootstrap_user(&user).await.expect("bootstrap user");
+            }
             backend.pg = Some(pg);
         }
         backend.seed_org(ORG, "Org A", "2026-12-18T12:00:00Z");

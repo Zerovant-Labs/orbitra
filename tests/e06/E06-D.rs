@@ -1566,6 +1566,10 @@ mod a66 {
                 .await
                 .expect("org");
             }
+            // As in production, a user with a session already has a row.
+            for user in [ORG, ORG_X].iter().flat_map(|o| auth.list_org_users(o)) {
+                pg.bootstrap_user(&user).await.expect("user");
+            }
         }
         backend.pg = pg;
         backend.seed_org(ORG, "Org A", "2026-12-18T12:00:00Z");
@@ -1952,6 +1956,7 @@ mod a66 {
             &f1,
             9_900_000,
             U_ADMIN,
+            None,
             "t",
         )
         .await
@@ -1969,6 +1974,7 @@ mod a66 {
             &f2,
             9_900_000,
             U_ADMIN,
+            None,
             "t",
         )
         .await
@@ -2009,6 +2015,7 @@ mod a66 {
             &f3,
             9_900_000,
             U_ADMIN,
+            None,
             "t",
         )
         .await
@@ -2042,6 +2049,7 @@ mod a66 {
             &f4,
             9_900_000,
             U_ADMIN,
+            None,
             "t",
         )
         .await
@@ -2210,7 +2218,7 @@ mod a66 {
         let leg = h(0x61);
         // own acceptance: the operator raised the payment, so the same operator cannot accept it
         reserve_allocation(
-            &e.auth, &e.backend, ORG, &inv, &pid, &leg, &f1, 100, U_OP, "t",
+            &e.auth, &e.backend, ORG, &inv, &pid, &leg, &f1, 100, U_OP, None, "t",
         )
         .await
         .unwrap();
@@ -2239,6 +2247,7 @@ mod a66 {
             &f2,
             99_999_999_999,
             U_ADMIN,
+            None,
             "t",
         )
         .await
@@ -2267,6 +2276,7 @@ mod a66 {
             &f2,
             1,
             U_ADMIN,
+            None,
             "t",
         )
         .await
@@ -2296,6 +2306,7 @@ mod a66 {
             &f1,
             9_900_000,
             U_ADMIN,
+            None,
             "t",
         )
         .await
@@ -2342,6 +2353,7 @@ mod a66 {
             &h(0x73),
             100,
             U_ADMIN,
+            None,
             "t",
         )
         .await
@@ -2374,6 +2386,7 @@ mod a66 {
             &h(0x75),
             10,
             U_ADMIN,
+            None,
             "t",
         )
         .await
@@ -2533,7 +2546,7 @@ mod a66 {
         let (iid, fact, _, _) = settled_leg(&e.backend, 1, false);
         let leg = h(0x61);
         reserve_allocation(
-            &e.auth, &e.backend, ORG, &inv, &pid, &leg, &fact, 9_900_000, U_ADMIN, "t",
+            &e.auth, &e.backend, ORG, &inv, &pid, &leg, &fact, 9_900_000, U_ADMIN, None, "t",
         )
         .await
         .unwrap();
@@ -2585,7 +2598,7 @@ mod a66 {
         let hold = async |number: &str, payee: &str, leg: &str, fact: &str| {
             let inv = invoice(&e, &sid, number, "9900000").await;
             reserve_allocation(
-                &e.auth, &e.backend, ORG, &inv, payee, leg, fact, 9_900_000, U_ADMIN, "t",
+                &e.auth, &e.backend, ORG, &inv, payee, leg, fact, 9_900_000, U_ADMIN, None, "t",
             )
             .await
             .unwrap();
@@ -2779,6 +2792,7 @@ mod a66 {
             &h(0x32),
             3_960_000,
             U_ADMIN,
+            None,
             "t",
         )
         .await
@@ -2808,6 +2822,7 @@ mod a66 {
                 &h(leg + 1),
                 amount,
                 U_ADMIN,
+                None,
                 "t",
             )
             .await
@@ -2830,6 +2845,7 @@ mod a66 {
             &h(0x33),
             1,
             U_ADMIN,
+            None,
             "t",
         )
         .await
@@ -2905,6 +2921,7 @@ mod a66 {
                     &h(0x90 + k),
                     100,
                     U_ADMIN,
+                    None,
                     "t",
                 )
                 .await

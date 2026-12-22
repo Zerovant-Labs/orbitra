@@ -526,14 +526,17 @@ pub async fn broadcast_preparation(
         next_step,
     };
     let resp_json = serialize_json_str(&body_out, trace_id).await?;
-    save_idem(
-        auth,
-        backend,
-        &ctx,
-        "broadcastPreparation",
-        http_status,
-        resp_json,
-    );
+    // With a database the broadcast claim already holds this key and replays it.
+    if backend.pg.is_none() {
+        save_idem(
+            auth,
+            backend,
+            &ctx,
+            "broadcastPreparation",
+            http_status,
+            resp_json,
+        );
+    }
     Ok(json_private_response(http_status, &body_out))
 }
 

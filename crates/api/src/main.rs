@@ -2803,9 +2803,16 @@ async fn persist_after_mutation(
                     if let Some(prev) = rollback_snapshot {
                         if let Ok(mut guard) = backend.store.write() {
                             *guard = prev;
+                            // A refused claim left from an earlier request must not fail the next one.
+                            guard.pending_claims.clear();
                         }
                     }
                     let trace_id = state.auth.next_trace_id();
+                    if let Some(refused) = suppliers::idem_error(&err, &trace_id) {
+                        let mut resp = refused.into_response();
+                        apply_private_headers(resp.headers_mut());
+                        return resp;
+                    }
                     let safe_stage = err.split(':').next().unwrap_or("sync_error");
                     eprintln!("orbitra-api persist_after_mutation failed path={path} trace_id={trace_id} stage={safe_stage}");
                     let mut resp = ApiError::dependency_unavailable(trace_id).into_response();

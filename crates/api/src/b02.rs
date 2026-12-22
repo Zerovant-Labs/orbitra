@@ -248,6 +248,22 @@ pub async fn list_members(
     Ok(json(StatusCode::OK, serde_json::json!({"items": items})))
 }
 
+/// Held until the returned transaction is dropped.
+async fn narrowing_lock(
+    pool: &sqlx::PgPool,
+    org: &str,
+) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL lock_timeout = '5s'")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('orbitra.narrowing:' || $1, 0))")
+        .bind(org)
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
 async fn member_write(
     state: AppState,
     treasury_id: String,
@@ -287,9 +303,18 @@ async fn member_write(
     }
     // Self-narrowing cannot be undone by the caller. Refusing it, and re-checking under one lock that
     // the caller can still write, also keeps the last writing admin: two admins cannot narrow each
-    // other concurrently. shortcut: per-process lock, use a row lock if the API runs more than once.
+    // other concurrently. The advisory lock covers every instance; the mutex keeps one process from
+    // tying up the pool with waiting transactions.
     static NARROWING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _narrowing = NARROWING.lock().await;
+    let _lease = match state.backend.as_ref().and_then(|b| b.pg.as_ref()) {
+        Some(pg) => Some(
+            narrowing_lock(pg.pool(), &org)
+                .await
+                .map_err(|_| ApiError::dependency_unavailable(t.clone()))?,
+        ),
+        None => None,
+    };
     if grant {
         if user_id == ctx.session.user.id {
             return Err(state_conflict(&t));
