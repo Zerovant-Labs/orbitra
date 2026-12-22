@@ -1074,3 +1074,25 @@ mod liq09 {
         assert!(!score("none", &cases).beats_baseline());
     }
 }
+
+mod liq12 {
+    use orbitra_agent::backtest::{judge, Verdict};
+    use orbitra_agent::forecast::Score;
+
+    fn s(n: u64, m: u128, b: u128) -> Score {
+        Score { n, model_abs_err: m, baseline_abs_err: b }
+    }
+
+    #[test]
+    fn liq_12_abstains_under_30_observations_or_without_improvement() {
+        assert!(matches!(judge(s(29, 1, 100)), Verdict::Abstain(_)));
+        assert!(matches!(judge(s(30, 100, 100)), Verdict::Abstain(_)));
+        assert!(matches!(judge(s(30, 101, 100)), Verdict::Abstain(_)));
+        assert!(matches!(judge(s(0, 0, 0)), Verdict::Abstain(_)));
+    }
+
+    #[test]
+    fn liq_12_improving_enough_sample_is_advisory_only() {
+        assert!(matches!(judge(s(30, 99, 100)), Verdict::Advisory(_)));
+    }
+}

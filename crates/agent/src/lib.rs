@@ -2078,3 +2078,27 @@ pub mod forecast {
         }
     }
 }
+
+/// R4 LIQ-12: a forecast is advisory display data only. It is never an input to `Planner` evaluation or any authorization path.
+pub mod backtest {
+    use super::forecast::Score;
+
+    pub const MIN_OBSERVATIONS: u64 = 30;
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub enum Verdict {
+        Abstain(&'static str),
+        /// Advisory only; carries no spend authority.
+        Advisory(Score),
+    }
+
+    pub fn judge(score: Score) -> Verdict {
+        if score.n < MIN_OBSERVATIONS {
+            return Verdict::Abstain("fewer than 30 comparable observations");
+        }
+        if !score.beats_baseline() {
+            return Verdict::Abstain("no improvement over unchanged-balance baseline");
+        }
+        Verdict::Advisory(score)
+    }
+}
