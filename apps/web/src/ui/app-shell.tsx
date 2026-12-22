@@ -84,6 +84,9 @@ export const APP_NAV_GROUPS: readonly { label: string; items: readonly AppNavIte
       { label: "Agent tools", href: "/app/agent-tools", permission: "MEMBER", icon: "users" },
       { label: "Funding pools", href: "/app/funding", permission: "HUMAN", icon: "wallet" },
       { label: "Forecasts", href: "/app/forecasts", permission: "HUMAN", icon: "ledger" },
+      { label: "Routing", href: "/app/routing", permission: "HUMAN", icon: "activity" },
+      { label: "Qualification", href: "/app/qualifications", permission: "HUMAN", icon: "checkcircle" },
+      { label: "Valuation and stress", href: "/app/exposure", permission: "HUMAN", icon: "ledger" },
     ],
   },
   {

@@ -17,6 +17,7 @@ Merged into `main` and deployed at `https://orbitra.zerovant-labs.tech`: SEP-10 
 ## R4 local work (not released, not verified on testnet)
 
 - Screens for governance, limits and holds, risk and exposure, and evidence and access. Governance and limit changes are prepared as unsigned transactions; signing them happens outside the app. Facts the service cannot observe are shown as unknown.
+- Screens for route comparison and provider outcome counts, protocol and corridor qualification (both blocked, no evidence), and valuation, concentration and liquidity stress.
 
 ## Candidate next steps (hypotheses)
 
