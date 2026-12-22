@@ -1,12 +1,106 @@
-use soroban_sdk::{Address, BytesN, Vec};
+use soroban_sdk::{Address, Bytes, BytesN, Vec};
 
 use crate::storage::{
-    compute_intent_digest, compute_intent_digest_v2, ensure_disjoint, estimate_intent_bytes,
-    is_zero_b32, route_is_paused, validate_intent_with_backend,
+    compute_cfg_digest, compute_intent_digest, compute_intent_digest_v2, ensure_disjoint,
+    estimate_intent_bytes, is_zero_b32, route_is_paused, validate_intent_with_backend,
     validate_proposer_and_grant_with_backend, validate_tail, validate_unique_set, BoundIntent,
     ContractError, IntentV2Tail, PolicyBackend, MAX_GUARDIANS, MAX_RAILS, OUTCOME_DISPATCHED,
     OUTCOME_HELD, ROUTE_CCTP_OUT, ROUTE_ITS_OUT, ROUTE_OFT_OUT, SECONDS_PER_DAY,
 };
+
+pub const CFG_ACTION_SET_THRESHOLD: u32 = 1;
+/// A config approval lives at most 7 days so a stale signature cannot be banked.
+pub const CFG_APPROVAL_MAX_SECS: u64 = 7 * SECONDS_PER_DAY;
+
+/// GOV-01: the digest the current admin set must sign for the next critical config change.
+pub fn cfg_digest_for<B: PolicyBackend>(
+    backend: &B,
+    action: u32,
+    payload_hash: &BytesN<32>,
+) -> Result<BytesN<32>, ContractError> {
+    Ok(compute_cfg_digest(
+        backend.env(),
+        &backend.get_epoch()?,
+        &backend.network_id(),
+        &backend.current_contract_address(),
+        backend.cfg_seq()?,
+        action,
+        payload_hash,
+    ))
+}
+
+/// An admin signs one config digest. Payment approvers who are not admins are rejected; a repeat
+/// by the same admin is a no-op so one human contributes once.
+pub fn exec_cfg_approve<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    digest: BytesN<32>,
+    until: u64,
+) -> Result<(), ContractError> {
+    if !backend.get_admins()?.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    backend.check_resource_bounds(64, 96)?;
+    let now = backend.ledger_timestamp();
+    if until <= now || until > now.saturating_add(CFG_APPROVAL_MAX_SECS) {
+        return Err(ContractError::Expired);
+    }
+    if backend.has_approval(&digest, &admin)? {
+        return Ok(());
+    }
+    backend.set_approval(&digest, &admin, until)?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
+
+/// Count distinct current admins holding an unexpired approval for `digest`; fail below the threshold.
+pub fn cfg_quorum_check<B: PolicyBackend>(
+    backend: &mut B,
+    digest: &BytesN<32>,
+) -> Result<(), ContractError> {
+    let now = backend.ledger_timestamp();
+    let mut valid: u32 = 0;
+    for admin in backend.get_admins()?.iter() {
+        if let Some(until) = backend.get_approval(digest, &admin)? {
+            if until > now {
+                valid = valid.saturating_add(1);
+            }
+        }
+    }
+    if valid < backend.cfg_threshold()? {
+        return Err(ContractError::Auth);
+    }
+    Ok(())
+}
+
+/// Change the quorum threshold. Needs the current quorum on the digest for (seq, new threshold);
+/// the sequence bump makes the approvals single-use.
+pub fn exec_set_cfg_threshold<B: PolicyBackend>(
+    backend: &mut B,
+    admin: Address,
+    threshold: u32,
+) -> Result<(), ContractError> {
+    let admins = backend.get_admins()?;
+    if !admins.contains(&admin) {
+        return Err(ContractError::Auth);
+    }
+    backend.require_auth(&admin)?;
+    if threshold == 0 || threshold > admins.len() {
+        return Err(ContractError::State);
+    }
+    let payload = backend
+        .env()
+        .crypto()
+        .sha256(&Bytes::from_array(backend.env(), &threshold.to_be_bytes()))
+        .to_bytes();
+    let digest = cfg_digest_for(backend, CFG_ACTION_SET_THRESHOLD, &payload)?;
+    cfg_quorum_check(backend, &digest)?;
+    backend.set_cfg_threshold(threshold)?;
+    backend.bump_cfg_seq()?;
+    backend.extend_instance_ttl();
+    Ok(())
+}
 
 pub fn exec_set_pause<B: PolicyBackend>(
     backend: &mut B,

@@ -47,6 +47,27 @@ impl TreasuryPolicy {
         dispatch::exec_set_pause(&mut backend, admin, paused)
     }
 
+    /// GOV-01: sign one critical-config digest as an admin.
+    pub fn cfg_approve(
+        env: Env,
+        admin: Address,
+        digest: BytesN<32>,
+        until: u64,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_cfg_approve(&mut backend, admin, digest, until)
+    }
+
+    /// GOV-01: change the admin quorum threshold once the current quorum has signed the digest.
+    pub fn set_cfg_threshold(
+        env: Env,
+        admin: Address,
+        threshold: u32,
+    ) -> Result<(), ContractError> {
+        let mut backend = SorobanBackend::new(&env);
+        dispatch::exec_set_cfg_threshold(&mut backend, admin, threshold)
+    }
+
     pub fn set_guardians(
         env: Env,
         admin: Address,

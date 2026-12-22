@@ -1,8 +1,9 @@
 extern crate std;
 
 use crate::dispatch::{
-    exec_dispatch, exec_dispatch_v2, exec_pause_route, exec_set_guardians, exec_set_pause,
-    exec_set_rails, exec_unpause_route,
+    cfg_digest_for, cfg_quorum_check, exec_cfg_approve, exec_dispatch, exec_dispatch_v2,
+    exec_pause_route, exec_set_cfg_threshold, exec_set_guardians, exec_set_pause, exec_set_rails,
+    exec_unpause_route, CFG_ACTION_SET_THRESHOLD,
 };
 use crate::storage::{
     address_strkey_bytes, compute_intent_digest, compute_intent_digest_v2, compute_policy_digest,
@@ -141,6 +142,8 @@ impl SimKey {
             | DataKey::HoldRails(_)
             | DataKey::Guardians
             | DataKey::RoutePause
+            | DataKey::CfgThreshold
+            | DataKey::CfgSeq
             | DataKey::PrevWasm => panic!("instance keys are not stored in persistent storage"),
         }
     }
@@ -269,6 +272,8 @@ struct SimBackend {
     rails_rev: u64,
     guardians: Option<Vec<Address>>,
     route_mask: u32,
+    cfg_threshold: u32,
+    cfg_seq: u64,
     hold_rails: BTreeMap<[u8; 32], u64>,
     epoch: Option<BytesN<32>>,
     current_version: u32,
@@ -305,6 +310,8 @@ impl SimBackend {
             rails_rev: 0,
             guardians: None,
             route_mask: 0,
+            cfg_threshold: 1,
+            cfg_seq: 0,
             hold_rails: BTreeMap::new(),
             epoch: None,
             current_version: 0,
@@ -711,6 +718,24 @@ impl PolicyBackend for SimBackend {
 
     fn set_guardians(&mut self, guardians: &Vec<Address>) -> Result<(), ContractError> {
         self.guardians = Some(guardians.clone());
+        Ok(())
+    }
+
+    fn cfg_threshold(&self) -> Result<u32, ContractError> {
+        Ok(self.cfg_threshold)
+    }
+
+    fn set_cfg_threshold(&mut self, threshold: u32) -> Result<(), ContractError> {
+        self.cfg_threshold = threshold;
+        Ok(())
+    }
+
+    fn cfg_seq(&self) -> Result<u64, ContractError> {
+        Ok(self.cfg_seq)
+    }
+
+    fn bump_cfg_seq(&mut self) -> Result<(), ContractError> {
+        self.cfg_seq += 1;
         Ok(())
     }
 
@@ -2574,4 +2599,101 @@ fn v2_contract_digest_matches_domain_golden_vectors() {
         checked += 1;
     }
     assert_eq!(checked, 8);
+}
+
+// GOV-01: critical admin quorum is distinct from payment approval.
+#[test]
+fn gov_01_two_of_three_admins_sign_one_config_digest() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let admin3 = make_account(&f.env, 12);
+    let payment_only = make_account(&f.env, 61); // payment approver, never an admin
+    let admins = Vec::from_array(&f.env, [f.admin1.clone(), f.admin2.clone(), admin3.clone()]);
+    f.backend.set_admins(&admins).unwrap();
+    let until = NOW_TS + 3_600;
+
+    // Bootstrap: legacy threshold 1 lets one admin raise it to 2 of 3.
+    let payload = |f: &Fixture, t: u32| {
+        f.env
+            .crypto()
+            .sha256(&soroban_sdk::Bytes::from_array(&f.env, &t.to_be_bytes()))
+            .to_bytes()
+    };
+    let d0 = cfg_digest_for(&f.backend, CFG_ACTION_SET_THRESHOLD, &payload(&f, 2)).unwrap();
+    exec_cfg_approve(&mut f.backend, f.admin1.clone(), d0.clone(), until).unwrap();
+    exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), 2).unwrap();
+    assert_eq!(f.backend.cfg_threshold().unwrap(), 2);
+    // Out-of-range thresholds are refused.
+    for bad in [0u32, 4] {
+        assert_eq!(
+            exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), bad),
+            Err(ContractError::State)
+        );
+    }
+
+    // Next change (back to 3) is signed against the bumped sequence; the old digest is dead.
+    let d1 = cfg_digest_for(&f.backend, CFG_ACTION_SET_THRESHOLD, &payload(&f, 3)).unwrap();
+    assert_ne!(d0, d1);
+
+    // A payment-only approver cannot sign, even alongside one admin: one admin is below quorum.
+    assert_eq!(
+        exec_cfg_approve(&mut f.backend, payment_only, d1.clone(), until),
+        Err(ContractError::Auth)
+    );
+    exec_cfg_approve(&mut f.backend, f.admin1.clone(), d1.clone(), until).unwrap();
+    assert_eq!(
+        cfg_quorum_check(&mut f.backend, &d1),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(
+        exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), 3),
+        Err(ContractError::Auth)
+    );
+
+    // The same human twice still counts once.
+    exec_cfg_approve(&mut f.backend, f.admin1.clone(), d1.clone(), until).unwrap();
+    assert_eq!(
+        exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), 3),
+        Err(ContractError::Auth)
+    );
+
+    // A second distinct admin reaches 2 of 3. Approving a different payload does not help.
+    exec_cfg_approve(&mut f.backend, admin3.clone(), d1.clone(), until).unwrap();
+    assert_eq!(
+        exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), 2),
+        Err(ContractError::Auth)
+    );
+    exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), 3).unwrap();
+    assert_eq!(f.backend.cfg_threshold().unwrap(), 3);
+
+    // Lower back to 2 with all three admins; replaying the old, still-unexpired "set 3" approvals
+    // must fail because the sequence moved on.
+    let d2 = cfg_digest_for(&f.backend, CFG_ACTION_SET_THRESHOLD, &payload(&f, 2)).unwrap();
+    for a in [f.admin1.clone(), f.admin2.clone(), admin3.clone()] {
+        exec_cfg_approve(&mut f.backend, a, d2.clone(), until).unwrap();
+    }
+    exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), 2).unwrap();
+    assert_eq!(
+        exec_set_cfg_threshold(&mut f.backend, f.admin1.clone(), 3),
+        Err(ContractError::Auth)
+    );
+    assert_eq!(f.backend.cfg_threshold().unwrap(), 2);
+}
+
+#[test]
+fn gov_01_expired_or_overlong_config_approval_is_refused() {
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let d = cfg_digest_for(
+        &f.backend,
+        CFG_ACTION_SET_THRESHOLD,
+        &BytesN::from_array(&f.env, &[7; 32]),
+    )
+    .unwrap();
+    assert_eq!(
+        exec_cfg_approve(&mut f.backend, f.admin1.clone(), d.clone(), NOW_TS),
+        Err(ContractError::Expired)
+    );
+    assert_eq!(
+        exec_cfg_approve(&mut f.backend, f.admin1.clone(), d, NOW_TS + 8 * 86_400),
+        Err(ContractError::Expired)
+    );
 }

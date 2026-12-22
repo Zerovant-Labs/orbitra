@@ -51,6 +51,7 @@ pub const ACTION_REFERENCE_DEPOSIT: u32 = 1;
 
 const DOMAIN_INTENT: &[u8] = b"ORBITRA/INTENT/1\0";
 const DOMAIN_INTENT_V2: &[u8] = b"ORBITRA/INTENT/2\0";
+const DOMAIN_CFG: &[u8] = b"ORBITRA/CFG/1\0";
 const DOMAIN_LEGS: &[u8] = b"ORBITRA/LEGS/1\0";
 pub const MAX_LEGS: u32 = 5;
 const DOMAIN_POLICY: &[u8] = b"ORBITRA/POLICY/1\0";
@@ -228,6 +229,8 @@ pub enum DataKey {
     Guardians,
     RoutePause,
     HoldV2(BytesN<32>),
+    CfgThreshold,
+    CfgSeq,
 }
 
 #[contractevent(topics = ["orb1", "Initialized"])]
@@ -449,6 +452,20 @@ pub trait PolicyBackend {
         Err(ContractError::State)
     }
     fn emit_route_pause_changed(&mut self, _route: u32, _paused: bool) {}
+
+    // GOV-01: admin quorum for critical config. Defaults model a legacy backend: threshold 1, no sequence.
+    fn cfg_threshold(&self) -> Result<u32, ContractError> {
+        Ok(1)
+    }
+    fn set_cfg_threshold(&mut self, _threshold: u32) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
+    fn cfg_seq(&self) -> Result<u64, ContractError> {
+        Ok(0)
+    }
+    fn bump_cfg_seq(&mut self) -> Result<(), ContractError> {
+        Err(ContractError::State)
+    }
 
     fn has_nonce(&mut self, nonce: &BytesN<32>) -> Result<bool, ContractError>;
     fn set_nonce(&mut self, nonce: &BytesN<32>, digest: &BytesN<32>) -> Result<(), ContractError>;
@@ -802,6 +819,38 @@ impl<'a> PolicyBackend for SorobanBackend<'a> {
             .storage()
             .instance()
             .set(&DataKey::Guardians, guardians);
+        Ok(())
+    }
+
+    fn cfg_threshold(&self) -> Result<u32, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::CfgThreshold)
+            .unwrap_or(1))
+    }
+
+    fn set_cfg_threshold(&mut self, threshold: u32) -> Result<(), ContractError> {
+        self.env
+            .storage()
+            .instance()
+            .set(&DataKey::CfgThreshold, &threshold);
+        Ok(())
+    }
+
+    fn cfg_seq(&self) -> Result<u64, ContractError> {
+        Ok(self
+            .env
+            .storage()
+            .instance()
+            .get(&DataKey::CfgSeq)
+            .unwrap_or(0))
+    }
+
+    fn bump_cfg_seq(&mut self) -> Result<(), ContractError> {
+        let next = self.cfg_seq()?.checked_add(1).ok_or(ContractError::State)?;
+        self.env.storage().instance().set(&DataKey::CfgSeq, &next);
         Ok(())
     }
 
@@ -1493,6 +1542,28 @@ pub fn compute_legs_digest(env: &Env, legs: &Vec<LegV2>) -> Result<BytesN<32>, C
 
 /// `ORBITRA/INTENT/2` digest; byte-identical to `orbitra_domain::IntentV2::digest_v2`.
 /// Any altered v1 body field, fee, payee, leg, quote or route commitment changes it.
+/// GOV-01: digest an admin quorum signs. Domain-separated from intent digests and bound to
+/// epoch, network, contract, a per-contract sequence (replay) and the action payload hash.
+pub fn compute_cfg_digest(
+    env: &Env,
+    epoch: &BytesN<32>,
+    network_id: &BytesN<32>,
+    contract: &Address,
+    seq: u64,
+    action: u32,
+    payload_hash: &BytesN<32>,
+) -> BytesN<32> {
+    let mut buf = Bytes::new(env);
+    buf.extend_from_slice(DOMAIN_CFG);
+    buf.extend_from_array(&epoch.to_array());
+    buf.extend_from_array(&network_id.to_array());
+    push_address(&mut buf, contract);
+    buf.extend_from_array(&seq.to_be_bytes());
+    buf.extend_from_array(&action.to_be_bytes());
+    buf.extend_from_array(&payload_hash.to_array());
+    env.crypto().sha256(&buf).to_bytes()
+}
+
 pub fn compute_intent_digest_v2(
     env: &Env,
     intent: &BoundIntent,

@@ -1,0 +1,17 @@
+{
+ "case": "GOV-01",
+ "task": "T-GOV01",
+ "level": "local boundary only",
+ "status": "local only, TRIAL pending, no live proof",
+ "assertion": "Two of three named admins sign one config digest. One admin plus a payment-only approver fails. Same human twice contributes once.",
+ "commands": [
+  {
+   "cmd": "cargo test -p orbitra-treasury-policy",
+   "result": "28 pass, 0 fail"
+  },
+  {
+   "cmd": "bash scripts/verify-worker.sh E01",
+   "result": "PASS orbitra-treasury-policy 28 tests"
+  }
+ ]
+}
