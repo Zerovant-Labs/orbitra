@@ -11,8 +11,9 @@ use crate::observe::{
 use crate::registration::ManagerVerificationReport;
 use crate::{ItsPrepareFixtureParams, ItsQuoteFixtureParams, ItsRail};
 use orbitra_rail_common::{
-    Action, BoundIntent, ChainTransaction, DomainError, EvidenceLevel, NetworkId, Phase, Prepared,
-    Quote, QuoteRequest, RailFact, RailV1, RouteCapability, RouteId,
+    evm_block_finalized, insert_destination_tx, Action, BoundIntent, ChainTransaction, DomainError,
+    EvidenceLevel, NetworkId, Phase, Prepared, Quote, QuoteRequest, RailFact, RailV1,
+    RouteCapability, RouteId,
 };
 use serde_json::{json, Value};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -233,7 +234,7 @@ impl LiveItsRail {
                 .ok(),
             _ => None,
         };
-        let res = match (reg, chain) {
+        let res = match (reg, &chain) {
             (Some(report), Some(c)) => {
                 let binding = ItsBinding {
                     report,
@@ -243,7 +244,14 @@ impl LiveItsRail {
             }
             _ => observe_its_unproven(&ctx, &src, &gmp),
         };
-        res.map(|r| r.facts).map_err(|e| e.to_string())
+        res.map(|r| {
+            let mut facts = r.facts;
+            if let Some(c) = &chain {
+                insert_destination_tx(&mut facts, tx, &c.recv.tx_hash, c.height, &c.block_hash);
+            }
+            facts
+        })
+        .map_err(|e| e.to_string())
     }
 
     async fn eth_rpc(&self, method: &str, params: Value) -> Result<Value, String> {
@@ -262,33 +270,28 @@ impl LiveItsRail {
         }
     }
 
-    async fn eth_balance(
-        &self,
-        token: &[u8; 20],
-        owner: &[u8; 20],
-        block: Value,
-    ) -> Result<i128, String> {
-        let data = format!("0x70a08231{}{}", "00".repeat(12), hex_body(owner));
-        let r = self
-            .eth_rpc(
-                "eth_call",
-                json!([{"to": hex_encode_prefixed(token), "data": data}, block]),
-            )
+    async fn sepolia_block(&self, tag: &str) -> Result<(u64, String), String> {
+        let b = self
+            .eth_rpc("eth_getBlockByNumber", json!([tag, false]))
             .await?;
-        let h = r.as_str().ok_or("balanceOf result not a string")?;
-        let h = h.trim_start_matches("0x").trim_start_matches('0');
-        if h.len() > 31 {
-            return Err("balance exceeds i128".to_owned());
-        }
-        if h.is_empty() {
-            return Ok(0);
-        }
-        i128::from_str_radix(h, 16).map_err(|e| e.to_string())
+        let field = |k: &str| b.get(k).and_then(Value::as_str).ok_or("incomplete block");
+        Ok((hex_u64(field("number")?)?, field("hash")?.to_owned()))
     }
 
-    /// Derive the credit from the Sepolia receipt (ITS `InterchainTransferReceived` + the minted
-    /// token's `Transfer` from zero) and the beneficiary balance at the receipt block (blockHash
-    /// bound) vs its parent. Any gap is an Err (UNKNOWN).
+    /// Err (UNKNOWN) until the receipt's block is canonical and at or below the finalized head.
+    async fn require_finalized(&self, height: u64, block_hash: &str) -> Result<(), String> {
+        let (head, _) = self.sepolia_block("finalized").await?;
+        let (_, canonical) = self.sepolia_block(&format!("0x{height:x}")).await?;
+        if evm_block_finalized(height, block_hash, head, &canonical) {
+            Ok(())
+        } else {
+            Err("destination block not finalized".to_owned())
+        }
+    }
+
+    /// Derive the credit from a finalized Sepolia receipt: ITS `InterchainTransferReceived` plus the
+    /// registered token's single matching `Transfer` from zero. Any gap or ambiguity is an Err
+    /// (UNKNOWN).
     async fn read_sepolia_credit(
         &self,
         src: &ItsSourceEvent,
@@ -313,15 +316,13 @@ impl LiveItsRail {
             .get("blockHash")
             .and_then(Value::as_str)
             .ok_or("no blockHash")?;
-        let block_no = u64::from_str_radix(
+        let block_no = hex_u64(
             receipt
                 .get("blockNumber")
                 .and_then(Value::as_str)
-                .ok_or("no blockNumber")?
-                .trim_start_matches("0x"),
-            16,
-        )
-        .map_err(|e| e.to_string())?;
+                .ok_or("no blockNumber")?,
+        )?;
+        self.require_finalized(block_no, block_hash).await?;
         let logs = receipt
             .get("logs")
             .and_then(Value::as_array)
@@ -359,37 +360,26 @@ impl LiveItsRail {
             amount_w[16..].try_into().map_err(|_| "amt")?,
         ))
         .map_err(|_| "amount exceeds i128")?;
-        let registered = self.cfg.registration.as_ref().map(|r| r.sepolia_token);
-        let mints = || {
-            logs.iter().filter(|l| {
-                topic(l, 0) == Some(t_transfer)
+        let token = self
+            .cfg
+            .registration
+            .as_ref()
+            .ok_or("no registered token")?
+            .sepolia_token;
+        // Two equal mints in one transaction cannot be told apart.
+        let mints = logs
+            .iter()
+            .filter(|l| {
+                emitter(l) == Some(token)
+                    && topic(l, 0) == Some(t_transfer)
                     && topic(l, 1) == Some([0u8; 32])
                     && topic(l, 2) == Some(dest_b)
                     && word(l, 0) == Some(amount_w)
             })
-        };
-        let mint = mints()
-            .find(|l| emitter(l) == registered)
-            .or_else(|| mints().next())
-            .ok_or("no mint Transfer log for the credited amount")?;
-        let token = emitter(mint).ok_or("no mint emitter")?;
-        let before = self
-            .eth_balance(
-                &token,
-                &dest,
-                json!(format!("0x{:x}", block_no.saturating_sub(1))),
-            )
-            .await?;
-        let after = self
-            .eth_balance(&token, &dest, json!({"blockHash": block_hash}))
-            .await?;
-        // A balance delta that differs from the logged mint is reported as the real received amount,
-        // which the binding check then rejects as an amount mismatch.
-        let received = if after - before == amount {
-            amount
-        } else {
-            (after - before).max(0)
-        };
+            .count();
+        if mints != 1 {
+            return Err(format!("{mints} token transfers match the credited amount"));
+        }
         Ok(SepoliaCredit {
             recv: ItsDestinationReceivedEvent {
                 command_id: src.command_id.clone(),
@@ -398,11 +388,13 @@ impl LiveItsRail {
                 tx_hash: dst_tx.to_owned(),
                 payload_hash: src.payload_hash.clone(),
                 recipient: hex_encode_prefixed(&dest),
-                amount_received: received.to_string(),
+                amount_received: amount.to_string(),
                 fee: "0".to_owned(),
                 observed_at: observed_at.to_owned(),
             },
             token,
+            height: block_no,
+            block_hash: block_hash.to_owned(),
         })
     }
 
@@ -601,8 +593,15 @@ impl RailV1 for LiveItsRail {
 struct SepoliaCredit {
     recv: ItsDestinationReceivedEvent,
     token: [u8; 20],
+    height: u64,
+    block_hash: String,
 }
 
+fn hex_u64(s: &str) -> Result<u64, String> {
+    u64::from_str_radix(s.trim_start_matches("0x"), 16).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
 fn hex_body(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
@@ -1229,6 +1228,11 @@ mod tests {
     }
 
     fn receipt(its_amount: i128, mint_emitter: [u8; 20], with_logs: bool) -> String {
+        receipt_with(its_amount, &[mint_emitter], with_logs)
+    }
+
+    /// One `Transfer(0x0, DEST, its_amount)` per emitter in `mints`.
+    fn receipt_with(its_amount: i128, mints: &[[u8; 20]], with_logs: bool) -> String {
         let dest32 = format!("0x{}{}", "00".repeat(12), hex_body(&DEST));
         let its = format!(
             r#"{{"address":"{}","topics":["{}","{}","0x{}","{dest32}"],"data":"0x{}{}{}{}"}}"#,
@@ -1243,15 +1247,20 @@ mod tests {
             word(its_amount as u128),
             word(0)
         );
-        let mint = format!(
-            r#"{{"address":"{}","topics":["{}","0x{}","{dest32}"],"data":"0x{}"}}"#,
-            hex_encode_prefixed(&mint_emitter),
-            hex_encode_prefixed(&keccak256(b"Transfer(address,address,uint256)")),
-            "00".repeat(32),
-            word(its_amount as u128)
-        );
+        let mint: String = mints
+            .iter()
+            .map(|emitter| {
+                format!(
+                    r#",{{"address":"{}","topics":["{}","0x{}","{dest32}"],"data":"0x{}"}}"#,
+                    hex_encode_prefixed(emitter),
+                    hex_encode_prefixed(&keccak256(b"Transfer(address,address,uint256)")),
+                    "00".repeat(32),
+                    word(its_amount as u128)
+                )
+            })
+            .collect();
         let logs = if with_logs {
-            format!("{its},{mint}")
+            format!("{its}{mint}")
         } else {
             String::new()
         };
@@ -1261,18 +1270,37 @@ mod tests {
         )
     }
 
-    fn eth_mock(
+    /// Finalized head 0x20 and the receipt block canonical.
+    fn eth_mock(rcpt: String) -> impl Fn(&str) -> String + Send + 'static {
+        eth_mock_at(rcpt, 0x20, "ee")
+    }
+
+    fn eth_mock_at(
         rcpt: String,
-        before: i128,
-        after: i128,
+        finalized: u64,
+        canonical: &'static str,
     ) -> impl Fn(&str) -> String + Send + 'static {
         move |req| {
             if req.contains("eth_getTransactionReceipt") {
                 rcpt.clone()
-            } else if req.contains("blockHash") {
-                format!(r#"{{"jsonrpc":"2.0","id":1,"result":"0x{after:064x}"}}"#)
+            } else if req.contains("eth_getBlockByNumber") {
+                let (n, h) = if req.contains("finalized") {
+                    (finalized, "aa")
+                } else {
+                    (0x10, canonical)
+                };
+                format!(
+                    r#"{{"jsonrpc":"2.0","id":1,"result":{{"number":"0x{n:x}","hash":"0x{}"}}}}"#,
+                    h.repeat(32)
+                )
             } else {
-                format!(r#"{{"jsonrpc":"2.0","id":1,"result":"0x{before:064x}"}}"#)
+                // Balances: a second transfer of 777 reached the same beneficiary in this block.
+                let v = if req.contains("blockHash") {
+                    7 + AMOUNT + 777
+                } else {
+                    7
+                };
+                format!(r#"{{"jsonrpc":"2.0","id":1,"result":"0x{v:064x}"}}"#)
             }
         }
     }
@@ -1319,9 +1347,21 @@ mod tests {
 
     #[tokio::test]
     async fn executed_with_chain_proven_registered_mint_completes() {
-        let rpc = eth_mock(receipt(AMOUNT, TOKEN, true), 7, 7 + AMOUNT);
+        let rpc = eth_mock(receipt(AMOUNT, TOKEN, true));
         let f = observe_executed(search_body(true), Some(rpc), Some(report(TOKEN))).await;
-        assert!(has_credit(&f));
+        assert!(has_credit(&f), "{f:?}");
+        assert!(f.iter().any(|x| matches!(x, RailFact::Source(t)
+            if t.network == NetworkId::Eip15511155111 && t.height == "16")));
+    }
+
+    #[tokio::test]
+    async fn unfinalized_or_reorged_receipt_stays_pending() {
+        for (head, canonical) in [(0x0f, "ee"), (0x20, "dd")] {
+            let rpc = eth_mock_at(receipt(AMOUNT, TOKEN, true), head, canonical);
+            let f = observe_executed(search_body(true), Some(rpc), Some(report(TOKEN))).await;
+            assert!(!has_credit(&f), "{head} {canonical}");
+            assert!(!f.iter().any(|x| matches!(x, RailFact::Dispute(_))));
+        }
     }
 
     #[tokio::test]
@@ -1329,24 +1369,20 @@ mod tests {
         let unrelated = receipt(AMOUNT, TOKEN, false);
         let f = observe_executed(
             search_body(true),
-            Some(eth_mock(unrelated, 0, 0)),
+            Some(eth_mock(unrelated)),
             Some(report(TOKEN)),
         )
         .await;
         assert!(!has_credit(&f));
         let bare = r#"{"jsonrpc":"2.0","id":1,"result":{"status":"0x1"}}"#.to_owned();
-        let f = observe_executed(
-            search_body(true),
-            Some(eth_mock(bare, 0, 0)),
-            Some(report(TOKEN)),
-        )
-        .await;
+        let f =
+            observe_executed(search_body(true), Some(eth_mock(bare)), Some(report(TOKEN))).await;
         assert!(!has_credit(&f));
     }
 
     #[tokio::test]
     async fn missing_binding_payload_or_rpc_is_unknown_not_complete() {
-        let ok = || eth_mock(receipt(AMOUNT, TOKEN, true), 7, 7 + AMOUNT);
+        let ok = || eth_mock(receipt(AMOUNT, TOKEN, true));
         assert!(!has_credit(
             &observe_executed(search_body(true), Some(ok()), None).await
         ));
@@ -1364,22 +1400,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn wrong_mint_token_or_balance_delta_does_not_complete() {
-        // Minted by a token other than the registered one.
-        let f = observe_executed(
-            search_body(true),
-            Some(eth_mock(receipt(AMOUNT, [0x99; 20], true), 7, 7 + AMOUNT)),
-            Some(report(TOKEN)),
-        )
-        .await;
-        assert!(!has_credit(&f));
-        // Logged mint but beneficiary balance did not move.
-        let f = observe_executed(
-            search_body(true),
-            Some(eth_mock(receipt(AMOUNT, TOKEN, true), 7, 7)),
-            Some(report(TOKEN)),
-        )
-        .await;
+    async fn missing_foreign_or_duplicate_token_transfer_is_unknown() {
+        for mints in [vec![], vec![[0x99; 20]], vec![TOKEN, TOKEN]] {
+            let rpc = eth_mock(receipt_with(AMOUNT, &mints, true));
+            let f = observe_executed(search_body(true), Some(rpc), Some(report(TOKEN))).await;
+            assert!(!has_credit(&f), "{mints:?}");
+            assert!(!f.iter().any(|x| matches!(x, RailFact::Dispute(_))));
+        }
+        // The chain itself credited another amount than was sent: refuted, not unknown.
+        let rpc = eth_mock(receipt(AMOUNT - 1, TOKEN, true));
+        let f = observe_executed(search_body(true), Some(rpc), Some(report(TOKEN))).await;
         assert!(!has_credit(&f));
         assert!(f.iter().any(|x| matches!(x, RailFact::Dispute(_))));
     }

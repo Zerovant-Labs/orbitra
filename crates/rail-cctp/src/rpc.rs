@@ -17,9 +17,9 @@ use crate::prepare::{
 };
 use crate::{CircleRail, QuoteFixtureParams, CCTP_HEALTH_MAX_AGE_SECS};
 use orbitra_rail_common::{
-    evm_block_finalized, Action, BoundIntent, ChainTransaction, DomainError, EvidenceLevel,
-    FundingV1, Incident, MintV1, NetworkId, Outcome, Prepared, ProviderMessage, Quote,
-    QuoteRequest, RailFact, RailV1, RouteCapability, RouteId,
+    evm_block_finalized, insert_destination_tx, Action, BoundIntent, ChainTransaction, DomainError,
+    EvidenceLevel, FundingV1, Incident, MintV1, NetworkId, Outcome, Prepared, ProviderMessage,
+    Quote, QuoteRequest, RailFact, RailV1, RouteCapability, RouteId,
 };
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
@@ -806,24 +806,7 @@ impl LiveCircleRail {
                     residual_allowance: Some(residual),
                 };
                 let mut facts = observe_circle(&ctx, &att, &recv).facts;
-                if let Some(i) = facts.iter().position(|f| matches!(f, RailFact::Credit(_))) {
-                    facts.insert(
-                        i,
-                        RailFact::Source(ChainTransaction {
-                            id: recv.tx_id.clone(),
-                            org_id: tx.org_id.clone(),
-                            network: NetworkId::Eip15511155111,
-                            tx_hash: recv.tx_hash.clone(),
-                            height: height.to_string(),
-                            block_hash,
-                            result: Outcome::Confirmed,
-                            fee_asset: SEPOLIA_NATIVE_ASSET_ID.to_owned(),
-                            // Paid by the relayer, not by the treasury.
-                            fee: "0".to_owned(),
-                            observed_at: tx.observed_at.clone(),
-                        }),
-                    );
-                }
+                insert_destination_tx(&mut facts, tx, &recv.tx_hash, height, &block_hash);
                 return Ok(facts);
             }
         }
@@ -1784,7 +1767,8 @@ mod tests {
             if r.tx_id == format!("0x{}", "9".repeat(64)))));
 
         let foreign = format!("0x{}", "bad0".repeat(10));
-        let cases: [(&str, fn(&mut Mint, &str)); 4] = [
+        type Change = fn(&mut Mint, &str);
+        let cases: [(&str, Change); 4] = [
             ("transmitter", |m, x| m.transmitter = x.to_owned()),
             ("messenger", |m, x| m.messenger = x.to_owned()),
             ("not finalized", |m, _| m.finalized = 0x0f),
@@ -1806,7 +1790,8 @@ mod tests {
 
     #[tokio::test]
     async fn burn_not_matching_the_stored_intent_is_disputed() {
-        let cases: [(&str, fn(&mut Mint)); 6] = [
+        type Change = fn(&mut Mint);
+        let cases: [(&str, Change); 6] = [
             ("digest", |m| m.expected.as_mut().unwrap().digest = [1; 32]),
             ("beneficiary", |m| {
                 m.expected.as_mut().unwrap().beneficiary = [1; 20]
@@ -1826,9 +1811,7 @@ mod tests {
             assert_eq!(dispute(&f), Some("CCTP_INTENT_MISMATCH"), "{name}");
         }
         // Without the intent or the pinned vault nothing can be compared: pending, not credited.
-        for change in [(|m| m.expected = None) as fn(&mut Mint), |m| {
-            m.vault = [0; 20]
-        }] {
+        for change in [(|m| m.expected = None) as Change, |m| m.vault = [0; 20]] {
             let mut m = genuine();
             change(&mut m);
             let f = observe_good_burn(m).await.unwrap();
