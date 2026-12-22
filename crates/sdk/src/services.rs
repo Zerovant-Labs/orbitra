@@ -1772,7 +1772,7 @@ impl<T: Transport> Client<T> {
         )
     }
 
-    /// `POST /api/v1/treasuries/{treasuryId}/replenishments`. 201 with a proposal when below the floor, otherwise 200 with proposal null.
+    /// `POST /api/v1/treasuries/{treasuryId}/replenishments`. 201 with a proposal when below the floor, otherwise 200 with proposal null and no `authorizesSpend`.
     pub fn propose_replenishment(
         &self,
         treasury_id: &str,
