@@ -1,3 +1,4 @@
+import { reserveSigningHash } from "../src/reserve.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -76,4 +77,21 @@ test("parseVerdict rejects contradictions and malformed input", () => {
   assert.throws(() => parseVerdict(verdict({ holds: [{ ...hold, observed: 5 }] })), /observed/);
   assert.throws(() => parseVerdict(verdict({ supersedes: verdict({ outcome: "ALLOW" }) })), /contradicts/);
   assert.throws(() => parseVerdict(null));
+});
+
+test("reserveSigningHash signs only reserve on the expected contract and network", async () => {
+  // CBLC... is 32 bytes of contract id; build the preimage around it.
+  const contract = "CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526";
+  const make = (id: string, name: string) =>
+    Buffer.from(
+      "00000009" +
+        "cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472" +
+        "0000000000000001" + "00000002" + "00000000" + "00000001" + id +
+        "00000007" + Buffer.from(name).toString("hex") + "00" + "00000000" + "00000000",
+      "hex",
+    ).toString("base64");
+  const hash = await reserveSigningHash(make("01".repeat(32), "reserve"), contract);
+  assert.equal(hash.length, 32);
+  await assert.rejects(reserveSigningHash(make("02".repeat(32), "reserve"), contract));
+  await assert.rejects(reserveSigningHash(make("01".repeat(32), "reserva"), contract));
 });

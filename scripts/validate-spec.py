@@ -354,7 +354,7 @@ def main() -> int:
 
     tier_counts = dict(Counter(op["x-tier"] for op in ops.values()))
     # Lockstep with the R4 inventory: 62 baseline H + 134 additions, 3 P, 56 transitions.
-    assert tier_counts == {"H": 196, "P": 3}, tier_counts
+    assert tier_counts == {"H": 197, "P": 3}, tier_counts
     assert len(fsm) == 56, len(fsm)
     print(
         f"Spec validation passed: ops={tier_counts} transitions={len(fsm)} "

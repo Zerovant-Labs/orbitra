@@ -2174,7 +2174,8 @@ export function TransferForm() {
 }
 
 export function TransferDetailView({ intentId }: { intentId: string }) {
-  const { state, guard, prepareIntentOperation, cancelTransferIntent } = useTreasury();
+  const { state, guard, prepareIntentOperation, cancelTransferIntent, authorizeReserve } = useTreasury();
+  const [authorization, setAuthorization] = useState("");
   const [cancelReason, setCancelReason] = useState("Superseded prior to dispatch");
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
 
@@ -2234,6 +2235,24 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
           Intent <span className="orb-code-id">{bundle.intent.id}</span> · Digest{" "}
           <span className="orb-code-id">{bundle.intent.digest}</span>
         </p>
+        {bundle.intent.status === "AUTHORIZED" ? (
+          <div className="orb-field">
+            <p>
+              If the proposer is not a treasury operator, the proposer signs this authorization before an operator
+              prepares the reservation.
+            </p>
+            <div className="orb-row-wrap">
+              <button
+                type="button"
+                className="orb-btn orb-btn-secondary"
+                onClick={() => void authorizeReserve(bundle.intent.id).then(setAuthorization)}
+              >
+                Sign as proposer
+              </button>
+            </div>
+            <p role="status" className="orb-muted">{authorization}</p>
+          </div>
+        ) : null}
         <div className="orb-field">
           <label htmlFor="td-cancel-reason" className="orb-label">Cancellation reason</label>
           <input id="td-cancel-reason" className="orb-input" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />

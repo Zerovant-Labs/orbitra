@@ -1,5 +1,6 @@
 pub mod plans;
 pub mod poll;
+pub mod proposer;
 pub mod r3;
 pub mod services;
 

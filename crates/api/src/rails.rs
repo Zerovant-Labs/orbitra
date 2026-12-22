@@ -925,9 +925,22 @@ fn build_soroban_invoke_tx_xdr(
 pub async fn try_prepare_soroban_invoke_xdr(
     soroban_rpc_url: &str,
     signer: &str,
+    contract: &str,
+    fn_name: &str,
+    args: &[Vec<u8>],
+) -> Option<String> {
+    try_prepare_soroban_invoke_with_auth(soroban_rpc_url, signer, contract, fn_name, args, &[])
+        .await
+}
+
+/// With `auth`, the simulation enforces those entries and the envelope carries exactly them.
+pub async fn try_prepare_soroban_invoke_with_auth(
+    soroban_rpc_url: &str,
+    signer: &str,
     treasury_contract: &str,
     fn_name: &str,
     args: &[Vec<u8>],
+    auth: &[Vec<u8>],
 ) -> Option<String> {
     let url = soroban_rpc_url.trim();
     if !url.starts_with("http://") && !url.starts_with("https://") {
@@ -988,7 +1001,7 @@ pub async fn try_prepare_soroban_invoke_xdr(
         &contract_id,
         fn_name,
         args,
-        &[],
+        auth,
         None,
     );
     let sim_req = serde_json::json!({
@@ -1018,11 +1031,12 @@ pub async fn try_prepare_soroban_invoke_xdr(
         serde_json::Value::Number(n) => n.as_u64()?,
         _ => return None,
     };
-    let mut auth_entries = Vec::new();
+    let mut auth_entries = auth.to_vec();
     if let Some(first_res) = res
         .get("results")
         .and_then(|v| v.as_array())
         .and_then(|a| a.first())
+        .filter(|_| auth.is_empty())
     {
         if let Some(auth_arr) = first_res.get("auth").and_then(|v| v.as_array()) {
             for item in auth_arr {
@@ -1982,6 +1996,7 @@ mod tests {
             funded_at_secs: None,
             action_failed: false,
             last_action_attempt: 0,
+            proposer_auth: None,
         };
         let t_row = TreasuryRow {
             row_no: 1,
@@ -2191,6 +2206,7 @@ mod tests {
             funded_at_secs: None,
             action_failed: false,
             last_action_attempt: 0,
+            proposer_auth: None,
         };
         let t_row = TreasuryRow {
             row_no: 1,
@@ -2697,6 +2713,7 @@ mod tests {
             funded_at_secs: None,
             action_failed: false,
             last_action_attempt: 0,
+            proposer_auth: None,
         };
         let t_row = TreasuryRow {
             row_no: 1,

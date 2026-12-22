@@ -1,5 +1,6 @@
 "use client";
 
+import { reserveSigningHash } from "@orbitra/sdk";
 import {
   createContext,
   createElement,
@@ -1693,6 +1694,8 @@ export interface TreasuryContextValue {
   evaluateTransferIntent: (intentId: string) => { guard: ActionGuardResult; decision?: Decision };
   prepareIntentOperation: (intentId: string, phase: Phase, approveDecision?: boolean) => ActionGuardResult;
   cancelTransferIntent: (intentId: string, reason: string) => ActionGuardResult;
+  /** D-079(c): sign `reserve` as the proposer. Resolves to the message to show. */
+  authorizeReserve: (intentId: string) => Promise<string>;
   toggleTreasuryPause: (pause: boolean) => ActionGuardResult;
   signPreparedOperation: () => void;
   rejectPreparedOperation: () => void;
@@ -3480,6 +3483,37 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     [guard, state.intents, state.policies]
   );
 
+  const authorizeReserve = useCallback(
+    async (intentId: string): Promise<string> => {
+      const intent = state.intents.find((i) => i.intent.id === intentId)?.intent;
+      const contract = state.treasuries.find((t) => t.id === intent?.treasuryId)?.contract;
+      const client = getSessionClient();
+      if (!intent || !contract || !client || !state.backendReachable || !state.sessionAuthenticated) {
+        return "Sign in to the testnet workspace to sign this authorization.";
+      }
+      const scope = walletController?.getSnapshot().activeScope;
+      if (!walletController || scope?.ecosystem !== "stellar") {
+        return "Connect the proposer's Stellar wallet first.";
+      }
+      try {
+        const issued = await client.proposerAuthorization(intentId, { digest: intent.digest });
+        if (issued.signed) {
+          return "Already signed. A treasury operator can prepare the reservation.";
+        }
+        if (issued.proposer !== scope.address) {
+          return `Connect the proposer wallet ${issued.proposer} to sign.`;
+        }
+        await reserveSigningHash(issued.preimage, contract);
+        const { signature } = await walletController.signStellarAuthEntry(issued.preimage);
+        await client.proposerAuthorization(intentId, { digest: intent.digest, signature });
+        return `Signed. A treasury operator can prepare the reservation until ${issued.expiresAt}.`;
+      } catch (err) {
+        return err instanceof Error ? err.message : "The authorization was not signed.";
+      }
+    },
+    [getSessionClient, state.backendReachable, state.intents, state.sessionAuthenticated, state.treasuries, walletController]
+  );
+
   const prepareIntentOperation = useCallback(
     (intentId: string, phase: Phase, approveDecision = true): ActionGuardResult => {
       const bundle = state.intents.find(
@@ -4428,6 +4462,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       evaluateTransferIntent,
       prepareIntentOperation,
       cancelTransferIntent,
+      authorizeReserve,
       toggleTreasuryPause,
       signPreparedOperation,
       rejectPreparedOperation,
@@ -4478,6 +4513,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       evaluateTransferIntent,
       prepareIntentOperation,
       cancelTransferIntent,
+      authorizeReserve,
       toggleTreasuryPause,
       signPreparedOperation,
       rejectPreparedOperation,

@@ -46,6 +46,7 @@ const MIGRATION_0026_SQL: &str = include_str!("../../../migrations/0026_r4_b09_c
 const MIGRATION_0027_SQL: &str = include_str!("../../../migrations/0027_r4_c01_c02_c05.sql");
 const MIGRATION_0028_SQL: &str = include_str!("../../../migrations/0028_intent_binding.sql");
 const MIGRATION_0029_SQL: &str = include_str!("../../../migrations/0029_secrets_assisted.sql");
+const MIGRATION_0032_SQL: &str = include_str!("../../../migrations/0032_r4_proposer_auth.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -1158,6 +1159,18 @@ impl PgStore {
                     .execute(&mut *conn)
                     .await
                     .map_err(|e| format!("apply 0029_secrets_assisted.sql failed: {e}"))?;
+            }
+            let has_proposer_auth: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orb_intent' AND column_name = 'proposer_auth')",
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| format!("schema check 0032 failed: {e}"))?;
+            if !has_proposer_auth {
+                sqlx::raw_sql(MIGRATION_0032_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0032_r4_proposer_auth.sql failed: {e}"))?;
             }
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
@@ -2317,9 +2330,9 @@ impl PgStore {
             let i = &agg.intent;
             let status = enum_to_db_str(&i.status)?;
             sqlx::query(
-                "INSERT INTO orb_intent (id, org_id, treasury_id, quote_id, policy_id, proposer_id, nonce, digest, deadline, status, revision, bound, assisted_funding) \
-                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7, $8, $9::timestamptz, $10, $11, $13, $14) \
-                 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, revision = EXCLUDED.revision \
+                "INSERT INTO orb_intent (id, org_id, treasury_id, quote_id, policy_id, proposer_id, nonce, digest, deadline, status, revision, bound, assisted_funding, proposer_auth) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7, $8, $9::timestamptz, $10, $11, $13, $14, $15) \
+                 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, revision = EXCLUDED.revision, proposer_auth = COALESCE(EXCLUDED.proposer_auth, orb_intent.proposer_auth) \
                  WHERE orb_intent.org_id = EXCLUDED.org_id \
                    AND (EXCLUDED.revision > orb_intent.revision \
                         OR (EXCLUDED.revision = orb_intent.revision \
@@ -2349,6 +2362,13 @@ impl PgStore {
                     .map_err(|e| format!("encode intent binding {}: {e}", i.id))?,
             )
             .bind(agg.assisted_funding)
+            .bind(
+                agg.proposer_auth
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()
+                    .map_err(|e| format!("encode proposer authorization {}: {e}", i.id))?,
+            )
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("upsert orb_intent {}: {e}", i.id))?;
@@ -3161,7 +3181,7 @@ impl PgStore {
 
         let intents = sqlx::query(
             "SELECT id::text, org_id::text, treasury_id::text, quote_id::text, policy_id::text, proposer_id::text, nonce, digest, \
-             to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS deadline, status, revision, bound, assisted_funding, row_no \
+             to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS deadline, status, revision, bound, assisted_funding, proposer_auth, row_no \
              FROM orb_intent WHERE org_id = $1::uuid ORDER BY row_no ASC",
         )
         .bind(org_id)
@@ -3214,6 +3234,10 @@ impl PgStore {
                     funded_at_secs: None,
                     action_failed: false,
                     last_action_attempt: 0,
+                    // An unreadable value is no authorization: the proposer signs again.
+                    proposer_auth: r
+                        .get::<Option<String>, _>("proposer_auth")
+                        .and_then(|j| serde_json::from_str(&j).ok()),
                 },
             );
             count += 1;
@@ -4876,6 +4900,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0027_SQL,
         MIGRATION_0028_SQL,
         MIGRATION_0029_SQL,
+        MIGRATION_0032_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
@@ -5477,6 +5502,16 @@ mod tests {
                     funded_at_secs: Some(1_797_465_780),
                     action_failed: true,
                     last_action_attempt: 1,
+                    proposer_auth: Some(crate::proposer_auth::ProposerAuth {
+                        digest: "0x66".to_owned(),
+                        contract: "C".to_owned(),
+                        operator: "G1".to_owned(),
+                        proposer: "G2".to_owned(),
+                        nonce: -7,
+                        expiration_ledger: 42,
+                        expires_at_secs: 43,
+                        signature: Some("c2ln".to_owned()),
+                    }),
                 },
             );
             s.preparations.insert(
@@ -5547,6 +5582,9 @@ mod tests {
             .expect("rls b->a"));
 
         // Drop in-memory state and recover completely from PostgreSQL
+        let proposer_auth = backend.store.read().unwrap().intents[int_a]
+            .proposer_auth
+            .clone();
         drop(backend);
         let mut recovered = BackendState::empty();
         recovered
@@ -5565,6 +5603,9 @@ mod tests {
         assert_eq!(guard.proposals.len(), 1);
         assert_eq!(guard.proposals[0].proposal.id, prop_a);
         let rec_agg = &guard.intents[int_a];
+        // D-079(c): a signed proposer authorization survives a restart unchanged.
+        assert!(proposer_auth.is_some());
+        assert_eq!(rec_agg.proposer_auth, proposer_auth);
         assert_eq!(rec_agg.attempts.len(), 1);
         assert_eq!(rec_agg.chain_txs.len(), 2);
         assert_eq!(rec_agg.provider_message.as_ref().unwrap().id, msg_a);

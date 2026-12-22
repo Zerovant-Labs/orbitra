@@ -222,6 +222,10 @@ export interface StellarKitAdapter {
     message: string,
     opts: { address: string; networkPassphrase: string }
   ): Promise<{ signedMessage: string; signerAddress?: string }>;
+  signAuthEntry?(
+    preimage: string,
+    opts: { address: string; networkPassphrase: string }
+  ): Promise<{ signedAuthEntry: string; signerAddress?: string }>;
   subscribe(onChange: (next: { address?: string; networkPassphrase?: string; disconnected?: boolean }) => void): () => void;
   disconnect(): Promise<void>;
 }
@@ -914,6 +918,14 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
         throw makeError("PROVIDER_UNAVAILABLE", "Stellar wallet kit is unavailable.");
       }
       return kit.signTransaction(unsignedXdr, opts);
+    },
+    async signAuthEntry(preimage, opts) {
+      await ensureKit();
+      const kit = swkSingleton.kit;
+      if (!kit) {
+        throw makeError("PROVIDER_UNAVAILABLE", "Stellar wallet kit is unavailable.");
+      }
+      return kit.signAuthEntry(preimage, opts);
     },
     async signMessage(message, opts) {
       await ensureKit();
@@ -1619,6 +1631,31 @@ export class OrbitraWalletController {
     this.#status = "SIGNING";
     this.#emit();
     return this.#executeStellarSign(scope, unsignedXdr, networkPassphrase, startEpoch, false);
+  }
+
+  /** D-079(c): the proposer's signature over a Soroban authorization preimage (base64). */
+  async signStellarAuthEntry(preimage: string): Promise<{ signature: string }> {
+    const scope = this.#activeScope;
+    if (!scope || scope.ecosystem !== "stellar" || !this.#stellar.signAuthEntry) {
+      throw makeError("PROVIDER_UNAVAILABLE", "Connect a Stellar wallet that signs authorization entries.");
+    }
+    const startEpoch = this.#scopeEpoch;
+    const live = await this.#stellar.getLiveState();
+    if (live.networkPassphrase !== STELLAR_TESTNET_PASSPHRASE) {
+      throw makeError("NETWORK_MISMATCH", "Switch wallet to Stellar Testnet.");
+    }
+    const res = await this.#stellar.signAuthEntry(preimage, {
+      address: scope.address,
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    });
+    if (
+      live.address !== scope.address ||
+      this.#scopeEpoch !== startEpoch ||
+      (res.signerAddress && res.signerAddress !== scope.address)
+    ) {
+      throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet account changed.");
+    }
+    return { signature: res.signedAuthEntry };
   }
 
   async signEvmPersonalMessage(messageUtf8: string): Promise<{ signature: string }> {

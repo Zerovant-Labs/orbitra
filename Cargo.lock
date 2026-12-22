@@ -2014,7 +2014,10 @@ name = "orbitra-sdk"
 version = "0.1.0"
 dependencies = [
  "orbitra-agent",
+ "orbitra-domain",
  "orbitra-rail-common",
+ "stellar-strkey 0.0.13",
+ "stellar-xdr",
 ]
 
 [[package]]

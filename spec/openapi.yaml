@@ -5658,6 +5658,190 @@ paths:
             example:
               phase: RESERVE
               digest: '0x0000000000000000000000000000000000000000000000000000000000000001'
+  /api/v1/intents/{intentId}/proposer-authorization:
+    post:
+      operationId: proposerAuthorization
+      summary: issue or sign the proposer authorization for reserve
+      parameters:
+      - name: intentId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        example: 00000000-0000-4000-8000-000000000001
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+        example: 00000000-0000-4000-8000-000000000002
+      - name: X-Orbitra-CSRF
+        in: header
+        required: true
+        schema:
+          $ref: '#/components/schemas/Hash'
+        example: '0x0000000000000000000000000000000000000000000000000000000000000003'
+      security:
+      - session: []
+      responses:
+        '200':
+          description: issue or sign the proposer authorization for reserve
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProposerAuthorization'
+              example:
+                intentId: 00000000-0000-4000-8000-000000000001
+                digest: '0x0000000000000000000000000000000000000000000000000000000000000001'
+                proposer: GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF
+                operator: GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF
+                contract: CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ
+                function: reserve
+                preimage: Zml4dHVyZQ==
+                signatureExpirationLedger: 1720
+                expiresAt: '2026-12-18T12:02:00Z'
+                signed: false
+        '400':
+          description: Check the highlighted fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INVALID_REQUEST
+                message: Check the highlighted fields.
+                nextStep: Edit the request.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '401':
+          description: Your session has ended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: SESSION_REQUIRED
+                message: Your session has ended.
+                nextStep: Connect your wallet again.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '403':
+          description: You lack the required permission.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: FORBIDDEN
+                message: You lack the required permission.
+                nextStep: Ask a treasury administrator.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '404':
+          description: This record is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: NOT_FOUND
+                message: This record is unavailable.
+                nextStep: Check the treasury and identifier.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '409':
+          description: The operation changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: STATE_CONFLICT
+                message: The operation changed.
+                nextStep: Refresh the timeline.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '413':
+          description: Request exceeds the limit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: TOO_LARGE
+                message: Request exceeds the limit.
+                nextStep: Reduce the request size.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '422':
+          description: Policy prevents this transfer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: POLICY_DENIED
+                message: Policy prevents this transfer.
+                nextStep: Review policy limits.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '429':
+          description: Too many requests.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: RATE_LIMITED
+                message: Too many requests.
+                nextStep: Wait for Retry-After.
+                retryable: true
+                traceId: 00000000-0000-4000-8000-000000000001
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: We could not complete the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INTERNAL
+                message: We could not complete the request.
+                nextStep: Check operation history.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '503':
+          description: A required service is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: DEPENDENCY_UNAVAILABLE
+                message: A required service is unavailable.
+                nextStep: Check status before continuing.
+                retryable: true
+                traceId: 00000000-0000-4000-8000-000000000001
+      x-actor: SIGNER
+      x-tier: H
+      x-boundary: single transaction plus durable observation when asynchronous
+      x-test: API-33
+      x-authority: issue or sign the proposer authorization for reserve
+      x-consumers:
+      - sdk.prepare
+      - web via SDK
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProposerAuthorizationRequest'
+            example:
+              digest: '0x0000000000000000000000000000000000000000000000000000000000000001'
   /api/v1/intents/{intentId}/submit:
     post:
       operationId: submit
@@ -30704,6 +30888,56 @@ paths:
       description: Advisory backtest; predicted is null when the evidence is weak.
 components:
   schemas:
+    ProposerAuthorizationRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - digest
+      properties:
+        digest:
+          $ref: '#/components/schemas/Hash'
+        signature:
+          type: string
+          description: Base64 ed25519 signature by the proposer over SHA-256 of the decoded preimage. Omit to get what to sign.
+    ProposerAuthorization:
+      type: object
+      additionalProperties: false
+      required:
+      - intentId
+      - digest
+      - proposer
+      - operator
+      - contract
+      - function
+      - preimage
+      - signatureExpirationLedger
+      - expiresAt
+      - signed
+      properties:
+        intentId:
+          $ref: '#/components/schemas/Id'
+        digest:
+          $ref: '#/components/schemas/Hash'
+        proposer:
+          type: string
+        operator:
+          type: string
+        contract:
+          type: string
+        function:
+          type: string
+          enum:
+          - reserve
+        preimage:
+          type: string
+          description: Base64 XDR HashIDPreimage (ENVELOPE_TYPE_SOROBAN_AUTHORIZATION).
+        signatureExpirationLedger:
+          type: integer
+          minimum: 0
+        expiresAt:
+          $ref: '#/components/schemas/Time'
+        signed:
+          type: boolean
     Id:
       type: string
       minLength: 1

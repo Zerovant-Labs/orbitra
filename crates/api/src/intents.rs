@@ -210,7 +210,7 @@ fn status_to_str(status: &Status) -> &'static str {
     }
 }
 
-fn check_intent_access<'a>(
+pub(crate) fn check_intent_access<'a>(
     s: &'a BackendStore,
     org_id: &str,
     intent_id: &str,
@@ -226,7 +226,7 @@ fn check_intent_access<'a>(
 }
 
 /// Authenticate a mutation of one intent and refuse a member narrowed on the intent's treasury (GOV-10).
-async fn auth_intent_mutation(
+pub(crate) async fn auth_intent_mutation(
     auth: &AuthState,
     backend: &BackendState,
     req: Request,
@@ -763,6 +763,7 @@ pub async fn create_intent(
                 funded_at_secs: None,
                 action_failed: false,
                 last_action_attempt: 0,
+                proposer_auth: None,
             },
         );
         push_intent_transition(
@@ -1407,19 +1408,26 @@ pub async fn prepare_intent(
                         {
                             return Err(state_conflict(trace_id));
                         }
-                        // The contract needs the proposer's signature too, so an operator
-                        // proposer is the source account and signs once.
-                        let signer = t_row
-                            .operators
-                            .iter()
-                            .find(|o| **o == agg.bound.proposer)
-                            .or_else(|| t_row.operators.first())
-                            .or_else(|| t_row.admins.first())
-                            .cloned()
-                            .unwrap_or_else(|| ctx.session.user.wallet.clone());
-                        if signer != agg.bound.proposer {
-                            return Err(ApiError::proposer_cannot_reserve(trace_id));
-                        }
+                        // The contract needs the proposer's signature too: an operator proposer
+                        // is the source account; any other proposer signs an auth entry.
+                        let signer = crate::proposer_auth::reserve_operator(
+                            &t_row.operators,
+                            &t_row.admins,
+                            &agg.bound.proposer,
+                        )
+                        .cloned()
+                        .unwrap_or_else(|| ctx.session.user.wallet.clone());
+                        let auth_entries = if signer == agg.bound.proposer {
+                            Vec::new()
+                        } else {
+                            crate::proposer_auth::reserve_auth_entries(
+                                agg,
+                                &t_row.treasury.contract,
+                                &signer,
+                                now,
+                            )
+                            .ok_or_else(|| ApiError::proposer_authorization_missing(trace_id))?
+                        };
                         require_authorization_fresh(&s, agg, now, false)
                             .map_err(|f| f.into_api(trace_id))?;
                         let quote = s
@@ -1433,18 +1441,20 @@ pub async fn prepare_intent(
                             agg.bound.clone(),
                             agg.intent.clone(),
                             quote,
+                            auth_entries,
                         )
                     };
                     let op_sc = crate::rails::encode_sc_address(&snap.1)
                         .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
                     let intent_sc = crate::rails::encode_bound_intent_scval(&snap.2)
                         .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
-                    let xdr = crate::rails::try_prepare_soroban_invoke_xdr(
+                    let xdr = crate::rails::try_prepare_soroban_invoke_with_auth(
                         &backend.config.rails.soroban_rpc_url,
                         &snap.1,
                         &snap.0,
                         "reserve",
                         &[op_sc, intent_sc],
+                        &snap.5,
                     )
                     .await
                     .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
@@ -1649,12 +1659,18 @@ pub async fn prepare_intent(
                         .cloned()
                         .unwrap_or_else(|| ctx.session.user.wallet.clone())
                 } else {
-                    t_row
-                        .operators
-                        .first()
-                        .or_else(|| t_row.admins.first())
-                        .cloned()
-                        .unwrap_or_else(|| ctx.session.user.wallet.clone())
+                    // The recorded signer must be the reserve envelope's source account.
+                    let proposer = match s.intents.get(intent_id) {
+                        Some(a) if body.phase == Phase::Reserve => a.bound.proposer.clone(),
+                        _ => String::new(),
+                    };
+                    crate::proposer_auth::reserve_operator(
+                        &t_row.operators,
+                        &t_row.admins,
+                        &proposer,
+                    )
+                    .cloned()
+                    .unwrap_or_else(|| ctx.session.user.wallet.clone())
                 }
             }
             NetworkId::Eip15511155111 => {
@@ -3395,6 +3411,7 @@ mod tests {
                         funded_at_secs: Some(now.saturating_sub(RECLAIM_TIMELOCK_SECS + 10)),
                         action_failed: true,
                         last_action_attempt: 0,
+                        proposer_auth: None,
                     },
                 );
             }
@@ -3874,6 +3891,7 @@ mod tests {
                     funded_at_secs: None,
                     action_failed: false,
                     last_action_attempt: 0,
+                    proposer_auth: None,
                 },
             );
         }
@@ -3956,6 +3974,200 @@ mod tests {
         let url = format!("{testnet}/api/v1/intents/{int_id}/prepare");
         let (status, txt) = post(&admin, url, 406, reserve).await;
         assert_eq!(status, 422, "reserve: {txt}");
-        assert!(txt.contains("not a treasury operator"), "reserve: {txt}");
+        assert!(txt.contains("has not signed"), "reserve: {txt}");
+
+        // D-079(c): the proposer signs an auth entry; the operator then reserves with exactly it.
+        use ed25519_dalek::Signer as _;
+        use stellar_xdr::curr::{Limits, ReadXdr, SorobanCredentials, TransactionEnvelope};
+        let agent_sk = ed25519_dalek::SigningKey::from_bytes(&[0x95u8; 32]);
+        let agent_g =
+            stellar_strkey::ed25519::PublicKey(agent_sk.verifying_key().to_bytes()).to_string();
+        {
+            let mut s = backend.store.write().unwrap();
+            let agg = s.intents.get_mut(&int_id).unwrap();
+            agg.bound.proposer = agent_g.clone();
+            let quote_id = agg.intent.quote_id.clone();
+            agg.approvals.insert(
+                user_id.clone(),
+                orbitra_rail_common::Approval {
+                    id: id(311),
+                    org_id: org_id.clone(),
+                    intent_id: int_id.clone(),
+                    user_id: user_id.clone(),
+                    digest: digest.clone(),
+                    expiry: format_utc_rfc3339(now + 600),
+                    state: orbitra_rail_common::ApprovalState::Approved,
+                },
+            );
+            s.policies.get_mut(&pol_id).unwrap().policy.rules.approvers = vec![admin_g.clone()];
+            let q = crate::treasury::QuoteRow {
+                row_no: s.alloc_row_no(),
+                quote_hash: format!("0x{}", "77".repeat(32)),
+                account_network: NetworkId::StellarTestnet,
+                quote: orbitra_rail_common::Quote {
+                    id: quote_id.clone(),
+                    org_id: org_id.clone(),
+                    treasury_id: tr_id.clone(),
+                    account_id: acc_id.clone(),
+                    route: RouteId::CctpStellarSepoliaUsdcV1,
+                    asset: STELLAR_USDC_ASSET_ID.to_owned(),
+                    gross: "1000000".to_owned(),
+                    beneficiary: beneficiary.to_owned(),
+                    action: Action::Transfer,
+                    destination_asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
+                    fee: "10000".to_owned(),
+                    fee_cap: "10000".to_owned(),
+                    native_asset: STELLAR_NATIVE_ASSET_ID.to_owned(),
+                    native_cap: "100000".to_owned(),
+                    minimum: "99000".to_owned(),
+                    expires_at: format_utc_rfc3339(now + 600),
+                    snapshot: format!("0x{}", "33".repeat(32)),
+                },
+            };
+            s.quotes.insert(quote_id, q.clone());
+            s.users.insert(
+                user_id.clone(),
+                User {
+                    id: user_id.clone(),
+                    org_id: org_id.clone(),
+                    wallet: admin_g.clone(),
+                    role: Role::Admin,
+                    enabled: true,
+                },
+            );
+            let pol_hash = s.policies[&pol_id].policy.digest.clone();
+            let agg = s.intents.get_mut(&int_id).unwrap();
+            agg.bound.quote_hash = parse_hex32(&q.quote_hash).unwrap();
+            agg.bound.policy_hash = parse_hex32(&pol_hash).unwrap();
+            agg.bound.minimum = q.quote.minimum.parse().unwrap();
+            agg.bound.fee_cap = q.quote.fee.parse().unwrap();
+            agg.bound.native_cap = q.quote.native_cap.parse().unwrap();
+            agg.bound.route = crate::treasury::route_code(&q.quote.route);
+            agg.bound.action = crate::treasury::action_code(&q.quote.action);
+            agg.bound.beneficiary = crate::treasury::parse_evm_bytes(&q.quote.beneficiary).unwrap();
+            agg.bound.grant_id = parse_hex32(&derive_scoped_hash(
+                b"ORBITRA/HUMAN_GRANT/1",
+                &[&agg.intent.proposer_id],
+            ))
+            .unwrap();
+        }
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let log = seen.clone();
+        let rpc = spawn_api(axum::Router::new().route(
+            "/",
+            axum::routing::post(move |body: String| {
+                let log = log.clone();
+                async move {
+                    let req: serde_json::Value = serde_json::from_str(&body).unwrap();
+                    let result = match req["method"].as_str().unwrap() {
+                        "getLatestLedger" => serde_json::json!({"sequence": 1000}),
+                        "getLedgerEntries" => serde_json::json!({"entries": [{"xdr": crate::auth::base64_encode(&[0u8; 56])}]}),
+                        _ => {
+                            let tx = req["params"]["transaction"].as_str().unwrap().to_owned();
+                            log.lock().unwrap().push(tx);
+                            serde_json::json!({
+                                "minResourceFee": "100",
+                                "transactionData": crate::auth::base64_encode(&[0u8; 32]),
+                                "results": [{"auth": []}],
+                            })
+                        }
+                    };
+                    serde_json::json!({"jsonrpc": "2.0", "id": 1, "result": result}).to_string()
+                }
+            }),
+        ))
+        .await;
+        let mut with_rpc = backend.clone();
+        with_rpc.config.rails.soroban_rpc_url = rpc;
+        let api = spawn_api(router_with_backend(auth.clone(), Some(with_rpc))).await;
+        let authz = format!("{api}/api/v1/intents/{int_id}/proposer-authorization");
+
+        let (status, txt) = post(
+            &admin,
+            authz.clone(),
+            500,
+            format!(r#"{{"digest":"{digest}"}}"#),
+        )
+        .await;
+        assert_eq!(status, 200, "issue: {txt}");
+        let issued: serde_json::Value = serde_json::from_str(&txt).unwrap();
+        assert_eq!(issued["signed"], false);
+        assert_eq!(issued["signatureExpirationLedger"], 1000 + 720);
+        let preimage = crate::auth::base64_decode(issued["preimage"].as_str().unwrap()).unwrap();
+        let signed = |sk: &ed25519_dalek::SigningKey| {
+            let sig = sk.sign(&crate::auth::sha256(&preimage)).to_bytes();
+            format!(
+                r#"{{"digest":"{digest}","signature":"{}"}}"#,
+                crate::auth::base64_encode(&sig)
+            )
+        };
+        // Another key, or another digest, is refused.
+        let (status, txt) = post(&admin, authz.clone(), 501, signed(&operator_sk)).await;
+        assert_eq!(status, 422, "wrong key: {txt}");
+        let other = format!(r#"{{"digest":"0x{}"}}"#, "07".repeat(32));
+        let (status, txt) = post(&admin, authz.clone(), 502, other).await;
+        assert_eq!(status, 409, "wrong digest: {txt}");
+
+        let (status, txt) = post(&admin, authz.clone(), 503, signed(&agent_sk)).await;
+        assert_eq!(status, 200, "sign: {txt}");
+        assert!(txt.contains(r#""signed":true"#), "sign: {txt}");
+
+        // A changed intent makes the stored signature useless.
+        let gross = {
+            let mut s = backend.store.write().unwrap();
+            let agg = s.intents.get_mut(&int_id).unwrap();
+            agg.bound.gross += 1;
+            assert!(
+                crate::proposer_auth::reserve_auth_entries(agg, contract, &admin_g, now).is_none()
+            );
+            agg.bound.gross -= 1;
+            assert!(
+                crate::proposer_auth::reserve_auth_entries(agg, contract, &admin_g, now).is_some()
+            );
+            assert!(
+                crate::proposer_auth::reserve_auth_entries(agg, contract, &agent_g, now).is_none()
+            );
+            assert!(crate::proposer_auth::reserve_auth_entries(
+                agg,
+                contract,
+                &admin_g,
+                now + 3600
+            )
+            .is_none());
+            agg.bound.gross
+        };
+        assert_eq!(gross, 1_000_000);
+
+        let reserve = format!(r#"{{"digest":"{digest}","phase":"RESERVE"}}"#);
+        let url = format!("{api}/api/v1/intents/{int_id}/prepare");
+        let (status, txt) = post(&admin, url, 504, reserve).await;
+        assert_eq!(status, 200, "reserve: {txt}");
+        let prepared: serde_json::Value = serde_json::from_str(&txt).unwrap();
+        assert_eq!(prepared["signer"], admin_g.as_str());
+        let unsigned = prepared["unsigned"].as_str().unwrap();
+        let TransactionEnvelope::Tx(v1) =
+            TransactionEnvelope::from_xdr_base64(unsigned, Limits::len(1 << 16)).unwrap()
+        else {
+            panic!("envelope");
+        };
+        let stellar_xdr::curr::OperationBody::InvokeHostFunction(op) = &v1.tx.operations[0].body
+        else {
+            panic!("operation");
+        };
+        assert_eq!(op.auth.len(), 2);
+        assert_eq!(op.auth[0].credentials, SorobanCredentials::SourceAccount);
+        assert!(matches!(
+            op.auth[1].credentials,
+            SorobanCredentials::Address(_)
+        ));
+        assert_eq!(op.auth[0].root_invocation, op.auth[1].root_invocation);
+        // The simulation enforced the same entries the operator is asked to sign.
+        let sim = seen.lock().unwrap().last().cloned().unwrap();
+        let TransactionEnvelope::Tx(sim) =
+            TransactionEnvelope::from_xdr_base64(&sim, Limits::len(1 << 16)).unwrap()
+        else {
+            panic!("sim envelope");
+        };
+        assert_eq!(sim.tx.operations[0].body, v1.tx.operations[0].body);
     }
 }

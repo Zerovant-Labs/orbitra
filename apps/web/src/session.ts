@@ -1036,6 +1036,19 @@ export class OrbitraSessionClient {
     return data;
   }
 
+  async proposerAuthorization(
+    intentId: string,
+    body: components["schemas"]["ProposerAuthorizationRequest"],
+    idempotencyKey?: string
+  ): Promise<components["schemas"]["ProposerAuthorization"]> {
+    const { data } = await this.requestJson<components["schemas"]["ProposerAuthorization"]>(
+      "POST",
+      `/api/v1/intents/${encodeURIComponent(intentId)}/proposer-authorization`,
+      { body, requiresCsrf: true, idempotencyKey }
+    );
+    return data;
+  }
+
   async submitPreparationTransaction(
     params: Submit & { idempotencyKey?: string }
   ): Promise<Ack> {

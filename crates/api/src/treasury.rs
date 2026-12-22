@@ -150,6 +150,8 @@ pub struct IntentAggregate {
     pub funded_at_secs: Option<u64>,
     pub action_failed: bool,
     pub last_action_attempt: u32,
+    /// D-079(c): the proposer's authorization for `reserve`, if one was requested.
+    pub proposer_auth: Option<crate::proposer_auth::ProposerAuth>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
