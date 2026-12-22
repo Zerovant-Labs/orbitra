@@ -743,3 +743,38 @@ mod receipt_verify {
         );
     }
 }
+
+mod agt02 {
+    use orbitra_agent::allowance::{enforce, view, Entry, HoldState};
+
+    fn e(amount: &str, at: u64, state: HoldState) -> Entry {
+        Entry { amount: amount.into(), at_secs: at, state }
+    }
+
+    #[test]
+    fn agt_02_rolling_allowance_cap_1000_with_990_leaves_10() {
+        let now = 100_000;
+        let v = view("1000", 86_400, now, &[e("990", now - 10, HoldState::Committed)]).unwrap();
+        assert_eq!(v.remaining, 10);
+        assert!(enforce(&v, "10").is_ok());
+        assert!(enforce(&v, "11").is_err());
+        assert!(enforce(&v, "0").is_err());
+    }
+
+    #[test]
+    fn agt_02_released_hold_restores_room_unresolved_stays_consumed() {
+        let now = 1_000_000;
+        // unresolved dispatch older than the window still counts; old committed rolls off.
+        let es = [
+            e("600", now - 90_000, HoldState::UnresolvedDispatch),
+            e("300", now - 90_000, HoldState::Committed),
+            e("200", now - 5, HoldState::Held),
+            e("100", now - 5, HoldState::Released),
+        ];
+        let v = view("1000", 86_400, now, &es).unwrap();
+        assert_eq!((v.consumed, v.remaining), (800, 200));
+        assert!(enforce(&v, "201").is_err());
+        assert!(enforce(&v, "200").is_ok());
+        assert!(view("1000", 86_400, now, &[e("01", now, HoldState::Held)]).is_err());
+    }
+}

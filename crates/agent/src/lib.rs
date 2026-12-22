@@ -1513,3 +1513,72 @@ mod tests {
 #[cfg(test)]
 #[path = "../../../tests/e07/E07-A.rs"]
 mod e07_a_tests;
+
+/// R4 AGT-02: per-agent rolling allowance, enforced before submit.
+pub mod allowance {
+    use super::{parse_amount, PlannerError};
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum HoldState {
+        Committed,
+        Held,
+        /// Dispatch outcome unknown: stays consumed regardless of window age.
+        UnresolvedDispatch,
+        /// Unused hold given back: frees room.
+        Released,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct Entry {
+        pub amount: String,
+        pub at_secs: u64,
+        pub state: HoldState,
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub struct AllowanceView {
+        pub cap: u128,
+        pub consumed: u128,
+        pub remaining: u128,
+    }
+
+    pub fn view(
+        cap: &str,
+        window_secs: u64,
+        now_secs: u64,
+        entries: &[Entry],
+    ) -> Result<AllowanceView, PlannerError> {
+        let cap = parse_amount(cap, "allowance.cap")?;
+        let mut consumed: u128 = 0;
+        for e in entries {
+            let in_window = e.at_secs <= now_secs && now_secs - e.at_secs < window_secs;
+            let counts = match e.state {
+                HoldState::Released => false,
+                HoldState::UnresolvedDispatch => true,
+                HoldState::Committed | HoldState::Held => in_window,
+            };
+            if counts {
+                consumed = consumed
+                    .checked_add(parse_amount(&e.amount, "allowance.entry")?)
+                    .ok_or_else(|| PlannerError::invalid_amount("Allowance sum overflow."))?;
+            }
+        }
+        Ok(AllowanceView {
+            cap,
+            consumed,
+            remaining: cap.saturating_sub(consumed),
+        })
+    }
+
+    /// Fails closed when `amount` exceeds the remaining allowance.
+    pub fn enforce(view: &AllowanceView, amount: &str) -> Result<(), PlannerError> {
+        let amount = parse_amount(amount, "allowance.amount")?;
+        if amount == 0 || amount > view.remaining {
+            return Err(PlannerError::policy_denied(format!(
+                "Agent allowance exceeded: requested {amount}, remaining {}.",
+                view.remaining
+            )));
+        }
+        Ok(())
+    }
+}

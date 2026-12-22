@@ -1,0 +1,10 @@
+{
+  "mode": "LOCAL",
+  "generation": 1,
+  "case": "AGT-02",
+  "result": "PASS (local sim)",
+  "test": "agt_02_rolling_allowance_cap_1000_with_990_leaves_10,agt_02_released_hold_restores_room_unresolved_stays_consumed",
+  "expected": "cap 1000 with 990 committed leaves 10; 11 rejected; released hold restores room; unresolved dispatch stays consumed",
+  "actual": "matches; run via cargo test -p orbitra-sdk --test e07_suite",
+  "note": "Local unit evidence only; no live proof."
+}

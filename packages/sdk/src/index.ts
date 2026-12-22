@@ -2090,3 +2090,17 @@ export async function recheckReceipt(b: ReceiptBundle, endpoints: readonly strin
   else outcome = "PENDING";
   return { outcome, endpoints: results };
 }
+
+/** Pre-submit allowance guard (AGT-02). Mirrors orbitra_agent::allowance::enforce; atomic-unit strings. */
+export function remainingAllowance(cap: string, consumed: string): string {
+  const c = BigInt(cap);
+  const u = BigInt(consumed);
+  return (u >= c ? 0n : c - u).toString();
+}
+
+export function assertWithinAllowance(remaining: string, amount: string): void {
+  const a = BigInt(amount);
+  if (a <= 0n || a > BigInt(remaining)) {
+    throw new Error(`Agent allowance exceeded: requested ${amount}, remaining ${remaining}.`);
+  }
+}
