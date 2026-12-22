@@ -57,6 +57,8 @@ C2:
 - CHANGELOG.md
 - CONTRIBUTING.md
 - SECURITY.md
+- .gitleaksignore
+- evidence/proof-matrix.json
 - crates/domain/**
 - contracts/stellar/treasury-policy/**
 - contracts/external/authorization/**
