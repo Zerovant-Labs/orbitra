@@ -3,6 +3,8 @@ pub mod auth_r3;
 pub mod b01;
 pub mod b02;
 pub mod b03;
+pub mod b05;
+pub mod b06;
 pub mod b07;
 pub mod b08;
 pub mod c04;
@@ -2710,6 +2712,7 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .merge(b01::router())
         .merge(b02::router())
         .merge(b03::routes())
+        .merge(b05::router().merge(b06::router()))
         .merge(b07::routes())
         .merge(b08::routes())
         .merge(c04::routes())
