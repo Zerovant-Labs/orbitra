@@ -150,6 +150,8 @@ export async function startStack() {
       ORBITRA_LZ_SCAN_URL: dead,
       ORBITRA_AXELARSCAN_URL: dead,
       ORBITRA_LIVE_CAPABILITY_PROBE: "0",
+      ORBITRA_VAULT_EVM: `0x${"11".repeat(20)}`,
+      ORBITRA_REFERENCE_DEPOSIT_EVM: `0x${"22".repeat(20)}`,
     };
     let api = null;
     const startApi = async () => {

@@ -79,7 +79,7 @@ impl Default for ApiRailConfig {
     fn default() -> Self {
         let mut vault_evm = DEFAULT_LOCAL_VAULT_EVM;
         if let Ok(raw) = std::env::var("ORBITRA_VAULT_EVM") {
-            if let Some(parsed) = parse_evm_bytes(raw.trim()) {
+            if let Some(parsed) = env_evm_bytes(&raw) {
                 if parsed != [0u8; 20] {
                     vault_evm = parsed;
                 }
@@ -96,7 +96,7 @@ impl Default for ApiRailConfig {
             .unwrap_or_else(|| DEFAULT_LZ_ENDPOINT_STELLAR.to_owned());
         let lz_sepolia_oft = std::env::var("ORBITRA_LZ_SEPOLIA_OFT")
             .ok()
-            .and_then(|v| parse_evm_bytes(v.trim()))
+            .and_then(|v| env_evm_bytes(&v))
             .unwrap_or([0u8; 20]);
         let axelar_its_gateway = std::env::var("ORBITRA_AXELAR_ITS_CONTRACT")
             .ok()
@@ -112,11 +112,7 @@ impl Default for ApiRailConfig {
                 .ok()
                 .and_then(|v| axelar_parse_hex32(v.trim()).ok())
         };
-        let env20 = |k: &str| {
-            std::env::var(k)
-                .ok()
-                .and_then(|v| parse_evm_bytes(v.trim()))
-        };
+        let env20 = |k: &str| std::env::var(k).ok().and_then(|v| env_evm_bytes(&v));
         let axelar_epoch = env32("ORBITRA_AXELAR_EPOCH").unwrap_or([0u8; 32]);
         let axelar_registration = match (
             env32("ORBITRA_AXELAR_SALT"),
@@ -214,6 +210,56 @@ impl Default for ApiRailConfig {
             r3_default_rails,
         }
     }
+}
+
+/// Operators paste checksummed addresses; the wire parser accepts lowercase only.
+fn env_evm_bytes(raw: &str) -> Option<[u8; 20]> {
+    parse_evm_bytes(&raw.trim().to_ascii_lowercase())
+}
+
+/// TESTNET startup gate: `ApiRailConfig::default` replaces an unreadable value with a fixture or
+/// zero, so a missing or malformed one must stop the process instead.
+pub fn check_testnet_env(get: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
+    let set = |k: &str| get(k).filter(|v| !v.trim().is_empty());
+    let evm = |k: &str, v: &str| match env_evm_bytes(v) {
+        Some(a) if a != [0u8; 20] => Ok(()),
+        _ => Err(format!("{k} is not a non-zero EVM address")),
+    };
+    for k in ["ORBITRA_VAULT_EVM", "ORBITRA_REFERENCE_DEPOSIT_EVM"] {
+        evm(
+            k,
+            &set(k).ok_or_else(|| format!("{k} is required in TESTNET mode"))?,
+        )?;
+    }
+    for k in [
+        "ORBITRA_LZ_SEPOLIA_OFT",
+        "ORBITRA_AXELAR_SEPOLIA_TOKEN",
+        "ORBITRA_AXELAR_SEPOLIA_MANAGER",
+    ] {
+        if let Some(v) = set(k) {
+            evm(k, &v)?;
+        }
+    }
+    for k in [
+        "ORBITRA_AXELAR_TOKEN_ID",
+        "ORBITRA_AXELAR_EPOCH",
+        "ORBITRA_AXELAR_SALT",
+        "ORBITRA_AXELAR_STELLAR_TOKEN",
+        "ORBITRA_AXELAR_STELLAR_MANAGER",
+    ] {
+        if set(k).is_some_and(|v| axelar_parse_hex32(v.trim()).is_err()) {
+            return Err(format!("{k} is not a 32-byte hex value"));
+        }
+    }
+    let k = "ORBITRA_R3_POLICY_WASM_HASH";
+    if set(k).is_some_and(|v| {
+        let v = v.trim();
+        let raw = v.strip_prefix("0x").unwrap_or(v);
+        raw.len() != 64 || !raw.bytes().all(|b| b.is_ascii_hexdigit())
+    }) {
+        return Err(format!("{k} is not a 32-byte hex value"));
+    }
+    Ok(())
 }
 
 pub fn route_id_str(route: &RouteId) -> &'static str {
@@ -3487,5 +3533,28 @@ mod tests {
         for cap in caps {
             assert!(!cap.available, "{:?} {}", cap.route, cap.reason);
         }
+    }
+
+    #[test]
+    fn testnet_env_rejects_missing_or_malformed_addresses() {
+        let checksummed = "0x9187D2ceF1e74640b5DfDbEC708239B60f9267B3";
+        let env = |vault: &'static str, oft: &'static str| {
+            move |k: &str| match k {
+                "ORBITRA_VAULT_EVM" => Some(vault.to_owned()),
+                "ORBITRA_REFERENCE_DEPOSIT_EVM" => Some(checksummed.to_owned()),
+                "ORBITRA_LZ_SEPOLIA_OFT" => Some(oft.to_owned()),
+                _ => None,
+            }
+        };
+        assert_eq!(
+            check_testnet_env(&env("0x9187D2ceF1e74640b5DfDbEC708239B60f9267B3", "")),
+            Ok(())
+        );
+        assert!(env_evm_bytes(checksummed).is_some());
+        assert!(check_testnet_env(&env("", "")).is_err());
+        assert!(check_testnet_env(&env("0x1234", "")).is_err());
+        assert!(
+            check_testnet_env(&env("0x9187D2ceF1e74640b5DfDbEC708239B60f9267B3", "nope")).is_err()
+        );
     }
 }
