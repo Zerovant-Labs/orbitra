@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { SCREEN_STATES, useTreasury, type ActionGuardResult } from "../../client";
 import { R3FundingWizard } from "../../components/r3-funding-wizard";
+import { TreasurySetup } from "../../components/treasury-setup";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { StatusNotice, Button, ButtonLink, Card, CardHead, Chain, Icon, Kv, Pill } from "../primitives";
 
@@ -176,6 +177,8 @@ export function TreasuriesView() {
             </div>
           </Card>
         </div>
+
+        <TreasurySetup />
 
         <R3FundingWizard />
 
