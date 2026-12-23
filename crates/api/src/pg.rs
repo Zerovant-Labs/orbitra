@@ -2540,10 +2540,12 @@ impl PgStore {
 
             for rc in &agg.recovery_claims {
                 let state = enum_to_db_str(&rc.state)?;
+                // Closed claims are final; the indexer closes them behind this memory copy.
                 sqlx::query(
                     "INSERT INTO orb_recovery_claim (id, org_id, receipt_id, beneficiary, asset, funded, remaining, state) \
                      VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::numeric(38,0), $7::numeric(38,0), $8) \
-                     ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, remaining = EXCLUDED.remaining",
+                     ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, remaining = EXCLUDED.remaining \
+                     WHERE orb_recovery_claim.state NOT IN ('SPENT', 'RECLAIMED')",
                 )
                 .bind(&rc.id)
                 .bind(&rc.org_id)
@@ -5608,6 +5610,27 @@ mod tests {
             .verify_rls_isolation(org_b, org_a)
             .await
             .expect("rls b->a"));
+
+        // A sync from stale memory must not revert a claim the indexer has closed.
+        for closed in ["SPENT", "RECLAIMED"] {
+            sqlx::query(
+                "UPDATE orb_recovery_claim SET state = $2, remaining = 0 WHERE id = $1::uuid",
+            )
+            .bind(clm_a)
+            .bind(closed)
+            .execute(&pg.pool)
+            .await
+            .expect("indexer closes claim");
+            pg.sync_from_backend(&backend).await.expect("stale sync");
+            let got: String = sqlx::query_scalar(
+                "SELECT state || ' ' || remaining::text FROM orb_recovery_claim WHERE id = $1::uuid",
+            )
+            .bind(clm_a)
+            .fetch_one(&pg.pool)
+            .await
+            .expect("read claim");
+            assert_eq!(got, format!("{closed} 0"));
+        }
 
         // Drop in-memory state and recover completely from PostgreSQL
         let proposer_auth = backend.store.read().unwrap().intents[int_a]
