@@ -1,0 +1,4 @@
+{"contract":"ReferenceDeposit","state":"submitting","expected":"0xF768D4d5A9A8AA353E609a10B848bAe868eC13B8"}
+{"contract":"ReferenceDeposit","state":"submitted","deployer":"0x06408059F448f2d12Ad66e95E17d1411C34be296","deployedTo":"0xF768D4d5A9A8AA353E609a10B848bAe868eC13B8","transactionHash":"0xd17057a42a017278d24643195c0bb918d61fc3f422d5f8196ccf2f7cc7688d36"}
+{"contract":"OrbitraVault","state":"submitting","expected":"0x9187D2ceF1e74640b5DfDbEC708239B60f9267B3"}
+{"contract":"OrbitraVault","state":"submitted","deployer":"0x06408059F448f2d12Ad66e95E17d1411C34be296","deployedTo":"0x9187D2ceF1e74640b5DfDbEC708239B60f9267B3","transactionHash":"0xcfdac94441ac34826f06a00c97baabd8079bad1eab4d2a348d48cc86f9144a6e"}
