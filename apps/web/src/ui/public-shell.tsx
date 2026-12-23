@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CommandMenu, openCommandMenu, type CommandSection } from "./command-menu";
 import { Icon, Pill } from "./home/icon";
 import {  EthMark, StellarMark } from "./home/orbit-art";
+import "./public.css";
 import { ThemeDial } from "./theme-dial";
 
 export interface PublicShellProps {

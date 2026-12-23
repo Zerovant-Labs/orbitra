@@ -47,7 +47,7 @@ export function RouteTable({
         <h3>Directed route matrix</h3>
         {testnet ? <Pill tone="success">Testnet proof records</Pill> : null}
       </div>
-      <div className="table-scroll" tabIndex={0} role="region" aria-label="Directed route capabilities">
+      <div className="table-scroll stack-mobile" tabIndex={0} role="region" aria-label="Directed route capabilities">
         <table>
           <thead>
             <tr>
@@ -63,7 +63,7 @@ export function RouteTable({
               const ev = evidence[r.id];
               return (
                 <tr key={r.id}>
-                  <td>
+                  <td data-label="Provider / asset">
                     <div className="flex">
                       <Coin symbol={r.symbol} />
                       <div>
@@ -74,17 +74,17 @@ export function RouteTable({
                       </div>
                     </div>
                   </td>
-                  <td>
+                  <td data-label="Direction">
                     <span className="flex" style={{ gap: 8, flexWrap: "nowrap", whiteSpace: "nowrap" }}>
                       <ChainBadge name={r.from} />
                       <Icon name="arrow" size={15} />
                       <ChainBadge name={r.to} />
                     </span>
                   </td>
-                  <td>{r.op}</td>
-                  <td>{r.precision}</td>
-                  <td>{r.recovery}</td>
-                  <td>
+                  <td data-label="Operation">{r.op}</td>
+                  <td data-label="Precision">{r.precision}</td>
+                  <td data-label="Recovery">{r.recovery}</td>
+                  <td data-label="Evidence">
                     {ev ? <Pill tone={ev.tone}>{ev.label}</Pill> : null}{" "}
                     <Link href={r.doc} className="textlink">
                       Source <Icon name="external" size={13} />
@@ -97,44 +97,6 @@ export function RouteTable({
         </table>
       </div>
     </Card>
-  );
-}
-
-export function Permissions() {
-  const rows: string[][] = [
-    ["Delegated agent", "\u2014", "\u2713", "\u2014", "\u2014"],
-    ["Treasury admin", "\u2713", "\u2014", "\u2713", "\u2014"],
-    ["Finance operator", "\u2014", "\u2014", "\u2014", "\u2713"],
-  ];
-  return (
-    <div className="table-scroll" tabIndex={0} role="region" aria-label="Role permissions">
-      <table>
-        <thead>
-          <tr>
-            {["Role", "Set policy", "Propose", "Approve digest", "Dispatch"].map((h) => (
-              <th key={h} scope="col">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row[0]}>
-              {row.map((x, i) => (
-                <td key={i}>
-                  {i === 0 ? (
-                    <b>{x}</b>
-                  ) : (
-                    <span className={x === "\u2713" ? "checkdot" : "crossdot"}>{x}</span>
-                  )}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }
 
