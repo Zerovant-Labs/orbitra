@@ -297,6 +297,11 @@ export function clearPendingIntentSnapshot(
   storage?.removeItem(PENDING_INTENT_STORAGE_KEY);
 }
 
+/** The API accepts only lowercase EVM addresses; wallets and explorers show the checksummed form. */
+export function lowercaseEvmAddress(_key: string, value: unknown): unknown {
+  return typeof value === "string" && /^0x[0-9a-fA-F]{40}$/.test(value) ? value.toLowerCase() : value;
+}
+
 export class OrbitraSessionClient {
   readonly #baseUrl: URL;
   readonly #fetchFn: typeof globalThis.fetch;
@@ -409,7 +414,7 @@ export class OrbitraSessionClient {
       response = await this.#fetchFn(target.toString(), {
         method,
         headers,
-        body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
+        body: options?.body !== undefined ? JSON.stringify(options.body, lowercaseEvmAddress) : undefined,
         credentials: "include",
       });
     } catch {
