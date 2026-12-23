@@ -1096,8 +1096,9 @@ describe("E08-C (ORB-REQ-031 / INV-031 / T-031) - Wallet, Session, Confirm & Liv
 
     assert.match(controlsSource, /WalletConfirmationDialog/);
     assert.match(controlsSource, /WorkspaceConfirmationHost/);
-    assert.match(controlsSource, /connectBrowserWallet/);
-    assert.match(controlsSource, /verifyWalletSession/);
+    const onboardingSource = fs.readFileSync(path.join(WEB_DIR, "src/ui/views/onboarding.tsx"), "utf8");
+    assert.match(onboardingSource, /connectBrowserWallet/);
+    assert.match(onboardingSource, /verifyWalletSession/);
     assert.match(clientSource, /OrbitraSessionClient/);
     assert.match(clientSource, /connectStellarWallet/);
     assert.match(clientSource, /connectEvmWallet/);

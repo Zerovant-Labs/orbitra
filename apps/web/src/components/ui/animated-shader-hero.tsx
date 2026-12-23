@@ -270,12 +270,7 @@ function useSmokeAndEmbers(light: HeroLight) {
       bgCanvas.height = Math.max(1, H);
       const bg = bgCanvas.getContext("2d");
       if (!bg) return;
-      if (theme.isLight) {
-        bg.fillStyle = theme.base;
-        bg.fillRect(0, 0, W, H);
-      } else {
-        bg.clearRect(0, 0, W, H);
-      }
+      bg.clearRect(0, 0, W, H); // transparent, so the page column rails show through
       const r = Math.max(1, W * 0.85);
       const g = bg.createRadialGradient(
         W * (theme.isLight ? 0.7 : 0.68),
@@ -386,12 +381,7 @@ function useSmokeAndEmbers(light: HeroLight) {
 
         ctx.globalCompositeOperation = "source-over";
         ctx.globalAlpha = 1;
-        if (theme.isLight) {
-          ctx.fillStyle = theme.base;
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-        } else {
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-        }
+        ctx.clearRect(0, 0, canvas.width, canvas.height); // transparent, so the page column rails show through
         ctx.drawImage(bgCanvas, 0, 0, canvas.width, canvas.height);
 
         // 120 glowing, fluttering, twinkling fireflies using ONLY cached sprites (zero gradient allocs!)
