@@ -28,3 +28,17 @@ export async function probe(path: string, fetcher: typeof fetch = fetch): Promis
   if (body.status === "DEGRADED") return result("DEGRADED", `HTTP ${res.status} reports DEGRADED`, body.checkedAt);
   return result("UNKNOWN", `HTTP ${res.status} ${body.code ?? body.status ?? "without a status field"}`, body.checkedAt);
 }
+
+const NOT_PUBLISHED = "Not published by this API";
+
+/** Per-route status fields. The public API sends no per-route lag, incident, transfer time or proof revision. */
+export function routeFields(observedReason: string | null, readiness: ProbeStatus): [string, string][] {
+  return [
+    ["Route report", observedReason ?? "Unknown: no fresh route observation"],
+    ["Service readiness (all routes)", readiness],
+    ["Finality lag", NOT_PUBLISHED],
+    ["Incident", NOT_PUBLISHED],
+    ["Last successful transfer", NOT_PUBLISHED],
+    ["Proof revision", NOT_PUBLISHED],
+  ];
+}
