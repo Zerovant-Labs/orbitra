@@ -36,6 +36,8 @@ A `RECOVERABLE` claim can be retried with `execute` (next attempt number) or rec
 - Who pays: the beneficiary pays Sepolia gas for `execute` and `reclaim`.
 - Not guaranteed: settlement time, provider liveness, or any recovery outside the vault.
 
+A later run on new contracts (2026-12-23, CLI) also rejected a 2 USDC deposit and reclaimed it: [record](../evidence/e01/testnet/cctp-live.md). The 24h timeout path has no live proof.
+
 ## Live example (`L04`)
 
 `2.0000000 USDC` dispatched; the Sepolia deposit exceeded `ReferenceDeposit` capacity, so `execute` was rejected into `RECOVERABLE`, then the beneficiary reclaimed it.

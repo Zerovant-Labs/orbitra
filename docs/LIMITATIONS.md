@@ -4,7 +4,7 @@ Orbitra is an unaudited prototype built for cross-chain treasury workflows betwe
 
 ## 1. Live Testnet Deployment and Verification Boundary (`TESTNET` vs `LOCAL`)
 
-- **Live TESTNET instance (`ORBITRA_MODE=TESTNET`):** Public deployment is running at [orbitra.zerovant-labs.tech](https://orbitra.zerovant-labs.tech) (`orbitra.79-137-204-191.nip.io` 301-redirects here) with `orbitra-api`, `orbitra-web`, `orbitra-indexer`, and PostgreSQL 17 configured against `config/testnet.manifest.json`.
+- **Live TESTNET instance (`ORBITRA_MODE=TESTNET`, R2.1 contracts below; newer revisions not verified there):** Public deployment is running at [orbitra.zerovant-labs.tech](https://orbitra.zerovant-labs.tech) (`orbitra.79-137-204-191.nip.io` 301-redirects here) with `orbitra-api`, `orbitra-web`, `orbitra-indexer`, and PostgreSQL 17 configured against `config/testnet.manifest.json`.
 - **Deployed Testnet Contracts:**
   - Soroban `TreasuryPolicy`: [`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`](https://stellar.expert/explorer/testnet/contract/CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ) (`pin_wasm` WASM hash `3bfa1d035fdb423c7beae3bd88b54ce5c903a102e8b2b8b06e74669624954a4f`, in-place upgrade [`f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2`](https://stellar.expert/explorer/testnet/tx/f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2), `set_rails` [`e78ed10bd70f8cc90e0e72dc93ddd599af7a0b661ce499c5620852e958f948b2`](https://stellar.expert/explorer/testnet/tx/e78ed10bd70f8cc90e0e72dc93ddd599af7a0b661ce499c5620852e958f948b2))
   - Soroban `RailCctp`: [`CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T`](https://stellar.expert/explorer/testnet/contract/CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T)
@@ -41,7 +41,15 @@ Orbitra is an unaudited prototype built for cross-chain treasury workflows betwe
 
 ## 4. R4 Local Work
 
-R4 code is not released, has no feature-level live proof and has no independent review. Only `TreasuryPolicy` contracts were deployed to testnet ([version matrix](VERSIONS.md), [records](../evidence/e01/testnet/deployment.md)). An [upgrade and rollback rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md) used one admin key and an instance with no activated policy, holds or claims. The Sepolia deployer has no gas, so nothing was deployed there. Per-area gaps are in the [Roadmap](ROADMAP.md). Cross-cutting limits:
+R4 code is not released and has no independent review. Testnet records are limited ([version matrix](VERSIONS.md)):
+
+- One CCTP round trip between Stellar testnet and Sepolia on 2026-12-23 (source `5567fe0`) with new contracts ([record](../evidence/e01/testnet/cctp-live.md)): 1 USDC executed and withdrawn, 2 USDC rejected for capacity and reclaimed, 2 USDC sent back to Stellar. Refusals were simulations only.
+- Contracts were driven by CLI. The API, indexer and web app were not in the run. `config/testnet.manifest.json` still names the R2.1 contracts.
+- Admin and operator are single local keys (1-of-1).
+- Not proven: LayerZero, Axelar, fast finality, a non-zero CCTP fee, the 24h timeout reclaim, pause during flight.
+- An [upgrade and rollback rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md) used one admin key and an instance with no activated policy, holds or claims.
+
+Per-area gaps are in the [Roadmap](ROADMAP.md). Cross-cutting limits:
 
 - No example has run on a clean host. Sandbox isolation is not verified.
 - The indexer opens a recovery claim from the vault's finalized `Rejected` event, or, for the 24h timeout, from `claims(digest)` at the finalized block. A finalized `Applied` event whose amount equals the received amount moves the intent to `COMPLETED` (`55440ee`). A reclaim sent outside the app leaves the intent `RECEIVED`. Not run against a live chain, and the API reclaim gate was not run end to end.
@@ -52,7 +60,7 @@ R4 code is not released, has no feature-level live proof and has no independent 
 
 ## 5. Audit finding dispositions
 
-Source: a static read of `AUD-01` to `AUD-42` on 2026-12-23, plus the fixes merged on `work/testnet-completion` (PR 42, not merged to `main`). The read ran no tests and is not an independent review. "Fixed" means fixed in branch code, not deployed.
+Source: a static read of `AUD-01` to `AUD-42` on 2026-12-23, plus the fixes merged into `main` by PR 42 and PR 43. The read ran no tests and is not an independent review. "Fixed" means fixed on `main`, not verified on a deployed instance.
 
 | ID | Severity | Status | Note |
 | :--- | :--- | :--- | :--- |

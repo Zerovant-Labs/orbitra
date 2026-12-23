@@ -8,7 +8,8 @@ This guide walks through the ten workflows Orbitra demonstrates on Stellar Testn
 - [Explore the public testnet app](https://orbitra.zerovant-labs.tech/app) and [service status](https://orbitra.zerovant-labs.tech/status). Wallet-gated writes require authorized, funded testnet identities.
 - For a short review, compare [L03](#5-successful-outbound-usdc-settlement-l03) with [L04](#7-recoverable-destination-action-and-authorized-reclaim-l04), then inspect the [policy example](TREASURY_POLICIES.md#example-configuration) and [route matrix](SUPPORTED_ROUTES.md).
 
-On branch `work/testnet-completion` only (PR 42, not yet on the public app):
+Merged into `main` (PR 42); not verified on the public app. A newer CLI-driven CCTP round trip is recorded in [cctp-live.md](../evidence/e01/testnet/cctp-live.md).
+
 
 - `/judge`: Quick Preview. No wallet and no network writes. A guided invoice journey (cap denial, two approvals, capacity rejection, retry or reclaim, replay refusal), all labeled SIMULATED, plus a historical panel with the real L03 and L04 hashes.
 - `/verify`: offline integrity check of an uploaded receipt bundle. It does not prove issuer, transfer or finality.

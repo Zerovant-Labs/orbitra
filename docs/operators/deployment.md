@@ -22,6 +22,8 @@ Public deployment requires signed manifest checksums, separate secret mounts (`0
 
 The indexer reads its chain settings from `ORBITRA_SOROBAN_RPC_URL`, `ORBITRA_SEPOLIA_RPC_URL`, `ORBITRA_IRIS_URL`, `ORBITRA_VAULT_EVM`, `ORBITRA_REFERENCE_DEPOSIT_EVM`, and the `ORBITRA_LZ_*` and `ORBITRA_AXELAR_*` variables.
 
+In `TESTNET`, run the indexer with both RPC URLs. It writes the USDC balance observations that policy checks require. Without a fresh observation, a USDC intent is denied with `BALANCE_STALE`. A newly linked account is denied until its first observation.
+
 ## Expected result
 
 Server and browser modes match and release integrity check passes before any route is enabled.

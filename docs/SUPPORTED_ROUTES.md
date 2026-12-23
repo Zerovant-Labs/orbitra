@@ -43,9 +43,9 @@ Each policy governs one source asset, so the `routes` list of a policy only make
 
 ## Current revision (R4 and later)
 
-No route has a proof at the current revision. The only R4 testnet records are policy-only: a [deployment and pause check](../evidence/e01/testnet/deployment.md) and an [upgrade and rollback rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md). No rail contract, Sepolia contract or transfer exists for them.
+Both CCTP routes have a proof from one CCTP round trip between Stellar testnet and Sepolia on 2026-12-23 (source `5567fe0`): [record](../evidence/e01/testnet/cctp-live.md). New contracts were driven by CLI; the API, indexer and web app were not in the run. LayerZero and Axelar have no proof at the current revision. The `LIVE_VERIFIED` status above and `config/testnet.manifest.json` still refer to the R2.1 contracts.
 
-In branch code, CCTP and OFT outbound minimums are signed in 6-decimal message units and a changed preparation digest is refused (`AUD-29`, `AUD-30`; [dispositions](LIMITATIONS.md#5-audit-finding-dispositions)). The inbound CCTP quote minimum is in 7-decimal Stellar units (`e4b2096`). None of this is deployed or proven on testnet.
+On `main`, CCTP and OFT outbound minimums are signed in 6-decimal message units and a changed preparation digest is refused (`AUD-29`, `AUD-30`; [dispositions](LIMITATIONS.md#5-audit-finding-dispositions)). The inbound CCTP quote minimum is in 7-decimal Stellar units (`e4b2096`). The CLI run did not exercise this API code; none of it is proven on a deployed instance.
 
 ## Known documentation inconsistency
 
