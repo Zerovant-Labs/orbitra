@@ -1,6 +1,6 @@
 # /app route coverage (FIX-09)
 
-UI control, SDK or client call, endpoint and handler for each `/app` route, at source `88cbf06`.
+UI control, SDK or client call, endpoint and handler for each `/app` route, at source `4c92b5a`.
 
 ## Result
 
@@ -20,17 +20,17 @@ Two calls use `fetch` directly and were checked by hand:
 
 | Call | At | Endpoint | Handler |
 |---|---|---|---|
-| `invoiceService.upload` | src/client.ts:4857 | `POST /api/v1/treasuries/{id}/attachments` | crates/api/src/main.rs:2659 |
-| `verifyPublicShare` (`/app/audit`, src/ui/views/audit.tsx:153) | src/client.ts:5375 | `POST /api/v1/public/receipts/{id}/verify` | crates/api/src/main.rs:2677 |
+| `invoiceService.upload` | src/client.ts:4850 | `POST /api/v1/treasuries/{id}/attachments` | crates/api/src/main.rs:2660 |
+| `verifyPublicShare` (`/app/audit`, src/ui/views/audit.tsx:153) | src/client.ts:5368 | `POST /api/v1/public/receipts/{id}/verify` | crates/api/src/main.rs:2678 |
 
 ## `/app/accounts`
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| handleLinkAccount | ui/views/accounts.tsx:391 | `linkAccountAddressAsync` | ui/views/accounts.tsx:201 | `POST /api/v1/treasuries/{id}/accounts` | `link_account` crates/api/src/main.rs:2570 |
-| handleLinkAccount | ui/views/accounts.tsx:391 | `linkAccountAddressAsync` | ui/views/accounts.tsx:201 | `POST /api/v1/treasuries/{id}/accounts/challenge` | `link_account_challenge` crates/api/src/main.rs:2574 |
-| Unlink account | ui/views/accounts.tsx:287 | `unlinkAccountAddress` | ui/views/accounts.tsx:233 | `DELETE /api/v1/treasuries/{id}/accounts/{id}` | `unlink_account` crates/api/src/main.rs:2578 |
-| (page load) | ui/views/environment-values.ts:29 | `requestJson` | ui/views/environment-values.ts:29 | `GET /api/v1/assets` | `assets` crates/api/src/main.rs:2527 |
+| handleLinkAccount | ui/views/accounts.tsx:391 | `linkAccountAddressAsync` | ui/views/accounts.tsx:201 | `POST /api/v1/treasuries/{id}/accounts` | `link_account` crates/api/src/main.rs:2571 |
+| handleLinkAccount | ui/views/accounts.tsx:391 | `linkAccountAddressAsync` | ui/views/accounts.tsx:201 | `POST /api/v1/treasuries/{id}/accounts/challenge` | `link_account_challenge` crates/api/src/main.rs:2575 |
+| Unlink account | ui/views/accounts.tsx:287 | `unlinkAccountAddress` | ui/views/accounts.tsx:233 | `DELETE /api/v1/treasuries/{id}/accounts/{id}` | `unlink_account` crates/api/src/main.rs:2579 |
+| (page load) | ui/views/environment-values.ts:29 | `requestJson` | ui/views/environment-values.ts:29 | `GET /api/v1/assets` | `assets` crates/api/src/main.rs:2528 |
 
 ## `/app/agent-tools`
 
@@ -43,25 +43,25 @@ Two calls use `fetch` directly and were checked by hand:
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| Revoke | ui/views/agents.tsx:118 | `revokeDelegation` | ui/views/agents.tsx:118 | `POST /api/v1/treasuries/{id}/delegations/{id}/revoke` | `revoke_delegation` crates/api/src/main.rs:2610 |
-| Revoke access | ui/views/agents.tsx:159 | `revokeDelegation` | ui/views/agents.tsx:159 | `POST /api/v1/treasuries/{id}/delegations/{id}/revoke` | `revoke_delegation` crates/api/src/main.rs:2610 |
-| (inline handler) | ui/views/agents.tsx:201 | `generateAgentProposal` | ui/views/agents.tsx:204 | `POST /api/v1/treasuries/{id}/agent-proposals` | `propose_plan` crates/api/src/main.rs:2706 |
-| (page code) | ui/views/agents.tsx:260 | `grantDelegation` | ui/views/agents.tsx:260 | `POST /api/v1/treasuries/{id}/delegations` | `create_delegation` crates/api/src/main.rs:2606 |
-| (page load) | ui/views/environment-values.ts:29 | `requestJson` | ui/views/environment-values.ts:29 | `GET /api/v1/assets` | `assets` crates/api/src/main.rs:2527 |
+| Revoke | ui/views/agents.tsx:118 | `revokeDelegation` | ui/views/agents.tsx:118 | `POST /api/v1/treasuries/{id}/delegations/{id}/revoke` | `revoke_delegation` crates/api/src/main.rs:2611 |
+| Revoke access | ui/views/agents.tsx:159 | `revokeDelegation` | ui/views/agents.tsx:159 | `POST /api/v1/treasuries/{id}/delegations/{id}/revoke` | `revoke_delegation` crates/api/src/main.rs:2611 |
+| (inline handler) | ui/views/agents.tsx:201 | `generateAgentProposal` | ui/views/agents.tsx:204 | `POST /api/v1/treasuries/{id}/agent-proposals` | `propose_plan` crates/api/src/main.rs:2707 |
+| (page code) | ui/views/agents.tsx:260 | `grantDelegation` | ui/views/agents.tsx:260 | `POST /api/v1/treasuries/{id}/delegations` | `create_delegation` crates/api/src/main.rs:2607 |
+| (page load) | ui/views/environment-values.ts:29 | `requestJson` | ui/views/environment-values.ts:29 | `GET /api/v1/assets` | `assets` crates/api/src/main.rs:2528 |
 
 ## `/app/approvals`
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| Reject / Approve | ui/views/approvals.tsx:175 | `prepareIntentOperation` | ui/views/approvals.tsx:56 | `POST /api/v1/intents/{id}/approvals` | `approve_intent` crates/api/src/main.rs:2688 |
-| Reject / Approve | ui/views/approvals.tsx:175 | `prepareIntentOperation` | ui/views/approvals.tsx:56 | `POST /api/v1/intents/{id}/retry` | `retry_intent` crates/api/src/main.rs:2698 |
-| Reject / Approve | ui/views/approvals.tsx:175 | `prepareIntentOperation` | ui/views/approvals.tsx:56 | `POST /api/v1/intents/{id}/reclaim` | `reclaim_intent` crates/api/src/main.rs:2699 |
-| Reject / Approve | ui/views/approvals.tsx:175 | `prepareIntentOperation` | ui/views/approvals.tsx:56 | `POST /api/v1/intents/{id}/prepare` | `prepare_intent` crates/api/src/main.rs:2689 |
-| Cancel intent | ui/views/approvals.tsx:184 | `cancelTransferIntent` | ui/views/approvals.tsx:78 | `POST /api/v1/intents/{id}/cancel` | `cancel_intent` crates/api/src/main.rs:2695 |
-| (page load) | ui/views/approvals.tsx:265 | `useSupplierDirectory` | ui/views/approvals.tsx:265 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2614 |
-| (page load) | ui/views/approvals.tsx:265 | `useSupplierDirectory` | ui/views/approvals.tsx:265 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2618 |
-| (page load) | ui/views/approvals.tsx:265 | `useSupplierDirectory` | ui/views/approvals.tsx:265 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2630 |
-| Dispute / Accept | ui/views/approvals.tsx:339 | `invoiceService.decide` | ui/views/approvals.tsx:292 | `POST /api/v1/treasuries/{id}/invoices/{id}/decisions` | `invoice_decide` crates/api/src/main.rs:2626 |
+| Reject / Approve | ui/views/approvals.tsx:174 | `prepareIntentOperation` | ui/views/approvals.tsx:55 | `POST /api/v1/intents/{id}/approvals` | `approve_intent` crates/api/src/main.rs:2689 |
+| Reject / Approve | ui/views/approvals.tsx:174 | `prepareIntentOperation` | ui/views/approvals.tsx:55 | `POST /api/v1/intents/{id}/retry` | `retry_intent` crates/api/src/main.rs:2699 |
+| Reject / Approve | ui/views/approvals.tsx:174 | `prepareIntentOperation` | ui/views/approvals.tsx:55 | `POST /api/v1/intents/{id}/reclaim` | `reclaim_intent` crates/api/src/main.rs:2700 |
+| Reject / Approve | ui/views/approvals.tsx:174 | `prepareIntentOperation` | ui/views/approvals.tsx:55 | `POST /api/v1/intents/{id}/prepare` | `prepare_intent` crates/api/src/main.rs:2690 |
+| Cancel intent | ui/views/approvals.tsx:183 | `cancelTransferIntent` | ui/views/approvals.tsx:77 | `POST /api/v1/intents/{id}/cancel` | `cancel_intent` crates/api/src/main.rs:2696 |
+| (page load) | ui/views/approvals.tsx:264 | `useSupplierDirectory` | ui/views/approvals.tsx:264 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2615 |
+| (page load) | ui/views/approvals.tsx:264 | `useSupplierDirectory` | ui/views/approvals.tsx:264 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2619 |
+| (page load) | ui/views/approvals.tsx:264 | `useSupplierDirectory` | ui/views/approvals.tsx:264 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2631 |
+| Dispute / Accept | ui/views/approvals.tsx:338 | `invoiceService.decide` | ui/views/approvals.tsx:291 | `POST /api/v1/treasuries/{id}/invoices/{id}/decisions` | `invoice_decide` crates/api/src/main.rs:2627 |
 
 ## `/app/audit`
 
@@ -72,9 +72,9 @@ No service call found by this scan.
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| (page load) | ui/views/c04.tsx:15 | `useSupplierDirectory` | ui/views/c04.tsx:15 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2614 |
-| (page load) | ui/views/c04.tsx:15 | `useSupplierDirectory` | ui/views/c04.tsx:15 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2618 |
-| (page load) | ui/views/c04.tsx:15 | `useSupplierDirectory` | ui/views/c04.tsx:15 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2630 |
+| (page load) | ui/views/c04.tsx:15 | `useSupplierDirectory` | ui/views/c04.tsx:15 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2615 |
+| (page load) | ui/views/c04.tsx:15 | `useSupplierDirectory` | ui/views/c04.tsx:15 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2619 |
+| (page load) | ui/views/c04.tsx:15 | `useSupplierDirectory` | ui/views/c04.tsx:15 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2631 |
 
 ## `/app/evidence`
 
@@ -142,32 +142,32 @@ No service call found by this scan.
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| (page code) | ui/views/invoices.tsx:68 | `allocateInvoice` | ui/views/invoices.tsx:68 | `POST /api/v1/treasuries/{id}/invoices/{id}/plans` | `plan_create` crates/api/src/main.rs:2646 |
-| (page code) | ui/views/invoices.tsx:68 | `allocateInvoice` | ui/views/invoices.tsx:68 | `POST /api/v1/treasuries/{id}/plans/{id}/intents` | `plan_bind` crates/api/src/main.rs:2650 |
-| (page code) | ui/views/invoices.tsx:68 | `allocateInvoice` | ui/views/invoices.tsx:68 | `POST /api/v1/treasuries/{id}/invoices/{id}/allocations` | `allocation_reserve` crates/api/src/main.rs:2642 |
-| (page code) | ui/views/invoices.tsx:92 | `previewDispatch` | ui/views/invoices.tsx:92 | `POST /api/v1/treasuries/{id}/allocations/{id}/dispatch-check` | `allocation_dispatch_check` crates/api/src/main.rs:2654 |
-| (page load) | ui/views/invoices.tsx:125 | `useSupplierDirectory` | ui/views/invoices.tsx:125 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2614 |
-| (page load) | ui/views/invoices.tsx:125 | `useSupplierDirectory` | ui/views/invoices.tsx:125 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2618 |
-| (page load) | ui/views/invoices.tsx:125 | `useSupplierDirectory` | ui/views/invoices.tsx:125 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2630 |
-| (page code) | ui/views/invoices.tsx:164 | `invoiceService.create` | ui/views/invoices.tsx:164 | `POST /api/v1/treasuries/{id}/invoices` | `invoices_create` crates/api/src/main.rs:2618 |
-| (page code) | ui/views/invoices.tsx:184 | `invoiceService.import` | ui/views/invoices.tsx:184 | `POST /api/v1/treasuries/{id}/invoices/import` | `invoices_import` crates/api/src/main.rs:2622 |
-| Reject / Approve | ui/views/approvals.tsx:175 | `prepareIntentOperation` | ui/views/approvals.tsx:56 | `POST /api/v1/intents/{id}/approvals` | `approve_intent` crates/api/src/main.rs:2688 |
-| Reject / Approve | ui/views/approvals.tsx:175 | `prepareIntentOperation` | ui/views/approvals.tsx:56 | `POST /api/v1/intents/{id}/retry` | `retry_intent` crates/api/src/main.rs:2698 |
-| Reject / Approve | ui/views/approvals.tsx:175 | `prepareIntentOperation` | ui/views/approvals.tsx:56 | `POST /api/v1/intents/{id}/reclaim` | `reclaim_intent` crates/api/src/main.rs:2699 |
-| Reject / Approve | ui/views/approvals.tsx:175 | `prepareIntentOperation` | ui/views/approvals.tsx:56 | `POST /api/v1/intents/{id}/prepare` | `prepare_intent` crates/api/src/main.rs:2689 |
-| Cancel intent | ui/views/approvals.tsx:184 | `cancelTransferIntent` | ui/views/approvals.tsx:78 | `POST /api/v1/intents/{id}/cancel` | `cancel_intent` crates/api/src/main.rs:2695 |
-| (page load) | ui/views/approvals.tsx:265 | `useSupplierDirectory` | ui/views/approvals.tsx:265 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2614 |
-| (page load) | ui/views/approvals.tsx:265 | `useSupplierDirectory` | ui/views/approvals.tsx:265 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2618 |
-| (page load) | ui/views/approvals.tsx:265 | `useSupplierDirectory` | ui/views/approvals.tsx:265 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2630 |
-| Dispute / Accept | ui/views/approvals.tsx:339 | `invoiceService.decide` | ui/views/approvals.tsx:292 | `POST /api/v1/treasuries/{id}/invoices/{id}/decisions` | `invoice_decide` crates/api/src/main.rs:2626 |
-| (page load) | ui/views/suppliers.tsx:43 | `requestJson` | ui/views/suppliers.tsx:43 | `GET /api/v1/assets` | `assets` crates/api/src/main.rs:2527 |
-| (page load) | ui/views/suppliers.tsx:55 | `useSupplierDirectory` | ui/views/suppliers.tsx:55 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2614 |
-| (page load) | ui/views/suppliers.tsx:55 | `useSupplierDirectory` | ui/views/suppliers.tsx:55 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2618 |
-| (page load) | ui/views/suppliers.tsx:55 | `useSupplierDirectory` | ui/views/suppliers.tsx:55 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2630 |
-| (page code) | ui/views/suppliers.tsx:80 | `verifyPayeeWithSignature` | ui/views/suppliers.tsx:80 | `POST /api/v1/treasuries/{id}/payees/{id}/challenge` | `payee_challenge_endpoint` crates/api/src/main.rs:2634 |
-| (page code) | ui/views/suppliers.tsx:80 | `verifyPayeeWithSignature` | ui/views/suppliers.tsx:80 | `POST /api/v1/treasuries/{id}/payees/{id}/verify` | `payee_verify_endpoint` crates/api/src/main.rs:2638 |
-| (inline handler) | ui/views/suppliers.tsx:106 | `supplierService.create` | ui/views/suppliers.tsx:108 | `POST /api/v1/treasuries/{id}/suppliers` | `suppliers_create` crates/api/src/main.rs:2614 |
-| (inline handler) | ui/views/suppliers.tsx:144 | `supplierService.revisePayee` | ui/views/suppliers.tsx:147 | `POST /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_revise` crates/api/src/main.rs:2630 |
+| (page code) | ui/views/invoices.tsx:68 | `allocateInvoice` | ui/views/invoices.tsx:68 | `POST /api/v1/treasuries/{id}/invoices/{id}/plans` | `plan_create` crates/api/src/main.rs:2647 |
+| (page code) | ui/views/invoices.tsx:68 | `allocateInvoice` | ui/views/invoices.tsx:68 | `POST /api/v1/treasuries/{id}/plans/{id}/intents` | `plan_bind` crates/api/src/main.rs:2651 |
+| (page code) | ui/views/invoices.tsx:68 | `allocateInvoice` | ui/views/invoices.tsx:68 | `POST /api/v1/treasuries/{id}/invoices/{id}/allocations` | `allocation_reserve` crates/api/src/main.rs:2643 |
+| (page code) | ui/views/invoices.tsx:92 | `previewDispatch` | ui/views/invoices.tsx:92 | `POST /api/v1/treasuries/{id}/allocations/{id}/dispatch-check` | `allocation_dispatch_check` crates/api/src/main.rs:2655 |
+| (page load) | ui/views/invoices.tsx:125 | `useSupplierDirectory` | ui/views/invoices.tsx:125 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2615 |
+| (page load) | ui/views/invoices.tsx:125 | `useSupplierDirectory` | ui/views/invoices.tsx:125 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2619 |
+| (page load) | ui/views/invoices.tsx:125 | `useSupplierDirectory` | ui/views/invoices.tsx:125 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2631 |
+| (page code) | ui/views/invoices.tsx:164 | `invoiceService.create` | ui/views/invoices.tsx:164 | `POST /api/v1/treasuries/{id}/invoices` | `invoices_create` crates/api/src/main.rs:2619 |
+| (page code) | ui/views/invoices.tsx:184 | `invoiceService.import` | ui/views/invoices.tsx:184 | `POST /api/v1/treasuries/{id}/invoices/import` | `invoices_import` crates/api/src/main.rs:2623 |
+| Reject / Approve | ui/views/approvals.tsx:174 | `prepareIntentOperation` | ui/views/approvals.tsx:55 | `POST /api/v1/intents/{id}/approvals` | `approve_intent` crates/api/src/main.rs:2689 |
+| Reject / Approve | ui/views/approvals.tsx:174 | `prepareIntentOperation` | ui/views/approvals.tsx:55 | `POST /api/v1/intents/{id}/retry` | `retry_intent` crates/api/src/main.rs:2699 |
+| Reject / Approve | ui/views/approvals.tsx:174 | `prepareIntentOperation` | ui/views/approvals.tsx:55 | `POST /api/v1/intents/{id}/reclaim` | `reclaim_intent` crates/api/src/main.rs:2700 |
+| Reject / Approve | ui/views/approvals.tsx:174 | `prepareIntentOperation` | ui/views/approvals.tsx:55 | `POST /api/v1/intents/{id}/prepare` | `prepare_intent` crates/api/src/main.rs:2690 |
+| Cancel intent | ui/views/approvals.tsx:183 | `cancelTransferIntent` | ui/views/approvals.tsx:77 | `POST /api/v1/intents/{id}/cancel` | `cancel_intent` crates/api/src/main.rs:2696 |
+| (page load) | ui/views/approvals.tsx:264 | `useSupplierDirectory` | ui/views/approvals.tsx:264 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2615 |
+| (page load) | ui/views/approvals.tsx:264 | `useSupplierDirectory` | ui/views/approvals.tsx:264 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2619 |
+| (page load) | ui/views/approvals.tsx:264 | `useSupplierDirectory` | ui/views/approvals.tsx:264 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2631 |
+| Dispute / Accept | ui/views/approvals.tsx:338 | `invoiceService.decide` | ui/views/approvals.tsx:291 | `POST /api/v1/treasuries/{id}/invoices/{id}/decisions` | `invoice_decide` crates/api/src/main.rs:2627 |
+| (page load) | ui/views/suppliers.tsx:43 | `requestJson` | ui/views/suppliers.tsx:43 | `GET /api/v1/assets` | `assets` crates/api/src/main.rs:2528 |
+| (page load) | ui/views/suppliers.tsx:55 | `useSupplierDirectory` | ui/views/suppliers.tsx:55 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2615 |
+| (page load) | ui/views/suppliers.tsx:55 | `useSupplierDirectory` | ui/views/suppliers.tsx:55 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2619 |
+| (page load) | ui/views/suppliers.tsx:55 | `useSupplierDirectory` | ui/views/suppliers.tsx:55 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2631 |
+| (page code) | ui/views/suppliers.tsx:80 | `verifyPayeeWithSignature` | ui/views/suppliers.tsx:80 | `POST /api/v1/treasuries/{id}/payees/{id}/challenge` | `payee_challenge_endpoint` crates/api/src/main.rs:2635 |
+| (page code) | ui/views/suppliers.tsx:80 | `verifyPayeeWithSignature` | ui/views/suppliers.tsx:80 | `POST /api/v1/treasuries/{id}/payees/{id}/verify` | `payee_verify_endpoint` crates/api/src/main.rs:2639 |
+| (inline handler) | ui/views/suppliers.tsx:106 | `supplierService.create` | ui/views/suppliers.tsx:108 | `POST /api/v1/treasuries/{id}/suppliers` | `suppliers_create` crates/api/src/main.rs:2615 |
+| (inline handler) | ui/views/suppliers.tsx:144 | `supplierService.revisePayee` | ui/views/suppliers.tsx:147 | `POST /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_revise` crates/api/src/main.rs:2631 |
 
 ## `/app/ledger`
 
@@ -202,41 +202,41 @@ No service call found by this scan.
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| Connect wallet | ui/views/onboarding.tsx:469 | `issueWalletChallenge` | ui/views/onboarding.tsx:245 | `POST /api/v1/auth/challenge` | `challenge_endpoint` crates/api/src/main.rs:2529 |
-| Verify wallet | ui/views/onboarding.tsx:475 | `verifyWalletSession` | ui/views/onboarding.tsx:267 | `POST /api/v1/auth/verify` | `verify_endpoint` crates/api/src/main.rs:2530 |
-| Create treasury | ui/views/onboarding.tsx:520 | `createTreasuryDraftAsync` | ui/views/onboarding.tsx:298 | `POST /api/v1/treasuries` | `create_treasury` crates/api/src/main.rs:2565 |
-| Link account | ui/views/onboarding.tsx:579 | `linkAccountAddressAsync` | ui/views/onboarding.tsx:331 | `POST /api/v1/treasuries/{id}/accounts` | `link_account` crates/api/src/main.rs:2570 |
-| Link account | ui/views/onboarding.tsx:579 | `linkAccountAddressAsync` | ui/views/onboarding.tsx:331 | `POST /api/v1/treasuries/{id}/accounts/challenge` | `link_account_challenge` crates/api/src/main.rs:2574 |
-| `handleRegisterOrg` | components/r3-org-panels.tsx:92 | `registerChallenge` | components/r3-org-panels.tsx:92 | `POST /api/v1/auth/register/challenge` | `register_challenge_endpoint` crates/api/src/main.rs:2536 |
-| `handleRegisterOrg` | components/r3-org-panels.tsx:98 | `registerVerify` | components/r3-org-panels.tsx:98 | `POST /api/v1/auth/register/verify` | `register_verify_endpoint` crates/api/src/main.rs:2540 |
-| `handleRegisterOrg` | components/r3-org-panels.tsx:107 | `refreshWorkspace` | components/r3-org-panels.tsx:107 | `GET /api/v1/me` | `me_endpoint` crates/api/src/main.rs:2552 |
-| `handleAcceptInvite` | components/r3-org-panels.tsx:135 | `inviteChallenge` | components/r3-org-panels.tsx:135 | `POST /api/v1/auth/invitations/challenge` | `invite_challenge_endpoint` crates/api/src/main.rs:2544 |
-| `handleAcceptInvite` | components/r3-org-panels.tsx:142 | `inviteAccept` | components/r3-org-panels.tsx:142 | `POST /api/v1/auth/invitations/accept` | `invite_accept_endpoint` crates/api/src/main.rs:2548 |
-| `handleAcceptInvite` | components/r3-org-panels.tsx:150 | `refreshWorkspace` | components/r3-org-panels.tsx:150 | `GET /api/v1/me` | `me_endpoint` crates/api/src/main.rs:2552 |
-| (page code) | components/r3-org-panels.tsx:331 | `listOrgMembers` | components/r3-org-panels.tsx:331 | `GET /api/v1/organizations/{id}/members` | `org_members_list` crates/api/src/main.rs:2553 |
-| (page code) | components/r3-org-panels.tsx:332 | `listOrgInvitations` | components/r3-org-panels.tsx:332 | `GET /api/v1/organizations/{id}/invitations` | `org_invitations_list` crates/api/src/main.rs:2557 |
-| `handleSwitchOrg` | components/r3-org-panels.tsx:377 | `selectOrganization` | components/r3-org-panels.tsx:377 | `POST /api/v1/auth/select-organization` | `select_org_endpoint` crates/api/src/main.rs:2532 |
-| `handleSwitchOrg` | components/r3-org-panels.tsx:381 | `refreshWorkspace` | components/r3-org-panels.tsx:381 | `GET /api/v1/me` | `me_endpoint` crates/api/src/main.rs:2552 |
-| `handleCreateInvite` | components/r3-org-panels.tsx:414 | `createOrgInvitation` | components/r3-org-panels.tsx:414 | `POST /api/v1/organizations/{id}/invitations` | `org_invitations_create` crates/api/src/main.rs:2557 |
-| `handleRevokeInvite` | components/r3-org-panels.tsx:440 | `revokeOrgInvitation` | components/r3-org-panels.tsx:440 | `DELETE /api/v1/organizations/{id}/invitations/{id}` | `org_invitations_revoke` crates/api/src/main.rs:2561 |
-| (page load) | ui/views/environment-values.ts:29 | `requestJson` | ui/views/environment-values.ts:29 | `GET /api/v1/assets` | `assets` crates/api/src/main.rs:2527 |
+| Connect wallet | ui/views/onboarding.tsx:469 | `issueWalletChallenge` | ui/views/onboarding.tsx:245 | `POST /api/v1/auth/challenge` | `challenge_endpoint` crates/api/src/main.rs:2530 |
+| Verify wallet | ui/views/onboarding.tsx:475 | `verifyWalletSession` | ui/views/onboarding.tsx:267 | `POST /api/v1/auth/verify` | `verify_endpoint` crates/api/src/main.rs:2531 |
+| Create treasury | ui/views/onboarding.tsx:520 | `createTreasuryDraftAsync` | ui/views/onboarding.tsx:298 | `POST /api/v1/treasuries` | `create_treasury` crates/api/src/main.rs:2566 |
+| Link account | ui/views/onboarding.tsx:579 | `linkAccountAddressAsync` | ui/views/onboarding.tsx:331 | `POST /api/v1/treasuries/{id}/accounts` | `link_account` crates/api/src/main.rs:2571 |
+| Link account | ui/views/onboarding.tsx:579 | `linkAccountAddressAsync` | ui/views/onboarding.tsx:331 | `POST /api/v1/treasuries/{id}/accounts/challenge` | `link_account_challenge` crates/api/src/main.rs:2575 |
+| `handleRegisterOrg` | components/r3-org-panels.tsx:92 | `registerChallenge` | components/r3-org-panels.tsx:92 | `POST /api/v1/auth/register/challenge` | `register_challenge_endpoint` crates/api/src/main.rs:2537 |
+| `handleRegisterOrg` | components/r3-org-panels.tsx:98 | `registerVerify` | components/r3-org-panels.tsx:98 | `POST /api/v1/auth/register/verify` | `register_verify_endpoint` crates/api/src/main.rs:2541 |
+| `handleRegisterOrg` | components/r3-org-panels.tsx:107 | `refreshWorkspace` | components/r3-org-panels.tsx:107 | `GET /api/v1/me` | `me_endpoint` crates/api/src/main.rs:2553 |
+| `handleAcceptInvite` | components/r3-org-panels.tsx:135 | `inviteChallenge` | components/r3-org-panels.tsx:135 | `POST /api/v1/auth/invitations/challenge` | `invite_challenge_endpoint` crates/api/src/main.rs:2545 |
+| `handleAcceptInvite` | components/r3-org-panels.tsx:142 | `inviteAccept` | components/r3-org-panels.tsx:142 | `POST /api/v1/auth/invitations/accept` | `invite_accept_endpoint` crates/api/src/main.rs:2549 |
+| `handleAcceptInvite` | components/r3-org-panels.tsx:150 | `refreshWorkspace` | components/r3-org-panels.tsx:150 | `GET /api/v1/me` | `me_endpoint` crates/api/src/main.rs:2553 |
+| (page code) | components/r3-org-panels.tsx:331 | `listOrgMembers` | components/r3-org-panels.tsx:331 | `GET /api/v1/organizations/{id}/members` | `org_members_list` crates/api/src/main.rs:2554 |
+| (page code) | components/r3-org-panels.tsx:332 | `listOrgInvitations` | components/r3-org-panels.tsx:332 | `GET /api/v1/organizations/{id}/invitations` | `org_invitations_list` crates/api/src/main.rs:2558 |
+| `handleSwitchOrg` | components/r3-org-panels.tsx:377 | `selectOrganization` | components/r3-org-panels.tsx:377 | `POST /api/v1/auth/select-organization` | `select_org_endpoint` crates/api/src/main.rs:2533 |
+| `handleSwitchOrg` | components/r3-org-panels.tsx:381 | `refreshWorkspace` | components/r3-org-panels.tsx:381 | `GET /api/v1/me` | `me_endpoint` crates/api/src/main.rs:2553 |
+| `handleCreateInvite` | components/r3-org-panels.tsx:414 | `createOrgInvitation` | components/r3-org-panels.tsx:414 | `POST /api/v1/organizations/{id}/invitations` | `org_invitations_create` crates/api/src/main.rs:2558 |
+| `handleRevokeInvite` | components/r3-org-panels.tsx:440 | `revokeOrgInvitation` | components/r3-org-panels.tsx:440 | `DELETE /api/v1/organizations/{id}/invitations/{id}` | `org_invitations_revoke` crates/api/src/main.rs:2562 |
+| (page load) | ui/views/environment-values.ts:29 | `requestJson` | ui/views/environment-values.ts:29 | `GET /api/v1/assets` | `assets` crates/api/src/main.rs:2528 |
 
 ## `/app/orders`
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| (page load) | ui/views/b08.tsx:149 | `useSupplierDirectory` | ui/views/b08.tsx:149 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2614 |
-| (page load) | ui/views/b08.tsx:149 | `useSupplierDirectory` | ui/views/b08.tsx:149 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2618 |
-| (page load) | ui/views/b08.tsx:149 | `useSupplierDirectory` | ui/views/b08.tsx:149 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2630 |
-| Reject / Approve | ui/views/approvals.tsx:175 | `prepareIntentOperation` | ui/views/approvals.tsx:56 | `POST /api/v1/intents/{id}/approvals` | `approve_intent` crates/api/src/main.rs:2688 |
-| Reject / Approve | ui/views/approvals.tsx:175 | `prepareIntentOperation` | ui/views/approvals.tsx:56 | `POST /api/v1/intents/{id}/retry` | `retry_intent` crates/api/src/main.rs:2698 |
-| Reject / Approve | ui/views/approvals.tsx:175 | `prepareIntentOperation` | ui/views/approvals.tsx:56 | `POST /api/v1/intents/{id}/reclaim` | `reclaim_intent` crates/api/src/main.rs:2699 |
-| Reject / Approve | ui/views/approvals.tsx:175 | `prepareIntentOperation` | ui/views/approvals.tsx:56 | `POST /api/v1/intents/{id}/prepare` | `prepare_intent` crates/api/src/main.rs:2689 |
-| Cancel intent | ui/views/approvals.tsx:184 | `cancelTransferIntent` | ui/views/approvals.tsx:78 | `POST /api/v1/intents/{id}/cancel` | `cancel_intent` crates/api/src/main.rs:2695 |
-| (page load) | ui/views/approvals.tsx:265 | `useSupplierDirectory` | ui/views/approvals.tsx:265 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2614 |
-| (page load) | ui/views/approvals.tsx:265 | `useSupplierDirectory` | ui/views/approvals.tsx:265 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2618 |
-| (page load) | ui/views/approvals.tsx:265 | `useSupplierDirectory` | ui/views/approvals.tsx:265 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2630 |
-| Dispute / Accept | ui/views/approvals.tsx:339 | `invoiceService.decide` | ui/views/approvals.tsx:292 | `POST /api/v1/treasuries/{id}/invoices/{id}/decisions` | `invoice_decide` crates/api/src/main.rs:2626 |
+| (page load) | ui/views/b08.tsx:149 | `useSupplierDirectory` | ui/views/b08.tsx:149 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2615 |
+| (page load) | ui/views/b08.tsx:149 | `useSupplierDirectory` | ui/views/b08.tsx:149 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2619 |
+| (page load) | ui/views/b08.tsx:149 | `useSupplierDirectory` | ui/views/b08.tsx:149 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2631 |
+| Reject / Approve | ui/views/approvals.tsx:174 | `prepareIntentOperation` | ui/views/approvals.tsx:55 | `POST /api/v1/intents/{id}/approvals` | `approve_intent` crates/api/src/main.rs:2689 |
+| Reject / Approve | ui/views/approvals.tsx:174 | `prepareIntentOperation` | ui/views/approvals.tsx:55 | `POST /api/v1/intents/{id}/retry` | `retry_intent` crates/api/src/main.rs:2699 |
+| Reject / Approve | ui/views/approvals.tsx:174 | `prepareIntentOperation` | ui/views/approvals.tsx:55 | `POST /api/v1/intents/{id}/reclaim` | `reclaim_intent` crates/api/src/main.rs:2700 |
+| Reject / Approve | ui/views/approvals.tsx:174 | `prepareIntentOperation` | ui/views/approvals.tsx:55 | `POST /api/v1/intents/{id}/prepare` | `prepare_intent` crates/api/src/main.rs:2690 |
+| Cancel intent | ui/views/approvals.tsx:183 | `cancelTransferIntent` | ui/views/approvals.tsx:77 | `POST /api/v1/intents/{id}/cancel` | `cancel_intent` crates/api/src/main.rs:2696 |
+| (page load) | ui/views/approvals.tsx:264 | `useSupplierDirectory` | ui/views/approvals.tsx:264 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2615 |
+| (page load) | ui/views/approvals.tsx:264 | `useSupplierDirectory` | ui/views/approvals.tsx:264 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2619 |
+| (page load) | ui/views/approvals.tsx:264 | `useSupplierDirectory` | ui/views/approvals.tsx:264 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2631 |
+| Dispute / Accept | ui/views/approvals.tsx:338 | `invoiceService.decide` | ui/views/approvals.tsx:291 | `POST /api/v1/treasuries/{id}/invoices/{id}/decisions` | `invoice_decide` crates/api/src/main.rs:2627 |
 
 ## `/app`
 
@@ -247,16 +247,16 @@ No service call found by this scan.
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| Your role is read-only here. | ui/views/new-policy.tsx:414 | `createPolicyDraftAsync` | ui/views/new-policy.tsx:369 | `POST /api/v1/treasuries/{id}/policies` | `create_policy` crates/api/src/main.rs:2586 |
-| (page load) | ui/views/environment-values.ts:29 | `requestJson` | ui/views/environment-values.ts:29 | `GET /api/v1/assets` | `assets` crates/api/src/main.rs:2527 |
+| Your role is read-only here. | ui/views/new-policy.tsx:416 | `createPolicyDraftAsync` | ui/views/new-policy.tsx:371 | `POST /api/v1/treasuries/{id}/policies` | `create_policy` crates/api/src/main.rs:2587 |
+| (page load) | ui/views/environment-values.ts:29 | `requestJson` | ui/views/environment-values.ts:29 | `GET /api/v1/assets` | `assets` crates/api/src/main.rs:2528 |
 
 ## `/app/policies`
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| Revoke / Activate | ui/views/policies.tsx:250 | `preparePolicyPhase` | ui/views/policies.tsx:129 | `POST /api/v1/treasuries/{id}/policies/{id}/activate` | `activate_policy` crates/api/src/main.rs:2598 |
-| Revoke / Activate | ui/views/policies.tsx:250 | `preparePolicyPhase` | ui/views/policies.tsx:129 | `POST /api/v1/treasuries/{id}/policies/{id}/revoke` | `revoke_policy` crates/api/src/main.rs:2602 |
-| Simulate | ui/views/policies.tsx:345 | `simulatePolicyRules` | ui/views/policies.tsx:157 | `POST /api/v1/treasuries/{id}/policies/{id}/simulate` | `simulate_policy` crates/api/src/main.rs:2594 |
+| Revoke / Activate | ui/views/policies.tsx:251 | `preparePolicyPhase` | ui/views/policies.tsx:130 | `POST /api/v1/treasuries/{id}/policies/{id}/activate` | `activate_policy` crates/api/src/main.rs:2599 |
+| Revoke / Activate | ui/views/policies.tsx:251 | `preparePolicyPhase` | ui/views/policies.tsx:130 | `POST /api/v1/treasuries/{id}/policies/{id}/revoke` | `revoke_policy` crates/api/src/main.rs:2603 |
+| Simulate | ui/views/policies.tsx:346 | `simulatePolicyRules` | ui/views/policies.tsx:158 | `POST /api/v1/treasuries/{id}/policies/{id}/simulate` | `simulate_policy` crates/api/src/main.rs:2595 |
 
 ## `/app/qualifications`
 
@@ -268,10 +268,10 @@ No service call found by this scan.
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| Retry deposit / Reclaim funds | ui/views/recovery.tsx:251 | `prepareIntentOperation` | ui/views/recovery.tsx:39 | `POST /api/v1/intents/{id}/approvals` | `approve_intent` crates/api/src/main.rs:2688 |
-| Retry deposit / Reclaim funds | ui/views/recovery.tsx:251 | `prepareIntentOperation` | ui/views/recovery.tsx:39 | `POST /api/v1/intents/{id}/retry` | `retry_intent` crates/api/src/main.rs:2698 |
-| Retry deposit / Reclaim funds | ui/views/recovery.tsx:251 | `prepareIntentOperation` | ui/views/recovery.tsx:39 | `POST /api/v1/intents/{id}/reclaim` | `reclaim_intent` crates/api/src/main.rs:2699 |
-| Retry deposit / Reclaim funds | ui/views/recovery.tsx:251 | `prepareIntentOperation` | ui/views/recovery.tsx:39 | `POST /api/v1/intents/{id}/prepare` | `prepare_intent` crates/api/src/main.rs:2689 |
+| Retry deposit / Reclaim funds | ui/views/recovery.tsx:246 | `prepareIntentOperation` | ui/views/recovery.tsx:39 | `POST /api/v1/intents/{id}/approvals` | `approve_intent` crates/api/src/main.rs:2689 |
+| Retry deposit / Reclaim funds | ui/views/recovery.tsx:246 | `prepareIntentOperation` | ui/views/recovery.tsx:39 | `POST /api/v1/intents/{id}/retry` | `retry_intent` crates/api/src/main.rs:2699 |
+| Retry deposit / Reclaim funds | ui/views/recovery.tsx:246 | `prepareIntentOperation` | ui/views/recovery.tsx:39 | `POST /api/v1/intents/{id}/reclaim` | `reclaim_intent` crates/api/src/main.rs:2700 |
+| Retry deposit / Reclaim funds | ui/views/recovery.tsx:246 | `prepareIntentOperation` | ui/views/recovery.tsx:39 | `POST /api/v1/intents/{id}/prepare` | `prepare_intent` crates/api/src/main.rs:2690 |
 
 ## `/app/risk`
 
@@ -295,22 +295,22 @@ No service call found by this scan.
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| Pause transfers | ui/views/settings.tsx:110 | `toggleTreasuryPause` | ui/views/settings.tsx:110 | `POST /api/v1/treasuries/{id}/pause` | `pause_treasury` crates/api/src/main.rs:2710 |
-| Pause transfers | ui/views/settings.tsx:110 | `toggleTreasuryPause` | ui/views/settings.tsx:110 | `POST /api/v1/treasuries/{id}/resume` | `resume_treasury` crates/api/src/main.rs:2714 |
-| Resume transfers | ui/views/settings.tsx:117 | `toggleTreasuryPause` | ui/views/settings.tsx:117 | `POST /api/v1/treasuries/{id}/pause` | `pause_treasury` crates/api/src/main.rs:2710 |
-| Resume transfers | ui/views/settings.tsx:117 | `toggleTreasuryPause` | ui/views/settings.tsx:117 | `POST /api/v1/treasuries/{id}/resume` | `resume_treasury` crates/api/src/main.rs:2714 |
-| `handleRegisterOrg` | components/r3-org-panels.tsx:92 | `registerChallenge` | components/r3-org-panels.tsx:92 | `POST /api/v1/auth/register/challenge` | `register_challenge_endpoint` crates/api/src/main.rs:2536 |
-| `handleRegisterOrg` | components/r3-org-panels.tsx:98 | `registerVerify` | components/r3-org-panels.tsx:98 | `POST /api/v1/auth/register/verify` | `register_verify_endpoint` crates/api/src/main.rs:2540 |
-| `handleRegisterOrg` | components/r3-org-panels.tsx:107 | `refreshWorkspace` | components/r3-org-panels.tsx:107 | `GET /api/v1/me` | `me_endpoint` crates/api/src/main.rs:2552 |
-| `handleAcceptInvite` | components/r3-org-panels.tsx:135 | `inviteChallenge` | components/r3-org-panels.tsx:135 | `POST /api/v1/auth/invitations/challenge` | `invite_challenge_endpoint` crates/api/src/main.rs:2544 |
-| `handleAcceptInvite` | components/r3-org-panels.tsx:142 | `inviteAccept` | components/r3-org-panels.tsx:142 | `POST /api/v1/auth/invitations/accept` | `invite_accept_endpoint` crates/api/src/main.rs:2548 |
-| `handleAcceptInvite` | components/r3-org-panels.tsx:150 | `refreshWorkspace` | components/r3-org-panels.tsx:150 | `GET /api/v1/me` | `me_endpoint` crates/api/src/main.rs:2552 |
-| (page code) | components/r3-org-panels.tsx:331 | `listOrgMembers` | components/r3-org-panels.tsx:331 | `GET /api/v1/organizations/{id}/members` | `org_members_list` crates/api/src/main.rs:2553 |
-| (page code) | components/r3-org-panels.tsx:332 | `listOrgInvitations` | components/r3-org-panels.tsx:332 | `GET /api/v1/organizations/{id}/invitations` | `org_invitations_list` crates/api/src/main.rs:2557 |
-| `handleSwitchOrg` | components/r3-org-panels.tsx:377 | `selectOrganization` | components/r3-org-panels.tsx:377 | `POST /api/v1/auth/select-organization` | `select_org_endpoint` crates/api/src/main.rs:2532 |
-| `handleSwitchOrg` | components/r3-org-panels.tsx:381 | `refreshWorkspace` | components/r3-org-panels.tsx:381 | `GET /api/v1/me` | `me_endpoint` crates/api/src/main.rs:2552 |
-| `handleCreateInvite` | components/r3-org-panels.tsx:414 | `createOrgInvitation` | components/r3-org-panels.tsx:414 | `POST /api/v1/organizations/{id}/invitations` | `org_invitations_create` crates/api/src/main.rs:2557 |
-| `handleRevokeInvite` | components/r3-org-panels.tsx:440 | `revokeOrgInvitation` | components/r3-org-panels.tsx:440 | `DELETE /api/v1/organizations/{id}/invitations/{id}` | `org_invitations_revoke` crates/api/src/main.rs:2561 |
+| Pause transfers | ui/views/settings.tsx:110 | `toggleTreasuryPause` | ui/views/settings.tsx:110 | `POST /api/v1/treasuries/{id}/pause` | `pause_treasury` crates/api/src/main.rs:2711 |
+| Pause transfers | ui/views/settings.tsx:110 | `toggleTreasuryPause` | ui/views/settings.tsx:110 | `POST /api/v1/treasuries/{id}/resume` | `resume_treasury` crates/api/src/main.rs:2715 |
+| Resume transfers | ui/views/settings.tsx:117 | `toggleTreasuryPause` | ui/views/settings.tsx:117 | `POST /api/v1/treasuries/{id}/pause` | `pause_treasury` crates/api/src/main.rs:2711 |
+| Resume transfers | ui/views/settings.tsx:117 | `toggleTreasuryPause` | ui/views/settings.tsx:117 | `POST /api/v1/treasuries/{id}/resume` | `resume_treasury` crates/api/src/main.rs:2715 |
+| `handleRegisterOrg` | components/r3-org-panels.tsx:92 | `registerChallenge` | components/r3-org-panels.tsx:92 | `POST /api/v1/auth/register/challenge` | `register_challenge_endpoint` crates/api/src/main.rs:2537 |
+| `handleRegisterOrg` | components/r3-org-panels.tsx:98 | `registerVerify` | components/r3-org-panels.tsx:98 | `POST /api/v1/auth/register/verify` | `register_verify_endpoint` crates/api/src/main.rs:2541 |
+| `handleRegisterOrg` | components/r3-org-panels.tsx:107 | `refreshWorkspace` | components/r3-org-panels.tsx:107 | `GET /api/v1/me` | `me_endpoint` crates/api/src/main.rs:2553 |
+| `handleAcceptInvite` | components/r3-org-panels.tsx:135 | `inviteChallenge` | components/r3-org-panels.tsx:135 | `POST /api/v1/auth/invitations/challenge` | `invite_challenge_endpoint` crates/api/src/main.rs:2545 |
+| `handleAcceptInvite` | components/r3-org-panels.tsx:142 | `inviteAccept` | components/r3-org-panels.tsx:142 | `POST /api/v1/auth/invitations/accept` | `invite_accept_endpoint` crates/api/src/main.rs:2549 |
+| `handleAcceptInvite` | components/r3-org-panels.tsx:150 | `refreshWorkspace` | components/r3-org-panels.tsx:150 | `GET /api/v1/me` | `me_endpoint` crates/api/src/main.rs:2553 |
+| (page code) | components/r3-org-panels.tsx:331 | `listOrgMembers` | components/r3-org-panels.tsx:331 | `GET /api/v1/organizations/{id}/members` | `org_members_list` crates/api/src/main.rs:2554 |
+| (page code) | components/r3-org-panels.tsx:332 | `listOrgInvitations` | components/r3-org-panels.tsx:332 | `GET /api/v1/organizations/{id}/invitations` | `org_invitations_list` crates/api/src/main.rs:2558 |
+| `handleSwitchOrg` | components/r3-org-panels.tsx:377 | `selectOrganization` | components/r3-org-panels.tsx:377 | `POST /api/v1/auth/select-organization` | `select_org_endpoint` crates/api/src/main.rs:2533 |
+| `handleSwitchOrg` | components/r3-org-panels.tsx:381 | `refreshWorkspace` | components/r3-org-panels.tsx:381 | `GET /api/v1/me` | `me_endpoint` crates/api/src/main.rs:2553 |
+| `handleCreateInvite` | components/r3-org-panels.tsx:414 | `createOrgInvitation` | components/r3-org-panels.tsx:414 | `POST /api/v1/organizations/{id}/invitations` | `org_invitations_create` crates/api/src/main.rs:2558 |
+| `handleRevokeInvite` | components/r3-org-panels.tsx:440 | `revokeOrgInvitation` | components/r3-org-panels.tsx:440 | `DELETE /api/v1/organizations/{id}/invitations/{id}` | `org_invitations_revoke` crates/api/src/main.rs:2562 |
 
 ## `/app/settlement`
 
@@ -328,51 +328,51 @@ No service call found by this scan.
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| (page load) | ui/views/suppliers.tsx:43 | `requestJson` | ui/views/suppliers.tsx:43 | `GET /api/v1/assets` | `assets` crates/api/src/main.rs:2527 |
-| (page load) | ui/views/suppliers.tsx:55 | `useSupplierDirectory` | ui/views/suppliers.tsx:55 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2614 |
-| (page load) | ui/views/suppliers.tsx:55 | `useSupplierDirectory` | ui/views/suppliers.tsx:55 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2618 |
-| (page load) | ui/views/suppliers.tsx:55 | `useSupplierDirectory` | ui/views/suppliers.tsx:55 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2630 |
-| (page code) | ui/views/suppliers.tsx:80 | `verifyPayeeWithSignature` | ui/views/suppliers.tsx:80 | `POST /api/v1/treasuries/{id}/payees/{id}/challenge` | `payee_challenge_endpoint` crates/api/src/main.rs:2634 |
-| (page code) | ui/views/suppliers.tsx:80 | `verifyPayeeWithSignature` | ui/views/suppliers.tsx:80 | `POST /api/v1/treasuries/{id}/payees/{id}/verify` | `payee_verify_endpoint` crates/api/src/main.rs:2638 |
-| (inline handler) | ui/views/suppliers.tsx:106 | `supplierService.create` | ui/views/suppliers.tsx:108 | `POST /api/v1/treasuries/{id}/suppliers` | `suppliers_create` crates/api/src/main.rs:2614 |
-| (inline handler) | ui/views/suppliers.tsx:144 | `supplierService.revisePayee` | ui/views/suppliers.tsx:147 | `POST /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_revise` crates/api/src/main.rs:2630 |
-| Reject / Approve | ui/views/approvals.tsx:175 | `prepareIntentOperation` | ui/views/approvals.tsx:56 | `POST /api/v1/intents/{id}/approvals` | `approve_intent` crates/api/src/main.rs:2688 |
-| Reject / Approve | ui/views/approvals.tsx:175 | `prepareIntentOperation` | ui/views/approvals.tsx:56 | `POST /api/v1/intents/{id}/retry` | `retry_intent` crates/api/src/main.rs:2698 |
-| Reject / Approve | ui/views/approvals.tsx:175 | `prepareIntentOperation` | ui/views/approvals.tsx:56 | `POST /api/v1/intents/{id}/reclaim` | `reclaim_intent` crates/api/src/main.rs:2699 |
-| Reject / Approve | ui/views/approvals.tsx:175 | `prepareIntentOperation` | ui/views/approvals.tsx:56 | `POST /api/v1/intents/{id}/prepare` | `prepare_intent` crates/api/src/main.rs:2689 |
-| Cancel intent | ui/views/approvals.tsx:184 | `cancelTransferIntent` | ui/views/approvals.tsx:78 | `POST /api/v1/intents/{id}/cancel` | `cancel_intent` crates/api/src/main.rs:2695 |
-| (page load) | ui/views/approvals.tsx:265 | `useSupplierDirectory` | ui/views/approvals.tsx:265 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2614 |
-| (page load) | ui/views/approvals.tsx:265 | `useSupplierDirectory` | ui/views/approvals.tsx:265 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2618 |
-| (page load) | ui/views/approvals.tsx:265 | `useSupplierDirectory` | ui/views/approvals.tsx:265 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2630 |
-| Dispute / Accept | ui/views/approvals.tsx:339 | `invoiceService.decide` | ui/views/approvals.tsx:292 | `POST /api/v1/treasuries/{id}/invoices/{id}/decisions` | `invoice_decide` crates/api/src/main.rs:2626 |
+| (page load) | ui/views/suppliers.tsx:43 | `requestJson` | ui/views/suppliers.tsx:43 | `GET /api/v1/assets` | `assets` crates/api/src/main.rs:2528 |
+| (page load) | ui/views/suppliers.tsx:55 | `useSupplierDirectory` | ui/views/suppliers.tsx:55 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2615 |
+| (page load) | ui/views/suppliers.tsx:55 | `useSupplierDirectory` | ui/views/suppliers.tsx:55 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2619 |
+| (page load) | ui/views/suppliers.tsx:55 | `useSupplierDirectory` | ui/views/suppliers.tsx:55 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2631 |
+| (page code) | ui/views/suppliers.tsx:80 | `verifyPayeeWithSignature` | ui/views/suppliers.tsx:80 | `POST /api/v1/treasuries/{id}/payees/{id}/challenge` | `payee_challenge_endpoint` crates/api/src/main.rs:2635 |
+| (page code) | ui/views/suppliers.tsx:80 | `verifyPayeeWithSignature` | ui/views/suppliers.tsx:80 | `POST /api/v1/treasuries/{id}/payees/{id}/verify` | `payee_verify_endpoint` crates/api/src/main.rs:2639 |
+| (inline handler) | ui/views/suppliers.tsx:106 | `supplierService.create` | ui/views/suppliers.tsx:108 | `POST /api/v1/treasuries/{id}/suppliers` | `suppliers_create` crates/api/src/main.rs:2615 |
+| (inline handler) | ui/views/suppliers.tsx:144 | `supplierService.revisePayee` | ui/views/suppliers.tsx:147 | `POST /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_revise` crates/api/src/main.rs:2631 |
+| Reject / Approve | ui/views/approvals.tsx:174 | `prepareIntentOperation` | ui/views/approvals.tsx:55 | `POST /api/v1/intents/{id}/approvals` | `approve_intent` crates/api/src/main.rs:2689 |
+| Reject / Approve | ui/views/approvals.tsx:174 | `prepareIntentOperation` | ui/views/approvals.tsx:55 | `POST /api/v1/intents/{id}/retry` | `retry_intent` crates/api/src/main.rs:2699 |
+| Reject / Approve | ui/views/approvals.tsx:174 | `prepareIntentOperation` | ui/views/approvals.tsx:55 | `POST /api/v1/intents/{id}/reclaim` | `reclaim_intent` crates/api/src/main.rs:2700 |
+| Reject / Approve | ui/views/approvals.tsx:174 | `prepareIntentOperation` | ui/views/approvals.tsx:55 | `POST /api/v1/intents/{id}/prepare` | `prepare_intent` crates/api/src/main.rs:2690 |
+| Cancel intent | ui/views/approvals.tsx:183 | `cancelTransferIntent` | ui/views/approvals.tsx:77 | `POST /api/v1/intents/{id}/cancel` | `cancel_intent` crates/api/src/main.rs:2696 |
+| (page load) | ui/views/approvals.tsx:264 | `useSupplierDirectory` | ui/views/approvals.tsx:264 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2615 |
+| (page load) | ui/views/approvals.tsx:264 | `useSupplierDirectory` | ui/views/approvals.tsx:264 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2619 |
+| (page load) | ui/views/approvals.tsx:264 | `useSupplierDirectory` | ui/views/approvals.tsx:264 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2631 |
+| Dispute / Accept | ui/views/approvals.tsx:338 | `invoiceService.decide` | ui/views/approvals.tsx:291 | `POST /api/v1/treasuries/{id}/invoices/{id}/decisions` | `invoice_decide` crates/api/src/main.rs:2627 |
 
 ## `/app/transfers/[intentId]`
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| Prepare transaction | ui/views/transfer-detail.tsx:305 | `prepareIntentOperation` | ui/views/transfer-detail.tsx:305 | `POST /api/v1/intents/{id}/approvals` | `approve_intent` crates/api/src/main.rs:2688 |
-| Prepare transaction | ui/views/transfer-detail.tsx:305 | `prepareIntentOperation` | ui/views/transfer-detail.tsx:305 | `POST /api/v1/intents/{id}/retry` | `retry_intent` crates/api/src/main.rs:2698 |
-| Prepare transaction | ui/views/transfer-detail.tsx:305 | `prepareIntentOperation` | ui/views/transfer-detail.tsx:305 | `POST /api/v1/intents/{id}/reclaim` | `reclaim_intent` crates/api/src/main.rs:2699 |
-| Prepare transaction | ui/views/transfer-detail.tsx:305 | `prepareIntentOperation` | ui/views/transfer-detail.tsx:305 | `POST /api/v1/intents/{id}/prepare` | `prepare_intent` crates/api/src/main.rs:2689 |
-| Submit reference | ui/views/transfer-detail.tsx:313 | `prepareIntentOperation` | ui/views/transfer-detail.tsx:313 | `POST /api/v1/intents/{id}/approvals` | `approve_intent` crates/api/src/main.rs:2688 |
-| Submit reference | ui/views/transfer-detail.tsx:313 | `prepareIntentOperation` | ui/views/transfer-detail.tsx:313 | `POST /api/v1/intents/{id}/retry` | `retry_intent` crates/api/src/main.rs:2698 |
-| Submit reference | ui/views/transfer-detail.tsx:313 | `prepareIntentOperation` | ui/views/transfer-detail.tsx:313 | `POST /api/v1/intents/{id}/reclaim` | `reclaim_intent` crates/api/src/main.rs:2699 |
-| Submit reference | ui/views/transfer-detail.tsx:313 | `prepareIntentOperation` | ui/views/transfer-detail.tsx:313 | `POST /api/v1/intents/{id}/prepare` | `prepare_intent` crates/api/src/main.rs:2689 |
-| Cancel intent | ui/views/transfer-detail.tsx:321 | `cancelTransferIntent` | ui/views/transfer-detail.tsx:321 | `POST /api/v1/intents/{id}/cancel` | `cancel_intent` crates/api/src/main.rs:2695 |
+| Prepare transaction | ui/views/transfer-detail.tsx:305 | `prepareIntentOperation` | ui/views/transfer-detail.tsx:305 | `POST /api/v1/intents/{id}/approvals` | `approve_intent` crates/api/src/main.rs:2689 |
+| Prepare transaction | ui/views/transfer-detail.tsx:305 | `prepareIntentOperation` | ui/views/transfer-detail.tsx:305 | `POST /api/v1/intents/{id}/retry` | `retry_intent` crates/api/src/main.rs:2699 |
+| Prepare transaction | ui/views/transfer-detail.tsx:305 | `prepareIntentOperation` | ui/views/transfer-detail.tsx:305 | `POST /api/v1/intents/{id}/reclaim` | `reclaim_intent` crates/api/src/main.rs:2700 |
+| Prepare transaction | ui/views/transfer-detail.tsx:305 | `prepareIntentOperation` | ui/views/transfer-detail.tsx:305 | `POST /api/v1/intents/{id}/prepare` | `prepare_intent` crates/api/src/main.rs:2690 |
+| Submit reference | ui/views/transfer-detail.tsx:313 | `prepareIntentOperation` | ui/views/transfer-detail.tsx:313 | `POST /api/v1/intents/{id}/approvals` | `approve_intent` crates/api/src/main.rs:2689 |
+| Submit reference | ui/views/transfer-detail.tsx:313 | `prepareIntentOperation` | ui/views/transfer-detail.tsx:313 | `POST /api/v1/intents/{id}/retry` | `retry_intent` crates/api/src/main.rs:2699 |
+| Submit reference | ui/views/transfer-detail.tsx:313 | `prepareIntentOperation` | ui/views/transfer-detail.tsx:313 | `POST /api/v1/intents/{id}/reclaim` | `reclaim_intent` crates/api/src/main.rs:2700 |
+| Submit reference | ui/views/transfer-detail.tsx:313 | `prepareIntentOperation` | ui/views/transfer-detail.tsx:313 | `POST /api/v1/intents/{id}/prepare` | `prepare_intent` crates/api/src/main.rs:2690 |
+| Cancel intent | ui/views/transfer-detail.tsx:321 | `cancelTransferIntent` | ui/views/transfer-detail.tsx:321 | `POST /api/v1/intents/{id}/cancel` | `cancel_intent` crates/api/src/main.rs:2696 |
 
 ## `/app/transfers/new`
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| (page load) | ui/views/transfer-form.tsx:76 | `useSupplierDirectory` | ui/views/transfer-form.tsx:76 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2614 |
-| (page load) | ui/views/transfer-form.tsx:76 | `useSupplierDirectory` | ui/views/transfer-form.tsx:76 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2618 |
-| (page load) | ui/views/transfer-form.tsx:76 | `useSupplierDirectory` | ui/views/transfer-form.tsx:76 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2630 |
-| (inline handler) | ui/views/transfer-form.tsx:240 | `requestQuote` | ui/views/transfer-form.tsx:241 | `POST /api/v1/quotes` | `create_quote` crates/api/src/main.rs:2680 |
-| (inline handler) | ui/views/transfer-form.tsx:260 | `createTransferIntent` | ui/views/transfer-form.tsx:262 | `POST /api/v1/treasuries/{id}/intents` | `create_intent` crates/api/src/main.rs:2681 |
-| (inline handler) | ui/views/transfer-form.tsx:273 | `evaluateTransferIntent` | ui/views/transfer-form.tsx:275 | `POST /api/v1/intents/{id}/evaluate` | `evaluate_intent` crates/api/src/main.rs:2687 |
-| (inline handler) | ui/views/transfer-form.tsx:273 | `evaluateTransferIntent` | ui/views/transfer-form.tsx:275 | `GET /api/v1/intents/{id}` | `intent_get` crates/api/src/main.rs:2685 |
-| (inline handler) | ui/views/transfer-form.tsx:273 | `evaluateTransferIntent` | ui/views/transfer-form.tsx:275 | `GET /api/v1/intents/{id}/timeline` | `timeline_get` crates/api/src/main.rs:2686 |
-| (page load) | ui/views/environment-values.ts:29 | `requestJson` | ui/views/environment-values.ts:29 | `GET /api/v1/assets` | `assets` crates/api/src/main.rs:2527 |
+| (page load) | ui/views/transfer-form.tsx:76 | `useSupplierDirectory` | ui/views/transfer-form.tsx:76 | `GET /api/v1/treasuries/{id}/suppliers` | `suppliers_list` crates/api/src/main.rs:2615 |
+| (page load) | ui/views/transfer-form.tsx:76 | `useSupplierDirectory` | ui/views/transfer-form.tsx:76 | `GET /api/v1/treasuries/{id}/invoices` | `invoices_list` crates/api/src/main.rs:2619 |
+| (page load) | ui/views/transfer-form.tsx:76 | `useSupplierDirectory` | ui/views/transfer-form.tsx:76 | `GET /api/v1/treasuries/{id}/suppliers/{id}/payees` | `payees_list` crates/api/src/main.rs:2631 |
+| (inline handler) | ui/views/transfer-form.tsx:240 | `requestQuote` | ui/views/transfer-form.tsx:241 | `POST /api/v1/quotes` | `create_quote` crates/api/src/main.rs:2681 |
+| (inline handler) | ui/views/transfer-form.tsx:260 | `createTransferIntent` | ui/views/transfer-form.tsx:262 | `POST /api/v1/treasuries/{id}/intents` | `create_intent` crates/api/src/main.rs:2682 |
+| (inline handler) | ui/views/transfer-form.tsx:273 | `evaluateTransferIntent` | ui/views/transfer-form.tsx:275 | `POST /api/v1/intents/{id}/evaluate` | `evaluate_intent` crates/api/src/main.rs:2688 |
+| (inline handler) | ui/views/transfer-form.tsx:273 | `evaluateTransferIntent` | ui/views/transfer-form.tsx:275 | `GET /api/v1/intents/{id}` | `intent_get` crates/api/src/main.rs:2686 |
+| (inline handler) | ui/views/transfer-form.tsx:273 | `evaluateTransferIntent` | ui/views/transfer-form.tsx:275 | `GET /api/v1/intents/{id}/timeline` | `timeline_get` crates/api/src/main.rs:2687 |
+| (page load) | ui/views/environment-values.ts:29 | `requestJson` | ui/views/environment-values.ts:29 | `GET /api/v1/assets` | `assets` crates/api/src/main.rs:2528 |
 
 ## `/app/transfers`
 
@@ -383,16 +383,16 @@ No service call found by this scan.
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| Pause treasury | ui/views/treasuries.tsx:164 | `toggleTreasuryPause` | ui/views/treasuries.tsx:164 | `POST /api/v1/treasuries/{id}/pause` | `pause_treasury` crates/api/src/main.rs:2710 |
-| Pause treasury | ui/views/treasuries.tsx:164 | `toggleTreasuryPause` | ui/views/treasuries.tsx:164 | `POST /api/v1/treasuries/{id}/resume` | `resume_treasury` crates/api/src/main.rs:2714 |
-| Resume treasury | ui/views/treasuries.tsx:171 | `toggleTreasuryPause` | ui/views/treasuries.tsx:171 | `POST /api/v1/treasuries/{id}/pause` | `pause_treasury` crates/api/src/main.rs:2710 |
-| Resume treasury | ui/views/treasuries.tsx:171 | `toggleTreasuryPause` | ui/views/treasuries.tsx:171 | `POST /api/v1/treasuries/{id}/resume` | `resume_treasury` crates/api/src/main.rs:2714 |
-| (page code) | components/r3-funding-wizard.tsx:128 | `getPreparation` | components/r3-funding-wizard.tsx:128 | `GET /api/v1/preparations/{id}` | `preparation_get` crates/api/src/main.rs:2718 |
-| (page code) | components/r3-funding-wizard.tsx:151 | `refreshWorkspace` | components/r3-funding-wizard.tsx:151 | `GET /api/v1/me` | `me_endpoint` crates/api/src/main.rs:2552 |
-| Canonical asset | components/r3-funding-wizard.tsx:357 | `prepareFunding` | components/r3-funding-wizard.tsx:203 | `POST /api/v1/treasuries/{id}/funding/prepare` | `funding_prepare` crates/api/src/main.rs:2727 |
-| (page code) | components/r3-funding-wizard.tsx:246 | `broadcastPreparation` | components/r3-funding-wizard.tsx:246 | `POST /api/v1/preparations/{id}/broadcast` | `preparation_broadcast` crates/api/src/main.rs:2719 |
-| (page code) | components/r3-funding-wizard.tsx:264 | `getPreparation` | components/r3-funding-wizard.tsx:264 | `GET /api/v1/preparations/{id}` | `preparation_get` crates/api/src/main.rs:2718 |
-| (page code) | components/r3-funding-wizard.tsx:278 | `refreshWorkspace` | components/r3-funding-wizard.tsx:278 | `GET /api/v1/me` | `me_endpoint` crates/api/src/main.rs:2552 |
+| Pause treasury | ui/views/treasuries.tsx:164 | `toggleTreasuryPause` | ui/views/treasuries.tsx:164 | `POST /api/v1/treasuries/{id}/pause` | `pause_treasury` crates/api/src/main.rs:2711 |
+| Pause treasury | ui/views/treasuries.tsx:164 | `toggleTreasuryPause` | ui/views/treasuries.tsx:164 | `POST /api/v1/treasuries/{id}/resume` | `resume_treasury` crates/api/src/main.rs:2715 |
+| Resume treasury | ui/views/treasuries.tsx:171 | `toggleTreasuryPause` | ui/views/treasuries.tsx:171 | `POST /api/v1/treasuries/{id}/pause` | `pause_treasury` crates/api/src/main.rs:2711 |
+| Resume treasury | ui/views/treasuries.tsx:171 | `toggleTreasuryPause` | ui/views/treasuries.tsx:171 | `POST /api/v1/treasuries/{id}/resume` | `resume_treasury` crates/api/src/main.rs:2715 |
+| (page code) | components/r3-funding-wizard.tsx:128 | `getPreparation` | components/r3-funding-wizard.tsx:128 | `GET /api/v1/preparations/{id}` | `preparation_get` crates/api/src/main.rs:2719 |
+| (page code) | components/r3-funding-wizard.tsx:151 | `refreshWorkspace` | components/r3-funding-wizard.tsx:151 | `GET /api/v1/me` | `me_endpoint` crates/api/src/main.rs:2553 |
+| Canonical asset | components/r3-funding-wizard.tsx:357 | `prepareFunding` | components/r3-funding-wizard.tsx:203 | `POST /api/v1/treasuries/{id}/funding/prepare` | `funding_prepare` crates/api/src/main.rs:2728 |
+| (page code) | components/r3-funding-wizard.tsx:246 | `broadcastPreparation` | components/r3-funding-wizard.tsx:246 | `POST /api/v1/preparations/{id}/broadcast` | `preparation_broadcast` crates/api/src/main.rs:2720 |
+| (page code) | components/r3-funding-wizard.tsx:264 | `getPreparation` | components/r3-funding-wizard.tsx:264 | `GET /api/v1/preparations/{id}` | `preparation_get` crates/api/src/main.rs:2719 |
+| (page code) | components/r3-funding-wizard.tsx:278 | `refreshWorkspace` | components/r3-funding-wizard.tsx:278 | `GET /api/v1/me` | `me_endpoint` crates/api/src/main.rs:2553 |
 
 ## Shared shell (every `/app` page)
 
@@ -403,17 +403,17 @@ No service call found by this scan.
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/routes` | `routes` crates/api/src/main.rs:2528 |
-| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries` | `treasuries_list` crates/api/src/main.rs:2565 |
-| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries/{id}/accounts` | `accounts_list` crates/api/src/main.rs:2570 |
-| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries/{id}/balances` | `balances_list` crates/api/src/main.rs:2582 |
-| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries/{id}/policies` | `policies_list` crates/api/src/main.rs:2586 |
-| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries/{id}/delegations` | `delegations_list` crates/api/src/main.rs:2606 |
-| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries/{id}/agent-proposals` | `proposals_list` crates/api/src/main.rs:2706 |
-| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries/{id}/intents` | `intents_list` crates/api/src/main.rs:2681 |
-| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries/{id}/ledger` | `ledger_list` crates/api/src/main.rs:2700 |
-| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries/{id}/audit-events` | `audit_list` crates/api/src/main.rs:2701 |
-| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/intents/{id}/timeline` | `timeline_get` crates/api/src/main.rs:2686 |
-| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/intents/{id}/receipt` | `receipt_get` crates/api/src/main.rs:2696 |
-| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/intents/{id}/recovery` | `recovery_get` crates/api/src/main.rs:2697 |
-| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/capabilities` | `capabilities` crates/api/src/main.rs:2525 |
+| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/routes` | `routes` crates/api/src/main.rs:2529 |
+| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries` | `treasuries_list` crates/api/src/main.rs:2566 |
+| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries/{id}/accounts` | `accounts_list` crates/api/src/main.rs:2571 |
+| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries/{id}/balances` | `balances_list` crates/api/src/main.rs:2583 |
+| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries/{id}/policies` | `policies_list` crates/api/src/main.rs:2587 |
+| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries/{id}/delegations` | `delegations_list` crates/api/src/main.rs:2607 |
+| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries/{id}/agent-proposals` | `proposals_list` crates/api/src/main.rs:2707 |
+| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries/{id}/intents` | `intents_list` crates/api/src/main.rs:2682 |
+| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries/{id}/ledger` | `ledger_list` crates/api/src/main.rs:2701 |
+| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/treasuries/{id}/audit-events` | `audit_list` crates/api/src/main.rs:2702 |
+| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/intents/{id}/timeline` | `timeline_get` crates/api/src/main.rs:2687 |
+| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/intents/{id}/receipt` | `receipt_get` crates/api/src/main.rs:2697 |
+| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/intents/{id}/recovery` | `recovery_get` crates/api/src/main.rs:2698 |
+| (page load / refresh) | src/client.ts:1893 | `hydrateWorkspaceFromApi` | src/client.ts:1893 | `GET /api/v1/capabilities` | `capabilities` crates/api/src/main.rs:2526 |
