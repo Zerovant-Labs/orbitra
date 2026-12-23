@@ -62,25 +62,46 @@ export interface AppNavItem {
   permission: PermissionGroup;
 }
 
-export const APP_NAV_GROUPS: readonly { label: string; items: readonly AppNavItem[] }[] = [
+export const APP_NAV_GROUPS: readonly { label: string; collapsed?: boolean; items: readonly AppNavItem[] }[] = [
   {
-    label: "Workspace",
+    label: "Home",
     items: [
       { label: "Overview", href: "/app", permission: "PUBLIC", icon: "grid" },
       { label: "Onboarding", href: "/app/onboarding", permission: "PUBLIC", icon: "wallet" },
-      { label: "Treasuries", href: "/app/treasuries", permission: "MEMBER", icon: "layers" },
-      { label: "Accounts", href: "/app/accounts", permission: "MEMBER", icon: "wallet" },
     ],
   },
   {
-    label: "Controls",
+    label: "Move money",
+    items: [
+      { label: "Transfers", href: "/app/transfers", permission: "MEMBER", icon: "transfer" },
+      { label: "Approvals", href: "/app/approvals", permission: "HUMAN", icon: "checkcircle" },
+      { label: "Recovery", href: "/app/recovery", permission: "HUMAN", icon: "recovery" },
+    ],
+  },
+  {
+    label: "Rules",
     items: [
       { label: "Policies", href: "/app/policies", permission: "MEMBER", icon: "shield" },
+      { label: "Accounts", href: "/app/accounts", permission: "MEMBER", icon: "wallet" },
       { label: "Agents", href: "/app/agents", permission: "MEMBER", icon: "users" },
+    ],
+  },
+  {
+    label: "Records",
+    items: [
+      { label: "Ledger", href: "/app/ledger", permission: "HUMAN", icon: "ledger" },
+      { label: "Audit", href: "/app/audit", permission: "HUMAN", icon: "audit" },
+      { label: "Evidence", href: "/app/evidence", permission: "HUMAN", icon: "audit" },
+    ],
+  },
+  {
+    label: "Advanced",
+    collapsed: true,
+    items: [
+      { label: "Treasuries", href: "/app/treasuries", permission: "MEMBER", icon: "layers" },
       { label: "Governance", href: "/app/governance", permission: "HUMAN", icon: "shield" },
       { label: "Limits", href: "/app/limits", permission: "HUMAN", icon: "ledger" },
       { label: "Risk", href: "/app/risk", permission: "HUMAN", icon: "shield" },
-      { label: "Evidence", href: "/app/evidence", permission: "HUMAN", icon: "audit" },
       { label: "Agent tools", href: "/app/agent-tools", permission: "MEMBER", icon: "users" },
       { label: "Funding pools", href: "/app/funding", permission: "HUMAN", icon: "wallet" },
       { label: "Forecasts", href: "/app/forecasts", permission: "HUMAN", icon: "ledger" },
@@ -90,31 +111,12 @@ export const APP_NAV_GROUPS: readonly { label: string; items: readonly AppNavIte
       { label: "Mandates", href: "/app/mandates", permission: "MEMBER", icon: "users" },
       { label: "Inbound", href: "/app/inbound", permission: "HUMAN", icon: "transfer" },
       { label: "Settlement", href: "/app/settlement", permission: "HUMAN", icon: "ledger" },
-    ],
-  },
-  {
-    label: "Operations",
-    items: [
-      { label: "Transfers", href: "/app/transfers", permission: "MEMBER", icon: "transfer" },
-      { label: "Approvals", href: "/app/approvals", permission: "HUMAN", icon: "checkcircle" },
-      { label: "Recovery", href: "/app/recovery", permission: "HUMAN", icon: "recovery" },
       { label: "Invoices", href: "/app/invoices", permission: "HUMAN", icon: "ledger" },
       { label: "Suppliers", href: "/app/suppliers", permission: "HUMAN", icon: "users" },
       { label: "Order controls", href: "/app/orders", permission: "HUMAN", icon: "checkcircle" },
       { label: "Enterprise", href: "/app/enterprise", permission: "MEMBER", icon: "layers" },
       { label: "Incidents", href: "/app/incidents", permission: "HUMAN", icon: "audit" },
     ],
-  },
-  {
-    label: "Records",
-    items: [
-      { label: "Ledger", href: "/app/ledger", permission: "HUMAN", icon: "ledger" },
-      { label: "Audit", href: "/app/audit", permission: "HUMAN", icon: "audit" },
-    ],
-  },
-  {
-    label: "Preferences",
-    items: [{ label: "Settings", href: "/app/settings", permission: "MEMBER", icon: "settings" }],
   },
 ];
 
@@ -278,9 +280,13 @@ export function AppFrame({
         </button>
 
         <nav aria-label="Treasury workspace">
-          {APP_NAV_GROUPS.map((group) => (
-            <div className="nav-group" key={group.label}>
-              <div className="nav-label">{group.label}</div>
+          {APP_NAV_GROUPS.map((group) => {
+            const Group = group.collapsed ? "details" : "div";
+            const Label = group.collapsed ? "summary" : "div";
+            const holdsPage = group.items.some((i) => pathname === i.href || pathname.startsWith(`${i.href}/`));
+            return (
+            <Group className="nav-group" key={group.label} {...(group.collapsed && holdsPage ? { open: true } : {})}>
+              <Label className="nav-label">{group.label}</Label>
               {group.items.map((item) => {
                 const active =
                   item.href === "/app"
@@ -313,8 +319,9 @@ export function AppFrame({
                   </Link>
                 );
               })}
-            </div>
-          ))}
+            </Group>
+            );
+          })}
         </nav>
 
         <div className="sidebar-bottom">
@@ -377,14 +384,6 @@ export function AppFrame({
         </header>
 
         <main className="app-content" id="main-content" tabIndex={-1}>
-          <div className="app-headerline">
-            {activeTreasury?.paused ? <Pill tone="warn">Transfers paused</Pill> : null}
-            <span className="spacer" style={{ flex: 1 }} />
-            <span className="flex num">
-              <Icon name="clock" size={13} /> Last observed: {state.lastObservedAt}
-            </span>
-          </div>
-
           <div className="app-head">
             <div>
               <h1>{title}</h1>
@@ -406,6 +405,10 @@ export function AppFrame({
                 <Pill tone={state.walletConnected ? "success" : "error"}>
                   {state.walletConnected ? `Wallet: ${state.activeNetwork}` : "Wallet disconnected"}
                 </Pill>
+                {activeTreasury?.paused ? <Pill tone="warn">Transfers paused</Pill> : null}
+                <span className="flex num small">
+                  <Icon name="clock" size={13} /> Last observed: {state.lastObservedAt}
+                </span>
                 <span className="workbench-toggle">{isLocal ? "Fixture controls" : "Session"}</span>
               </summary>
             {isLocal ? (

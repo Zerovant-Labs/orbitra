@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createElement, isValidElement, type ReactNode } from "react";
 import Markdown from "react-markdown";
+import Link from "next/link.js";
 import remarkGfm from "remark-gfm";
 import type { components } from "@orbitra/generated-types";
 
@@ -1474,7 +1475,8 @@ export function Docs({ doc, renderCodeBlock }: DocsProps): ReactNode {
                 children,
               );
             }
-            return createElement("a", { href }, children);
+            // Client navigation for site pages, so following a docs link never reloads the app.
+            return createElement(href.startsWith("/") ? Link : "a", { href }, children);
           },
           code: ({ className, children }) =>
             createElement(
