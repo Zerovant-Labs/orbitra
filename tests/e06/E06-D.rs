@@ -225,6 +225,12 @@ struct ClientSessionD {
 }
 
 async fn login_d(addr: SocketAddr, org_id: &str, wallet: &str, kind: ProofKind) -> ClientSessionD {
+    // The auth limiter is process-global; without its own key every test shares one 60s budget.
+    static LOGINS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let client = format!(
+        "e06-d-{}",
+        LOGINS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
     let req = to_json_bytes_d(Json(ChallengeRequest {
         org_id: org_id.to_owned(),
         wallet: wallet.to_owned(),
@@ -238,6 +244,7 @@ async fn login_d(addr: SocketAddr, org_id: &str, wallet: &str, kind: ProofKind) 
         &[
             ("Content-Type", "application/json"),
             ("Origin", "http://localhost:3000"),
+            ("x-real-ip", &client),
         ],
         Some(&req),
     )
@@ -256,6 +263,7 @@ async fn login_d(addr: SocketAddr, org_id: &str, wallet: &str, kind: ProofKind) 
         &[
             ("Content-Type", "application/json"),
             ("Origin", "http://localhost:3000"),
+            ("x-real-ip", &client),
         ],
         Some(&verify_req),
     )
