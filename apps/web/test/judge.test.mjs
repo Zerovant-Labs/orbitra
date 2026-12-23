@@ -23,3 +23,9 @@ test("historical proof panel matches the recorded evidence", async () => {
   assert.deepEqual(shown, records.flatMap((r) => r.txHashes));
   for (const r of records) assert.ok(panel.includes(r.observedAt) && panel.includes(r.commit));
 });
+
+test("the first-load curtain does not cover /judge", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("../src/ui/preloader.tsx", import.meta.url), "utf8");
+  assert.match(src, /location\.pathname==="\/judge"\)\{el\.style\.display="none"/);
+});
