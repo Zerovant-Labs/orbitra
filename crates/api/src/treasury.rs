@@ -76,7 +76,9 @@ impl Default for BackendConfig {
             _ => DEFAULT_EPOCH_HEX.to_owned(),
         };
         let reference_deposit_evm = match std::env::var("ORBITRA_REFERENCE_DEPOSIT_EVM") {
-            Ok(v) if is_valid_evm_address(&v.trim().to_ascii_lowercase()) => v.trim().to_ascii_lowercase(),
+            Ok(v) if is_valid_evm_address(&v.trim().to_ascii_lowercase()) => {
+                v.trim().to_ascii_lowercase()
+            }
             _ => DEFAULT_REFERENCE_DEPOSIT_EVM.to_owned(),
         };
         Self {
@@ -3543,7 +3545,7 @@ pub async fn activate_policy(
             let bens: Vec<Vec<u8>> = rules
                 .beneficiaries
                 .iter()
-                .filter_map(|b| parse_evm_bytes(b).map(|arr| arr.to_vec()))
+                .filter_map(|b| beneficiary_bytes(b))
                 .collect();
             if bens.len() != rules.beneficiaries.len() {
                 return Err(ApiError::dependency_unavailable(trace_id));
@@ -5138,6 +5140,16 @@ pub fn parse_hex32(s: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
+/// On-chain policy form of a beneficiary, matching the policy digest: 20 EVM bytes or the
+/// Stellar strkey text (inbound routes).
+pub fn beneficiary_bytes(b: &str) -> Option<Vec<u8>> {
+    if b.starts_with("0x") {
+        parse_evm_bytes(b).map(|a| a.to_vec())
+    } else {
+        is_valid_address(b).then(|| b.as_bytes().to_vec())
+    }
+}
+
 pub fn parse_evm_bytes(s: &str) -> Option<[u8; 20]> {
     if !is_valid_evm_address(s) {
         return None;
@@ -5247,5 +5259,19 @@ mod ledger_id_tests {
         post(&mut b);
         assert_eq!(a.ledger.len(), 1);
         assert_ne!(a.ledger[0].entry.id, b.ledger[0].entry.id);
+    }
+}
+
+#[cfg(test)]
+mod beneficiary_tests {
+    use super::beneficiary_bytes;
+
+    #[test]
+    fn stellar_and_evm_beneficiaries_both_encode_for_activation() {
+        let c = "CAEYFYEUSVED74IZWTBXS75V4HWDDEW6WEPOHB5V22UQQNEEQG7EV5GF";
+        assert_eq!(beneficiary_bytes(c), Some(c.as_bytes().to_vec()));
+        let evm = "0x06408059f448f2d12ad66e95e17d1411c34be296";
+        assert_eq!(beneficiary_bytes(evm).map(|b| b.len()), Some(20));
+        assert_eq!(beneficiary_bytes("nonsense"), None);
     }
 }
