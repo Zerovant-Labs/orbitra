@@ -1306,7 +1306,7 @@ struct LegacyQuarantinedPayload {
     reason: String,
 }
 
-enum ProjectionError {
+pub(crate) enum ProjectionError {
     Quarantine { reason: String },
     Database(String),
 }
@@ -3763,7 +3763,7 @@ async fn next_transition_revision_tx(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn append_audit_event_tx(
+pub(crate) async fn append_audit_event_tx(
     tx: &mut Transaction<'_, Postgres>,
     org_id: &str,
     treasury_id: &str,
@@ -3785,9 +3785,10 @@ async fn append_audit_event_tx(
 
     let prev_raw: String = sqlx::query_scalar(
         "SELECT COALESCE( \
-           (SELECT digest FROM orb_audit_event \
-            WHERE org_id = $1::uuid AND treasury_id = $2::uuid \
-            ORDER BY occurred_at DESC, row_no DESC, id DESC LIMIT 1), \
+           (SELECT a.digest FROM orb_audit_event a \
+            WHERE a.org_id = $1::uuid AND a.treasury_id = $2::uuid \
+            AND NOT EXISTS (SELECT 1 FROM orb_audit_event b WHERE b.org_id = a.org_id \
+              AND b.treasury_id = a.treasury_id AND b.previous = a.digest)), \
            $3 \
          )",
     )
