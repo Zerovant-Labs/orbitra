@@ -1,0 +1,226 @@
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+⚠️ `stellar contract optimize` is deprecated and will be removed in future versions of the CLI. Use `stellar contract build --optimize` instead.
+Reading: target/wasm32v1-none/release/orbitra_treasury_policy.wasm (219686 bytes)
+Optimized: target/wasm32v1-none/release/orbitra_treasury_policy.optimized.wasm (118742 bytes)
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+== 1. Upload WASM and deploy TreasuryPolicy on Stellar Testnet ==
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Skipping install because wasm already installed
+Uploaded treasury-policy WASM: 4c321196433fe3b44d36094751b373800c64ba836ebaddde777c13df8c185985
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+CCTP slot reserved, not deployed: CBSGENEMGNZE635R5YIJBQ23SUWFX4BXYJPKFW2VX2TSTL5LL6Z6X2DG
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Uploading contract WASM…
+ℹ️ Skipping install because wasm already installed
+ℹ️ Deploying contract using wasm hash 4c321196433fe3b44d36094751b373800c64ba836ebaddde777c13df8c185985
+ℹ️ Simulating transaction…
+ℹ️ Signing transaction: f5dfe6239f20ec0900566e9b93d8ba2d380648cab1ed13725d088ea5ef99b384
+🌎 Sending transaction…
+✅ Transaction submitted successfully!
+🔗 https://stellar.expert/explorer/testnet/tx/f5dfe6239f20ec0900566e9b93d8ba2d380648cab1ed13725d088ea5ef99b384
+🔗 https://lab.stellar.org/r/testnet/contract/CCZXLFVRJXDGY6SBTXDRHXFERRUMMUANKALMTEKDT7LVRQNWO7QR6HGR
+✅ Deployed!
+Deployed TreasuryPolicy contract: CCZXLFVRJXDGY6SBTXDRHXFERRUMMUANKALMTEKDT7LVRQNWO7QR6HGR
+== 2. Pin active WASM, upgrade to second hash, and rollback on L1 ==
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulating transaction…
+ℹ️ Signing transaction: e685d7b728590c31865bd28f28baebe0caeafd27df307b2642ab8c852b2dc1ac
+🌎 Sending transaction…
+✅ Transaction submitted successfully!
+🔗 https://stellar.expert/explorer/testnet/tx/e685d7b728590c31865bd28f28baebe0caeafd27df307b2642ab8c852b2dc1ac
+📅 CCZXLFVRJXDGY6SBTXDRHXFERRUMMUANKALMTEKDT7LVRQNWO7QR6HGR - Success - Event: WasmPinned (orb1, WasmPinned), wasmHash: "4c321196433fe3b44d36094751b373800c64ba836ebaddde777c13df8c185985"
+null
+-- before upgrade
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulation identified as read-only. Send by rerunning with `--send=yes`.
+state_commitment="3213ba6949dd17c00912f455b329675d229c9281f04ad89b6ad74709e49f86a2"
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulation identified as read-only. Send by rerunning with `--send=yes`.
+admins_version=0
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulation identified as read-only. Send by rerunning with `--send=yes`.
+rails={"cctp":"CBSGENEMGNZE635R5YIJBQ23SUWFX4BXYJPKFW2VX2TSTL5LL6Z6X2DG","its":null,"oft":null}
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulation identified as read-only. Send by rerunning with `--send=yes`.
+route_pause_mask=0
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulation identified as read-only. Send by rerunning with `--send=yes`.
+active_wasm="4c321196433fe3b44d36094751b373800c64ba836ebaddde777c13df8c185985"
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+code_sha256=4c321196433fe3b44d36094751b373800c64ba836ebaddde777c13df8c185985
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulating transaction…
+ℹ️ Signing transaction: 8da6779793b87f05f980e59a01896646f57d320a67dce9f9611a2f4482433a43
+🌎 Sending transaction…
+✅ Transaction submitted successfully!
+🔗 https://stellar.expert/explorer/testnet/tx/8da6779793b87f05f980e59a01896646f57d320a67dce9f9611a2f4482433a43
+📅 CCZXLFVRJXDGY6SBTXDRHXFERRUMMUANKALMTEKDT7LVRQNWO7QR6HGR - Success - Event: Upgraded (orb1, Upgraded), wasmHash: "01193644b85cfb848f806fb222d4d60fc44149bfb09a91203b1edfa72f15ad98"
+null
+-- after upgrade
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulation identified as read-only. Send by rerunning with `--send=yes`.
+state_commitment="3213ba6949dd17c00912f455b329675d229c9281f04ad89b6ad74709e49f86a2"
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulation identified as read-only. Send by rerunning with `--send=yes`.
+admins_version=0
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulation identified as read-only. Send by rerunning with `--send=yes`.
+rails={"cctp":"CBSGENEMGNZE635R5YIJBQ23SUWFX4BXYJPKFW2VX2TSTL5LL6Z6X2DG","its":null,"oft":null}
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulation identified as read-only. Send by rerunning with `--send=yes`.
+route_pause_mask=0
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulation identified as read-only. Send by rerunning with `--send=yes`.
+active_wasm="01193644b85cfb848f806fb222d4d60fc44149bfb09a91203b1edfa72f15ad98"
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+code_sha256=01193644b85cfb848f806fb222d4d60fc44149bfb09a91203b1edfa72f15ad98
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulating transaction…
+ℹ️ Signing transaction: 6e570dd4f8a0ffc85b79b0aeae8ed2b68bd06cc2c935c51ac602305f4b63cad6
+🌎 Sending transaction…
+✅ Transaction submitted successfully!
+🔗 https://stellar.expert/explorer/testnet/tx/6e570dd4f8a0ffc85b79b0aeae8ed2b68bd06cc2c935c51ac602305f4b63cad6
+📅 CCZXLFVRJXDGY6SBTXDRHXFERRUMMUANKALMTEKDT7LVRQNWO7QR6HGR - Success - Event: RolledBack (orb1, RolledBack), wasmHash: "4c321196433fe3b44d36094751b373800c64ba836ebaddde777c13df8c185985"
+null
+-- after rollback
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulation identified as read-only. Send by rerunning with `--send=yes`.
+state_commitment="3213ba6949dd17c00912f455b329675d229c9281f04ad89b6ad74709e49f86a2"
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulation identified as read-only. Send by rerunning with `--send=yes`.
+admins_version=0
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulation identified as read-only. Send by rerunning with `--send=yes`.
+rails={"cctp":"CBSGENEMGNZE635R5YIJBQ23SUWFX4BXYJPKFW2VX2TSTL5LL6Z6X2DG","its":null,"oft":null}
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulation identified as read-only. Send by rerunning with `--send=yes`.
+route_pause_mask=0
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulation identified as read-only. Send by rerunning with `--send=yes`.
+active_wasm="4c321196433fe3b44d36094751b373800c64ba836ebaddde777c13df8c185985"
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+code_sha256=4c321196433fe3b44d36094751b373800c64ba836ebaddde777c13df8c185985
+== 3. Adversarial L1 FAILED transaction: unauthorized set_pause by outsider ==
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+❌ error: transaction simulation failed: HostError: Error(Contract, #1)
+Error(Contract, #1): escalating Ok(ScErrorType::Contract) frame-exit to Err
+PASS: unauthorized set_pause rejected at simulation, no L1 transaction (rc=1)
+Record emitted L1 transaction hashes in ORBITRA testnet evidence before unblocking G2-G4.
