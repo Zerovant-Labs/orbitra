@@ -29,6 +29,19 @@ function ExplorerLink({ href, value }: { href: string; value: string }) {
   );
 }
 
+/** Published testnet transactions for one step of the walkthrough; TESTNET shows these instead of fixtures. */
+function Recorded({ ids }: { ids: readonly string[] }) {
+  return (
+    <ol>
+      {LIVE_TESTNET_PROOFS.filter((p) => ids.includes(p.id)).map((p) => (
+        <li key={p.id}>
+          {p.label} ({p.chain}): <ExplorerLink href={p.explorerUrl} value={p.txHash} />
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export default function DemoPage() {
   const mode = getOrbitraMode();
   const isTestnet = mode === "TESTNET";
@@ -124,15 +137,21 @@ export default function DemoPage() {
 
         <section id="demo-action" aria-labelledby="demo-action-h" className="stack">
           <h2 id="demo-action-h">Action</h2>
-          <p>{success.summary}</p>
-          <p className="small">
-            Synthetic fixture ID: <span className="mono">{success.intentId}</span> ({success.units})
-          </p>
-          <p>
-            <Link href="/judge#replay" className="textlink">
-              Step through the synthetic replay in Quick Preview <Icon name="arrow" />
-            </Link>
-          </p>
+          {isTestnet ? (
+            <Recorded ids={["L03-DISPATCH", "L03-EXECUTE"]} />
+          ) : (
+            <>
+              <p>{success.summary}</p>
+              <p className="small">
+                Synthetic fixture ID: <span className="mono">{success.intentId}</span> ({success.units})
+              </p>
+              <p>
+                <Link href="/judge#replay" className="textlink">
+                  Step through the synthetic replay in Quick Preview <Icon name="arrow" />
+                </Link>
+              </p>
+            </>
+          )}
         </section>
 
         <section id="demo-lab" aria-labelledby="demo-lab-h" className="stack">
@@ -147,35 +166,45 @@ export default function DemoPage() {
 
         <section id="demo-reclaim" aria-labelledby="demo-reclaim-h" className="stack">
           <h2 id="demo-reclaim-h">Reclaim</h2>
-          <p>{reclaim.summary}</p>
-          <p className="small">
-            SIMULATED: two synthetic fixtures with the same amounts, shown in order. Not historical records.
-          </p>
-          <ol>
-            <li>
-              Before reclaim: RECOVERABLE, open claim <span className="num">{fmt(reclaim.claimRemaining, 6)}</span> USDC
-              (fixture <span className="mono">{reclaim.intentId}</span>)
-            </li>
-            <li>
-              After reclaim: RECLAIMED, remaining claim <span className="num">{fmt(reclaimed.claimRemaining, 6)}</span> USDC
-              (fixture <span className="mono">{reclaimed.intentId}</span>)
-            </li>
-          </ol>
-          <p>
-            Immediate eligibility: a capacity rejection makes the claim RECOVERABLE, so the beneficiary can reclaim at once.
-            Timed eligibility: a claim that is still FUNDED becomes reclaimable 24 hours after funding. Only the beneficiary
-            can reclaim, once.
-          </p>
-          <RecoveryGraphic gross={reclaim.sourceGross} fee={reclaim.actualFee} claim={reclaim.actualCredit} />
+          {isTestnet ? (
+            <Recorded ids={["L04-REJECT", "L04-RECLAIM"]} />
+          ) : (
+            <>
+              <p>{reclaim.summary}</p>
+              <p className="small">
+                SIMULATED: two synthetic fixtures with the same amounts, shown in order. Not historical records.
+              </p>
+              <ol>
+                <li>
+                  Before reclaim: RECOVERABLE, open claim <span className="num">{fmt(reclaim.claimRemaining, 6)}</span> USDC
+                  (fixture <span className="mono">{reclaim.intentId}</span>)
+                </li>
+                <li>
+                  After reclaim: RECLAIMED, remaining claim <span className="num">{fmt(reclaimed.claimRemaining, 6)}</span> USDC
+                  (fixture <span className="mono">{reclaimed.intentId}</span>)
+                </li>
+              </ol>
+              <p>
+                Immediate eligibility: a capacity rejection makes the claim RECOVERABLE, so the beneficiary can reclaim at once.
+                Timed eligibility: a claim that is still FUNDED becomes reclaimable 24 hours after funding. Only the beneficiary
+                can reclaim, once.
+              </p>
+              <RecoveryGraphic gross={reclaim.sourceGross} fee={reclaim.actualFee} claim={reclaim.actualCredit} />
+            </>
+          )}
         </section>
 
         <section id="demo-replay" aria-labelledby="demo-replay-h" className="stack">
           <h2 id="demo-replay-h">Replay guide</h2>
-          <p>Reproduce local fixture verification from a clean checkout using the verified worker script and fixture suite.</p>
-          <DocsCodePanel
-            language="bash"
-            code={"bash scripts/verify-worker.sh E08\npnpm --filter @orbitra/web build"}
-          />
+          {isTestnet ? null : (
+            <>
+              <p>Reproduce local fixture verification from a clean checkout using the verified worker script and fixture suite.</p>
+              <DocsCodePanel
+                language="bash"
+                code={"bash scripts/verify-worker.sh E08\npnpm --filter @orbitra/web build"}
+              />
+            </>
+          )}
           {isTestnet ? (
             <Card className="flush table-card">
               <div className="card-heading">
