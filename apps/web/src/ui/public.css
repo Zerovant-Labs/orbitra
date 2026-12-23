@@ -76,3 +76,21 @@ html[data-theme="light"] footer.footer .footer-wordmark {
   --lit2: #6a52b3;
   --lit3: #0f7c80;
 }
+
+/* Public pages: column rails on the real content width instead of the dot grid. */
+html[data-theme] body:not(:has(.app-layout))::before {
+  --rail: rgb(255 255 255 / 0.075);
+  --rail-soft: rgb(255 255 255 / 0.04);
+  --col: min(1240px, calc(100vw - 64px));
+  background:
+    linear-gradient(var(--rail), var(--rail)) calc(50% - var(--col) / 2) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--rail), var(--rail)) calc(50% + var(--col) / 2) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--rail-soft), var(--rail-soft)) calc(50% - var(--col) / 6) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--rail-soft), var(--rail-soft)) calc(50% + var(--col) / 6) 0 / 1px 100% no-repeat,
+    repeating-linear-gradient(135deg, var(--rail-soft) 0 1px, transparent 1px 9px) left / calc(50% - var(--col) / 2) 100% no-repeat,
+    repeating-linear-gradient(135deg, var(--rail-soft) 0 1px, transparent 1px 9px) right / calc(50% - var(--col) / 2) 100% no-repeat;
+}
+html[data-theme="light"] body:not(:has(.app-layout))::before {
+  --rail: rgb(24 24 30 / 0.09);
+  --rail-soft: rgb(24 24 30 / 0.05);
+}
