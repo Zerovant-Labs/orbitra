@@ -654,6 +654,41 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
     paused(false);
     assert_eq!(paused_r.error().code, ErrorCode::PolicyDenied);
 
+    // A source account outside this treasury is not found; a disabled one conflicts.
+    macro_rules! propose {
+        ($target:expr, $key:expr) => {
+            authed_post!(
+                addr,
+                &agent_a,
+                &format!("/api/v1/treasuries/{treasury_id}/agent-proposals"),
+                $key,
+                PlanRequest {
+                    delegation_id: del_id.clone(),
+                    account_id: account.id.clone(),
+                    beneficiary: EVM_BENEFICIARY.to_owned(),
+                    target: $target.to_owned(),
+                }
+            )
+        };
+    }
+    let rebind = |owner: &str, enabled: bool| {
+        let mut s = backend.store.write().unwrap();
+        let binding = &mut s.accounts.get_mut(&account.id).unwrap().binding;
+        binding.treasury_id = owner.to_owned();
+        binding.enabled = enabled;
+    };
+    rebind("00000000-0000-4000-8000-0000000000ff", true);
+    let foreign_r = propose!("60000000", "00000000-0000-4000-8000-1000000000a2");
+    rebind(&treasury_id, false);
+    let disabled_r = propose!("60000000", "00000000-0000-4000-8000-1000000000a3");
+    rebind(&treasury_id, true);
+    assert_eq!(foreign_r.error().code, ErrorCode::NotFound);
+    assert_eq!(disabled_r.error().code, ErrorCode::StateConflict);
+
+    // A deficit whose quote falls below the policy minimum could never become an intent.
+    let dust_r = propose!("55000000", "00000000-0000-4000-8000-1000000000a4");
+    assert_eq!(dust_r.error().code, ErrorCode::PolicyDenied);
+
     // AUD-27: the decision snapshot binds the action and the actor.
     macro_rules! simulate {
         ($sess:expr, $action:expr, $key:expr) => {{
