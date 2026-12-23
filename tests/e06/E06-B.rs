@@ -602,6 +602,37 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
         "100000000"
     );
 
+    // AUD-13: a deficit above the limits and the balance is bounded, not denied.
+    let mut low = backend.store.read().unwrap().balances[&(
+        ORG_A.to_owned(),
+        account.id.clone(),
+        STELLAR_USDC_ASSET_ID.to_owned(),
+    )]
+        .obs
+        .clone();
+    low.observed = "150000005".to_owned();
+    backend.seed_balance_observation(low);
+    let big_r = authed_post!(
+        addr,
+        &agent_a,
+        &format!("/api/v1/treasuries/{treasury_id}/agent-proposals"),
+        "00000000-0000-4000-8000-1000000000a0",
+        PlanRequest {
+            delegation_id: del_id.clone(),
+            account_id: account.id.clone(),
+            beneficiary: EVM_BENEFICIARY.to_owned(),
+            target: "300000000".to_owned(),
+        }
+    );
+    assert_eq!(big_r.status, StatusCode::CREATED);
+    let big = parse_json!(big_r, AgentProposal);
+    assert_eq!(
+        backend.store.read().unwrap().quotes[&big.quote_id]
+            .quote
+            .gross,
+        "150000000"
+    );
+
     // AUD-13: a paused treasury gets no agent proposal.
     let paused = |on: bool| {
         let mut s = backend.store.write().unwrap();

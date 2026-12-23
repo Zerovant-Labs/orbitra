@@ -2871,7 +2871,7 @@ pub async fn propose_plan(
                 }
                 parse_canonical_amount(&obs.obs.observed).map_err(|_| state_conflict(trace_id))
             };
-            // The source balance only has to be fresh here; the policy check below bounds it.
+            // Fail on a stale source balance before anything else; it bounds the gross below.
             fresh(&body.account_id, &del_row.delegation.asset)?;
             let observed_amt = fresh(&destination, destination_asset)?;
             let beneficiary = bound_beneficiary(&body.beneficiary);
@@ -2897,46 +2897,100 @@ pub async fn propose_plan(
                 .ok_or_else(|| ApiError::invalid_amount(trace_id))?;
             let cap = parse_canonical_amount(&del_row.delegation.cap)
                 .map_err(|_| ApiError::policy_denied(trace_id))?;
-            if deficit == 0 || deficit > cap {
+            let gross = deficit.min(cap);
+            if gross == 0 {
                 return Err(ApiError::policy_denied(trace_id));
             }
 
-            let q_req = QuoteRequest {
+            let mut q_req = QuoteRequest {
                 treasury_id: treasury_id.to_owned(),
                 account_id: body.account_id.clone(),
                 route: del_row.delegation.route.clone(),
                 asset: del_row.delegation.asset.clone(),
-                gross: deficit.to_string(),
+                gross: gross.to_string(),
                 beneficiary: body.beneficiary.clone(),
                 action: Action::Transfer,
             };
-            let live_fees = match &fetched {
-                Some((gross, fees)) if *gross == q_req.gross => Some(*fees),
-                _ => None,
-            };
-            // AUD-13: never propose what every active policy would deny (pause, window, limits).
+            // AUD-13: bound by available balance and each active policy's remaining limits, then
+            // keep only what that policy accepts (pause, window, beneficiary).
             // Read the treasury again: it can change during the fee fetch.
             let t_now = s
                 .treasuries
                 .get(treasury_id)
                 .ok_or_else(|| ApiError::not_found(trace_id))?;
-            if !s.policies.values().any(|p| {
-                p.policy.org_id == ctx.session.user.org_id
-                    && p.policy.treasury_id == treasury_id
-                    && p.policy.state == PolicyState::Active
-                    && evaluate_policy_predicates(
+            let org = &ctx.session.user.org_id;
+            let asset = &q_req.asset;
+            let amount = |v: &str| parse_canonical_amount(v).unwrap_or(0);
+            let held: u128 = s
+                .intents
+                .values()
+                .filter(|agg| {
+                    agg.intent.org_id == *org
+                        && agg.intent.treasury_id == treasury_id
+                        && agg.bound.source_asset == *asset
+                })
+                .filter_map(|agg| agg.reservation.as_ref())
+                .filter(|r| r.state == ReservationState::Held)
+                .map(|r| amount(&r.gross))
+                .sum();
+            let used_today = t_now
+                .daily_used_by_asset_day
+                .get(&(asset.clone(), now / crate::treasury::SECONDS_PER_DAY))
+                .copied()
+                .unwrap_or(0);
+            let lifetime = t_now
+                .lifetime_dispatched_by_asset
+                .get(asset)
+                .copied()
+                .unwrap_or(0);
+            let account_held = crate::treasury::exposure_for_account(
+                &s,
+                org,
+                treasury_id,
+                &body.account_id,
+                asset,
+            )
+            .0;
+            let available = fresh(&body.account_id, asset)?.saturating_sub(account_held);
+            let bounded = s
+                .policies
+                .values()
+                .filter(|p| {
+                    p.policy.org_id == *org
+                        && p.policy.treasury_id == treasury_id
+                        && p.policy.state == PolicyState::Active
+                })
+                .filter_map(|p| {
+                    let rules = &p.policy.rules;
+                    let max = gross
+                        .min(available)
+                        .min(amount(&rules.per_intent))
+                        .min(amount(&rules.daily).saturating_sub(used_today.saturating_add(held)))
+                        .min(amount(&rules.exposure).saturating_sub(lifetime.saturating_add(held)));
+                    // Round down to what the destination precision can carry.
+                    let req = QuoteRequest {
+                        gross: (max - max % scale).to_string(),
+                        ..q_req.clone()
+                    };
+                    evaluate_policy_predicates(
                         &s,
                         t_now,
                         &p.policy,
-                        &q_req,
+                        &req,
                         now,
                         &ctx.session.user.wallet,
                         "",
                     )
                     .allowed
-            }) {
-                return Err(ApiError::policy_denied(trace_id));
-            }
+                    .then_some(max - max % scale)
+                })
+                .max()
+                .ok_or_else(|| ApiError::policy_denied(trace_id))?;
+            q_req.gross = bounded.to_string();
+            let live_fees = match &fetched {
+                Some((gross, fees)) if *gross == q_req.gross => Some(*fees),
+                _ => None,
+            };
             if auth.mode == orbitra_rail_common::Mode::Testnet && live_fees.is_none() {
                 q_req
             } else {
@@ -2972,7 +3026,7 @@ pub async fn propose_plan(
                     proposal: proposal.clone(),
                     route: del_row.delegation.route,
                     asset: del_row.delegation.asset,
-                    gross: deficit.to_string(),
+                    gross: q_req.gross.clone(),
                 });
                 let _ = append_audit(
                     &mut s,
