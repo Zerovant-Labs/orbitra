@@ -45,7 +45,7 @@ Each policy governs one source asset, so the `routes` list of a policy only make
 
 No route has a proof at the current revision. The only R4 testnet records are policy-only: a [deployment and pause check](../evidence/e01/testnet/deployment.md) and an [upgrade and rollback rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md). No rail contract, Sepolia contract or transfer exists for them.
 
-In branch code, CCTP and OFT outbound minimums are signed in 6-decimal message units and a changed preparation digest is refused (`AUD-29`, `AUD-30`; [dispositions](LIMITATIONS.md#5-audit-finding-dispositions)). Neither is deployed or proven on testnet.
+In branch code, CCTP and OFT outbound minimums are signed in 6-decimal message units and a changed preparation digest is refused (`AUD-29`, `AUD-30`; [dispositions](LIMITATIONS.md#5-audit-finding-dispositions)). The inbound CCTP quote minimum is in 7-decimal Stellar units (`e4b2096`). None of this is deployed or proven on testnet.
 
 ## Known documentation inconsistency
 
