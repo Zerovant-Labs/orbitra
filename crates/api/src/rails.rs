@@ -344,7 +344,7 @@ pub async fn resolve_route_capabilities(
         for cap in cctp_caps.into_iter().chain(oft_caps).chain(its_caps) {
             by_route.insert(route_id_str(&cap.route).to_owned(), cap);
         }
-        for cap in static_route_capabilities(cfg, checked_at) {
+        for mut cap in static_route_capabilities(cfg, checked_at) {
             let key = route_id_str(&cap.route);
             if cfg.rails.routes_enabled.contains(key) {
                 if let Some(mut live) = by_route.remove(key) {
@@ -354,6 +354,8 @@ pub async fn resolve_route_capabilities(
                     out.push(live);
                     continue;
                 }
+                cap.available = false;
+                cap.reason = "Live route probe failed".to_owned();
             }
             out.push(cap);
         }
@@ -1729,10 +1731,17 @@ pub async fn prepare_dispatch_payload(
             };
             let recorded = recorded_burns(agg, &normalized_bound);
             match prepare_burn_once(&normalized_bound, &burn_cfg, now_secs, &recorded) {
-                Ok(mut bundle) => {
-                    bundle.prepared.digest = agg.intent.digest.clone();
-                    let unsigned_b64 = bundle.prepared.unsigned.clone();
-                    Ok(Some((bundle.prepared, unsigned_b64)))
+                Ok(bundle) => {
+                    // Never relabel a payload built from changed terms with the approved digest.
+                    // shortcut: LOCAL payloads are unsignable placeholders built with a rescaled
+                    // minimum (AUD-29); enforce there too once that conversion is fixed.
+                    if cfg.rails.mode == "TESTNET" && bundle.prepared.digest != agg.intent.digest {
+                        return Err(crate::treasury::state_conflict(trace_id));
+                    }
+                    let mut prepared = bundle.prepared;
+                    prepared.digest = agg.intent.digest.clone();
+                    let unsigned_b64 = prepared.unsigned.clone();
+                    Ok(Some((prepared, unsigned_b64)))
                 }
                 // A burn attempt already exists: never prepare a second one; resolve the original.
                 Err(CctpError::SecondBurn) if recorded.iter().any(|r| r.tx_hash.is_none()) => {
@@ -2164,7 +2173,7 @@ mod tests {
             .expect("enabled route fetches iris fee");
         assert_eq!(live_fees.token_fee, 25_000);
 
-        let agg = IntentAggregate {
+        let mut agg = IntentAggregate {
             row_no: 1,
             intent: Intent {
                 id: "11111111-1111-4111-8111-500000000001".to_owned(),
@@ -2218,6 +2227,7 @@ mod tests {
             last_action_attempt: 0,
             proposer_auth: None,
         };
+        agg.intent.digest = crate::intents::compute_intent_digest(&agg.bound);
         let t_row = TreasuryRow {
             row_no: 1,
             treasury: orbitra_rail_common::Treasury {
@@ -2273,6 +2283,27 @@ mod tests {
             strict_err.status,
             axum::http::StatusCode::SERVICE_UNAVAILABLE
         );
+
+        // AUD-30: terms that no longer match the approved digest are refused, not relabelled.
+        let mut drifted = agg.clone();
+        drifted.intent.digest = DEFAULT_EPOCH_HEX.to_owned();
+        let mut local_only = cfg.clone();
+        local_only.rails.routes_enabled.clear();
+        let refused = rt
+            .block_on(prepare_dispatch_payload(
+                &local_only,
+                &drifted,
+                &quote,
+                [0x44; 32],
+                &t_row,
+                &agg.bound.proposer,
+                "11111111-1111-4111-8111-700000000001",
+                1_800_000_000,
+                "2026-12-20T00:00:00Z",
+                "0x01",
+            ))
+            .expect_err("drifted terms must not be prepared");
+        assert_eq!(refused.status, axum::http::StatusCode::CONFLICT);
 
         // LOCAL simulation still builds the deterministic SOROBAN/CCTP/BURN/1 payload.
         let mut local_cfg = cfg.clone();
@@ -3325,5 +3356,29 @@ mod tests {
             assert!(!fee.matches(&[]));
         }
         assert!(dispatch_operator_fee(AUTH_ADMIN, AUTH_CONTRACT, &bound, &[], "").is_none());
+    }
+
+    #[test]
+    fn unprobeable_enabled_route_is_never_reported_available() {
+        let mut cfg = BackendConfig::default();
+        cfg.rails.mode = "TESTNET".to_owned();
+        cfg.rails.live_probe_routes = true;
+        cfg.rails.soroban_rpc_url = "not-a-url".to_owned();
+        cfg.rails.sepolia_rpc_url = "not-a-url".to_owned();
+        cfg.rails.iris_base_url = "not-a-url".to_owned();
+        cfg.rails.lz_scan_base_url = "not-a-url".to_owned();
+        cfg.rails.axelarscan_base_url = "not-a-url".to_owned();
+        for route in [
+            "cctp-stellar-sepolia-usdc-v1",
+            "oft-stellar-sepolia-orblz-v1",
+            "its-stellar-sepolia-orbax-v1",
+        ] {
+            cfg.rails.routes_enabled.insert(route.to_owned());
+        }
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let caps = rt.block_on(resolve_route_capabilities(&cfg, "2026-12-18T10:00:00Z"));
+        for cap in caps {
+            assert!(!cap.available, "{:?} {}", cap.route, cap.reason);
+        }
     }
 }

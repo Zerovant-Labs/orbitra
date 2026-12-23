@@ -1724,3 +1724,36 @@ mod a62 {
         let _: Option<&TreasuryRow> = s.treasuries.get(TREASURY_A);
     }
 }
+
+#[tokio::test]
+async fn audfix_never_run_indexer_is_degraded_and_downloads_are_complete() {
+    let never = ReadinessInput {
+        auth_ready: true,
+        backend_attached: true,
+        indexer_lag_secs: crate::health::INDEXER_NEVER_RAN,
+        max_allowed_lag_secs: 30,
+        open_reconciliation_incidents: 0,
+        cursor_gap_detected: false,
+    };
+    let (status, _, summary) = evaluate_ready(&never, "2026-12-18T12:00:00Z".to_owned());
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(summary.reasons, vec!["indexer_never_ran".to_owned()]);
+
+    let (auth, backend) = setup_e06c_states();
+    let addr = spawn_server(router_with_backend(auth, Some(backend))).await;
+    let auditor = login(addr, ORG_A, WALLET_AUDITOR_A, ProofKind::Sep10).await;
+    for format in ["csv", "jsonl"] {
+        let resp = send_http(
+            addr,
+            "GET",
+            &format!("/api/v1/treasuries/{TREASURY_A}/reports?limit=2&format={format}"),
+            &[("Cookie", &auditor.cookie)],
+            None,
+        )
+        .await;
+        assert_eq!(resp.status, StatusCode::OK);
+        let body = String::from_utf8(resp.body).expect("utf8");
+        let header = usize::from(format == "csv");
+        assert_eq!(body.lines().count() - header, 10, "{format}");
+    }
+}

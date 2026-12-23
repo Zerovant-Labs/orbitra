@@ -1652,6 +1652,21 @@ function destAssetForRoute(route: RouteId): string {
   return FIXTURE_IDS.usdcSepoliaAsset;
 }
 
+// Follows `next` to END so report exports are never silently one page.
+export async function allPages<T>(
+  fetchPage: (cursor?: string) => Promise<{ items: T[]; next: string }>
+): Promise<{ items: T[] }> {
+  const items: T[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await fetchPage(cursor);
+    items.push(...page.items);
+    if (!page.next || page.next === "END") return { items };
+    if (page.next === cursor) throw new Error("Pagination cursor did not advance.");
+    cursor = page.next;
+  }
+}
+
 export function buildReportSnapshot(state: WorkspaceState): Report {
   const treasuryLedger = state.ledger.filter((e) => e.treasuryId === state.activeTreasuryId);
   const treasuryAudit = state.audit.filter((e) => e.treasuryId === state.activeTreasuryId);
@@ -1659,7 +1674,11 @@ export function buildReportSnapshot(state: WorkspaceState): Report {
     asOf: state.lastObservedAt,
     ledger: treasuryLedger,
     audit: treasuryAudit,
-    next: "END",
+    next: [...(state.load?.failed ?? []), ...(state.load?.forbidden ?? [])].some(
+      (s) => s === "ledger" || s === "audit events"
+    )
+      ? "INCOMPLETE"
+      : "END",
   };
 }
 
@@ -1923,8 +1942,8 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           read("delegations", client.listDelegations(selectedTreasuryId, undefined, 100)),
           read("agent proposals", client.listAgentProposals(selectedTreasuryId, undefined, 100)),
           read("transfers", client.listIntents(selectedTreasuryId, undefined, 25)),
-          read("ledger", client.listLedger(selectedTreasuryId, undefined, 100)),
-          read("audit events", client.listAuditEvents(selectedTreasuryId, undefined, 100)),
+          read("ledger", allPages((cursor) => client.listLedger(selectedTreasuryId, cursor, 100))),
+          read("audit events", allPages((cursor) => client.listAuditEvents(selectedTreasuryId, cursor, 100))),
         ]);
 
         const defaultPolicy =
