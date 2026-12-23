@@ -14,7 +14,7 @@ import {
   NOT_REPORTED,
   shownStatus,
 } from "../../client";
-import { DEFAULT_TERMINAL_STATUSES, planSigningResume } from "../../session";
+import { DEFAULT_TERMINAL_STATUSES, planSigningResume, quoteSecondsLeft } from "../../session";
 import { AppFrame } from "../app-shell";
 import {
   AlertBox,
@@ -27,6 +27,7 @@ import {
   GuardNotice,
   Icon,
   Kv,
+  QuoteClock,
   RefTimeline,
 } from "./transfer-bits";
 
@@ -121,15 +122,21 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
   const resume = planSigningResume({
     status: bundle.intent.status,
     activeWallet: state.activeAddress,
+    // Live Stellar signing belongs to a treasury operator, not to the linked treasury account; the API enforces which one.
     expectedWallet:
-      state.accounts.find((a) => a.network === expectedPrepNetwork && a.treasuryId === state.activeTreasuryId)?.address ??
-      "",
+      state.mode === "TESTNET" && expectedPrepNetwork === "stellar:testnet"
+        ? state.role === "OPERATOR" ? state.activeAddress : ""
+        : state.accounts.find((a) => a.network === expectedPrepNetwork && a.treasuryId === state.activeTreasuryId)?.address ??
+          "",
     approvalExpiresAt: bundle.intent.deadline,
     nowMs: Date.now(),
   });
   const prepGuard = guard("prepare", { expectedNetwork: expectedPrepNetwork, hasUnknownSubmission: isUnknown });
   const submitGuard = guard("submit", { expectedNetwork: expectedDispatchNetwork, hasUnknownSubmission: isUnknown });
   const cancelGuard = guard("cancel", { hasUnknownSubmission: isUnknown });
+
+  const awaitsDispatch = ["AWAITING_APPROVAL", "AUTHORIZED", "RESERVED"].includes(bundle.intent.status);
+  const quoteExpired = quoteSecondsLeft(bundle.quoteExpiresAt, Date.now()) === 0;
 
   const unknownHash = state.unknownTxHashes[bundle.intent.id];
   const proofHashes = Array.from(
@@ -156,6 +163,8 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
         ) : resume.action === "POLL" ? (
           <AlertBox title="Resuming from server state" desc={resume.reason} />
         ) : null}
+
+        {awaitsDispatch ? <QuoteClock expiresAt={bundle.quoteExpiresAt} /> : null}
 
         <div className="app-headerline" style={{ marginBottom: 0 }}>
           <Badge status={shownStatus(bundle)} />
@@ -306,7 +315,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                 <button
                   type="button"
                   className="btn primary"
-                  disabled={!prepGuard.allowed || isUnknown || isFinal}
+                  disabled={!prepGuard.allowed || isUnknown || isFinal || (nextPhase === "DISPATCH" && quoteExpired)}
                   onClick={() => setFeedback(prepareIntentOperation(bundle.intent.id, nextPhase))}
                 >
                   Prepare transaction
