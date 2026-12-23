@@ -2855,6 +2855,18 @@ pub async fn propose_plan(
                 })
                 .map(|a| a.binding.id.clone())
                 .ok_or_else(|| state_conflict(trace_id))?;
+            // Ownership before any balance lookup: a bounded gross would reveal another balance.
+            let source = s
+                .accounts
+                .get(&body.account_id)
+                .filter(|a| {
+                    a.binding.org_id == ctx.session.user.org_id
+                        && a.binding.treasury_id == treasury_id
+                })
+                .ok_or_else(|| ApiError::not_found(trace_id))?;
+            if !source.binding.enabled {
+                return Err(state_conflict(trace_id));
+            }
             let fresh = |account: &str, asset: &str| -> Result<u128, ApiError> {
                 let obs = s
                     .balances
@@ -3005,6 +3017,30 @@ pub async fn propose_plan(
                     &auth.mode,
                     trace_id,
                 )?;
+                // Intent creation denies a quote outside its policy's fee caps or minimum.
+                let q = &quote_row.quote;
+                let creatable = s.policies.values().any(|p| {
+                    let rules = &p.policy.rules;
+                    p.policy.org_id == *org
+                        && p.policy.treasury_id == treasury_id
+                        && p.policy.state == PolicyState::Active
+                        && amount(&q.fee) <= amount(&rules.fee_cap)
+                        && amount(&q.native_cap) <= amount(&rules.native_cap)
+                        && amount(&q.minimum) >= amount(&rules.minimum)
+                        && evaluate_policy_predicates(
+                            &s,
+                            t_now,
+                            &p.policy,
+                            &q_req,
+                            now,
+                            &ctx.session.user.wallet,
+                            "",
+                        )
+                        .allowed
+                });
+                if !creatable {
+                    return Err(ApiError::policy_denied(trace_id));
+                }
                 quote_row.row_no = s.alloc_row_no();
                 let snapshot = quote_row.quote.snapshot.clone();
                 s.quotes.insert(quote_id.clone(), quote_row);

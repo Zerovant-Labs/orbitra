@@ -883,10 +883,10 @@ async fn sepolia_call(
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
-        .map_err(|e| format!("{method}: {e}"))?
+        .map_err(|e| format!("{method}: {}", e.without_url()))?
         .json()
         .await
-        .map_err(|e| format!("{method}: {e}"))?;
+        .map_err(|e| format!("{method}: {}", e.without_url()))?;
     match body.get("result") {
         Some(v) if !v.is_null() => Ok(v.clone()),
         _ => Err(format!("{method}: no result")),
