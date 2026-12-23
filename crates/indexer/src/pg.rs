@@ -18,6 +18,7 @@ const MIGRATION_0008_SQL: &str = include_str!("../../../migrations/0008_r4_evide
 const MIGRATION_0016_SQL: &str = include_str!("../../../migrations/0016_r4_burn_snapshot.sql");
 const MIGRATION_0015_SQL: &str = include_str!("../../../migrations/0015_r4_indexer_fixes.sql");
 const MIGRATION_0021_SQL: &str = include_str!("../../../migrations/0021_r4_b01_b02.sql");
+const MIGRATION_0033_SQL: &str = include_str!("../../../migrations/0033_balance_refresh.sql");
 
 #[derive(Clone, Debug)]
 pub struct PgIndexerStore {
@@ -212,6 +213,11 @@ impl PgIndexerStore {
                 .execute(&mut *conn)
                 .await
                 .map_err(|e| format!("apply 0016_r4_burn_snapshot.sql failed: {e}"))?;
+            // A grant is idempotent.
+            sqlx::raw_sql(MIGRATION_0033_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0033_balance_refresh.sql failed: {e}"))?;
             Ok(())
         }
         .await;
