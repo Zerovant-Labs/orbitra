@@ -1821,6 +1821,7 @@ mod tests {
                     account_network: NetworkId::StellarTestnet,
                 },
             );
+            let contract_proposer = "GCEKZQERKKLQHZI7VWPNLVMYXTHBVQSQC5BXDCFOFJAAUSHRVYZ4TLLC";
             let i_row_no = s.alloc_row_no();
             s.intents.insert(
                 intent_id.to_owned(),
@@ -1847,7 +1848,8 @@ mod tests {
                         network_hash: [0x33; 32],
                         version: 1,
                         policy_hash: [0x44; 32],
-                        proposer: admin_g.clone(),
+                        // Not the approver: the contract (and API) refuse self-approval.
+                        proposer: contract_proposer.to_owned(),
                         grant_id: [0; 32],
                         route: 1,
                         chain_id: 11_155_111,
