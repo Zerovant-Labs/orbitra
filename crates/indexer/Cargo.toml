@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+getrandom.workspace = true
 orbitra-rail-axelar.workspace = true
 orbitra-rail-cctp.workspace = true
 orbitra-rail-common.workspace = true
