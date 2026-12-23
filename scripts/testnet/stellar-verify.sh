@@ -22,9 +22,8 @@ command -v jq >/dev/null 2>&1 || { echo "FAIL: jq required" >&2; exit 1; }
 RPC_URL="${ORBITRA_SOROBAN_RPC_URL:-https://soroban-testnet.stellar.org}"
 PASSPHRASE="Test SDF Network ; September 2015"
 WASM_PATH="target/wasm32v1-none/release/orbitra_treasury_policy.wasm"
-CCTP_WASM="target/wasm32v1-none/release/orbitra_soroban_cctp.wasm"
 
-[[ -f "$WASM_PATH" && -f "$CCTP_WASM" ]] || {
+[[ -f "$WASM_PATH" ]] || {
   echo "FAIL: compile release wasm32v1-none contracts first" >&2
   exit 1
 }
@@ -67,18 +66,25 @@ echo "== 2. Pin active WASM, upgrade to second hash, and rollback on L1 =="
 stellar contract invoke --id "$CONTRACT_ID" --source "$STELLAR_ADMIN_IDENTITY" --rpc-url "$RPC_URL" --network-passphrase "$PASSPHRASE" --send=yes -- \
   pin_wasm --admin "$ADMIN_ADDR" --current_wasm_hash "$POLICY_WASM_HASH"
 
-V2_WASM_HASH="${ORBITRA_V2_WASM_HASH:-$POLICY_WASM_HASH}"
-if [[ "$V2_WASM_HASH" == "$POLICY_WASM_HASH" ]]; then
-  V2_WASM_HASH="$(stellar contract upload --wasm "$CCTP_WASM" --source "$STELLAR_ADMIN_IDENTITY" --rpc-url "$RPC_URL" --network-passphrase "$PASSPHRASE" | tail -n 1 | tr -d '\r')"
-  # Note: only upgrade to a compatible TreasuryPolicy WASM in real migrations;
-  # setting ORBITRA_V2_WASM_HASH skips cross-contract upgrade and proves valid policy rollback.
-fi
-
-if [[ "$V2_WASM_HASH" != "$POLICY_WASM_HASH" && -n "${ORBITRA_V2_WASM_HASH:-}" ]]; then
-  stellar contract invoke --id "$CONTRACT_ID" --source "$STELLAR_ADMIN_IDENTITY" --rpc-url "$RPC_URL" --network-passphrase "$PASSPHRASE" --send=yes -- \
-    upgrade --admin "$ADMIN_ADDR" --new_wasm_hash "$V2_WASM_HASH"
-  stellar contract invoke --id "$CONTRACT_ID" --source "$STELLAR_ADMIN_IDENTITY" --rpc-url "$RPC_URL" --network-passphrase "$PASSPHRASE" --send=yes -- \
-    rollback --admin "$ADMIN_ADDR"
+# Only a distinct, storage-compatible TreasuryPolicy build proves an upgrade.
+V2_WASM_HASH="${ORBITRA_V2_WASM_HASH:-}"
+if [[ -n "$V2_WASM_HASH" && "$V2_WASM_HASH" != "$POLICY_WASM_HASH" ]]; then
+  invoke() {
+    stellar contract invoke --id "$CONTRACT_ID" --source "$STELLAR_ADMIN_IDENTITY" --rpc-url "$RPC_URL" --network-passphrase "$PASSPHRASE" "$@"
+  }
+  snapshot() {
+    for view in state_commitment admins_version rails route_pause_mask active_wasm; do
+      echo "$view=$(invoke -- "$view")"
+    done
+    echo "code_sha256=$(stellar contract fetch --id "$CONTRACT_ID" --rpc-url "$RPC_URL" --network-passphrase "$PASSPHRASE" | shasum -a 256 | cut -d' ' -f1)"
+  }
+  echo "-- before upgrade"; snapshot
+  invoke --send=yes -- upgrade --admin "$ADMIN_ADDR" --new_wasm_hash "$V2_WASM_HASH"
+  echo "-- after upgrade"; snapshot
+  invoke --send=yes -- rollback --admin "$ADMIN_ADDR"
+  echo "-- after rollback"; snapshot
+else
+  echo "BLOCKED: upgrade/rollback needs ORBITRA_V2_WASM_HASH, a second compatible TreasuryPolicy build"
 fi
 
 echo "== 3. Adversarial L1 FAILED transaction: unauthorized set_pause by outsider =="
