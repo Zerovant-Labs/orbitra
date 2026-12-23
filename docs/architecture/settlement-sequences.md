@@ -38,6 +38,8 @@ sequenceDiagram
 
 ## 2. CCTP Reference Deposit Failure & 86,400s Recovery
 
+The indexer creates the claim only from the vault's finalized `Rejected` event. A claim that becomes eligible by the 86,400s timeout alone is not recorded by the indexer.
+
 Recovery applies **only** to `ReferenceDeposit` escrow on `cctp-stellar-sepolia-usdc-v1` (`recovery: true`). Bridge burn and mint are not reversed. The other 3 routes have `recovery: false`.
 
 ```mermaid
@@ -50,9 +52,10 @@ sequenceDiagram
 
   Sep-->>Idx: Mint succeeded, Funds escrowed (state FUNDED)
   Note over Sep: Downstream application action fails
+  Sep-->>Idx: Finalized Rejected event
   Idx->>DB: Mark intent ACTION_FAILED -> RECOVERABLE, claim state RECOVERABLE (remaining = funded)
-  Note over Sep: Real 86,400s recovery timelock elapses
-  Beneficiary->>Sep: Execute reclaim after timelock
+  Note over Sep: A rejected claim is RECOVERABLE at once, with no timelock
+  Beneficiary->>Sep: Execute reclaim
   Sep-->>Idx: Confirm transfer to beneficiary & Reclaimed event
   Idx->>DB: Mark claim state RECLAIMED (remaining = 0), intent RECLAIMED
   Note over Idx: Verify independent Sepolia RPC balance delta before closing

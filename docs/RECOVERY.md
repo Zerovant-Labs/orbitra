@@ -24,6 +24,8 @@ States: `ABSENT` (0), `FUNDED` (1), `RECOVERABLE` (2), `SPENT` (3), `RECLAIMED` 
 5. **Timelock.** A claim that stays `FUNDED` and is never executed is treated as effectively `RECOVERABLE` once `block.timestamp >= fundedAt + 86400` seconds (`RECOVERY_DELAY`).
 6. **Reclaim.** `reclaim(digest)` may be called only by the `beneficiary`, only when the effective state is `RECOVERABLE`. It sets the claim to `RECLAIMED` before transferring the exact `net` to the beneficiary, verifies the received delta, and emits `Reclaimed`. A second call reverts because the state is no longer `RECOVERABLE`.
 
+The indexer records the claim from the finalized `Rejected` event. It does not record a claim for the timeout path, which emits no event.
+
 A `RECOVERABLE` claim can be retried with `execute` (next attempt number) or reclaimed, but not both: whichever succeeds first moves the claim to `SPENT` or `RECLAIMED`, which are terminal.
 
 ## Guarantees and non-guarantees
