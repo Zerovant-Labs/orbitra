@@ -192,7 +192,7 @@ export function RecoveryGraphic({
       </div>
       <ul className="claim-flow claim-actions">
         <Row icon="refresh" title="Retry deposit" sub="When the destination action can succeed." />
-        <Row icon="clock" title="Beneficiary reclaim" sub="After 24 hours, one eligible reclaim." />
+        <Row icon="clock" title="Beneficiary reclaim" sub="At once after a capacity rejection; otherwise 24 hours after funding. One reclaim." />
       </ul>
       <p className="small" style={{ marginTop: 12 }}>
         The bridge transfer stays final. Only the eligible net vault claim moves.

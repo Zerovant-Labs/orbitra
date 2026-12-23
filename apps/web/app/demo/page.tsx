@@ -134,8 +134,22 @@ export default function DemoPage() {
           <h2 id="demo-reclaim-h">Reclaim</h2>
           <p>{reclaim.summary}</p>
           <p className="small">
-            Synthetic fixture ID: <span className="mono">{reclaimed.intentId}</span> - Remaining claim after reclaim:{" "}
-            <span className="num">{fmt(reclaimed.claimRemaining, 6)}</span>
+            SIMULATED: two synthetic fixtures with the same amounts, shown in order. Not historical records.
+          </p>
+          <ol>
+            <li>
+              Before reclaim: RECOVERABLE, open claim <span className="num">{fmt(reclaim.claimRemaining, 6)}</span> USDC
+              (fixture <span className="mono">{reclaim.intentId}</span>)
+            </li>
+            <li>
+              After reclaim: RECLAIMED, remaining claim <span className="num">{fmt(reclaimed.claimRemaining, 6)}</span> USDC
+              (fixture <span className="mono">{reclaimed.intentId}</span>)
+            </li>
+          </ol>
+          <p>
+            Immediate eligibility: a capacity rejection makes the claim RECOVERABLE, so the beneficiary can reclaim at once.
+            Timed eligibility: a claim that is still FUNDED becomes reclaimable 24 hours after funding. Only the beneficiary
+            can reclaim, once.
           </p>
           <RecoveryGraphic gross={reclaim.sourceGross} fee={reclaim.actualFee} claim={reclaim.actualCredit} />
         </section>
