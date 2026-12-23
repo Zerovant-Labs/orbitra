@@ -10,7 +10,7 @@ Install the following before running workspace verification:
 - Node.js 22+ and `pnpm`
 - PostgreSQL 17.10+ (Docker Compose profile `foundation` in `compose.yaml` uses `postgres:17.12-bookworm`)
 - Foundry (`forge`) for `contracts/external`
-- Stellar CLI for Soroban WASM builds (`wasm32v1-none`)
+- Stellar CLI for Soroban WASM builds (`wasm32v1-none`). Run `stellar contract build` before the workspace tests: the contract cost test fails on an unoptimized WASM.
 - Bash (Git Bash on Windows)
 
 To start the local PostgreSQL 17 container defined in `compose.yaml`:
@@ -85,6 +85,8 @@ ORBITRA_RUN_PLAYWRIGHT=1 bash scripts/verify-worker.sh ALL
 ```
 
 This executes Rust workspace checks, Foundry tests, SDK checks, web unit/spec tests, and Playwright E2E tests.
+
+Playwright is not a repository dependency: set `ORBITRA_PLAYWRIGHT_CORE` to an installed `playwright-core` directory. CI does not run the browser suite.
 
 The browser suite leaves a `TESTNET` web build behind. Run `pnpm build` in `apps/web` before `pnpm test` after it, or three rendered-page tests fail.
 

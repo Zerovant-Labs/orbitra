@@ -98,11 +98,7 @@ All 34 tables in [0001_foundation.sql](../../migrations/0001_foundation.sql) ena
 
 ### Pending R3 Security Gaps (Not Yet Closed)
 
-- **Auth cryptography (`ADR-R3-01`):** `crates/api` lacks live SEP-10 XDR Ed25519 verification and EIP-4361 SIWE EIP-191 secp256k1 recovery; `random_32` in `auth.rs` still uses `RandomState` instead of OS CSPRNG (`getrandom`).
-- **Fail-closed origin (`ADR-R3-03`):** `from_testnet_env` in `auth.rs` defaults missing `ORBITRA_ORIGIN` to `http://localhost:3000`.
-- **Browser state hygiene (`ADR-R3-03`):** `client.ts` still populates fixture arrays in `TESTNET` initial state and spreads `sessionStorage` (`orbitra.local.workspace.v1`).
 - **Synthetic strings in treasury flow:** `crates/api/src/treasury.rs` still emits synthetic `derive_contract_strkey` and `XDR:*` strings on several paths; Soroban rail contracts bind a single `treasury` in `__constructor` (`ADR-R3-02` proposes isolated instances per treasury under a new R3 epoch).
-- **Real health lag metrics:** `crates/api/src/health.rs` hardcodes `indexer_lag_secs: 0` and `cursor_gap_detected: false`.
 - **Persistence ordering:** `persist_after_mutation` still mutates in-memory state before completing the PostgreSQL write.
 - **Multi-wallet client integration (`ADR-R3-04`):** Stellar Wallets Kit `2.8.0` and EIP-6963/EIP-1193 adapters are pending live browser signing verification. WalletConnect QR is not shipped (owner-approved scope exception).
 
