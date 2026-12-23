@@ -33,7 +33,7 @@ use orbitra_rail_common::{
 };
 use std::collections::BTreeMap;
 
-pub const QUOTE_TTL_SECS: u64 = 60;
+pub const QUOTE_TTL_SECS: u64 = 120; // spec/route-matrix.yaml quoteSeconds
 pub const DEFAULT_INTENT_DEADLINE_SECS: u64 = 3_600;
 
 struct RouteQuoteSpec {
