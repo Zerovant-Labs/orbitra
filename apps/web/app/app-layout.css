@@ -326,3 +326,61 @@ td .btn + .btn,
 td button + button {
   margin-inline-start: 8px;
 }
+
+/* Grouped operations: a jump bar, then one panel per group with a row per task. */
+.task-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.task-group {
+  scroll-margin-top: 90px;
+}
+.task-group > h2 {
+  font-size: 15px;
+  margin: 0 0 2px;
+}
+.task-group > p {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.task-list {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+html:root:root:root:root:root .app-content .task-list > .card {
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  padding: 12px 16px;
+}
+html:root:root:root:root:root .app-content .task-list > .card:last-child {
+  border-bottom: 0;
+}
+html:root:root:root:root:root .app-content .task-list > .card:has(> details[open]) {
+  background: var(--surface2);
+}
+.app-content .task-list details.task .card-heading {
+  margin: 0;
+  justify-content: flex-start;
+  gap: 12px;
+}
+.app-content .task-list details.task .card-heading > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.app-content .task-list details.task .card-heading .pill {
+  flex: none;
+  min-width: 96px;
+  justify-content: center;
+}
+.app-content .task-list details.task .card-heading h3 {
+  font-size: 14px;
+}
+.app-content .task-list details.task form {
+  max-width: 760px;
+}

@@ -13,6 +13,7 @@ import {
 } from "../../client";
 import type { OrbitraSessionClient } from "../../session";
 import { AppFrame } from "../app-shell";
+import { Pill } from "../primitives";
 import { AlertBox, Card, CardHead, Field, GuardNotice } from "./transfer-bits";
 import { useActorId } from "./approvals";
 
@@ -99,7 +100,7 @@ export function ActionForm<R>({
       {/* Closed by default so a page of operations reads as a list of tasks. */}
       <details className="task">
       <summary>
-        <CardHead title={title} id={`${id}-h`} desc={desc} />
+        <CardHead title={title} id={`${id}-h`} desc={desc} action={<Pill tone={!write ? "info" : confirm ? "error" : ""} dot={false}>{!write ? "Read" : confirm ? "Cannot undo" : "Change"}</Pill>} />
       </summary>
       <GuardNotice guardResult={g} />
       <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
@@ -150,6 +151,16 @@ const termsLines = (text: string) => parseLines(text, ["sku", "quantity", "unitP
 const ID = (k: string, label: string): FieldSpec => ({ k, label });
 const SIG: FieldSpec = { k: "signature", label: "Signature (128 hex)", help: "Raw Ed25519 signature made outside this screen. A browser wallet message signature will be refused." };
 
+function TaskGroup({ id, title, note, children }: { id: string; title: string; note: string; children: ReactNode }) {
+  return (
+    <section className="task-group" id={id} aria-labelledby={`${id}-h2`}>
+      <h2 id={`${id}-h2`}>{title}</h2>
+      <p>{note}</p>
+      <div className="task-list">{children}</div>
+    </section>
+  );
+}
+
 export function OrderControlsView() {
   const dir = useSupplierDirectory();
   const suppliers = dir.suppliers.map((s) => [s.id, s.name] as const);
@@ -182,63 +193,73 @@ export function OrderControlsView() {
     <AppFrame title="Order controls" description="Nothing is paid from this screen. Holds, dispatch and finance acceptance stay blocked until the service's rules pass.">
       <ScopedForms>
         {dir.error ? <AlertBox title={dir.error.message} desc={dir.error.nextStep} tone="warn" /> : null}
-        <ActionForm id="ord-read" title="Order, consent and match" op="invoices" write={false} submitLabel="Read order" fields={[ID("orderId", "Order ID")]}
-          run={(c, t, v) => api.order(c, t, v.orderId)}
-          after={(o) => (
-            <AlertBox
-              title={o.matched ? "Order, invoice and delivery match" : "Payment blocked: order, invoice and delivery do not match"}
-              desc={`Revision ${o.revision}. Terms digest ${o.termsDigest}. Deadlines still open: acceptance ${o.open.acceptance ? "yes" : "no"}, evidence ${o.open.evidence ? "yes" : "no"}, execution ${o.open.execution ? "yes" : "no"}. A passed deadline does not remove funded rights.`}
-              tone={o.matched ? "success" : "warn"}
-            />
-          )} />
-        <ActionForm id="ord-new" title="New order" desc="The supplier must accept these exact terms." op="createInvoice" submitLabel="Create order" fields={terms}
-          run={(c, t, v) => api.createOrder(c, t, termsBody(v))} />
-        <ActionForm id="ord-rev" title="Revise order" desc="A new revision voids the earlier supplier acceptance." op="createInvoice" submitLabel="Publish revision"
-          fields={[ID("orderId", "Order ID"), ID("expectedRevision", "Revision you are replacing"), ...terms]}
-          run={(c, t, v) => api.reviseOrder(c, t, v.orderId, { ...termsBody(v), expectedRevision: Number(v.expectedRevision) })} />
-        <ActionForm id="ord-dec" title="Supplier decision" desc="Relay the payee key's signed accept or reject of one terms digest. Rejection holds payment." op="createInvoice" submitLabel="Record decision"
-          fields={[ID("orderId", "Order ID"), ID("termsDigest", "Terms digest (0x + 64 hex)"), { k: "verdict", label: "Verdict", options: [["ACCEPT", "Accept"], ["REJECT", "Reject"]] }, ID("signedAt", "Signed at (UTC, ends in Z)"), SIG]}
-          run={(c, t, v) => api.decideOrder(c, t, v.orderId, { termsDigest: v.termsDigest, verdict: v.verdict as "ACCEPT" | "REJECT", signedAt: epochSeconds(v.signedAt), signature: v.signature })} />
-        <ActionForm id="ord-link" title="Link invoice to order" op="createInvoice" submitLabel="Link invoice" fields={[ID("orderId", "Order ID"), invoice]}
-          run={(c, t, v) => api.linkInvoice(c, t, v.orderId, { invoiceId: v.invoiceId })} />
-        <ActionForm id="ord-doc" title="Signed invoice or delivery" desc="The payee key signs an invoice. Your wallet key signs a delivery, and the order creator cannot." op="createInvoice" submitLabel="Add document"
-          fields={[ID("orderId", "Order ID"), { k: "kind", label: "Document", options: [["INVOICE", "Invoice"], ["DELIVERY", "Accepted delivery"]] }, supplier, ID("currency", "Currency"), lines, SIG]}
-          run={(c, t, v) => api.addDocument(c, t, v.orderId, { kind: v.kind as "INVOICE" | "DELIVERY", supplierId: v.supplierId, currency: v.currency, lines: termsLines(v.lines), signature: v.signature })} />
-
-        <ActionForm id="ms-read" title="Milestones and evidence" op="invoices" write={false} submitLabel="Read milestones" fields={[invoice]}
-          run={(c, t, v) => api.milestones(c, t, v.invoiceId)} />
-        <ActionForm id="ms-set" title="Set milestones" desc="Amounts must not exceed the invoice. Accepted installments are kept. Use revision 0 to create." op="createInvoice" submitLabel="Save milestones"
-          fields={[invoice, ID("expectedRevision", "Current revision"), { k: "items", label: "Items: id,amount,threshold", area: true, help: "Threshold is the number of independent sources required. Leave it out for no evidence condition." }]}
-          run={(c, t, v) => api.setMilestones(c, t, v.invoiceId, {
-            expectedRevision: Number(v.expectedRevision),
-            items: parseLines(v.items, ["id", "amount", "threshold"], 1).map((r) => ({ id: r.id, amount: r.amount, ...(r.threshold ? { threshold: Number(r.threshold) } : {}) })),
-          })} />
-        <ActionForm id="ms-src" title="Register evidence source" desc="Admin only. Eligible sources must be independent." op="createSupplier" submitLabel="Register source"
-          fields={[ID("source", "Source"), ID("keyId", "Key ID"), ID("operator", "Operator"), { k: "correlationGroup", label: "Correlation group", optional: true }, ID("publicKey", "Public key"), ID("validFrom", "Valid from (UTC, ends in Z)")]}
-          run={(c, t, v) => api.addSource(c, t, { source: v.source, keyId: v.keyId, operator: v.operator, ...(v.correlationGroup ? { correlationGroup: v.correlationGroup } : {}), publicKey: v.publicKey, validFrom: epochSeconds(v.validFrom) })} />
-        <ActionForm id="ms-rev" title="Revoke evidence source" op="createSupplier" submitLabel="Revoke" confirm="Revoke this evidence source?" fields={[ID("sourceId", "Source record ID")]}
-          run={(c, t, v) => api.revokeSource(c, t, v.sourceId)} />
-        <ActionForm id="ms-vd" title="Evidence verdict" desc="Contradicting valid verdicts put the milestone in dispute." op="createInvoice" submitLabel="Submit verdict"
-          fields={[invoice, ID("milestoneId", "Milestone ID"), ID("evidenceId", "Evidence ID"), ID("revision", "Milestone revision"), ID("source", "Source"), ID("keyId", "Key ID"), { k: "pass", label: "Result", options: [["pass", "Pass"], ["fail", "Fail"]] }, ID("signedAt", "Signed at (UTC, ends in Z)"), SIG]}
-          run={(c, t, v) => api.addVerdict(c, t, v.invoiceId, v.milestoneId, { evidenceId: v.evidenceId, revision: Number(v.revision), source: v.source, keyId: v.keyId, pass: v.pass === "pass", signedAt: epochSeconds(v.signedAt), signature: v.signature })} />
-
-        <ActionForm id="csv-check" title="Invoice batch (CSV)" desc="Header: supplierId,invoiceNumber,asset,scale,amount,dueAt,attachmentId,attachmentDigest. The check writes nothing." op="importInvoices" submitLabel="Check rows"
-          fields={[{ k: "csv", label: "CSV", area: true }]}
-          run={(c, t, v) => api.checkBatch(c, t, v.csv)}
-          after={(r, v) => (
-            <ActionForm key={r.digest} id="csv-ok" title="Approve this batch" desc={`Imports exactly the checked text. Digest ${r.digest}. ${r.rows.filter((x) => x.reason).length} of ${r.rows.length} rows have a reason.`} op="importInvoices" submitLabel="Approve and import"
-              run={(c, t) => api.importBatch(c, t, v.csv, r.digest)} />
-          )} />
-
-        <ActionForm id="al-read" title="Allocation rights" desc="Which actions are still reversible and what the beneficiary may do." op="invoices" write={false} submitLabel="Read rights" fields={[ID("allocationId", "Allocation ID")]}
-          run={(c, t, v) => api.rights(c, t, v.allocationId)}
-          after={(r) => <AlertBox title={`${r.stage}: ${r.explanation}`} desc={`Beneficiary right: ${r.beneficiaryRight}.${r.openDisputeId ? ` Open dispute ${r.openDisputeId} holds reserve, dispatch and finance acceptance.` : ""}`} />} />
-        <ActionForm id="al-cancel" title="Cancel before dispatch" desc="Releases unused capacity only when the service can prove nothing was handed off." op="createInvoice" submitLabel="Cancel allocation" confirm="Cancel this allocation?" fields={[ID("allocationId", "Allocation ID")]}
-          run={(c, t, v) => api.cancelAllocation(c, t, v.allocationId)} />
-        <ActionForm id="dsp-open" title="Open dispute" desc="Does not reverse a dispatched payment. Beneficiary rights are preserved." op="createInvoice" submitLabel="Open dispute" fields={[ID("allocationId", "Allocation ID"), ID("reason", "Reason")]}
-          run={(c, t, v) => api.dispute(c, t, v.allocationId, v.reason)} />
-        <ActionForm id="dsp-res" title="Resolve dispute" desc="An operator other than the opener." op="createInvoice" submitLabel="Resolve" fields={[ID("disputeId", "Dispute ID"), ID("resolution", "Resolution")]}
-          run={(c, t, v) => api.resolveDispute(c, t, v.disputeId, v.resolution)} />
+        <nav className="task-jump" aria-label="Order control groups">
+          {[["og-orders", "Orders"], ["og-evidence", "Milestones and evidence"], ["og-batch", "Invoice batch"], ["og-rights", "Allocations and disputes"]].map(([href, label]) => (
+            <a key={href} className="btn s" href={`#${href}`}>{label}</a>
+          ))}
+        </nav>
+        <TaskGroup id="og-orders" title="Orders" note="Terms, supplier consent and the three-way match.">
+          <ActionForm id="ord-read" title="Order, consent and match" op="invoices" write={false} submitLabel="Read order" fields={[ID("orderId", "Order ID")]}
+            run={(c, t, v) => api.order(c, t, v.orderId)}
+            after={(o) => (
+              <AlertBox
+                title={o.matched ? "Order, invoice and delivery match" : "Payment blocked: order, invoice and delivery do not match"}
+                desc={`Revision ${o.revision}. Terms digest ${o.termsDigest}. Deadlines still open: acceptance ${o.open.acceptance ? "yes" : "no"}, evidence ${o.open.evidence ? "yes" : "no"}, execution ${o.open.execution ? "yes" : "no"}. A passed deadline does not remove funded rights.`}
+                tone={o.matched ? "success" : "warn"}
+              />
+            )} />
+          <ActionForm id="ord-new" title="New order" desc="The supplier must accept these exact terms." op="createInvoice" submitLabel="Create order" fields={terms}
+            run={(c, t, v) => api.createOrder(c, t, termsBody(v))} />
+          <ActionForm id="ord-rev" title="Revise order" desc="A new revision voids the earlier supplier acceptance." op="createInvoice" submitLabel="Publish revision"
+            fields={[ID("orderId", "Order ID"), ID("expectedRevision", "Revision you are replacing"), ...terms]}
+            run={(c, t, v) => api.reviseOrder(c, t, v.orderId, { ...termsBody(v), expectedRevision: Number(v.expectedRevision) })} />
+          <ActionForm id="ord-dec" title="Supplier decision" desc="Relay the payee key's signed accept or reject of one terms digest. Rejection holds payment." op="createInvoice" submitLabel="Record decision"
+            fields={[ID("orderId", "Order ID"), ID("termsDigest", "Terms digest (0x + 64 hex)"), { k: "verdict", label: "Verdict", options: [["ACCEPT", "Accept"], ["REJECT", "Reject"]] }, ID("signedAt", "Signed at (UTC, ends in Z)"), SIG]}
+            run={(c, t, v) => api.decideOrder(c, t, v.orderId, { termsDigest: v.termsDigest, verdict: v.verdict as "ACCEPT" | "REJECT", signedAt: epochSeconds(v.signedAt), signature: v.signature })} />
+          <ActionForm id="ord-link" title="Link invoice to order" op="createInvoice" submitLabel="Link invoice" fields={[ID("orderId", "Order ID"), invoice]}
+            run={(c, t, v) => api.linkInvoice(c, t, v.orderId, { invoiceId: v.invoiceId })} />
+          <ActionForm id="ord-doc" title="Signed invoice or delivery" desc="The payee key signs an invoice. Your wallet key signs a delivery, and the order creator cannot." op="createInvoice" submitLabel="Add document"
+            fields={[ID("orderId", "Order ID"), { k: "kind", label: "Document", options: [["INVOICE", "Invoice"], ["DELIVERY", "Accepted delivery"]] }, supplier, ID("currency", "Currency"), lines, SIG]}
+            run={(c, t, v) => api.addDocument(c, t, v.orderId, { kind: v.kind as "INVOICE" | "DELIVERY", supplierId: v.supplierId, currency: v.currency, lines: termsLines(v.lines), signature: v.signature })} />
+        </TaskGroup>
+        <TaskGroup id="og-evidence" title="Milestones and evidence" note="Installments and the independent sources that accept them.">
+          <ActionForm id="ms-read" title="Milestones and evidence" op="invoices" write={false} submitLabel="Read milestones" fields={[invoice]}
+            run={(c, t, v) => api.milestones(c, t, v.invoiceId)} />
+          <ActionForm id="ms-set" title="Set milestones" desc="Amounts must not exceed the invoice. Accepted installments are kept. Use revision 0 to create." op="createInvoice" submitLabel="Save milestones"
+            fields={[invoice, ID("expectedRevision", "Current revision"), { k: "items", label: "Items: id,amount,threshold", area: true, help: "Threshold is the number of independent sources required. Leave it out for no evidence condition." }]}
+            run={(c, t, v) => api.setMilestones(c, t, v.invoiceId, {
+              expectedRevision: Number(v.expectedRevision),
+              items: parseLines(v.items, ["id", "amount", "threshold"], 1).map((r) => ({ id: r.id, amount: r.amount, ...(r.threshold ? { threshold: Number(r.threshold) } : {}) })),
+            })} />
+          <ActionForm id="ms-src" title="Register evidence source" desc="Admin only. Eligible sources must be independent." op="createSupplier" submitLabel="Register source"
+            fields={[ID("source", "Source"), ID("keyId", "Key ID"), ID("operator", "Operator"), { k: "correlationGroup", label: "Correlation group", optional: true }, ID("publicKey", "Public key"), ID("validFrom", "Valid from (UTC, ends in Z)")]}
+            run={(c, t, v) => api.addSource(c, t, { source: v.source, keyId: v.keyId, operator: v.operator, ...(v.correlationGroup ? { correlationGroup: v.correlationGroup } : {}), publicKey: v.publicKey, validFrom: epochSeconds(v.validFrom) })} />
+          <ActionForm id="ms-rev" title="Revoke evidence source" op="createSupplier" submitLabel="Revoke" confirm="Revoke this evidence source?" fields={[ID("sourceId", "Source record ID")]}
+            run={(c, t, v) => api.revokeSource(c, t, v.sourceId)} />
+          <ActionForm id="ms-vd" title="Evidence verdict" desc="Contradicting valid verdicts put the milestone in dispute." op="createInvoice" submitLabel="Submit verdict"
+            fields={[invoice, ID("milestoneId", "Milestone ID"), ID("evidenceId", "Evidence ID"), ID("revision", "Milestone revision"), ID("source", "Source"), ID("keyId", "Key ID"), { k: "pass", label: "Result", options: [["pass", "Pass"], ["fail", "Fail"]] }, ID("signedAt", "Signed at (UTC, ends in Z)"), SIG]}
+            run={(c, t, v) => api.addVerdict(c, t, v.invoiceId, v.milestoneId, { evidenceId: v.evidenceId, revision: Number(v.revision), source: v.source, keyId: v.keyId, pass: v.pass === "pass", signedAt: epochSeconds(v.signedAt), signature: v.signature })} />
+        </TaskGroup>
+        <TaskGroup id="og-batch" title="Invoice batch" note="Check a CSV first, then approve exactly that text.">
+          <ActionForm id="csv-check" title="Invoice batch (CSV)" desc="Header: supplierId,invoiceNumber,asset,scale,amount,dueAt,attachmentId,attachmentDigest. The check writes nothing." op="importInvoices" submitLabel="Check rows"
+            fields={[{ k: "csv", label: "CSV", area: true }]}
+            run={(c, t, v) => api.checkBatch(c, t, v.csv)}
+            after={(r, v) => (
+              <ActionForm key={r.digest} id="csv-ok" title="Approve this batch" desc={`Imports exactly the checked text. Digest ${r.digest}. ${r.rows.filter((x) => x.reason).length} of ${r.rows.length} rows have a reason.`} op="importInvoices" submitLabel="Approve and import"
+                run={(c, t) => api.importBatch(c, t, v.csv, r.digest)} />
+            )} />
+        </TaskGroup>
+        <TaskGroup id="og-rights" title="Allocations and disputes" note="What can still be undone, and disputes that hold payment.">
+          <ActionForm id="al-read" title="Allocation rights" desc="Which actions are still reversible and what the beneficiary may do." op="invoices" write={false} submitLabel="Read rights" fields={[ID("allocationId", "Allocation ID")]}
+            run={(c, t, v) => api.rights(c, t, v.allocationId)}
+            after={(r) => <AlertBox title={`${r.stage}: ${r.explanation}`} desc={`Beneficiary right: ${r.beneficiaryRight}.${r.openDisputeId ? ` Open dispute ${r.openDisputeId} holds reserve, dispatch and finance acceptance.` : ""}`} />} />
+          <ActionForm id="al-cancel" title="Cancel before dispatch" desc="Releases unused capacity only when the service can prove nothing was handed off." op="createInvoice" submitLabel="Cancel allocation" confirm="Cancel this allocation?" fields={[ID("allocationId", "Allocation ID")]}
+            run={(c, t, v) => api.cancelAllocation(c, t, v.allocationId)} />
+          <ActionForm id="dsp-open" title="Open dispute" desc="Does not reverse a dispatched payment. Beneficiary rights are preserved." op="createInvoice" submitLabel="Open dispute" fields={[ID("allocationId", "Allocation ID"), ID("reason", "Reason")]}
+            run={(c, t, v) => api.dispute(c, t, v.allocationId, v.reason)} />
+          <ActionForm id="dsp-res" title="Resolve dispute" desc="An operator other than the opener." op="createInvoice" submitLabel="Resolve" fields={[ID("disputeId", "Dispute ID"), ID("resolution", "Resolution")]}
+            run={(c, t, v) => api.resolveDispute(c, t, v.disputeId, v.resolution)} />
+        </TaskGroup>
       </ScopedForms>
     </AppFrame>
   );
