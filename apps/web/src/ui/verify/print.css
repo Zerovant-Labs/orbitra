@@ -1,0 +1,12 @@
+/* Scoped with :has so the sheet cannot change how other pages print. */
+@media print {
+  body:has(.receipt-print) :is(header, footer, nav, .no-print) {
+    display: none !important;
+  }
+  /* Dark theme text would be unreadable on white paper. */
+  body:has(.receipt-print),
+  body:has(.receipt-print) .receipt-print * {
+    color: #000 !important;
+    background: #fff !important;
+  }
+}

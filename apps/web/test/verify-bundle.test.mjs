@@ -13,4 +13,7 @@ test("uploaded bundle: pass, tamper, stale, malformed", () => {
   assert.deepEqual(codes(BUNDLE_JSON, new Date("2026-12-20T00:00:00Z")), ["MANIFEST_STALE"]);
   assert.equal(checkBundle("not json", now).kind, "INVALID");
   assert.equal(checkBundle("{}", now).kind, "INVALID");
+  // The download is the parsed bundle: it still verifies, and unknown fields never get that far.
+  assert.deepEqual(codes(JSON.stringify(checkBundle(BUNDLE_JSON, now).bundle)), []);
+  assert.equal(checkBundle(BUNDLE_JSON.replace('"version":1,', '"version":1,"secret":"x",'), now).kind, "INVALID");
 });
