@@ -83,6 +83,8 @@ export const FOOTER_GROUPS: readonly FooterGroup[] = [
       { label: "How it works", href: "/how-it-works" },
       { label: "Supported routes", href: "/integrations" },
       { label: "Testnet demo", href: "/demo" },
+      { label: "Quick preview", href: "/judge" },
+      { label: "Receipt check", href: "/verify" },
       { label: "Launch testnet app", href: "/app" },
     ],
   },
