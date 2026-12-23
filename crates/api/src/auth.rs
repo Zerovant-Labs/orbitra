@@ -3095,6 +3095,11 @@ pub fn note_simulation_error(text: Option<&str>) {
     let _ = CONTRACT_ERROR.try_with(|c| c.set(code));
 }
 
+/// Whether the last simulation failed with the contract's `Auth` error. Clears it.
+pub fn simulation_refused_auth() -> bool {
+    CONTRACT_ERROR.try_with(Cell::take).ok().flatten() == Some(1)
+}
+
 pub async fn contract_error_scope(
     req: axum::extract::Request,
     next: axum::middleware::Next,
@@ -3105,6 +3110,19 @@ pub async fn contract_error_scope(
 #[cfg(test)]
 mod contract_error_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_a_contract_auth_refusal_reads_as_auth() {
+        CONTRACT_ERROR
+            .scope(Cell::new(None), async {
+                note_simulation_error(Some("HostError: Error(Contract, #7)"));
+                assert!(!simulation_refused_auth());
+                note_simulation_error(Some("HostError: Error(Contract, #1)"));
+                assert!(simulation_refused_auth());
+                assert!(!simulation_refused_auth());
+            })
+            .await;
+    }
 
     #[tokio::test]
     async fn simulation_contract_error_replaces_503_only_in_its_request() {

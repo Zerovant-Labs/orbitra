@@ -68,7 +68,8 @@ export function ProposalCard({ p }: { p: GovernanceProposal }) {
       <Kv label="Unsigned transaction">
         <textarea readOnly rows={3} value={p.unsigned} aria-label={`Unsigned transaction for proposal ${p.id}`} />
       </Kv>
-      {!expired && p.network === "stellar:testnet" && p.result.status !== "CONFIRMED" && p.result.status !== "FAILED" ? <SignProposal p={p} /> : null}
+      {!expired && p.network === "stellar:testnet" && p.result.status !== "CONFIRMED" && p.result.status !== "FAILED" && p.unsigned !== "AWAITING_QUORUM" ? <SignProposal p={p} /> : null}
+      {p.unsigned === "AWAITING_QUORUM" ? <p>Needs admin approvals first: use Approve a config change with this proposal id, then propose the change again.</p> : null}
     </details>
   );
 }

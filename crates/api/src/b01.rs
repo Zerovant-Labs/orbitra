@@ -662,6 +662,9 @@ pub async fn begin(state: &AppState, treasury_id: &str, req: Request) -> Result<
     })
 }
 
+/// Stored in place of a transaction. It is not XDR, so no wallet can sign it.
+const AWAITING_QUORUM: &str = "AWAITING_QUORUM";
+
 const PROPOSAL_SELECT: &str =
     "SELECT g.id::text AS id, g.treasury_id::text AS treasury_id, g.action, \
      g.params, g.effect, g.contract, g.function, g.signer, g.unsigned, g.digest, g.tx_hash, g.config_action, \
@@ -766,11 +769,20 @@ pub async fn finish(b: Begun, call: Call) -> Result<Response, ApiError> {
     let digest = hex_prefixed(&sha256(&pre));
     let (unsigned, tx_hash) = if b.auth.mode == Mode::Testnet {
         let url = &b.backend.config.rails.soroban_rpc_url;
-        let xdr = try_prepare_soroban_invoke_xdr(url, &user.wallet, contract, call.function, &args)
+        match try_prepare_soroban_invoke_xdr(url, &user.wallet, contract, call.function, &args)
             .await
-            .ok_or_else(|| ApiError::dependency_unavailable(t))?;
-        let hash = envelope_tx_hash(&xdr);
-        (xdr, hash)
+        {
+            Some(xdr) => {
+                let hash = envelope_tx_hash(&xdr);
+                (xdr, hash)
+            }
+            // A quorum call cannot simulate before its approvals exist, and `cfg_approve` names a
+            // recorded proposal. So record it unsignable; proposing again later builds the call.
+            None if call.quorum.is_some() && crate::auth::simulation_refused_auth() => {
+                (AWAITING_QUORUM.to_owned(), None)
+            }
+            None => return Err(ApiError::dependency_unavailable(t)),
+        }
     } else {
         let text = format!("LOCAL_SIM:{}:{contract}:{digest}", call.function);
         (base64_encode(text.as_bytes()), None)
