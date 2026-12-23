@@ -236,25 +236,6 @@ function makeTailSprite(core: string, glow: string, isLight: boolean): HTMLCanva
   return c;
 }
 
-function makeHazeSprite(hex: string, alpha: number): HTMLCanvasElement {
-  const S = 192;
-  const c = document.createElement("canvas");
-  c.width = S;
-  c.height = S;
-  const g = c.getContext("2d");
-  if (!g) return c;
-  const mid = S / 2;
-  const rg = g.createRadialGradient(mid, mid, 6, mid, mid, mid);
-  rg.addColorStop(0, hex);
-  rg.addColorStop(0.55, hex);
-  rg.addColorStop(1, "rgba(0,0,0,0)");
-  g.globalAlpha = alpha;
-  g.fillStyle = rg;
-  g.beginPath();
-  g.arc(mid, mid, mid, 0, Math.PI * 2);
-  g.fill();
-  return c;
-}
 
 function useSmokeAndEmbers(light: HeroLight) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -279,17 +260,6 @@ function useSmokeAndEmbers(light: HeroLight) {
     const tailSprites = theme.embers.map((tone) =>
       makeTailSprite(tone.core, tone.glow, theme.isLight),
     );
-    const hazeSprites = theme.isLight
-      ? [
-          makeHazeSprite("#e6e6e9", 0.24),
-          makeHazeSprite("#dcdce0", 0.18),
-          makeHazeSprite("#e8eaf0", 0.16),
-        ]
-      : [
-          makeHazeSprite("#b4b4bc", 0.055),
-          makeHazeSprite("#a6adc4", 0.045),
-          makeHazeSprite("#6c6c74", 0.05),
-        ];
 
     const bgCanvas = document.createElement("canvas");
     let W = 1440;
@@ -338,15 +308,7 @@ function useSmokeAndEmbers(light: HeroLight) {
       }
     };
 
-    // Only 6 soft low-res drifting haze clouds for atmospheric depth (0.15ms/frame total!)
-    const hazes = Array.from({ length: 6 }, (_, i) => ({
-      spriteIdx: i % hazeSprites.length,
-      xFrac: 0.1 + (i * 0.17) % 0.9,
-      yFrac: 0.2 + (i * 0.19) % 0.8,
-      size: 460 + (i % 3) * 160,
-      speed: 8 + (i % 3) * 4,
-      phase: i * 1.1,
-    }));
+
 
     const embers: Ember[] = [];
     const EMBER_COUNT = 120;
@@ -399,6 +361,7 @@ function useSmokeAndEmbers(light: HeroLight) {
     let simTime = 1.8;
     let lastTs = performance.now();
     let rafId = 0;
+    let drawn = false;
 
     const schedule = () => {
       if (!reducedMotion && mounted && inView && !document.hidden && rafId === 0) {
@@ -409,6 +372,12 @@ function useSmokeAndEmbers(light: HeroLight) {
 
     const renderFrame = (now: number) => {
       rafId = 0;
+      /* Cap at 60fps: 120Hz screens would otherwise repaint twice as often for the same motion. */
+      if (drawn && !reducedMotion && now - lastTs < 15) {
+        rafId = requestAnimationFrame(renderFrame);
+        return;
+      }
+      drawn = true;
       try {
         const rawDt = (now - lastTs) / 1000;
         const dt = reducedMotion || !Number.isFinite(rawDt) ? 0 : Math.max(0, Math.min(0.05, rawDt));
@@ -424,20 +393,6 @@ function useSmokeAndEmbers(light: HeroLight) {
           ctx.clearRect(0, 0, canvas.width, canvas.height);
         }
         ctx.drawImage(bgCanvas, 0, 0, canvas.width, canvas.height);
-
-        // Soft ambient atmospheric haze (6 cached sprites)
-        for (const h of hazes) {
-          if (!reducedMotion) {
-            h.yFrac -= (h.speed * dt) / Math.max(400, H);
-            if (h.yFrac < -0.35) h.yFrac = 1.25;
-          }
-          const hx = h.xFrac * W + Math.sin(simTime * 0.35 + h.phase) * 28;
-          const hy = h.yFrac * H;
-          const hs = hazeSprites[h.spriteIdx];
-          if (hs) {
-            ctx.drawImage(hs, hx - h.size * 0.5, hy - h.size * 0.5, h.size, h.size);
-          }
-        }
 
         // 120 glowing, fluttering, twinkling fireflies using ONLY cached sprites (zero gradient allocs!)
         ctx.globalCompositeOperation = theme.isLight ? "source-over" : "lighter";

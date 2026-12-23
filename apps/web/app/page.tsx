@@ -16,6 +16,18 @@ export const metadata: Metadata = {
   alternates: { canonical: getCanonicalUrl("/") },
 };
 
+const RAILS = [
+  "Circle CCTP V2",
+  "LayerZero OFT V2",
+  "Axelar ITS",
+  "Soroban policy",
+  "Ethereum Sepolia",
+  "Stellar Testnet",
+  "OrbitraVault",
+  "Exact-digest approval",
+  "PostgreSQL reconciliation",
+];
+
 const TONE: Record<string, string> = { unknown: "", warning: "warn", success: "success", error: "error" };
 
 export default function HomePage() {
@@ -107,6 +119,19 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      <div className="marquee" role="region" aria-label="Infrastructure Orbitra works with">
+        <div className="marquee-track">
+          {[0, 1].map((k) =>
+            RAILS.map((r) => (
+              <span key={`${k}-${r}`} className="marquee-item" aria-hidden={k ? "true" : undefined}>
+                <i />
+                {r}
+              </span>
+            )),
+          )}
+        </div>
+      </div>
 
       <section className="section">
         <div className="wrap">

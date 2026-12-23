@@ -607,6 +607,28 @@ export function applyTheme(next: "ember" | "light") {
   window.dispatchEvent(new CustomEvent("orbitra-theme-change", { detail: resolved }));
 }
 
+/** Theme change as a circle that opens from the button; instant where unsupported or motion is reduced. */
+function revealTheme(next: "ember" | "light", from: Element) {
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void> } };
+  if (!doc.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    applyTheme(next);
+    return;
+  }
+  const box = from.getBoundingClientRect();
+  const x = box.left + box.width / 2;
+  const y = box.top + box.height / 2;
+  const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  doc
+    .startViewTransition(() => applyTheme(next))
+    .ready.then(() => {
+      document.documentElement.animate(
+        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+        { duration: 700, easing: "cubic-bezier(.65,0,.25,1)", pseudoElement: "::view-transition-new(root)" },
+      );
+    })
+    .catch(() => {});
+}
+
 export function ThemeToggle() {
   const [light, setLight] = useState(false);
   useEffect(() => {
@@ -618,7 +640,7 @@ export function ThemeToggle() {
   }, []);
   const label = light ? "Switch to dark theme" : "Switch to light theme";
   return (
-    <button type="button" className="theme-btn" data-action="theme" aria-label={label} title={label} onClick={() => applyTheme(light ? "ember" : "light")}>
+    <button type="button" className="theme-btn" data-action="theme" aria-label={label} title={label} onClick={(e) => revealTheme(light ? "ember" : "light", e.currentTarget)}>
       <Icon name={light ? "moon" : "sun"} />
     </button>
   );

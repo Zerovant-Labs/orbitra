@@ -208,7 +208,8 @@ export function MotionLayer() {
     function onPartial(target: HTMLElement) {
       if (!target || !target.isConnected) return;
       decorate(target); syncTabs(target, true);
-      if (!ANIM) return;
+      /* GSAP re-parents hidden targets to measure them, which the observer reads as a new update: endless loop. */
+      if (!ANIM || !target.getClientRects().length) return;
       const id = target.id;
       if (id === "hero-graph") {
         const sel = target.querySelector(".path-node.selected");
@@ -551,6 +552,10 @@ export function MotionLayer() {
       const start = () => {
         if (ANIM) ctx = G.context(() => { ambient(on); try { changed ? enterPage() : enterLight(); } catch (e) { console.error("ENTER", e); } });
         requestAnimationFrame(() => ST.refresh());
+        /* SMIL keeps painting offscreen; pause each diagram until it scrolls into view. */
+        const io = new IntersectionObserver((es) => es.forEach((e) => { const svg = e.target as SVGSVGElement; e.isIntersecting ? svg.unpauseAnimations() : svg.pauseAnimations(); }));
+        new Set([...document.querySelectorAll("main animate, main animateMotion")].map((a) => (a as SVGElement).ownerSVGElement!)).forEach((svg) => io.observe(svg));
+        cleanupExtra.push(() => io.disconnect());
       };
       S.first = false;
       start();
