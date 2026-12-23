@@ -493,7 +493,7 @@ pub fn compare_verdicts(
     let delegated = Planner::evaluate_plan(request.clone(), snapshot.clone(), quote.clone());
     let mut manual_snapshot = snapshot.clone();
     manual_snapshot.agent = None;
-    let manual = Planner::evaluate_plan(request.clone(), manual_snapshot, quote.clone());
+    let manual = Planner::evaluate_bounds(request.clone(), manual_snapshot, quote.clone());
     VerdictParity { delegated, manual }
 }
 
