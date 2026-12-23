@@ -80,9 +80,18 @@ One row per enabled route. Every proof below is `HISTORICAL R2.1` (commit `563cc
 
 "None recorded" means no expected-failure proof exists for that route, not that none was attempted. A capability shown as enabled in the app needs all of these columns filled for the revision it runs, or an explicit `Unsupported` result.
 
+## R4 testnet records (2026-12-23, policy only)
+
+These prove nothing about any route.
+
+| Record | Contract | Shown | Not shown |
+|---|---|---|---|
+| [Deployment](../../evidence/e01/testnet/deployment.md) | [`CAMUPS...AXK5LH`](https://stellar.expert/explorer/testnet/contract/CAMUPS6RILZ4FQMCZUACSPMG53VNWQNM4B7SRF4ZGMMOF6B72EAXK5LH) | deploy, `pin_wasm`, admin pause and unpause confirmed; outsider refused at simulation | activation, rails, transfer, quorum |
+| [Upgrade rehearsal](../../evidence/e01/testnet/upgrade-rehearsal.md) | [`CCZXLF...R6HGR`](https://stellar.expert/explorer/testnet/contract/CCZXLFVRJXDGY6SBTXDRHXFERRUMMUANKALMTEKDT7LVRQNWO7QR6HGR) | V1 to V2 to V1 confirmed; state commitment, admins version, rails and pause mask unchanged | survival of holds or claims, `upgrade_bound` quorum path |
+
 ## Fresh R3 Live Proofs (`L-R3-01`..`L-R3-13`)
 
-Overall status: **`PENDING`**. Partial live runs recorded locally under untracked `evidence/r3/` on `https://orbitra.zerovant-labs.tech` (`2026-12-20`) are listed below; the complete `13/13` matrix awaits final partner execution and timelock elapsed verification.
+Overall status: **`PENDING`**. The tracked [`evidence/r3/index.json`](../../evidence/r3/index.json) has no records, so `scripts/verify-evidence-r3.mjs` fails. Partial live runs recorded locally in untracked `evidence/r3/` files on `https://orbitra.zerovant-labs.tech` (`2026-12-20`) are listed below; the complete `13/13` matrix awaits final partner execution and timelock elapsed verification.
 
 | Case ID | Status | Scope Recorded in R3 Runs | Evidence File |
 |---|---|---|---|

@@ -86,6 +86,10 @@ ORBITRA_RUN_PLAYWRIGHT=1 bash scripts/verify-worker.sh ALL
 
 This executes Rust workspace checks, Foundry tests, SDK checks, web unit/spec tests, and Playwright E2E tests.
 
+The browser suite leaves a `TESTNET` web build behind. Run `pnpm build` in `apps/web` before `pnpm test` after it, or three rendered-page tests fail.
+
+A second browser check is not wired into CI. `pnpm test:e2e:coverage` in `apps/web` checks that the preview writes nothing, and that pages fit at 360, 768, 1024, 1440 px and 200% zoom, in Chromium only.
+
 8. Run testnet release readiness checks:
 
 ```bash

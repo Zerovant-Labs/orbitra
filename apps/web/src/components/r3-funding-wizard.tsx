@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
-import { FIXTURE_IDS, checkRouteRequest, useTreasury } from "../client";
+import { checkRouteRequest, useTreasury } from "../client";
 import { resolveBroadcastOutcome, verifyPrepared } from "../wallet";
 import { STELLAR_TESTNET_PASSPHRASE } from "../wallet-controller";
+import { UNCONFIRMED_ASSET_TEXT, useAssetIds, type AssetKey } from "../ui/views/environment-values";
 
 /** Stellar-outbound route that carries each fundable asset. */
 function outboundRouteFor(asset: string): string {
@@ -12,9 +13,6 @@ function outboundRouteFor(asset: string): string {
   if (asset.includes("ORBLZ")) return "oft-stellar-sepolia-orblz-v1";
   return "cctp-stellar-sepolia-usdc-v1";
 }
-
-const ORBAX_STELLAR_ASSET =
-  "stellar:testnet/credit/ORBAX:CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4";
 
 type FundingPhase =
   | "IDLE"
@@ -75,7 +73,9 @@ function isCanonicalPositiveInteger(raw: string): boolean {
 
 export function R3FundingWizard() {
   const { state, getSessionClient, walletController, refreshWorkspace } = useTreasury();
-  const [asset, setAsset] = useState<string>(FIXTURE_IDS.usdcStellarAsset);
+  const assetIds = useAssetIds();
+  const [assetKey, setAssetKey] = useState<AssetKey>("usdcStellar");
+  const asset = assetIds[assetKey];
   const [amount, setAmount] = useState<string>("10000000");
   const [signer, setSigner] = useState<string>("");
   const [phase, setPhase] = useState<FundingPhase>("IDLE");
@@ -360,14 +360,15 @@ export function R3FundingWizard() {
               <select
                 id="fund-asset"
                 className="orb-select"
-                value={asset}
-                onChange={(e) => setAsset(e.target.value)}
+                value={assetKey}
+                onChange={(e) => setAssetKey(e.target.value as AssetKey)}
                 disabled={busy || lockedByUnknown}
               >
-                <option value={FIXTURE_IDS.usdcStellarAsset}>Stellar Testnet USDC (7 decimals)</option>
-                <option value={FIXTURE_IDS.orblzAsset}>Stellar Testnet ORBLZ (7 decimals)</option>
-                <option value={ORBAX_STELLAR_ASSET}>Stellar Testnet ORBAX (6 decimals)</option>
+                <option value="usdcStellar">Stellar Testnet USDC (7 decimals)</option>
+                <option value="orblz">Stellar Testnet ORBLZ (7 decimals)</option>
+                <option value="orbax">Stellar Testnet ORBAX (6 decimals)</option>
               </select>
+              {!asset ? <p className="orb-muted" role="status">{UNCONFIRMED_ASSET_TEXT}</p> : null}
             </div>
             <div className="orb-field">
               <label htmlFor="fund-amount" className="orb-label">Atomic integer amount</label>
@@ -395,8 +396,8 @@ export function R3FundingWizard() {
               <button
                 type="submit"
                 className="orb-btn orb-btn-primary"
-                disabled={!isAdmin || busy || lockedByUnknown}
-                aria-disabled={!isAdmin || busy || lockedByUnknown}
+                disabled={!isAdmin || busy || lockedByUnknown || !asset}
+                aria-disabled={!isAdmin || busy || lockedByUnknown || !asset}
               >
                 {busy ? `Working (${phase})...` : "Prepare funding approval"}
               </button>

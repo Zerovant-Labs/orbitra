@@ -6,6 +6,7 @@ export type IncidentsLoad =
   | { kind: "ready"; items: Incident[]; more: boolean }
   | { kind: "empty" }
   | { kind: "forbidden" }
+  | { kind: "unserved" }
   | { kind: "error"; message: string };
 
 export interface IncidentsSource {
@@ -28,6 +29,8 @@ export async function loadIncidents(
   } catch (e) {
     const status = (e as { status?: number } | null)?.status;
     if (status === 401 || status === 403) return { kind: "forbidden" };
+    // An older API build registers no incident handler.
+    if (status === 404) return { kind: "unserved" };
     return {
       kind: "error",
       message: e instanceof Error ? e.message : "Incident feed unavailable.",

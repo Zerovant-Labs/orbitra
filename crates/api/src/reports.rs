@@ -75,6 +75,11 @@ pub async fn export(
         &trace_id,
     )?;
 
+    // Downloads carry no cursor field, so they must be complete.
+    let limit = match format {
+        ReportFormat::Csv | ReportFormat::Jsonl => usize::MAX,
+        _ => query.limit,
+    };
     let report = {
         let store = backend.store.read().expect("backend read lock");
         export_snapshot_report(
@@ -85,7 +90,7 @@ pub async fn export(
             query.snapshot_seq,
             query.last_seq,
             &query.last_id,
-            query.limit,
+            limit,
             now,
         )
     };

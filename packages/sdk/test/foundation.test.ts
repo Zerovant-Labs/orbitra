@@ -218,7 +218,7 @@ test("incident methods match spec fixtures, send mutation headers and map errors
     },
   });
   const calls: Record<string, () => Promise<unknown>> = {
-    incidents: () => client.incidents({ path: { treasuryId: id }, query: { cursor: "c1", q: "open" } }),
+    incidents: () => client.incidents({ path: { treasuryId: id }, query: { cursor: "c1", limit: 5 } }),
     assignIncident: () =>
       client.assignIncident({ path: { treasuryId: id }, headers, body: fixtures.assignIncident.body }),
     resolveIncident: () =>
@@ -226,7 +226,7 @@ test("incident methods match spec fixtures, send mutation headers and map errors
   };
   for (const [name, call] of Object.entries(calls)) {
     op = name;
-    query = name === "incidents" ? "?cursor=c1&q=open" : "";
+    query = name === "incidents" ? "?cursor=c1&limit=5" : "";
     fail = undefined;
     assert.deepEqual(await call(), fixtures[name].response);
     fail = { status: 409, code: "STATE_CONFLICT" };

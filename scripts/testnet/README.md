@@ -13,7 +13,7 @@ Use these scripts to execute real `TESTNET` deployments, `pin_wasm`/`upgrade`/`r
 - **Ethereum Sepolia (`eip155:11155111`):**
   - `forge` (`1.5.1`) and `solc` (`0.8.30`) via `.orbitra/toolchain/foundry` (or WSL on Windows)
   - `ORBITRA_SEPOLIA_RPC_URL`
-  - `SEPOLIA_DEPLOYER_KEY` and `SEPOLIA_BENEFICIARY_KEY` (funded with Sepolia ETH for gas only; never commit keys)
+  - A Foundry keystore account for the deployer (funded with Sepolia ETH for gas only; never commit keys)
 - **Built Soroban WASM targets:**
   - `cargo build --release --target wasm32v1-none --locked --offline -p orbitra-treasury-policy -p orbitra-soroban-cctp -p orbitra-soroban-layerzero -p orbitra-soroban-axelar`
 
@@ -23,7 +23,7 @@ Use these scripts to execute real `TESTNET` deployments, `pin_wasm`/`upgrade`/`r
    ```bash
    ORBITRA_MODE=TESTNET bash scripts/testnet/preflight.sh
    ```
-2. Deploy `treasury-policy` on Stellar Testnet and run `pin_wasm` -> `upgrade` -> `rollback` + L1 `FAILED` enforcement transactions:
+2. Deploy `treasury-policy` on Stellar Testnet and run `pin_wasm` -> `upgrade` -> `rollback` (upgrade needs `ORBITRA_V2_WASM_HASH`, else reported BLOCKED) + L1 `FAILED` enforcement transactions:
    ```bash
    CONFIRM_LIVE_TESTNET=1 \
    STELLAR_ADMIN_IDENTITY=orb-admin \
@@ -31,13 +31,32 @@ Use these scripts to execute real `TESTNET` deployments, `pin_wasm`/`upgrade`/`r
    STELLAR_OUTSIDER_IDENTITY=orb-outsider \
    bash scripts/testnet/stellar-verify.sh
    ```
-3. Verify Sepolia `OrbitraVault` + `ReferenceDeposit` capacity/reclaim deployment and explorer evidence (`CONFIRM_LIVE_TESTNET=1`):
+3. Sepolia `ReferenceDeposit` + `OrbitraVault`, from the repository root (needs `jq`).
+
+   Once, before the first run:
+   - Fund the deployer with Sepolia ETH.
+   - Create the keystore with `cast wallet import orbitra-sepolia --interactive`. Put its password in a file with mode `600`.
+   - Set `ORBITRA_SEPOLIA_RPC_URL`, `SEPOLIA_USDC_TOKEN` (Circle's published Sepolia USDC address), `SEPOLIA_TRANSMITTER` (below) and `SEPOLIA_DEPLOYER_ADDRESS`.
+   - Set the three `SOURCE_*_B32` values. Each is `0x` plus the `contract` hex from `stellar strkey decode C...`:
+     - `SOURCE_MESSENGER_B32`: Stellar CCTP Messenger (below).
+     - `SOURCE_TREASURY_B32`: the Stellar treasury contract that burns (the one bound into `rail-cctp`).
+     - `SOURCE_TOKEN_B32`: Stellar testnet USDC contract.
+
+     The vault stores these values permanently. Compare them with a real Stellar testnet burn message before you deploy.
+
    ```bash
-   CONFIRM_LIVE_TESTNET=1 \
-   ORBITRA_SEPOLIA_RPC_URL="https://..." \
-   SEPOLIA_DEPLOYER_KEY="..." \
-   bash scripts/testnet/sepolia-verify.sh
+   source .orbitra/activate.sh
+   # read-only: inputs, tests, nonce, balance, predicted addresses
+   bash scripts/testnet/sepolia-verify.sh prepare
+   # deploys both contracts and reads them back
+   CONFIRM_LIVE_TESTNET=1 ETH_KEYSTORE_ACCOUNT=orbitra-sepolia ETH_PASSWORD=/path/to/password-file \
+     bash scripts/testnet/sepolia-verify.sh broadcast
+   # read-only, later: addresses from evidence/e01/testnet/sepolia-journal.jsonl
+   ORBITRA_VAULT_EVM=0x... ORBITRA_REFERENCE_DEPOSIT_EVM=0x... bash scripts/testnet/sepolia-verify.sh readback
    ```
+
+   Send no other transaction from the deployer while `broadcast` runs: the contract addresses depend on its nonce.
+   If `broadcast` stops after it writes the journal, do not retry. Check each transaction in the journal on the explorer first.
 
 ## Recorded Upstream Pinned Testnet Contracts
 

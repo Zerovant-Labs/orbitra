@@ -225,6 +225,12 @@ struct ClientSessionD {
 }
 
 async fn login_d(addr: SocketAddr, org_id: &str, wallet: &str, kind: ProofKind) -> ClientSessionD {
+    // The auth limiter is process-global; without its own key every test shares one 60s budget.
+    static LOGINS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let client = format!(
+        "e06-d-{}",
+        LOGINS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
     let req = to_json_bytes_d(Json(ChallengeRequest {
         org_id: org_id.to_owned(),
         wallet: wallet.to_owned(),
@@ -238,6 +244,7 @@ async fn login_d(addr: SocketAddr, org_id: &str, wallet: &str, kind: ProofKind) 
         &[
             ("Content-Type", "application/json"),
             ("Origin", "http://localhost:3000"),
+            ("x-real-ip", &client),
         ],
         Some(&req),
     )
@@ -256,6 +263,7 @@ async fn login_d(addr: SocketAddr, org_id: &str, wallet: &str, kind: ProofKind) 
         &[
             ("Content-Type", "application/json"),
             ("Origin", "http://localhost:3000"),
+            ("x-real-ip", &client),
         ],
         Some(&verify_req),
     )
@@ -466,7 +474,12 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
         height: "100".to_owned(),
         block_hash: TX_D1.to_owned(),
         observed: "200000000".to_owned(),
-        observed_at: "2026-12-18T12:00:00Z".to_owned(),
+        observed_at: crate::auth::format_utc_rfc3339(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs(),
+        ),
     });
 
     // 3. Create Policy v1 (perIntent = 2.0000000 USDC = 20_000_000) & run L05 Policy Simulation
@@ -488,7 +501,7 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
                 exposure: "100000000".to_owned(),
                 fee_cap: "500000".to_owned(),
                 native_cap: "500000".to_owned(),
-                minimum: "9000000".to_owned(),
+                minimum: "900000".to_owned(),
                 threshold: 1,
                 approvers: vec![WALLET_ADMIN_A.to_owned()],
             },
@@ -608,6 +621,26 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
     assert_eq!(q_out_r.status, StatusCode::OK);
     let q_out = parse_json_d!(q_out_r, Quote);
 
+    // AUD-32: an unreadable bound term refuses the intent instead of binding zero.
+    let set_quote_hash = |hash: String| {
+        let mut s = backend.store.write().unwrap();
+        std::mem::replace(&mut s.quotes.get_mut(&q_out.id).unwrap().quote_hash, hash)
+    };
+    let good_hash = set_quote_hash("unreadable".to_owned());
+    let bad_r = authed_post_d!(
+        addr,
+        &op_a,
+        &format!("/api/v1/treasuries/{treasury_id}/intents"),
+        "00000000-0000-4000-8000-400000000070",
+        NewIntent {
+            quote_id: q_out.id.clone(),
+            policy_id: policy.id.clone(),
+            nonce: NONCE_OUTBOUND.to_owned(),
+        }
+    );
+    assert_eq!(bad_r.status, StatusCode::SERVICE_UNAVAILABLE);
+    set_quote_hash(good_hash);
+
     let intent_r = authed_post_d!(
         addr,
         &op_a,
@@ -671,6 +704,39 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
         }
     );
     assert_eq!(res_sub.status, StatusCode::ACCEPTED);
+    // AUD-03: a refused ledger posting quarantines the preparation and reserves nothing.
+    {
+        let (ev_id, leg) = {
+            let s = backend.store.read().unwrap();
+            (
+                s.preparations[&res_prep.id].tx_hash.clone().unwrap(),
+                format!("reserve_hold:{}", intent.id),
+            )
+        };
+        let mut other = backend.clone();
+        other.store = std::sync::Arc::new(std::sync::RwLock::new(
+            backend.store.read().unwrap().clone(),
+        ));
+        crate::treasury::post_ledger(
+            &mut other.store.write().unwrap(),
+            ORG_A,
+            &treasury_id,
+            STELLAR_USDC_ASSET_ID,
+            orbitra_rail_common::Bucket::Held,
+            orbitra_rail_common::Bucket::Free,
+            1,
+            &ev_id,
+            &leg,
+            "2026-01-01T00:00:00Z",
+        )
+        .unwrap();
+        other
+            .observe_preparation_finalized(&auth, &res_prep.id, auth.now_secs())
+            .expect_err("conflicting posting must refuse the projection");
+        let s = other.store.read().unwrap();
+        assert_eq!(s.preparations[&res_prep.id].projection_state, "QUARANTINED");
+        assert!(s.intents[&intent.id].reservation.is_none());
+    }
     backend
         .observe_preparation_finalized(&auth, &res_prep.id, auth.now_secs())
         .expect("finalize reserve");
@@ -824,7 +890,7 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
     .await;
     let rec_view = parse_json_d!(rec_r, Recovery);
     assert!(rec_view.may_retry);
-    assert!(!rec_view.may_reclaim);
+    assert!(rec_view.may_reclaim);
 
     let retry_r = authed_post_d!(
         addr,
@@ -1243,7 +1309,7 @@ async fn live_pg_e06_d_lifecycle_and_restart_hydration() {
                     exposure: "100000000".to_owned(),
                     fee_cap: "500000".to_owned(),
                     native_cap: "500000".to_owned(),
-                    minimum: "9000000".to_owned(),
+                    minimum: "900000".to_owned(),
                     threshold: 1,
                     approvers: vec![WALLET_ADMIN_A.to_owned()],
                 },
@@ -1305,6 +1371,34 @@ async fn live_pg_e06_d_lifecycle_and_restart_hydration() {
     pg.sync_from_backend(&backend)
         .await
         .expect("sync to pg before simulated restart");
+
+    // Another instance posted the same key under its own random id: a no-op, not a failed write.
+    crate::treasury::post_ledger(
+        &mut backend.store.write().expect("write"),
+        ORG_A,
+        &treasury_id,
+        STELLAR_USDC_ASSET_ID,
+        orbitra_rail_common::Bucket::Free,
+        orbitra_rail_common::Bucket::Held,
+        1,
+        &crate::treasury::derive_scoped_hash(b"TEST", &["aud07"]),
+        "aud07",
+        "2026-12-18T12:00:00Z",
+    )
+    .expect("post");
+    pg.sync_from_backend(&backend).await.expect("first writer");
+    backend
+        .store
+        .write()
+        .expect("write")
+        .ledger
+        .last_mut()
+        .expect("row")
+        .entry
+        .id = "00000000-0000-4000-8000-a00000000007".to_owned();
+    pg.sync_from_backend(&backend)
+        .await
+        .expect("second writer of one posting key");
 
     drop(backend);
     let (auth2, mut restarted) = seed_auth_and_backend();
@@ -2589,6 +2683,42 @@ mod a66 {
             crate::treasury::settlement_facts(&e.backend.store.read().unwrap(), ORG, TRE, &fact)
                 .unwrap();
         assert_eq!((f.disposition, f.liability), ("RECLAIMED", 0));
+    }
+
+    /// The indexer opens a claim with no action row: the leg is not COMPLETED until the claim is spent.
+    #[tokio::test]
+    async fn claim_funded_leg_without_an_action_row_is_not_completed() {
+        let e = env().await;
+        let (iid, fact, _, _) = settled_leg(&e.backend, 1, false);
+        let store = &e.backend.store;
+        store
+            .write()
+            .unwrap()
+            .intents
+            .get_mut(&iid)
+            .unwrap()
+            .dest_actions
+            .clear();
+        let facts = || {
+            let s = store.read().unwrap();
+            let f = crate::treasury::settlement_facts(&s, ORG, TRE, &fact).unwrap();
+            (f.disposition, f.liability)
+        };
+        assert_eq!(facts(), ("CLAIM_FUNDED", 9_900_000));
+        post_ledger(
+            &mut store.write().unwrap(),
+            ORG,
+            TRE,
+            STELLAR,
+            Bucket::Beneficiary,
+            Bucket::Claim,
+            9_900_000,
+            &h(0xe3),
+            &format!("claim_applied:{iid}"),
+            &iso(NOW),
+        )
+        .unwrap();
+        assert_eq!(facts(), ("COMPLETED", 0));
     }
 
     /// ACCEPT binds the receipt to the obligation: leg, payee, asset and exact units (APIfix2 finding 3).

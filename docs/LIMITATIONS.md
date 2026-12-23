@@ -29,7 +29,7 @@ Orbitra is an unaudited prototype built for cross-chain treasury workflows betwe
 ## 2. Route and Recovery Boundaries
 
 - **Conditional recovery only:** Destination reclaim and retry apply exclusively to outbound Circle CCTP transfers with `ACTION = REFERENCE_DEPOSIT` (`TRANSFER_AND_ACTION`, domain `27 -> 0`) executed through `OrbitraVault.sol` and `ReferenceDeposit.sol`.
-- **Single-winner 24-hour timelock:** When a downstream `ReferenceDeposit` call reverts or cannot credit within the window, the designated beneficiary can retry or claim a single exact `reclaim` inside `OrbitraVault` after `86400` seconds.
+- **Single-winner recovery:** A downstream `ReferenceDeposit` call that reverts makes the claim `RECOVERABLE` at once. A claim still `FUNDED` becomes eligible at `fundedAt + 86400` seconds. The designated beneficiary can retry, or take one exact `reclaim` from `OrbitraVault`.
 - **Non-recoverable `TRANSFER` routes:** Standard bridge transfers - inbound Circle CCTP (`0 -> 27`), LayerZero V2 OFT (`ORBLZ`, EID `40600 -> 40161`), and Axelar ITS (`ORBAX`, `stellar-2026-q1-2 -> ethereum-sepolia`) - do not support vault reclaim once the source dispatch transaction commits.
 - **Precision rules:** Stellar uses 7 decimal stroops (`10^-7`), whereas EVM USDC and bridge contracts use 6 decimals (`10^-6`). Outbound Stellar -> Sepolia amounts must satisfy `gross % 10 == 0`; sub-unit dust is rejected pre-dispatch.
 
@@ -41,9 +41,41 @@ Orbitra is an unaudited prototype built for cross-chain treasury workflows betwe
 
 ## 4. R4 Local Work
 
-R4 code is not released or deployed, has no live proof and has no independent review. Per-area gaps are in the [Roadmap](ROADMAP.md). Cross-cutting limits:
+R4 code is not released, has no feature-level live proof and has no independent review. Only `TreasuryPolicy` contracts were deployed to testnet ([version matrix](VERSIONS.md), [records](../evidence/e01/testnet/deployment.md)). An [upgrade and rollback rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md) used one admin key and an instance with no activated policy, holds or claims. The Sepolia deployer has no gas, so nothing was deployed there. Per-area gaps are in the [Roadmap](ROADMAP.md). Cross-cutting limits:
 
 - No example has run on a clean host. Sandbox isolation is not verified.
+- The indexer opens a recovery claim from the vault's finalized `Rejected` event, or, for the 24h timeout, from `claims(digest)` at the finalized block. A finalized `Applied` event whose amount equals the received amount moves the intent to `COMPLETED` (`55440ee`). A reclaim sent outside the app leaves the intent `RECEIVED`. Not run against a live chain, and the API reclaim gate was not run end to end.
+- The indexer writes balance observations for enabled bound accounts about every 30 seconds, USDC only. Rows are never pruned, and the API loads them all at hydrate. The Stellar balance is read at the latest ledger.
 - CCTP burn observation cannot see outflows made by signers outside Orbitra preparations. Without a pre-burn snapshot it stays pending.
 - Webhooks are delivered at least once to verified HTTPS endpoints, one request at a time, only when `ORBITRA_WEBHOOK_SECRET_KEY` is set. Tested against a local test double only; no external endpoint has received one.
 - Migration `0029` erases plaintext webhook secrets and disables those endpoints. Register them again.
+
+## 5. Audit finding dispositions
+
+Source: a static read of `AUD-01` to `AUD-42` on 2026-12-23, plus the fixes merged on `work/testnet-completion` (PR 42, not merged to `main`). The read ran no tests and is not an independent review. "Fixed" means fixed in branch code, not deployed.
+
+| ID | Severity | Status | Note |
+| :--- | :--- | :--- | :--- |
+| `AUD-14` | High | Fixed (`0430f82`) | Human intents bind the zero grant; contract test added. Intents stored with the old grant must be created again. |
+| `AUD-03` | Medium | Fixed (`0430f82`) | A refused ledger posting stops the cancel or quarantines the preparation. |
+| `AUD-04`, `AUD-05` | Medium | Fixed (`e8c492d`) | Web follows all ledger and audit pages; CSV and JSONL return all rows. |
+| `AUD-08` | Medium | Fixed (`4213d2d`, `0b85d5c`) | R3 verifier checks transaction hashes on testnet and matches sender, contract, amount and recipient where the record states them. ORBAX Stellar amounts are not checked. |
+| `AUD-09` | Medium | Index added, records missing (`4213d2d`) | `evidence/r3/index.json` has no records, so the R3 verifier fails. |
+| `AUD-19`, `AUD-20` | Medium | Fixed (`e8c492d`) | A never-run indexer is not ready; an unprobed route is unavailable. |
+| `AUD-21` | - | Fixed (`e0f08f7`) | Status page reports only observed health. |
+| `AUD-32` | Medium | Fixed (`0430f82`, `cd4939e`) | Unreadable values error instead of binding zero; a missing reference deposit address fails closed. |
+| `AUD-11` | Medium | Open | Rail receipt type has no finality, state or event ID. |
+| `AUD-13` | Medium | Fixed (`8391a1e`, `08540e8`, `ed5a0b5`) | Agent proposals need an active policy that allows them. The deficit is now the target minus the observed destination balance and committed inbound. Inbound CCTP delegations are refused. The proposed amount is bounded by the delegation cap, source balance less holds, and the policy per-intent, daily and exposure limits. Proposals need fresh observations, which the indexer writes for USDC only. |
+| `AUD-17` | Medium | Fixed (`8391a1e`) | Balances and the planner share one in-flight set; the planner also counts held reservations and `RetryPending`. |
+| `AUD-18` | Medium | Partly fixed (`cd4939e`) | A stale or unreadable balance observation denies with `BALANCE_STALE`. In `TESTNET` mode a missing USDC observation also denies with `BALANCE_STALE`. A missing observation still passes for other assets, which the indexer does not observe, and in `LOCAL` mode, which has no indexer. |
+| `AUD-29`, `AUD-30` | Medium | Fixed (`cd4939e`) | CCTP and OFT outbound minimums are in 6-decimal message units; a preparation whose digest differs from the approved one returns 409. Policies and intents stored with 7-decimal minimums must be created again. The inbound CCTP quote minimum is now in 7-decimal Stellar units (`e4b2096`); it was 10x too weak. Inbound quotes and intents stored with the old minimum keep the weak guard and must be created again. The new-policy form shows `minimum` in the route's destination decimals (`227501a`). Not run against a deployed contract. |
+| `AUD-34` | Medium | Accepted limitation (owner decision) | Funding approval is single-admin, with no threshold or on-chain amount binding. The approval moves no tokens and reserves nothing. |
+| `AUD-42` | Medium | Open | Live proofs still bind to commit `563cc69`. |
+| `AUD-12` | Low | Fixed in the indexer (`9be3b4d`) | One source transaction backs one intent across routes. No database constraint, so writes outside the indexer are not guarded. |
+| `AUD-01` | Low | Partly fixed (`8f885df`, `9f6af16`) | The indexer opens a `LEDGER_UNBALANCED` incident for an overdrawn `held`, `transit`, `fees`, `deposit`, `beneficiary`, `claim` or `discrepancy` bucket. `free` is not checked, because no production path posts its debit side. A closed incident reopens when a newer entry drains the same bucket. The API only lists incident records: it cannot assign or resolve them. Settlement `reconcile()` still runs only in tests. |
+| `AUD-07` | Low | Fixed | New API and indexer ledger entry IDs are random. The `orbitra-settlement` library still derives IDs for deterministic replay; the API and indexer do not persist or export them. Existing rows keep their old IDs. |
+| `AUD-25` | Low | Fixed (`297e6fd`) | The planner denies a snapshot with no agent identity. |
+| `AUD-24` | Low | Partly fixed | The API holds a 30 s lease from stored proposals, per process. API instances do not share it. The planner crate still needs the caller's saved proposals. |
+| `AUD-27` | Low | Fixed (`8391a1e`) | The decision snapshot binds actor, intent, account, route, asset, action, balance observation, spend totals and reasons. Quote snapshots carry no actor or intent ID. |
+| `AUD-31` | Low | By design | Outside strict live mode a failed preparation falls back to the local simulation; `TESTNET` returns 503 when a preparation yields nothing. |
+| All other IDs | - | No defect found in the static read | Coverage checks were shallow for `AUD-06`, `AUD-10`, `AUD-15`, `AUD-16`, `AUD-23`, `AUD-33` and `AUD-39`. |

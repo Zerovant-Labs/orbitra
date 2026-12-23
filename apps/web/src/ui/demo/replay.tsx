@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FixtureScenario } from "../../docs";
 import { fmt } from "./format";
 import { AlertBox, Button, Card, Icon, Kv, Pill, StatusBadge } from "../primitives";
@@ -16,7 +16,13 @@ export type LabCaseId =
   | "stale-quote"
   | "lost-response"
   | "approval-rejected"
-  | "capacity-failure";
+  | "capacity-failure"
+  | "altered-recipient"
+  | "duplicate-dispatch"
+  | "revoked-agent"
+  | "stale-oracle"
+  | "role-denial"
+  | "partial-legs";
 export type LabOutcome = "COMPLETED" | "PENDING" | "RECOVERABLE" | "REJECTED" | "UNKNOWN";
 export interface LabResult {
   label: "SIMULATED";
@@ -56,6 +62,12 @@ export const LAB_CASES: Record<LabCaseId, LabCaseSpec> = {
   "lost-response": { label: "Lost submit response", outcome: "UNKNOWN", reason: "SUBMISSION_UNKNOWN", hold: true, resubmit: false, note: "Ambiguous submission is never replayed. Reconcile from chain evidence." },
   "approval-rejected": { label: "Approval rejected", outcome: "REJECTED", reason: "APPROVAL_REJECTED", hold: false, resubmit: false, note: "No hold or debit is made." },
   "capacity-failure": { label: "Destination capacity exceeded", outcome: "RECOVERABLE", reason: "ACTION_CAPACITY_EXCEEDED", hold: true, resubmit: false, note: "Action reverted after receipt. Claim preserved." },
+  "altered-recipient": { label: "Altered recipient", outcome: "REJECTED", reason: "RECIPIENT_NOT_ALLOWED", hold: false, resubmit: false, note: "The treasury contract returns Recipient for a beneficiary outside the policy list." },
+  "duplicate-dispatch": { label: "Duplicate dispatch", outcome: "REJECTED", reason: "REPLAY", hold: false, resubmit: false, note: "The treasury contract returns Replay for a used nonce or intent. The first attempt is unchanged." },
+  "revoked-agent": { label: "Revoked agent", outcome: "REJECTED", reason: "GRANT_REVOKED", hold: false, resubmit: false, note: "The treasury contract returns Approval for an intent under a revoked grant." },
+  "stale-oracle": { label: "Stale price", outcome: "UNKNOWN", reason: "PRICE_UNKNOWN", hold: false, resubmit: false, note: "API risk check only: prices older than 60 s count as unknown. The treasury contract reads no price." },
+  "role-denial": { label: "Auditor tries to approve", outcome: "REJECTED", reason: "ROLE_FORBIDDEN", hold: false, resubmit: false, note: "An auditor session cannot approve. No hold is made." },
+  "partial-legs": { label: "Multi-leg, one leg rejected", outcome: "RECOVERABLE", reason: "LEG_REJECTED", hold: true, resubmit: false, note: "Applied legs stay closed; only the rejected leg can be retried or reclaimed. Model only: multi-leg dispatch is not deployed." },
 };
 export const LAB_CASE_IDS = Object.keys(LAB_CASES) as LabCaseId[];
 
@@ -173,13 +185,20 @@ function ReplayTimeline({ items, upto }: { items: readonly string[]; upto: numbe
   );
 }
 
-export function SettlementReplay({ scenarios }: { scenarios: readonly FixtureScenario[] }) {
+export function SettlementReplay({ scenarios, preview = false }: { scenarios: readonly FixtureScenario[]; preview?: boolean }) {
   const [id, setId] = useState(scenarios[0]?.id ?? "success");
   const [step, setStep] = useState(() => (scenarios[0]?.milestones.length ?? 1) - 1);
+  const [playing, setPlaying] = useState(false);
   const s = scenarios.find((x) => x.id === id) ?? scenarios[0];
-  if (!s) return null;
-  const last = s.milestones.length - 1;
+  const last = (s?.milestones.length ?? 1) - 1;
   const p = Math.min(step, last);
+  const running = playing && p < last;
+  useEffect(() => {
+    if (!running) return;
+    const timer = setTimeout(() => setStep(p + 1), 2500);
+    return () => clearTimeout(timer);
+  }, [running, p]);
+  if (!s) return null;
   const active = s.milestones[p];
   const receivedAt = s.milestones.indexOf("RECEIVED");
   const credited = receivedAt >= 0 && p >= receivedAt;
@@ -190,7 +209,7 @@ export function SettlementReplay({ scenarios }: { scenarios: readonly FixtureSce
         <div className="card-heading">
           <div>
             <h3>Interactive settlement replay</h3>
-            <p className="small">Local fixture · deterministic recording, not a new live transaction</p>
+            <p className="small">SIMULATED · synthetic local fixture, not a historical or live transaction</p>
           </div>
           <StatusBadge status={active} />
         </div>
@@ -204,6 +223,7 @@ export function SettlementReplay({ scenarios }: { scenarios: readonly FixtureSce
               onClick={() => {
                 setId(x.id);
                 setStep(0);
+                setPlaying(false);
               }}
             >
               {SHORT_NAME[x.id] ?? x.label}
@@ -222,7 +242,11 @@ export function SettlementReplay({ scenarios }: { scenarios: readonly FixtureSce
               <Kv label="Actual asset fee">{fmt(s.actualFee, 6)} USDC</Kv>
               <Kv label="Destination credit">{credited ? `${fmt(s.actualCredit, 6)} USDC` : "Not yet observed"}</Kv>
               <Kv label="Claim remaining">
-                {active === "RECOVERABLE" ? `${fmt(s.claimRemaining, 6)} USDC` : active === "RECLAIMED" ? "0.000000 USDC" : "-"}
+                {active === "RECOVERABLE"
+                  ? `${fmt(s.claimRemaining, 6)} USDC`
+                  : active === "RECLAIMED"
+                    ? `Before reclaim ${fmt(s.actualCredit, 6)} USDC, after reclaim 0.000000 USDC`
+                    : "-"}
               </Kv>
               <Kv label="Fixture status">
                 <StatusBadge status={active} />
@@ -230,7 +254,7 @@ export function SettlementReplay({ scenarios }: { scenarios: readonly FixtureSce
             </Card>
             <AlertBox title="Exact evidence boundary" tone="warn">
               {active === "RECOVERABLE"
-                ? "The eligible claim is held on Sepolia. The bridge transfer is final."
+                ? "The eligible claim is held on Sepolia. After a capacity rejection the beneficiary can reclaim at once. The bridge transfer is final."
                 : active === "DENIED"
                   ? "No hold or debit is made when the policy denies an intent."
                   : `Replay moves through recorded local fixture stages. Intent ${s.intentId} is a synthetic fixture ID.`}
@@ -242,15 +266,27 @@ export function SettlementReplay({ scenarios }: { scenarios: readonly FixtureSce
             Step {p + 1} / {s.milestones.length}
           </span>
           <div className="flex">
-            <Button size="s" onClick={() => setStep(0)}>
+            <Button size="s" onClick={() => { setStep(0); setPlaying(false); }}>
               Reset
             </Button>
+            {preview ? (
+              <>
+                <Button size="s" disabled={p === 0} onClick={() => { setStep(Math.max(0, p - 1)); setPlaying(false); }}>
+                  Back
+                </Button>
+                <Button size="s" disabled={p >= last} onClick={() => setPlaying(!running)}>
+                  <Icon name={running ? "pause" : "play"} size={14} /> {running ? "Pause" : "Play"}
+                </Button>
+              </>
+            ) : null}
             <Button size="s" variant="primary" disabled={p >= last} onClick={() => setStep(Math.min(last, p + 1))}>
               <Icon name="play" size={14} /> Next stage
             </Button>
-            <Link className="btn s" href="/app/transfers">
-              Open transfers <Icon name="arrow" />
-            </Link>
+            {preview ? null : (
+              <Link className="btn s" href="/app/transfers">
+                Open transfers <Icon name="arrow" />
+              </Link>
+            )}
           </div>
         </div>
       </Card>
@@ -307,10 +343,10 @@ export function SettlementLab({ scenarios }: { scenarios: readonly FixtureScenar
       </Card>
       <Card>
         <div className="card-heading">
-          <h3>Historical replay</h3>
-          {replay ? <Pill tone={replay.label === "HISTORICAL" ? "brand" : "warn"}>{replay.label}</Pill> : null}
+          <h3>Synthetic replay</h3>
+          <Pill tone="warn">SIMULATED</Pill>
         </div>
-        <p className="small">Sanitized amounts and versions only. Fixture-derived record, not a live output.</p>
+        <p className="small">Recomputes a synthetic fixture record. Not a historical or live transaction.</p>
         {replay ? (
           <Kv label="Parity">
             {replay.parity} · {replay.reasonCode}

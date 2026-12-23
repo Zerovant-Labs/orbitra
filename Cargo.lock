@@ -1958,6 +1958,7 @@ dependencies = [
 name = "orbitra-indexer"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.2.17",
  "orbitra-rail-axelar",
  "orbitra-rail-cctp",
  "orbitra-rail-common",
@@ -2016,6 +2017,7 @@ dependencies = [
  "orbitra-agent",
  "orbitra-domain",
  "orbitra-rail-common",
+ "reqwest",
  "stellar-strkey 0.0.13",
  "stellar-xdr",
 ]
@@ -2300,7 +2302,9 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "encoding_rs",
+ "futures-channel",
  "futures-core",
+ "futures-util",
  "h2",
  "http",
  "http-body",

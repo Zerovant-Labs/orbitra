@@ -35,6 +35,7 @@ register(
 );
 
 const {
+  allPages,
   buildReportSnapshot,
   canRoleSatisfyPermission,
   createInitialWorkspaceState,
@@ -390,7 +391,7 @@ describe("T-030 role permissions, wallet guards, and financial validation", () =
     assert.ok(unknownSub.nextStep.includes("Do not sign a replacement"));
   });
 
-  test("enforces canonical copy-deck strings, Rules order, dust detection, and return path sanitization", () => {
+  test("enforces canonical copy-deck strings, Rules order, dust detection, and return path sanitization", async () => {
     const requiredKeys: (keyof typeof SCREEN_STATES)[] = [
       "loading",
       "empty",
@@ -464,6 +465,16 @@ describe("T-030 role permissions, wallet guards, and financial validation", () =
     assert.ok(snapshot.ledger.length >= 3);
     assert.ok(snapshot.audit.length >= 2);
     assert.equal(snapshot.next, "END");
+    const failedLoad = { ...state, load: { status: "ready" as const, failed: ["ledger"], forbidden: [] } };
+    assert.equal(buildReportSnapshot(failedLoad).next, "INCOMPLETE");
+
+    const pages: Record<string, { items: number[]; next: string }> = {
+      start: { items: [1, 2], next: "c1" },
+      c1: { items: [3], next: "END" },
+    };
+    const all = await allPages(async (cursor) => pages[cursor ?? "start"]);
+    assert.deepEqual(all.items, [1, 2, 3]);
+    await assert.rejects(allPages(async () => ({ items: [], next: "stuck" })));
   });
 
   test("E08-B web sources forbid eval, Function, and dangerouslySetInnerHTML", () => {
@@ -765,7 +776,7 @@ describe("A81 settlement lab and replay (REL-01..03)", async () => {
   test("REL-01 role switch, named cases, reset, no signing", () => {
     let s = E.labReset();
     for (const id of E.LAB_CASE_IDS) s = E.labRun(s, id);
-    assert.equal(s.runs.length, 8);
+    assert.equal(s.runs.length, 14);
     assert.ok(s.runs.every((r: { signingCalls: number; label: string }) => r.signingCalls === 0 && r.label === "SIMULATED"));
     s = E.labRun(E.labSwitchRole(E.labReset(), "AGENT"), "happy");
     assert.equal(s.runs[0].reasonCode, "ROLE_FORBIDDEN");
@@ -790,6 +801,14 @@ describe("A81 settlement lab and replay (REL-01..03)", async () => {
     assert.equal(run("provider-outage").reasonCode, "PROVIDER_UNAVAILABLE");
     assert.equal(run("failed-action").outcome, "RECOVERABLE");
     assert.equal(run("capacity-failure").reasonCode, "ACTION_CAPACITY_EXCEEDED");
+    for (const [id, outcome, reason] of [
+      ["altered-recipient", "REJECTED", "RECIPIENT_NOT_ALLOWED"],
+      ["duplicate-dispatch", "REJECTED", "REPLAY"],
+      ["revoked-agent", "REJECTED", "GRANT_REVOKED"],
+      ["stale-oracle", "UNKNOWN", "PRICE_UNKNOWN"],
+      ["role-denial", "REJECTED", "ROLE_FORBIDDEN"],
+      ["partial-legs", "RECOVERABLE", "LEG_REJECTED"],
+    ]) assert.deepEqual([run(id).outcome, run(id).reasonCode], [outcome, reason]);
     assert.ok(E.LAB_CASE_IDS.every((id: string) => run(id).matchesExpected));
   });
 

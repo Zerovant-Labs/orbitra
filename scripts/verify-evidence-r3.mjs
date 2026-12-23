@@ -527,8 +527,155 @@ export function verifyR3EvidenceBundle(repoRoot) {
   };
 }
 
+const HORIZON_URL = "https://horizon-testnet.stellar.org";
+const SEPOLIA_RPC_URL = "https://ethereum-sepolia-rpc.publicnode.com";
+
+// What a record claims about each transaction, beyond its existence.
+function claimsOf(rec) {
+  const claims = [];
+  const claim = (hash, want) => typeof hash === "string" && claims.push({ hash, ...want });
+  const c = rec.checks ?? {};
+  for (const w of [...(c.stellar_wallets ?? []), ...(c.evm_wallets ?? [])]) claim(w.sign_tx_hash, { sender: w.address });
+  claim(c.deploy_tx_hash, { sender: c.deployer_address });
+  claim(c.fund_tx_hash, { amount: c.funded_amount_minor, recipient: c.contract_address });
+  for (const stage of ["activate", "dispatch"]) claim(c.lifecycle?.[stage]?.tx_hash, { contract: c.treasury_address });
+  if (c.vault_address) {
+    for (const h of [c.failed_dest_tx_hash, c.recovery_tx_hash]) claim(h, { contract: c.vault_address });
+  }
+  if (c.decimal_dust) {
+    claim(c.source_tx_hash, { amount: c.decimal_dust.amount_source_minor, asset: c.asset });
+    claim(c.dest_tx_hash, { amount: c.decimal_dust.amount_dest_minor, recipient: c.recipient_address, asset: c.asset });
+  }
+  return claims;
+}
+
+// Horizon renders a contract call's target as a base64 ScVal: SCV_ADDRESS, contract type, 32-byte id.
+function contractScVal(strkey) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const bits = [...strkey].map((ch) => alphabet.indexOf(ch).toString(2).padStart(5, "0")).join("");
+  const id = Buffer.from(bits.slice(8, 8 + 256).match(/.{8}/g).map((b) => parseInt(b, 2)));
+  return Buffer.concat([Buffer.from([0, 0, 0, 18, 0, 0, 0, 1]), id]).toString("base64");
+}
+
+const ERC20_TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const lower = (v) => String(v).toLowerCase();
+
+// A record's own `confirmed: true` is a claim. Every *tx_hash it names is looked up on the public testnets,
+// and its sender, called contract, amount and recipient are matched where the record states them.
+// shortcut: token contract identity and contract-creation ids are not matched; records do not name the token.
+export async function verifyR3TransactionsOnChain(repoRoot, fetchImpl = fetch) {
+  const sepoliaUrl = process.env.ORBITRA_SEPOLIA_RPC_URL || SEPOLIA_RPC_URL;
+  const wanted = new Map(); // hash -> { id, mayFail }
+  const collect = (node, id) => {
+    for (const [key, value] of Object.entries(node ?? {})) {
+      if (value && typeof value === "object") collect(value, id);
+      else if (key.endsWith("tx_hash") && typeof value === "string") {
+        const mayFail = key.startsWith("failed_") && (wanted.get(value)?.mayFail ?? true);
+        wanted.set(value, { id, mayFail });
+      }
+    }
+  };
+  const index = JSON.parse(fs.readFileSync(path.join(repoRoot, "evidence/r3/index.json"), "utf8"));
+  const claims = [];
+  for (const entry of index.records) {
+    const rec = JSON.parse(fs.readFileSync(path.join(repoRoot, entry.file), "utf8"));
+    collect(rec, entry.id);
+    claims.push(...claimsOf(rec).map((c) => ({ ...c, id: entry.id })));
+  }
+
+  const getJson = async (url, init) => {
+    const res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(15000) });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  };
+  const rpc = async (method, params) => {
+    const body = await getJson(sepoliaUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+    if (!body || body.error) throw new Error(body?.error?.message ?? "no RPC response");
+    return body.result;
+  };
+
+  const errors = [];
+  const unchecked = [];
+  const found = new Map(); // hash -> chain data of each successful transaction
+  let sepoliaChecked = false;
+  for (const [hash, { id, mayFail }] of wanted) {
+    try {
+      let succeeded = null;
+      if (hash.startsWith("0x")) {
+        if (!sepoliaChecked) {
+          if ((await rpc("eth_chainId", [])) !== "0xaa36a7") throw new Error("RPC is not Sepolia");
+          sepoliaChecked = true;
+        }
+        const receipt = await rpc("eth_getTransactionReceipt", [hash]);
+        if (receipt) {
+          succeeded = receipt.status === "0x1";
+          if (succeeded || mayFail) found.set(hash, receipt);
+        }
+      } else {
+        const tx = await getJson(`${HORIZON_URL}/transactions/${hash}`);
+        if (tx) {
+          succeeded = tx.successful === true;
+          if (succeeded || mayFail) found.set(hash, tx);
+        }
+      }
+      if (succeeded === null) errors.push(`${id}: transaction not found on testnet: ${hash}`);
+      else if (!succeeded && !mayFail) errors.push(`${id}: transaction failed on testnet: ${hash}`);
+    } catch (err) {
+      errors.push(`${id}: could not check ${hash} on testnet: ${err.message}`);
+    }
+  }
+
+  for (const { id, hash, sender, contract, amount, recipient, asset } of claims) {
+    const tx = found.get(hash);
+    if (!tx) continue; // missing or failed: reported above
+    const evm = hash.startsWith("0x");
+    const mismatch = (what) => errors.push(`${id}: ${what} does not match the record: ${hash}`);
+    try {
+      if (sender && lower(evm ? tx.from : tx.source_account) !== lower(sender)) mismatch("sender");
+      if (evm) {
+        if (contract && lower(tx.to) !== lower(contract)) mismatch("destination contract");
+        if (amount === undefined) continue;
+        const moved = (tx.logs ?? []).some(
+          (log) =>
+            log.topics?.[0] === ERC20_TRANSFER &&
+            BigInt(log.data) === BigInt(amount) &&
+            (!recipient || lower(log.topics[2]?.slice(-40)) === lower(recipient).slice(2))
+        );
+        if (!moved) mismatch("transferred amount or recipient");
+      } else if (contract || amount !== undefined) {
+        const ops = (await getJson(`${HORIZON_URL}/transactions/${hash}/operations`))?._embedded?.records ?? [];
+        if (contract && !ops.some((op) => op.parameters?.[0]?.value === contractScVal(contract))) {
+          mismatch("destination contract");
+        }
+        if (amount === undefined) continue;
+        const changes = ops.flatMap((op) => op.asset_balance_changes ?? []);
+        // Horizon reports balance changes for Stellar assets only; the ORBAX ITS token is not one.
+        if (changes.length === 0 && asset === "ORBAX") unchecked.push(`${id}: amount not visible on Horizon: ${hash}`);
+        else if (
+          !changes.some(
+            (ch) => BigInt(ch.amount.replace(".", "")) === BigInt(amount) && (!recipient || ch.to === recipient)
+          )
+        ) {
+          mismatch("transferred amount or recipient");
+        }
+      }
+    } catch (err) {
+      errors.push(`${id}: could not check claims of ${hash}: ${err.message}`);
+    }
+  }
+  return { ok: errors.length === 0, errors, unchecked, checked: wanted.size };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const rootArg = process.argv[2] ? path.resolve(process.argv[2]) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const args = process.argv.slice(2);
+  const offline = args.includes("--offline");
+  const dir = args.find((a) => !a.startsWith("--"));
+  const rootArg = dir ? path.resolve(dir) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const result = verifyR3EvidenceBundle(rootArg);
   if (!result.ok) {
     console.error(`R3 evidence verification FAILED (${result.errors.length} error(s)):`);
@@ -546,5 +693,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       process.exit(1);
     }
   }
-  console.log(`R3 evidence verification PASSED: ${result.summary.total}/${result.summary.expected} records, ${result.summary.artifacts} artifacts`);
+  let chainNote = "OFFLINE: transactions NOT checked on chain";
+  if (!offline) {
+    const onChain = await verifyR3TransactionsOnChain(rootArg);
+    if (!onChain.ok) {
+      console.error(`R3 on-chain verification FAILED (${onChain.errors.length} error(s)):`);
+      for (const err of onChain.errors) console.error(`  - ${err}`);
+      process.exit(1);
+    }
+    for (const note of onChain.unchecked) console.warn(`  ! NOT checked: ${note}`);
+    chainNote = `${onChain.checked} transactions checked on testnet, ${onChain.unchecked.length} claim(s) not checkable`;
+  }
+  console.log(`R3 evidence verification PASSED: ${result.summary.total}/${result.summary.expected} records, ${result.summary.artifacts} artifacts; ${chainNote}`);
 }

@@ -1,0 +1,30 @@
+{
+  "schema_version": "r3.evidence.index.v1",
+  "release": "R3",
+  "deadline_utc": "2026-12-29T20:00:00Z",
+  "historical_archive": {
+    "dir": "evidence/lead",
+    "ids": [
+      "L01",
+      "L02",
+      "L03",
+      "L04",
+      "L05",
+      "L06",
+      "L07",
+      "L08"
+    ],
+    "immutable": true
+  },
+  "scope_exceptions": [
+    {
+      "code": "SE-R3-01",
+      "excluded": [
+        "WalletConnect",
+        "QR"
+      ],
+      "approved_by": "owner"
+    }
+  ],
+  "records": []
+}

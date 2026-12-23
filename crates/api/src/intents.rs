@@ -10,14 +10,14 @@ use crate::prep_r3::{
 use crate::treasury::{
     action_code, append_audit, auth_mutation, auth_read_fresh, check_treasury_exists,
     derive_scoped_hash, derive_scoped_uuid, encode_snapshot_cursor, evaluate_policy_predicates,
-    json_private_response, lookup_idem, network_str, page_response, parse_canonical_amount,
-    parse_evm_bytes, parse_hex32, parse_rfc3339_utc_seconds, parse_snapshot_query,
-    parse_uuid_bytes, post_ledger, push_intent_transition, push_len_bytes, route_code, save_idem,
-    serialize_json_str, stale_quote, state_conflict, submission_unknown_err, unsupported_route,
-    BackendState, BackendStore, GovernanceAction, IntentAggregate, PreparationRecord, ProposalRow,
-    QuoteRow, AGENT_FRESH_OBS_SECS, ORBAX_ASSET_ID, ORBLZ_DEST_ASSET_ID, ORBLZ_SOURCE_ASSET_ID,
-    PREP_TTL_SECS, SEPOLIA_CHAIN_ID, SEPOLIA_NATIVE_ASSET_ID, SEPOLIA_USDC_ASSET_ID,
-    STELLAR_NATIVE_ASSET_ID, STELLAR_USDC_ASSET_ID,
+    is_in_flight, json_private_response, lookup_idem, network_str, page_response,
+    parse_canonical_amount, parse_evm_bytes, parse_hex32, parse_rfc3339_utc_seconds,
+    parse_snapshot_query, parse_uuid_bytes, post_ledger, push_intent_transition, push_len_bytes,
+    route_code, save_idem, serialize_json_str, stale_quote, state_conflict, submission_unknown_err,
+    unsupported_route, BackendState, BackendStore, GovernanceAction, IntentAggregate,
+    PreparationRecord, ProposalRow, QuoteRow, AGENT_FRESH_OBS_SECS, ORBAX_ASSET_ID,
+    ORBLZ_DEST_ASSET_ID, ORBLZ_SOURCE_ASSET_ID, PREP_TTL_SECS, SEPOLIA_CHAIN_ID,
+    SEPOLIA_NATIVE_ASSET_ID, SEPOLIA_USDC_ASSET_ID, STELLAR_NATIVE_ASSET_ID, STELLAR_USDC_ASSET_ID,
 };
 use axum::{
     extract::Request,
@@ -35,7 +35,6 @@ use std::collections::BTreeMap;
 
 pub const QUOTE_TTL_SECS: u64 = 60;
 pub const DEFAULT_INTENT_DEADLINE_SECS: u64 = 3_600;
-pub const RECLAIM_TIMELOCK_SECS: u64 = 86_400;
 
 struct RouteQuoteSpec {
     source_network: NetworkId,
@@ -308,7 +307,19 @@ fn build_quote_for_request(
     if spec.fee >= gross {
         return Err(ApiError::invalid_amount(trace_id));
     }
-    let minimum = gross.saturating_sub(spec.fee);
+    let net = gross.saturating_sub(spec.fee);
+    // Minimum is in destination units; outbound CCTP and OFT contracts compare 6-decimal message units.
+    let minimum = match req.route {
+        RouteId::CctpStellarSepoliaUsdcV1 | RouteId::OftStellarSepoliaOrblzV1 => net / 10,
+        // Inbound CCTP: 6-decimal Sepolia gross, 7-decimal Stellar receipt.
+        RouteId::CctpSepoliaStellarUsdcV1 => net
+            .checked_mul(10)
+            .ok_or_else(|| ApiError::invalid_amount(trace_id))?,
+        _ => net,
+    };
+    if minimum == 0 {
+        return Err(ApiError::invalid_amount(trace_id));
+    }
     let expires_at = format_utc_rfc3339(now.saturating_add(QUOTE_TTL_SECS));
 
     let snapshot = match s.policies.values().find(|p| {
@@ -316,7 +327,9 @@ fn build_quote_for_request(
             && p.policy.treasury_id == req.treasury_id
             && p.policy.state == PolicyState::Active
     }) {
-        Some(active) => evaluate_policy_predicates(s, t_row, &active.policy, req, now).snapshot,
+        Some(active) => {
+            evaluate_policy_predicates(s, t_row, &active.policy, req, now, "", "").snapshot
+        }
         None => derive_scoped_hash(
             b"ORBITRA/QUOTE_SNAPSHOT/1",
             &[
@@ -613,7 +626,15 @@ pub async fn create_intent(
             beneficiary: quote_row.quote.beneficiary.clone(),
             action: quote_row.quote.action.clone(),
         };
-        let decision = evaluate_policy_predicates(&s, &t_row, &pol_row.policy, &q_req, now);
+        let decision = evaluate_policy_predicates(
+            &s,
+            &t_row,
+            &pol_row.policy,
+            &q_req,
+            now,
+            &ctx.session.user.wallet,
+            "",
+        );
         if !decision.allowed {
             return Err(ApiError::policy_denied(trace_id));
         }
@@ -658,7 +679,7 @@ pub async fn create_intent(
             }
             matching.grant_id
         } else {
-            derive_scoped_hash(b"ORBITRA/HUMAN_GRANT/1", &[&ctx.session.user.id])
+            format!("0x{}", "0".repeat(64))
         };
 
         if s.intents
@@ -686,7 +707,8 @@ pub async fn create_intent(
 
         let epoch = parse_hex32(&t_row.treasury.epoch)
             .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
-        let org_uuid = parse_uuid_bytes(&ctx.session.user.org_id).unwrap_or([0u8; 16]);
+        let org_uuid = parse_uuid_bytes(&ctx.session.user.org_id)
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
         let network_hash = if quote_row.account_network == NetworkId::StellarTestnet {
             crate::rails::stellar_testnet_passphrase_hash()
         } else {
@@ -694,13 +716,16 @@ pub async fn create_intent(
                 b"ORBITRA/NET/1",
                 &[network_str(&quote_row.account_network)],
             ))
-            .unwrap_or([0u8; 32])
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?
         };
-        let policy_hash = parse_hex32(&pol_row.policy.digest).unwrap_or([0u8; 32]);
-        let grant_id = parse_hex32(&grant_id_str).unwrap_or([0u8; 32]);
+        let policy_hash = parse_hex32(&pol_row.policy.digest)
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+        let grant_id =
+            parse_hex32(&grant_id_str).ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
         let beneficiary_bytes = bound_beneficiary(&quote_row.quote.beneficiary);
         let handler = if quote_row.quote.action == Action::ReferenceDeposit {
-            parse_evm_bytes(&backend.config.reference_deposit_evm).unwrap_or([0u8; 20])
+            parse_evm_bytes(&backend.config.reference_deposit_evm)
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?
         } else {
             [0u8; 20]
         };
@@ -725,7 +750,8 @@ pub async fn create_intent(
             fee_cap: i128::try_from(q_fee).map_err(|_| ApiError::invalid_amount(trace_id))?,
             native_cap: i128::try_from(q_native_cap)
                 .map_err(|_| ApiError::invalid_amount(trace_id))?,
-            quote_hash: parse_hex32(&quote_row.quote_hash).unwrap_or([0u8; 32]),
+            quote_hash: parse_hex32(&quote_row.quote_hash)
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?,
             nonce: parse_hex32(&body.nonce).ok_or_else(|| ApiError::invalid_request(trace_id))?,
             deadline: deadline_secs,
         };
@@ -942,7 +968,15 @@ pub async fn evaluate_intent(
             beneficiary: quote.beneficiary,
             action: quote.action,
         };
-        let decision = evaluate_policy_predicates(&s, &t_row, &policy, &q_req, now);
+        let decision = evaluate_policy_predicates(
+            &s,
+            &t_row,
+            &policy,
+            &q_req,
+            now,
+            &ctx.session.user.wallet,
+            intent_id,
+        );
         let _ = append_audit(
             &mut s,
             &ctx.session.user.org_id,
@@ -1323,7 +1357,8 @@ pub async fn prepare_intent(
                     .map_err(|f| f.into_api(trace_id))?,
                 _ => return Err(ApiError::policy_denied(trace_id)),
             }
-            let quote_hash = parse_hex32(&q_row.quote_hash).unwrap_or([0u8; 32]);
+            let quote_hash = parse_hex32(&q_row.quote_hash)
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
             (agg, q_row.quote, quote_hash, t_row, signer)
         };
         let built = crate::rails::prepare_dispatch_payload(
@@ -2016,6 +2051,21 @@ pub async fn cancel_intent(
         }
 
         let ev_id = derive_scoped_hash(b"ORBITRA/CANCEL/1", &[intent_id, &body.reason, &now_str]);
+        if had_hold {
+            post_ledger(
+                &mut s,
+                &ctx.session.user.org_id,
+                &treasury_id,
+                &source_asset,
+                Bucket::Free,
+                Bucket::Held,
+                gross,
+                &ev_id,
+                &format!("cancel_release:{intent_id}"),
+                &now_str,
+            )
+            .map_err(|_| state_conflict(trace_id))?;
+        }
         if let Some(agg) = s.intents.get_mut(intent_id) {
             if let Some(ref mut r) = agg.reservation {
                 if r.state == ReservationState::Held {
@@ -2034,18 +2084,6 @@ pub async fn cancel_intent(
                 "HUMAN",
                 "orbitra.reservation.released.v1",
                 &ev_id,
-                &now_str,
-            );
-            let _ = post_ledger(
-                &mut s,
-                &ctx.session.user.org_id,
-                &treasury_id,
-                &source_asset,
-                Bucket::Free,
-                Bucket::Held,
-                gross,
-                &ev_id,
-                &format!("cancel_release:{intent_id}"),
                 &now_str,
             );
         }
@@ -2112,13 +2150,13 @@ pub async fn get_receipt(
 }
 
 /// One eligibility rule for GET recovery and both POSTs (F02 vectors): only the claim beneficiary may act
-/// (an admin cannot substitute), the 86_400 s timelock is inclusive, and any broadcast retry/reclaim whose
+/// (an admin cannot substitute), a RECOVERABLE claim is reclaimable at once (OrbitraVault's 24 h delay
+/// applies only to FUNDED claims), and any broadcast retry/reclaim whose
 /// outcome is not yet applied (unknown submission) suppresses every further attempt.
 fn recovery_view(
     s: &BackendStore,
     agg: &IntentAggregate,
     caller: &str,
-    now: u64,
 ) -> (bool, bool, &'static str) {
     let Some(claim) = agg.recovery_claims.iter().find(|c| {
         c.state == ClaimState::Recoverable
@@ -2146,14 +2184,7 @@ fn recovery_view(
         .treasuries
         .get(&agg.intent.treasury_id)
         .is_some_and(|t| t.treasury.paused);
-    let unlocked = agg
-        .funded_at_secs
-        .is_some_and(|t| now >= t.saturating_add(RECLAIM_TIMELOCK_SECS));
-    match (!paused, unlocked) {
-        (_, true) => (!paused, true, "RECLAIM_TIMELOCK_ELAPSED"),
-        (true, false) => (true, false, "ELIGIBLE_FOR_RETRY"),
-        (false, false) => (false, false, "RECLAIM_TIMELOCK_ACTIVE"),
-    }
+    (!paused, true, "CLAIM_RECOVERABLE")
 }
 
 pub async fn get_recovery(
@@ -2165,10 +2196,9 @@ pub async fn get_recovery(
 ) -> Result<Response, ApiError> {
     let session =
         auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
-    let now = auth.now_secs();
     let s = backend.store.read().expect("backend read lock");
     let agg = check_intent_access(&s, &session.user.org_id, intent_id, trace_id)?;
-    let (may_retry, may_reclaim, reason) = recovery_view(&s, agg, &session.user.wallet, now);
+    let (may_retry, may_reclaim, reason) = recovery_view(&s, agg, &session.user.wallet);
     Ok(json_private_response(
         StatusCode::OK,
         &Recovery {
@@ -2241,7 +2271,7 @@ pub async fn retry_intent(
         }
         let view = {
             let agg = check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
-            recovery_view(&s, agg, &ctx.session.user.wallet, now)
+            recovery_view(&s, agg, &ctx.session.user.wallet)
         };
         if view.2 == "SUBMISSION_UNKNOWN" || !view.0 {
             return Err(state_conflict(trace_id));
@@ -2272,7 +2302,8 @@ pub async fn retry_intent(
         }
         let unsigned_b64 = if dst_net == NetworkId::Eip15511155111 {
             let selector = orbitra_rail_cctp::prepare::keccak256(b"execute(bytes32,uint32)");
-            let digest_bytes = parse_hex32(&body.digest).unwrap_or([0u8; 32]);
+            let digest_bytes =
+                parse_hex32(&body.digest).ok_or_else(|| ApiError::invalid_request(trace_id))?;
             let mut calldata = Vec::with_capacity(68);
             calldata.extend_from_slice(&selector[..4]);
             calldata.extend_from_slice(&digest_bytes);
@@ -2387,7 +2418,7 @@ pub async fn reclaim_intent(
     let prep_id = auth.new_uuid();
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
-        let (treasury_id, quote_id, intent_digest, status, claim_beneficiary, funded_at) = {
+        let (treasury_id, quote_id, intent_digest, status, claim_beneficiary) = {
             let agg = check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
             let claim = agg
                 .recovery_claims
@@ -2403,7 +2434,6 @@ pub async fn reclaim_intent(
                 agg.intent.digest.clone(),
                 agg.intent.status.clone(),
                 claim.beneficiary.clone(),
-                agg.funded_at_secs,
             )
         };
         if body.digest != intent_digest || status != Status::ActionFailed {
@@ -2419,15 +2449,11 @@ pub async fn reclaim_intent(
         }
         let view = {
             let agg = check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
-            recovery_view(&s, agg, &ctx.session.user.wallet, now)
+            recovery_view(&s, agg, &ctx.session.user.wallet)
         };
         if view.2 == "SUBMISSION_UNKNOWN" || !view.1 {
             return Err(state_conflict(trace_id));
         }
-        if !funded_at.is_some_and(|t| now >= t.saturating_add(RECLAIM_TIMELOCK_SECS)) {
-            return Err(state_conflict(trace_id));
-        }
-
         let route = s
             .quotes
             .get(&quote_id)
@@ -2454,7 +2480,8 @@ pub async fn reclaim_intent(
         }
         let unsigned_b64 = if dst_net == NetworkId::Eip15511155111 {
             let selector = orbitra_rail_cctp::prepare::keccak256(b"reclaim(bytes32)");
-            let digest_bytes = parse_hex32(&body.digest).unwrap_or([0u8; 32]);
+            let digest_bytes =
+                parse_hex32(&body.digest).ok_or_else(|| ApiError::invalid_request(trace_id))?;
             let mut calldata = Vec::with_capacity(36);
             calldata.extend_from_slice(&selector[..4]);
             calldata.extend_from_slice(&digest_bytes);
@@ -2690,6 +2717,45 @@ pub async fn list_proposals(
     page_response(items, &next, trace_id).await
 }
 
+/// Funds already committed toward a rebalance target, so the planner must not propose them again.
+fn counts_toward_target(reservation: Option<&ReservationState>, status: &Status) -> bool {
+    reservation == Some(&ReservationState::Held)
+        || is_in_flight(status)
+        || *status == Status::RetryPending
+}
+
+#[cfg(test)]
+mod planner_in_flight_tests {
+    use super::*;
+
+    #[test]
+    fn aud_17_planner_counts_every_held_or_in_flight_intent() {
+        let held = Some(&ReservationState::Held);
+        for s in [
+            Status::Reserved,
+            Status::Prepared,
+            Status::Submitted,
+            Status::SubmissionUnknown,
+        ] {
+            assert!(counts_toward_target(held, &s));
+        }
+        for s in [
+            Status::Finalized,
+            Status::Pending,
+            Status::Delayed,
+            Status::Delivered,
+            Status::RetryPending,
+        ] {
+            assert!(counts_toward_target(Some(&ReservationState::Used), &s));
+        }
+        assert!(!counts_toward_target(None, &Status::Authorized));
+        assert!(!counts_toward_target(
+            Some(&ReservationState::Released),
+            &Status::Cancelled
+        ));
+    }
+}
+
 pub async fn propose_plan(
     auth: &AuthState,
     backend: &BackendState,
@@ -2755,62 +2821,184 @@ pub async fn propose_plan(
             }
             let target = parse_canonical_amount(&body.target)
                 .map_err(|_| ApiError::invalid_amount(trace_id))?;
-            let obs = s
-                .balances
-                .get(&(
-                    ctx.session.user.org_id.clone(),
-                    body.account_id.clone(),
-                    del_row.delegation.asset.clone(),
-                ))
-                .cloned()
+            // agent-protocol.md: target and deficit are in destination units.
+            let route = del_row.delegation.route.clone();
+            let scale: u128 = match route {
+                RouteId::CctpStellarSepoliaUsdcV1 | RouteId::OftStellarSepoliaOrblzV1 => 10,
+                RouteId::ItsStellarSepoliaOrbaxV1 => 1,
+                RouteId::CctpSepoliaStellarUsdcV1 => return Err(unsupported_route(trace_id)),
+            };
+            let destination_asset = resolve_route_spec(
+                &QuoteRequest {
+                    treasury_id: treasury_id.to_owned(),
+                    account_id: body.account_id.clone(),
+                    route: route.clone(),
+                    asset: del_row.delegation.asset.clone(),
+                    gross: String::new(),
+                    beneficiary: body.beneficiary.clone(),
+                    action: Action::Transfer,
+                },
+                0,
+                trace_id,
+            )?
+            .destination_asset;
+            let network = route_networks(&route).1;
+            let destination = s
+                .accounts
+                .values()
+                .find(|a| {
+                    a.binding.org_id == ctx.session.user.org_id
+                        && a.binding.treasury_id == treasury_id
+                        && a.binding.enabled
+                        && a.binding.network == network
+                        && a.binding.address.eq_ignore_ascii_case(&body.beneficiary)
+                })
+                .map(|a| a.binding.id.clone())
                 .ok_or_else(|| state_conflict(trace_id))?;
-            let obs_secs = parse_rfc3339_utc_seconds(&obs.obs.observed_at)
-                .map_err(|_| state_conflict(trace_id))?;
-            if now.saturating_sub(obs_secs) > AGENT_FRESH_OBS_SECS {
+            // Ownership before any balance lookup: a bounded gross would reveal another balance.
+            let source = s
+                .accounts
+                .get(&body.account_id)
+                .filter(|a| {
+                    a.binding.org_id == ctx.session.user.org_id
+                        && a.binding.treasury_id == treasury_id
+                })
+                .ok_or_else(|| ApiError::not_found(trace_id))?;
+            if !source.binding.enabled {
                 return Err(state_conflict(trace_id));
             }
-            let observed_amt =
-                parse_canonical_amount(&obs.obs.observed).map_err(|_| state_conflict(trace_id))?;
+            let fresh = |account: &str, asset: &str| -> Result<u128, ApiError> {
+                let obs = s
+                    .balances
+                    .get(&(
+                        ctx.session.user.org_id.clone(),
+                        account.to_owned(),
+                        asset.to_owned(),
+                    ))
+                    .ok_or_else(|| state_conflict(trace_id))?;
+                let obs_secs = parse_rfc3339_utc_seconds(&obs.obs.observed_at)
+                    .map_err(|_| state_conflict(trace_id))?;
+                if now.saturating_sub(obs_secs) > AGENT_FRESH_OBS_SECS {
+                    return Err(state_conflict(trace_id));
+                }
+                parse_canonical_amount(&obs.obs.observed).map_err(|_| state_conflict(trace_id))
+            };
+            // Fail on a stale source balance before anything else; it bounds the gross below.
+            fresh(&body.account_id, &del_row.delegation.asset)?;
+            let observed_amt = fresh(&destination, destination_asset)?;
+            let beneficiary = bound_beneficiary(&body.beneficiary);
             let in_flight: u128 = s
                 .intents
                 .values()
                 .filter(|agg| {
                     agg.intent.org_id == ctx.session.user.org_id
                         && agg.intent.treasury_id == treasury_id
-                        && agg.bound.source_asset == del_row.delegation.asset
-                        && matches!(
-                            agg.intent.status,
-                            Status::Reserved
-                                | Status::Pending
-                                | Status::Delivered
-                                | Status::RetryPending
+                        && agg.bound.destination_asset == destination_asset
+                        && agg.bound.beneficiary == beneficiary
+                        && counts_toward_target(
+                            agg.reservation.as_ref().map(|r| &r.state),
+                            &agg.intent.status,
                         )
                 })
-                .map(|agg| agg.bound.gross as u128)
+                .map(|agg| agg.bound.gross as u128 / scale)
                 .sum();
             let current = observed_amt.saturating_add(in_flight);
-            let mut deficit = target.saturating_sub(current);
-            if matches!(
-                del_row.delegation.route,
-                RouteId::CctpStellarSepoliaUsdcV1 | RouteId::OftStellarSepoliaOrblzV1
-            ) {
-                deficit = (deficit / 10) * 10;
-            }
+            let deficit = target
+                .saturating_sub(current)
+                .checked_mul(scale)
+                .ok_or_else(|| ApiError::invalid_amount(trace_id))?;
             let cap = parse_canonical_amount(&del_row.delegation.cap)
                 .map_err(|_| ApiError::policy_denied(trace_id))?;
-            if deficit == 0 || deficit > cap {
+            let gross = deficit.min(cap);
+            if gross == 0 {
                 return Err(ApiError::policy_denied(trace_id));
             }
 
-            let q_req = QuoteRequest {
+            let mut q_req = QuoteRequest {
                 treasury_id: treasury_id.to_owned(),
                 account_id: body.account_id.clone(),
                 route: del_row.delegation.route.clone(),
                 asset: del_row.delegation.asset.clone(),
-                gross: deficit.to_string(),
+                gross: gross.to_string(),
                 beneficiary: body.beneficiary.clone(),
                 action: Action::Transfer,
             };
+            // AUD-13: bound by available balance and each active policy's remaining limits, then
+            // keep only what that policy accepts (pause, window, beneficiary).
+            // Read the treasury again: it can change during the fee fetch.
+            let t_now = s
+                .treasuries
+                .get(treasury_id)
+                .ok_or_else(|| ApiError::not_found(trace_id))?;
+            let org = &ctx.session.user.org_id;
+            let asset = &q_req.asset;
+            let amount = |v: &str| parse_canonical_amount(v).unwrap_or(0);
+            let held: u128 = s
+                .intents
+                .values()
+                .filter(|agg| {
+                    agg.intent.org_id == *org
+                        && agg.intent.treasury_id == treasury_id
+                        && agg.bound.source_asset == *asset
+                })
+                .filter_map(|agg| agg.reservation.as_ref())
+                .filter(|r| r.state == ReservationState::Held)
+                .map(|r| amount(&r.gross))
+                .sum();
+            let used_today = t_now
+                .daily_used_by_asset_day
+                .get(&(asset.clone(), now / crate::treasury::SECONDS_PER_DAY))
+                .copied()
+                .unwrap_or(0);
+            let lifetime = t_now
+                .lifetime_dispatched_by_asset
+                .get(asset)
+                .copied()
+                .unwrap_or(0);
+            let account_held = crate::treasury::exposure_for_account(
+                &s,
+                org,
+                treasury_id,
+                &body.account_id,
+                asset,
+            )
+            .0;
+            let available = fresh(&body.account_id, asset)?.saturating_sub(account_held);
+            let bounded = s
+                .policies
+                .values()
+                .filter(|p| {
+                    p.policy.org_id == *org
+                        && p.policy.treasury_id == treasury_id
+                        && p.policy.state == PolicyState::Active
+                })
+                .filter_map(|p| {
+                    let rules = &p.policy.rules;
+                    let max = gross
+                        .min(available)
+                        .min(amount(&rules.per_intent))
+                        .min(amount(&rules.daily).saturating_sub(used_today.saturating_add(held)))
+                        .min(amount(&rules.exposure).saturating_sub(lifetime.saturating_add(held)));
+                    // Round down to what the destination precision can carry.
+                    let req = QuoteRequest {
+                        gross: (max - max % scale).to_string(),
+                        ..q_req.clone()
+                    };
+                    evaluate_policy_predicates(
+                        &s,
+                        t_now,
+                        &p.policy,
+                        &req,
+                        now,
+                        &ctx.session.user.wallet,
+                        "",
+                    )
+                    .allowed
+                    .then_some(max - max % scale)
+                })
+                .max()
+                .ok_or_else(|| ApiError::policy_denied(trace_id))?;
+            q_req.gross = bounded.to_string();
             let live_fees = match &fetched {
                 Some((gross, fees)) if *gross == q_req.gross => Some(*fees),
                 _ => None,
@@ -2829,6 +3017,49 @@ pub async fn propose_plan(
                     &auth.mode,
                     trace_id,
                 )?;
+                // Intent creation denies a quote outside its policy's fee caps or minimum.
+                let q = &quote_row.quote;
+                let creatable = s.policies.values().any(|p| {
+                    let rules = &p.policy.rules;
+                    p.policy.org_id == *org
+                        && p.policy.treasury_id == treasury_id
+                        && p.policy.state == PolicyState::Active
+                        && amount(&q.fee) <= amount(&rules.fee_cap)
+                        && amount(&q.native_cap) <= amount(&rules.native_cap)
+                        && amount(&q.minimum) >= amount(&rules.minimum)
+                        && evaluate_policy_predicates(
+                            &s,
+                            t_now,
+                            &p.policy,
+                            &q_req,
+                            now,
+                            &ctx.session.user.wallet,
+                            "",
+                        )
+                        .allowed
+                });
+                if !creatable {
+                    return Err(ApiError::policy_denied(trace_id));
+                }
+                // AUD-24: the persisted proposal is the delegation lease, so it survives a restart.
+                let held = s.proposals.iter().rev().find(|p| {
+                    p.proposal.org_id == *org
+                        && p.proposal.delegation_id == body.delegation_id
+                        && parse_rfc3339_utc_seconds(&p.proposal.created_at).is_ok_and(|at| {
+                            now.saturating_sub(at) < orbitra_agent::DELEGATION_LEASE_SECS
+                        })
+                });
+                if let Some(held) = held {
+                    let same = held.proposal.target == body.target
+                        && s.quotes.get(&held.proposal.quote_id).is_some_and(|h| {
+                            h.quote.account_id == body.account_id
+                                && h.quote.beneficiary == body.beneficiary
+                        });
+                    if !same {
+                        return Err(ApiError::policy_denied(trace_id));
+                    }
+                    break held.proposal.clone();
+                }
                 quote_row.row_no = s.alloc_row_no();
                 let snapshot = quote_row.quote.snapshot.clone();
                 s.quotes.insert(quote_id.clone(), quote_row);
@@ -2850,7 +3081,7 @@ pub async fn propose_plan(
                     proposal: proposal.clone(),
                     route: del_row.delegation.route,
                     asset: del_row.delegation.asset,
-                    gross: deficit.to_string(),
+                    gross: q_req.gross.clone(),
                 });
                 let _ = append_audit(
                     &mut s,
@@ -3408,7 +3639,7 @@ mod tests {
                             remaining: "99000".to_owned(),
                             state: ClaimState::Recoverable,
                         }],
-                        funded_at_secs: Some(now.saturating_sub(RECLAIM_TIMELOCK_SECS + 10)),
+                        funded_at_secs: Some(now.saturating_sub(86_410)),
                         action_failed: true,
                         last_action_attempt: 0,
                         proposer_auth: None,
@@ -3831,6 +4062,26 @@ mod tests {
             asset: STELLAR_USDC_ASSET_ID.to_owned(),
             height: "1".to_owned(),
             block_hash: format!("0x{}", "22".repeat(32)),
+            observed: "1000000".to_owned(),
+            observed_at: format_utc_rfc3339(now),
+        });
+        backend.seed_account(orbitra_rail_common::AccountBinding {
+            id: id(311),
+            org_id: org_id.clone(),
+            treasury_id: tr_id.clone(),
+            network: NetworkId::Eip15511155111,
+            address: beneficiary.to_owned(),
+            verified_at: format_utc_rfc3339(now),
+            enabled: true,
+        });
+        backend.seed_balance_observation(orbitra_rail_common::BalanceObservation {
+            id: id(312),
+            org_id: org_id.clone(),
+            treasury_id: tr_id.clone(),
+            account_id: id(311),
+            asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
+            height: "1".to_owned(),
+            block_hash: format!("0x{}", "22".repeat(32)),
             observed: "0".to_owned(),
             observed_at: format_utc_rfc3339(now),
         });
@@ -3944,7 +4195,7 @@ mod tests {
         let (status, txt) = post(&admin, format!("{testnet}/api/v1/quotes"), 401, quote).await;
         assert_eq!(status, 503, "quote: {txt}");
         let plan = format!(
-            r#"{{"delegationId":"{del_id}","accountId":"{acc_id}","beneficiary":"{beneficiary}","target":"1000000"}}"#
+            r#"{{"delegationId":"{del_id}","accountId":"{acc_id}","beneficiary":"{beneficiary}","target":"100000"}}"#
         );
         let url = format!("{testnet}/api/v1/treasuries/{tr_id}/agent-proposals");
         let (status, txt) = post(&operator, url, 402, plan).await;
@@ -3987,6 +4238,13 @@ mod tests {
             let agg = s.intents.get_mut(&int_id).unwrap();
             agg.bound.proposer = agent_g.clone();
             let quote_id = agg.intent.quote_id.clone();
+            // Zero grant: the proposer must be an admin or operator, as on chain.
+            s.treasuries
+                .get_mut(&tr_id)
+                .unwrap()
+                .admins
+                .push(agent_g.clone());
+            let agg = s.intents.get_mut(&int_id).unwrap();
             agg.approvals.insert(
                 user_id.clone(),
                 orbitra_rail_common::Approval {
@@ -4045,11 +4303,7 @@ mod tests {
             agg.bound.route = crate::treasury::route_code(&q.quote.route);
             agg.bound.action = crate::treasury::action_code(&q.quote.action);
             agg.bound.beneficiary = crate::treasury::parse_evm_bytes(&q.quote.beneficiary).unwrap();
-            agg.bound.grant_id = parse_hex32(&derive_scoped_hash(
-                b"ORBITRA/HUMAN_GRANT/1",
-                &[&agg.intent.proposer_id],
-            ))
-            .unwrap();
+            agg.bound.grant_id = [0; 32];
         }
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let log = seen.clone();

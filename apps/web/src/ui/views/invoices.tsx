@@ -8,7 +8,6 @@ import {
   type Allocation,
   type DispatchPreview,
   EMPTY_STATE_COPY,
-  FIXTURE_IDS,
   SCREEN_STATES,
   describeServiceError,
   evaluateInvoiceDecision,
@@ -31,6 +30,7 @@ import {
 import { AppFrame } from "../app-shell";
 import { AlertBox, Badge, Card, CardHead, Empty, Field, GuardNotice, Icon, Kv } from "./transfer-bits";
 import { ruleNotice, useActorId } from "./approvals";
+import { NO_ASSET_NOTICE, useStellarUsdc } from "./suppliers";
 
 const CSV_COLUMNS = ["supplierId", "invoiceNumber", "asset", "scale", "amount", "dueAt", "attachmentId", "attachmentDigest"] as const;
 
@@ -123,6 +123,7 @@ function AllocatePanel({ dir }: { dir: ReturnType<typeof useSupplierDirectory> }
 export function InvoicesView() {
   const { guard, getSessionClient } = useTreasury();
   const dir = useSupplierDirectory();
+  const usdc = useStellarUsdc(dir.status);
   const createGuard = guard("createInvoice", { isWrite: true });
   const [supplierId, setSupplierId] = useState("");
   const [number, setNumber] = useState("");
@@ -137,7 +138,7 @@ export function InvoicesView() {
 
   async function create() {
     const client = getSessionClient();
-    if (!client || busy) return;
+    if (!client || busy || !usdc) return;
     const sid = supplierId || dir.suppliers[0]?.id || "";
     setBusy(true);
     try {
@@ -146,8 +147,8 @@ export function InvoicesView() {
       const input: CreateInvoiceInput = {
         supplierId: sid,
         invoiceNumber: number,
-        asset: FIXTURE_IDS.usdcStellarAsset,
-        scale: 7,
+        asset: usdc.id,
+        scale: usdc.decimals,
         amount,
         dueAt,
         attachmentId: attachment?.id ?? "",
@@ -196,6 +197,7 @@ export function InvoicesView() {
     <AppFrame title="Invoices" description="Each payable binds supplier, amount, due date and a private attachment digest.">
       <div className="stack">
         <GuardNotice guardResult={createGuard} />
+        {!usdc && dir.status !== "loading" ? <AlertBox title={NO_ASSET_NOTICE.title} desc={NO_ASSET_NOTICE.desc} tone="warn" /> : null}
         {ruleNotice(note)}
         {dir.error ? <AlertBox title={dir.error.message} desc={dir.error.nextStep} tone="warn" /> : null}
         <Card labelledBy="inv-new-h">
@@ -213,7 +215,7 @@ export function InvoicesView() {
               <input id="inv-file" type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
             </Field>
           </div>
-          <button type="button" className="btn primary" disabled={!createGuard.allowed || busy} onClick={() => void create()}>
+          <button type="button" className="btn primary" disabled={!createGuard.allowed || busy || !usdc} onClick={() => void create()}>
             {busy ? "Working..." : "Create payable"}
           </button>
         </Card>

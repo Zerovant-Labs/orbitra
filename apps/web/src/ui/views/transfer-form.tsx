@@ -22,21 +22,18 @@ import {
 } from "../../client";
 import { AppFrame } from "../app-shell";
 import { AlertBox, Card, CardHead, Empty, Field, GuardNotice, Kv, Pill } from "./transfer-bits";
+import { UNCONFIRMED_ASSET_TEXT, useAssetIds, useLocalDefault, type AssetKey } from "./environment-values";
 
 export function TransferForm() {
   const { state, guard, requestQuote, createTransferIntent, evaluateTransferIntent } = useTreasury();
   const router = useRouter();
-  const [accountId, setAccountId] = useState<string>(
-    state.mode === "LOCAL" ? FIXTURE_IDS.primaryAccountId : "",
-  );
-  const [asset, setAsset] = useState<string>(
-    state.mode === "LOCAL" ? FIXTURE_IDS.usdcStellarAsset : FIXTURE_IDS.usdcStellarAsset,
-  );
+  const [accountId, setAccountId] = useLocalDefault(state.mode, FIXTURE_IDS.primaryAccountId);
+  const assetIds = useAssetIds();
+  const [assetKey, setAssetKey] = useState<AssetKey>("usdcStellar");
+  const asset = assetIds[assetKey];
   const [route, setRoute] = useState<RouteId>("cctp-stellar-sepolia-usdc-v1");
   const [gross, setGross] = useState("10000000");
-  const [beneficiary, setBeneficiary] = useState<string>(
-    state.mode === "LOCAL" ? FIXTURE_IDS.sepoliaBeneficiary : "",
-  );
+  const [beneficiary, setBeneficiary] = useLocalDefault(state.mode, FIXTURE_IDS.sepoliaBeneficiary);
   const [action, setAction] = useState<Action>("REFERENCE_DEPOSIT");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [createdIntentId, setCreatedIntentId] = useState<string | null>(null);
@@ -95,18 +92,18 @@ export function TransferForm() {
   function handleRouteSelect(nextRoute: RouteId) {
     setRoute(nextRoute);
     if (nextRoute === "cctp-stellar-sepolia-usdc-v1") {
-      setAsset(FIXTURE_IDS.usdcStellarAsset);
+      setAssetKey("usdcStellar");
       if (state.mode === "LOCAL") setBeneficiary(FIXTURE_IDS.sepoliaBeneficiary);
     } else if (nextRoute === "cctp-sepolia-stellar-usdc-v1") {
-      setAsset(FIXTURE_IDS.usdcSepoliaAsset);
+      setAssetKey("usdcSepolia");
       setAction("TRANSFER");
       if (state.mode === "LOCAL") setBeneficiary(FIXTURE_IDS.stellarAdmin);
     } else if (nextRoute === "oft-stellar-sepolia-orblz-v1") {
-      setAsset(FIXTURE_IDS.orblzAsset);
+      setAssetKey("orblz");
       setAction("TRANSFER");
       if (state.mode === "LOCAL") setBeneficiary(FIXTURE_IDS.sepoliaBeneficiary);
     } else if (nextRoute === "its-stellar-sepolia-orbax-v1") {
-      setAsset(FIXTURE_IDS.orbaxAsset);
+      setAssetKey("orbax");
       setAction("TRANSFER");
       if (state.mode === "LOCAL") setBeneficiary(FIXTURE_IDS.sepoliaBeneficiary);
     }
@@ -154,13 +151,14 @@ export function TransferForm() {
               </Field>
               <h4 style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>Asset</h4>
               <Field label="Source asset" htmlFor="nt-asset">
-                <select id="nt-asset" value={asset} onChange={(e) => setAsset(e.target.value)}>
-                  <option value={FIXTURE_IDS.usdcStellarAsset}>Stellar Testnet USDC (7 decimals)</option>
-                  <option value={FIXTURE_IDS.usdcSepoliaAsset}>Sepolia USDC (6 decimals)</option>
-                  <option value={FIXTURE_IDS.orblzAsset}>ORBLZ (7 decimals)</option>
-                  <option value={FIXTURE_IDS.orbaxAsset}>ORBAX (6 decimals)</option>
+                <select id="nt-asset" value={assetKey} onChange={(e) => setAssetKey(e.target.value as AssetKey)}>
+                  <option value="usdcStellar">Stellar Testnet USDC (7 decimals)</option>
+                  <option value="usdcSepolia">Sepolia USDC (6 decimals)</option>
+                  <option value="orblz">ORBLZ (7 decimals)</option>
+                  <option value="orbax">ORBAX (6 decimals)</option>
                 </select>
               </Field>
+              {!asset ? <p className="small" role="status">{UNCONFIRMED_ASSET_TEXT}</p> : null}
               <h4 style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>Direction</h4>
               <Field label="Directed route" htmlFor="nt-route">
                 <select id="nt-route" value={route} onChange={(e) => handleRouteSelect(e.target.value as RouteId)}>
@@ -238,7 +236,7 @@ export function TransferForm() {
               <button
                 type="button"
                 className="btn primary"
-                disabled={!quoteGuard.allowed || dustWarning}
+                disabled={!quoteGuard.allowed || dustWarning || !asset}
                 onClick={() => {
                   const res = requestQuote(route, accountId, asset, gross, beneficiary, action);
                   setFeedback(res.guard);

@@ -28,7 +28,18 @@ try {
 
 GET requests retry at most twice with jitter respecting `Retry-After`. Writes never auto-retry.
 
-Incident methods are `incidents`, `assignIncident` and `resolveIncident` in TypeScript. They follow `spec/openapi.yaml`, but the server has no incident routes yet, so calls fail with `NOT_FOUND`.
+Incident methods are `incidents`, `assignIncident` and `resolveIncident` in TypeScript. They follow `spec/openapi.yaml`. The server serves only `incidents` (read-only list). `assignIncident` and `resolveIncident` have no route, so they fail with `NOT_FOUND`. A deployment built without the list route also answers `NOT_FOUND`.
+
+## Receipt verifier
+
+`orbitra-verify`, a binary in the Rust SDK crate, has two commands:
+
+```bash
+cargo run -p orbitra-sdk --bin orbitra-verify -- offline <bundle.json> --now <RFC3339Z>
+cargo run -p orbitra-sdk --bin orbitra-verify -- recheck <bundle.json> <https://endpoint>...
+```
+
+`offline` checks bundle integrity only. `recheck` asks the endpoints again. Plain `http` is accepted for loopback hosts only. To authenticate, set `ORBITRA_SESSION` (the `__Host-orbitra` cookie value) and `ORBITRA_SESSION_ORIGIN` in the environment; the session is sent to that origin only. Exit codes: `0` confirmed, `1` findings or conflict, `2` usage or bad bundle, `3` pending or unknown. No live HTTPS endpoint has been checked with it.
 
 ## Failure path
 

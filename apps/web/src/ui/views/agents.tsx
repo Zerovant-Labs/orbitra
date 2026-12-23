@@ -15,18 +15,18 @@ import {
 } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { AlertBox, Button, StatusNotice, Card, CardHead, Field, Kv, Mono, Num, Pill, StatusBadge, Table } from "../primitives";
+import { useAssetIds, useLocalDefault, type AssetKey } from "./environment-values";
 
-function defaultAssetForRoute(route: RouteId): string {
+function assetKeyForRoute(route: RouteId): AssetKey {
   switch (route) {
     case "cctp-sepolia-stellar-usdc-v1":
-      return FIXTURE_IDS.usdcSepoliaAsset;
+      return "usdcSepolia";
     case "oft-stellar-sepolia-orblz-v1":
-      return FIXTURE_IDS.orblzAsset;
+      return "orblz";
     case "its-stellar-sepolia-orbax-v1":
-      return FIXTURE_IDS.orbaxAsset;
-    case "cctp-stellar-sepolia-usdc-v1":
+      return "orbax";
     default:
-      return FIXTURE_IDS.usdcStellarAsset;
+      return "usdcStellar";
   }
 }
 
@@ -34,19 +34,15 @@ export function AgentsView() {
   const { state, guard, grantDelegation, revokeDelegation, generateAgentProposal } = useTreasury();
   const unknownSubmission = state.intents.some((i) => i.intent.treasuryId === state.activeTreasuryId && i.intent.status === "SUBMISSION_UNKNOWN");
   const recoverableCount = state.intents.filter((i) => i.intent.treasuryId === state.activeTreasuryId && i.intent.status === "RECOVERABLE").length;
-  const [agentUserId, setAgentUserId] = useState(
-    state.mode === "LOCAL" ? "00000000-0000-4000-8000-000000000005" : "",
-  );
-  const [accountId, setAccountId] = useState(
-    state.mode === "LOCAL" ? FIXTURE_IDS.primaryAccountId : "",
-  );
-  const [beneficiary, setBeneficiary] = useState(
-    state.mode === "LOCAL" ? FIXTURE_IDS.sepoliaBeneficiary : "",
-  );
+  const [agentUserId, setAgentUserId] = useLocalDefault(state.mode, "00000000-0000-4000-8000-000000000005");
+  const [accountId, setAccountId] = useLocalDefault(state.mode, FIXTURE_IDS.primaryAccountId);
+  const [beneficiary, setBeneficiary] = useLocalDefault(state.mode, FIXTURE_IDS.sepoliaBeneficiary);
   const [grantRoute, setGrantRoute] = useState<RouteId>("cctp-stellar-sepolia-usdc-v1");
-  const [asset, setAsset] = useState<string>(FIXTURE_IDS.usdcStellarAsset);
+  const assetIds = useAssetIds();
+  const [typedAsset, setAsset] = useState("");
+  const asset = typedAsset || assetIds[assetKeyForRoute(grantRoute)];
   const [cap, setCap] = useState("10000000");
-  const [target, setTarget] = useState("10000000");
+  const [target, setTarget] = useState("1000000");
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
 
   const scopedDelegations = state.delegations.filter((d) => d.treasuryId === state.activeTreasuryId);
@@ -69,7 +65,7 @@ export function AgentsView() {
 
   function handleGrantRouteChange(nextRoute: RouteId) {
     setGrantRoute(nextRoute);
-    setAsset(defaultAssetForRoute(nextRoute));
+    setAsset("");
     if (state.mode === "LOCAL") {
       setBeneficiary(
         nextRoute === "cctp-sepolia-stellar-usdc-v1"
@@ -194,7 +190,7 @@ export function AgentsView() {
                 <input id="ag-beneficiary" placeholder="0x... or G..." value={beneficiary} onChange={(e) => setBeneficiary(e.target.value)} />
               </Field>
               <Field
-                label={`Target destination balance (${activeGrantAssetMeta ? `${activeGrantAssetMeta.decimals} decimals · ${activeGrantAssetMeta.symbol}` : "atomic units"})`}
+                label={`Target destination balance (${activeGrantAssetMeta ? `${activeGrantAssetMeta.destDecimals} decimals · ${activeGrantAssetMeta.symbol}` : "atomic units"})`}
                 htmlFor="ag-target"
               >
                 <input id="ag-target" inputMode="numeric" value={target} onChange={(e) => setTarget(e.target.value)} />

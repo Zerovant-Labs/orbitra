@@ -17,6 +17,7 @@ pub mod c05;
 pub mod c06;
 pub mod health;
 pub mod identity_r3;
+pub mod incidents;
 pub mod intents;
 pub mod org_r3;
 pub mod pg;
@@ -2750,6 +2751,7 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .merge(c06::routes())
         .merge(b04::routes())
         .merge(c03::routes())
+        .merge(incidents::routes())
         .fallback(fallback_not_found)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -3256,6 +3258,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut backend = BackendState::from_env();
             backend.config.epoch = config.epoch.clone();
             backend.config.rails.mode = "TESTNET".to_owned();
+            backend
+                .store
+                .write()
+                .expect("write")
+                .require_usdc_observation = true;
             backend.config.rails.routes_enabled = config.routes_enabled.iter().cloned().collect();
             if let Some(ref url) = config.soroban_rpc_url {
                 backend.config.rails.soroban_rpc_url = url.clone();
@@ -3871,3 +3878,7 @@ mod e06_c03_tests;
 #[cfg(test)]
 #[path = "../../../tests/e06/REVfix.rs"]
 mod e06_revfix_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/e06/INC.rs"]
+mod e06_inc_tests;

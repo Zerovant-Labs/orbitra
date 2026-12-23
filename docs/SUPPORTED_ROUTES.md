@@ -41,6 +41,12 @@ Each policy governs one source asset, so the `routes` list of a policy only make
 - **LayerZero OFT (`L06`, `0.1000000 ORBLZ` = `1000000` atomic -> `100000` minted):** dispatch [`8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28`](https://stellar.expert/explorer/testnet/tx/8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28) ([LayerZero Scan `DELIVERED`](https://testnet.layerzeroscan.com/tx/8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28)) -> Executor `lzReceive` [`0x44782e940f74876b29f610ade3b908cce39aac163831458ae0981f465e504ff8`](https://sepolia.etherscan.io/tx/0x44782e940f74876b29f610ade3b908cce39aac163831458ae0981f465e504ff8).
 - **Axelar ITS (`L07`, `1.000000 ORBAX` burned -> `1000000` minted):** dispatch [`a1210f8e1a73623d9de2b91c8e485608d813a58b30037216e6103b974b4f0ff8`](https://stellar.expert/explorer/testnet/tx/a1210f8e1a73623d9de2b91c8e485608d813a58b30037216e6103b974b4f0ff8) ([Axelarscan](https://testnet.axelarscan.io/gmp/a1210f8e1a73623d9de2b91c8e485608d813a58b30037216e6103b974b4f0ff8)) -> Sepolia mint [`0xbaced0daf83c0b7bc7ee26d6f2645a55c593619cc85d51699d83ed0a6b02bbe3`](https://sepolia.etherscan.io/tx/0xbaced0daf83c0b7bc7ee26d6f2645a55c593619cc85d51699d83ed0a6b02bbe3).
 
+## Current revision (R4 and later)
+
+No route has a proof at the current revision. The only R4 testnet records are policy-only: a [deployment and pause check](../evidence/e01/testnet/deployment.md) and an [upgrade and rollback rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md). No rail contract, Sepolia contract or transfer exists for them.
+
+In branch code, CCTP and OFT outbound minimums are signed in 6-decimal message units and a changed preparation digest is refused (`AUD-29`, `AUD-30`; [dispositions](LIMITATIONS.md#5-audit-finding-dispositions)). The inbound CCTP quote minimum is in 7-decimal Stellar units (`e4b2096`). None of this is deployed or proven on testnet.
+
 ## Known documentation inconsistency
 
 `spec/route-matrix.yaml` is the frozen planning-time spec and still lists `evidence: DOC_VERIFIED` (CCTP routes) or `UNVERIFIED` (LayerZero, Axelar) with `enabled: false`. The runtime source of truth is `config/testnet.manifest.json` (`routesEnabled` lists all four routes) together with `evidence/lead/live/`, which record `LIVE_VERIFIED`. Treat the frozen spec as the pre-deployment contract (addresses, decimals, limits) and the manifest plus evidence as current status. Aligning the spec file is outside the scope of this documentation change.

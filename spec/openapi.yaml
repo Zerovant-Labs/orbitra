@@ -14529,7 +14529,6 @@ paths:
   /api/v1/treasuries/{treasuryId}/incidents:
     get:
       operationId: incidents
-      x-served: false
       summary: incidents
       parameters:
       - name: treasuryId
@@ -14541,10 +14540,12 @@ paths:
         in: query
         schema:
           $ref: '#/components/schemas/Text'
-      - name: q
+      - name: limit
         in: query
         schema:
-          $ref: '#/components/schemas/Text'
+          type: integer
+          minimum: 1
+          maximum: 100
       security:
       - session: []
       x-actor: OPERATOR|GUARDIAN|ADMIN|AUDITOR
@@ -14566,7 +14567,7 @@ paths:
                   items:
                     type: array
                     items:
-                      $ref: '#/components/schemas/Case'
+                      $ref: '#/components/schemas/Incident'
                   next:
                     $ref: '#/components/schemas/Text'
                   asOf:
@@ -14578,11 +14579,13 @@ paths:
               example:
                 items:
                 - id: 00000000-0000-4000-8000-000000000001
-                  rule: Fixture
-                  state: OPEN
-                  ownerId: 00000000-0000-4000-8000-000000000001
-                  observedAt: '2026-12-18T12:00:00Z'
-                  revision: 1
+                  orgId: 00000000-0000-4000-8000-000000000001
+                  treasuryId: 00000000-0000-4000-8000-000000000001
+                  code: LEDGER_UNBALANCED
+                  evidenceId: '0x1111111111111111111111111111111111111111111111111111111111111111'
+                  openedAt: '2026-12-18T12:00:00Z'
+                  closed: false
+                next: END
                 asOf: '2026-12-18T12:00:00Z'
         '400':
           description: Malformed

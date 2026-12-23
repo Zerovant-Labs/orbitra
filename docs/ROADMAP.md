@@ -33,7 +33,16 @@ Every row is verified locally or with fixtures only. None has live proof, indepe
 | Qualifications | `/app/qualifications` | Blocked: no approved netting protocol (D-076) and no corridor evidence. No netting or atomic FX claim. |
 | Agent tools, funding, forecasts | `/app/agent-tools`, `/app/funding`, `/app/forecasts` | Proposals and forecasts are advisory. |
 | Webhooks | none | Signed delivery with 30-day retry and endpoint probe. Tested with a local double only; no external delivery proof. |
-| Incidents | `/app/incidents` | The server has no incident routes. |
+| Incidents | `/app/incidents` | Read-only list. No assign or resolve route. Not deployed. |
+
+## On branch `work/testnet-completion` (PR 42, not merged, not deployed)
+
+- Web: wallet-free `/judge` preview with a simulated guided journey and a historical L03/L04 panel, offline receipt bundle check at `/verify`, reordered homepage, status page that reports only observed health.
+- API and indexer: audit fixes listed in [LIMITATIONS](LIMITATIONS.md#5-audit-finding-dispositions), and an indexer audit append race fix.
+- Testnet: policy [deployment](../evidence/e01/testnet/deployment.md) and [upgrade rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md); `sepolia-verify.sh` has prepare, broadcast and readback modes.
+- Passkeys: [inventory only](engineering/passkey-inventory.md). No passkey or SEP-45 code exists.
+
+Next: fund the Sepolia deployer, deploy the Sepolia and rail contracts, then run a transfer for each route. Open audit findings come before that.
 
 ## Candidate next steps (hypotheses)
 

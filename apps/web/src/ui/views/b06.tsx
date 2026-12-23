@@ -1,12 +1,13 @@
 "use client";
 
 import { legsSummary } from "../../r4c";
-import { Kv, Pill } from "../primitives";
-import { Lookup } from "./b04";
+import { useState } from "react";
+import { Button, Card, Field, Kv, Pill } from "../primitives";
+import { PlanEditor } from "./b06-editor";
+import { dispatchLabel } from "./b06-plan";
 import { ActionForm, Loaded, R4Page, useLoad, type R4Ctx } from "./r4-bits";
 
 const ADMIN = ["ADMIN"] as const;
-const PLAN_FIELDS = 'Plan: {"asset","network","net","feeCap","sponsorAtoms","legs":[{"recipient","network","fixed" or "bps","minShares"}]}';
 
 function Plan({ r3, treasuryId, role, id }: R4Ctx & { id: string }) {
   const view = useLoad(() => r3().getSettlementPlan(treasuryId, id));
@@ -23,7 +24,7 @@ function Plan({ r3, treasuryId, role, id }: R4Ctx & { id: string }) {
         {(p) => (
           <>
             <Kv label="Dispatch">
-              <Pill tone="warn">{p.dispatch === "LOCKED" ? "Locked, not proof of payment" : "Not locked"}</Pill> {legsSummary(p.legs)}
+              <Pill tone="warn">{dispatchLabel(p.dispatch, p.legs)}</Pill> {legsSummary(p.legs)}
             </Kv>
             <Kv label="Totals"><span className="mono">net {p.net}, fee cap {p.feeCap}, sponsor {p.sponsorAtoms}</span></Kv>
             <Kv label="Asset and network"><span className="mono">{p.asset} {p.network}</span></Kv>
@@ -51,24 +52,22 @@ function Plan({ r3, treasuryId, role, id }: R4Ctx & { id: string }) {
         title="Act on this plan"
         role={role}
         onDone={view.reload}
+        result={() => <p>Recorded. The plan above is reloaded.</p>}
         actions={[
           { id: "approve", label: "Approve plan", note, fields: [], roles: ADMIN, run: (_, m) => r3().approveSettlementPlan(treasuryId, id, { digest: shown() }, m) },
-          {
-            id: "amend",
-            label: "Amend plan",
-            note: `${note}. A changed plan has a new digest.`,
-            fields: [{ name: "plan", label: PLAN_FIELDS, type: "json" }],
-            roles: ADMIN,
-            run: (b, m) => r3().amendSettlementPlan(treasuryId, id, { digest: shown(), plan: b.plan }, m),
-          },
           { id: "selfpay", label: "Switch to self pay", note, fields: [], roles: ADMIN, run: (_, m) => r3().selfPaySettlementPlan(treasuryId, id, { digest: shown() }, m) },
           {
             id: "lock",
             label: "Lock dispatch",
             note,
-            fields: [{ name: "adapter", label: 'Reviewed adapter: {"address","codeHash","version"}', type: "json" }],
+            fields: [
+              { name: "address", label: "Reviewed adapter address" },
+              { name: "codeHash", label: "Adapter code hash" },
+              { name: "version", label: "Adapter version", type: "int" },
+              { name: "operation", label: "Adapter operation" },
+            ],
             roles: ADMIN,
-            run: (b, m) => r3().lockSettlementDispatch(treasuryId, id, { digest: shown(), adapter: b.adapter }, m),
+            run: (b, m) => r3().lockSettlementDispatch(treasuryId, id, { digest: shown(), adapter: b as never }, m),
           },
           {
             id: "resolve",
@@ -83,26 +82,45 @@ function Plan({ r3, treasuryId, role, id }: R4Ctx & { id: string }) {
           },
         ]}
       />
+      {view.load.kind === "ready" && view.load.data.dispatch !== "LOCKED" ? (
+        <PlanEditor
+          key={view.load.data.digest}
+          title="Amend plan"
+          submitLabel="Amend plan"
+          note={`${note}. A changed plan has a new digest.`}
+          initial={view.load.data}
+          role={role}
+          send={(plan, m) => r3().amendSettlementPlan(treasuryId, id, { digest: shown(), plan }, m)}
+          onDone={view.reload}
+        />
+      ) : null}
     </>
   );
 }
 
 function Settlement(ctx: R4Ctx) {
   const { r3, treasuryId, role } = ctx;
+  const [text, setText] = useState("");
+  const [id, setId] = useState("");
   return (
     <>
-      <Lookup label="Settlement plan id">{(id) => <Plan {...ctx} id={id} />}</Lookup>
-      <ActionForm
+      <Card>
+        {/* The service has no list endpoint for plans, so one is opened by id. */}
+        <form className="form-grid" onSubmit={(e) => { e.preventDefault(); setId(text.trim()); }}>
+          <Field label="Settlement plan id" htmlFor="b06-open" help="The service cannot list plans yet. Creating a plan opens it here." full>
+            <input id="b06-open" value={text} onChange={(e) => setText(e.target.value)} />
+          </Field>
+          <div className="field full"><Button type="submit" disabled={!text.trim()}>Open</Button></div>
+        </form>
+      </Card>
+      {id ? <div className="stack" key={id}><Plan {...ctx} id={id} /></div> : null}
+      <PlanEditor
         title="New settlement plan"
+        submitLabel="Create plan"
+        note="Records a plan. It moves no funds."
         role={role}
-        actions={[{
-          id: "create",
-          label: "Create plan",
-          note: "Records a plan. It moves no funds. Open the returned id to review and approve it.",
-          fields: [{ name: "plan", label: PLAN_FIELDS, type: "json" }],
-          roles: ADMIN,
-          run: (b, m) => r3().createSettlementPlan(treasuryId, b.plan, m),
-        }]}
+        send={(plan, m) => r3().createSettlementPlan(treasuryId, plan, m)}
+        onDone={(p) => { setText(p.id); setId(p.id); }}
       />
     </>
   );

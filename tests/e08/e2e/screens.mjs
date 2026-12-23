@@ -146,18 +146,21 @@ export async function runScreens({ check, shot, vp, data, open, signIn, go, main
 
   await screen("settlement: a plan is created and opened, auditor refused", async () => {
     await visit(admin, "/settlement", ["New settlement plan"]);
-    const plan = JSON.stringify({
-      asset: USDC, network: "stellar:testnet", net: "1000", feeCap: "10", sponsorAtoms: "0",
-      legs: [{ recipient: newKey().publicKey(), network: "stellar:testnet", fixed: "1000" }],
-    });
-    const r = await act(admin.page, "New settlement plan", null, { plan });
+    const plan = { asset: USDC, net: "1000", fee: "10", sponsor: "0", r0: newKey().publicKey(), m0: "fixed", v0: "1000" };
+    const prefix = "b06-New-settlement-plan";
+    const form = (page) => card(page, "New settlement plan").locator("form");
+    const create = (page) => form(page).locator('button[type="submit"]');
+    await fill(admin.page, prefix, plan);
+    const r = await send(admin.page, create(admin.page));
     ok(r);
     const id = r.body.id ?? r.body.planId;
     assert(id, `no plan id in ${JSON.stringify(r.body)}`);
-    await admin.page.fill("#lookup-Settlement-plan-id", id);
-    await main(admin.page).locator("form", { has: admin.page.locator("#lookup-Settlement-plan-id") }).getByRole("button", { name: "Open" }).click();
+    await admin.page.fill("#b06-open", id);
+    await main(admin.page).locator("form", { has: admin.page.locator("#b06-open") }).getByRole("button", { name: "Open" }).click();
     await card(admin.page, "Settlement plan").getByText(/1 pending, of 1/).waitFor();
-    await refusedR4(auditor, "/settlement", "New settlement plan", null, { plan });
+    await go(auditor.page, "/settlement");
+    await fill(auditor.page, prefix, plan);
+    await refused(auditor.page, form(auditor.page), create(auditor.page));
   });
 
   await screen("routing: comparison and provider counts are read, auditor may read", async () => {

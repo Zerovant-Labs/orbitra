@@ -1,9 +1,10 @@
-import { Orbitra, getResponseStatus, pollIntent } from "../../packages/sdk/src/index.ts";
+import { Orbitra, OrbitraError, getResponseStatus, pollIntent } from "../../packages/sdk/src/index.ts";
 
 const UUID_ORG = "00000000-0000-4000-8000-000000000001";
 const UUID_TREASURY = "00000000-0000-4000-8000-000000000001";
 const UUID_ACCOUNT = "00000000-0000-4000-8000-000000000001";
 const UUID_POLICY = "00000000-0000-4000-8000-000000000001";
+const UUID_DELEGATION = "00000000-0000-4000-8000-000000000001";
 const UUID_AGENT = "00000000-0000-4000-8000-000000000010";
 const UUID_QUOTE = "00000000-0000-4000-8000-000000000001";
 const UUID_INTENT = "00000000-0000-4000-8000-000000000777";
@@ -79,6 +80,19 @@ function createLocalClient(initialPollStep: number, targetIntentId: string): Orb
         minimum: "990000",
         expiresAt: "2026-12-18T12:15:00Z",
         snapshot: "fixture-snapshot-r21",
+      });
+    }
+    if (method === "POST" && url.pathname === `/api/v1/treasuries/${UUID_TREASURY}/agent-proposals`) {
+      return jsonResponse(201, {
+        id: UUID_QUOTE,
+        orgId: UUID_ORG,
+        treasuryId: UUID_TREASURY,
+        delegationId: UUID_DELEGATION,
+        quoteId: UUID_QUOTE,
+        reason: "Fixture deficit",
+        snapshot: HASH_SPEC,
+        target: "10000000",
+        createdAt: "2026-12-18T12:00:00Z",
       });
     }
     if (method === "POST" && url.pathname === `/api/v1/treasuries/${UUID_TREASURY}/intents`) {
@@ -241,7 +255,7 @@ async function runRoutes(): Promise<void> {
   );
 }
 
-async function runQuickstart(): Promise<void> {
+async function runQuickstart(proposed = false): Promise<void> {
   let fakeNowMs = 1_797_595_200_000;
   const { client, isLive, baseUrl } = createResolvedClient(0, UUID_INTENT);
 
@@ -280,24 +294,44 @@ async function runQuickstart(): Promise<void> {
     ? `0x${Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("")}`
     : HASH_NONCE;
 
-  const quote = await client.quote({
-    headers: { "Idempotency-Key": quoteIdem },
-    body: {
-      treasuryId: targetTreasury,
-      accountId: targetAccount,
-      route: "cctp-stellar-sepolia-usdc-v1",
-      asset: STELLAR_USDC,
-      gross: "10000000",
-      beneficiary: targetBeneficiary,
-      action: "REFERENCE_DEPOSIT",
-    },
-  });
+  // `proposal`: an agent delegation asks the service for the amount; its quote feeds the intent.
+  const delegationId = process.env.ORBITRA_DELEGATION_ID?.trim() || (isLive ? "" : UUID_DELEGATION);
+  if (proposed && !delegationId) {
+    throw new Error("Set ORBITRA_DELEGATION_ID to run a live proposal");
+  }
+  const proposal = proposed
+    ? await client.propose({
+        path: { treasuryId: targetTreasury },
+        headers: { "Idempotency-Key": quoteIdem },
+        body: {
+          delegationId,
+          accountId: targetAccount,
+          beneficiary: targetBeneficiary,
+          target: "10000000",
+        },
+      })
+    : undefined;
+  const quote = proposed
+    ? undefined
+    : await client.quote({
+        headers: { "Idempotency-Key": quoteIdem },
+        body: {
+          treasuryId: targetTreasury,
+          accountId: targetAccount,
+          route: "cctp-stellar-sepolia-usdc-v1",
+          asset: STELLAR_USDC,
+          gross: "10000000",
+          beneficiary: targetBeneficiary,
+          action: "REFERENCE_DEPOSIT",
+        },
+      });
+  const quoteId = proposal?.quoteId ?? quote!.id;
 
   const intent = await client.createIntent({
     path: { treasuryId: targetTreasury },
     headers: { "Idempotency-Key": intentIdem },
     body: {
-      quoteId: quote.id,
+      quoteId,
       policyId: targetPolicy,
       nonce: intentNonce,
     },
@@ -336,13 +370,33 @@ async function runQuickstart(): Promise<void> {
     throw new Error("Expected finalized Receipt in poll snapshot");
   }
 
+  // A receipt counts only if it matches what this caller asked for. A proposal returns no quote,
+  // so the fee cap and minimum are checked on the quoted path only.
+  const receipt = snapshot.receipt;
+  const verified =
+    snapshot.intent.status === "COMPLETED" &&
+    receipt.intentId === intent.id &&
+    receipt.asset === SEPOLIA_USDC &&
+    receipt.beneficiary.toLowerCase() === targetBeneficiary.toLowerCase() &&
+    (!quote || (BigInt(receipt.actual) >= BigInt(quote.minimum) && BigInt(receipt.fee) <= BigInt(quote.feeCap)));
+  if (!verified) {
+    throw new OrbitraError(409, {
+      code: "STATE_CONFLICT",
+      message: `Receipt does not verify; intent is ${snapshot.intent.status}.`,
+      nextStep: `Run inspect ${intent.id} before retrying.`,
+      retryable: false,
+      traceId: UUID_ORG,
+    });
+  }
+
   const summary = {
+    verified,
     mode: caps.mode,
     readyStatus: getResponseStatus(ready) ?? 200,
     intentId: snapshot.intent.id,
     status: snapshot.intent.status,
     asset: snapshot.receipt.asset,
-    gross: quote.gross,
+    gross: quote?.gross ?? proposal!.target,
     actual: snapshot.receipt.actual,
     fee: snapshot.receipt.fee,
     beneficiary: snapshot.receipt.beneficiary,
@@ -377,13 +431,23 @@ async function runInspect(intentId: string): Promise<void> {
 }
 
 const cliArgs = process.argv.slice(2);
-if (cliArgs[0] === "health" || cliArgs.includes("--health")) {
-  await runHealth();
-} else if (cliArgs[0] === "routes" || cliArgs.includes("--routes")) {
-  await runRoutes();
-} else if (cliArgs[0] === "inspect" || cliArgs.includes("--inspect")) {
-  const targetIntentId = cliArgs[1] && !cliArgs[1].startsWith("-") ? cliArgs[1] : UUID_INTENT;
-  await runInspect(targetIntentId);
-} else {
-  await runQuickstart();
+try {
+  if (cliArgs[0] === "health" || cliArgs.includes("--health")) {
+    await runHealth();
+  } else if (cliArgs[0] === "routes" || cliArgs.includes("--routes")) {
+    await runRoutes();
+  } else if (cliArgs[0] === "inspect" || cliArgs.includes("--inspect")) {
+    const targetIntentId = cliArgs[1] && !cliArgs[1].startsWith("-") ? cliArgs[1] : UUID_INTENT;
+    await runInspect(targetIntentId);
+  } else if (cliArgs[0] === "proposal") {
+    await runQuickstart(true);
+  } else {
+    await runQuickstart();
+  }
+} catch (error) {
+  // Typed failure: branch on `code` and `retryable`, never on the message text.
+  if (!(error instanceof OrbitraError)) throw error;
+  const { code, message, retryable, nextStep } = error;
+  console.error(JSON.stringify({ code, message, retryable, nextStep }));
+  process.exitCode = 1;
 }

@@ -370,6 +370,8 @@ pub struct BackendStore {
     pub idempotency: BTreeMap<(String, String, String, String), IdempotencyRecord>,
     /// Keys whose effect is still only in memory; the snapshot transaction commits both together.
     pub pending_claims: Vec<IdemClaim>,
+    /// TESTNET: the indexer observes USDC balances, so a missing observation denies (AUD-18).
+    pub require_usdc_observation: bool,
 }
 
 impl BackendStore {
@@ -1040,6 +1042,19 @@ impl BackendState {
                 match phase {
                     Phase::Reserve => {
                         if !assisted {
+                            post_ledger(
+                                &mut s,
+                                &org_id,
+                                &treasury_id,
+                                &source_asset,
+                                Bucket::Held,
+                                Bucket::Free,
+                                gross,
+                                &ev_id,
+                                &format!("reserve_hold:{intent_id}"),
+                                &now_str,
+                            )
+                            .map_err(|e| quarantine_refused(&mut s, prep_id, e))?;
                             if let Some(agg) = s.intents.get_mut(&intent_id) {
                                 agg.reservation = Some(Reservation {
                                     id: derive_scoped_uuid(
@@ -1066,18 +1081,6 @@ impl BackendState {
                                 &ev_id,
                                 &now_str,
                             );
-                            let _ = post_ledger(
-                                &mut s,
-                                &org_id,
-                                &treasury_id,
-                                &source_asset,
-                                Bucket::Held,
-                                Bucket::Free,
-                                gross,
-                                &ev_id,
-                                &format!("reserve_hold:{intent_id}"),
-                                &now_str,
-                            );
                         }
                     }
                     Phase::Dispatch => {
@@ -1086,6 +1089,20 @@ impl BackendState {
                             .get(&intent_id)
                             .and_then(|a| a.reservation.as_ref())
                             .is_some_and(|r| r.state == ReservationState::Held);
+                        let from_bucket = if had_hold { Bucket::Held } else { Bucket::Free };
+                        post_ledger(
+                            &mut s,
+                            &org_id,
+                            &treasury_id,
+                            &source_asset,
+                            Bucket::Transit,
+                            from_bucket,
+                            gross,
+                            &ev_id,
+                            &format!("source_transit:{intent_id}"),
+                            &now_str,
+                        )
+                        .map_err(|e| quarantine_refused(&mut s, prep_id, e))?;
                         let route = s.intents.get(&intent_id).unwrap().bound.route;
                         if let Some(agg) = s.intents.get_mut(&intent_id) {
                             if let Some(ref mut r) = agg.reservation {
@@ -1156,19 +1173,6 @@ impl BackendState {
                             &ev_id,
                             &now_str,
                         );
-                        let from_bucket = if had_hold { Bucket::Held } else { Bucket::Free };
-                        let _ = post_ledger(
-                            &mut s,
-                            &org_id,
-                            &treasury_id,
-                            &source_asset,
-                            Bucket::Transit,
-                            from_bucket,
-                            gross,
-                            &ev_id,
-                            &format!("source_transit:{intent_id}"),
-                            &now_str,
-                        );
                         let _ = route;
                     }
                     Phase::Void => {
@@ -1177,6 +1181,21 @@ impl BackendState {
                             .get(&intent_id)
                             .and_then(|a| a.reservation.as_ref())
                             .is_some_and(|r| r.state == ReservationState::Held);
+                        if had_hold {
+                            post_ledger(
+                                &mut s,
+                                &org_id,
+                                &treasury_id,
+                                &source_asset,
+                                Bucket::Free,
+                                Bucket::Held,
+                                gross,
+                                &ev_id,
+                                &format!("reserve_release:{intent_id}"),
+                                &now_str,
+                            )
+                            .map_err(|e| quarantine_refused(&mut s, prep_id, e))?;
+                        }
                         if let Some(agg) = s.intents.get_mut(&intent_id) {
                             if let Some(ref mut r) = agg.reservation {
                                 r.state = ReservationState::Released;
@@ -1193,18 +1212,6 @@ impl BackendState {
                                 "CONTRACT",
                                 "orbitra.reservation.released.v1",
                                 &ev_id,
-                                &now_str,
-                            );
-                            let _ = post_ledger(
-                                &mut s,
-                                &org_id,
-                                &treasury_id,
-                                &source_asset,
-                                Bucket::Free,
-                                Bucket::Held,
-                                gross,
-                                &ev_id,
-                                &format!("reserve_release:{intent_id}"),
                                 &now_str,
                             );
                         }
@@ -1316,6 +1323,21 @@ impl BackendState {
                     }
                     return Err("reclaim exceeds isolated claim balance".to_owned());
                 }
+                if claim_amt > 0 {
+                    post_ledger(
+                        &mut s,
+                        &org_id,
+                        &treasury_id,
+                        &dest_asset,
+                        Bucket::Beneficiary,
+                        Bucket::Claim,
+                        claim_amt,
+                        &ev_id,
+                        &format!("claim_reclaim:{intent_id}"),
+                        &now_str,
+                    )
+                    .map_err(|e| quarantine_refused(&mut s, prep_id, e))?;
+                }
                 if let Some(agg) = s.intents.get_mut(&intent_id) {
                     for c in &mut agg.recovery_claims {
                         c.state = ClaimState::Reclaimed;
@@ -1334,20 +1356,6 @@ impl BackendState {
                     &ev_id,
                     &now_str,
                 );
-                if claim_amt > 0 {
-                    let _ = post_ledger(
-                        &mut s,
-                        &org_id,
-                        &treasury_id,
-                        &dest_asset,
-                        Bucket::Beneficiary,
-                        Bucket::Claim,
-                        claim_amt,
-                        &ev_id,
-                        &format!("claim_reclaim:{intent_id}"),
-                        &now_str,
-                    );
-                }
                 let _ = append_audit(
                     &mut s,
                     &org_id,
@@ -1547,29 +1555,28 @@ pub fn settlement_facts(
     let received = sum(&|e| matches!(e.debit, Bucket::Beneficiary | Bucket::Claim));
     let funded = sum(&|e| e.debit == Bucket::Claim);
     // Payouts of this intent's claim carry their own evidence id, so the key is rebuilt per row.
-    let paid_out: u128 = s
-        .ledger
-        .iter()
-        .map(|r| &r.entry)
-        .filter(|e| {
-            e.org_id == org_id
-                && e.treasury_id == treasury_id
-                && e.asset == dst_asset
-                && e.credit == Bucket::Claim
-                && e.posting_key
-                    == derive_scoped_hash(
-                        b"ORBITRA/POST/1",
-                        &[
-                            org_id,
-                            treasury_id,
-                            &format!("claim_reclaim:{id}"),
-                            &e.evidence_id,
-                        ],
-                    )
-        })
-        .map(|e| parse_canonical_amount(&e.amount).unwrap_or(0))
-        .sum();
-    let liability = funded.saturating_sub(paid_out);
+    let paid = |leg: &str| -> u128 {
+        let leg = format!("{leg}:{id}");
+        s.ledger
+            .iter()
+            .map(|r| &r.entry)
+            .filter(|e| {
+                e.org_id == org_id
+                    && e.treasury_id == treasury_id
+                    && e.asset == dst_asset
+                    && e.credit == Bucket::Claim
+                    && e.posting_key
+                        == derive_scoped_hash(
+                            b"ORBITRA/POST/1",
+                            &[org_id, treasury_id, &leg, &e.evidence_id],
+                        )
+            })
+            .map(|e| parse_canonical_amount(&e.amount).unwrap_or(0))
+            .sum()
+    };
+    // A claim the action later spent completes the leg; one paid back does not.
+    let applied = paid("claim_applied");
+    let liability = funded.saturating_sub(applied + paid("claim_reclaim"));
     let mut totals: Vec<AssetBalanceTotals> = Vec::new();
     for e in &entries {
         let a = parse_canonical_amount(&e.amount).unwrap_or(0);
@@ -1601,10 +1608,12 @@ pub fn settlement_facts(
         net,
         received,
         liability,
-        disposition: match (completed, funded > 0 && liability == 0) {
-            (true, _) => "COMPLETED",
-            (false, true) => "RECLAIMED",
-            (false, false) => "CLAIM_FUNDED",
+        // A funded claim can have no action row at all, so `completed` is vacuous for it.
+        disposition: match (funded > 0, liability == 0) {
+            (false, _) if completed => "COMPLETED",
+            (true, true) if applied > 0 => "COMPLETED",
+            (true, true) => "RECLAIMED",
+            _ => "CLAIM_FUNDED",
         },
         source_tx: src.map(|t| t.tx_hash.clone()),
         destination_tx: dst.tx_hash.clone(),
@@ -1615,6 +1624,14 @@ pub fn settlement_facts(
 }
 
 pub const LEDGER_IDEMPOTENCY_CONFLICT: &str = "LEDGER_IDEMPOTENCY_CONFLICT";
+
+fn quarantine_refused(s: &mut BackendStore, prep_id: &str, reason: String) -> String {
+    if let Some(p) = s.preparations.get_mut(prep_id) {
+        p.projection_state = "QUARANTINED".to_owned();
+        p.quarantine_reason = Some(reason.clone());
+    }
+    reason
+}
 
 /// Ok(true): identical posting already exists. Ok(false): new. Err: invalid, or the same posting key
 /// already holds different content (never silently replaced). Used to pre-validate a whole unit of work.
@@ -1689,7 +1706,11 @@ pub fn post_ledger(
         derive_scoped_hash(b"ORBITRA/POST/1", &[org_id, treasury_id, leg, evidence_id]);
     let dk = (org_id.to_owned(), posting_key.clone());
     let row_no = s.alloc_row_no();
-    let id = derive_scoped_uuid(b"ORBITRA/ENTRY/1", &[org_id, &posting_key]);
+    // Random, so an exported id cannot be derived from org and intent ids (AUD-07).
+    // Idempotency is carried by the posting key alone.
+    let mut raw = [0u8; 16];
+    getrandom::getrandom(&mut raw).expect("OS CSPRNG unavailable");
+    let id = crate::auth::format_uuid_v4(&raw);
     s.ledger_posting_keys.insert(dk);
     s.ledger.push(LedgerRow {
         row_no,
@@ -3059,6 +3080,15 @@ pub async fn unlink_account(
     Ok(json_private_response(StatusCode::OK, &ack))
 }
 
+/// Dispatched from the source and not yet received. Earlier states are still covered by a held
+/// reservation. Balances and the agent planner must share this set (AUD-17).
+pub fn is_in_flight(status: &Status) -> bool {
+    matches!(
+        status,
+        Status::Finalized | Status::Pending | Status::Delayed | Status::Delivered
+    )
+}
+
 /// RISK-01: each exposure belongs to exactly one account row, so it is counted once across accounts.
 /// Held and in-flight follow the quote's source account. A receipt follows the linked account that owns
 /// the beneficiary address, else the first balance row of that asset in the treasury.
@@ -3087,10 +3117,7 @@ pub fn exposure_for_account(
             {
                 held += parse_canonical_amount(&r.gross).unwrap_or(0);
             }
-            if matches!(
-                agg.intent.status,
-                Status::Finalized | Status::Pending | Status::Delayed | Status::Delivered
-            ) {
+            if is_in_flight(&agg.intent.status) {
                 in_flight += agg.bound.gross.max(0) as u128;
             }
         }
@@ -3432,7 +3459,15 @@ pub async fn simulate_policy(
         return Err(ApiError::not_found(trace_id));
     }
 
-    let decision = evaluate_policy_predicates(&s, &t_row, &p_row.policy, &body, now);
+    let decision = evaluate_policy_predicates(
+        &s,
+        &t_row,
+        &p_row.policy,
+        &body,
+        now,
+        &ctx.session.user.wallet,
+        "",
+    );
     Ok(json_private_response(StatusCode::OK, &decision))
 }
 
@@ -4844,6 +4879,8 @@ pub fn evaluate_policy_predicates(
     policy: &PolicyVersion,
     req: &QuoteRequest,
     now_secs: u64,
+    actor: &str,
+    intent_id: &str,
 ) -> Decision {
     let mut reasons = Vec::new();
     if t_row.treasury.paused {
@@ -4913,24 +4950,40 @@ pub fn evaluate_policy_predicates(
     if lifetime.saturating_add(held_sum).saturating_add(gross) > exposure {
         reasons.push("EXCEEDS_EXPOSURE_LIMIT".to_owned());
     }
-    if let Some(bal) = s
-        .balances
-        .get(&(
-            t_row.treasury.org_id.clone(),
-            req.account_id.clone(),
-            req.asset.clone(),
-        ))
-        .and_then(|b| parse_canonical_amount(&b.obs.observed).ok())
+    let mut observation = String::new();
+    // shortcut: only registered USDC is observed; other assets still pass without an observation.
+    let row = s.balances.get(&(
+        t_row.treasury.org_id.clone(),
+        req.account_id.clone(),
+        req.asset.clone(),
+    ));
+    if row.is_none()
+        && s.require_usdc_observation
+        && [STELLAR_USDC_ASSET_ID, SEPOLIA_USDC_ASSET_ID].contains(&req.asset.as_str())
     {
-        let (acct_held, _, _) = exposure_for_account(
-            s,
-            &t_row.treasury.org_id,
-            &t_row.treasury.id,
-            &req.account_id,
-            &req.asset,
-        );
-        if bal.saturating_sub(acct_held) < gross {
-            reasons.push("INSUFFICIENT_AVAILABLE_BALANCE".to_owned());
+        reasons.push("BALANCE_STALE".to_owned());
+    }
+    if let Some(row) = row {
+        let o = &row.obs;
+        observation = [&o.observed, &o.observed_at, &o.height, &o.block_hash]
+            .map(String::as_str)
+            .join("|");
+        let age =
+            parse_rfc3339_utc_seconds(&row.obs.observed_at).map(|at| now_secs.saturating_sub(at));
+        match parse_canonical_amount(&row.obs.observed) {
+            Ok(bal) if age.is_ok_and(|a| a <= STALE_BALANCE_SECS) => {
+                let (acct_held, _, _) = exposure_for_account(
+                    s,
+                    &t_row.treasury.org_id,
+                    &t_row.treasury.id,
+                    &req.account_id,
+                    &req.asset,
+                );
+                if bal.saturating_sub(acct_held) < gross {
+                    reasons.push("INSUFFICIENT_AVAILABLE_BALANCE".to_owned());
+                }
+            }
+            _ => reasons.push("BALANCE_STALE".to_owned()),
         }
     }
     let allowed = reasons.is_empty();
@@ -4945,6 +4998,15 @@ pub fn evaluate_policy_predicates(
             &req.gross,
             &req.beneficiary,
             if allowed { "1" } else { "0" },
+            actor,
+            intent_id,
+            &req.account_id,
+            &route_code(&req.route).to_string(),
+            &req.asset,
+            &action_code(&req.action).to_string(),
+            &observation,
+            &format!("{held_sum}|{used_today}|{lifetime}"),
+            &reasons.join(","),
         ],
     );
     Decision {
@@ -5155,4 +5217,35 @@ fn base32_encode(data: &[u8]) -> String {
         out.push(ALPH[((buf << (5 - bits)) & 0x1f) as usize] as char);
     }
     out
+}
+
+#[cfg(test)]
+mod ledger_id_tests {
+    use super::*;
+
+    #[test]
+    fn entry_ids_are_unpredictable_and_reposting_adds_nothing() {
+        let evidence = derive_scoped_hash(b"T", &["e"]);
+        let post = |s: &mut BackendStore| {
+            post_ledger(
+                s,
+                "o",
+                "t",
+                "a",
+                Bucket::Free,
+                Bucket::Held,
+                1,
+                &evidence,
+                "l",
+                "now",
+            )
+            .expect("post")
+        };
+        let (mut a, mut b) = (BackendStore::default(), BackendStore::default());
+        post(&mut a);
+        post(&mut a);
+        post(&mut b);
+        assert_eq!(a.ledger.len(), 1);
+        assert_ne!(a.ledger[0].entry.id, b.ledger[0].entry.id);
+    }
 }

@@ -578,6 +578,14 @@ impl PgIndexerStore {
             .into_iter()
             .collect();
         for t in &treasuries {
+            // Same lock as the API and daemon appenders: without it a concurrent append takes this head
+            // and ON CONFLICT DO NOTHING below silently drops the rewind's audit event.
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))")
+                .bind(org)
+                .bind(t)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("rewind audit lock: {e}"))?;
             let head: Option<String> = sqlx::query_scalar(
                 "SELECT a.digest FROM orb_audit_event a WHERE a.org_id=$1::uuid AND a.treasury_id=$2::uuid \
                  AND NOT EXISTS (SELECT 1 FROM orb_audit_event b WHERE b.org_id=a.org_id AND b.treasury_id=a.treasury_id AND b.previous=a.digest)",
@@ -994,6 +1002,84 @@ mod tests {
         assert_eq!(a61_count(&c2, ORG, "orb_ledger_entry", "true").await, 5);
         assert!(c1.rewind_sqlx(&req2).await.unwrap().replayed);
         assert_eq!(a61_count(&c1, ORG, "orb_ledger_entry", "true").await, 5);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_rewind_audit_survives_concurrent_append() {
+        const ORG3: &str = "00000000-0000-4000-8000-0000000063a1";
+        const TREASURY3: &str = "00000000-0000-4000-8000-0000000063a2";
+        let url = std::env::var("ORBITRA_TEST_DATABASE_URL").expect("ORBITRA_TEST_DATABASE_URL");
+        let pg = PgIndexerStore::connect(&url).await.unwrap();
+        a61_seed(&pg, ORG3, TREASURY3).await;
+        let ev = |h: u64, tag: &str| {
+            let mut e = evm_event(h, tag, 1_000_000);
+            e.org_id = ORG3.to_owned();
+            e.treasury_id = TREASURY3.to_owned();
+            e
+        };
+        let (a, b) = (ev(1000, "a"), ev(1001, "b"));
+        let mut sp = spec();
+        sp.org_id = ORG3.to_owned();
+        sp.treasury_id = TREASURY3.to_owned();
+        let mut store = IndexerStore::default();
+        store.register_intent(sp).unwrap();
+        pg.ingest_sqlx(&mut store, &[a.clone(), b], "2026-12-22T10:00:02Z")
+            .await
+            .unwrap();
+
+        // Another appender holds the audit lock with an uncommitted head, stamped later than the rewind.
+        let mut other = pg.pool().begin().await.unwrap();
+        scope_rls(&mut other, ORG3).await.unwrap();
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))")
+            .bind(ORG3)
+            .bind(TREASURY3)
+            .execute(&mut *other)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_audit_event (id, org_id, treasury_id, actor, kind, evidence_id, previous, digest, trace_id, occurred_at) \
+             SELECT gen_random_uuid(), $1::uuid, $2::uuid, 'API', 'other', '0x' || repeat('1', 64), \
+               COALESCE((SELECT a.digest FROM orb_audit_event a WHERE a.org_id=$1::uuid AND a.treasury_id=$2::uuid \
+                 AND NOT EXISTS (SELECT 1 FROM orb_audit_event b WHERE b.org_id=a.org_id AND b.treasury_id=a.treasury_id AND b.previous=a.digest)), \
+                 '0x' || repeat('0', 64)), \
+               '0x' || repeat('2', 64), gen_random_uuid(), '2099-01-01T00:00:00Z'",
+        )
+        .bind(ORG3)
+        .bind(TREASURY3)
+        .execute(&mut *other)
+        .await
+        .unwrap();
+
+        let mut req = request(&a, "race");
+        req.org_id = ORG3.to_owned();
+        let pg2 = pg.clone();
+        let rewind = tokio::spawn(async move { pg2.rewind_sqlx(&req).await });
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        other.commit().await.unwrap();
+        rewind.await.unwrap().unwrap();
+        assert_eq!(
+            a61_count(&pg, ORG3, "orb_audit_event", "kind='ledger.rewind'").await,
+            1,
+            "rewind audit event must not be dropped"
+        );
+
+        // The daemon appender must extend the chain tip, not the latest timestamp.
+        let mut tx = pg.pool().begin().await.unwrap();
+        scope_rls(&mut tx, ORG3).await.unwrap();
+        let appended = crate::daemon::append_audit_event_tx(
+            &mut tx,
+            ORG3,
+            TREASURY3,
+            ORG3,
+            "INDEXER",
+            "after.rewind",
+            &format!("0x{}", "3".repeat(64)),
+            "payload",
+        )
+        .await;
+        assert!(appended.is_ok(), "append after rewind hit a taken head");
+        tx.commit().await.unwrap();
     }
 
     #[tokio::test]

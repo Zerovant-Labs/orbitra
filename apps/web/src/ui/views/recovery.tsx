@@ -11,7 +11,6 @@ import {
   effectiveClaim,
   formatAtomicAmount,
   getRouteRecoveryUnsupportedReason,
-  parseTimestampMs,
   resolveAssetDisplay,
   supportsVaultRecovery,
   useTreasury,
@@ -20,30 +19,34 @@ import {
 } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { AlertBox, Asset, Button, Card, Empty, Icon, Kv, Pill, StatusBadge, Table } from "../primitives";
-
-function resolveDepositTimestampMs(item: IntentBundle): number | null {
-  const fromReceipt = item.receipt?.observedAt ? parseTimestampMs(item.receipt.observedAt) : null;
-  if (fromReceipt !== null) return fromReceipt;
-  const matching = item.timeline.find((t) =>
-    ["RECEIVED", "ACTION_FAILED", "RECOVERABLE", "COMPLETED"].includes(t.next)
-  );
-  return matching ? parseTimestampMs(matching.observedAt) : null;
-}
+import { fetchChainTimeMs, fetchVaultClaim, recoveryActions, timelockElapsed, recoveryReason } from "./recovery-model";
 
 export function RecoveryView() {
-  const { state, guard, prepareIntentOperation } = useTreasury();
+  const { state, guard, prepareIntentOperation, clearToast } = useTreasury();
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [chainNowMs, setChainNowMs] = useState<number | null>(null);
+  const [vaultClaims, setVaultClaims] = useState<Record<string, Awaited<ReturnType<typeof fetchVaultClaim>>>>({});
+  const [requested, setRequested] = useState(false);
 
+  // Release once the request produced a preparation to sign, or failed with a message.
   useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+    if (state.toast || state.activePreparation) setRequested(false);
+  }, [state.toast, state.activePreparation]);
+  const busy = requested || Boolean(state.activePreparation);
+
+  const resolve = (intentId: string, phase: "RETRY" | "RECLAIM") => {
+    clearToast();
+    const result = prepareIntentOperation(intentId, phase);
+    setFeedback(result);
+    if (result.allowed) setRequested(true);
+  };
 
   const activeOrgId = state.treasuries.find((t) => t.id === state.activeTreasuryId)?.orgId ?? "";
   const scoped = state.intents.filter((i) => i.intent.treasuryId === state.activeTreasuryId);
   const eligible = scoped.filter(
-    (i) => supportsVaultRecovery(i.route) && i.recovery.claims.some((c) => c.state === "RECOVERABLE")
+    (i) =>
+      supportsVaultRecovery(i.route) &&
+      i.recovery.claims.some((c) => c.state === "RECOVERABLE" && BigInt(c.remaining) > 0n)
   );
   const nonVaultExceptions = scoped.filter(
     (i) =>
@@ -52,25 +55,54 @@ export function RecoveryView() {
   );
   const reclaimedHistory = scoped.filter((i) => i.intent.status === "RECLAIMED");
 
-  const expectedBeneficiary =
+  const guardFor = (op: "retry" | "reclaim", beneficiary: string) =>
+    guard(op, {
+      expectedNetwork: "eip155:11155111",
+      isBeneficiaryWallet:
+        beneficiary !== "" && state.activeAddress.toLowerCase() === beneficiary.toLowerCase(),
+      bypassPause: true,
+    });
+  const pageGuard = guardFor(
+    "reclaim",
     eligible[0]?.recovery.claims[0]?.beneficiary ??
-    (state.mode === "LOCAL" ? FIXTURE_IDS.sepoliaBeneficiary : "");
-  const isBeneficiary =
-    Boolean(expectedBeneficiary) &&
-    state.activeAddress.toLowerCase() === expectedBeneficiary.toLowerCase();
-
-  const retryGuard = guard("retry", {
-    expectedNetwork: "eip155:11155111",
-    isBeneficiaryWallet: isBeneficiary,
-    bypassPause: true,
-  });
-  const reclaimGuard = guard("reclaim", {
-    expectedNetwork: "eip155:11155111",
-    isBeneficiaryWallet: isBeneficiary,
-    bypassPause: true,
-  });
+      (state.mode === "LOCAL" ? FIXTURE_IDS.sepoliaBeneficiary : "")
+  );
 
   const noClaims = state.simulatedState === "empty" || eligible.length === 0;
+
+  // The vault keys claims by intent digest.
+  const claimKeys = eligible
+    .map((i) => `${i.intent.digest}:${i.recovery.claims.find((c) => c.state === "RECOVERABLE")?.beneficiary}`)
+    .join(",");
+
+  // Block time and vault claims, re-read every 30s; time advances locally in between.
+  useEffect(() => {
+    if (noClaims) return;
+    let anchor: { chain: number; at: number } | null = null;
+    let live = true;
+    const read = async () => {
+      const chain = await fetchChainTimeMs();
+      anchor = chain === null ? null : { chain, at: performance.now() };
+      if (live) setChainNowMs(chain);
+      const entries = await Promise.all(
+        claimKeys.split(",").map(async (key) => {
+          const [digest, beneficiary] = key.split(":");
+          return [digest, await fetchVaultClaim(digest, beneficiary)] as const;
+        })
+      );
+      if (live) setVaultClaims(Object.fromEntries(entries));
+    };
+    void read();
+    const poll = window.setInterval(() => void read(), 30_000);
+    const tick = window.setInterval(() => {
+      if (anchor) setChainNowMs(anchor.chain + performance.now() - anchor.at);
+    }, 1000);
+    return () => {
+      live = false;
+      window.clearInterval(poll);
+      window.clearInterval(tick);
+    };
+  }, [noClaims, claimKeys]);
 
   return (
     <AppFrame
@@ -79,11 +111,11 @@ export function RecoveryView() {
     >
       <div className="stack">
         {feedback && !feedback.allowed ? <GuardedNotice guardResult={feedback} /> : null}
-        <GuardedNotice guardResult={reclaimGuard} />
+        <GuardedNotice guardResult={pageGuard} />
 
         <AlertBox title="Beneficiary recovery only" tone="warn">
           Retry and Reclaim apply strictly to outbound Circle CCTP deposits with a funded OrbitraVault claim on{" "}
-          <code>cctp-stellar-sepolia-usdc-v1</code> after its {ORBITRA_VAULT_RECLAIM_TIMELOCK_SECONDS.toLocaleString("en-US")}s (24h) timelock. Direct OFT, ITS, and inbound routes have no destination escrow claim.
+          <code>cctp-stellar-sepolia-usdc-v1</code>. A claim marked recoverable can be reclaimed at once; a still-funded claim opens {ORBITRA_VAULT_RECLAIM_TIMELOCK_SECONDS.toLocaleString("en-US")}s (24h) after the destination deposit. Direct OFT, ITS, and inbound routes have no destination escrow claim.
         </AlertBox>
 
         <div className="grid g3">
@@ -133,9 +165,27 @@ export function RecoveryView() {
           ) : (
             eligible.map((item) => {
               const display = resolveAssetDisplay(item.asset, item.route);
-              const depositMs = resolveDepositTimestampMs(item);
-              const timelock = computeVaultReclaimTimelock(depositMs, nowMs);
-              const canReclaimNow = reclaimGuard.allowed && item.recovery.mayReclaim && timelock.isReclaimEligible;
+              const vault = vaultClaims[item.intent.digest] ?? null;
+              const timelock = computeVaultReclaimTimelock(vault?.fundedAtMs ?? null, chainNowMs ?? 0);
+              const elapsed = timelockElapsed(vault, chainNowMs, timelock.isReclaimEligible);
+              const countdown = vault?.recoverable
+                ? "Open now (vault marks the claim recoverable)"
+                : vault === null
+                  ? "Unknown (vault claim not read)"
+                  : chainNowMs === null
+                    ? "Chain time unavailable"
+                    : timelock.countdownLabel;
+              const claims = item.recovery.claims.filter((c) => c.state === "RECOVERABLE" && BigInt(c.remaining) > 0n);
+              const beneficiary = claims[0].beneficiary;
+              const isActor = state.activeAddress.toLowerCase() === beneficiary.toLowerCase();
+              const can = recoveryActions({
+                mayRetry: item.recovery.mayRetry,
+                mayReclaim: item.recovery.mayReclaim,
+                retryAllowed: guardFor("retry", beneficiary).allowed,
+                reclaimAllowed: guardFor("reclaim", beneficiary).allowed,
+                busy,
+                timelockElapsed: elapsed,
+              });
 
               return (
                 <Card key={item.intent.id}>
@@ -146,36 +196,45 @@ export function RecoveryView() {
                     </div>
                     <div className="flex" style={{ gap: 8 }}>
                       <StatusBadge status="RECOVERABLE" />
-                      <Pill tone={timelock.isReclaimEligible ? "success" : "warn"}>
-                        {timelock.isReclaimEligible ? "Timelock elapsed" : "Timelock active"}
+                      <Pill tone={elapsed ? "success" : "warn"}>
+                        {elapsed === null ? "Timelock unknown" : elapsed ? "Timelock elapsed" : "Timelock active"}
                       </Pill>
                     </div>
                   </div>
-                  <p style={{ marginTop: 12 }}>{item.recovery.reason}</p>
+                  <p style={{ marginTop: 12 }}>{recoveryReason(item.recovery.reason)}</p>
                   <div className="grid g2" style={{ marginTop: 12, columnGap: 28 }}>
                     <div>
-                      <Kv label="Net claim">
-                        <span className="num">
-                          {formatAtomicAmount(item.claimRemaining, display.destDecimals)} {display.symbol} ({item.claimRemaining})
-                        </span>
-                      </Kv>
+                      {claims.map((claim) => (
+                        <Kv key={claim.id} label="Claim">
+                          <span className="num">
+                            {formatAtomicAmount(claim.remaining, display.destDecimals)} of{" "}
+                            {formatAtomicAmount(claim.funded, display.destDecimals)} {display.symbol} remaining ({claim.remaining})
+                          </span>{" "}
+                          <code className="small">{claim.id}</code>
+                        </Kv>
+                      ))}
                       <Kv label="Actual fee">
                         <span className="num">
                           {formatAtomicAmount(item.actualFee, display.destDecimals)} {display.symbol}
                         </span>
                       </Kv>
                       <Kv label="Vault timelock">
-                        <span className="num">{timelock.countdownLabel}</span>
+                        <span className="num">{countdown}</span>
                       </Kv>
                     </div>
                     <div>
-                      <Kv label="Beneficiary"><code>{item.beneficiary}</code></Kv>
+                      <Kv label="Who can act">
+                        <span className="small">
+                          Only <code>{beneficiary}</code>.{" "}
+                          {isActor ? "Your wallet matches." : "Your wallet does not match."}
+                        </span>
+                      </Kv>
                       <Kv label="Route"><code>{item.route}</code></Kv>
                       <Kv label="Unlock (UTC)">
-                        <span className="mono small">{timelock.unlockUtc ?? "Awaiting confirmed deposit timestamp"}</span>
+                        <span className="mono small">{vault?.recoverable ? "Open now" : (timelock.unlockUtc ?? "Unknown")}</span>
                       </Kv>
                       <Kv label="Unlock (Local)">
-                        <span className="mono small">{timelock.unlockLocal ?? "Locked until confirmed deposit"}</span>
+                        <span className="mono small">{vault?.recoverable ? "Open now" : (timelock.unlockLocal ?? "Unknown")}</span>
                       </Kv>
                     </div>
                   </div>
@@ -183,15 +242,15 @@ export function RecoveryView() {
                     <Link href={`/app/transfers/${item.intent.id}`} className="btn">View evidence</Link>
                     <Button
                       variant="primary"
-                      disabled={!retryGuard.allowed || !item.recovery.mayRetry}
-                      onClick={() => setFeedback(prepareIntentOperation(item.intent.id, "RETRY"))}
+                      disabled={!can.retry}
+                      onClick={() => resolve(item.intent.id, "RETRY")}
                     >
                       Retry deposit
                     </Button>
                     <Button
-                      disabled={!canReclaimNow}
-                      title={!timelock.isReclaimEligible ? timelock.countdownLabel : undefined}
-                      onClick={() => setFeedback(prepareIntentOperation(item.intent.id, "RECLAIM"))}
+                      disabled={!can.reclaim}
+                      title={elapsed === false ? countdown : undefined}
+                      onClick={() => resolve(item.intent.id, "RECLAIM")}
                     >
                       Reclaim funds
                     </Button>

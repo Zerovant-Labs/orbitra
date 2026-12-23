@@ -254,7 +254,7 @@ Captures from local fixture runs (`docs/assets/screenshots/MANIFEST.md`), separa
 
 ### Capability matrix
 
-This matrix covers the deployed release. R4 work is listed [above](#r4-additions-local-only).
+This matrix covers the deployed release. R4 work is listed [above](#r4-additions-not-released).
 
 Legend: **Contract** = on-chain code in this repo; **API** = route in `crates/api`; **UI** = page in `apps/web`; **Live** = exercised on public testnet with recorded evidence; **Local** = covered by unit/integration tests.
 
@@ -276,9 +276,9 @@ Legend: **Contract** = on-chain code in this repo; **API** = route in `crates/ap
 
 ---
 
-## R4 additions (local only)
+## R4 additions (not released)
 
-R4 code is merged into the integration branch. It is **not released, not deployed, not run on testnet and not independently reviewed**. All results are local or fixture-based.
+R4 code is merged into `main` (PR 39). It is **not released and not independently reviewed**. On testnet only a `TreasuryPolicy` contract was deployed: no rail, Sepolia contract or transfer. Feature results are local or fixture-based. See the [version matrix](docs/VERSIONS.md).
 
 - **Treasury controls:** governance, weekly and monthly limits and holds, risk sources, exposure, valuation and stress, evidence and access.
 - **Payments:** suppliers and payees, invoices, ERP and batch import, mandates and orders, mandated funding.

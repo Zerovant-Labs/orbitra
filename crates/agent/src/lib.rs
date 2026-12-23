@@ -6,7 +6,7 @@ use std::fmt;
 pub use orbitra_rail_common::*;
 
 const OBSERVATION_MAX_AGE_SECS: u64 = 60;
-const DELEGATION_LEASE_SECS: u64 = 30;
+pub const DELEGATION_LEASE_SECS: u64 = 30;
 const MAX_AMOUNT_DIGITS: usize = 38;
 const MAX_TEXT_LEN: usize = 256;
 
@@ -159,6 +159,8 @@ struct DelegationLease {
     evaluation: PlanEvaluation,
 }
 
+// shortcut: `leases` is a per-process cache. The durable lease is the proposal the caller persists
+// and passes back in `existing_proposals`; a shared store is needed if callers cannot persist first.
 #[derive(Clone, Debug, Default)]
 pub struct Planner {
     leases: BTreeMap<Id, DelegationLease>,
@@ -229,6 +231,21 @@ impl Planner {
     }
 
     pub fn evaluate_plan(
+        request: PlanRequest,
+        snapshot: PlannerSnapshot,
+        quote: Quote,
+    ) -> Result<PlanEvaluation, PlannerError> {
+        // Fail closed: an omitted identity must not skip the role and enabled checks.
+        if snapshot.agent.is_none() {
+            return Err(PlannerError::policy_denied(
+                "Delegated user is missing, disabled, or lacks AGENT role.",
+            ));
+        }
+        Self::evaluate_bounds(request, snapshot, quote)
+    }
+
+    /// The checks behind `evaluate_plan`; only the manual path may omit `snapshot.agent`.
+    pub(crate) fn evaluate_bounds(
         request: PlanRequest,
         snapshot: PlannerSnapshot,
         quote: Quote,

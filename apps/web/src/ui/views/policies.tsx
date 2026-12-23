@@ -1,5 +1,6 @@
 "use client";
 
+import { minimumDecimals } from "./policy-minimum";
 import { useEffect, useMemo, useState } from "react";
 import {
   FIXTURE_IDS,
@@ -277,7 +278,7 @@ export function PoliciesView() {
                 <Kv label="Exposure"><span><Num>{selectedPolicy.rules.exposure}</Num> ({formatAtomicUnits(selectedPolicy.rules.exposure, selectedAsset.decimals)} {selectedAsset.symbol})</span></Kv>
                 <Kv label="Fee cap"><span><Num>{selectedPolicy.rules.feeCap}</Num> ({formatAtomicUnits(selectedPolicy.rules.feeCap, selectedAsset.decimals)} {selectedAsset.symbol})</span></Kv>
                 <Kv label="Native cap"><Num>{selectedPolicy.rules.nativeCap}</Num></Kv>
-                <Kv label="Minimum receipt"><span><Num>{selectedPolicy.rules.minimum}</Num> ({formatAtomicUnits(selectedPolicy.rules.minimum, selectedAsset.decimals)} {selectedAsset.symbol})</span></Kv>
+                <Kv label="Minimum receipt"><span><Num>{selectedPolicy.rules.minimum}</Num> ({formatAtomicUnits(selectedPolicy.rules.minimum, minimumDecimals(selectedPolicy.rules.routes))} {selectedAsset.symbol})</span></Kv>
                 <Kv label="Window (UTC)"><span><Mono>{selectedPolicy.rules.start}</Mono> to <Mono>{selectedPolicy.rules.end}</Mono> (UTC)</span></Kv>
                 <Kv label="Quorum"><Num>{selectedPolicy.rules.threshold}</Num> of <Num>{(selectedPolicy.rules.approvers ?? []).length}</Num> approver(s)</Kv>
                 <Kv label="Approvers">

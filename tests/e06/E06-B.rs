@@ -449,7 +449,7 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
     assert_eq!(acc_resp.status, StatusCode::CREATED);
     let account = parse_json!(acc_resp, AccountBinding);
 
-    // Seed fresh balance observation (50 USDC -> deficit for 60 USDC target)
+    // Seed fresh source balance observation
     backend.seed_balance_observation(BalanceObservation {
         id: auth.new_uuid(),
         org_id: ORG_A.to_owned(),
@@ -459,7 +459,46 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
         height: "100".to_owned(),
         block_hash: TX_H1.to_owned(),
         observed: "500000000".to_owned(),
-        observed_at: "2026-12-18T12:00:00Z".to_owned(),
+        observed_at: crate::auth::format_utc_rfc3339(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs(),
+        ),
+    });
+
+    // AUD-13: the deficit comes from the beneficiary's balance (50 of a 60 USDC target).
+    let destination_id = auth.new_uuid();
+    backend.store.write().unwrap().accounts.insert(
+        destination_id.clone(),
+        crate::treasury::AccountRow {
+            row_no: 1_000,
+            binding: AccountBinding {
+                id: destination_id.clone(),
+                org_id: ORG_A.to_owned(),
+                treasury_id: treasury_id.clone(),
+                network: NetworkId::Eip15511155111,
+                address: EVM_BENEFICIARY.to_owned(),
+                verified_at: "2026-12-18T12:00:00Z".to_owned(),
+                enabled: true,
+            },
+        },
+    );
+    backend.seed_balance_observation(BalanceObservation {
+        id: auth.new_uuid(),
+        org_id: ORG_A.to_owned(),
+        treasury_id: treasury_id.clone(),
+        account_id: destination_id,
+        asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
+        height: "100".to_owned(),
+        block_hash: TX_H1.to_owned(),
+        observed: "50000000".to_owned(),
+        observed_at: crate::auth::format_utc_rfc3339(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs(),
+        ),
     });
 
     // 3. Create + Activate Policy
@@ -481,7 +520,7 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
                 exposure: "1000000000".to_owned(),
                 fee_cap: "1000000".to_owned(),
                 native_cap: "500000".to_owned(),
-                minimum: "90000000".to_owned(),
+                minimum: "9000000".to_owned(),
                 threshold: 1,
                 approvers: vec![WALLET_ADMIN_A.to_owned()],
             },
@@ -546,15 +585,183 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
         &format!("/api/v1/treasuries/{treasury_id}/agent-proposals"),
         "00000000-0000-4000-8000-100000000007",
         PlanRequest {
-            delegation_id: del_id,
+            delegation_id: del_id.clone(),
             account_id: account.id.clone(),
             beneficiary: EVM_BENEFICIARY.to_owned(),
-            target: "600000000".to_owned(),
+            target: "60000000".to_owned(),
         }
     );
     assert_eq!(prop_r.status, StatusCode::CREATED);
     let proposal = parse_json!(prop_r, AgentProposal);
-    assert_eq!(proposal.target, "600000000");
+    assert_eq!(proposal.target, "60000000");
+    // 10 USDC short at the destination is 100_000_000 source units, not target minus source.
+    assert_eq!(
+        backend.store.read().unwrap().quotes[&proposal.quote_id]
+            .quote
+            .gross,
+        "100000000"
+    );
+
+    // AUD-24: the stored proposal is the lease; a repeat returns it, another one is blocked.
+    let lease = |target: &str| PlanRequest {
+        delegation_id: del_id.clone(),
+        account_id: account.id.clone(),
+        beneficiary: EVM_BENEFICIARY.to_owned(),
+        target: target.to_owned(),
+    };
+    let proposals_path = format!("/api/v1/treasuries/{treasury_id}/agent-proposals");
+    let again_r = authed_post!(
+        addr,
+        &agent_a,
+        &proposals_path,
+        "00000000-0000-4000-8000-1000000000b0",
+        lease("60000000")
+    );
+    assert_eq!(parse_json!(again_r, AgentProposal).id, proposal.id);
+    let other_r = authed_post!(
+        addr,
+        &agent_a,
+        &proposals_path,
+        "00000000-0000-4000-8000-1000000000b1",
+        lease("65000000")
+    );
+    assert_eq!(other_r.error().code, ErrorCode::PolicyDenied);
+    for p in backend.store.write().unwrap().proposals.iter_mut() {
+        p.proposal.created_at = "2026-01-01T00:00:00Z".to_owned();
+    }
+
+    // AUD-13: a deficit above the limits and the balance is bounded, not denied.
+    let mut low = backend.store.read().unwrap().balances[&(
+        ORG_A.to_owned(),
+        account.id.clone(),
+        STELLAR_USDC_ASSET_ID.to_owned(),
+    )]
+        .obs
+        .clone();
+    low.observed = "150000005".to_owned();
+    backend.seed_balance_observation(low);
+    let big_r = authed_post!(
+        addr,
+        &agent_a,
+        &format!("/api/v1/treasuries/{treasury_id}/agent-proposals"),
+        "00000000-0000-4000-8000-1000000000a0",
+        PlanRequest {
+            delegation_id: del_id.clone(),
+            account_id: account.id.clone(),
+            beneficiary: EVM_BENEFICIARY.to_owned(),
+            target: "300000000".to_owned(),
+        }
+    );
+    assert_eq!(big_r.status, StatusCode::CREATED);
+    let big = parse_json!(big_r, AgentProposal);
+    assert_eq!(
+        backend.store.read().unwrap().quotes[&big.quote_id]
+            .quote
+            .gross,
+        "150000000"
+    );
+
+    // AUD-13: a paused treasury gets no agent proposal.
+    let paused = |on: bool| {
+        let mut s = backend.store.write().unwrap();
+        s.treasuries.get_mut(&treasury_id).unwrap().treasury.paused = on;
+    };
+    paused(true);
+    let paused_r = authed_post!(
+        addr,
+        &agent_a,
+        &format!("/api/v1/treasuries/{treasury_id}/agent-proposals"),
+        "00000000-0000-4000-8000-1000000000a1",
+        PlanRequest {
+            delegation_id: del_id.clone(),
+            account_id: account.id.clone(),
+            beneficiary: EVM_BENEFICIARY.to_owned(),
+            target: "60000000".to_owned(),
+        }
+    );
+    paused(false);
+    assert_eq!(paused_r.error().code, ErrorCode::PolicyDenied);
+
+    // A source account outside this treasury is not found; a disabled one conflicts.
+    macro_rules! propose {
+        ($target:expr, $key:expr) => {
+            authed_post!(
+                addr,
+                &agent_a,
+                &format!("/api/v1/treasuries/{treasury_id}/agent-proposals"),
+                $key,
+                PlanRequest {
+                    delegation_id: del_id.clone(),
+                    account_id: account.id.clone(),
+                    beneficiary: EVM_BENEFICIARY.to_owned(),
+                    target: $target.to_owned(),
+                }
+            )
+        };
+    }
+    let rebind = |owner: &str, enabled: bool| {
+        let mut s = backend.store.write().unwrap();
+        let binding = &mut s.accounts.get_mut(&account.id).unwrap().binding;
+        binding.treasury_id = owner.to_owned();
+        binding.enabled = enabled;
+    };
+    rebind("00000000-0000-4000-8000-0000000000ff", true);
+    let foreign_r = propose!("60000000", "00000000-0000-4000-8000-1000000000a2");
+    rebind(&treasury_id, false);
+    let disabled_r = propose!("60000000", "00000000-0000-4000-8000-1000000000a3");
+    rebind(&treasury_id, true);
+    assert_eq!(foreign_r.error().code, ErrorCode::NotFound);
+    assert_eq!(disabled_r.error().code, ErrorCode::StateConflict);
+
+    // A deficit whose quote falls below the policy minimum could never become an intent.
+    let dust_r = propose!("55000000", "00000000-0000-4000-8000-1000000000a4");
+    assert_eq!(dust_r.error().code, ErrorCode::PolicyDenied);
+
+    // AUD-27: the decision snapshot binds the action and the actor.
+    macro_rules! simulate {
+        ($sess:expr, $action:expr, $key:expr) => {{
+            let r = authed_post!(
+                addr,
+                $sess,
+                &format!(
+                    "/api/v1/treasuries/{treasury_id}/policies/{}/simulate",
+                    policy.id
+                ),
+                $key,
+                QuoteRequest {
+                    treasury_id: treasury_id.clone(),
+                    account_id: account.id.clone(),
+                    route: RouteId::CctpStellarSepoliaUsdcV1,
+                    asset: STELLAR_USDC_ASSET_ID.to_owned(),
+                    gross: "100000000".to_owned(),
+                    beneficiary: EVM_BENEFICIARY.to_owned(),
+                    action: $action,
+                }
+            );
+            parse_json!(r, Decision).snapshot
+        }};
+    }
+    let base = simulate!(
+        &admin_a,
+        Action::Transfer,
+        "00000000-0000-4000-8000-1000000000a2"
+    );
+    assert_ne!(
+        base,
+        simulate!(
+            &admin_a,
+            Action::ReferenceDeposit,
+            "00000000-0000-4000-8000-1000000000a3"
+        )
+    );
+    assert_ne!(
+        base,
+        simulate!(
+            &op_a,
+            Action::Transfer,
+            "00000000-0000-4000-8000-1000000000a4"
+        )
+    );
 
     // 5. Quote validations: dust rejection & unsupported route/action
     let dust_q = authed_post!(
@@ -612,6 +819,8 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
     assert_eq!(q_r.status, StatusCode::OK);
     let quote = parse_json!(q_r, Quote);
     assert_eq!(quote.destination_asset, SEPOLIA_USDC_ASSET_ID);
+    // AUD-29: minimum is in 6-decimal message units, (100_000_000 - 100_000 fee) / 10.
+    assert_eq!(quote.minimum, "9990000");
 
     // 6. Create Intent + evaluate -> approve -> reserve -> dispatch -> destination failure -> reclaim
     let i_r = authed_post!(
@@ -640,6 +849,57 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
     );
     assert_eq!(eval_r.status, StatusCode::OK);
     assert!(parse_json!(eval_r, Decision).allowed);
+
+    // AUD-18: a stale balance observation does not authorize.
+    let observe = |observed_at: u64| {
+        backend.seed_balance_observation(BalanceObservation {
+            id: auth.new_uuid(),
+            org_id: ORG_A.to_owned(),
+            treasury_id: treasury_id.clone(),
+            account_id: account.id.clone(),
+            asset: STELLAR_USDC_ASSET_ID.to_owned(),
+            height: "101".to_owned(),
+            block_hash: TX_H1.to_owned(),
+            observed: "500000000".to_owned(),
+            observed_at: crate::auth::format_utc_rfc3339(observed_at),
+        })
+    };
+    // AUD-18: where the indexer observes USDC, no observation does not authorize either.
+    {
+        let mut s = backend.store.write().unwrap();
+        s.require_usdc_observation = true;
+        s.balances.remove(&(
+            ORG_A.to_owned(),
+            account.id.clone(),
+            STELLAR_USDC_ASSET_ID.to_owned(),
+        ));
+    }
+    let missing_r = authed_post!(
+        addr,
+        &op_a,
+        &format!("/api/v1/intents/{}/evaluate", intent.id),
+        "00000000-0000-4000-8000-100000000098",
+        Confirm {
+            digest: intent.digest.clone(),
+        }
+    );
+    let missing = parse_json!(missing_r, Decision);
+    assert!(missing.reasons.contains(&"BALANCE_STALE".to_owned()));
+
+    observe(auth.now_secs() - crate::treasury::STALE_BALANCE_SECS - 1);
+    let stale_r = authed_post!(
+        addr,
+        &op_a,
+        &format!("/api/v1/intents/{}/evaluate", intent.id),
+        "00000000-0000-4000-8000-100000000099",
+        Confirm {
+            digest: intent.digest.clone(),
+        }
+    );
+    let stale = parse_json!(stale_r, Decision);
+    assert!(!stale.allowed);
+    assert!(stale.reasons.contains(&"BALANCE_STALE".to_owned()));
+    observe(auth.now_secs());
 
     let app_r = authed_post!(
         addr,
@@ -710,8 +970,12 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
     )
     .await;
     let (bals, _) = parse_page!(bals_r, Balance);
-    assert_eq!(bals[0].held, "100000000");
-    assert_eq!(bals[0].available, "400000000");
+    let src = bals
+        .iter()
+        .find(|b| b.observation.asset == STELLAR_USDC_ASSET_ID)
+        .unwrap();
+    assert_eq!(src.held, "100000000");
+    assert_eq!(src.available, "400000000");
 
     // Dispatch -> Submit -> Finalize (`PENDING`)
     let disp_r = authed_post!(
@@ -810,18 +1074,18 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
         .recovery_claims[0]
         .beneficiary = WALLET_ADMIN_A.to_owned();
 
-    // Reclaim BEFORE 24h timelock (as the claim beneficiary) -> 409 STATE_CONFLICT
-    let early_reclaim = authed_post!(
+    // OrbitraVault lets the beneficiary reclaim a RECOVERABLE claim at once, with no 24h wait.
+    let early_r = send_http(
         addr,
-        &admin_a,
-        &format!("/api/v1/intents/{}/reclaim", intent.id),
-        "00000000-0000-4000-8000-100000000019",
-        Confirm {
-            digest: intent.digest.clone(),
-        }
-    );
-    assert_eq!(early_reclaim.status, StatusCode::CONFLICT);
-    assert_eq!(early_reclaim.error().code, ErrorCode::StateConflict);
+        "GET",
+        &format!("/api/v1/intents/{}/recovery", intent.id),
+        &[("Cookie", &admin_a.cookie)],
+        None,
+    )
+    .await;
+    let early = parse_json!(early_r, Recovery);
+    assert!(early.may_retry && early.may_reclaim);
+    assert_eq!(early.reason, "CLAIM_RECOVERABLE");
 
     // Pause treasury -> retry blocked, reclaim after +24h STILL allowed
     let pause_r = authed_post!(
@@ -1159,6 +1423,8 @@ async fn t_022_cancellation_releases_hold_audit_chain_continuity_and_quote_expir
         }
     );
     let q2 = parse_json!(q2_r, Quote);
+    // Inbound minimum is 7-decimal Stellar units: (10_000_000 - 10_000 fee) * 10.
+    assert_eq!(q2.minimum, "99900000");
     let intent_r = authed_post!(
         addr,
         &op_a,

@@ -2336,6 +2336,7 @@ impl PgStore {
         for agg in &snap.intents {
             let i = &agg.intent;
             let status = enum_to_db_str(&i.status)?;
+            // RECEIVED and ACTION_FAILED come from the indexer; the API leaves them only with a higher revision.
             sqlx::query(
                 "INSERT INTO orb_intent (id, org_id, treasury_id, quote_id, policy_id, proposer_id, nonce, digest, deadline, status, revision, bound, assisted_funding, proposer_auth) \
                  VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7, $8, $9::timestamptz, $10, $11, $13, $14, $15) \
@@ -2343,7 +2344,7 @@ impl PgStore {
                  WHERE orb_intent.org_id = EXCLUDED.org_id \
                    AND (EXCLUDED.revision > orb_intent.revision \
                         OR (EXCLUDED.revision = orb_intent.revision \
-                            AND orb_intent.status NOT IN ('COMPLETED', 'RECLAIMED', 'CANCELLED', 'EXPIRED'))) \
+                            AND orb_intent.status NOT IN ('COMPLETED', 'RECLAIMED', 'CANCELLED', 'EXPIRED', 'RECEIVED', 'ACTION_FAILED'))) \
                    AND NOT EXISTS ( \
                      SELECT 1 FROM orb_preparation p \
                      WHERE p.org_id = orb_intent.org_id \
@@ -2540,10 +2541,12 @@ impl PgStore {
 
             for rc in &agg.recovery_claims {
                 let state = enum_to_db_str(&rc.state)?;
+                // Closed claims are final; the indexer closes them behind this memory copy.
                 sqlx::query(
                     "INSERT INTO orb_recovery_claim (id, org_id, receipt_id, beneficiary, asset, funded, remaining, state) \
                      VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::numeric(38,0), $7::numeric(38,0), $8) \
-                     ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, remaining = EXCLUDED.remaining",
+                     ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, remaining = EXCLUDED.remaining \
+                     WHERE orb_recovery_claim.state NOT IN ('SPENT', 'RECLAIMED')",
                 )
                 .bind(&rc.id)
                 .bind(&rc.org_id)
@@ -2612,7 +2615,7 @@ impl PgStore {
             sqlx::query(
                 "INSERT INTO orb_ledger_entry (id, org_id, treasury_id, asset, debit, credit, amount, evidence_id, posting_key, occurred_at) \
                  VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7::numeric(38,0), $8, $9, $10::timestamptz) \
-                 ON CONFLICT (id) DO NOTHING",
+                 ON CONFLICT DO NOTHING",
             )
             .bind(&le.id)
             .bind(&le.org_id)
@@ -2635,7 +2638,8 @@ impl PgStore {
             let posting_key = ensure_hex32_str(&le.posting_key, b"POSTING_KEY");
             sqlx::query(
                 "INSERT INTO orb_posting_guard (org_id, posting_key, body_hash, entry_id) \
-                 VALUES ($1::uuid, $2, $3, $4::uuid) ON CONFLICT (org_id, posting_key) DO NOTHING",
+                 VALUES ($1::uuid, $2, $3, COALESCE((SELECT id FROM orb_ledger_entry WHERE org_id = $1::uuid AND posting_key = $2), $4::uuid)) \
+                 ON CONFLICT (org_id, posting_key) DO NOTHING",
             )
             .bind(&le.org_id)
             .bind(&posting_key)
@@ -3029,10 +3033,11 @@ impl PgStore {
             count += 1;
         }
 
+        // The table is append-only and grows every indexer cycle; the map keeps only the newest row per key.
         let balances = sqlx::query(
-            "SELECT id::text, org_id::text, treasury_id::text, account_id::text, asset, height::text, block_hash, observed::text, \
+            "SELECT DISTINCT ON (account_id, asset) id::text, org_id::text, treasury_id::text, account_id::text, asset, height::text, block_hash, observed::text, \
              to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS observed_at, row_no \
-             FROM orb_balance_observation WHERE org_id = $1::uuid ORDER BY row_no ASC",
+             FROM orb_balance_observation WHERE org_id = $1::uuid ORDER BY account_id, asset, row_no DESC",
         )
         .bind(org_id)
         .fetch_all(&mut **tx)
@@ -5607,6 +5612,82 @@ mod tests {
             .await
             .expect("rls b->a"));
 
+        // A sync from stale memory must not revert a claim the indexer has closed.
+        for closed in ["SPENT", "RECLAIMED"] {
+            sqlx::query(
+                "UPDATE orb_recovery_claim SET state = $2, remaining = 0 WHERE id = $1::uuid",
+            )
+            .bind(clm_a)
+            .bind(closed)
+            .execute(&pg.pool)
+            .await
+            .expect("indexer closes claim");
+            pg.sync_from_backend(&backend).await.expect("stale sync");
+            let got: String = sqlx::query_scalar(
+                "SELECT state || ' ' || remaining::text FROM orb_recovery_claim WHERE id = $1::uuid",
+            )
+            .bind(clm_a)
+            .fetch_one(&pg.pool)
+            .await
+            .expect("read claim");
+            assert_eq!(got, format!("{closed} 0"));
+        }
+
+        // Nor an intent the indexer moved, whether memory is behind or level on revision.
+        let read_intent = "SELECT status || ' ' || revision::text || ' ' || \
+             (SELECT count(*) FROM orb_ledger_entry)::text FROM orb_intent WHERE id = $1::uuid";
+        let (status, revision) = {
+            let s = backend.store.read().unwrap();
+            let i = &s.intents[int_a].intent;
+            (enum_to_db_str(&i.status).unwrap(), i.revision as i32)
+        };
+        sqlx::query(
+            "UPDATE orb_intent SET status = 'ACTION_FAILED', revision = revision + 1 WHERE id = $1::uuid",
+        )
+        .bind(int_a)
+        .execute(&pg.pool)
+        .await
+        .expect("indexer moves intent");
+        let moved: String = sqlx::query_scalar(read_intent)
+            .bind(int_a)
+            .fetch_one(&pg.pool)
+            .await
+            .expect("read intent");
+        for bump in [0, 1] {
+            backend
+                .store
+                .write()
+                .unwrap()
+                .intents
+                .get_mut(int_a)
+                .unwrap()
+                .intent
+                .revision += bump;
+            pg.sync_from_backend(&backend).await.expect("stale sync");
+            let got: String = sqlx::query_scalar(read_intent)
+                .bind(int_a)
+                .fetch_one(&pg.pool)
+                .await
+                .expect("read intent");
+            assert_eq!(got, moved, "memory revision bump {bump}");
+        }
+        backend
+            .store
+            .write()
+            .unwrap()
+            .intents
+            .get_mut(int_a)
+            .unwrap()
+            .intent
+            .revision -= 1;
+        sqlx::query("UPDATE orb_intent SET status = $2, revision = $3 WHERE id = $1::uuid")
+            .bind(int_a)
+            .bind(status)
+            .bind(revision)
+            .execute(&pg.pool)
+            .await
+            .expect("restore intent");
+
         // Drop in-memory state and recover completely from PostgreSQL
         let proposer_auth = backend.store.read().unwrap().intents[int_a]
             .proposer_auth
@@ -5704,6 +5785,70 @@ mod tests {
         assert!(merged >= 1);
         assert!(backend.store.read().unwrap().treasuries.contains_key(tr_id));
         assert!(backend.store.read().unwrap().orgs.contains_key(other_org));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_hydrate_loads_only_newest_balance_observation() {
+        let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
+            .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
+        let pg = PgStore::connect(&db_url).await.expect("connect pg");
+        pg.ensure_schema().await.expect("apply migrations");
+
+        let org = "00000000-0000-4000-8000-0000000000c1";
+        let tr = "00000000-0000-4000-8000-0000000002c1";
+        let acc = "00000000-0000-4000-8000-0000000003c1";
+        let mut backend = BackendState::empty();
+        backend.pg = Some(pg.clone());
+        backend.seed_org(org, "Org Balance", "2026-12-17T00:00:00Z");
+        backend.seed_treasury(
+            Treasury {
+                id: tr.to_owned(),
+                org_id: org.to_owned(),
+                name: "Balance Treasury".to_owned(),
+                contract: "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ".to_owned(),
+                epoch: format!("0x{}", "c1".repeat(32)),
+                paused: false,
+                created_at: "2026-12-17T00:00:00Z".to_owned(),
+            },
+            vec![],
+            vec![],
+        );
+        backend.seed_account(AccountBinding {
+            id: acc.to_owned(),
+            org_id: org.to_owned(),
+            treasury_id: tr.to_owned(),
+            network: NetworkId::StellarTestnet,
+            address: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ".to_owned(),
+            verified_at: "2026-12-17T00:00:00Z".to_owned(),
+            enabled: true,
+        });
+        pg.sync_from_backend(&backend).await.expect("sync");
+
+        let observe = |height: u32| {
+            sqlx::query(
+                "INSERT INTO orb_balance_observation (id, org_id, treasury_id, account_id, asset, height, block_hash, observed, observed_at) \
+                 VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, 'usdc', $4, $5, $4, now())",
+            )
+            .bind(org)
+            .bind(tr)
+            .bind(acc)
+            .bind(i64::from(height))
+            .bind(format!("0x{height:064x}"))
+            .execute(pg.pool())
+        };
+        observe(1).await.expect("insert observation");
+        let one = pg
+            .hydrate_store(&BackendState::empty())
+            .await
+            .expect("hydrate");
+        observe(2).await.expect("insert observation");
+        observe(3).await.expect("insert observation");
+        let recovered = BackendState::empty();
+        assert_eq!(pg.hydrate_store(&recovered).await.expect("hydrate"), one);
+        let store = recovered.store.read().unwrap();
+        let key = (org.to_owned(), acc.to_owned(), "usdc".to_owned());
+        assert_eq!(store.balances[&key].obs.observed, "3");
     }
 
     #[test]

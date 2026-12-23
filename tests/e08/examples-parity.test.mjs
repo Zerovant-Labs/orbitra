@@ -37,6 +37,18 @@ test("TypeScript example supports offline health, routes, quickstart, and inspec
   assert.equal(quick.mode, "LOCAL");
   assert.equal(quick.status, "COMPLETED");
 
+  assert.equal(quick.verified, true);
+
+  const proposed = await runTsExample(["proposal"]);
+  assert.equal(proposed.verified, true);
+  assert.equal(proposed.gross, "10000000");
+
+  // A receipt paid to someone else is a typed failure, not a success.
+  await assert.rejects(
+    runTsExample([], { ORBITRA_BENEFICIARY: `0x${"34".repeat(20)}` }),
+    (err) => err.code === 1 && JSON.parse(err.stderr.split("\n").find((l) => l.startsWith("{"))).code === "STATE_CONFLICT",
+  );
+
   const inspect = await runTsExample(["inspect"]);
   assert.equal(inspect.command, "inspect");
   assert.equal(inspect.status, "COMPLETED");

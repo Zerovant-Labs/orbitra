@@ -346,10 +346,10 @@ pub type LedgerEntryPage = Page<LedgerEntry>;
 pub type AuditEventPage = Page<AuditEvent>;
 pub type AgentProposalPage = Page<AgentProposal>;
 
-/// `incidents` response: operator cases with an `asOf` freshness stamp (`next` optional per spec).
+/// `incidents` response: recorded incidents with an `asOf` freshness stamp (`next` optional per spec).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IncidentPage {
-    pub items: Vec<Case>,
+    pub items: Vec<Incident>,
     pub next: Option<Text>,
     pub as_of: Time,
 }
@@ -1606,8 +1606,7 @@ impl<T: Transport> Client<T> {
         })
     }
 
-    /// Read-only operator cases (`GET /treasuries/{id}/incidents`, operationId `incidents`).
-    /// Specified, but not served by this release: the API answers 404.
+    /// Read-only incident records (`GET /treasuries/{id}/incidents`, operationId `incidents`).
     pub fn incidents(
         &self,
         req: TreasuryPageRequest,
@@ -3493,33 +3492,24 @@ pub mod json {
         decode_agent_proposal_value(parse(raw)?)
     }
 
-    fn decode_case_state(v: Value) -> Result<CaseState, OrbitraError> {
-        match as_str(v, "state")?.as_str() {
-            "OPEN" => Ok(CaseState::Open),
-            "INVESTIGATING" => Ok(CaseState::Investigating),
-            "RESOLVED" => Ok(CaseState::Resolved),
-            other => Err(OrbitraError::invalid_request(format!(
-                "Invalid CaseState: {other}"
-            ))),
-        }
-    }
-
-    fn decode_case_value(v: Value) -> Result<Case, OrbitraError> {
-        let mut obj = Obj::from_value("Case", v)?;
+    fn decode_incident_value(v: Value) -> Result<Incident, OrbitraError> {
+        let mut obj = Obj::from_value("Incident", v)?;
         let id = as_str(obj.take("id")?, "id")?;
-        let rule = as_str(obj.take("rule")?, "rule")?;
-        let state = decode_case_state(obj.take("state")?)?;
-        let owner_id = as_str(obj.take("ownerId")?, "ownerId")?;
-        let observed_at = as_str(obj.take("observedAt")?, "observedAt")?;
-        let revision = as_u32(obj.take("revision")?, "revision")?;
+        let org_id = as_str(obj.take("orgId")?, "orgId")?;
+        let treasury_id = as_str(obj.take("treasuryId")?, "treasuryId")?;
+        let code = as_str(obj.take("code")?, "code")?;
+        let evidence_id = as_str(obj.take("evidenceId")?, "evidenceId")?;
+        let opened_at = as_str(obj.take("openedAt")?, "openedAt")?;
+        let closed = as_bool(obj.take("closed")?, "closed")?;
         obj.finish()?;
-        Ok(Case {
+        Ok(Incident {
             id,
-            rule,
-            state,
-            owner_id,
-            observed_at,
-            revision,
+            org_id,
+            treasury_id,
+            code,
+            evidence_id,
+            opened_at,
+            closed,
         })
     }
 
@@ -3527,7 +3517,7 @@ pub mod json {
         let mut obj = Obj::from_value("IncidentPage", parse(raw)?)?;
         let items = as_array(obj.take("items")?, "items")?
             .into_iter()
-            .map(decode_case_value)
+            .map(decode_incident_value)
             .collect::<Result<Vec<_>, _>>()?;
         let next = if obj.map.contains_key("next") {
             Some(as_str(obj.take("next")?, "next")?)
@@ -4566,12 +4556,12 @@ mod tests {
     }
 
     #[test]
-    fn incidents_decode_optional_next_and_reject_unknown_state() {
-        let ok = r#"{"items":[{"id":"a","rule":"r","state":"INVESTIGATING","ownerId":"o","observedAt":"t","revision":2}],"asOf":"t"}"#;
+    fn incidents_decode_optional_next_and_reject_unknown_field() {
+        let ok = r#"{"items":[{"id":"a","orgId":"o","treasuryId":"t","code":"c","evidenceId":"e","openedAt":"t","closed":true}],"asOf":"t"}"#;
         let p = json::decode_incident_page(ok).expect("decodes");
-        assert_eq!(p.items[0].state, CaseState::Investigating);
+        assert!(p.items[0].closed);
         assert_eq!(p.next, None);
-        assert!(json::decode_incident_page(&ok.replace("INVESTIGATING", "BOGUS")).is_err());
+        assert!(json::decode_incident_page(&ok.replace("closed", "bogus")).is_err());
         assert!(json::decode_incident_page(&ok.replace(r#","asOf":"t""#, "")).is_err());
     }
 

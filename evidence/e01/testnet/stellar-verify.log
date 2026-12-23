@@ -1,0 +1,82 @@
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+⚠️ `stellar contract optimize` is deprecated and will be removed in future versions of the CLI. Use `stellar contract build --optimize` instead.
+Reading: target/wasm32v1-none/release/orbitra_treasury_policy.wasm (219686 bytes)
+Optimized: target/wasm32v1-none/release/orbitra_treasury_policy.optimized.wasm (118742 bytes)
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+== 1. Upload WASM and deploy TreasuryPolicy on Stellar Testnet ==
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Skipping install because wasm already installed
+Uploaded treasury-policy WASM: 4c321196433fe3b44d36094751b373800c64ba836ebaddde777c13df8c185985
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+CCTP slot reserved, not deployed: CAXGB5F5C5ZEL4OIOURSSOHT4K6WOQG2ZNF2KBUQPM6GK6F5V76TENYY
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Uploading contract WASM…
+ℹ️ Skipping install because wasm already installed
+ℹ️ Deploying contract using wasm hash 4c321196433fe3b44d36094751b373800c64ba836ebaddde777c13df8c185985
+ℹ️ Simulating transaction…
+ℹ️ Signing transaction: b667b9284a87ec667a9434cec2d7bb5c714b9c935aeda1d81d96e35ae79ba380
+🌎 Sending transaction…
+✅ Transaction submitted successfully!
+🔗 https://stellar.expert/explorer/testnet/tx/b667b9284a87ec667a9434cec2d7bb5c714b9c935aeda1d81d96e35ae79ba380
+🔗 https://lab.stellar.org/r/testnet/contract/CAMUPS6RILZ4FQMCZUACSPMG53VNWQNM4B7SRF4ZGMMOF6B72EAXK5LH
+✅ Deployed!
+Deployed TreasuryPolicy contract: CAMUPS6RILZ4FQMCZUACSPMG53VNWQNM4B7SRF4ZGMMOF6B72EAXK5LH
+== 2. Pin active WASM, upgrade to second hash, and rollback on L1 ==
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Simulating transaction…
+ℹ️ Signing transaction: 6114f73107a9d1a5101137b4251d7572aacc3a222e547a0773e63ab8bc74fdd5
+🌎 Sending transaction…
+✅ Transaction submitted successfully!
+🔗 https://stellar.expert/explorer/testnet/tx/6114f73107a9d1a5101137b4251d7572aacc3a222e547a0773e63ab8bc74fdd5
+📅 CAMUPS6RILZ4FQMCZUACSPMG53VNWQNM4B7SRF4ZGMMOF6B72EAXK5LH - Success - Event: WasmPinned (orb1, WasmPinned), wasmHash: "4c321196433fe3b44d36094751b373800c64ba836ebaddde777c13df8c185985"
+null
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+ℹ️ Skipping install because wasm already installed
+== 3. Adversarial L1 FAILED transaction: unauthorized set_pause by outsider ==
+⚠️ settings.dotenv_parent_resolution is not set, so .env files are loaded from parent directories. Unless explicitly set, it will default to false in the next major release. Add it to /Users/integral0830/.config/stellar/config.toml:
+
+  +[settings]
+  +dotenv_parent_resolution = false
+
+❌ error: transaction simulation failed: HostError: Error(Contract, #1)
+Error(Contract, #1): escalating Ok(ScErrorType::Contract) frame-exit to Err
+PASS: unauthorized set_pause rejected at simulation, no L1 transaction (rc=1)
+Record emitted L1 transaction hashes in ORBITRA testnet evidence before unblocking G2-G4.

@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useState } from "react";
 import {
   EMPTY_STATE_COPY,
-  FIXTURE_IDS,
   SCREEN_STATES,
   describeServiceError,
   evaluateInvoiceDecision,
