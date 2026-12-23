@@ -4927,24 +4927,29 @@ pub fn evaluate_policy_predicates(
     if lifetime.saturating_add(held_sum).saturating_add(gross) > exposure {
         reasons.push("EXCEEDS_EXPOSURE_LIMIT".to_owned());
     }
-    if let Some(bal) = s
-        .balances
-        .get(&(
-            t_row.treasury.org_id.clone(),
-            req.account_id.clone(),
-            req.asset.clone(),
-        ))
-        .and_then(|b| parse_canonical_amount(&b.obs.observed).ok())
-    {
-        let (acct_held, _, _) = exposure_for_account(
-            s,
-            &t_row.treasury.org_id,
-            &t_row.treasury.id,
-            &req.account_id,
-            &req.asset,
-        );
-        if bal.saturating_sub(acct_held) < gross {
-            reasons.push("INSUFFICIENT_AVAILABLE_BALANCE".to_owned());
+    // shortcut: a missing observation still passes because nothing writes observations yet;
+    // deny it once the indexer records balances (AUD-18).
+    if let Some(row) = s.balances.get(&(
+        t_row.treasury.org_id.clone(),
+        req.account_id.clone(),
+        req.asset.clone(),
+    )) {
+        let age =
+            parse_rfc3339_utc_seconds(&row.obs.observed_at).map(|at| now_secs.saturating_sub(at));
+        match parse_canonical_amount(&row.obs.observed) {
+            Ok(bal) if age.is_ok_and(|a| a <= STALE_BALANCE_SECS) => {
+                let (acct_held, _, _) = exposure_for_account(
+                    s,
+                    &t_row.treasury.org_id,
+                    &t_row.treasury.id,
+                    &req.account_id,
+                    &req.asset,
+                );
+                if bal.saturating_sub(acct_held) < gross {
+                    reasons.push("INSUFFICIENT_AVAILABLE_BALANCE".to_owned());
+                }
+            }
+            _ => reasons.push("BALANCE_STALE".to_owned()),
         }
     }
     let allowed = reasons.is_empty();

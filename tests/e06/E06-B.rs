@@ -459,7 +459,12 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
         height: "100".to_owned(),
         block_hash: TX_H1.to_owned(),
         observed: "500000000".to_owned(),
-        observed_at: "2026-12-18T12:00:00Z".to_owned(),
+        observed_at: crate::auth::format_utc_rfc3339(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs(),
+        ),
     });
 
     // 3. Create + Activate Policy
@@ -481,7 +486,7 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
                 exposure: "1000000000".to_owned(),
                 fee_cap: "1000000".to_owned(),
                 native_cap: "500000".to_owned(),
-                minimum: "90000000".to_owned(),
+                minimum: "9000000".to_owned(),
                 threshold: 1,
                 approvers: vec![WALLET_ADMIN_A.to_owned()],
             },
@@ -612,6 +617,8 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
     assert_eq!(q_r.status, StatusCode::OK);
     let quote = parse_json!(q_r, Quote);
     assert_eq!(quote.destination_asset, SEPOLIA_USDC_ASSET_ID);
+    // AUD-29: minimum is in 6-decimal message units, (100_000_000 - 100_000 fee) / 10.
+    assert_eq!(quote.minimum, "9990000");
 
     // 6. Create Intent + evaluate -> approve -> reserve -> dispatch -> destination failure -> reclaim
     let i_r = authed_post!(
@@ -640,6 +647,35 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
     );
     assert_eq!(eval_r.status, StatusCode::OK);
     assert!(parse_json!(eval_r, Decision).allowed);
+
+    // AUD-18: a stale balance observation does not authorize.
+    let observe = |observed_at: u64| {
+        backend.seed_balance_observation(BalanceObservation {
+            id: auth.new_uuid(),
+            org_id: ORG_A.to_owned(),
+            treasury_id: treasury_id.clone(),
+            account_id: account.id.clone(),
+            asset: STELLAR_USDC_ASSET_ID.to_owned(),
+            height: "101".to_owned(),
+            block_hash: TX_H1.to_owned(),
+            observed: "500000000".to_owned(),
+            observed_at: crate::auth::format_utc_rfc3339(observed_at),
+        })
+    };
+    observe(auth.now_secs() - crate::treasury::STALE_BALANCE_SECS - 1);
+    let stale_r = authed_post!(
+        addr,
+        &op_a,
+        &format!("/api/v1/intents/{}/evaluate", intent.id),
+        "00000000-0000-4000-8000-100000000099",
+        Confirm {
+            digest: intent.digest.clone(),
+        }
+    );
+    let stale = parse_json!(stale_r, Decision);
+    assert!(!stale.allowed);
+    assert!(stale.reasons.contains(&"BALANCE_STALE".to_owned()));
+    observe(auth.now_secs());
 
     let app_r = authed_post!(
         addr,
@@ -810,18 +846,18 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
         .recovery_claims[0]
         .beneficiary = WALLET_ADMIN_A.to_owned();
 
-    // Reclaim BEFORE 24h timelock (as the claim beneficiary) -> 409 STATE_CONFLICT
-    let early_reclaim = authed_post!(
+    // OrbitraVault lets the beneficiary reclaim a RECOVERABLE claim at once, with no 24h wait.
+    let early_r = send_http(
         addr,
-        &admin_a,
-        &format!("/api/v1/intents/{}/reclaim", intent.id),
-        "00000000-0000-4000-8000-100000000019",
-        Confirm {
-            digest: intent.digest.clone(),
-        }
-    );
-    assert_eq!(early_reclaim.status, StatusCode::CONFLICT);
-    assert_eq!(early_reclaim.error().code, ErrorCode::StateConflict);
+        "GET",
+        &format!("/api/v1/intents/{}/recovery", intent.id),
+        &[("Cookie", &admin_a.cookie)],
+        None,
+    )
+    .await;
+    let early = parse_json!(early_r, Recovery);
+    assert!(early.may_retry && early.may_reclaim);
+    assert_eq!(early.reason, "CLAIM_RECOVERABLE");
 
     // Pause treasury -> retry blocked, reclaim after +24h STILL allowed
     let pause_r = authed_post!(

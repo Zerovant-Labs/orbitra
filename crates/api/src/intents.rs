@@ -35,7 +35,6 @@ use std::collections::BTreeMap;
 
 pub const QUOTE_TTL_SECS: u64 = 60;
 pub const DEFAULT_INTENT_DEADLINE_SECS: u64 = 3_600;
-pub const RECLAIM_TIMELOCK_SECS: u64 = 86_400;
 
 struct RouteQuoteSpec {
     source_network: NetworkId,
@@ -308,7 +307,15 @@ fn build_quote_for_request(
     if spec.fee >= gross {
         return Err(ApiError::invalid_amount(trace_id));
     }
-    let minimum = gross.saturating_sub(spec.fee);
+    let net = gross.saturating_sub(spec.fee);
+    // The contracts compare CCTP and OFT minimums in 6-decimal message units, not 7-decimal source.
+    let minimum = match req.route {
+        RouteId::CctpStellarSepoliaUsdcV1 | RouteId::OftStellarSepoliaOrblzV1 => net / 10,
+        _ => net,
+    };
+    if minimum == 0 {
+        return Err(ApiError::invalid_amount(trace_id));
+    }
     let expires_at = format_utc_rfc3339(now.saturating_add(QUOTE_TTL_SECS));
 
     let snapshot = match s.policies.values().find(|p| {
@@ -2121,13 +2128,13 @@ pub async fn get_receipt(
 }
 
 /// One eligibility rule for GET recovery and both POSTs (F02 vectors): only the claim beneficiary may act
-/// (an admin cannot substitute), the 86_400 s timelock is inclusive, and any broadcast retry/reclaim whose
+/// (an admin cannot substitute), a RECOVERABLE claim is reclaimable at once (OrbitraVault's 24 h delay
+/// applies only to FUNDED claims), and any broadcast retry/reclaim whose
 /// outcome is not yet applied (unknown submission) suppresses every further attempt.
 fn recovery_view(
     s: &BackendStore,
     agg: &IntentAggregate,
     caller: &str,
-    now: u64,
 ) -> (bool, bool, &'static str) {
     let Some(claim) = agg.recovery_claims.iter().find(|c| {
         c.state == ClaimState::Recoverable
@@ -2155,14 +2162,7 @@ fn recovery_view(
         .treasuries
         .get(&agg.intent.treasury_id)
         .is_some_and(|t| t.treasury.paused);
-    let unlocked = agg
-        .funded_at_secs
-        .is_some_and(|t| now >= t.saturating_add(RECLAIM_TIMELOCK_SECS));
-    match (!paused, unlocked) {
-        (_, true) => (!paused, true, "RECLAIM_TIMELOCK_ELAPSED"),
-        (true, false) => (true, false, "ELIGIBLE_FOR_RETRY"),
-        (false, false) => (false, false, "RECLAIM_TIMELOCK_ACTIVE"),
-    }
+    (!paused, true, "CLAIM_RECOVERABLE")
 }
 
 pub async fn get_recovery(
@@ -2174,10 +2174,9 @@ pub async fn get_recovery(
 ) -> Result<Response, ApiError> {
     let session =
         auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
-    let now = auth.now_secs();
     let s = backend.store.read().expect("backend read lock");
     let agg = check_intent_access(&s, &session.user.org_id, intent_id, trace_id)?;
-    let (may_retry, may_reclaim, reason) = recovery_view(&s, agg, &session.user.wallet, now);
+    let (may_retry, may_reclaim, reason) = recovery_view(&s, agg, &session.user.wallet);
     Ok(json_private_response(
         StatusCode::OK,
         &Recovery {
@@ -2250,7 +2249,7 @@ pub async fn retry_intent(
         }
         let view = {
             let agg = check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
-            recovery_view(&s, agg, &ctx.session.user.wallet, now)
+            recovery_view(&s, agg, &ctx.session.user.wallet)
         };
         if view.2 == "SUBMISSION_UNKNOWN" || !view.0 {
             return Err(state_conflict(trace_id));
@@ -2397,7 +2396,7 @@ pub async fn reclaim_intent(
     let prep_id = auth.new_uuid();
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
-        let (treasury_id, quote_id, intent_digest, status, claim_beneficiary, funded_at) = {
+        let (treasury_id, quote_id, intent_digest, status, claim_beneficiary) = {
             let agg = check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
             let claim = agg
                 .recovery_claims
@@ -2413,7 +2412,6 @@ pub async fn reclaim_intent(
                 agg.intent.digest.clone(),
                 agg.intent.status.clone(),
                 claim.beneficiary.clone(),
-                agg.funded_at_secs,
             )
         };
         if body.digest != intent_digest || status != Status::ActionFailed {
@@ -2429,15 +2427,11 @@ pub async fn reclaim_intent(
         }
         let view = {
             let agg = check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
-            recovery_view(&s, agg, &ctx.session.user.wallet, now)
+            recovery_view(&s, agg, &ctx.session.user.wallet)
         };
         if view.2 == "SUBMISSION_UNKNOWN" || !view.1 {
             return Err(state_conflict(trace_id));
         }
-        if !funded_at.is_some_and(|t| now >= t.saturating_add(RECLAIM_TIMELOCK_SECS)) {
-            return Err(state_conflict(trace_id));
-        }
-
         let route = s
             .quotes
             .get(&quote_id)
@@ -3419,7 +3413,7 @@ mod tests {
                             remaining: "99000".to_owned(),
                             state: ClaimState::Recoverable,
                         }],
-                        funded_at_secs: Some(now.saturating_sub(RECLAIM_TIMELOCK_SECS + 10)),
+                        funded_at_secs: Some(now.saturating_sub(86_410)),
                         action_failed: true,
                         last_action_attempt: 0,
                         proposer_auth: None,
