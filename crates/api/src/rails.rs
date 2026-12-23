@@ -1306,6 +1306,56 @@ fn strkey_to_sc_address(raw: &str) -> Option<stellar_xdr::curr::ScAddress> {
     None
 }
 
+/// The policy constructor's `RailSlots` struct. Rails are configured in `cctp,oft,its` order;
+/// a contracttype struct is a symbol-keyed map with its keys sorted.
+fn rail_slots_val(rails: &[String]) -> Option<stellar_xdr::curr::ScVal> {
+    use stellar_xdr::curr::{ContractId, Hash, ScAddress, ScMap, ScMapEntry, ScSymbol, ScVal};
+    if rails.len() > 3 {
+        return None;
+    }
+    let slot = |i: usize| match rails.get(i) {
+        Some(r) => decode_stellar_strkey(r, Some(StellarAddressKind::Contract))
+            .ok()
+            .map(|id| ScVal::Address(ScAddress::Contract(ContractId(Hash(id))))),
+        None => Some(ScVal::Void),
+    };
+    let entries = [("cctp", 0), ("its", 2), ("oft", 1)]
+        .into_iter()
+        .map(|(name, i)| {
+            Some(ScMapEntry {
+                key: ScVal::Symbol(ScSymbol(name.try_into().ok()?)),
+                val: slot(i)?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(ScVal::Map(Some(ScMap(entries.try_into().ok()?))))
+}
+
+#[cfg(test)]
+mod rail_slot_tests {
+    use super::*;
+
+    #[test]
+    fn rail_slots_are_a_sorted_map_with_empty_slots_void() {
+        use stellar_xdr::curr::ScVal;
+        let rail = stellar_strkey::Contract([1; 32]).to_string().to_string();
+        let Some(ScVal::Map(Some(map))) = rail_slots_val(&[rail]) else {
+            panic!("expected a map");
+        };
+        let keys: Vec<String> = map
+            .0
+            .iter()
+            .map(|e| match &e.key {
+                ScVal::Symbol(s) => s.0.to_utf8_string_lossy(),
+                _ => panic!("expected a symbol key"),
+            })
+            .collect();
+        assert_eq!(keys, ["cctp", "its", "oft"]);
+        assert_eq!(map.0[1].val, ScVal::Void);
+        assert_eq!(map.0[2].val, ScVal::Void);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn try_prepare_create_treasury_xdr(
     soroban_rpc_url: &str,
@@ -1335,7 +1385,7 @@ pub async fn try_prepare_create_treasury_xdr(
         || operators.is_empty()
         || operators.len() > 8
         || rails.is_empty()
-        || rails.len() > 8
+        || rails.len() > 3
         || admins[0] != signer
     {
         return None;
@@ -1353,18 +1403,12 @@ pub async fn try_prepare_create_treasury_xdr(
     for o in operators {
         op_vals.push(ScVal::Address(strkey_to_sc_address(o)?));
     }
-    let mut rail_vals = Vec::with_capacity(rails.len());
-    for r in rails {
-        let cid = decode_stellar_strkey(r, Some(StellarAddressKind::Contract)).ok()?;
-        rail_vals.push(ScVal::Address(ScAddress::Contract(
-            stellar_xdr::curr::ContractId(Hash(cid)),
-        )));
-    }
+    let rail_slots = rail_slots_val(rails)?;
     let ctor_args: VecM<ScVal> = vec![
         ScVal::Vec(Some(ScVec(admin_vals.try_into().ok()?))),
         ScVal::Vec(Some(ScVec(op_vals.try_into().ok()?))),
         ScVal::Bytes(ScBytes(epoch.to_vec().try_into().ok()?)),
-        ScVal::Vec(Some(ScVec(rail_vals.try_into().ok()?))),
+        rail_slots,
     ]
     .try_into()
     .ok()?;
