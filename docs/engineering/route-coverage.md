@@ -4,7 +4,7 @@ UI control, SDK or client call, endpoint and handler for each `/app` route, at s
 
 ## Result
 
-- One endpoint has no handler: `GET /api/v1/treasuries/{id}/incidents` (page load of `/app/incidents`, `apps/web/src/incidents.ts:26`). `spec/openapi.yaml` marks it `x-served: false`. The page reports incident status as unknown and has no write control.
+- `GET /api/v1/treasuries/{id}/incidents` is served by `crates/api/src/incidents.rs` (D-061). Assign and resolve are not served, and the page has no write control.
 - Every other call found by the scan has a registered handler.
 - `/app/settlement` has no plan list: the service has no list endpoint. A plan opens by id.
 
@@ -136,7 +136,7 @@ No service call found by this scan.
 
 | Control | At | SDK/client call | Call site | Endpoint | Handler |
 |---|---|---|---|---|---|
-| (page code) | incidents.ts:26 | `listIncidents` | incidents.ts:26 | `GET /api/v1/treasuries/{id}/incidents` | **NOT REGISTERED** |
+| (page code) | incidents.ts:26 | `listIncidents` | incidents.ts:26 | `GET /api/v1/treasuries/{id}/incidents` | `crates/api/src/incidents.rs` |
 
 ## `/app/invoices`
 
