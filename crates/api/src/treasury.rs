@@ -1703,7 +1703,11 @@ pub fn post_ledger(
         derive_scoped_hash(b"ORBITRA/POST/1", &[org_id, treasury_id, leg, evidence_id]);
     let dk = (org_id.to_owned(), posting_key.clone());
     let row_no = s.alloc_row_no();
-    let id = derive_scoped_uuid(b"ORBITRA/ENTRY/1", &[org_id, &posting_key]);
+    // Random, so an exported id cannot be derived from org and intent ids (AUD-07).
+    // Idempotency is carried by the posting key alone.
+    let mut raw = [0u8; 16];
+    getrandom::getrandom(&mut raw).expect("OS CSPRNG unavailable");
+    let id = crate::auth::format_uuid_v4(&raw);
     s.ledger_posting_keys.insert(dk);
     s.ledger.push(LedgerRow {
         row_no,
@@ -5204,4 +5208,35 @@ fn base32_encode(data: &[u8]) -> String {
         out.push(ALPH[((buf << (5 - bits)) & 0x1f) as usize] as char);
     }
     out
+}
+
+#[cfg(test)]
+mod ledger_id_tests {
+    use super::*;
+
+    #[test]
+    fn entry_ids_are_unpredictable_and_reposting_adds_nothing() {
+        let evidence = derive_scoped_hash(b"T", &["e"]);
+        let post = |s: &mut BackendStore| {
+            post_ledger(
+                s,
+                "o",
+                "t",
+                "a",
+                Bucket::Free,
+                Bucket::Held,
+                1,
+                &evidence,
+                "l",
+                "now",
+            )
+            .expect("post")
+        };
+        let (mut a, mut b) = (BackendStore::default(), BackendStore::default());
+        post(&mut a);
+        post(&mut a);
+        post(&mut b);
+        assert_eq!(a.ledger.len(), 1);
+        assert_ne!(a.ledger[0].entry.id, b.ledger[0].entry.id);
+    }
 }

@@ -1364,6 +1364,34 @@ async fn live_pg_e06_d_lifecycle_and_restart_hydration() {
         .await
         .expect("sync to pg before simulated restart");
 
+    // Another instance posted the same key under its own random id: a no-op, not a failed write.
+    crate::treasury::post_ledger(
+        &mut backend.store.write().expect("write"),
+        ORG_A,
+        &treasury_id,
+        STELLAR_USDC_ASSET_ID,
+        orbitra_rail_common::Bucket::Free,
+        orbitra_rail_common::Bucket::Held,
+        1,
+        &crate::treasury::derive_scoped_hash(b"TEST", &["aud07"]),
+        "aud07",
+        "2026-12-18T12:00:00Z",
+    )
+    .expect("post");
+    pg.sync_from_backend(&backend).await.expect("first writer");
+    backend
+        .store
+        .write()
+        .expect("write")
+        .ledger
+        .last_mut()
+        .expect("row")
+        .entry
+        .id = "00000000-0000-4000-8000-a00000000007".to_owned();
+    pg.sync_from_backend(&backend)
+        .await
+        .expect("second writer of one posting key");
+
     drop(backend);
     let (auth2, mut restarted) = seed_auth_and_backend();
     restarted

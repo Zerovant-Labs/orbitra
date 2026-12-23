@@ -2612,7 +2612,7 @@ impl PgStore {
             sqlx::query(
                 "INSERT INTO orb_ledger_entry (id, org_id, treasury_id, asset, debit, credit, amount, evidence_id, posting_key, occurred_at) \
                  VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7::numeric(38,0), $8, $9, $10::timestamptz) \
-                 ON CONFLICT (id) DO NOTHING",
+                 ON CONFLICT DO NOTHING",
             )
             .bind(&le.id)
             .bind(&le.org_id)
@@ -2635,7 +2635,8 @@ impl PgStore {
             let posting_key = ensure_hex32_str(&le.posting_key, b"POSTING_KEY");
             sqlx::query(
                 "INSERT INTO orb_posting_guard (org_id, posting_key, body_hash, entry_id) \
-                 VALUES ($1::uuid, $2, $3, $4::uuid) ON CONFLICT (org_id, posting_key) DO NOTHING",
+                 VALUES ($1::uuid, $2, $3, COALESCE((SELECT id FROM orb_ledger_entry WHERE org_id = $1::uuid AND posting_key = $2), $4::uuid)) \
+                 ON CONFLICT (org_id, posting_key) DO NOTHING",
             )
             .bind(&le.org_id)
             .bind(&posting_key)
