@@ -1,0 +1,23 @@
+/* Workspace sidebar: compact so every entry fits a 720px-high window without scrolling. Layout only. */
+.app-sidebar .nav-group{margin:0}
+.app-sidebar summary.navitem{cursor:pointer;list-style:none}
+.app-sidebar summary.navitem::-webkit-details-marker{display:none}
+.app-sidebar summary.navitem>svg:last-child{margin-left:auto;transition:transform .2s;transform:rotate(-90deg)}
+.app-sidebar details[open]>summary.navitem>svg:last-child{transform:none}
+.app-sidebar details>.navitem:not(summary){margin-left:14px}
+.app-sidebar .sidebar-bottom{display:flex;flex-wrap:wrap;justify-content:space-between}
+.app-sidebar .sidebar-bottom .navitem{justify-content:center;min-width:44px}
+.app-sidebar .sidebar-bottom .navitem.active::before{content:none}
+.app-sidebar .sidebar-bottom .stellar-note{flex-basis:100%;justify-content:center}
+@media(min-width:821px){
+  .app-sidebar{padding:12px}
+  .app-sidebar .brand{margin:0 10px 10px}
+  .app-sidebar .workspace-picker{margin-bottom:8px;padding:7px 9px}
+  .app-sidebar .nav-label{margin:8px 12px 2px}
+  .app-sidebar .navitem{min-height:30px;padding-block:4px;margin:0}
+  .app-sidebar .navitem.active::before{left:-12px;top:6px;bottom:6px}
+  .app-sidebar .sidebar-bottom{padding-top:6px}
+}
+@media(min-width:821px) and (max-height:799px){
+  .app-sidebar .sidebar-bottom .stellar-note{display:none}
+}

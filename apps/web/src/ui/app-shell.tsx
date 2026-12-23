@@ -62,21 +62,34 @@ export interface AppNavItem {
   permission: PermissionGroup;
   /** One line shown on the All features page. */
   desc: string;
+  /** Rendered as an icon link in the sidebar footer instead of a row. */
+  foot?: boolean;
 }
 
-/** Groups with an icon are collapsed in the sidebar and listed in full on the All features page. */
-export const APP_NAV_GROUPS: readonly { label: string; icon?: string; items: readonly AppNavItem[] }[] = [
+/**
+ * `flat` groups are always listed in the sidebar; the others share one open slot, so it never needs to scroll.
+ * Groups with an `icon` are also linked from the Overview strip.
+ */
+export const APP_NAV_GROUPS: readonly {
+  label: string;
+  icon?: string;
+  navIcon?: string;
+  flat?: boolean;
+  items: readonly AppNavItem[];
+}[] = [
   {
     label: "Home",
+    flat: true,
     items: [
       { label: "Overview", href: "/app", permission: "PUBLIC", icon: "grid", desc: "Balances, commitments and items that need action." },
       { label: "All features", href: "/app/features", permission: "PUBLIC", icon: "spark", desc: "Every screen in the workspace, with what it does." },
-      { label: "Onboarding", href: "/app/onboarding", permission: "PUBLIC", icon: "wallet", desc: "Connect a testnet wallet and set up a treasury." },
-      { label: "Settings", href: "/app/settings", permission: "MEMBER", icon: "settings", desc: "Members, session, theme and pause controls." },
+      { label: "Onboarding", href: "/app/onboarding", permission: "PUBLIC", icon: "wallet", desc: "Connect a testnet wallet and set up a treasury.", foot: true },
+      { label: "Settings", href: "/app/settings", permission: "MEMBER", icon: "settings", desc: "Members, session, theme and pause controls.", foot: true },
     ],
   },
   {
     label: "Move money",
+    flat: true,
     items: [
       { label: "Transfers", href: "/app/transfers", permission: "MEMBER", icon: "transfer", desc: "Create and track cross-chain transfer intents." },
       { label: "Approvals", href: "/app/approvals", permission: "HUMAN", icon: "checkcircle", desc: "Review the exact effect of a request, then approve or reject." },
@@ -85,6 +98,7 @@ export const APP_NAV_GROUPS: readonly { label: string; icon?: string; items: rea
   },
   {
     label: "Rules",
+    navIcon: "shield",
     items: [
       { label: "Policies", href: "/app/policies", permission: "MEMBER", icon: "shield", desc: "Spending limits, allowed routes and approval quorums." },
       { label: "Accounts", href: "/app/accounts", permission: "MEMBER", icon: "wallet", desc: "Linked wallets and the age of each balance." },
@@ -93,6 +107,7 @@ export const APP_NAV_GROUPS: readonly { label: string; icon?: string; items: rea
   },
   {
     label: "Records",
+    navIcon: "audit",
     items: [
       { label: "Ledger", href: "/app/ledger", permission: "HUMAN", icon: "ledger", desc: "Movements and fees reconciled per asset." },
       { label: "Audit", href: "/app/audit", permission: "HUMAN", icon: "audit", desc: "Who authorized each change, and when." },
@@ -274,6 +289,41 @@ export function AppFrame({
     "/app/recovery": recoveryCount,
   };
 
+  const isActive = (href: string) =>
+    href === "/app" ? pathname === "/app" : pathname === href || pathname.startsWith(`${href}/`);
+  const navLink = (item: AppNavItem, iconOnly = false) => {
+    const name = iconOnly ? { "aria-label": item.label, title: item.label } : {};
+    if (!canRoleSatisfyPermission(state.role, item.permission)) {
+      return (
+        <span
+          key={item.href}
+          className="navitem disabled"
+          aria-disabled="true"
+          {...(iconOnly ? { role: "img", "aria-label": `${item.label} (not available)` } : {})}
+          title={iconOnly ? `${item.label}: not available to role ${state.role}` : `Not available to role ${state.role}`}
+        >
+          <Icon name={item.icon} />
+          {iconOnly ? null : <span>{item.label}</span>}
+        </span>
+      );
+    }
+    const active = isActive(item.href);
+    const count = counts[item.href];
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        className={`navitem ${active ? "active" : ""}`.trim()}
+        aria-current={active ? "page" : undefined}
+        {...name}
+      >
+        <Icon name={item.icon} />
+        {iconOnly ? null : <span>{item.label}</span>}
+        {count !== undefined ? <span className="count">{count}</span> : null}
+      </Link>
+    );
+  };
+
   const treasuryName = activeTreasury?.name ?? "No treasury";
   const isLocal = state.mode === "LOCAL";
 
@@ -303,65 +353,36 @@ export function AppFrame({
 
         <nav aria-label="Treasury workspace">
           {APP_NAV_GROUPS.map((group) => {
-            const Group = group.icon ? "details" : "div";
-            const holdsPage = group.items.some((i) => pathname === i.href || pathname.startsWith(`${i.href}/`));
+            const Group = group.flat ? "div" : "details";
+            const holdsPage = group.items.some((i) => isActive(i.href));
             return (
-            <Group className="nav-group" key={group.label} {...(group.icon && holdsPage ? { open: true } : {})}>
-              {group.icon ? (
-                <summary className="navitem" style={{ listStyle: "none", cursor: "pointer" }}>
-                  <Icon name={group.icon} />
-                  <span>{group.label}</span>
-                  <span className="count">{group.items.length}</span>
-                  <Icon name="chevron" size={14} />
-                </summary>
-              ) : (
-                <div className="nav-label">{group.label}</div>
-              )}
-              {group.items.map((item) => {
-                const active =
-                  item.href === "/app"
-                    ? pathname === "/app"
-                    : pathname === item.href || pathname.startsWith(`${item.href}/`);
-                const count = counts[item.href];
-                if (!canRoleSatisfyPermission(state.role, item.permission)) {
-                  return (
-                    <span
-                      key={item.href}
-                      className="navitem disabled"
-                      aria-disabled="true"
-                      title={`Not available to role ${state.role}`}
-                    >
-                      <Icon name={item.icon} />
-                      <span>{item.label}</span>
-                    </span>
-                  );
-                }
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`navitem ${active ? "active" : ""}`.trim()}
-                    aria-current={active ? "page" : undefined}
-                  >
-                    <Icon name={item.icon} />
-                    <span>{item.label}</span>
-                    {count !== undefined ? <span className="count">{count}</span> : null}
-                  </Link>
-                );
-              })}
-            </Group>
+              <Group
+                className="nav-group"
+                key={group.label}
+                {...(group.flat ? {} : { name: "app-nav", open: holdsPage || undefined })}
+              >
+                {!group.flat ? (
+                  <summary className="navitem">
+                    <Icon name={group.icon ?? group.navIcon ?? "grid"} />
+                    <span>{group.label}</span>
+                    <Icon name="chevron" size={14} />
+                  </summary>
+                ) : group.label !== "Home" ? (
+                  <div className="nav-label">{group.label}</div>
+                ) : null}
+                {group.items.filter((i) => !i.foot).map((item) => navLink(item))}
+              </Group>
             );
           })}
         </nav>
 
         <div className="sidebar-bottom">
-          <Link href="/docs" className="navitem">
+          {NAV_ITEMS.filter((i) => i.foot).map((item) => navLink(item, true))}
+          <Link href="/docs" className="navitem" aria-label="Documentation" title="Documentation">
             <Icon name="book" />
-            <span>Documentation</span>
           </Link>
-          <Link href="/" className="navitem">
+          <Link href="/" className="navitem" aria-label="Product site" title="Product site">
             <Icon name="home" />
-            <span>Product site</span>
           </Link>
         </div>
       </aside>
