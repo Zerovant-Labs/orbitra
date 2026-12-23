@@ -846,8 +846,8 @@ async fn sync_org(
 }
 
 /// AUD-01: opens a LEDGER_UNBALANCED incident for each bucket the served ledger has overdrawn.
-// shortcut: `free` is skipped (openings are never posted here) and `claim` too (the daemon posts no
-// claim funding debit, so every reclaim would flag). Add each once its debit side is projected.
+// `claim` is funded by the API (`claim` debit, `opening` credit) when it creates the claim.
+// shortcut: `free` is skipped (openings are never posted here). Add it once its debit side is projected.
 // shortcut: a closed incident does not reopen for the same treasury, asset and bucket.
 async fn check_ledger(pool: &PgPool, org_id: &str) -> Result<(), String> {
     let db = |e: sqlx::Error| format!("ledger check failed: {e}");
@@ -866,7 +866,7 @@ async fn check_ledger(pool: &PgPool, org_id: &str) -> Result<(), String> {
            SELECT treasury_id, asset, debit AS bucket, amount FROM orb_ledger_entry WHERE org_id = $1::uuid \
            UNION ALL \
            SELECT treasury_id, asset, credit, -amount FROM orb_ledger_entry WHERE org_id = $1::uuid) legs \
-         WHERE bucket IN ('held', 'transit', 'fees', 'deposit', 'beneficiary', 'discrepancy') \
+         WHERE bucket IN ('held', 'transit', 'fees', 'deposit', 'beneficiary', 'claim', 'discrepancy') \
          GROUP BY treasury_id, asset, bucket HAVING sum(amount) < 0",
     )
     .bind(org_id)
@@ -6353,6 +6353,15 @@ mod tests {
         check_ledger(pg.pool(), org).await.unwrap();
         check_ledger(pg.pool(), org).await.unwrap();
         assert_eq!(incidents().await, 1);
+        // the API funds a claim, the daemon's reclaim drains it: nets to zero
+        post("claim", "opening", h("6")).await;
+        post("beneficiary", "claim", h("7")).await;
+        check_ledger(pg.pool(), org).await.unwrap();
+        assert_eq!(incidents().await, 1);
+        // a reclaim with no funding behind it
+        post("beneficiary", "claim", h("8")).await;
+        check_ledger(pg.pool(), org).await.unwrap();
+        assert_eq!(incidents().await, 2);
     }
 
     #[tokio::test]
