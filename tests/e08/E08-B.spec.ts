@@ -180,7 +180,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Confirm the exact effect and expiry of each request.",
     h1: "Approvals",
     lead: "Confirm the exact effect and expiry of each request.",
-    orderedRegions: ["Pending", "Policy digest", "Signer", "Decision", "History"],
+    orderedRegions: ["Pending", "How approval works", "Active signer", "History"],
     requiredControls: ["Approve", "Reject"],
   },
   {
@@ -210,7 +210,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Inspect who authorized each change and which evidence supports it.",
     h1: "Audit history",
     lead: "Inspect who authorized each change and which evidence supports it.",
-    orderedRegions: ["Export", "Actor", "Time", "Version", "Trace"],
+    orderedRegions: ["Export", "Actor", "About these records", "trace IDs"],
     requiredControls: ["Download audit"],
   },
   {
