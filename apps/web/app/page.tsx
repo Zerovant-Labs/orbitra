@@ -10,7 +10,7 @@ import { Card, Feature, Permissions, RecoveryGraphic, RouteTable } from "../src/
 
 export const metadata: Metadata = {
   title: "One treasury. Multiple chains. Verify every outcome. | Orbitra",
-  description: "Set your spending limits once. Orbitra moves funds between Stellar and Ethereum Sepolia, then confirms what happened on the other side.",
+  description: "Know where every payment went, even when a deposit fails.",
   alternates: { canonical: getCanonicalUrl("/") },
 };
 
@@ -68,17 +68,17 @@ export default function HomePage() {
               </span>
             </h1>
             <p className="hero-lead">
-              Set your spending limits once. Orbitra moves funds between Stellar and Ethereum Sepolia, then confirms what happened on the other side.
+              Know where every payment went, even when a deposit fails.
             </p>
             <div className="hero-buttons">
               <Link href="/app" className="btn primary">
                 Launch testnet app <Icon name="arrow" size={19} />
               </Link>
-              <Link href="/docs" className="btn">
-                <Icon name="book" size={17} /> Explore the docs
-              </Link>
               <Link href="/judge" className="btn">
                 Quick preview
+              </Link>
+              <Link href="/docs" className="btn">
+                <Icon name="book" size={17} /> Explore the docs
               </Link>
             </div>
             <div className="hero-note">
@@ -113,8 +113,8 @@ export default function HomePage() {
             <p>Networks {"\u00b7"} Stellar &amp; Sepolia</p>
           </div>
           <div>
-            <div className="metric" data-count="24" data-suffix="h">24h</div>
-            <p>Delay before eligible vault reclaim</p>
+            <div className="metric" data-count="1">1</div>
+            <p>Resolution per claim: retry or reclaim</p>
           </div>
         </div>
       </section>
@@ -169,36 +169,6 @@ export default function HomePage() {
       </section>
 
       <section className="section rule">
-        <div className="wrap">
-          <div className="section-intro">
-            <div className="eyebrow">Separation of duties</div>
-            <h2>
-              Human-defined policy. Agents propose. Authorized people decide.
-            </h2>
-          </div>
-          <Card className="flush">
-            <Permissions />
-          </Card>
-        </div>
-      </section>
-
-      <section className="section rule">
-        <div className="wrap">
-          <div className="between wraprow section-title">
-            <div>
-              <div className="eyebrow">Routes</div>
-              <h2>Three routes, different assets.</h2>
-              <p>Four one-way routes. Each states which asset moves and whom you are trusting.</p>
-            </div>
-            <Link href="/integrations" className="btn">
-              Explore integrations <Icon name="arrow" />
-            </Link>
-          </div>
-          <RouteTable evidence={evidence} testnet={isTestnet} />
-        </div>
-      </section>
-
-      <section className="section rule">
         <div className="wrap grid g2 recovery-split" style={{ alignItems: "center", gap: 48 }}>
           <div>
             <div className="eyebrow">Recovery boundaries</div>
@@ -217,20 +187,6 @@ export default function HomePage() {
             fee={recoverable.actualFee}
             claim={recoverable.claimRemaining}
           />
-        </div>
-      </section>
-
-      <section className="section rule">
-        <div className="wrap">
-          <div className="section-intro">
-            <div className="eyebrow">Who it is for</div>
-            <h2>For finance teams, fintechs and developers.</h2>
-          </div>
-          <div className="grid g3">
-            <Feature icon="shield" title="Treasury admin" desc="Review policy versions and approve exact intent digests." href="/app/policies" label="Review policies" />
-            <Feature icon="transfer" title="Finance operator" desc="Prepare and sign dispatch transactions after authorization." href="/app/transfers" label="Inspect transfers" />
-            <Feature icon="audit" title="Auditor" desc="Inspect events, evidence, account balances and reconciliation." href="/app/audit" label="Explore audit trail" />
-          </div>
         </div>
       </section>
 
@@ -277,6 +233,54 @@ export default function HomePage() {
               <p className="small">Transaction references appear here once testnet proof is published.</p>
             </Card>
           )}
+        </div>
+      </section>
+
+      <section className="section rule">
+        <div className="wrap">
+          <div className="between wraprow section-title">
+            <div>
+              <div className="eyebrow">Routes</div>
+              <h2>Three routes, different assets.</h2>
+              <p>Four one-way routes. Each states which asset moves and whom you are trusting.</p>
+            </div>
+            <Link href="/integrations" className="btn">
+              Explore integrations <Icon name="arrow" />
+            </Link>
+          </div>
+          <RouteTable evidence={evidence} testnet={isTestnet} />
+        </div>
+      </section>
+
+      <section className="section rule">
+        <div className="wrap">
+          <div className="section-intro">
+            <div className="eyebrow">Separation of duties</div>
+            <h2>
+              Human-defined policy. Agents propose. Authorized people decide.
+            </h2>
+          </div>
+          <p style={{ marginBottom: 18 }}>
+            Trust assumptions: each route depends on its provider (Circle attestation, LayerZero verification and execution, or Axelar verifiers). The
+            contracts are not independently audited. <Link href="/security" className="textlink">Read the security boundaries</Link>.
+          </p>
+          <Card className="flush">
+            <Permissions />
+          </Card>
+        </div>
+      </section>
+
+      <section className="section rule">
+        <div className="wrap">
+          <div className="section-intro">
+            <div className="eyebrow">Who it is for</div>
+            <h2>For finance teams, fintechs and developers.</h2>
+          </div>
+          <div className="grid g3">
+            <Feature icon="shield" title="Treasury admin" desc="Review policy versions and approve exact intent digests." href="/app/policies" label="Review policies" />
+            <Feature icon="transfer" title="Finance operator" desc="Prepare and sign dispatch transactions after authorization." href="/app/transfers" label="Inspect transfers" />
+            <Feature icon="audit" title="Auditor" desc="Inspect events, evidence, account balances and reconciliation." href="/app/audit" label="Explore audit trail" />
+          </div>
         </div>
       </section>
 

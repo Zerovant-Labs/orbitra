@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { FixtureScenario } from "../../docs";
 import { Button, Card, Pill } from "../primitives";
 import { GuidedJourney } from "./guided";
+import { HistoricalProofPanel } from "./proof";
 import { SettlementLab, SettlementReplay } from "./replay";
 
 export function QuickPreview({ scenarios }: { scenarios: readonly FixtureScenario[] }) {
@@ -31,6 +32,7 @@ export function QuickPreview({ scenarios }: { scenarios: readonly FixtureScenari
       </div>
       <div key={run} className="stack">
         <GuidedJourney />
+        <HistoricalProofPanel />
         <SettlementReplay scenarios={scenarios} preview />
         <SettlementLab scenarios={scenarios} />
       </div>
