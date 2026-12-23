@@ -19,6 +19,7 @@ const PUBLIC_ROUTES: readonly PublicRouteConfig[] = [
   { path: "/security", priority: 0.9, changeFrequency: "weekly" },
   { path: "/developers", priority: 0.9, changeFrequency: "weekly" },
   { path: "/demo", priority: 0.9, changeFrequency: "weekly" },
+  { path: "/judge", priority: 0.8, changeFrequency: "weekly" },
   { path: "/docs", priority: 0.9, changeFrequency: "weekly" },
   { path: "/status", priority: 0.6, changeFrequency: "daily" },
   { path: "/about", priority: 0.5, changeFrequency: "monthly" },
