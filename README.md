@@ -278,7 +278,7 @@ Legend: **Contract** = on-chain code in this repo; **API** = route in `crates/ap
 
 ## R4 additions (not released)
 
-R4 code is merged into `main` (PR 39). It is **not released and not independently reviewed**. On testnet only a `TreasuryPolicy` contract was deployed: no rail, Sepolia contract or transfer. Feature results are local or fixture-based. See the [version matrix](docs/VERSIONS.md).
+R4 code is merged into `main` (PR 39). It is **not released and not independently reviewed**. One CCTP round trip between Stellar testnet and Sepolia on 2026-12-23 (source `5567fe0`) ran with new contracts driven by CLI: USDC in both directions, plus a rejected action and reclaim ([record](evidence/e01/testnet/cctp-live.md)). The API, indexer and web app were not in that run, LayerZero and Axelar have no proof for R4, and `config/testnet.manifest.json` still names the R2.1 contracts. Other R4 feature results are local or fixture-based. See the [version matrix](docs/VERSIONS.md).
 
 - **Treasury controls:** governance, weekly and monthly limits and holds, risk sources, exposure, valuation and stress, evidence and access.
 - **Payments:** suppliers and payees, invoices, ERP and batch import, mandates and orders, mandated funding.
