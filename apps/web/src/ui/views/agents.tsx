@@ -42,7 +42,7 @@ export function AgentsView() {
   const [typedAsset, setAsset] = useState("");
   const asset = typedAsset || assetIds[assetKeyForRoute(grantRoute)];
   const [cap, setCap] = useState("10000000");
-  const [target, setTarget] = useState("10000000");
+  const [target, setTarget] = useState("1000000");
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
 
   const scopedDelegations = state.delegations.filter((d) => d.treasuryId === state.activeTreasuryId);
@@ -190,7 +190,7 @@ export function AgentsView() {
                 <input id="ag-beneficiary" placeholder="0x... or G..." value={beneficiary} onChange={(e) => setBeneficiary(e.target.value)} />
               </Field>
               <Field
-                label={`Target destination balance (${activeGrantAssetMeta ? `${activeGrantAssetMeta.decimals} decimals · ${activeGrantAssetMeta.symbol}` : "atomic units"})`}
+                label={`Target destination balance (${activeGrantAssetMeta ? `${activeGrantAssetMeta.destDecimals} decimals · ${activeGrantAssetMeta.symbol}` : "atomic units"})`}
                 htmlFor="ag-target"
               >
                 <input id="ag-target" inputMode="numeric" value={target} onChange={(e) => setTarget(e.target.value)} />
