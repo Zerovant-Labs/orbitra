@@ -29,7 +29,7 @@ export async function loadIncidents(
   } catch (e) {
     const status = (e as { status?: number } | null)?.status;
     if (status === 401 || status === 403) return { kind: "forbidden" };
-    // The API registers no incident handler yet (spec x-served: false).
+    // An older API build registers no incident handler.
     if (status === 404) return { kind: "unserved" };
     return {
       kind: "error",

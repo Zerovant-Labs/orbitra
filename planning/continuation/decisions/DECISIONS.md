@@ -54,3 +54,11 @@ Every task packet cites decision IDs instead of restating them. A change to a de
 - **D-054 (L0) `approve_funding` binds amount, route, expiry and is single-use** (`lib.rs` ≈L348-383).
 - **D-055 (L0) CCTP burn checks.** Allowance reset result checked; pre/post balance delta equals burn amount (`storage.rs` ≈L829-847).
 - **D-056 (L0) Spec reconciles to contract truth.** `transitions.yaml` TR-003/004 pause scope = treasury (plus new per-route/asset pause GOV-05/06); TR-005 revoke must void pending approvals (implemented in contract, not just flag).
+
+## Owner-delegated decisions (23 December 2026)
+
+The owner delegated both decisions below to Claude, and Claude took them on the owner's behalf.
+
+- **D-061 (Claude, delegated by owner) Serve the incident list.** `GET /api/v1/treasuries/{treasuryId}/incidents` is served from `orb_incident` to Admin, Operator and Auditor of the owning organization. `x-served: false` is removed for that operation only; assign and resolve stay unserved. The response item schema changes from `Case` to `Incident`, which matches the stored columns and the web client, and the unimplemented `q` parameter is replaced by `limit`.
+- **D-062 (Claude, delegated by owner) Funding approval stays single-admin.** AUD-34 is an accepted testnet limitation. A quorum or on-chain amount binding needs a new `approve_funding` contract interface and redeployment; revisit before any non-testnet use.
+

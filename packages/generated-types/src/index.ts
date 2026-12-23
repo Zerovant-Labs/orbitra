@@ -24119,7 +24119,7 @@ export interface operations {
         parameters: {
             query?: {
                 cursor?: components["schemas"]["Text"];
-                q?: components["schemas"]["Text"];
+                limit?: number;
             };
             header?: never;
             path: {
@@ -24140,18 +24140,20 @@ export interface operations {
                      *       "items": [
                      *         {
                      *           "id": "00000000-0000-4000-8000-000000000001",
-                     *           "rule": "Fixture",
-                     *           "state": "OPEN",
-                     *           "ownerId": "00000000-0000-4000-8000-000000000001",
-                     *           "observedAt": "2026-12-18T12:00:00Z",
-                     *           "revision": 1
+                     *           "orgId": "00000000-0000-4000-8000-000000000001",
+                     *           "treasuryId": "00000000-0000-4000-8000-000000000001",
+                     *           "code": "LEDGER_UNBALANCED",
+                     *           "evidenceId": "0x1111111111111111111111111111111111111111111111111111111111111111",
+                     *           "openedAt": "2026-12-18T12:00:00Z",
+                     *           "closed": false
                      *         }
                      *       ],
+                     *       "next": "END",
                      *       "asOf": "2026-12-18T12:00:00Z"
                      *     }
                      */
                     "application/json": {
-                        items: components["schemas"]["Case"][];
+                        items: components["schemas"]["Incident"][];
                         next?: components["schemas"]["Text"];
                         asOf: components["schemas"]["Time"];
                     };
