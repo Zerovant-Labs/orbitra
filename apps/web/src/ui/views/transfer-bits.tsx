@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { quoteSecondsLeft } from "../../session";
 import { TIMELINE_LABELS, type ActionGuardResult, type Transition } from "../../client";
 import { SCREEN_STATES, type ScreenStateKey } from "../../client";
 
@@ -232,5 +233,23 @@ export function BackLink({ href, label }: { href: string; label: string }) {
     <Link href={href} className="btn">
       {label}
     </Link>
+  );
+}
+
+/** Dispatch needs an unexpired quote, so both signers see the time left. */
+export function QuoteClock({ expiresAt }: { expiresAt: string | undefined }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const left = quoteSecondsLeft(expiresAt, now);
+  if (left === null) {
+    return <AlertBox title="Quote time unknown" desc="Dispatch must happen within 120 seconds of the quote." />;
+  }
+  return left > 0 ? (
+    <AlertBox title={`Quote expires in ${left} s`} desc="Approve, reserve and dispatch before it expires." />
+  ) : (
+    <AlertBox title="Quote expired" desc="Dispatch will be refused. Cancel this intent and create a new one with a fresh quote." tone="warn" />
   );
 }

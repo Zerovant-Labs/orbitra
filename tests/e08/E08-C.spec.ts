@@ -1443,3 +1443,18 @@ describe("E08-C A83 (SET-16 / SET-07) - directions, isolated claims, interrupted
     assert.equal(session.planSigningResume({ ...base, approvalExpiresAt: null }).action, "BLOCK");
   });
 });
+
+it("stored quotes survive a reload, reject bad entries and report time left", () => {
+  const data = new Map<string, string>();
+  const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+  const quote = { id: "q1", gross: "10000000", expiresAt: "2026-12-22T12:02:00Z" } as never;
+  session.rememberQuote(storage, quote);
+  assert.deepEqual(session.storedQuote(storage, "q1"), quote);
+  data.set("orbitra.quotes", JSON.stringify([{ id: "q2", gross: "1e9", expiresAt: "x" }]));
+  assert.equal(session.storedQuote(storage, "q2"), undefined);
+  data.set("orbitra.quotes", "{");
+  assert.equal(session.storedQuote(storage, "q1"), undefined);
+  assert.equal(session.quoteSecondsLeft("2026-12-22T12:02:00Z", Date.parse("2026-12-22T12:00:00Z")), 120);
+  assert.equal(session.quoteSecondsLeft("2026-12-22T12:02:00Z", Date.parse("2026-12-22T13:00:00Z")), 0);
+  assert.equal(session.quoteSecondsLeft(undefined, 0), null);
+});

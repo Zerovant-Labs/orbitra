@@ -1871,3 +1871,36 @@ export function planSigningResume(input: {
   }
   return { action: "SIGN", queueSubmit: false, reason: "Authorized signer connected; sign once." };
 }
+
+const QUOTE_STORAGE_KEY = "orbitra.quotes";
+type QuoteStore = Pick<Storage, "getItem" | "setItem">;
+
+function readQuotes(storage: QuoteStore | null): Quote[] {
+  try {
+    const list: unknown = JSON.parse(storage?.getItem(QUOTE_STORAGE_KEY) ?? "[]");
+    return Array.isArray(list)
+      ? (list as Quote[]).filter((q) => typeof q?.id === "string" && /^\d+$/.test(q.gross) && typeof q.expiresAt === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The API has no quote read and the Intent record has no amount, so this browser keeps the quotes it created. */
+export function rememberQuote(storage: QuoteStore | null, quote: Quote): void {
+  try {
+    storage?.setItem(QUOTE_STORAGE_KEY, JSON.stringify([quote, ...readQuotes(storage).filter((q) => q.id !== quote.id)].slice(0, 50)));
+  } catch {
+    // Storage full or blocked: the amount is only shown until reload.
+  }
+}
+
+export function storedQuote(storage: QuoteStore | null, id: string): Quote | undefined {
+  return readQuotes(storage).find((q) => q.id === id);
+}
+
+/** Null when the quote is unknown to this browser. */
+export function quoteSecondsLeft(expiresAt: string | undefined, nowMs: number): number | null {
+  const at = expiresAt ? Date.parse(expiresAt) : Number.NaN;
+  return Number.isFinite(at) ? Math.max(0, Math.ceil((at - nowMs) / 1000)) : null;
+}

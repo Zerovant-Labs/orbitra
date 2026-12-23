@@ -24,7 +24,7 @@ import {
   type Payee,
 } from "../../client";
 import { AppFrame } from "../app-shell";
-import { AlertBox, Badge, Card, CardHead, Empty, Field, GuardNotice, Icon, Kv } from "./transfer-bits";
+import { AlertBox, Badge, Card, CardHead, Empty, Field, GuardNotice, Icon, Kv, QuoteClock } from "./transfer-bits";
 
 export function ApprovalsView() {
   const { state, guard, prepareIntentOperation, cancelTransferIntent } = useTreasury();
@@ -150,6 +150,7 @@ export function ApprovalsView() {
                     <div style={{ marginTop: 15 }}>
                       <Kv label="Policy digest"><code>{item.intent.digest}</code></Kv>
                       <Kv label="Deadline (UTC)"><span className="num">{item.intent.deadline}</span></Kv>
+                      <QuoteClock expiresAt={item.quoteExpiresAt} />
                     </div>
                     <div style={{ marginTop: 12 }}>
                       <label htmlFor={`ap-reject-reason-${item.intent.id}`} className="small" style={{ display: "block", marginBottom: 4 }}>

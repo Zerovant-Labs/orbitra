@@ -14,6 +14,8 @@ import {
 } from "react";
 import type { components } from "@orbitra/generated-types";
 import {
+  rememberQuote,
+  storedQuote,
   OrbitraSessionClient,
   SESSION_STORAGE_KEY,
   SessionError,
@@ -906,6 +908,7 @@ export interface IntentBundle {
   asset: string;
   destinationAsset: string;
   sourceGross: string;
+  quoteExpiresAt?: string;
   actualFee: string;
   actualCredit: string;
   claimRemaining: string;
@@ -951,6 +954,10 @@ export interface WorkspaceState {
   lastObservedAt: string;
   /** Result of the last API read. A failed or forbidden section must not look like an empty one. */
   load: { status: "loading" | "ready" | "error"; failed: string[]; forbidden: string[] };
+}
+
+function browserStorage(): Storage | null {
+  return typeof window === "undefined" ? null : window.localStorage;
 }
 
 export const NOT_REPORTED = "Not reported by the service";
@@ -2013,9 +2020,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             proposals: proposals ?? (same ? prev.proposals : []),
             intents: intents
               ? bundles.map((b) => {
-                  const quote = prev.quotes.find((q) => q.id === b.intent.quoteId);
-                  return quote
-                    ? { ...b, route: quote.route, asset: quote.asset, destinationAsset: quote.destinationAsset, sourceGross: quote.gross, beneficiary: quote.beneficiary, action: quote.action }
+                  const quote = prev.quotes.find((q) => q.id === b.intent.quoteId) ?? storedQuote(browserStorage(), b.intent.quoteId);
+                  return quote && quote.treasuryId === b.intent.treasuryId
+                    ? { ...b, quoteExpiresAt: quote.expiresAt, route: quote.route, asset: quote.asset, destinationAsset: quote.destinationAsset, sourceGross: quote.gross, beneficiary: quote.beneficiary, action: quote.action }
                     : b;
                 })
               : same ? prev.intents : [],
@@ -3245,6 +3252,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               beneficiary: beneficiary.trim(),
               action,
             });
+            rememberQuote(browserStorage(), liveQuote);
             setState((prev) => ({
               ...prev,
               quotes: [liveQuote, ...prev.quotes],
@@ -3335,6 +3343,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               asset: quote.asset,
               destinationAsset: quote.destinationAsset,
               sourceGross: quote.gross,
+              quoteExpiresAt: quote.expiresAt,
               actualFee: "0",
               actualCredit: "0",
               claimRemaining: "0",
@@ -3382,6 +3391,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         asset: quote.asset,
         destinationAsset: quote.destinationAsset,
         sourceGross: quote.gross,
+        quoteExpiresAt: quote.expiresAt,
         actualFee: "0",
         actualCredit: "0",
         claimRemaining: "0",
