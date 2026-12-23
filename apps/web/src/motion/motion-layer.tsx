@@ -11,7 +11,7 @@
  *                  (animated when class "show" is added), `<dialog>` (animated when [open] is set).
  *  Chrome          `.pub-header` (gets .is-scrolled), `.pub-header .pub-nav` (entrance, first load only),
  *                  `.pub-links` + `a[aria-current=page]` (hover pill `.nav-hover` is injected),
- *                  `.app-layout`, `.app-sidebar .brand/.workspace-picker/.nav-group/.sidebar-bottom`,
+ *                  `.app-layout` (marks the app: no entrance animation inside it),
  *                  `.sidebar-bottom` receives an injected `.stellar-note`; `.footer`, `.footer-glow`,
  *                  `.footer-wordmark`, `.footer-grid > div`.
  *  Home hero       `.hero-home` containing `.envbar .wrap`, `.hero-copy .eyebrow`, `.hero-title`,
@@ -80,8 +80,8 @@ function innerCanScroll(el: any, dx: number, dy: number) {
 const getMain = () => (document.getElementById("main-content") || document.querySelector("main")) as HTMLElement | null;
 
 /* module-level singletons shared by effects (one MotionLayer is mounted) */
-const S: { lenis: Lenis | null; marquee: any[]; seenHeader: boolean; appSeen: boolean; lastPath: string | null; first: boolean } =
-  { lenis: null, marquee: [], seenHeader: false, appSeen: false, lastPath: null, first: true };
+const S: { lenis: Lenis | null; marquee: any[]; seenHeader: boolean; lastPath: string | null; first: boolean } =
+  { lenis: null, marquee: [], seenHeader: false, lastPath: null, first: true };
 
 export function MotionLayer() {
   const pathname = usePathname();
@@ -318,8 +318,9 @@ export function MotionLayer() {
 
     function enterPage() {
       const main = getMain(); if (!main) return;
+      // The app is a working tool: no entrance animation or progress bar there, only CSS state transitions.
+      if (document.querySelector(".app-layout")) return;
       G.fromTo(bar, { scaleX: 0, opacity: 1 }, { scaleX: 1, duration: 0.7, ease: "power2.inOut", onComplete: () => { G.to(bar, { opacity: 0, duration: 0.3 }); } });
-      const isApp = !!document.querySelector(".app-layout");
       const header = document.querySelector(".pub-header .pub-nav");
       if (header && !S.seenHeader) { G.from(header, { y: -24, opacity: 0, duration: 0.75, ease: EASE }); S.seenHeader = true; }
 
@@ -349,13 +350,6 @@ export function MotionLayer() {
         if (sp) tl.from(sp.words, { yPercent: 110, duration: 0.83, stagger: 0.04 }, 0.08); else if (h1) tl.from(h1, { y: 24, opacity: 0, duration: 0.68 }, 0.08);
         tl.from(sub.querySelectorAll(":scope .wrap > p,:scope .hero-buttons"), { y: 18, opacity: 0, duration: 0.68, stagger: 0.08 }, 0.35);
       }
-
-      if (isApp) {
-        const tl = G.timeline({ defaults: { ease: EASE } });
-        if (!S.appSeen) { tl.from(".app-sidebar .brand,.app-sidebar .workspace-picker,.app-sidebar .nav-group,.app-sidebar .sidebar-bottom", { x: -18, opacity: 0, duration: 0.6, stagger: 0.05 }, 0); S.appSeen = true; }
-        tl.from(main.querySelectorAll(".app-headerline,.app-head > div"), { y: 16, opacity: 0, duration: 0.6, stagger: 0.06 }, 0);
-        main.querySelectorAll<HTMLElement>(".app-stat .metric").forEach((m, i) => countUp(m, 0.25 + i * 0.06));
-      } else S.appSeen = false;
 
       const docs = main.querySelector(".docs-layout");
       if (docs) {
@@ -395,7 +389,6 @@ export function MotionLayer() {
       main.querySelectorAll(".feature-card .iconbox").forEach((ib) => G.from(ib, { scale: 0.4, opacity: 0, duration: 0.83, ease: EASE, ...st(ib, { delay: 0.15 }) }));
 
       new Set(main.querySelectorAll(".feature-card .iconbox svg path,.hero-sub ~ .wrap .iconbox svg path")).forEach((p) => {
-        if (p.closest(".app-layout")) return;
         G.from(p, { drawSVG: "0% 0%", duration: 1.05, ease: "power2.inOut", ...st(p, { delay: 0.25 }) } as any);
       });
       main.querySelectorAll("table").forEach((tb) => { const dots = tb.querySelectorAll(".checkdot"); if (dots.length) G.from(dots, { scale: 0, duration: 0.6, stagger: 0.09, ease: EASE, ...st(tb, { delay: 0.45 }) }); });
@@ -429,7 +422,7 @@ export function MotionLayer() {
 
     function enterLight() {
       const main = getMain();
-      if (main) G.from(main.querySelectorAll(".app-content > *:not(.app-head):not(.app-headerline), .page-block > *"), { opacity: 0.4, duration: 0.45, ease: "power2.out", stagger: 0.02, clearProps: "opacity" });
+      if (main) G.from(main.querySelectorAll(".page-block > *"), { opacity: 0.4, duration: 0.45, ease: "power2.out", stagger: 0.02, clearProps: "opacity" });
     }
 
     function spotZone(zone: HTMLElement | null, texts: Iterable<HTMLElement>, on: (el: any, t: string, f: any) => void) {
@@ -574,7 +567,7 @@ export function MotionLayer() {
       G.ticker.remove(tick);
       lenis && lenis.destroy();
       if ((window as any).__lenis === lenis) delete (window as any).__lenis;
-      S.lenis = null; S.first = true; S.lastPath = null; S.seenHeader = false; S.appSeen = false;
+      S.lenis = null; S.first = true; S.lastPath = null; S.seenHeader = false;
       document.querySelectorAll(".nav-hover,.zone-glow").forEach((n) => n.remove());
     };
   }, []);
