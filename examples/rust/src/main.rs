@@ -5,15 +5,17 @@ use std::time::Duration;
 
 use orbitra_sdk::poll::{poll_intent, PollOptions, PollRuntime, PollStopReason};
 use orbitra_sdk::{
-    Action, Client, CreateIntentRequest, HttpMethod, HttpRequest, HttpResponse, IntentPageRequest,
-    IntentRequest, MutationHeaders, NewIntent, OrbitraError, PageQuery, QuoteRequest,
-    ReceiptOutcome, RequestQuote, RouteId, Transport,
+    Action, Client, CreateIntentRequest, Error, ErrorCode, HttpMethod, HttpRequest, HttpResponse,
+    IntentPageRequest, IntentRequest, MutationHeaders, NewIntent, OrbitraError, PageQuery,
+    PlanRequest, ProposeRequest, QuoteRequest, ReceiptOutcome, RequestQuote, RouteId, Status,
+    Transport,
 };
 
 const UUID_ORG: &str = "00000000-0000-4000-8000-000000000001";
 const UUID_TREASURY: &str = "00000000-0000-4000-8000-000000000001";
 const UUID_ACCOUNT: &str = "00000000-0000-4000-8000-000000000001";
 const UUID_POLICY: &str = "00000000-0000-4000-8000-000000000001";
+const UUID_DELEGATION: &str = "00000000-0000-4000-8000-000000000001";
 const UUID_AGENT: &str = "00000000-0000-4000-8000-000000000010";
 const UUID_QUOTE: &str = "00000000-0000-4000-8000-000000000001";
 const UUID_INTENT: &str = "00000000-0000-4000-8000-000000000777";
@@ -66,6 +68,19 @@ impl Transport for LocalQuickstartTransport {
                 headers,
                 body: format!(
                     "{{\"id\":\"{UUID_QUOTE}\",\"orgId\":\"{UUID_ORG}\",\"treasuryId\":\"{UUID_TREASURY}\",\"accountId\":\"{UUID_ACCOUNT}\",\"route\":\"cctp-stellar-sepolia-usdc-v1\",\"asset\":\"{STELLAR_USDC}\",\"gross\":\"10000000\",\"beneficiary\":\"{SEPOLIA_BEN}\",\"action\":\"REFERENCE_DEPOSIT\",\"destinationAsset\":\"{SEPOLIA_USDC}\",\"fee\":\"5000\",\"feeCap\":\"10000\",\"nativeAsset\":\"stellar:testnet/native\",\"nativeCap\":\"100000\",\"minimum\":\"990000\",\"expiresAt\":\"2026-12-18T12:15:00Z\",\"snapshot\":\"fixture-snapshot-r21\"}}"
+                ),
+            });
+        }
+        if req.method == HttpMethod::Post
+            && req.url.ends_with(&format!(
+                "/api/v1/treasuries/{UUID_TREASURY}/agent-proposals"
+            ))
+        {
+            return Ok(HttpResponse {
+                status: 201,
+                headers,
+                body: format!(
+                    "{{\"id\":\"{UUID_QUOTE}\",\"orgId\":\"{UUID_ORG}\",\"treasuryId\":\"{UUID_TREASURY}\",\"delegationId\":\"{UUID_DELEGATION}\",\"quoteId\":\"{UUID_QUOTE}\",\"reason\":\"Fixture deficit\",\"snapshot\":\"{HASH_SPEC}\",\"target\":\"10000000\",\"createdAt\":\"2026-12-18T12:00:00Z\"}}"
                 ),
             });
         }
@@ -338,7 +353,7 @@ fn serde_route_str(route: &RouteId) -> &'static str {
     }
 }
 
-fn run_quickstart() -> Result<(), OrbitraError> {
+fn run_quickstart(proposed: bool) -> Result<(), OrbitraError> {
     let (base_url, transport, is_live) = build_transport_and_base_url(0, UUID_INTENT)?;
     let csrf = env_opt("ORBITRA_CSRF_TOKEN").unwrap_or_else(|| CSRF_TOKEN.to_owned());
     let client = Client::new(base_url.clone(), &transport)?.with_csrf(csrf);
@@ -402,21 +417,57 @@ fn run_quickstart() -> Result<(), OrbitraError> {
         )
     };
 
-    let quote = client.quote(RequestQuote {
-        headers: MutationHeaders {
-            idempotency_key: Some(quote_idem),
-            csrf: None,
-        },
-        body: QuoteRequest {
+    // `proposal`: an agent delegation asks the service for the amount; its quote feeds the intent.
+    let (quote_id, gross, limits) = if proposed {
+        let delegation_id = match env_opt("ORBITRA_DELEGATION_ID") {
+            Some(id) => id,
+            None if !is_live => UUID_DELEGATION.to_owned(),
+            None => {
+                return Err(OrbitraError::invalid_request(
+                    "Set ORBITRA_DELEGATION_ID to run a live proposal",
+                ))
+            }
+        };
+        let proposal = client.propose(ProposeRequest {
             treasury_id: treasury_id.clone(),
-            account_id,
-            route: RouteId::CctpStellarSepoliaUsdcV1,
-            asset: STELLAR_USDC.to_owned(),
-            gross: "10000000".to_owned(),
-            beneficiary,
-            action: Action::ReferenceDeposit,
-        },
-    })?;
+            headers: MutationHeaders {
+                idempotency_key: Some(quote_idem),
+                csrf: None,
+            },
+            body: PlanRequest {
+                delegation_id,
+                account_id,
+                beneficiary: beneficiary.clone(),
+                target: "10000000".to_owned(),
+            },
+        })?;
+        (
+            proposal.body.quote_id.clone(),
+            proposal.body.target.clone(),
+            None,
+        )
+    } else {
+        let quote = client.quote(RequestQuote {
+            headers: MutationHeaders {
+                idempotency_key: Some(quote_idem),
+                csrf: None,
+            },
+            body: QuoteRequest {
+                treasury_id: treasury_id.clone(),
+                account_id,
+                route: RouteId::CctpStellarSepoliaUsdcV1,
+                asset: STELLAR_USDC.to_owned(),
+                gross: "10000000".to_owned(),
+                beneficiary: beneficiary.clone(),
+                action: Action::ReferenceDeposit,
+            },
+        })?;
+        (
+            quote.id.clone(),
+            quote.gross.clone(),
+            Some((quote.minimum.clone(), quote.fee_cap.clone())),
+        )
+    };
 
     let intent = client.create_intent(CreateIntentRequest {
         treasury_id,
@@ -425,7 +476,7 @@ fn run_quickstart() -> Result<(), OrbitraError> {
             csrf: None,
         },
         body: NewIntent {
-            quote_id: quote.id.clone(),
+            quote_id,
             policy_id,
             nonce: intent_nonce,
         },
@@ -468,17 +519,45 @@ fn run_quickstart() -> Result<(), OrbitraError> {
         _ => return Err(OrbitraError::invalid_request("Missing finalized receipt")),
     };
 
+    // A receipt counts only if it matches what this caller asked for. A proposal returns no quote,
+    // so the fee cap and minimum are checked on the quoted path only.
+    let atoms = |v: &str| v.parse::<u128>().ok();
+    let within_limits = limits.is_none_or(|(minimum, fee_cap)| {
+        matches!(
+            (atoms(&receipt.actual), atoms(&minimum), atoms(&receipt.fee), atoms(&fee_cap)),
+            (Some(actual), Some(min), Some(fee), Some(cap)) if actual >= min && fee <= cap
+        )
+    });
+    let verified = final_intent.status == Status::Completed
+        && receipt.intent_id == final_intent.id
+        && receipt.asset == SEPOLIA_USDC
+        && receipt.beneficiary.eq_ignore_ascii_case(&beneficiary)
+        && within_limits;
+    if !verified {
+        return Err(OrbitraError {
+            status: 409,
+            error: Error {
+                code: ErrorCode::StateConflict,
+                message: format!(
+                    "Receipt does not verify; intent is {}.",
+                    status_label(final_intent.status.clone())
+                ),
+                next_step: format!("Run inspect {} before retrying.", final_intent.id),
+                retryable: false,
+                trace_id: UUID_ORG.to_owned(),
+            },
+            retry_after_secs: None,
+        });
+    }
+
     println!(
-        "{{\"mode\":\"{:?}\",\"readyStatus\":{},\"intentId\":\"{}\",\"status\":\"{}\",\"asset\":\"{}\",\"gross\":\"{}\",\"actual\":\"{}\",\"fee\":\"{}\",\"beneficiary\":\"{}\"}}",
+        "{{\"verified\":true,\"mode\":\"{:?}\",\"readyStatus\":{},\"intentId\":\"{}\",\"status\":\"{}\",\"asset\":\"{}\",\"gross\":\"{}\",\"actual\":\"{}\",\"fee\":\"{}\",\"beneficiary\":\"{}\"}}",
         caps.mode,
         ready.status(),
         final_intent.id,
-        match final_intent.status {
-            orbitra_sdk::Status::Completed => "COMPLETED",
-            _ => "OTHER",
-        },
+        status_label(final_intent.status.clone()),
         receipt.asset,
-        quote.gross,
+        gross,
         receipt.actual,
         receipt.fee,
         receipt.beneficiary
@@ -537,7 +616,8 @@ fn run_inspect(intent_id: &str) -> Result<(), OrbitraError> {
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let outcome = match args.next().as_deref() {
-        None | Some("quickstart") => run_quickstart(),
+        None | Some("quickstart") => run_quickstart(false),
+        Some("proposal") => run_quickstart(true),
         Some("health") | Some("--health") => run_health(),
         Some("routes") | Some("--routes") => run_routes(),
         Some("inspect") | Some("--inspect") => {
@@ -551,7 +631,11 @@ fn main() -> ExitCode {
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("{:?}: {}", err.error.code, err.error.message);
+            // Typed failure: branch on `code` and `retryable`, never on the message text.
+            eprintln!(
+                "{:?}: {} (retryable={}, next: {})",
+                err.error.code, err.error.message, err.error.retryable, err.error.next_step
+            );
             ExitCode::FAILURE
         }
     }
@@ -567,7 +651,12 @@ mod tests {
     fn quickstart_health_routes_and_inspect_run_cleanly_on_local_transport() {
         run_health().expect("health example flow must succeed on local transport");
         run_routes().expect("routes example flow must succeed on local transport");
-        run_quickstart().expect("quickstart example flow must succeed on local transport");
+        run_quickstart(false).expect("quickstart example flow must succeed on local transport");
+        run_quickstart(true).expect("proposal example flow must succeed on local transport");
+        std::env::set_var("ORBITRA_BENEFICIARY", format!("0x{}", "34".repeat(20)));
+        let err = run_quickstart(false).expect_err("receipt paid to someone else must fail");
+        std::env::remove_var("ORBITRA_BENEFICIARY");
+        assert_eq!(err.error.code, ErrorCode::StateConflict);
         run_inspect(UUID_INTENT).expect("inspect example flow must succeed on local transport");
     }
 

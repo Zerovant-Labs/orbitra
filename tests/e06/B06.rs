@@ -247,3 +247,32 @@ async fn live_pg_b06_action_outcome() {
     assert_eq!(read.body["legs"][0]["state"], "REJECTED");
     assert_eq!(read.body["legs"][0]["amount"], "100");
 }
+
+// Same vector as apps/web/test/split-vector.test.mjs.
+#[test]
+fn split_5_4_shared_vector() {
+    let v: serde_json::Value =
+        serde_json::from_str(include_str!("../../spec/fixtures/split-5_4.json")).unwrap();
+    let atoms = |x: &serde_json::Value| x.as_str().unwrap().parse::<u128>().unwrap();
+    let legs: Vec<orbitra_settlement::ledger::Leg> = v["legs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .map(|(i, l)| orbitra_settlement::ledger::Leg {
+            recipient: format!("0x{:040x}", i + 1),
+            network: "eip155:11155111".to_owned(),
+            amount: orbitra_settlement::ledger::LegAmount::Bps(l["bps"].as_u64().unwrap() as u32),
+        })
+        .collect();
+    let want: Vec<u128> = v["legs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| atoms(&l["amount"]))
+        .collect();
+    assert_eq!(
+        orbitra_settlement::ledger::allocate_legs(atoms(&v["net"]), &legs).unwrap(),
+        want
+    );
+}
