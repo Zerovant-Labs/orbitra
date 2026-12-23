@@ -32,3 +32,11 @@ test("write views send no fixture asset identifiers", async () => {
     assert.match(src, /useAssetIds\(\)/);
   }
 });
+
+test("the agent target is labelled in destination units, as propose_plan reads it", async () => {
+  const view = await readFile(new URL("../../apps/web/src/ui/views/agents.tsx", import.meta.url), "utf8");
+  const label = view.split("\n").find((l) => l.includes("Target destination balance"));
+  assert.match(label ?? "", /destDecimals/);
+  assert.doesNotMatch(label ?? "", /\.decimals/);
+  assert.match(view, /useState\("1000000"\)/); // 1 unit at 6 destination decimals
+});
