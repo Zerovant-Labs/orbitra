@@ -90,6 +90,79 @@ function Cluster({ x }: { x: number }) {
   );
 }
 
+/* One payment, four stages, on an 8s loop: send, verify, credit, record. */
+const LOOP = "8s";
+const STAGES = ["Send on Stellar", "Verify message", "Credit on Sepolia", "Record evidence"];
+/* Signer nodes around the active rail: they light one after another during "verify". */
+const SIGNERS: [number, number][] = [[-52, -22], [-60, 14], [52, -22], [60, 14]];
+const INDEX_X = 514;
+const INDEX_Y = 290;
+
+/** Visible only between two points of the loop. */
+function During({ from, to, peak = 1 }: { from: number; to: number; peak?: number }) {
+  const keys = from === 0 ? `0;${to};1` : to === 1 ? `0;${from};1` : `0;${from};${to};1`;
+  const values = from === 0 ? `${peak};0;0` : to === 1 ? `0;${peak};${peak}` : `0;${peak};0;0`;
+  return <animate attributeName="opacity" calcMode="discrete" dur={LOOP} repeatCount="indefinite" keyTimes={keys} values={values} />;
+}
+
+function Ripple({ y, at }: { y: number; at: number }) {
+  return (
+    <circle className="ripple" cx="270" cy={y} r="32" opacity="0">
+      <animate attributeName="r" dur={LOOP} repeatCount="indefinite" keyTimes={`0;${at};${at + 0.2};1`} values="32;32;58;58" />
+      <animate attributeName="opacity" dur={LOOP} repeatCount="indefinite" keyTimes={`0;${at};${at + 0.02};${at + 0.2};1`} values="0;0;.9;0;0" />
+    </circle>
+  );
+}
+
+function Live({ x, d, token }: { x: number; d: string; token: string }) {
+  const observe = `M270 ${SOURCE_Y} C420 ${SOURCE_Y + 20} ${INDEX_X} 160 ${INDEX_X} ${INDEX_Y} C${INDEX_X} 350 420 ${DEST_Y - 10} 270 ${DEST_Y}`;
+  return (
+    <g className="live">
+      <Ripple y={SOURCE_Y} at={0} />
+      <Ripple y={DEST_Y} at={0.72} />
+      <path className="observe" d={observe} />
+      <g transform={`translate(${INDEX_X} ${INDEX_Y})`}>
+        <rect className="indexer" x="-9" y="-9" width="18" height="18" rx="4" />
+        <circle className="indexer-led" r="3.5" opacity=".25">
+          <During from={0.75} to={1} />
+        </circle>
+        <text className="live-label" textAnchor="middle" y="23">Indexer</text>
+      </g>
+      {[`${SOURCE_Y}`, `${DEST_Y}`].map((y, i) => (
+        <circle key={y} className="report" r="3" opacity="0">
+          <During from={0.75} to={1} />
+          <animateMotion dur={LOOP} repeatCount="indefinite" calcMode="linear" keyTimes="0;.75;1" keyPoints={i ? "1;1;.5" : "0;0;.5"} path={observe} />
+        </circle>
+      ))}
+      {SIGNERS.map(([dx, dy], i) => (
+        <g key={i}>
+          <path className="signer-link" d={`M${x} 230L${x + dx} ${230 + dy}`} />
+          <circle className="signer" cx={x + dx} cy={230 + dy} r="5" />
+          <circle className="signer-on" cx={x + dx} cy={230 + dy} r="5" opacity="0">
+            <During from={0.27 + i * 0.05} to={0.72} />
+          </circle>
+        </g>
+      ))}
+      <g opacity="1">
+        <During from={0} to={0.75} />
+        {[0.035, 0.018, 0].map((lag) => (
+          <g key={lag} className={lag ? "token trail" : "token"} opacity={lag ? 0.35 : 1}>
+            <circle r={lag ? 6 : 11} />
+            {lag ? null : <text dy="3.8">{token}</text>}
+            <animateMotion dur={LOOP} repeatCount="indefinite" calcMode="linear" keyTimes={`0;${lag};${0.25 + lag};${0.5 + lag};${0.73 + lag};1`} keyPoints="0;0;.5;.5;1;1" path={d} />
+          </g>
+        ))}
+      </g>
+      {STAGES.map((label, i) => (
+        <text key={label} className="live-stage" x="270" y="14" textAnchor="middle" opacity="0">
+          <During from={i / 4} to={(i + 1) / 4} />
+          {`${i + 1}/4 ${label}`}
+        </text>
+      ))}
+    </g>
+  );
+}
+
 export function BridgeArt({ token, active }: { token: string; active: number }) {
   return (
     <svg className="bridge-art" viewBox="0 0 540 540" aria-hidden="true" focusable="false">
@@ -112,15 +185,7 @@ export function BridgeArt({ token, active }: { token: string; active: number }) 
         <Cluster key={x} x={x} />
       ))}
       <path className="back" d={`M270 ${DEST_Y} L472 ${DEST_Y}`} />
-      <g className="particles">
-        {[0, 1, 2].map((i) => (
-          <g key={`${active}-${i}`} className="token">
-            <circle r="11" />
-            <text dy="3.8">{token}</text>
-            <animateMotion dur="4.8s" begin={`${-i * 1.6}s`} repeatCount="indefinite" path={route(RAIL_X[active])} />
-          </g>
-        ))}
-      </g>
+      <Live x={RAIL_X[active]} d={route(RAIL_X[active])} token={token} />
     </svg>
   );
 }

@@ -131,3 +131,16 @@ html[data-theme] .hero .trace-foot {
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
+
+/* The running payment in the hero trace. */
+.bridge-art .ripple{stroke:var(--primary);stroke-width:1.5}
+.bridge-art .observe{stroke:var(--line3);stroke-width:1.2;stroke-dasharray:1 6;stroke-linecap:round}
+.bridge-art .indexer{fill:var(--bg-elev);stroke:var(--line3)}
+.bridge-art .indexer-led,.bridge-art .report{fill:var(--success)}
+.bridge-art .signer-link{stroke:var(--line3);stroke-dasharray:2 4}
+.bridge-art .signer{fill:var(--bg-elev);stroke:var(--line3);stroke-width:1.5}
+.bridge-art .signer-on{fill:var(--primary)}
+.bridge-art .trail circle{fill:var(--primary)}
+.bridge-art :is(.live-label,.live-stage){fill:var(--muted);stroke:none;font-size:11px;font-weight:600}
+.bridge-art .live-stage{fill:var(--primary);font-size:12px}
+@media(prefers-reduced-motion:reduce){.bridge-art .live :is(.ripple,.report,.token,.live-stage){display:none}}
