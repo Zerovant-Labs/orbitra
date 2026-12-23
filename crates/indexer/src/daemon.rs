@@ -841,6 +841,7 @@ async fn sync_org(
         }
     }
 
+    record_preparation_txs(pool, http, cfg, org_id, report).await?;
     observe_governance_proposals(pool, http, cfg, org_id, report).await?;
 
     // F2 / AUD-004: Independently observe typed preparations (never gated on prep.closed).
@@ -1276,7 +1277,8 @@ async fn observe_balances(
         let mut tx = begin_runtime_tx(pool, org_id).await?;
         sqlx::query(
             "INSERT INTO orb_balance_observation (id, org_id, treasury_id, account_id, asset, height, block_hash, observed, observed_at) \
-             VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, $4, ($5::text)::numeric(38,0), $6, ($7::text)::numeric(38,0), now())",
+             VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, $4, ($5::text)::numeric(38,0), $6, ($7::text)::numeric(38,0), now()) \
+             ON CONFLICT (org_id, account_id, asset, height, block_hash) DO UPDATE SET observed_at = excluded.observed_at",
         )
         .bind(org_id)
         .bind(&treasury_id)
@@ -1584,6 +1586,49 @@ async fn observe_governance_proposals(
             report.jobs_settled += 1;
         } else {
             report.jobs_requeued += 1;
+        }
+    }
+    Ok(())
+}
+
+/// Records the closed ledger of each applied Stellar preparation. Without that row the governance and
+/// limits views cannot say at which ledger a fact was true.
+// shortcut: 16 per cycle and only the last 7 days (RPC history); older ones stay LEDGER_NOT_RECORDED.
+async fn record_preparation_txs(
+    pool: &PgPool,
+    http: &reqwest::Client,
+    cfg: &DaemonConfig,
+    org_id: &str,
+    report: &mut DaemonCycleReport,
+) -> Result<(), String> {
+    let db = |e: sqlx::Error| format!("record preparation transactions failed: {e}");
+    let mut tx = begin_runtime_tx(pool, org_id).await?;
+    let hashes: Vec<String> = sqlx::query_scalar(
+        "SELECT p.tx_hash FROM orb_preparation p \
+         WHERE p.org_id = $1::uuid AND p.network = 'stellar:testnet' AND p.projection_state = 'APPLIED' \
+           AND p.tx_hash IS NOT NULL AND p.updated_at > now() - interval '7 days' \
+           AND NOT EXISTS (SELECT 1 FROM orb_chain_transaction t \
+             WHERE t.org_id = p.org_id AND t.network = p.network AND t.tx_hash = p.tx_hash) \
+         ORDER BY random() LIMIT 16",
+    )
+    .bind(org_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db)?;
+    tx.commit().await.map_err(db)?;
+
+    for hash in hashes {
+        match finalized_stellar_tx(http, cfg, org_id, &hash).await {
+            Ok(t) => {
+                let mut tx = begin_runtime_tx(pool, org_id).await?;
+                store_chain_tx(&mut tx, &t).await?;
+                tx.commit().await.map_err(db)?;
+                report.facts_persisted += 1;
+            }
+            Err(err) => eprintln!(
+                "orbitra-indexer preparation ledger unread org={org_id} err={}",
+                redact_error_detail(&err)
+            ),
         }
     }
     Ok(())
@@ -8642,6 +8687,19 @@ mod tests {
             obs_text(&pool, &c, "SELECT count(*)::text FROM orb_balance_observation WHERE org_id = $1::uuid AND asset LIKE 'stellar:%' AND observed = 25000000").await,
             "1"
         );
+        // Past the refresh interval, the same finalized block renews the row instead of colliding.
+        const AGE: &str = "SELECT string_agg(concat_ws(' ', id, observed_at > now() - interval '1 minute'), ',' ORDER BY row_no) FROM orb_balance_observation WHERE org_id = $1::uuid AND asset LIKE 'stellar:%' AND observed = 25000000";
+        sqlx::raw_sql("UPDATE orb_balance_observation SET observed_at = now() - interval '1 hour'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let old = obs_text(&pool, &c, AGE).await;
+        assert!(old.ends_with(" f"), "{old}");
+        obs_cycle(&pool, &c, ObsWorld::of(&c)).await;
+        assert_eq!(
+            obs_text(&pool, &c, AGE).await,
+            format!("{}t", old.trim_end_matches('f'))
+        );
     }
 
     #[tokio::test]
@@ -9404,6 +9462,28 @@ mod tests {
         let cfg = c.cfg(&url);
         let http = reqwest::Client::new();
         let mut report = DaemonCycleReport::default();
+        let mut tx = obs_tx(&pool, &c).await;
+        sqlx::query(
+            "INSERT INTO orb_preparation (id, org_id, subject_id, phase, signer, network, nonce, digest, \
+               unsigned_bytes, expires_at, tx_hash, closed, projection_state) \
+             VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 'ACTIVATE', $3, 'stellar:testnet', $4, \
+               '\\x00', '\\x00', now(), $4, true, 'APPLIED')",
+        )
+        .bind(org)
+        .bind(treasury)
+        .bind(&signer)
+        .bind(format!("0x{}", bare(1)))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        record_preparation_txs(&pool, &http, &cfg, org, &mut report)
+            .await
+            .unwrap();
+        assert_eq!(
+            obs_text(&pool, &c, "SELECT string_agg(result || ':' || height, ',') FROM orb_chain_transaction WHERE org_id = $1::uuid").await,
+            "CONFIRMED:900"
+        );
         observe_governance_proposals(&pool, &http, &cfg, org, &mut report)
             .await
             .unwrap();

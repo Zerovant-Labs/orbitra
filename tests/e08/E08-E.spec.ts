@@ -704,6 +704,8 @@ describe("B01/B02/B03/B07 screen helpers", async () => {
     const v = factView({ status: "UNKNOWN", value: null, ledger: null, observedAt: null, reason: "NO_OBSERVER", lastObserved: { atLeast: "5" } });
     assert.equal(v.text, "Unknown");
     assert.match(v.detail, /NO_OBSERVER; last observed \(not current\)/);
+    assert.equal(factView({ ...v, status: "OBSERVED", value: ["GA", "GB"], ledger: "9", observedAt: "t", reason: null, lastObserved: null }).text, "GA, GB");
+    assert.doesNotMatch(v.detail, /[{}"]/);
   });
 
   it("treats lost and 5xx responses as unknown, not refused", () => {

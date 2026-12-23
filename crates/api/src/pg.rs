@@ -47,6 +47,7 @@ const MIGRATION_0027_SQL: &str = include_str!("../../../migrations/0027_r4_c01_c
 const MIGRATION_0028_SQL: &str = include_str!("../../../migrations/0028_intent_binding.sql");
 const MIGRATION_0029_SQL: &str = include_str!("../../../migrations/0029_secrets_assisted.sql");
 const MIGRATION_0032_SQL: &str = include_str!("../../../migrations/0032_r4_proposer_auth.sql");
+const MIGRATION_0033_SQL: &str = include_str!("../../../migrations/0033_balance_refresh.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -1179,6 +1180,11 @@ impl PgStore {
                     .await
                     .map_err(|e| format!("apply 0032_r4_proposer_auth.sql failed: {e}"))?;
             }
+            // A grant is idempotent.
+            sqlx::raw_sql(MIGRATION_0033_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0033_balance_refresh.sql failed: {e}"))?;
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
                 .execute(&mut *conn)
@@ -4932,6 +4938,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0028_SQL,
         MIGRATION_0029_SQL,
         MIGRATION_0032_SQL,
+        MIGRATION_0033_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
