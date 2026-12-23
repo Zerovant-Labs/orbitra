@@ -11,3 +11,8 @@ export function inMinimumUnits(amount: string, assetDecimals: number, routes: re
   const shift = minimumDecimals(routes) - assetDecimals;
   return shift >= 0 ? `${amount.trim()}${"0".repeat(shift)}` : amount.trim().slice(0, shift) || "0";
 }
+
+/** Form default: 0.99 USDC in the route's `minimum` units. */
+export function defaultMinimum(routes: readonly string[]): string {
+  return inMinimumUnits("990000", 6, routes);
+}
