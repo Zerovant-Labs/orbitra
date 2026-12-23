@@ -74,7 +74,7 @@ export function ThemeDial() {
           scene={false}
           label="Light theme"
           // Deeper accents than the defaults by day so the pointer reads on a pale header.
-          dayColor={theme === "light" ? "#e0923a" : undefined}
+          dayColor={theme === "light" ? "#888892" : undefined}
         />
       ) : null}
     </span>

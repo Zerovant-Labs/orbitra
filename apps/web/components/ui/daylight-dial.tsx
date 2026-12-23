@@ -67,13 +67,13 @@ const CELL_SIZE = 10.6
 
 // ─── Colours ─────────────────────────────────────────────────────────────────────────────────────
 const NIGHT_ACCENT = "#9499f0"
-const DAY_ACCENT = "#f0c875"
+const DAY_ACCENT = "#afafb6"
 const NIGHT_BG = "#131219"
 const DAY_BG = "#d3d0c9"
 const NIGHT_FACE_TOP = "#4b4c55"
 const NIGHT_FACE_BOTTOM = "#2a2b33"
 const DAY_FACE_TOP = "#f6f5f1"
-const DAY_FACE_BOTTOM = "#e6e0d3"
+const DAY_FACE_BOTTOM = "#dbdbde"
 const NIGHT_BEZEL = "#050507"
 const DAY_BEZEL = "#c4c3bf"
 const NIGHT_TICK = "#6c6e75"
@@ -85,7 +85,7 @@ const DAY_SHADOW = "#8f8b82"
 // Pixel moon tones: light, mid, deep, shade, star core.
 const MOON_COLORS = ["#cdd0ea", "#a5a8d9", "#7070bc", "#423f84", "#eef1fa"]
 // Pixel sun tones: highlight, yellow, orange, red, shade, ray light, ray dark.
-const SUN_COLORS = ["#f9f0b6", "#f0ca66", "#e49e4a", "#d0754c", "#a9574e", "#e69c4e", "#cf7349"]
+const SUN_COLORS = ["#f9f0b6", "#a8a8ae", "#93939b", "#898993", "#a9574e", "#96969e", "#878791"]
 
 // ─── Pixel maps: [column, row, tone] on a grid centred on the knob ───────────────────────────────
 // Moon tones: a light, b mid, c deep, d shade, w star core. Each row: the row index, then "column+tone" cells.

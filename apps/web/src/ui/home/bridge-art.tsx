@@ -96,7 +96,7 @@ export function BridgeArt({ token, active }: { token: string; active: number }) 
       <defs>
         <linearGradient id="flowGrad" gradientUnits="userSpaceOnUse" x1="270" y1={SOURCE_Y} x2="270" y2={DEST_Y}>
           <stop offset="0" stopColor="var(--stellar)" />
-          <stop offset=".5" stopColor="#e8702f" />
+          <stop offset=".5" stopColor="#878790" />
           <stop offset="1" stopColor="var(--eth)" />
         </linearGradient>
       </defs>
