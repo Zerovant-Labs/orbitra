@@ -449,7 +449,7 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
     assert_eq!(acc_resp.status, StatusCode::CREATED);
     let account = parse_json!(acc_resp, AccountBinding);
 
-    // Seed fresh balance observation (50 USDC -> deficit for 60 USDC target)
+    // Seed fresh source balance observation
     backend.seed_balance_observation(BalanceObservation {
         id: auth.new_uuid(),
         org_id: ORG_A.to_owned(),
@@ -459,6 +459,40 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
         height: "100".to_owned(),
         block_hash: TX_H1.to_owned(),
         observed: "500000000".to_owned(),
+        observed_at: crate::auth::format_utc_rfc3339(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs(),
+        ),
+    });
+
+    // AUD-13: the deficit comes from the beneficiary's balance (50 of a 60 USDC target).
+    let destination_id = auth.new_uuid();
+    backend.store.write().unwrap().accounts.insert(
+        destination_id.clone(),
+        crate::treasury::AccountRow {
+            row_no: 1_000,
+            binding: AccountBinding {
+                id: destination_id.clone(),
+                org_id: ORG_A.to_owned(),
+                treasury_id: treasury_id.clone(),
+                network: NetworkId::Eip15511155111,
+                address: EVM_BENEFICIARY.to_owned(),
+                verified_at: "2026-12-18T12:00:00Z".to_owned(),
+                enabled: true,
+            },
+        },
+    );
+    backend.seed_balance_observation(BalanceObservation {
+        id: auth.new_uuid(),
+        org_id: ORG_A.to_owned(),
+        treasury_id: treasury_id.clone(),
+        account_id: destination_id,
+        asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
+        height: "100".to_owned(),
+        block_hash: TX_H1.to_owned(),
+        observed: "50000000".to_owned(),
         observed_at: crate::auth::format_utc_rfc3339(
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -554,12 +588,19 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
             delegation_id: del_id.clone(),
             account_id: account.id.clone(),
             beneficiary: EVM_BENEFICIARY.to_owned(),
-            target: "600000000".to_owned(),
+            target: "60000000".to_owned(),
         }
     );
     assert_eq!(prop_r.status, StatusCode::CREATED);
     let proposal = parse_json!(prop_r, AgentProposal);
-    assert_eq!(proposal.target, "600000000");
+    assert_eq!(proposal.target, "60000000");
+    // 10 USDC short at the destination is 100_000_000 source units, not target minus source.
+    assert_eq!(
+        backend.store.read().unwrap().quotes[&proposal.quote_id]
+            .quote
+            .gross,
+        "100000000"
+    );
 
     // AUD-13: a paused treasury gets no agent proposal.
     let paused = |on: bool| {
@@ -576,7 +617,7 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
             delegation_id: del_id.clone(),
             account_id: account.id.clone(),
             beneficiary: EVM_BENEFICIARY.to_owned(),
-            target: "600000000".to_owned(),
+            target: "60000000".to_owned(),
         }
     );
     paused(false);
@@ -813,8 +854,12 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
     )
     .await;
     let (bals, _) = parse_page!(bals_r, Balance);
-    assert_eq!(bals[0].held, "100000000");
-    assert_eq!(bals[0].available, "400000000");
+    let src = bals
+        .iter()
+        .find(|b| b.observation.asset == STELLAR_USDC_ASSET_ID)
+        .unwrap();
+    assert_eq!(src.held, "100000000");
+    assert_eq!(src.available, "400000000");
 
     // Dispatch -> Submit -> Finalize (`PENDING`)
     let disp_r = authed_post!(
