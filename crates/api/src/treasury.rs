@@ -76,7 +76,7 @@ impl Default for BackendConfig {
             _ => DEFAULT_EPOCH_HEX.to_owned(),
         };
         let reference_deposit_evm = match std::env::var("ORBITRA_REFERENCE_DEPOSIT_EVM") {
-            Ok(v) if is_valid_evm_address(v.trim()) => v.trim().to_ascii_lowercase(),
+            Ok(v) if is_valid_evm_address(&v.trim().to_ascii_lowercase()) => v.trim().to_ascii_lowercase(),
             _ => DEFAULT_REFERENCE_DEPOSIT_EVM.to_owned(),
         };
         Self {
