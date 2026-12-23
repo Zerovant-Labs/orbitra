@@ -5,6 +5,9 @@ use orbitra_rail_cctp::message::{
     decode_stellar_strkey, parse_evm_address_hex, StellarAddressKind, SEPOLIA_NATIVE_ASSET_ID,
     STELLAR_NATIVE_ASSET_ID,
 };
+use orbitra_rail_cctp::message::{
+    SEPOLIA_USDC_ASSET_ID, SEPOLIA_USDC_ERC20, STELLAR_USDC_ASSET_ID,
+};
 use orbitra_rail_cctp::rpc::{
     CctpRpcConfig, ExpectedBurn, LiveCircleRail, PreBurn, DEFAULT_IRIS_SANDBOX_URL,
     DEFAULT_SOROBAN_TESTNET_RPC,
@@ -46,6 +49,10 @@ const VAULT_APPLIED_TOPIC: &str =
     "0xe27804ca91b5da587e9bc7657e253f6f6ead8a7a91d49ee97a4984bbbfdf2625";
 const VAULT_RECLAIMED_TOPIC: &str =
     "0x15d3ff426f736ded7ea73283575f6dc42d6d4247faaa84108c3526511ddebbb7";
+/// Widest block range per `eth_getLogs`; public Sepolia providers refuse wider ones.
+const LOG_PAGE_BLOCKS: u64 = 10_000;
+/// Re-read a balance after this long: readers refuse one older than 60s.
+const BALANCE_REFRESH_SECS: i32 = 30;
 const ZERO_HASH64: &str = "0x0000000000000000000000000000000000000000000000000000000000000000";
 const BOOTSTRAP_SENTINEL_ORG_ID: &str = "00000000-0000-4000-8000-000000000000";
 const MAX_DISCOVERED_ORGS: i64 = 4096;
@@ -848,9 +855,15 @@ async fn sync_org(
             );
         }
     }
-    if let Err(e) = observe_rejected_deposits(pool, http, cfg, org_id).await {
+    if let Err(e) = observe_vault_deposits(pool, http, cfg, org_id).await {
         eprintln!(
             "orbitra-indexer vault observation deferred org={org_id} err={}",
+            redact_error_detail(&e)
+        );
+    }
+    if let Err(e) = observe_balances(pool, http, cfg, org_id).await {
+        eprintln!(
+            "orbitra-indexer balance observation deferred org={org_id} err={}",
             redact_error_detail(&e)
         );
     }
@@ -884,10 +897,11 @@ fn hex_quantity(v: &Value) -> Option<u64> {
     u64::from_str_radix(v.as_str()?.strip_prefix("0x")?, 16).ok()
 }
 
-/// Opens the recovery claim for a received deposit the vault rejected, from finalized vault events.
-// shortcut: the 24h timeout path emits no event and opens no claim here.
-// shortcut: `fromBlock` is the receipt block; page the range if the RPC caps `eth_getLogs`.
-async fn observe_rejected_deposits(
+/// Settles a received reference deposit from finalized vault evidence: `Applied` completes it,
+/// `Rejected` or the elapsed recovery delay opens its recovery claim.
+// shortcut: rescans from the receipt block every cycle; keep a per-intent cursor if that gets slow.
+// shortcut: a reclaim sent outside the app leaves the intent RECEIVED.
+async fn observe_vault_deposits(
     pool: &PgPool,
     http: &reqwest::Client,
     cfg: &DaemonConfig,
@@ -903,7 +917,7 @@ async fn observe_rejected_deposits(
     let rows = sqlx::query(
         "SELECT i.id::text AS intent_id, i.treasury_id::text AS treasury_id, i.digest AS digest,
                 q.beneficiary AS beneficiary, r.id::text AS receipt_id, r.asset AS asset,
-                r.actual::text AS actual, t.height::text AS height
+                r.actual::text AS actual, t.height::text AS height, t.tx_hash AS dst_tx
          FROM orb_intent i
          JOIN orb_quote q ON q.org_id = i.org_id AND q.id = i.quote_id
          JOIN orb_receipt r ON r.org_id = i.org_id AND r.intent_id = i.id
@@ -933,25 +947,40 @@ async fn observe_rejected_deposits(
     for row in rows {
         let intent_id: String = row.get("intent_id");
         let digest: String = row.get("digest");
-        let from: u64 = row
+        let actual: u128 = row
+            .get::<String, _>("actual")
+            .parse()
+            .map_err(|_| "receipt amount is not a number".to_owned())?;
+        let mut from: u64 = row
             .get::<String, _>("height")
             .parse()
             .map_err(|_| "receipt height is not a block number".to_owned())?;
         if from > finalized {
             continue;
         }
-        let logs = sepolia_call(
-            http,
-            url,
-            "eth_getLogs",
-            json!([{
-                "address": vault,
-                "fromBlock": format!("0x{from:x}"),
-                "toBlock": format!("0x{finalized:x}"),
-                "topics": [[VAULT_REJECTED_TOPIC, VAULT_APPLIED_TOPIC, VAULT_RECLAIMED_TOPIC], digest],
-            }]),
-        )
-        .await?;
+        let mut logs: Vec<Value> = Vec::new();
+        while from <= finalized {
+            let to = finalized.min(from.saturating_add(LOG_PAGE_BLOCKS - 1));
+            let page = sepolia_call(
+                http,
+                url,
+                "eth_getLogs",
+                json!([{
+                    "address": vault,
+                    "fromBlock": format!("0x{from:x}"),
+                    "toBlock": format!("0x{to:x}"),
+                    "topics": [[VAULT_REJECTED_TOPIC, VAULT_APPLIED_TOPIC, VAULT_RECLAIMED_TOPIC], digest],
+                }]),
+            )
+            .await?;
+            logs.extend(
+                page.as_array()
+                    .ok_or("eth_getLogs: not a list")?
+                    .iter()
+                    .cloned(),
+            );
+            from = to + 1;
+        }
         // Trust the filter for nothing: emitter, digest, finality and block are checked again.
         let ours = |l: &&Value| {
             l["address"]
@@ -963,7 +992,7 @@ async fn observe_rejected_deposits(
                 && l["removed"].as_bool() != Some(true)
                 && hex_quantity(&l["blockNumber"]).is_some_and(|n| n <= finalized)
         };
-        let events: Vec<&Value> = logs.as_array().into_iter().flatten().filter(ours).collect();
+        let events: Vec<&Value> = logs.iter().filter(ours).collect();
         let has = |topic: &str| {
             events.iter().find(|l| {
                 l["topics"][0]
@@ -971,11 +1000,17 @@ async fn observe_rejected_deposits(
                     .is_some_and(|t| t.eq_ignore_ascii_case(topic))
             })
         };
-        // A later retry or reclaim spent the funds: there is nothing left to claim.
-        if has(VAULT_APPLIED_TOPIC).is_some() || has(VAULT_RECLAIMED_TOPIC).is_some() {
+        // The funds went back to the beneficiary: there is nothing to claim or complete.
+        if has(VAULT_RECLAIMED_TOPIC).is_some() {
             continue;
         }
-        let Some(log) = has(VAULT_REJECTED_TOPIC) else {
+        let applied = has(VAULT_APPLIED_TOPIC);
+        let Some(log) = applied.or_else(|| has(VAULT_REJECTED_TOPIC)) else {
+            // The 24h timeout emits nothing: ask the vault for the claim's state at the finalized block.
+            if let Some(evidence) = timed_out_claim(http, url, cfg, &row, actual, finalized).await?
+            {
+                open_recovery_claim(pool, org_id, &intent_id, &row, &evidence).await?;
+            }
             continue;
         };
         let (Some(tx_hash), Some(block_hash)) = (
@@ -999,9 +1034,285 @@ async fn observe_rejected_deposits(
         {
             continue;
         }
-        open_recovery_claim(pool, org_id, &intent_id, &row, &tx_hash).await?;
+        if applied.is_none() {
+            open_recovery_claim(pool, org_id, &intent_id, &row, &tx_hash).await?;
+            continue;
+        }
+        // Exact credit: `Applied(digest, attempt, net)` must carry the received amount.
+        let net = log["data"]
+            .as_str()
+            .and_then(|d| d.get(66..130))
+            .and_then(abi_u128);
+        if net == Some(actual) {
+            complete_deposit(pool, org_id, &intent_id, &row, &tx_hash).await?;
+        }
     }
     Ok(())
+}
+
+/// A 32-byte ABI word that fits in `u128`.
+fn abi_u128(word: &str) -> Option<u128> {
+    let (high, low) = word.split_at_checked(32)?;
+    if low.len() != 32 || high.bytes().any(|b| b != b'0') {
+        return None;
+    }
+    u128::from_str_radix(low, 16).ok()
+}
+
+/// Evidence id of a claim the vault reports RECOVERABLE at the finalized block, if it is this one.
+async fn timed_out_claim(
+    http: &reqwest::Client,
+    url: &str,
+    cfg: &DaemonConfig,
+    row: &sqlx::postgres::PgRow,
+    actual: u128,
+    finalized: u64,
+) -> Result<Option<String>, String> {
+    let digest: String = row.get("digest");
+    // claims(bytes32)
+    let data = format!("0xeff0f592{}", digest.trim_start_matches("0x"));
+    let result = sepolia_call(
+        http,
+        url,
+        "eth_call",
+        json!([{"to": hex_encode_prefixed(&cfg.vault_evm), "data": data}, format!("0x{finalized:x}")]),
+    )
+    .await?;
+    // (beneficiary, token, net, fundedAt, lastAttempt, state)
+    let Some(words) = result
+        .as_str()
+        .and_then(|r| r.strip_prefix("0x"))
+        .filter(|r| r.len() == 6 * 64 && r.is_ascii())
+    else {
+        return Err("claims: malformed result".to_owned());
+    };
+    let word = |i: usize| &words[i * 64..(i + 1) * 64];
+    let beneficiary: String = row.get("beneficiary");
+    let recoverable = abi_u128(word(5)) == Some(2)
+        && abi_u128(word(2)) == Some(actual)
+        && word(0)[24..].eq_ignore_ascii_case(beneficiary.trim_start_matches("0x"));
+    Ok(recoverable.then(|| {
+        sha256_hex32(&[
+            b"orbitra:vault-timeout:v1",
+            &cfg.vault_evm,
+            digest.as_bytes(),
+            word(3).as_bytes(),
+        ])
+    }))
+}
+
+/// The ledger key the API derives for the same leg (`orbitra_api::treasury::derive_scoped_hash`),
+/// which finds a claim's funding by it.
+fn api_posting_key(org_id: &str, treasury_id: &str, leg: &str, tx_hash: &str) -> String {
+    let mut pre = b"ORBITRA/POST/1\0".to_vec();
+    for part in [org_id, treasury_id, leg, tx_hash] {
+        pre.extend_from_slice(&(part.len() as u32).to_be_bytes());
+        pre.extend_from_slice(part.as_bytes());
+    }
+    format!("0x{}", hex_encode_lower(&sha256_bytes(&pre)))
+}
+
+/// RECEIVED to COMPLETED on the vault's `Applied` event, with the beneficiary credit.
+async fn complete_deposit(
+    pool: &PgPool,
+    org_id: &str,
+    intent_id: &str,
+    row: &sqlx::postgres::PgRow,
+    evidence: &str,
+) -> Result<(), String> {
+    let db = |e: sqlx::Error| format!("complete deposit failed: {e}");
+    let projected = |e: ProjectionError| match e {
+        ProjectionError::Quarantine { reason } => reason,
+        ProjectionError::Database(e) => e,
+    };
+    let treasury_id: String = row.get("treasury_id");
+    let dst_tx: String = row.get("dst_tx");
+    let mut tx = begin_runtime_tx(pool, org_id).await?;
+    // The status guard makes a concurrent or repeated observation a no-op.
+    let moved = sqlx::query(
+        "UPDATE orb_intent SET status = 'COMPLETED', revision = revision + 1 \
+         WHERE org_id = $1::uuid AND id = $2::uuid AND status = 'RECEIVED'",
+    )
+    .bind(org_id)
+    .bind(intent_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db)?;
+    if moved.rows_affected() != 1 {
+        return Ok(());
+    }
+    insert_ledger_entry_tx(
+        &mut tx,
+        org_id,
+        &treasury_id,
+        &row.get::<String, _>("asset"),
+        "beneficiary",
+        "opening",
+        &row.get::<String, _>("actual"),
+        &dst_tx,
+        &api_posting_key(
+            org_id,
+            &treasury_id,
+            &format!("dest_credit_complete:{intent_id}"),
+            &dst_tx,
+        ),
+    )
+    .await
+    .map_err(projected)?;
+    for (prior, next, kind) in [
+        ("NONE", "ACTION_PENDING", "orbitra.action.action_pending.v1"),
+        ("ACTION_PENDING", "COMPLETED", "orbitra.action.completed.v1"),
+    ] {
+        let rev = next_transition_revision_tx(&mut tx, org_id, intent_id)
+            .await
+            .map_err(projected)?;
+        insert_transition_tx(
+            &mut tx, org_id, intent_id, "action", prior, next, "INDEXER", kind, rev, evidence, 0,
+        )
+        .await
+        .map_err(projected)?;
+    }
+    tx.commit().await.map_err(db)
+}
+
+/// Writes the finalized USDC balance of every enabled account binding that has no recent one.
+// shortcut: one row per account every 30s, never pruned; add retention before the table hurts.
+// shortcut: one RPC per chain and registered USDC only.
+async fn observe_balances(
+    pool: &PgPool,
+    http: &reqwest::Client,
+    cfg: &DaemonConfig,
+    org_id: &str,
+) -> Result<(), String> {
+    let db = |e: sqlx::Error| format!("balance observation failed: {e}");
+    let mut tx = begin_runtime_tx(pool, org_id).await?;
+    let accounts: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT a.id::text, a.treasury_id::text, a.network, a.address FROM orb_account_binding a \
+         WHERE a.org_id = $1::uuid AND a.enabled AND NOT EXISTS (SELECT 1 FROM orb_balance_observation o \
+           WHERE o.org_id = a.org_id AND o.account_id = a.id \
+             AND o.observed_at > now() - make_interval(secs => $2)) \
+         ORDER BY random() LIMIT 32",
+    )
+    .bind(org_id)
+    .bind(f64::from(BALANCE_REFRESH_SECS))
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db)?;
+    tx.commit().await.map_err(db)?;
+
+    for (account_id, treasury_id, network, address) in accounts {
+        let read = if network == "stellar:testnet" {
+            stellar_usdc_balance(http, cfg, &address)
+                .await
+                .map(|v| (STELLAR_USDC_ASSET_ID, v))
+        } else {
+            sepolia_usdc_balance(http, cfg, &address)
+                .await
+                .map(|v| (SEPOLIA_USDC_ASSET_ID, v))
+        };
+        let (asset, (observed, height, block_hash)) = match read {
+            Ok(v) => v,
+            // One unreadable account must not hide the others.
+            Err(e) => {
+                eprintln!(
+                    "orbitra-indexer balance unread org={org_id} account={account_id} err={}",
+                    redact_error_detail(&e)
+                );
+                continue;
+            }
+        };
+        let mut tx = begin_runtime_tx(pool, org_id).await?;
+        sqlx::query(
+            "INSERT INTO orb_balance_observation (id, org_id, treasury_id, account_id, asset, height, block_hash, observed, observed_at) \
+             VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, $4, ($5::text)::numeric(38,0), $6, ($7::text)::numeric(38,0), now())",
+        )
+        .bind(org_id)
+        .bind(&treasury_id)
+        .bind(&account_id)
+        .bind(asset)
+        .bind(height.to_string())
+        .bind(&block_hash)
+        .bind(observed.to_string())
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+    }
+    Ok(())
+}
+
+/// (balance, ledger, ledger hash) from the registered USDC contract.
+async fn stellar_usdc_balance(
+    http: &reqwest::Client,
+    cfg: &DaemonConfig,
+    address: &str,
+) -> Result<(u128, u64, String), String> {
+    let rail = LiveCircleRail::new(CctpRpcConfig {
+        iris_base_url: cfg.iris_base_url.clone(),
+        soroban_rpc_url: cfg.soroban_rpc_url.clone(),
+        sepolia_rpc_url: cfg.sepolia_rpc_url.clone(),
+        timeout: cfg.request_timeout,
+        retry_delays: vec![Duration::from_millis(150)],
+        vault_address: cfg.vault_evm,
+        reference_deposit_address: cfg.reference_deposit_evm,
+        message_transmitter_address: [0u8; 20],
+        relayer_address: [0u8; 20],
+        treasury_b32: [0u8; 32],
+        epoch: [0u8; 32],
+        org_id: String::new(),
+    })
+    .map_err(|e| format!("cctp rail: {e}"))?;
+    let (balance, ledger) = rail.read_pre_burn(address).await?;
+    let ledgers = soroban_result(
+        http,
+        cfg,
+        "getLedgers",
+        json!({"startLedger": ledger, "pagination": {"limit": 1}}),
+    )
+    .await?;
+    let head = ledgers.pointer("/ledgers/0").unwrap_or(&Value::Null);
+    let hash = head["hash"]
+        .as_str()
+        .filter(|_| head["sequence"].as_u64() == Some(ledger))
+        .and_then(normalize_hex32_strict)
+        .ok_or("balance ledger not returned")?;
+    Ok((u128::from(balance), ledger, hash))
+}
+
+/// (balance, block, block hash) at the finalized Sepolia block.
+async fn sepolia_usdc_balance(
+    http: &reqwest::Client,
+    cfg: &DaemonConfig,
+    address: &str,
+) -> Result<(u128, u64, String), String> {
+    let url = cfg.sepolia_rpc_url.trim();
+    let head = sepolia_call(
+        http,
+        url,
+        "eth_getBlockByNumber",
+        json!(["finalized", false]),
+    )
+    .await?;
+    let height = hex_quantity(&head["number"]).ok_or("finalized block number missing")?;
+    let hash = head["hash"]
+        .as_str()
+        .and_then(normalize_hex32_strict)
+        .ok_or("finalized block hash missing")?;
+    // balanceOf(address)
+    let data = format!("0x70a08231{:0>64}", address.trim_start_matches("0x"));
+    let result = sepolia_call(
+        http,
+        url,
+        "eth_call",
+        json!([{"to": SEPOLIA_USDC_ERC20, "data": data}, format!("0x{height:x}")]),
+    )
+    .await?;
+    let balance = result
+        .as_str()
+        .and_then(|r| r.strip_prefix("0x"))
+        .and_then(abi_u128)
+        .ok_or("balanceOf: malformed result")?;
+    Ok((balance, height, hash))
 }
 
 async fn open_recovery_claim(
@@ -1009,7 +1320,7 @@ async fn open_recovery_claim(
     org_id: &str,
     intent_id: &str,
     row: &sqlx::postgres::PgRow,
-    tx_hash: &str,
+    evidence: &str,
 ) -> Result<(), String> {
     let db = |e: sqlx::Error| format!("open recovery claim failed: {e}");
     let projected = |e: ProjectionError| match e {
@@ -1048,14 +1359,7 @@ async fn open_recovery_claim(
     .await
     .map_err(db)?;
     // The funding debit that the reclaim posting later nets to zero.
-    let posting_key = sha256_hex32(&[
-        b"orbitra:posting:v1",
-        org_id.as_bytes(),
-        treasury_id.as_bytes(),
-        intent_id.as_bytes(),
-        b"CLAIM_FUNDED",
-        tx_hash.as_bytes(),
-    ]);
+    let dst_tx: String = row.get("dst_tx");
     insert_ledger_entry_tx(
         &mut tx,
         org_id,
@@ -1064,8 +1368,13 @@ async fn open_recovery_claim(
         "claim",
         "opening",
         &amount,
-        tx_hash,
-        &posting_key,
+        &dst_tx,
+        &api_posting_key(
+            org_id,
+            &treasury_id,
+            &format!("dest_claim_funded:{intent_id}"),
+            &dst_tx,
+        ),
     )
     .await
     .map_err(projected)?;
@@ -1077,7 +1386,7 @@ async fn open_recovery_claim(
             .await
             .map_err(projected)?;
         insert_transition_tx(
-            &mut tx, org_id, intent_id, machine, "NONE", next, "INDEXER", kind, rev, tx_hash, 0,
+            &mut tx, org_id, intent_id, machine, "NONE", next, "INDEXER", kind, rev, evidence, 0,
         )
         .await
         .map_err(projected)?;
@@ -3990,14 +4299,12 @@ async fn project_intent_reclaim(
     .await?;
 
     if require_positive_numeric(&claim_amt, "claim.remaining").is_ok() {
-        let posting_key = sha256_hex32(&[
-            b"orbitra:posting:v1",
-            prep.org_id.as_bytes(),
-            treasury_id.as_bytes(),
-            payload.intent_id.as_bytes(),
-            b"RECLAIM",
-            evidence_id.as_bytes(),
-        ]);
+        let posting_key = api_posting_key(
+            &prep.org_id,
+            &treasury_id,
+            &format!("claim_reclaim:{}", payload.intent_id),
+            evidence_id,
+        );
         insert_ledger_entry_tx(
             tx,
             &prep.org_id,
@@ -7964,6 +8271,10 @@ mod tests {
         minted: bool,
         /// Topic of the vault event after the mint, if any.
         vault_event: Option<&'static str>,
+        /// Block of that event.
+        event_block: u64,
+        /// State word `claims(bytes32)` returns.
+        claim_state: u8,
     }
 
     impl ObsWorld {
@@ -7978,6 +8289,8 @@ mod tests {
                 source_status: "SUCCESS",
                 minted: true,
                 vault_event: None,
+                event_block: 0x7270e0,
+                claim_state: 1,
             }
         }
 
@@ -8019,7 +8332,6 @@ mod tests {
         async fn serve(self) -> String {
             use orbitra_rail_cctp::message as m;
             use stellar_xdr::curr::{Int128Parts, ScVal};
-            let reads = std::sync::atomic::AtomicUsize::new(0);
             let nonce = format!("0x{}", hex_lower(&[self.contract[0]; 32]));
             let topic = |a: &str| format!("0x{}{}", "00".repeat(12), a.trim_start_matches("0x"));
             let vault = topic(&hex_encode_prefixed(&OBS_VAULT));
@@ -8039,6 +8351,16 @@ mod tests {
                     .unwrap(),
             );
             let ok = |r: Value| json!({"jsonrpc": "2.0", "id": 1, "result": r});
+            let word = |v: u128| format!("{v:064x}");
+            let claims = format!(
+                "0x{}{}{}{}{}{}",
+                &topic(&hex_encode_prefixed(&OBS_BENEFICIARY))[2..],
+                word(0),
+                word(2_497_500),
+                word(1),
+                word(0),
+                word(u128::from(self.claim_state)),
+            );
             obs_serve(move |req| {
                 if req.contains("/v2/messages/27") {
                     json!({"messages": [{
@@ -8052,24 +8374,44 @@ mod tests {
                         "ledger": OBS_LEDGER, "resultMetaXdr": meta
                     }))
                 } else if req.contains("getLedgers") {
-                    ok(json!({"ledgers": [{"sequence": OBS_LEDGER, "hash": "7e".repeat(32)}]}))
+                    let body: Value =
+                        serde_json::from_str(&req[req.find('{').unwrap()..]).unwrap();
+                    let sequence = body["params"]["startLedger"].clone();
+                    ok(json!({"ledgers": [{"sequence": sequence, "hash": "7e".repeat(32)}]}))
                 } else if req.contains("getLatestLedger") {
                     ok(json!({"sequence": OBS_LEDGER + 10, "id": "55".repeat(32)}))
                 } else if req.contains("simulateTransaction") {
-                    // The rail reads the balance first, then the allowance left to the messenger.
-                    let n = reads.fetch_add(1, Ordering::Relaxed);
+                    let body: Value =
+                        serde_json::from_str(&req[req.find('{').unwrap()..]).unwrap();
+                    let envelope = stellar_xdr::curr::TransactionEnvelope::from_xdr_base64(
+                        body["params"]["transaction"].as_str().unwrap(),
+                        Limits::none(),
+                    )
+                    .unwrap();
+                    // The allowance left to the messenger is spent; every balance read holds funds.
+                    let allowance = format!("{envelope:?}").contains("allowance");
                     let v = ScVal::I128(Int128Parts {
                         hi: 0,
-                        lo: if n.is_multiple_of(2) { 25_000_000 } else { 0 },
+                        lo: if allowance { 0 } else { 25_000_000 },
                     });
                     let xdr = base64_encode_test(&v.to_xdr(Limits::none()).unwrap());
                     ok(json!({"results": [{"xdr": xdr}]}))
                 } else if req.contains("eth_getLogs") && req.contains(VAULT_REJECTED_TOPIC) {
-                    ok(json!(self.vault_event.map(|topic0| json!({
+                    // Only the page that holds the event returns it.
+                    let body: Value =
+                        serde_json::from_str(&req[req.find('{').unwrap()..]).unwrap();
+                    let at = |k: &str| hex_quantity(&body["params"][0][k]).unwrap();
+                    let (from, to) = (at("fromBlock"), at("toBlock"));
+                    assert!(to - from < LOG_PAGE_BLOCKS, "page too wide");
+                    let hit = (from..=to).contains(&self.event_block);
+                    ok(json!(self.vault_event.filter(|_| hit).map(|topic0| json!({
                         "address": hex_encode_prefixed(&OBS_VAULT), "topics": [topic0, self.digest],
-                        "blockNumber": "0x7270e0", "blockHash": format!("0x{}", "66".repeat(32)),
+                        "data": format!("0x{}{}", word(1), word(2_497_500)),
+                        "blockNumber": format!("0x{:x}", self.event_block), "blockHash": format!("0x{}", "66".repeat(32)),
                         "transactionHash": format!("0x{}", "c7".repeat(32)),
                     })).into_iter().collect::<Vec<_>>()))
+                } else if req.contains("eth_call") {
+                    ok(json!(if req.contains("0x70a08231") { format!("0x{}", word(7_000_000)) } else { claims.clone() }))
                 } else if req.contains("eth_getLogs") {
                     ok(if self.minted { json!([received]) } else { json!([]) })
                 } else if req.contains("eth_getTransactionReceipt") {
@@ -8078,7 +8420,9 @@ mod tests {
                         "blockHash": format!("0x{}", "66".repeat(32)), "logs": [received, mint]
                     }))
                 } else if req.contains("eth_getBlockByNumber") {
-                    ok(json!({"number": "0x7270e0", "hash": format!("0x{}", "66".repeat(32))}))
+                    // The finalized head is far enough past the receipt to need several log pages.
+                    let number = if req.contains("finalized") { "0x730000" } else { "0x7270e0" };
+                    ok(json!({"number": number, "hash": format!("0x{}", "66".repeat(32))}))
                 } else {
                     json!({"jsonrpc": "2.0", "id": 1, "result": null})
                 }
@@ -8137,30 +8481,127 @@ mod tests {
         );
     }
 
+    const OBS_CLAIMS: &str = "SELECT coalesce(string_agg(concat_ws(' ', state, funded, remaining), '|'), '') FROM orb_recovery_claim WHERE org_id = $1::uuid";
+    const OBS_LEDGER_ROWS: &str = "SELECT coalesce(string_agg(concat_ws(' ', debit, credit, amount), '|' ORDER BY debit, credit), '') FROM orb_ledger_entry WHERE org_id = $1::uuid";
+
+    /// Two cycles against a world shaped by `edit`; returns (case, intent status).
+    async fn obs_deposit(tag: u8, edit: impl Fn(&mut ObsWorld)) -> (PgPool, ObsCase, String) {
+        let pool = obs_pool().await;
+        let c = ObsCase::new(tag);
+        obs_seed(&pool, &c, CCTP_OUT, "REFERENCE_DEPOSIT", OBS_SEPOLIA_USDC).await;
+        let mut world = ObsWorld::of(&c);
+        edit(&mut world);
+        obs_cycle(&pool, &c, world.clone()).await;
+        obs_cycle(&pool, &c, world).await;
+        let status = obs_text(&pool, &c, OBS_STATUS).await;
+        (pool, c, status)
+    }
+
     #[tokio::test]
     #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
-    async fn live_pg_obs_rejected_deposit_opens_one_funded_claim() {
-        let pool = obs_pool().await;
-        for (tag, event, status) in [
-            (0x71, VAULT_APPLIED_TOPIC, "RECEIVED"),
-            (0x72, VAULT_REJECTED_TOPIC, "ACTION_FAILED"),
+    async fn live_pg_obs_applied_deposit_completes_from_a_later_log_page() {
+        let (pool, c, status) = obs_deposit(0x71, |w| {
+            w.vault_event = Some(VAULT_APPLIED_TOPIC);
+            w.event_block = 0x72f000;
+        })
+        .await;
+        assert_eq!(status, "COMPLETED");
+        assert_eq!(obs_text(&pool, &c, OBS_CLAIMS).await, "");
+        assert_eq!(
+            obs_text(&pool, &c, OBS_LEDGER_ROWS).await,
+            "beneficiary opening 2497500"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_timed_out_deposit_opens_a_claim_from_the_vault_state() {
+        let (pool, c, status) = obs_deposit(0x73, |w| w.claim_state = 2).await;
+        assert_eq!(status, "ACTION_FAILED");
+        assert_eq!(
+            obs_text(&pool, &c, OBS_CLAIMS).await,
+            "RECOVERABLE 2497500 2497500"
+        );
+        let (pool, c, status) = obs_deposit(0x74, |_| {}).await;
+        assert_eq!(status, "RECEIVED", "a FUNDED claim is not recoverable yet");
+        assert_eq!(obs_text(&pool, &c, OBS_CLAIMS).await, "");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_balances_are_written_for_bound_accounts() {
+        let (pool, c, _) = obs_deposit(0x75, |_| {}).await;
+        // Two cycles, one row: a fresh observation is not read again.
+        assert_eq!(
+            obs_text(&pool, &c, "SELECT count(*)::text FROM orb_balance_observation WHERE org_id = $1::uuid AND asset LIKE 'stellar:%' AND observed = 25000000").await,
+            "1"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_rejected_deposit_claim_is_funded_as_the_api_reads_it_then_reclaimed() {
+        let (pool, c, status) =
+            obs_deposit(0x72, |w| w.vault_event = Some(VAULT_REJECTED_TOPIC)).await;
+        assert_eq!(status, "ACTION_FAILED");
+        assert_eq!(
+            obs_text(&pool, &c, OBS_CLAIMS).await,
+            "RECOVERABLE 2497500 2497500"
+        );
+        assert_eq!(
+            obs_text(&pool, &c, OBS_LEDGER_ROWS).await,
+            "claim opening 2497500"
+        );
+
+        // `intent_claim_funded` in the API: derive_scoped_hash over the destination transaction.
+        let mut pre = b"ORBITRA/POST/1\0".to_vec();
+        for part in [
+            c.org.clone(),
+            c.treasury(),
+            format!("dest_claim_funded:{}", c.intent()),
+            c.dst_hash.clone(),
         ] {
-            let c = ObsCase::new(tag);
-            obs_seed(&pool, &c, CCTP_OUT, "REFERENCE_DEPOSIT", OBS_SEPOLIA_USDC).await;
-            let mut world = ObsWorld::of(&c);
-            world.vault_event = Some(event);
-            obs_cycle(&pool, &c, world.clone()).await;
-            obs_cycle(&pool, &c, world).await;
-            assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, status);
-            let claim = obs_text(&pool, &c, "SELECT string_agg(concat_ws(' ', state, funded, remaining), '|') FROM orb_recovery_claim WHERE org_id = $1::uuid").await;
-            let ledger = obs_text(&pool, &c, "SELECT string_agg(concat_ws(' ', debit, credit, amount), '|') FROM orb_ledger_entry WHERE org_id = $1::uuid").await;
-            if status == "ACTION_FAILED" {
-                assert_eq!(claim, "RECOVERABLE 2497500 2497500");
-                assert_eq!(ledger, "claim opening 2497500");
-            } else {
-                assert_eq!((claim.as_str(), ledger.as_str()), ("", ""));
-            }
+            pre.extend_from_slice(&(part.len() as u32).to_be_bytes());
+            pre.extend_from_slice(part.as_bytes());
         }
+        assert_eq!(
+            obs_text(
+                &pool,
+                &c,
+                "SELECT posting_key FROM orb_ledger_entry WHERE org_id = $1::uuid"
+            )
+            .await,
+            format!("0x{}", hex_encode_lower(&sha256_bytes(&pre)))
+        );
+
+        let evidence = format!("0x{}", "d4".repeat(32));
+        let mut tx = obs_tx(&pool, &c).await;
+        let prep = LockedPreparation {
+            id: c.id(7),
+            org_id: c.org.clone(),
+            subject_id: c.intent(),
+            treasury_id: c.treasury(),
+            signer: "beneficiary".to_owned(),
+            tx_hash: evidence.clone(),
+            action_kind: "INTENT_RECLAIM".to_owned(),
+            projection_state: "UNAPPLIED".to_owned(),
+            action_payload: Some(
+                json!({"kind": "INTENT_RECLAIM", "intent_id": c.intent(), "digest": c.digest}),
+            ),
+        };
+        project_intent_reclaim(&mut tx, &prep, &evidence)
+            .await
+            .unwrap_or_else(|e| match e {
+                ProjectionError::Quarantine { reason } => panic!("{reason}"),
+                ProjectionError::Database(e) => panic!("{e}"),
+            });
+        tx.commit().await.unwrap();
+        assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "RECLAIMED");
+        assert_eq!(obs_text(&pool, &c, OBS_CLAIMS).await, "RECLAIMED 2497500 0");
+        assert_eq!(
+            obs_text(&pool, &c, OBS_LEDGER_ROWS).await,
+            "beneficiary claim 2497500|claim opening 2497500"
+        );
     }
 
     #[tokio::test]
