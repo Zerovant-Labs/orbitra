@@ -3150,14 +3150,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           nextStep: "Ensure active non-revoked delegation, valid beneficiary, and positive target.",
         };
       }
-      if (BigInt(target) > BigInt(del.cap)) {
-        return {
-          allowed: false,
-          errorCode: "POLICY_DENIED",
-          reason: "Target exceeds delegation cap.",
-          nextStep: "Lower target amount within the granted proposal ceiling.",
-        };
-      }
+      // No cap check here: `target` is a destination balance, the cap bounds the source amount (server-side).
       const client = getSessionClient();
       if (state.backendReachable && state.sessionAuthenticated && client) {
         const treasuryId = state.activeTreasuryId;

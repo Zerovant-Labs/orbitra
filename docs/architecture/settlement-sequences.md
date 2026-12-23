@@ -38,7 +38,7 @@ sequenceDiagram
 
 ## 2. CCTP Reference Deposit Failure & 86,400s Recovery
 
-The indexer creates the claim only from the vault's finalized `Rejected` event. A claim that becomes eligible by the 86,400s timeout alone is not recorded by the indexer.
+The indexer creates the claim from the vault's finalized `Rejected` event. For a claim that becomes eligible by the 86,400s timeout alone, which emits no event, it reads `claims(digest)` at the finalized block.
 
 Recovery applies **only** to `ReferenceDeposit` escrow on `cctp-stellar-sepolia-usdc-v1` (`recovery: true`). Bridge burn and mint are not reversed. The other 3 routes have `recovery: false`.
 

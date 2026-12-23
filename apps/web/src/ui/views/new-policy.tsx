@@ -1,6 +1,6 @@
 "use client";
 
-import { inMinimumUnits, minimumDecimals } from "./policy-minimum";
+import { defaultMinimum, inMinimumUnits, minimumDecimals } from "./policy-minimum";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { FIXTURE_IDS, useTreasury, type Action, type RouteId } from "../../client";
@@ -207,7 +207,8 @@ export function NewPolicyView() {
   const [exposure, setExposure] = useState("60000000");
   const [feeCap, setFeeCap] = useState("100000");
   const [nativeCap, setNativeCap] = useState("5000000");
-  const [minimum, setMinimum] = useState("990000");
+  const [minimumInput, setMinimum] = useState<string | null>(null);
+  const minimum = minimumInput ?? defaultMinimum([route]);
   const [threshold, setThreshold] = useState("1");
   const [approversText, setApproversText] = useLocalDefault(state.mode, FIXTURE_IDS.stellarAdmin);
 
