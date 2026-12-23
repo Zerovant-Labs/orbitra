@@ -120,7 +120,12 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
       : bundle.intent.status === "RECEIVED"
       ? "DEPOSIT"
       : null;
-  const nextPhase = destinationPhase ?? (bundle.intent.status === "AUTHORIZED" ? "RESERVE" : "DISPATCH");
+  // Sepolia → Stellar is assisted funding: the treasury contract holds nothing, so there is no reserve step.
+  const nextPhase =
+    destinationPhase ??
+    (bundle.intent.status === "AUTHORIZED" && !(state.mode === "TESTNET" && bundle.route === "cctp-sepolia-stellar-usdc-v1")
+      ? "RESERVE"
+      : "DISPATCH");
   // Cancelled in the record only: the hold was released by a person and never confirmed by the contract.
   const holdLeftOnChain =
     bundle.intent.status === "CANCELLED" &&

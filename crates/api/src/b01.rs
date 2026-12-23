@@ -14,8 +14,8 @@ use crate::rails::{
     stellar_testnet_passphrase_hash, try_prepare_soroban_invoke_xdr,
 };
 use crate::treasury::{
-    action_code, auth_mutation, auth_read_fresh, check_treasury_exists, json_private_response,
-    parse_canonical_amount, parse_evm_bytes, parse_hex32, parse_rfc3339_utc_seconds,
+    action_code, auth_mutation, auth_read_fresh, beneficiary_bytes, check_treasury_exists,
+    json_private_response, parse_canonical_amount, parse_hex32, parse_rfc3339_utc_seconds,
     push_len_bytes, route_code, state_conflict, AppState, AuthMutation, BackendState, TreasuryRow,
     PREP_TTL_SECS, SECONDS_PER_DAY, STALE_BALANCE_SECS,
 };
@@ -147,7 +147,7 @@ fn rules_sc(rules: &Rules, trace: &str) -> Result<Vec<u8>, ApiError> {
     let beneficiaries: Option<Vec<_>> = rules
         .beneficiaries
         .iter()
-        .map(|b| parse_evm_bytes(b).map(|a| a.to_vec()))
+        .map(|b| beneficiary_bytes(b))
         .collect();
     encode_sc_rules(
         parse_rfc3339_utc_seconds(&rules.start).map_err(|_| bad())?,
