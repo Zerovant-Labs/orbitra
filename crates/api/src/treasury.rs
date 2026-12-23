@@ -3073,6 +3073,15 @@ pub async fn unlink_account(
     Ok(json_private_response(StatusCode::OK, &ack))
 }
 
+/// Dispatched from the source and not yet received. Earlier states are still covered by a held
+/// reservation. Balances and the agent planner must share this set (AUD-17).
+pub fn is_in_flight(status: &Status) -> bool {
+    matches!(
+        status,
+        Status::Finalized | Status::Pending | Status::Delayed | Status::Delivered
+    )
+}
+
 /// RISK-01: each exposure belongs to exactly one account row, so it is counted once across accounts.
 /// Held and in-flight follow the quote's source account. A receipt follows the linked account that owns
 /// the beneficiary address, else the first balance row of that asset in the treasury.
@@ -3101,10 +3110,7 @@ pub fn exposure_for_account(
             {
                 held += parse_canonical_amount(&r.gross).unwrap_or(0);
             }
-            if matches!(
-                agg.intent.status,
-                Status::Finalized | Status::Pending | Status::Delayed | Status::Delivered
-            ) {
+            if is_in_flight(&agg.intent.status) {
                 in_flight += agg.bound.gross.max(0) as u128;
             }
         }
@@ -3446,7 +3452,15 @@ pub async fn simulate_policy(
         return Err(ApiError::not_found(trace_id));
     }
 
-    let decision = evaluate_policy_predicates(&s, &t_row, &p_row.policy, &body, now);
+    let decision = evaluate_policy_predicates(
+        &s,
+        &t_row,
+        &p_row.policy,
+        &body,
+        now,
+        &ctx.session.user.wallet,
+        "",
+    );
     Ok(json_private_response(StatusCode::OK, &decision))
 }
 
@@ -4858,6 +4872,8 @@ pub fn evaluate_policy_predicates(
     policy: &PolicyVersion,
     req: &QuoteRequest,
     now_secs: u64,
+    actor: &str,
+    intent_id: &str,
 ) -> Decision {
     let mut reasons = Vec::new();
     if t_row.treasury.paused {
@@ -4927,6 +4943,7 @@ pub fn evaluate_policy_predicates(
     if lifetime.saturating_add(held_sum).saturating_add(gross) > exposure {
         reasons.push("EXCEEDS_EXPOSURE_LIMIT".to_owned());
     }
+    let mut observation = String::new();
     // shortcut: a missing observation still passes because nothing writes observations yet;
     // deny it once the indexer records balances (AUD-18).
     if let Some(row) = s.balances.get(&(
@@ -4934,6 +4951,10 @@ pub fn evaluate_policy_predicates(
         req.account_id.clone(),
         req.asset.clone(),
     )) {
+        let o = &row.obs;
+        observation = [&o.observed, &o.observed_at, &o.height, &o.block_hash]
+            .map(String::as_str)
+            .join("|");
         let age =
             parse_rfc3339_utc_seconds(&row.obs.observed_at).map(|at| now_secs.saturating_sub(at));
         match parse_canonical_amount(&row.obs.observed) {
@@ -4964,6 +4985,15 @@ pub fn evaluate_policy_predicates(
             &req.gross,
             &req.beneficiary,
             if allowed { "1" } else { "0" },
+            actor,
+            intent_id,
+            &req.account_id,
+            &route_code(&req.route).to_string(),
+            &req.asset,
+            &action_code(&req.action).to_string(),
+            &observation,
+            &format!("{held_sum}|{used_today}|{lifetime}"),
+            &reasons.join(","),
         ],
     );
     Decision {
