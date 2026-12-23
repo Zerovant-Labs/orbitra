@@ -1883,13 +1883,18 @@ struct RevokePolicyPayload {
 
 #[derive(Clone, Debug, Deserialize)]
 struct DelegationPayload {
+    // The API stores its wire `Delegation`, which is camelCase.
     id: String,
+    #[serde(alias = "orgId")]
     org_id: String,
+    #[serde(alias = "treasuryId")]
     treasury_id: String,
+    #[serde(alias = "userId")]
     user_id: String,
     route: String,
     asset: String,
     cap: String,
+    #[serde(alias = "expiresAt")]
     expires_at: String,
     #[serde(default)]
     revoked: bool,
@@ -9415,5 +9420,15 @@ mod tests {
             obs_text(&pool, &c, "SELECT string_agg(outcome, ',' ORDER BY outcome) FROM orb_outbox_job WHERE org_id = $1::uuid").await,
             "CONFIRMED,FAILED,PENDING,PENDING"
         );
+    }
+
+    #[test]
+    fn create_delegation_payload_from_the_api_parses() {
+        let raw = serde_json::json!({"kind": "CREATE_DELEGATION", "treasury_id": "t", "grant_id": "g",
+            "delegation": {"id": "d", "orgId": "o", "treasuryId": "t", "userId": "u", "route": "r",
+                "asset": "a", "cap": "1", "expiresAt": "2026-12-30T00:00:00Z", "revoked": false}});
+        let parsed: Result<CreateDelegationPayload, _> =
+            parse_action_payload(Some(&raw), PrepActionKind::CreateDelegation);
+        assert!(parsed.is_ok_and(|p| p.delegation.user_id == "u"));
     }
 }
