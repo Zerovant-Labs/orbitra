@@ -113,7 +113,7 @@ export function PublicShell({ children, mode, navItems, footerGroups, docLinks }
           <span>
             {testnet
               ? "Live testnet proof \u00b7 CCTP V2 \u00b7 OFT V2 \u00b7 Axelar ITS"
-              : "No published testnet proof yet. Treasury operations are unavailable until testnet gates close."}
+              : "CCTP transfers verified on testnet, Stellar to Sepolia and back. This preview runs on sample data."}
           </span>
           <Link href="/demo" className="textlink">
             {testnet ? "View proof records" : "View fixture walkthrough"} {"\u2192"}

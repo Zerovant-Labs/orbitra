@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { CCTP_VERIFIED_NOTE } from "../../cctp-proof";
 import type { CanonicalRouteEntry } from "../../docs";
 
 const ICONS: Record<string, string> = {
@@ -227,7 +228,7 @@ export function LiveBadge({ mode }: { mode: string }) {
   return mode === "TESTNET" ? (
     <Pill tone="success">Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS</Pill>
   ) : (
-    <Pill tone="info">No published testnet proof yet.</Pill>
+    <Pill tone="info">{CCTP_VERIFIED_NOTE}</Pill>
   );
 }
 

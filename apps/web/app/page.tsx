@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EVIDENCE_BADGE_MAP, LIVE_TESTNET_PROOFS, getCanonicalRoutes, getCanonicalUrl, getOrbitraMode } from "../src/docs";
+import { CCTP_CLI_PROOFS } from "../src/cctp-proof";
 import { HeroStarfieldCanvas } from "../src/components/ui/animated-shader-hero";
 import { FlowSteps } from "../src/ui/home/flow-steps";
 import { HeroGraph } from "../src/ui/home/hero-graph";
@@ -182,7 +183,7 @@ export default function HomePage() {
               <p>
                 {isTestnet
                   ? "Recorded testnet transactions with explorer links."
-                  : "No published testnet proof yet. Fixture walkthroughs are not live evidence."}
+                  : "CCTP verified on testnet by CLI, both directions. The walkthroughs on this site use sample data."}
               </p>
             </div>
             <Link href="/demo" className="btn">
@@ -209,11 +210,17 @@ export default function HomePage() {
             </div>
           ) : (
             <Card>
-              <div className="between">
-                <Pill tone="warn">Unverified</Pill>
-              </div>
-              <h3 style={{ margin: "16px 0 8px" }}>No published testnet proof yet.</h3>
-              <p className="small">Transaction references appear here once testnet proof is published.</p>
+              <Pill tone="brand">CCTP testnet round trip</Pill>
+              <p className="small" style={{ margin: "14px 0" }}>Test tokens only. Run by CLI, not by this API or web app.</p>
+              <ul>
+                {CCTP_CLI_PROOFS.map((p) => (
+                  <li key={p.url} style={{ marginBottom: 8 }}>
+                    <a className="textlink" href={p.url} target="_blank" rel="noopener noreferrer">
+                      {p.label} ({p.chain}) <Icon name="external" size={13} />
+                    </a>
+                  </li>
+                ))}
+              </ul>
             </Card>
           )}
         </div>

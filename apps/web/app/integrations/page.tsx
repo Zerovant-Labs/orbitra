@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import {
   LIVE_TESTNET_CONTRACTS,
@@ -171,9 +172,12 @@ export default function IntegrationsPage() {
             </Card>
           </>
         ) : (
-          <AlertBox title="No published testnet proof yet" tone="warn">
-            Pinned upstream specifications and contract manifests are documented internally. External explorer links stay
-            omitted until verified testnet evidence is published.
+          <AlertBox title="CCTP verified on testnet" tone="warn">
+            Stellar to Sepolia and back, run by CLI, not by this API or web app. This preview runs on sample data.{" "}
+            <Link href="/demo#demo-hashes" className="textlink">
+              View the transactions
+            </Link>
+            .
           </AlertBox>
         )}
       </div>

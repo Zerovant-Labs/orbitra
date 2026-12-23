@@ -19,6 +19,7 @@ import {
   sanitizeDocHref,
   searchDocs,
 } from "../../apps/web/src/docs.ts";
+import { CCTP_CLI_PROOFS, CCTP_VERIFIED_NOTE } from "../../apps/web/src/cctp-proof.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -659,12 +660,14 @@ describe("T-029 and BROWSER-UI-01..BROWSER-UI-13 rendered Next.js verification",
 
       // T-029 / INV-029: Show unavailable and omit external proof links
       assert.ok(
-        plain.includes("No published testnet proof yet."),
-        `${spec.id} must state "No published testnet proof yet."`
+        plain.includes(CCTP_VERIFIED_NOTE),
+        `${spec.id} must state the CLI-only CCTP verification`
       );
+      // The recorded CCTP round trip is the only explorer link allowed outside TESTNET mode.
+      const others = CCTP_CLI_PROOFS.reduce((h, p) => h.split(`href="${p.url}"`).join(""), html);
       for (const host of forbiddenExplorerHosts) {
         assert.equal(
-          html.includes(`href="https://${host}`) || html.includes(`href="http://${host}`),
+          others.includes(`href="https://${host}`) || others.includes(`href="http://${host}`),
           false,
           `${spec.id} must omit unverified external proof links (${host})`
         );
@@ -673,7 +676,7 @@ describe("T-029 and BROWSER-UI-01..BROWSER-UI-13 rendered Next.js verification",
 
     // Foundation test contract preserved on homepage
     const homeHtml = await (await fetch(`${baseUrl}/`)).text();
-    assert.ok(decodeHtmlText(homeHtml).includes("Treasury operations are unavailable"));
+    assert.ok(decodeHtmlText(homeHtml).includes("This preview runs on sample data"));
 
     // All 4 canonical routes and filter select appear on /integrations
     const integrationsHtml = await (await fetch(`${baseUrl}/integrations`)).text();
@@ -723,7 +726,7 @@ describe("T-029 and BROWSER-UI-01..BROWSER-UI-13 rendered Next.js verification",
       const html = await res.text();
       const plain = decodeHtmlText(html);
       assert.ok(plain.includes(entry.title), `Doc ${entry.href} missing title`);
-      assert.ok(plain.includes("No published testnet proof yet."), `Doc ${entry.href} missing unavailable proof notice`);
+      assert.ok(plain.includes(CCTP_VERIFIED_NOTE), `Doc ${entry.href} missing CCTP verification notice`);
       assert.equal((html.match(/<h1\b/gi) ?? []).length, 1, `Doc ${entry.href} must have single <h1>`);
     }
 

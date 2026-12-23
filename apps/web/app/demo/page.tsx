@@ -1,13 +1,13 @@
 import { Fragment } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import {
-  FIXTURE_SCENARIOS,
+import { FIXTURE_SCENARIOS,
   LIVE_TESTNET_CONTRACTS,
   LIVE_TESTNET_PROOFS,
   getCanonicalUrl,
   getOrbitraMode,
 } from "../../src/docs";
+import { CCTP_CLI_PROOFS, CCTP_VERIFIED_NOTE } from "../../src/cctp-proof";
 import { DocsCodePanel } from "../../src/ui/docs/code-panel";
 import { fmt, truncHash } from "../../src/ui/demo/format";
 import { AlertBox, Asset, Card, Icon, Pill, Table } from "../../src/ui/primitives";
@@ -70,10 +70,9 @@ export default function DemoPage() {
               (eip155:11155111). Historical testnet proof L01-L08 covers CCTP V2, OFT V2 and Axelar ITS. See Service status for current health.
             </AlertBox>
           ) : (
-            <AlertBox title="Local fixture mode: not live testnet data" tone="warn">
-              Orbitra is running with ORBITRA_MODE={mode}. Testnet deployment manifests and live provider transactions have
-              not been executed or published yet. No published testnet proof yet. The replay below is a deterministic
-              local fixture.
+            <AlertBox title="Sample data preview" tone="warn">
+              Orbitra is running with ORBITRA_MODE={mode}, so the replay below is a deterministic local fixture.{" "}
+              {CCTP_VERIFIED_NOTE} Those transactions are listed below.
             </AlertBox>
           )}
         </section>
@@ -107,12 +106,20 @@ export default function DemoPage() {
                 ])}
               />
             </Card>
-          ) : (
-            <AlertBox title="No published testnet proof yet." tone="warn">
-              Live transaction hashes and external explorer links are omitted until live gates L01 through L08 pass and
-              operator proofs are signed.
-            </AlertBox>
-          )}
+          ) : null}
+          <Card className="flush table-card">
+            <div className="card-heading">
+              <div>
+                <h3>CCTP round trip</h3>
+                <p className="small">Test tokens only. Contracts were driven by CLI, not by this API or web app.</p>
+              </div>
+            </div>
+            <Table
+              label="CCTP round trip transactions"
+              heads={["Step", "Network", "Transaction"]}
+              rows={CCTP_CLI_PROOFS.map((p) => [p.label, p.chain, <ExplorerLink key="tx" href={p.url} value={p.url.split("/tx/")[1]} />])}
+            />
+          </Card>
         </section>
 
         <section id="demo-action" aria-labelledby="demo-action-h" className="stack">

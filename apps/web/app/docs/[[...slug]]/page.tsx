@@ -7,8 +7,7 @@ import { DocsCodePanel } from "../../../src/ui/docs/code-panel";
 import { DocsMenuToggle } from "../../../src/ui/docs/docs-menu-toggle";
 import { DocsNav } from "../../../src/ui/docs/docs-nav";
 import { Icon } from "../../../src/ui/primitives";
-import {
-  API_VERSION,
+import { API_VERSION,
   DOC_ENTRIES,
   Docs,
   getCanonicalUrl,
@@ -19,6 +18,7 @@ import {
   type DocSpec,
   type InlineNode,
 } from "../../../src/docs";
+import { CCTP_VERIFIED_NOTE } from "../../../src/cctp-proof";
 
 export function generateStaticParams(): { slug: string[] }[] {
   return DOC_ENTRIES.map((entry) => ({ slug: [...entry.slug] }));
@@ -254,7 +254,7 @@ export default async function DocsPage({
 
   const navGroups = DOC_GROUPS.map((g) => ({ id: g.id, title: g.title, entries: entriesFor(g) }));
   const proofChip =
-    mode === "TESTNET" ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet.";
+    mode === "TESTNET" ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : CCTP_VERIFIED_NOTE;
   const pager = (
     <div className="doc-pagination" aria-label="Documentation pagination" role="navigation">
       {loaded.prev ? (

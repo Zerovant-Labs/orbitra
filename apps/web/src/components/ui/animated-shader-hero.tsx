@@ -578,7 +578,7 @@ export function AnimatedShaderHero({
   secondaryCta = { label: "Explore the docs", href: "/docs" },
   verdicts = DEFAULT_VERDICTS,
   modeBadge,
-  proofBadge = "No published testnet proof yet.",
+  proofBadge = "CCTP verified on testnet by CLI, both directions.",
   rightSlot,
   className = "",
 }: AnimatedShaderHeroProps) {
