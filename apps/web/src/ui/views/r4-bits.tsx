@@ -35,6 +35,7 @@ export function R4Only({ children }: { children: (ctx: R4Ctx) => ReactNode }) {
 /** Frame plus sign-in gate. */
 export function R4Page({ title, description, children }: { title: string; description: string; children: (ctx: R4Ctx) => ReactNode }) {
   const ctx = useR4Ctx();
+  const { state } = useTreasury();
   return (
     <AppFrame title={title} description={description}>
       {ctx ? (
@@ -44,7 +45,11 @@ export function R4Page({ title, description, children }: { title: string; descri
         </div>
       ) : (
         <Card>
-          <Empty icon="shield" title="Sign in to read this page" description="It needs an authenticated session on a treasury. Nothing is shown without one." />
+          <Empty
+            icon="shield"
+            title={state.sessionAuthenticated ? "No treasury yet" : "Sign in to read this page"}
+            description={state.sessionAuthenticated ? "Create or select a treasury first. Nothing is shown without one." : "It needs an authenticated session on a treasury. Nothing is shown without one."}
+          />
         </Card>
       )}
     </AppFrame>

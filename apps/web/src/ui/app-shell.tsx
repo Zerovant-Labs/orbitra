@@ -72,7 +72,7 @@ export const APP_NAV_GROUPS: readonly { label: string; icon?: string; items: rea
       { label: "Overview", href: "/app", permission: "PUBLIC", icon: "grid", desc: "Balances, commitments and items that need action." },
       { label: "All features", href: "/app/features", permission: "PUBLIC", icon: "spark", desc: "Every screen in the workspace, with what it does." },
       { label: "Onboarding", href: "/app/onboarding", permission: "PUBLIC", icon: "wallet", desc: "Connect a testnet wallet and set up a treasury." },
-      { label: "Settings", href: "/app/settings", permission: "MEMBER", icon: "settings", desc: "Members, session, theme and pause controls." },
+      { label: "Settings", href: "/app/settings", permission: "MEMBER", icon: "settings", desc: "Members, session and pause controls." },
     ],
   },
   {
