@@ -260,6 +260,8 @@ export async function runSuite({ browser, stack, data, shots }) {
       await go(admin.page, "/accounts");
       const before = admin.wallet.signed;
       await admin.page.waitForFunction(() => document.querySelector("#acc-addr")?.value); // filled once the wallet is restored
+      // The address can be pre-filled from the session before the signer is back; linking then has nothing to sign with.
+      await admin.page.waitForFunction(() => /Active wallet scope\s*stellar:testnet/.test(document.querySelector("#main-content")?.innerText ?? ""));
       const linked = admin.page.waitForResponse((r) => r.url().endsWith("/accounts") && r.request().method() === "POST");
       await admin.page.getByRole("button", { name: /Link Stellar account/ }).click();
       assert((await linked).status() < 300, `API answered ${(await linked).status()}`);
