@@ -79,7 +79,7 @@ impl Default for ApiRailConfig {
     fn default() -> Self {
         let mut vault_evm = DEFAULT_LOCAL_VAULT_EVM;
         if let Ok(raw) = std::env::var("ORBITRA_VAULT_EVM") {
-            if let Some(parsed) = parse_evm_bytes(raw.trim()) {
+            if let Some(parsed) = parse_evm_bytes(&raw.trim().to_ascii_lowercase()) {
                 if parsed != [0u8; 20] {
                     vault_evm = parsed;
                 }
