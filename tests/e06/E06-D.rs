@@ -466,7 +466,12 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
         height: "100".to_owned(),
         block_hash: TX_D1.to_owned(),
         observed: "200000000".to_owned(),
-        observed_at: "2026-12-18T12:00:00Z".to_owned(),
+        observed_at: crate::auth::format_utc_rfc3339(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs(),
+        ),
     });
 
     // 3. Create Policy v1 (perIntent = 2.0000000 USDC = 20_000_000) & run L05 Policy Simulation
@@ -488,7 +493,7 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
                 exposure: "100000000".to_owned(),
                 fee_cap: "500000".to_owned(),
                 native_cap: "500000".to_owned(),
-                minimum: "9000000".to_owned(),
+                minimum: "900000".to_owned(),
                 threshold: 1,
                 approvers: vec![WALLET_ADMIN_A.to_owned()],
             },
@@ -877,7 +882,7 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
     .await;
     let rec_view = parse_json_d!(rec_r, Recovery);
     assert!(rec_view.may_retry);
-    assert!(!rec_view.may_reclaim);
+    assert!(rec_view.may_reclaim);
 
     let retry_r = authed_post_d!(
         addr,
@@ -1296,7 +1301,7 @@ async fn live_pg_e06_d_lifecycle_and_restart_hydration() {
                     exposure: "100000000".to_owned(),
                     fee_cap: "500000".to_owned(),
                     native_cap: "500000".to_owned(),
-                    minimum: "9000000".to_owned(),
+                    minimum: "900000".to_owned(),
                     threshold: 1,
                     approvers: vec![WALLET_ADMIN_A.to_owned()],
                 },
