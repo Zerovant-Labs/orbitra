@@ -517,6 +517,8 @@ export function R3OrgSettingsPanel() {
                   <div key={m.id} className="orb-row-wrap">
                     <span className="orb-code-id">{m.wallet}</span>
                     <span className="orb-chip orb-chip-accent">{m.role}</span>
+                    {/* Member, agent and mandate forms ask for this id. */}
+                    <span className="orb-code-id orb-muted">User id {m.id}</span>
                   </div>
                 ))}
               </div>
