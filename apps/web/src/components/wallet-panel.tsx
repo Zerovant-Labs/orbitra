@@ -379,7 +379,7 @@ function WalletSetupSteps() {
   const matched = Boolean(address) && (scope?.networkMatched ?? true);
   const stellar = address.startsWith("G");
   const signedIn = state.sessionAuthenticated;
-  const linked = state.accounts.some((a) => a.treasuryId === state.activeTreasuryId && a.enabled && a.address === address);
+  const linked = state.accounts.some((a) => a.treasuryId === state.activeTreasuryId && a.enabled && a.address.toLowerCase() === address.toLowerCase()); // EVM rows are stored lowercase
   const linkGuard = guard("linkAccount", { expectedNetwork: network });
 
   async function run(kind: "signin" | "link", work: () => Promise<{ allowed: boolean; reason?: string }>) {
