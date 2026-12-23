@@ -32,7 +32,7 @@
 }
 
 footer.footer{padding-top:44px}
-footer.footer .footer-wordmark{font-size:clamp(52px,9vw,128px);margin-top:0}
+footer.footer .footer-wordmark{font-size:clamp(90px,21vw,300px);margin:0 0 14px}
 
 .preview-tabs{display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--line);padding-bottom:10px}
 .preview-tabs button{padding:9px 14px;border-radius:9px;font-size:13px;font-weight:600;color:var(--muted)}
@@ -64,3 +64,15 @@ footer.footer .footer-wordmark{font-size:clamp(52px,9vw,128px);margin-top:0}
   .lc-link{left:calc(50% + 22px);top:21px;width:calc(100% - 34px);height:2px}
 }
 @media (prefers-reduced-motion:reduce){.lc-node circle,.lc-link line{animation:none}}
+
+/* Footer wordmark lights with the same colors as the headline text glow above it. */
+footer.footer .footer-wordmark {
+  --lit: #9db4f5;
+  --lit2: #b9a8ee;
+  --lit3: #6fcfd0;
+}
+html[data-theme="light"] footer.footer .footer-wordmark {
+  --lit: #3f5fc4;
+  --lit2: #6a52b3;
+  --lit3: #0f7c80;
+}

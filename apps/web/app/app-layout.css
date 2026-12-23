@@ -498,3 +498,8 @@ html:root:root:root:root:root:root .app-content .orb-panel :is(h1, h2) {
 html:root:root:root:root:root:root .app-content .card :is(h2, h3) {
   font-size: 14px;
 }
+
+/* Short IDs stay on one line. */
+.app-content td .textlink.mono {
+  white-space: nowrap;
+}
