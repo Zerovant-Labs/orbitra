@@ -864,6 +864,28 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
             observed_at: crate::auth::format_utc_rfc3339(observed_at),
         })
     };
+    // AUD-18: where the indexer observes USDC, no observation does not authorize either.
+    {
+        let mut s = backend.store.write().unwrap();
+        s.require_usdc_observation = true;
+        s.balances.remove(&(
+            ORG_A.to_owned(),
+            account.id.clone(),
+            STELLAR_USDC_ASSET_ID.to_owned(),
+        ));
+    }
+    let missing_r = authed_post!(
+        addr,
+        &op_a,
+        &format!("/api/v1/intents/{}/evaluate", intent.id),
+        "00000000-0000-4000-8000-100000000098",
+        Confirm {
+            digest: intent.digest.clone(),
+        }
+    );
+    let missing = parse_json!(missing_r, Decision);
+    assert!(missing.reasons.contains(&"BALANCE_STALE".to_owned()));
+
     observe(auth.now_secs() - crate::treasury::STALE_BALANCE_SECS - 1);
     let stale_r = authed_post!(
         addr,
