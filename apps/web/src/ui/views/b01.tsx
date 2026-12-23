@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { GovernanceProposal } from "@orbitra/sdk/r3";
 import { AlertBox, Button, Empty, Kv, Pill } from "../primitives";
+import { Lookup } from "./b04";
 import { ActionForm, FactRow, Json, Loaded, R4Page, useLoad, type R4Action, type R4Ctx } from "./r4-bits";
 
 const ROUTES = [
@@ -38,6 +39,15 @@ export function ProposalCard({ p }: { p: GovernanceProposal }) {
         <textarea readOnly rows={3} value={p.unsigned} aria-label={`Unsigned transaction for proposal ${p.id}`} />
       </Kv>
     </details>
+  );
+}
+
+function Proposal({ r3, treasuryId, id }: R4Ctx & { id: string }) {
+  const one = useLoad(() => r3().getGovernanceProposal(treasuryId, id));
+  return (
+    <Loaded title="Proposal" state={one}>
+      {(p) => <ProposalCard p={p} />}
+    </Loaded>
   );
 }
 
@@ -120,6 +130,9 @@ function Governance({ r3, treasuryId, role }: R4Ctx) {
           </>
         )}
       />
+      <Lookup label="Open one proposal by id">
+        {(id) => <Proposal r3={r3} treasuryId={treasuryId} role={role} id={id} />}
+      </Lookup>
       <Loaded title="Proposals, newest first (includes limit proposals)" state={list}>
         {(page) => (
           <>

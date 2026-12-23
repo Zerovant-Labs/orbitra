@@ -4,6 +4,8 @@ import { useState } from "react";
 import { EMPTY_STATE_COPY, FIXTURE_IDS, TOAST_COPY, buildJournalExport, exposureFromLedger, snapshotDigest, useTreasury } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { Asset, Button, Card, Empty, Icon, Stat, Table, Toolbar, ToolbarSpacer, Pill } from "../primitives";
+import { Reports } from "./more-ops";
+import { R4Only } from "./r4-bits";
 
 function downloadJsonSnapshot(filename: string, payload: unknown, onDone: () => void) {
   try {
@@ -150,6 +152,7 @@ export function LedgerView() {
           <div className="flex wraprow" style={{ marginTop: 15 }}>{exportButton}</div>
         </Card>
       </div>
+      <R4Only>{(ctx) => <Reports {...ctx} />}</R4Only>
     </AppFrame>
   );
 }

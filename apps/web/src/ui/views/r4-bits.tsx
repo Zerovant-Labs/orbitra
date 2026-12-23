@@ -10,8 +10,8 @@ import { AlertBox, Button, Card, CardHead, Empty, Field, Kv, Pill } from "../pri
 export type R4Ctx = { r3: () => OrbitraR3Client; treasuryId: string; role: string };
 type Load<T> = { kind: "loading" } | { kind: "ready"; data: T } | { kind: "failed"; failure: R4Failure };
 
-/** Frame plus sign-in gate. No session means no data: there is no fixture fallback in any mode. */
-export function R4Page({ title, description, children }: { title: string; description: string; children: (ctx: R4Ctx) => ReactNode }) {
+/** Session-backed context, or null when signed out. No session means no data: there is no fixture fallback in any mode. */
+function useR4Ctx(): R4Ctx | null {
   const { state, getSessionClient } = useTreasury();
   const treasuryId = state.activeTreasuryId;
   const r3 = useCallback(
@@ -23,13 +23,24 @@ export function R4Page({ title, description, children }: { title: string; descri
       }),
     [getSessionClient],
   );
-  const canRead = state.sessionAuthenticated && Boolean(treasuryId);
+  return state.sessionAuthenticated && treasuryId ? { r3, treasuryId, role: state.role } : null;
+}
+
+/** For cards added to a screen that has its own frame: nothing renders while signed out. */
+export function R4Only({ children }: { children: (ctx: R4Ctx) => ReactNode }) {
+  const ctx = useR4Ctx();
+  return ctx ? <div className="stack" key={ctx.treasuryId}>{children(ctx)}</div> : null;
+}
+
+/** Frame plus sign-in gate. */
+export function R4Page({ title, description, children }: { title: string; description: string; children: (ctx: R4Ctx) => ReactNode }) {
+  const ctx = useR4Ctx();
   return (
     <AppFrame title={title} description={description}>
-      {canRead ? (
+      {ctx ? (
         // Keyed by treasury so no result or form value survives a switch.
-        <div className="stack" key={treasuryId}>
-          {children({ r3, treasuryId, role: state.role })}
+        <div className="stack" key={ctx.treasuryId}>
+          {children(ctx)}
         </div>
       ) : (
         <Card>
