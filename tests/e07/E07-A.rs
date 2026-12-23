@@ -514,3 +514,35 @@ fn t_026_30s_per_delegation_lease_deduplicates_and_blocks_conflicting_requests()
     assert_eq!(third.proposal.snapshot, first.proposal.snapshot);
     assert_eq!(third.proposal.created_at, "2026-12-18T12:01:00Z");
 }
+
+#[test]
+fn aud_24_persisted_proposal_keeps_the_lease_across_restart() {
+    let (req, mut snap, quote) = cctp_fixture_bundle();
+    let first = Planner::new()
+        .propose_with_lease(req.clone(), snap.clone(), quote.clone())
+        .expect("initial proposal");
+
+    // Restart: a new planner knows only what the caller persisted.
+    snap.existing_proposals.push(first.proposal.clone());
+    snap.now = "2026-12-18T12:00:45Z".to_owned();
+    let again = Planner::new()
+        .propose_with_lease(req.clone(), snap.clone(), quote.clone())
+        .expect("identical call deduplicates");
+    assert!(again.deduplicated);
+    assert_eq!(again.proposal, first.proposal);
+
+    let mut conflict = snap;
+    conflict.existing_proposals[0].snapshot = "0".repeat(64);
+    let err = Planner::new()
+        .propose_with_lease(req, conflict, quote)
+        .expect_err("a different held proposal must block");
+    assert_eq!(err.code, ErrorCode::PolicyDenied);
+}
+
+#[test]
+fn aud_25_omitted_delegate_identity_is_denied() {
+    let (req, mut snap, quote) = cctp_fixture_bundle();
+    snap.agent = None;
+    let err = Planner::propose(req, snap, quote).expect_err("agent identity is mandatory");
+    assert_eq!(err.code, ErrorCode::PolicyDenied);
+}

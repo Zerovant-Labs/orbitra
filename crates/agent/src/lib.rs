@@ -159,6 +159,8 @@ struct DelegationLease {
     evaluation: PlanEvaluation,
 }
 
+// shortcut: `leases` is a per-process cache. The durable lease is the proposal the caller persists
+// and passes back in `existing_proposals`; a shared store is needed if callers cannot persist first.
 #[derive(Clone, Debug, Default)]
 pub struct Planner {
     leases: BTreeMap<Id, DelegationLease>,
@@ -382,16 +384,16 @@ impl Planner {
         if now_secs >= delegation_expires_at {
             return Err(PlannerError::policy_denied("Delegation has expired."));
         }
-        if let Some(agent) = &snapshot.agent {
-            if agent.id != snapshot.delegation.user_id
-                || agent.org_id != snapshot.delegation.org_id
-                || !agent.enabled
-                || agent.role != Role::Agent
-            {
-                return Err(PlannerError::policy_denied(
-                    "Delegated user is missing, disabled, or lacks AGENT role.",
-                ));
-            }
+        // Fail closed: an omitted identity must not skip the role and enabled checks.
+        if !snapshot.agent.as_ref().is_some_and(|agent| {
+            agent.id == snapshot.delegation.user_id
+                && agent.org_id == snapshot.delegation.org_id
+                && agent.enabled
+                && agent.role == Role::Agent
+        }) {
+            return Err(PlannerError::policy_denied(
+                "Delegated user is missing, disabled, or lacks AGENT role.",
+            ));
         }
 
         if snapshot.treasury.paused {
