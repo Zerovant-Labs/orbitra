@@ -40,6 +40,7 @@ export async function runScreens({ check, shot, vp, data, open, signIn, go, main
   };
   /** Submit and return the service's reply. */
   const send = async (page, button, method = "POST") => {
+    await openTask(button);
     const reply = page.waitForResponse((r) => r.url().includes("/api/v1/") && r.request().method() === method);
     await button.click();
     const r = await reply;
