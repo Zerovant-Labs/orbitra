@@ -26,7 +26,7 @@ const WORKSPACE_LINKS = [
   ["Governance", "/governance"], ["Limits", "/limits"], ["Risk", "/risk"], ["Evidence", "/evidence"], ["Agent tools", "/agent-tools"],
   ["Funding pools", "/funding"], ["Forecasts", "/forecasts"], ["Routing", "/routing"], ["Qualification", "/qualifications"],
   ["Valuation and stress", "/exposure"], ["Mandates", "/mandates"], ["Inbound", "/inbound"], ["Settlement", "/settlement"],
-  ["Order controls", "/orders"], ["Enterprise", "/enterprise"],
+  ["Order controls", "/orders"], ["Enterprise", "/enterprise"], ["All features", "/features"],
 ].map(([label, path]) => ({ label, href: `/app${path}` }));
 
 function Logo() {
