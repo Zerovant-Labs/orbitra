@@ -137,6 +137,19 @@ export function TransferForm() {
         <div className="stack">
           <Card labelledBy="nt-source-h">
             <CardHead title="Source" id="nt-source-h" />
+            <div role="group" aria-label="Transfer direction" className="flex wraprow" style={{ gap: 8, marginBottom: 12 }}>
+              {([["cctp-stellar-sepolia-usdc-v1", "Stellar \u2192 Sepolia"], ["cctp-sepolia-stellar-usdc-v1", "Sepolia \u2192 Stellar"]] as const).map(([id, label]) => {
+                const on = routeMeta.destNetwork === (id === "cctp-stellar-sepolia-usdc-v1" ? "eip155:11155111" : "stellar:testnet");
+                return (
+                  <button key={id} type="button" className={`btn s ${on ? "primary" : ""}`} aria-pressed={on} onClick={() => handleRouteSelect(id)}>
+                    {label} USDC
+                  </button>
+                );
+              })}
+            </div>
+            {routeMeta.destNetwork === "stellar:testnet" ? (
+              <p className="small" style={{ marginBottom: 12 }}>Assisted funding: your Ethereum wallet signs on Sepolia. The treasury spending policy does not control it.</p>
+            ) : null}
             <div className="form-grid">
               <Field label="Source treasury account" htmlFor="nt-account" full>
                 <select id="nt-account" value={accountId} onChange={(e) => setAccountId(e.target.value)}>

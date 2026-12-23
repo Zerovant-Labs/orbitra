@@ -9,7 +9,6 @@ import {
   getSharedWalletController,
   OrbitraWalletController,
   STELLAR_WALLET_CHOICE_META,
-  walletConnectProjectId,
   type SanitizedWalletCandidate,
   type StellarWalletId,
   type WalletControllerSnapshot,
@@ -244,7 +243,6 @@ export function WalletPickerBody({
   const usable = snap.candidates.filter((c) => c.installed || c.id === snap.activeScope?.candidateId);
   const stellarWallets = usable.filter((c) => c.ecosystem === "stellar");
   const evmWallets = usable.filter((c) => c.ecosystem === "evm");
-  const hasWcProject = walletConnectProjectId() !== null;
   const connectedId = snap.activeScope?.candidateId;
 
   return (
@@ -321,11 +319,6 @@ export function WalletPickerBody({
           <p className="small">
             No Stellar extension detected.{" "}
             <a className="textlink" href="https://www.freighter.app/" target="_blank" rel="noopener noreferrer">Install Varial (formerly Freighter)</a>
-          </p>
-        ) : null}
-        {!hasWcProject ? (
-          <p className="small" style={{ marginTop: 2 }}>
-            Mobile WalletConnect QR activates automatically when <code>NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID</code> is configured.
           </p>
         ) : null}
       </div>
