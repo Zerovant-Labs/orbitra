@@ -19,7 +19,7 @@ import {
 } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { AlertBox, Asset, Button, Card, Empty, Icon, Kv, Pill, StatusBadge, Table } from "../primitives";
-import { fetchChainTimeMs, fetchVaultClaim, recoveryActions, recoveryReason } from "./recovery-model";
+import { fetchChainTimeMs, fetchVaultClaim, recoveryActions, timelockElapsed, recoveryReason } from "./recovery-model";
 
 export function RecoveryView() {
   const { state, guard, prepareIntentOperation, clearToast } = useTreasury();
@@ -115,7 +115,7 @@ export function RecoveryView() {
 
         <AlertBox title="Beneficiary recovery only" tone="warn">
           Retry and Reclaim apply strictly to outbound Circle CCTP deposits with a funded OrbitraVault claim on{" "}
-          <code>cctp-stellar-sepolia-usdc-v1</code>. Reclaim is offered {ORBITRA_VAULT_RECLAIM_TIMELOCK_SECONDS.toLocaleString("en-US")}s (24h) after the destination deposit. Direct OFT, ITS, and inbound routes have no destination escrow claim.
+          <code>cctp-stellar-sepolia-usdc-v1</code>. A claim marked recoverable can be reclaimed at once; a still-funded claim opens {ORBITRA_VAULT_RECLAIM_TIMELOCK_SECONDS.toLocaleString("en-US")}s (24h) after the destination deposit. Direct OFT, ITS, and inbound routes have no destination escrow claim.
         </AlertBox>
 
         <div className="grid g3">
@@ -167,12 +167,7 @@ export function RecoveryView() {
               const display = resolveAssetDisplay(item.asset, item.route);
               const vault = vaultClaims[item.intent.digest] ?? null;
               const timelock = computeVaultReclaimTimelock(vault?.fundedAtMs ?? null, chainNowMs ?? 0);
-              // A rejected deposit marks the claim recoverable on chain before the delay ends.
-              const elapsed = vault?.recoverable
-                ? true
-                : vault === null || chainNowMs === null
-                  ? null
-                  : timelock.isReclaimEligible;
+              const elapsed = timelockElapsed(vault, chainNowMs, timelock.isReclaimEligible);
               const countdown = vault?.recoverable
                 ? "Open now (vault marks the claim recoverable)"
                 : vault === null
@@ -236,10 +231,10 @@ export function RecoveryView() {
                       </Kv>
                       <Kv label="Route"><code>{item.route}</code></Kv>
                       <Kv label="Unlock (UTC)">
-                        <span className="mono small">{timelock.unlockUtc ?? "Unknown"}</span>
+                        <span className="mono small">{vault?.recoverable ? "Open now" : (timelock.unlockUtc ?? "Unknown")}</span>
                       </Kv>
                       <Kv label="Unlock (Local)">
-                        <span className="mono small">{timelock.unlockLocal ?? "Unknown"}</span>
+                        <span className="mono small">{vault?.recoverable ? "Open now" : (timelock.unlockLocal ?? "Unknown")}</span>
                       </Kv>
                     </div>
                   </div>
