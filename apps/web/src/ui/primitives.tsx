@@ -40,7 +40,6 @@ import {
   type Ref,
   isValidElement,
 } from "react";
-import { ThemeDial } from "./theme-dial";
 
 /* ------------------------------ icons ------------------------------ */
 
@@ -609,5 +608,18 @@ export function applyTheme(next: "ember" | "light") {
 }
 
 export function ThemeToggle() {
-  return <ThemeDial />;
+  const [light, setLight] = useState(false);
+  useEffect(() => {
+    const read = () => setLight(document.documentElement.dataset.theme === "light");
+    read();
+    const observer = new MutationObserver(read);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
+  const label = light ? "Switch to dark theme" : "Switch to light theme";
+  return (
+    <button type="button" className="theme-btn" data-action="theme" aria-label={label} title={label} onClick={() => applyTheme(light ? "ember" : "light")}>
+      <Icon name={light ? "moon" : "sun"} />
+    </button>
+  );
 }

@@ -7,7 +7,7 @@ import { CommandMenu, openCommandMenu, type CommandSection } from "./command-men
 import { Icon, Pill } from "./home/icon";
 import {  EthMark, StellarMark } from "./home/orbit-art";
 import "./public.css";
-import { ThemeDial } from "./theme-dial";
+import { ThemeToggle } from "./primitives";
 
 export interface PublicShellProps {
   children: ReactNode;
@@ -145,7 +145,7 @@ export function PublicShell({ children, mode, navItems, footerGroups, docLinks }
               <span>Search</span>
               <kbd>⌘K</kbd>
             </button>
-            <ThemeDial />
+            <ThemeToggle />
             {primary ? (
               <Link href={primary.href} className="btn primary">
                 {primary.label} <Icon name="arrow" size={16} />

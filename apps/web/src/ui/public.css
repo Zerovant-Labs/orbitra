@@ -34,7 +34,7 @@
 footer.footer{padding-top:44px}
 footer.footer .footer-wordmark{font-size:clamp(52px,9vw,128px);margin-top:0}
 
-.preview-tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line);padding-bottom:10px}
+.preview-tabs{display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--line);padding-bottom:10px}
 .preview-tabs button{padding:9px 14px;border-radius:9px;font-size:13px;font-weight:600;color:var(--muted)}
 .preview-tabs button[aria-pressed=true]{background:var(--surface3);color:var(--text)}
 

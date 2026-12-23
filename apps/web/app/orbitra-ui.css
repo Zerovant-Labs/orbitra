@@ -736,7 +736,9 @@ html:root .btn.primary:disabled,html:root .btn.primary:disabled::before,html:roo
 }
 
 /* Theme dial: fixed footprint; the mask fades the canvas glow before its square edges. */
-.theme-dial{display:inline-block;width:56px;height:56px;flex:0 0 56px;margin:-8px -4px;-webkit-mask-image:radial-gradient(circle,#000 60%,transparent 71%);mask-image:radial-gradient(circle,#000 60%,transparent 71%)}
+.theme-btn{display:inline-grid;place-items:center;width:36px;height:36px;flex:0 0 36px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer}
+.theme-btn:hover{color:var(--text);background:var(--tint2)}
+.theme-btn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 
 /* ---------- Secondary, ghost and danger ----------
    Deliberately unlike the primary: squarer, outlined, flat; no travelling light. */
@@ -1443,3 +1445,6 @@ html:root .app-layout nav a[aria-current=page] svg{color:var(--primary)}
 html:root [role=tab][aria-selected=true]{color:var(--primary)}
 html:root :focus-visible{outline-color:var(--primary)}
 html:root:root:root:root :is(.btn,.btn.primary,.tabs,.pub-actions a,.tab-ind){border-radius:var(--radius-sm)!important}
+
+/* Beside a side column, unwrapped cells pushed row actions out of view. Narrower screens keep scrolling. */
+@media(min-width:900px){.app-content .table-scroll th,.app-content .table-scroll td{white-space:normal;padding-left:8px;padding-right:8px}}
