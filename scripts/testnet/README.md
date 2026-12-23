@@ -31,16 +31,32 @@ Use these scripts to execute real `TESTNET` deployments, `pin_wasm`/`upgrade`/`r
    STELLAR_OUTSIDER_IDENTITY=orb-outsider \
    bash scripts/testnet/stellar-verify.sh
    ```
-3. Sepolia `ReferenceDeposit` + `OrbitraVault`. All modes need `ORBITRA_SEPOLIA_RPC_URL`, `SEPOLIA_USDC_TOKEN`, `SEPOLIA_TRANSMITTER` and `SOURCE_{MESSENGER,TREASURY,TOKEN}_B32`:
+3. Sepolia `ReferenceDeposit` + `OrbitraVault`, from the repository root (needs `jq`).
+
+   Once, before the first run:
+   - Fund the deployer with Sepolia ETH.
+   - Create the keystore with `cast wallet import orbitra-sepolia --interactive`. Put its password in a file with mode `600`.
+   - Set `ORBITRA_SEPOLIA_RPC_URL`, `SEPOLIA_USDC_TOKEN` (Circle's published Sepolia USDC address), `SEPOLIA_TRANSMITTER` (below) and `SEPOLIA_DEPLOYER_ADDRESS`.
+   - Set the three `SOURCE_*_B32` values. Each is `0x` plus the `contract` hex from `stellar strkey decode C...`:
+     - `SOURCE_MESSENGER_B32`: Stellar CCTP Messenger (below).
+     - `SOURCE_TREASURY_B32`: the Stellar treasury contract that burns (the one bound into `rail-cctp`).
+     - `SOURCE_TOKEN_B32`: Stellar testnet USDC contract.
+
+     The vault stores these values permanently. Compare them with a real Stellar testnet burn message before you deploy.
+
    ```bash
-   # read-only: tests, nonce, predicted addresses
-   SEPOLIA_DEPLOYER_ADDRESS=0x... bash scripts/testnet/sepolia-verify.sh prepare
-   # signs from a Foundry keystore (cast wallet import NAME --interactive)
-   CONFIRM_LIVE_TESTNET=1 SEPOLIA_DEPLOYER_ADDRESS=0x... ETH_KEYSTORE_ACCOUNT=NAME ETH_PASSWORD=/path/to/password-file \
-   bash scripts/testnet/sepolia-verify.sh broadcast
-   # read-only: code and mutual binding
+   source .orbitra/activate.sh
+   # read-only: inputs, tests, nonce, balance, predicted addresses
+   bash scripts/testnet/sepolia-verify.sh prepare
+   # deploys both contracts and reads them back
+   CONFIRM_LIVE_TESTNET=1 ETH_KEYSTORE_ACCOUNT=orbitra-sepolia ETH_PASSWORD=/path/to/password-file \
+     bash scripts/testnet/sepolia-verify.sh broadcast
+   # read-only, later: addresses from evidence/e01/testnet/sepolia-journal.jsonl
    ORBITRA_VAULT_EVM=0x... ORBITRA_REFERENCE_DEPOSIT_EVM=0x... bash scripts/testnet/sepolia-verify.sh readback
    ```
+
+   Send no other transaction from the deployer while `broadcast` runs: the contract addresses depend on its nonce.
+   If `broadcast` stops after it writes the journal, do not retry. Check each transaction in the journal on the explorer first.
 
 ## Recorded Upstream Pinned Testnet Contracts
 

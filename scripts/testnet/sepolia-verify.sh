@@ -68,6 +68,14 @@ if [[ "$MODE" == readback ]]; then
 fi
 
 : "${SEPOLIA_DEPLOYER_ADDRESS:?set SEPOLIA_DEPLOYER_ADDRESS}"
+# The vault constructor reverts on these, after ReferenceDeposit has already spent gas.
+for address in "$SEPOLIA_USDC_TOKEN" "$SEPOLIA_TRANSMITTER"; do
+  code="$(cast code "$address")"
+  [[ "$code" != "0x" ]] || die "no code at $address"
+done
+for b32 in "$SOURCE_MESSENGER_B32" "$SOURCE_TREASURY_B32" "$SOURCE_TOKEN_B32"; do
+  [[ "$b32" =~ ^0x[0-9a-fA-F]{64}$ && ! "$b32" =~ ^0x0{64}$ ]] || die "not a nonzero bytes32: $b32"
+done
 forge test --offline --match-path "tests/e02/*.t.sol"
 
 NONCE="$(cast nonce "$SEPOLIA_DEPLOYER_ADDRESS")"
