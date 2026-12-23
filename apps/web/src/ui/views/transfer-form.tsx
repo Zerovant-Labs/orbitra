@@ -91,6 +91,11 @@ export function TransferForm() {
 
   function handleRouteSelect(nextRoute: RouteId) {
     setRoute(nextRoute);
+    const sourceNetwork = nextRoute === "cctp-sepolia-stellar-usdc-v1" ? "eip155:11155111" : "stellar:testnet";
+    const source = state.accounts.find(
+      (a) => a.treasuryId === state.activeTreasuryId && a.enabled && a.network === sourceNetwork,
+    );
+    if (source) setAccountId(source.id);
     if (nextRoute === "cctp-stellar-sepolia-usdc-v1") {
       setAssetKey("usdcStellar");
       if (state.mode === "LOCAL") setBeneficiary(FIXTURE_IDS.sepoliaBeneficiary);
@@ -148,7 +153,7 @@ export function TransferForm() {
               })}
             </div>
             {routeMeta.destNetwork === "stellar:testnet" ? (
-              <p className="small" style={{ marginBottom: 12 }}>Assisted funding: your Ethereum wallet signs on Sepolia. The treasury spending policy does not control it.</p>
+              <p className="small" style={{ marginBottom: 12 }}>Assisted funding: your Ethereum wallet signs on Sepolia. The active policy must still list this route.</p>
             ) : null}
             <div className="form-grid">
               <Field label="Source treasury account" htmlFor="nt-account" full>
