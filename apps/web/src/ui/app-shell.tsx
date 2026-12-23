@@ -60,62 +60,85 @@ export interface AppNavItem {
   icon: string;
   /** UI-only visibility hint; server authorization stays authoritative. */
   permission: PermissionGroup;
+  /** One line shown on the All features page. */
+  desc: string;
 }
 
-export const APP_NAV_GROUPS: readonly { label: string; collapsed?: boolean; items: readonly AppNavItem[] }[] = [
+/** Groups with an icon are collapsed in the sidebar and listed in full on the All features page. */
+export const APP_NAV_GROUPS: readonly { label: string; icon?: string; items: readonly AppNavItem[] }[] = [
   {
     label: "Home",
     items: [
-      { label: "Overview", href: "/app", permission: "PUBLIC", icon: "grid" },
-      { label: "Onboarding", href: "/app/onboarding", permission: "PUBLIC", icon: "wallet" },
+      { label: "Overview", href: "/app", permission: "PUBLIC", icon: "grid", desc: "Balances, commitments and items that need action." },
+      { label: "All features", href: "/app/features", permission: "PUBLIC", icon: "spark", desc: "Every screen in the workspace, with what it does." },
+      { label: "Onboarding", href: "/app/onboarding", permission: "PUBLIC", icon: "wallet", desc: "Connect a testnet wallet and set up a treasury." },
+      { label: "Settings", href: "/app/settings", permission: "MEMBER", icon: "settings", desc: "Members, session, theme and pause controls." },
     ],
   },
   {
     label: "Move money",
     items: [
-      { label: "Transfers", href: "/app/transfers", permission: "MEMBER", icon: "transfer" },
-      { label: "Approvals", href: "/app/approvals", permission: "HUMAN", icon: "checkcircle" },
-      { label: "Recovery", href: "/app/recovery", permission: "HUMAN", icon: "recovery" },
+      { label: "Transfers", href: "/app/transfers", permission: "MEMBER", icon: "transfer", desc: "Create and track cross-chain transfer intents." },
+      { label: "Approvals", href: "/app/approvals", permission: "HUMAN", icon: "checkcircle", desc: "Review the exact effect of a request, then approve or reject." },
+      { label: "Recovery", href: "/app/recovery", permission: "HUMAN", icon: "recovery", desc: "Reclaim funds held when a destination action did not run." },
     ],
   },
   {
     label: "Rules",
     items: [
-      { label: "Policies", href: "/app/policies", permission: "MEMBER", icon: "shield" },
-      { label: "Accounts", href: "/app/accounts", permission: "MEMBER", icon: "wallet" },
-      { label: "Agents", href: "/app/agents", permission: "MEMBER", icon: "users" },
+      { label: "Policies", href: "/app/policies", permission: "MEMBER", icon: "shield", desc: "Spending limits, allowed routes and approval quorums." },
+      { label: "Accounts", href: "/app/accounts", permission: "MEMBER", icon: "wallet", desc: "Linked wallets and the age of each balance." },
+      { label: "Agents", href: "/app/agents", permission: "MEMBER", icon: "users", desc: "Bounded agents that propose transfers for human approval." },
     ],
   },
   {
     label: "Records",
     items: [
-      { label: "Ledger", href: "/app/ledger", permission: "HUMAN", icon: "ledger" },
-      { label: "Audit", href: "/app/audit", permission: "HUMAN", icon: "audit" },
-      { label: "Evidence", href: "/app/evidence", permission: "HUMAN", icon: "audit" },
+      { label: "Ledger", href: "/app/ledger", permission: "HUMAN", icon: "ledger", desc: "Movements and fees reconciled per asset." },
+      { label: "Audit", href: "/app/audit", permission: "HUMAN", icon: "audit", desc: "Who authorized each change, and when." },
+      { label: "Evidence", href: "/app/evidence", permission: "HUMAN", icon: "audit", desc: "Signed evidence, its sources and who may read it." },
     ],
   },
   {
-    label: "Advanced",
-    collapsed: true,
+    label: "Treasury",
+    icon: "layers",
     items: [
-      { label: "Treasuries", href: "/app/treasuries", permission: "MEMBER", icon: "layers" },
-      { label: "Governance", href: "/app/governance", permission: "HUMAN", icon: "shield" },
-      { label: "Limits", href: "/app/limits", permission: "HUMAN", icon: "ledger" },
-      { label: "Risk", href: "/app/risk", permission: "HUMAN", icon: "shield" },
-      { label: "Agent tools", href: "/app/agent-tools", permission: "MEMBER", icon: "users" },
-      { label: "Funding pools", href: "/app/funding", permission: "HUMAN", icon: "wallet" },
-      { label: "Forecasts", href: "/app/forecasts", permission: "HUMAN", icon: "ledger" },
-      { label: "Routing", href: "/app/routing", permission: "HUMAN", icon: "activity" },
-      { label: "Qualification", href: "/app/qualifications", permission: "HUMAN", icon: "checkcircle" },
-      { label: "Valuation and stress", href: "/app/exposure", permission: "HUMAN", icon: "ledger" },
-      { label: "Mandates", href: "/app/mandates", permission: "MEMBER", icon: "users" },
-      { label: "Inbound", href: "/app/inbound", permission: "HUMAN", icon: "transfer" },
-      { label: "Settlement", href: "/app/settlement", permission: "HUMAN", icon: "ledger" },
-      { label: "Invoices", href: "/app/invoices", permission: "HUMAN", icon: "ledger" },
-      { label: "Suppliers", href: "/app/suppliers", permission: "HUMAN", icon: "users" },
-      { label: "Order controls", href: "/app/orders", permission: "HUMAN", icon: "checkcircle" },
-      { label: "Enterprise", href: "/app/enterprise", permission: "MEMBER", icon: "layers" },
-      { label: "Incidents", href: "/app/incidents", permission: "HUMAN", icon: "audit" },
+      { label: "Treasuries", href: "/app/treasuries", permission: "MEMBER", icon: "layers", desc: "Switch, create, pause and fund treasuries." },
+      { label: "Funding pools", href: "/app/funding", permission: "HUMAN", icon: "wallet", desc: "Contributor mandates, shares and reserve floors." },
+      { label: "Inbound", href: "/app/inbound", permission: "HUMAN", icon: "transfer", desc: "Match incoming USDC before it is credited." },
+      { label: "Settlement", href: "/app/settlement", permission: "HUMAN", icon: "ledger", desc: "Multi-leg plans approved by digest." },
+    ],
+  },
+  {
+    label: "Risk and control",
+    icon: "shield",
+    items: [
+      { label: "Governance", href: "/app/governance", permission: "HUMAN", icon: "shield", desc: "Admin quorum, delayed changes, pauses and upgrades." },
+      { label: "Limits", href: "/app/limits", permission: "HUMAN", icon: "ledger", desc: "Spend caps, shared pools, holds and exceptions." },
+      { label: "Risk", href: "/app/risk", permission: "HUMAN", icon: "shield", desc: "Outstanding exposure and risk holds." },
+      { label: "Valuation and stress", href: "/app/exposure", permission: "HUMAN", icon: "ledger", desc: "Liabilities, concentration and liquidity stress." },
+      { label: "Qualification", href: "/app/qualifications", permission: "HUMAN", icon: "checkcircle", desc: "Whether a new protocol or corridor may be used." },
+      { label: "Incidents", href: "/app/incidents", permission: "HUMAN", icon: "audit", desc: "Operational incident records." },
+    ],
+  },
+  {
+    label: "Automation",
+    icon: "spark",
+    items: [
+      { label: "Agent tools", href: "/app/agent-tools", permission: "MEMBER", icon: "users", desc: "Read and proposal tools that never move money." },
+      { label: "Mandates", href: "/app/mandates", permission: "MEMBER", icon: "users", desc: "Rolling limits and signed decisions for agents." },
+      { label: "Forecasts", href: "/app/forecasts", permission: "HUMAN", icon: "ledger", desc: "Advisory balance forecasts scored against outcomes." },
+      { label: "Routing", href: "/app/routing", permission: "HUMAN", icon: "activity", desc: "Compare route fees and provider outcomes." },
+    ],
+  },
+  {
+    label: "Trade and payables",
+    icon: "ledger",
+    items: [
+      { label: "Invoices", href: "/app/invoices", permission: "HUMAN", icon: "ledger", desc: "Payables bound to supplier, amount and due date." },
+      { label: "Suppliers", href: "/app/suppliers", permission: "HUMAN", icon: "users", desc: "Payees verified before any payment." },
+      { label: "Order controls", href: "/app/orders", permission: "HUMAN", icon: "checkcircle", desc: "Orders, milestones, holds and disputes." },
+      { label: "Enterprise", href: "/app/enterprise", permission: "MEMBER", icon: "layers", desc: "Recurring proposals, payroll, ERP imports and webhooks." },
     ],
   },
 ];
@@ -281,12 +304,20 @@ export function AppFrame({
 
         <nav aria-label="Treasury workspace">
           {APP_NAV_GROUPS.map((group) => {
-            const Group = group.collapsed ? "details" : "div";
-            const Label = group.collapsed ? "summary" : "div";
+            const Group = group.icon ? "details" : "div";
             const holdsPage = group.items.some((i) => pathname === i.href || pathname.startsWith(`${i.href}/`));
             return (
-            <Group className="nav-group" key={group.label} {...(group.collapsed && holdsPage ? { open: true } : {})}>
-              <Label className="nav-label">{group.label}</Label>
+            <Group className="nav-group" key={group.label} {...(group.icon && holdsPage ? { open: true } : {})}>
+              {group.icon ? (
+                <summary className="navitem" style={{ listStyle: "none", cursor: "pointer" }}>
+                  <Icon name={group.icon} />
+                  <span>{group.label}</span>
+                  <span className="count">{group.items.length}</span>
+                  <Icon name="chevron" size={14} />
+                </summary>
+              ) : (
+                <div className="nav-label">{group.label}</div>
+              )}
               {group.items.map((item) => {
                 const active =
                   item.href === "/app"

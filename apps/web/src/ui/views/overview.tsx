@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { EMPTY_STATE_COPY, SCREEN_STATES, formatAtomicAmount, resolveAssetDisplay, shownStatus, useTreasury, type Balance } from "../../client";
+import { FeatureGroups } from "./features";
 import { AppFrame, FeedbackBanner } from "../app-shell";
 import { Asset, StatusNotice, Card, CardHead, Icon, Kv, Pill, Stat, StatusBadge, Table, ButtonLink } from "../primitives";
 import { ChainStrip } from "../chain-strip";
@@ -84,6 +85,7 @@ export function AppOverviewView() {
             <Icon name="plus" size={16} /> New transfer
           </ButtonLink>
           <ButtonLink href="/app/onboarding">Get started</ButtonLink>
+          <ButtonLink href="/app/features">All features</ButtonLink>
         </>
       }
     >
@@ -283,6 +285,7 @@ export function AppOverviewView() {
           </section>
         </Card>
       </div>
+      <FeatureGroups />
     </AppFrame>
   );
 }
