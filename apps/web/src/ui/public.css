@@ -44,7 +44,7 @@ footer.footer .footer-wordmark{font-size:clamp(52px,9vw,128px);margin-top:0}
 @media (max-width:700px){.docs-index-grid{grid-template-columns:1fr}}
 
 /* Settlement lifecycle: vertical on phones, one row from 1000px. */
-.lifecycle{list-style:none;margin:0 0 22px;padding:22px 18px;display:grid;gap:20px;border:1px solid var(--line);border-radius:22px}
+.lifecycle{list-style:none;margin:0 0 22px;padding:22px 18px;display:grid;gap:20px;border:1px solid var(--line);border-radius:var(--radius)}
 .lc-step{--tone:var(--primary);position:relative;display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;align-content:start}
 .lc-move{--tone:var(--warn)}
 .lc-settle{--tone:var(--success)}
@@ -55,7 +55,7 @@ footer.footer .footer-wordmark{font-size:clamp(52px,9vw,128px);margin-top:0}
 .lc-link line{stroke:var(--tone);stroke-width:2;stroke-dasharray:4 6;opacity:.5;animation:lc-dash 1.2s linear infinite}
 .lc-step h3{font-size:14px;margin:3px 0 4px}
 .lc-step p{font-size:12.5px;line-height:1.5;color:var(--muted)}
-.lc-branch{display:inline-block;margin-top:8px;padding:3px 9px;border:1px dashed var(--line);border-radius:10px;font-size:11px;color:var(--soft)}
+.lc-branch{display:inline-block;margin-top:8px;padding:3px 9px;border:1px dashed var(--line);border-radius:var(--radius-sm);font-size:11px;color:var(--soft)}
 @keyframes lc-ring{0%,18%,100%{stroke-width:2;fill:transparent}7%{stroke-width:4;fill:color-mix(in srgb,var(--tone) 18%,transparent)}}
 @keyframes lc-dash{to{stroke-dashoffset:-10}}
 @media (min-width:1000px){
