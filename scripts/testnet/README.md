@@ -65,7 +65,7 @@ A live CCTP run in both directions, with contracts deployed by these scripts and
 A rail contract serves only the treasury named at its deployment. A treasury created in the web app cannot dispatch over CCTP until it has its own rail and holds USDC:
 
 ```bash
-scripts/testnet/wire-cctp-rail.sh <TREASURY_C_ADDR> <ADMIN_IDENTITY>
+scripts/testnet/wire-cctp-rail.sh <TREASURY_C_ADDR> <ADMIN_IDENTITY> <TREASURY_EPOCH_HEX>
 ```
 
 The script also prints the funding command. It clears the OFT and ITS rail slots.
