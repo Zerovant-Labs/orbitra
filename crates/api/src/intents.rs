@@ -308,9 +308,13 @@ fn build_quote_for_request(
         return Err(ApiError::invalid_amount(trace_id));
     }
     let net = gross.saturating_sub(spec.fee);
-    // The contracts compare CCTP and OFT minimums in 6-decimal message units, not 7-decimal source.
+    // Minimum is in destination units; outbound CCTP and OFT contracts compare 6-decimal message units.
     let minimum = match req.route {
         RouteId::CctpStellarSepoliaUsdcV1 | RouteId::OftStellarSepoliaOrblzV1 => net / 10,
+        // Inbound CCTP: 6-decimal Sepolia gross, 7-decimal Stellar receipt.
+        RouteId::CctpSepoliaStellarUsdcV1 => net
+            .checked_mul(10)
+            .ok_or_else(|| ApiError::invalid_amount(trace_id))?,
         _ => net,
     };
     if minimum == 0 {

@@ -1262,6 +1262,8 @@ async fn t_022_cancellation_releases_hold_audit_chain_continuity_and_quote_expir
         }
     );
     let q2 = parse_json!(q2_r, Quote);
+    // Inbound minimum is 7-decimal Stellar units: (10_000_000 - 10_000 fee) * 10.
+    assert_eq!(q2.minimum, "99900000");
     let intent_r = authed_post!(
         addr,
         &op_a,
