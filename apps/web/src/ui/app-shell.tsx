@@ -19,11 +19,10 @@
  * `.app-content` is the page's <main id="main-content"> (skip link target).
  */
 
-import "../../app/app-layout.css";
 import { PageSkeleton } from "./skeleton";
 import { openCommandMenu } from "./command-menu";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import {
   SCREEN_STATES,
@@ -215,7 +214,6 @@ export function AppFrame({
   children: ReactNode;
 }) {
   const pathname = usePathname() || "/app";
-  const router = useRouter();
   const {
     state,
     activeTreasury,
@@ -381,13 +379,6 @@ export function AppFrame({
             >
               <Icon name="menu" size={18} />
             </button>
-            <WalletTopTrigger
-              connected={Boolean(walletController?.getSnapshot().activeScope) || state.walletConnected}
-              address={walletController?.getSnapshot().activeScope?.address || state.activeAddress}
-              networkId={walletController?.getSnapshot().activeScope?.networkId || state.activeNetwork}
-              networkMatched={walletController?.getSnapshot().activeScope?.networkMatched ?? true}
-              onClick={openWalletPicker}
-            />
             <div className="breadcrumb">
               <Link href="/app">Workspace</Link>
               <span>/</span>
@@ -398,20 +389,25 @@ export function AppFrame({
             <Pill tone="brand">{isLocal ? "LOCAL FIXTURES" : "TESTNET"}</Pill>
             <IconButton icon="search" label="Search pages (Cmd/Ctrl+K)" onClick={openCommandMenu} />
             <ThemeToggle />
-            <Pill tone={state.role === "PUBLIC" ? "warn" : "info"}><span className="role-label">Role: </span>{state.role}</Pill>
-            <button
-              type="button"
-              className="avatar"
-              aria-label={
-                state.walletConnected
-                  ? `${state.role.slice(0, 2)}, wallet status: ${state.activeNetwork}`
-                  : "Wallet status: disconnected"
-              }
-              onClick={() => router.push("/app/settings")}
-              title={state.activeAddress || "Wallet disconnected"}
-            >
-              {state.walletConnected ? state.role.slice(0, 2) : "\u2014"}
-            </button>
+            {/* One account control: signed out it opens wallet setup, signed in it opens settings. */}
+            {state.role === "PUBLIC" ? (
+              <button type="button" className="btn s" onClick={openWalletPicker} aria-label="Not signed in. Open wallet setup">
+                <Icon name="users" size={14} />
+                <span className="role-label">Sign in</span>
+              </button>
+            ) : (
+              <Link href="/app/settings" className="btn s" aria-label={`Role ${state.role}. Open settings`} title="Account and settings">
+                <Icon name="users" size={14} />
+                <span className="role-label">{state.role}</span>
+              </Link>
+            )}
+            <WalletTopTrigger
+              connected={Boolean(walletController?.getSnapshot().activeScope) || state.walletConnected}
+              address={walletController?.getSnapshot().activeScope?.address || state.activeAddress}
+              networkId={walletController?.getSnapshot().activeScope?.networkId || state.activeNetwork}
+              networkMatched={walletController?.getSnapshot().activeScope?.networkMatched ?? true}
+              onClick={openWalletPicker}
+            />
           </div>
         </header>
 

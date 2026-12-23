@@ -58,3 +58,231 @@ html:root:root:root:root:root .app-content .card.flush > .card-heading {
 .app-content .workbench {
   margin-top: 24px;
 }
+
+/* Wallet setup steps inside the connect dialog. */
+.wallet-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+.wallet-steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+.wallet-steps li > div {
+  flex: 1;
+  min-width: 0;
+}
+.wallet-step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line2);
+  font-size: 12px;
+  flex: none;
+}
+.wallet-steps li[data-done] .wallet-step-num {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.app-top .right {
+  gap: 8px;
+}
+.wallet-steps li p {
+  margin: 0;
+}
+.wallet-steps .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Wallet dialog: compact rows so both networks are visible without scrolling far. */
+.wallet-picker-stack {
+  gap: 10px;
+}
+.wallet-picker-stack .wallet-row,
+.wallet-picker-section button {
+  padding-block: 8px;
+  min-height: 44px;
+}
+
+/* All features: a dense index in columns. */
+.feature-index {
+  columns: 3 280px;
+  column-gap: 28px;
+}
+.feature-index section {
+  break-inside: avoid;
+  margin-bottom: 16px;
+  scroll-margin-top: 90px;
+}
+.feature-index h2 {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--soft);
+  margin: 0 0 4px;
+}
+.feature-index ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.feature-index li > * {
+  display: flex;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+}
+.feature-index li > * > svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--primary);
+}
+.feature-index li > [aria-disabled] {
+  opacity: 0.6;
+}
+.feature-index li b,
+.feature-index li small {
+  display: block;
+}
+.feature-index li b {
+  font-size: 13.5px;
+}
+.feature-index li small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.feature-index a:hover b {
+  color: var(--primary);
+}
+.feature-strip {
+  gap: 8px;
+  align-items: center;
+  margin-top: 16px;
+}
+
+/* Density: a readable column, and boxes only where they separate distinct summaries. */
+.app-content {
+  max-width: 1120px;
+}
+.app-content .app-head {
+  margin-bottom: 14px;
+}
+html:root:root:root:root:root .app-content .stack > .card:not(.flush, :has(> details.task)):not(.grid *, .app-split *) {
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 4px 0 18px;
+}
+.app-content .grid.g4:has(.metric) {
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+html:root:root:root:root:root .app-content .grid.g4:has(.metric) > * {
+  border: 0;
+  background: none;
+  border-radius: 0;
+  padding: 12px 16px;
+  min-height: 0;
+}
+.app-content .grid.g4:has(.metric) .iconbox {
+  display: none;
+}
+.app-content .grid.g4 .metric {
+  font-size: 24px;
+  margin: 4px 0;
+}
+.app-content .card-heading {
+  margin-bottom: 10px;
+}
+.app-content .alert {
+  padding: 8px 0;
+  font-size: 13px;
+}
+.app-content .alert .iconbox,
+.app-content .empty .iconbox {
+  width: 28px;
+  height: 28px;
+}
+.app-content .empty {
+  padding: 12px;
+}
+.app-content .empty h3 {
+  font-size: 14px;
+  margin: 6px 0 2px;
+}
+.app-content .kv {
+  padding-block: 6px;
+}
+.app-content .list-row {
+  padding-block: 8px;
+}
+.app-content .task > summary .card-heading h2,
+.app-content .task > summary .card-heading h3 {
+  font-size: 15px;
+}
+html:root:root:root:root:root .app-content .card:has(> details.task) {
+  padding: 10px 16px;
+}
+
+/* One spacing rule for buttons: they never touch the control above or beside them.
+   Applies to app, public pages and dialogs. */
+form > .btn,
+form > button:not(.tab),
+.card > .btn,
+.card > button.btn,
+.stack > .btn,
+details > form > .btn,
+dialog form .btn:last-child {
+  margin-top: 12px;
+}
+.field > .btn,
+.field > button.btn {
+  margin-top: 8px;
+}
+.form-grid + .btn,
+.field + .btn,
+input + .btn,
+select + .btn,
+textarea + .btn,
+p + .btn,
+table + .btn,
+.kv + .btn,
+.form-grid + .flex,
+.field + .flex,
+table + .flex,
+.kv + .flex {
+  margin-top: 12px;
+}
+.btn + .btn {
+  margin-inline-start: 8px;
+}
+:is(.flex, .toolbar, .between, .hero-buttons, .hero-actions, .app-head > div) > .btn + .btn {
+  margin-inline-start: 0;
+}
+:is(.flex, .toolbar, .between):has(> .btn) {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+td .btn + .btn,
+td button + button {
+  margin-inline-start: 8px;
+}
