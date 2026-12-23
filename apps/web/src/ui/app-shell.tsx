@@ -85,6 +85,7 @@ export const APP_NAV_GROUPS: readonly { label: string; icon?: string; items: rea
   },
   {
     label: "Rules",
+    icon: "shield",
     items: [
       { label: "Policies", href: "/app/policies", permission: "MEMBER", icon: "shield", desc: "Spending limits, allowed routes and approval quorums." },
       { label: "Accounts", href: "/app/accounts", permission: "MEMBER", icon: "wallet", desc: "Linked wallets and the age of each balance." },
