@@ -1446,8 +1446,9 @@ async fn open_recovery_claim(
 
 /// AUD-01: opens a LEDGER_UNBALANCED incident for each bucket the served ledger has overdrawn.
 // `claim` is funded (`claim` debit, `opening` credit) by whoever creates the claim: API or daemon.
-// shortcut: `free` is skipped (openings are never posted here). Add it once its debit side is projected.
-// shortcut: a closed incident does not reopen for the same treasury, asset and bucket.
+// shortcut: `free` is skipped: no production path posts openings or deposits into it, so it runs
+// negative on a healthy treasury. Add it once that debit side is projected.
+// `evidence_id` names the latest draining entry, so a closed incident reopens only on a newer drain.
 async fn check_ledger(pool: &PgPool, org_id: &str) -> Result<(), String> {
     let db = |e: sqlx::Error| format!("ledger check failed: {e}");
     let mut tx = pool.begin().await.map_err(db)?;
@@ -1460,11 +1461,11 @@ async fn check_ledger(pool: &PgPool, org_id: &str) -> Result<(), String> {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-    let overdrawn: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT treasury_id::text, asset, bucket FROM ( \
-           SELECT treasury_id, asset, debit AS bucket, amount FROM orb_ledger_entry WHERE org_id = $1::uuid \
+    let overdrawn: Vec<(String, String, String, i64)> = sqlx::query_as(
+        "SELECT treasury_id::text, asset, bucket, max(row_no) FILTER (WHERE amount < 0) FROM ( \
+           SELECT treasury_id, asset, debit AS bucket, amount, row_no FROM orb_ledger_entry WHERE org_id = $1::uuid \
            UNION ALL \
-           SELECT treasury_id, asset, credit, -amount FROM orb_ledger_entry WHERE org_id = $1::uuid) legs \
+           SELECT treasury_id, asset, credit, -amount, row_no FROM orb_ledger_entry WHERE org_id = $1::uuid) legs \
          WHERE bucket IN ('held', 'transit', 'fees', 'deposit', 'beneficiary', 'claim', 'discrepancy') \
          GROUP BY treasury_id, asset, bucket HAVING sum(amount) < 0",
     )
@@ -1472,17 +1473,23 @@ async fn check_ledger(pool: &PgPool, org_id: &str) -> Result<(), String> {
     .fetch_all(&mut *tx)
     .await
     .map_err(db)?;
-    for (treasury_id, asset, bucket) in overdrawn {
+    for (treasury_id, asset, bucket, drain) in overdrawn {
         let seed = format!("{org_id}:{treasury_id}:{asset}:{bucket}");
         sqlx::query(
             "INSERT INTO orb_incident (id, org_id, treasury_id, code, evidence_id, opened_at, closed) \
              VALUES ($1::uuid, $2::uuid, $3::uuid, 'LEDGER_UNBALANCED', $4, now(), false) \
-             ON CONFLICT (id) DO NOTHING",
+             ON CONFLICT (id) DO UPDATE SET evidence_id = EXCLUDED.evidence_id, closed = false, \
+             opened_at = CASE WHEN orb_incident.closed THEN now() ELSE orb_incident.opened_at END \
+             WHERE orb_incident.evidence_id <> EXCLUDED.evidence_id",
         )
         .bind(deterministic_uuid("orb_incident", &seed))
         .bind(org_id)
         .bind(&treasury_id)
-        .bind(sha256_hex32(&[b"ledger_unbalanced", seed.as_bytes()]))
+        .bind(sha256_hex32(&[
+            b"ledger_unbalanced",
+            seed.as_bytes(),
+            &drain.to_be_bytes(),
+        ]))
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -6959,6 +6966,26 @@ mod tests {
         post("beneficiary", "claim", h("8")).await;
         check_ledger(pg.pool(), org).await.unwrap();
         assert_eq!(incidents().await, 2);
+        // resolved stays resolved until a newer drain, which reopens the same row
+        let open = || async {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM orb_incident WHERE org_id = $1::uuid AND NOT closed",
+            )
+            .bind(org)
+            .fetch_one(pg.pool())
+            .await
+            .unwrap()
+        };
+        sqlx::query("UPDATE orb_incident SET closed = true WHERE org_id = $1::uuid")
+            .bind(org)
+            .execute(pg.pool())
+            .await
+            .unwrap();
+        check_ledger(pg.pool(), org).await.unwrap();
+        assert_eq!(open().await, 0);
+        post("beneficiary", "claim", h("9")).await;
+        check_ledger(pg.pool(), org).await.unwrap();
+        assert_eq!((open().await, incidents().await), (1, 2));
     }
 
     #[tokio::test]
